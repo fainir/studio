@@ -3049,7 +3049,10 @@ export async function handOffToParent(
     });
     if (!shown) return false;
     if (refused) toast(TOO_MANY_MENTIONS, 'info');
-    else chipsShown();
+    else {
+      chipsShown();
+      toast('Branch mentioned in the draft. Describe what you’d like to bring over.', 'info');
+    }
     return true;
   } catch (e) {
     if (getState().snapshot?.workspaceKey === opening)

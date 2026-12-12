@@ -9,7 +9,7 @@ import {
   indentLevel,
   MAX_INDENT_DEPTH,
   lineageOf,
-  pathTo,
+  pathsTo,
   visibleRows,
   type TreeConversation
 } from '../../src/renderer/src/lib/branch-tree';
@@ -83,9 +83,9 @@ describe('branch tree (#5173)', () => {
   it('counts the open conversation the list does not have yet, and finds the rows to expand to show it', () => {
     const open = conv('fresh', '6', { parentId: 'a', ancestorIds: ['root'] });
     const forest = branchForest([root, a, b], open);
-    expect(pathTo(forest, 'fresh')).toEqual(['root', 'a']);
-    expect(pathTo(forest, 'root')).toEqual([]);
-    expect(pathTo(forest, 'missing')).toEqual([]);
+    expect(pathsTo(forest, (c) => c.id === 'fresh')).toEqual(new Set(['root', 'a']));
+    expect(pathsTo(forest, (c) => c.id === 'root')).toEqual(new Set([]));
+    expect(pathsTo(forest, (c) => c.id === 'missing')).toEqual(new Set([]));
     expect(familyBranches(forest, 'fresh')).toBe(3);
     expect(familyBranches(forest, 'root')).toBe(3);
     expect(familyBranches(branchForest([solo]), 'solo')).toBe(0);
@@ -119,10 +119,10 @@ describe('branch tree (#5173)', () => {
       lineage: { ...c.lineage!, parentTitle, turnNumber }
     });
     expect(lineageNote(root, list)).toEqual({ from: null, branches: 3 });
-    expect(lineageNote(named(a1, 'A at the time', 4), list)).toEqual({ from: 'Forked from “A” at reply 4', branches: 0 });
+    expect(lineageNote(named(a1, 'A at the time', 4), list)).toEqual({ from: 'Branched from “A” at reply 4', branches: 0 });
     // Its parent gone: named as it was when forked.
     expect(lineageNote(named(a1, 'A at the time', 4), [root, a1])).toEqual({
-      from: 'Forked from “A at the time” at reply 4, since deleted',
+      from: 'Branched from “A at the time” at reply 4, since deleted',
       branches: 0
     });
   });
@@ -150,7 +150,7 @@ describe('forestOfRows (#5430)', () => {
     expect(ids(visibleRows(forest, new Set(['root', 'a'])))).toEqual(['solo', 'root', '  b', '  a', '    a1']);
     expect(findNode(forest, 'root')).toMatchObject({ descendants: 3, latest: a1.updatedAt });
     expect(findNode(forest, 'a')!.descendants).toBe(1);
-    expect(pathTo(forest, 'a1')).toEqual(['root', 'a']);
+    expect(pathsTo(forest, (c) => c.id === 'a1')).toEqual(new Set(['root', 'a']));
     expect(familyBranches(forest, 'a1')).toBe(3);
   });
 

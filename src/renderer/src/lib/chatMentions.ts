@@ -232,15 +232,13 @@ const familyOf = (c: Pick<ConversationSummary, 'id' | 'lineage'>) => c.lineage?.
 /** How conversation `c` is related to the open one, `open` (#5174), in words. */
 export function branchRelation(c: ConversationSummary, open: ConversationSummary | undefined): string {
   const turn = (n: number) => `turn ${n}`;
-  if (open && c.lineage?.parentId === open.id) return `Forked from this conversation at ${turn(c.lineage.turnNumber)}`;
-  if (open?.lineage?.parentId === c.id) return 'This conversation was forked from it';
+  if (open && c.lineage?.parentId === open.id) return `Branched from this conversation at ${turn(c.lineage.turnNumber)}`;
+  if (open?.lineage?.parentId === c.id) return 'Parent of this conversation';
   if (open && familyOf(c) === familyOf(open)) {
     if (c.lineage && open.lineage && c.lineage.parentId === open.lineage.parentId) return 'Sibling branch';
-    return c.lineage
-      ? `Branch of this family, forked from ${text(c.lineage.parentTitle, 'Untitled')}`
-      : 'First conversation of this family';
+    return c.lineage ? `In this family, branched from ${text(c.lineage.parentTitle, 'Untitled')}` : 'First conversation of this family';
   }
-  return c.lineage ? `Forked from ${text(c.lineage.parentTitle, 'Untitled')} at ${turn(c.lineage.turnNumber)}` : 'Conversation';
+  return c.lineage ? `Branched from ${text(c.lineage.parentTitle, 'Untitled')} at ${turn(c.lineage.turnNumber)}` : 'Conversation';
 }
 
 /** What a branch's design changed (#5171), in words: its colours, fonts, spacing, shapes and sections, by count. */

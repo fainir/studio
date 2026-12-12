@@ -137,8 +137,8 @@ export async function askDeleteConversation(
               kind: 'keep' as const,
               text:
                 kids.length === 1
-                  ? `Its branch “${kids[0].title}” keeps its messages and its design, and says it was forked from this one.`
-                  : `Its ${kids.length} branches keep their messages and their designs, and say they were forked from this one.`
+                  ? `Its branch “${kids[0].title}” keeps its messages and design. The original conversation will be marked as deleted.`
+                  : `Its ${kids.length} branches keep their messages and designs. Direct branches will show that their parent was deleted.`
             }
           ]
         : []),

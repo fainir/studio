@@ -184,6 +184,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     // The open menu hides the rest of the panel from assistive tech, so the trigger is read by its label.
     expect(await page.locator('[aria-label="Try variations of this request"]').getAttribute('aria-expanded')).toBe('true');
     await variations.getByRole('menuitem', { name: 'Try 2 variations', exact: true }).waitFor();
+    expect(await variations.innerText()).toContain('Each variation sends a separate AI request in its own branch.');
     await variations.getByRole('menuitem', { name: 'Try 3 variations', exact: true }).click();
     expect(await variations.count()).toBe(0);
     // The message goes as three variations, never as one request.

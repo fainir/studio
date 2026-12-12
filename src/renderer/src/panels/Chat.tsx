@@ -23,6 +23,7 @@ import {
   Component,
   Cpu,
   FileText,
+  GitBranch,
   Globe,
   ImagePlus,
   Info,
@@ -4053,7 +4054,7 @@ export function Chat() {
       return (toast('This project is open read-only here, so its conversations can’t be forked.', 'info'), false);
     if (clearingHistory) return (toast('The conversation history is being cleared.', 'info'), false);
     if (!throughMessageId && !settledReplies(shown.messages).length)
-      return (toast('There’s no finished reply in this conversation to fork from yet.', 'info'), false);
+      return (toast('You can start a branch after the first reply.', 'info'), false);
     forkBusy.current = true;
     setForking(true);
     const mark = navigationMark();
@@ -4070,15 +4071,15 @@ export function Chat() {
       // Moved on meanwhile, or choosing in the manager, whose opening claims the chat only once it is read: the fork
       // waits in the switcher, and the conversation the author chose stays.
       if (navigationMark() !== mark || getState().conversation?.id !== shown.id || managingNow.current || sendingNow.current) {
-        toast(`Forked into “${child.title}”. It’s in the conversation switcher.`, 'success');
+        toast(`Created “${child.title}”. It’s in the conversation switcher.`, 'success');
         return true;
       }
-      toast(`Forked into “${child.title}”.`, 'success');
+      toast(`Created “${child.title}”.`, 'success');
       show(afterEditsOpen(child.id), undefined, asked);
       return true;
     } catch (e) {
       if (!stillOpen()) return false;
-      toast(errorText(e) || 'Could not fork this conversation.', 'error');
+      toast(errorText(e) || 'Could not create a branch.', 'error');
       // Asked from the switcher, whose popover went as the fork was asked for, the keyboard goes back to the title.
       focusTitle();
       return false;
@@ -4562,9 +4563,7 @@ export function Chat() {
             head={chatHead}
             switchBlocked={switchBlocked}
             renameBlocked={snap.readOnly ? 'this project is read-only here.' : aiAdmitted() ? 'the AI is working.' : null}
-            forkBlocked={
-              turnBlocked ?? (settledReplies(msgs).length ? null : 'There’s no finished reply in this conversation to fork from yet.')
-            }
+            forkBlocked={turnBlocked ?? (settledReplies(msgs).length ? null : 'You can start a branch after the first reply.')}
             newBlocked={newBlocked}
             canCopy={msgs.length > 0}
             clearBlocked={
@@ -4614,12 +4613,12 @@ export function Chat() {
             }
           >
             <button
-              className="icon-btn sm"
+              className="btn btn-sm btn-ghost chat-new"
               aria-label="New conversation"
               disabled={!!newBlocked}
               onClick={() => show(api.ai.newConversation())}
             >
-              <Plus />
+              <Plus aria-hidden="true" /> New
             </button>
           </Tooltip>
         </div>
@@ -4992,7 +4991,11 @@ export function Chat() {
               {msgs.map((m, i) => (
                 <Fragment key={m.id}>
                   {m.role === 'user' ? (
-                    <UserMessage m={m} previous={previousRequest[i]} keepCaption={recoverable(msgs[i + 1])} />
+                    <UserMessage
+                      m={m}
+                      previous={previousRequest[i]}
+                      keepCaption={recoverable(msgs[i + 1]) || (i > 0 && msgs[i - 1].id === conversation?.lineage?.throughMessageId)}
+                    />
                   ) : (
                     <AssistantMessage
                       m={m}
@@ -5020,6 +5023,16 @@ export function Chat() {
                     />
                   )}
                   {compactedAfter.has(m.id) && <CompactionMarker />}
+                  {m.id === conversation?.lineage?.throughMessageId && (
+                    <div className="branch-start" data-branch-start={m.id}>
+                      <GitBranch aria-hidden="true" /> This branch starts here
+                      {branched && !comparing && (
+                        <button className="link-btn" type="button" onClick={() => void openDesignVariations()}>
+                          Compare designs
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </Fragment>
               ))}
             </FindContext.Provider>
@@ -6118,6 +6131,7 @@ export function Chat() {
                             // mode can still be cancelled then.
                             ...(canFanOut
                               ? [
+                                  { info: true, label: 'Each variation sends a separate AI request in its own branch.' },
                                   {
                                     label: 'Try 2 variations',
                                     icon: <Shuffle />,

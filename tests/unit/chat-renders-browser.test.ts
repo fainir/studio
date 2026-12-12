@@ -60,6 +60,7 @@ const ENTRY = [
   // The editor's counters as they stand, read from a mark (they travel on every one).
   "  renders: () => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c['chat.messageRenders'] ?? 0; },",
   "  counted: (name) => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c[name] ?? 0; },",
+  '  owner: (id) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, designOwner: id } }))),',
   "  draft: (id = 'c_r') => useStore.getState().chatDrafts[id] ?? '',",
   // A change made on the site, still on its way into the project until `land` (#5403).
   '  saving: () => trackApply(new Promise((r) => (window.landSave = () => r({ ok: true })))),',
@@ -891,7 +892,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       '/findSearch this conversation',
       '/exportCopy the chat as Markdown',
       '/compareCompare this conversation’s variations side by side',
-      '/forkStart a new conversation from the last finished reply, with an optional name'
+      '/forkBranch from the last finished reply, with an optional name'
     ]);
     expect(await selected()).toBe('/clear');
     expect(await box.getAttribute('aria-activedescendant')).toBe(await menu.getByRole('option').first().getAttribute('id'));
@@ -974,7 +975,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         'Search this conversation',
         'Copy the chat as Markdown',
         'Compare this conversation’s variations side by side',
-        'Start a new conversation from the last finished reply, with an optional name'
+        'Branch from the last finished reply, with an optional name'
       ]);
       expect(rows.filter((r) => r.cut || !r.inside)).toEqual([]);
       // The long ones take more lines rather than losing their ends.
@@ -1148,7 +1149,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
       // The command left the box it was typed in once the fork was made.
       expect(await page.evaluate("so.draft('c_r')")).toBe('');
-      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('Forked into “Coastal palette”.');
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('Created “Coastal palette”.');
       // The fork says where it came from, in one line under the head, its parent a way back.
       const bar = page.locator('.chat-lineage');
       // Its parent's name keeps a space of its own either side, so the reply never wraps away from it.
@@ -1218,7 +1219,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
     });
 
-    it('offers Fork from here on every settled reply, and says why on one whose design is no longer kept', async () => {
+    it('offers Branch from here on every settled reply, and says why on one whose design is no longer kept', async () => {
       await page.evaluate('so.done()');
       await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), FORK);
       // Every settled reply has it; the one still running doesn't.
@@ -1231,7 +1232,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         () =>
           (globalThis as unknown as PageGlobals).document.querySelector('[data-fork-from="m_a0"]')?.getAttribute('aria-disabled') === 'true'
       );
-      expect(await old.getAttribute('aria-label')).toBe('Fork from here');
+      expect(await old.getAttribute('aria-label')).toBe('Branch from here');
+      expect(await old.innerText()).toBe('Branch');
       // Read again as History's kept designs change, never on an ordinary step.
       const reads = await page.evaluate<number>("so.calls('ai.forkPoints').length");
       await page.evaluate(
@@ -1245,9 +1247,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate<number>("so.calls('ai.forkPoints').length")).toBe(reads + 1);
       // Still pressable (a refused action keeps its focus and its reason), it forks nothing.
       await old.dispatchEvent('click');
-      expect((await page.evaluate<string[]>('so.toasts()')).at(-1)).toMatch(
-        /no longer kept, so the conversation can’t be forked from here/
-      );
+      expect((await page.evaluate<string[]>('so.toasts()')).at(-1)).toMatch(/no longer kept, so you can’t branch from here/);
       expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([]);
       // Another forks from its own reply exactly, and the fork opens.
       await page.locator('[data-fork-from="m_a5"]').click();
@@ -1259,9 +1259,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     });
 
     it('says the latest reply forks from the design as it is now, and an earlier one from the design it left (#5432)', async () => {
-      const LATEST =
-        'A new conversation from this reply, starting from this conversation’s design as it is now, including any edits made to it since this reply';
-      const EARLIER = 'A new conversation from this reply, starting from the design as this reply left it';
+      const LATEST = 'Copy the chat through this reply and try a separate design, including edits made since this reply.';
+      const EARLIER = 'Copy the chat and design as they were at this reply. Later changes stay in the original.';
       await page.evaluate('so.done()');
       const latest = page.locator('[data-fork-from="m_a19"]');
       await latest.waitFor();
@@ -1279,6 +1278,25 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await settled.waitFor();
       expect(await settled.getAttribute('aria-description')).toBe(LATEST);
       expect(await latest.getAttribute('aria-description')).toBe(EARLIER);
+    });
+
+    it('reveals a nested draft and the design on the canvas without making either the open chat', async () => {
+      await page.evaluate('so.done()');
+      await listed(LIST);
+      await page.evaluate("so.setDraft('c_b', 'Try warmer colors')");
+      await trigger().click();
+      const nested = page.locator('[data-branch-row="c_b"]');
+      await nested.waitFor();
+      expect(await nested.getAttribute('aria-selected')).toBe('false');
+      expect(await nested.locator('.branch-about').innerText()).toContain('Draft');
+      await page.keyboard.press('Escape');
+      await page.evaluate("so.setDraft('c_b', ''); so.owner('c_b')");
+      await trigger().click();
+      await nested.waitFor();
+      expect(await nested.locator('[data-branch-canvas]').innerText()).toBe('On canvas');
+      expect(await nested.locator('.branch-about').innerText()).not.toContain('Draft');
+      expect(await page.locator('[data-branch-row="c_r"]').getAttribute('aria-current')).toBe('true');
+      expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([]);
     });
 
     it('opens every conversation as a tree from the title, worked from the keys, without taking the transcript’s height', async () => {
@@ -1309,7 +1327,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       const coastal = tree.locator('[data-branch-row="c_a"]');
       expect(await coastal.getAttribute('aria-level')).toBe('2');
       expect(await coastal.getAttribute('aria-expanded')).toBe('false');
-      expect(await coastal.locator('.branch-relation').innerText()).toBe('Forked at reply 2');
+      expect(await coastal.locator('.branch-relation').innerText()).toBe('Branched at reply 2');
       // Its design at a glance: its colour, its font, and what it changed, in words.
       expect(await coastal.locator('.branch-swatch').count()).toBe(1);
       // One compact line: no pill per category, the whole breakdown (and the fonts) in the accessible description.
@@ -1324,7 +1342,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await coastal.locator('.branch-design').hover();
       await tipOf.waitFor();
       await coastal.locator('[data-branch-handoff]').hover();
-      await page.locator('.tip').filter({ hasText: 'Hand' }).waitFor();
+      await page.locator('.tip').filter({ hasText: 'Mention “Coastal” in its parent’s draft' }).waitFor();
       await tipOf.waitFor({ state: 'detached' });
       await coastal.locator('.branch-design').hover();
       await tipOf.waitFor();
@@ -1473,7 +1491,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.evaluate('so.waitsElsewhere()');
       await page.locator('[data-branch-row="c_solo"] [data-branch-run="queued"]').waitFor();
       expect(await page.locator('[data-elsewhere]').getAttribute('data-elsewhere')).toBe('queued');
-      await page.getByRole('button', { name: 'Fork this conversation' }).click();
+      const actions = page.getByRole('group', { name: 'Conversation actions' });
+      expect(await actions.getByRole('button', { name: 'New conversation' }).innerText()).toContain('start with no messages');
+      expect(await actions.getByRole('button', { name: 'New branch' }).innerText()).toContain('try a separate design');
+      await actions.getByRole('button', { name: 'New branch' }).click();
       await page.waitForFunction("so.shown() === 'c_fork'");
       expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([['c_r', 'w', { requireDesign: true }]]);
     });
@@ -1497,7 +1518,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       });
       await trigger().click();
       await page.getByRole('tree', { name: 'Conversations and branches' }).waitFor();
-      await page.getByRole('button', { name: 'Fork this conversation' }).click();
+      await page.getByRole('button', { name: 'New branch' }).click();
       await page.waitForFunction("so.toasts().some((t) => t.includes('not forked'))");
       // The popover went with the button that asked: focus is on the title it was opened from, not on nothing.
       await page.waitForFunction('document.activeElement?.hasAttribute("data-conversation-switcher")');
@@ -1594,8 +1615,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         expect(await dialog.locator('[data-branch-row="c_solo"] [data-branch-pinned]').count()).toBe(1);
         expect(await dialog.locator('[data-branch-row="c_r"] [data-branch-pinned]').count()).toBe(0);
         // Bold is in a section apart from Coastal, which it was forked from: it says so, never that Coastal is gone.
-        expect(await dialog.locator('[data-branch-row="c_b"] .branch-relation').innerText()).toBe('Forked from “Coastal” at reply 1');
-        expect(await dialog.locator('[data-branch-row="c_a"] .branch-relation').innerText()).toBe('Forked at reply 2');
+        expect(await dialog.locator('[data-branch-row="c_b"] .branch-relation').innerText()).toBe('Branched from “Coastal” at reply 1');
+        expect(await dialog.locator('[data-branch-row="c_a"] .branch-relation').innerText()).toBe('Branched at reply 2');
         // When each was last active, for telling ones named alike apart.
         expect(await dialog.locator('[data-branch-row="c_r"] .branch-when').innerText()).not.toBe('');
         // The keyboard goes through every section as one list, from the open conversation.

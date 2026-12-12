@@ -157,7 +157,7 @@ export function CanvasBranchStatus() {
       <Tooltip
         side="top"
         label={`Design branch ${name}`}
-        state="The canvas shows this branch’s design: your edits, Publish and Export use it. Switch back, or compare variations"
+        state="Your edits, Publish and Export use this branch’s design. Switch back or compare variations."
       >
         <button
           className="design-branch"
@@ -166,7 +166,7 @@ export function CanvasBranchStatus() {
           onClick={(e) => menu.openAt(e.currentTarget, () => rows.current(), `Design branch ${name}`, { above: true })}
         >
           <GitBranch aria-hidden="true" />
-          <span className="design-branch-label">Branch</span>
+          {!/^Branch\b/i.test(branch.title.trim()) && <span className="design-branch-label">Branch</span>}
           <span className="design-branch-name">{branch.title.trim() || 'Untitled'}</span>
           <ChevronRight className="go" aria-hidden="true" />
         </button>

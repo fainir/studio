@@ -123,13 +123,36 @@ try {
   const rootId = root.conversationId;
   // No branches yet: the chat offers no comparison.
   assert.equal(await page().locator('[data-design-variations-toggle]').count(), 0);
-  const forked = await page().evaluate(async (id) => {
-    const key = (await window.builder.project.snapshot()).workspaceKey;
-    const coastal = await window.builder.ai.forkConversation(id, key, { title: 'Coastal' });
-    const bold = await window.builder.ai.forkConversation(id, key, { title: 'Bold' });
-    return [coastal.id, bold.id];
-  }, rootId);
-  const [coastalId, boldId] = forked;
+  // Make both through the UI, the first from the reply and the next from the conversation menu.
+  // Both copy the same turn, have distinct default names, and leave the original openable.
+  const current = () => page().evaluate(async () => (await window.builder.ai.conversations()).active);
+  // Compare the whole saved transcript. A live reply can still carry optional fields set to undefined.
+  const parent = JSON.parse(JSON.stringify(await current()));
+  const boundary = () => page().locator(`[data-branch-start="${parent.messages.at(-1).id}"]`);
+  const rename = async (title) => {
+    await page().getByRole('button', { name: 'Rename conversation', exact: true }).click();
+    const field = page().getByRole('textbox', { name: 'Conversation name' });
+    await field.fill(title);
+    await field.press('Enter');
+    await eventually(async () => assert.equal(await page().locator('.chat-title').textContent(), title));
+  };
+  await page().getByRole('button', { name: 'Branch from here' }).click();
+  await boundary().getByRole('button', { name: 'Compare designs' }).waitFor();
+  const first = await current();
+  const coastalId = first.id;
+  assert.equal(first.lineage.parentId, rootId);
+  assert.deepEqual(first.messages, parent.messages);
+  await page().locator('.chat-lineage-parent').click();
+  await boundary().waitFor({ state: 'detached' });
+  await page().getByRole('button', { name: 'Conversations and branches' }).click();
+  await page().getByRole('button', { name: 'New branch', exact: true }).click();
+  await boundary().getByRole('button', { name: 'Compare designs' }).waitFor();
+  const second = await current();
+  const boldId = second.id;
+  assert.equal(second.lineage.parentId, rootId);
+  assert.deepEqual(second.messages, parent.messages);
+  assert.notEqual(second.title, first.title);
+  await rename('Bold');
 
   step('the Coastal branch given a design of its own');
   // The branches show under the conversation open now, which they were forked from.
@@ -137,7 +160,8 @@ try {
     .getByRole('button', { name: /^Conversations and branches/ })
     .click();
   await page().locator(`.branch-switcher [data-branch-row="${coastalId}"]`).click();
-  await eventually(async () => assert.equal(await page().locator('.chat-title').textContent(), 'Coastal'));
+  await eventually(async () => assert.equal(await page().locator('.chat-title').textContent(), first.title));
+  await rename('Coastal');
   await wholeSite();
   await brand(CORAL);
   const coastal = await send('Make the brand colour coral');

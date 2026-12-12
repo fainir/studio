@@ -50,6 +50,16 @@
   .chat-switcher .chat-title {
     flex: 0 1 auto;
   }
+  .chat-switcher-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  .chat-new.btn {
+    flex: none;
+    padding-inline: 5px;
+    gap: 3px;
+  }
   .chat-switcher:hover,
   .chat-switcher[aria-expanded='true'] {
     background: var(--hover);
@@ -217,7 +227,7 @@
   /* The transcript's slim scrollbar: a thumb at the 3:1 control edge on no track. */
   .branch-tree {
     flex: 1 1 auto;
-    min-height: 0;
+    min-height: 64px;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--border-control) transparent;
@@ -460,6 +470,12 @@
     height: 14px;
     color: var(--text-3);
   }
+  .branch-action.described svg {
+    margin-top: 2px;
+  }
+  .branch-action.described[aria-disabled='true'] .menu-desc {
+    color: inherit;
+  }
   .branch-action[aria-disabled='true'],
   .branch-action[aria-disabled='true'] svg {
     color: var(--disabled-ink);
@@ -467,10 +483,32 @@
   .branch-action[aria-disabled='true']:hover {
     background: transparent;
   }
-  /* A settled reply's Fork from here, at the end of its foot (#5173): quiet at rest, without outranking the
-     icon button's own hover and unavailable ink. */
-  :where(.icon-btn.turn-fork) {
+  .turn-foot-end .turn-fork {
+    gap: 4px;
+    padding-inline: 4px;
     color: var(--text-3);
+  }
+  .turn-foot-end .turn-fork svg,
+  .branch-start svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  .turn-foot-end .turn-fork[aria-disabled='true'] {
+    color: var(--disabled-ink);
+  }
+  .branch-start {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    padding-block: 6px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .branch-start button {
+    margin-inline-start: auto;
   }
   /* Find in the conversation (#4541): a row at the top of the transcript, the field taking what the count and its
      buttons leave. Its matches are painted over the log's own words (CSS Custom Highlights), so nothing in the log

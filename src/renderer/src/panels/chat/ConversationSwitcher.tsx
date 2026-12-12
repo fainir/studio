@@ -9,7 +9,20 @@
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronRight, Copy, CornerLeftUp, Ellipsis, GitBranch, Pencil, Pin, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  CornerLeftUp,
+  Ellipsis,
+  GitBranch,
+  MessagesSquare,
+  Pencil,
+  Pin,
+  Plus,
+  Search,
+  Trash2
+} from 'lucide-react';
 import type { Conversation, ConversationSummary, RunState } from '@shared/api';
 import { cleanTitle, TITLE_MAX } from '@shared/conversations';
 import { arrange, type ConversationOrganization } from '@shared/conversation-organization';
@@ -30,7 +43,7 @@ import {
   forestOfRows,
   indentLevel,
   lineageOf,
-  pathTo,
+  pathsTo,
   replyPhrase,
   visibleRows,
   type BranchNode,
@@ -266,8 +279,17 @@ function SwitcherPopover({
     [list, drafts, open.id, images, files, copies, shots]
   );
   const [expanded, setExpanded] = useState<Set<string> | null>(null);
-  // The open conversation shows as the tree opens: every row above it expanded, and its own branches.
-  const shownExpanded = useMemo(() => expanded ?? new Set([...pathTo(forest, open.id), open.id]), [expanded, forest, open.id]);
+  // A new chat can leave a nested branch on the canvas. Keep that branch and any drafts reachable
+  // on the first opening. Once the author folds a row, respect that choice until the popover closes.
+  const owner = useStore((s) => s.snapshot?.designOwner);
+  const draftState = useMemo(
+    () => ({ chatDrafts: drafts, chatImages: images, chatTextFiles: files, chatCopiedComponent: copies, chatScreenshots: shots }),
+    [drafts, images, files, copies, shots]
+  );
+  const shownExpanded = useMemo(
+    () => expanded ?? pathsTo(forest, (c) => c.id === open.id || c.id === owner || hasChatDraft(draftState, c.id)).add(open.id),
+    [expanded, forest, open.id, owner, draftState]
+  );
   const groupRows = useMemo(() => groups.map((g) => ({ group: g, rows: visibleRows(g.forest, shownExpanded) })), [groups, shownExpanded]);
   // One order for the keyboard, through every group, as the rows show top to bottom.
   const rows = useMemo(() => groupRows.flatMap((g) => g.rows), [groupRows]);
@@ -288,15 +310,15 @@ function SwitcherPopover({
     : (rows.find((r) => r.node.c.id === open.id)?.node.c.id ?? rows[0]?.node.c.id ?? null);
   const byId = useMemo(() => new Map((list ?? []).map((c) => [c.id, c] as const)), [list]);
 
-  // Under the chat's head, as wide as the chat column, kept inside the window.
+  // Give branch names and action descriptions room even when the chat is narrow. Keep both edges in the window.
   useLayoutEffect(() => {
     const el = anchor.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const width = Math.max(240, Math.min(r.width - 2 * EDGE, 420));
-    const left = Math.max(EDGE, Math.min(r.left + EDGE, window.innerWidth - width - EDGE));
+    const width = Math.min(window.innerWidth - 2 * EDGE, Math.max(354, Math.min(r.width - 2 * EDGE, 420)));
+    const left = Math.max(EDGE, Math.min(r.right - width - EDGE, window.innerWidth - width - EDGE));
     const top = r.bottom + GAP;
-    const maxHeight = Math.max(160, Math.min(440, window.innerHeight - top - EDGE));
+    const maxHeight = Math.max(160, Math.min(600, window.innerHeight - top - EDGE));
     setPos((p) =>
       p && p.left === left && p.top === top && p.width === width && p.maxHeight === maxHeight ? p : { left, top, width, maxHeight }
     );
@@ -388,20 +410,19 @@ function SwitcherPopover({
     const parent = l ? byId.get(l.parentId) : undefined;
     const relation = l
       ? r.parent === l.parentId
-        ? `Forked at ${replyPhrase(l.turnNumber)}`
+        ? `Branched at ${replyPhrase(l.turnNumber)}`
         : parent
-          ? `Forked from “${parent.title}” at ${replyPhrase(l.turnNumber)}`
-          : `Forked from “${l.parentTitle}”, now deleted, at ${replyPhrase(l.turnNumber)}`
+          ? `Branched from “${parent.title}” at ${replyPhrase(l.turnNumber)}`
+          : `Branched from “${l.parentTitle}”, now deleted, at ${replyPhrase(l.turnNumber)}`
       : null;
     const has = r.node.children.length > 0;
     const badge = liveBadge(c.id, run, !!(unread[c.id] || listedC?.unread), current);
     const glance = listedC?.design ? designSummary(listedC.design) : null;
     const isPinned = pinned.has(c.id);
-    const draft = hasChatDraft(
-      { chatDrafts: drafts, chatImages: images, chatTextFiles: files, chatCopiedComponent: copies, chatScreenshots: shots },
-      c.id
-    );
-    const about = relation || glance || draft;
+    const draft = hasChatDraft(draftState, c.id);
+    const onCanvas = branched && c.id === owner;
+    const about = relation || glance || draft || onCanvas;
+    const mention = l?.parentDeleted ? `Mention “${c.title}” in a new chat` : `Mention “${c.title}” in its parent’s draft`;
     // Named by its state, then its title (and how many branches it holds), so one waiting for an answer says so before
     // a long title does; described by whether it is pinned, when it was last active and how it is related: never by the
     // hand-off button's words, which are that button's own.
@@ -488,6 +509,11 @@ function SwitcherPopover({
             </span>
             {about && (
               <span className="branch-about" id={`${rowId}-a`}>
+                {onCanvas && (
+                  <span className="badge" data-branch-canvas>
+                    On canvas
+                  </span>
+                )}
                 {draft && <span className="badge">Draft</span>}
                 {relation && <span className="branch-relation">{relation}</span>}
                 {listedC?.design && glance && <DesignGlance design={listedC.design} summary={glance} />}
@@ -498,12 +524,12 @@ function SwitcherPopover({
           {onHandOff && l && !(run && runLabel(c.id, run)) && (
             // A fork's work, handed to the conversation it came from in one click (#5178); from the keyboard, the
             // actions below hand off the row in focus.
-            <Tooltip label={switchBlocked ?? `Hand “${c.title}” off to the conversation it was forked from`}>
+            <Tooltip label={switchBlocked ?? mention}>
               <button
                 type="button"
                 className="branch-handoff"
                 tabIndex={-1}
-                aria-label={`Hand “${c.title}” off to the conversation it was forked from`}
+                aria-label={mention}
                 aria-disabled={switchBlocked ? true : undefined}
                 data-branch-handoff={c.id}
                 onClick={(e) => {
@@ -532,19 +558,35 @@ function SwitcherPopover({
   const subjectBusy =
     handOffSubject && subjectRun && runLabel(handOffSubject.id, subjectRun) ? `“${handOffSubject.title}” is still being made` : null;
 
-  const action = (label: string, icon: ReactNode, why: string | null, run: () => void, testid: string, tip?: string) => (
+  const action = (
+    label: string,
+    icon: ReactNode,
+    why: string | null,
+    run: () => void,
+    testid: string,
+    description?: string,
+    tip?: string
+  ) => (
     <>
       <Tooltip label={why ? `${label}: ${why}` : undefined} state={why ? undefined : tip}>
         <button
           type="button"
-          className="menu-item branch-action"
+          className={`menu-item branch-action${description ? ' described' : ''}`}
+          aria-label={label}
           aria-disabled={why ? true : undefined}
-          aria-describedby={why ? `${id}-${testid}-why` : undefined}
+          aria-describedby={why ? `${id}-${testid}-why` : description ? `${id}-${testid}-description` : undefined}
           data-branch-action={testid}
           onClick={() => (why ? toast(why, 'info') : run())}
         >
           {icon}
-          <span>{label}</span>
+          <span className="menu-text">
+            <span>{label}</span>
+            {description && (
+              <span className="menu-desc" id={`${id}-${testid}-description`}>
+                {description}
+              </span>
+            )}
+          </span>
         </button>
       </Tooltip>
       {/* Why it waits, read as its description (never part of its name). */}
@@ -737,7 +779,24 @@ function SwitcherPopover({
         </div>
       )}
       <div className="branch-actions" role="group" aria-label="Conversation actions">
-        {action('Fork this conversation', <GitBranch aria-hidden="true" />, forkBlocked, onFork, 'fork')}
+        {action(
+          'New conversation',
+          <Plus aria-hidden="true" />,
+          newBlocked,
+          onNew,
+          'new',
+          'Keep the current design and start with no messages.'
+        )}
+        {action(
+          'New branch',
+          <GitBranch aria-hidden="true" />,
+          forkBlocked,
+          onFork,
+          'fork',
+          open.messages.length
+            ? 'Copy this chat through the last reply and try a separate design.'
+            : 'After the first reply, try a separate design with a copy of this chat.'
+        )}
         {onHandOff &&
           handOffSubject &&
           action(
@@ -746,9 +805,11 @@ function SwitcherPopover({
             switchBlocked ?? subjectBusy,
             () => onHandOff(handOffSubject, list),
             'handoff',
-            `Hand “${handOffSubject.title}” to the conversation it was forked from`
+            handOffSubject.lineage?.parentDeleted
+              ? 'Mention this branch in a new chat. Its parent was deleted.'
+              : 'Mention this branch in its parent’s draft.',
+            `Mention “${handOffSubject.title}” without sending a message or merging changes`
           )}
-        {action('New conversation', <Plus aria-hidden="true" />, newBlocked, onNew, 'new')}
         {action('Find, rename or delete…', <Search aria-hidden="true" />, manageBlocked, onManage, 'manage')}
         <button
           ref={moreButton}
@@ -951,6 +1012,7 @@ export function ConversationSwitcher({
           data-conversation-switcher
           onClick={() => setShown((s) => !s)}
         >
+          <MessagesSquare className="chat-switcher-icon" aria-hidden="true" />
           <span id={titleId} className="chat-title">
             {title}
           </span>
@@ -1065,8 +1127,8 @@ export function LineageBar({
     <Tooltip
       label={
         from.deleted
-          ? 'The parent was deleted: start a new conversation with this branch named (@Branch) in its message box. Nothing is applied or merged.'
-          : `Open “${from.title}” with this branch named (@Branch) in its message box. Nothing is applied or merged until you send it.`
+          ? 'The parent was deleted. Mention this branch in a new chat without sending a message or merging changes.'
+          : `Open “${from.title}” and mention this branch in the draft. No message is sent or changes merged.`
       }
       state={handOffWhy ?? undefined}
     >
@@ -1096,7 +1158,7 @@ export function LineageBar({
       ) : (
         <span className="chat-lineage-text">
           <span className="chat-lineage-lead">From&nbsp;</span>
-          <Tooltip label={`Open “${from.title}”`} state={switchBlocked ?? undefined}>
+          <Tooltip label={`Open “${from.title}”`} state={switchBlocked ?? 'Put the parent’s design back on the canvas'}>
             <button
               type="button"
               className="link-btn chat-lineage-parent"

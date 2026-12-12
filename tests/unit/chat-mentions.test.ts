@@ -602,8 +602,8 @@ describe('conversations in the @ menu (#5174)', () => {
         swatch: '#c2410c',
         mention: { kind: 'conversation', conversationId: 'c_warm', label: 'Warm Grid' }
       },
-      expect.objectContaining({ key: 'conversation:c_child', detail: 'Forked from this conversation at turn 3, design unchanged' }),
-      expect.objectContaining({ key: 'conversation:c_root', detail: 'This conversation was forked from it' }),
+      expect.objectContaining({ key: 'conversation:c_child', detail: 'Branched from this conversation at turn 3, design unchanged' }),
+      expect.objectContaining({ key: 'conversation:c_root', detail: 'Parent of this conversation' }),
       // Then the rest, unrelated.
       expect.objectContaining({ key: 'conversation:c_other', detail: 'Conversation' })
     ]);
