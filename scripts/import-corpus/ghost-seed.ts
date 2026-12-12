@@ -12,11 +12,12 @@
  * (mode 0600, never printed): `GHOST_KEY` for the recorder is its `content` key. `change` edits one post and `delete`
  * deletes another, with the integration's Admin API key. tests/import-corpus/ghost/README.md says what Ghost can't hold.
  */
-import { createHmac, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { load } from 'js-yaml';
 import sharp from 'sharp';
+import { adminToken, convert, slugify, type Sizes } from './ghost-html';
 
 const REF = resolve(dirname(new URL(import.meta.url).pathname), '../../tests/import-corpus/reference');
 /** Where a picture Ghost refuses (HEIC) is linked from instead, as the Webflow seed links it. */
@@ -58,156 +59,6 @@ const url = option('url', 'http://127.0.0.1:2368').replace(/\/$/, '');
 const state = resolve(option('state', '.tmp/ghost-seed'));
 const keysFile = join(state, 'keys.json');
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const attr = (s: string) => esc(s).replace(/"/g, '&quot;');
-const slugify = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-
-// ---------------------------------------------------------------------------------------------------------------------
-// The reference Markdown, as Ghost's HTML. It handles exactly what the reference content uses: headings, paragraphs,
-// emphasis, strikethrough, inline code, links, nested lists, a table, a quote, code, pictures with captions, a run of
-// pictures (a gallery), YouTube and Vimeo addresses on a line of their own, raw HTML and footnotes.
-
-type Notes = { order: string[]; notes: Record<string, string> };
-
-function inline(text: string, fn: Notes): string {
-  let s = esc(text);
-  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-  s = s.replace(/~~([^~]+)~~/g, '<s>$1</s>');
-  s = s.replace(/\[\^(\w+)\]/g, (_, k: string) => {
-    const n = fn.order.indexOf(k) + 1 || fn.order.push(k);
-    return `<sup id="fnref${n}"><a href="#fn${n}">${n}</a></sup>`;
-  });
-  s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, t: string, u: string) => `<a href="${u}">${t}</a>`);
-  return s;
-}
-
-const IMG = /^!\[([^\]]*)\]\((\S+)(?:\s+"([^"]*)")?\)$/;
-
-function list(lines: string[], fn: Notes): string {
-  const tag = /^\s*\d+\.\s/.test(lines[0]!) ? 'ol' : 'ul';
-  const items: { text: string; children: string[] }[] = [];
-  for (const l of lines) {
-    const text = l.replace(/^\s*(?:[-*]|\d+\.)\s+/, '');
-    if (!/^ /.test(l)) items.push({ text, children: [] });
-    else items.at(-1)!.children.push(l.slice(2));
-  }
-  return `<${tag}>${items.map((it) => `<li>${inline(it.text, fn)}${it.children.length ? list(it.children, fn) : ''}</li>`).join('')}</${tag}>`;
-}
-
-/** A table, as an HTML card: Ghost's editor has no table of its own. */
-function table(lines: string[], fn: Notes): string {
-  const cells = (l: string) =>
-    l
-      .trim()
-      .replace(/^\||\|$/g, '')
-      .split('|')
-      .map((c) => c.trim());
-  const align = cells(lines[1]!).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : ''));
-  const cell = (tag: string, c: string, i: number) =>
-    `<${tag}${align[i] ? ` style="text-align: ${align[i]}"` : ''}>${inline(c, fn)}</${tag}>`;
-  const head = `<tr>${cells(lines[0]!)
-    .map((c, i) => cell('th', c, i))
-    .join('')}</tr>`;
-  const body = lines
-    .slice(2)
-    .map(
-      (l) =>
-        `<tr>${cells(l)
-          .map((c, i) => cell('td', c, i))
-          .join('')}</tr>`
-    )
-    .join('');
-  return htmlCard(`<table><thead>${head}</thead><tbody>${body}</tbody></table>`);
-}
-
-const htmlCard = (html: string) => `<!--kg-card-begin: html-->${html}<!--kg-card-end: html-->`;
-
-function video(address: string): string {
-  const yt = address.match(/(?:v=|youtu\.be\/)([\w-]+)/);
-  const vm = address.match(/vimeo\.com\/(\d+)/);
-  const src = yt ? `https://www.youtube.com/embed/${yt[1]}?feature=oembed` : `https://player.vimeo.com/video/${vm![1]}?app_id=122963`;
-  return `<figure class="kg-card kg-embed-card"><iframe width="200" height="113" src="${src}" frameborder="0" allowfullscreen></iframe></figure>`;
-}
-
-/** Each reference picture's size, which Ghost's gallery needs to keep a picture (its HTML reader drops one without). */
-const sizes = new Map<string, { width: number; height: number }>();
-
-function convert(body: string, pictures: (src: string) => string): string {
-  const fn: Notes = { order: [], notes: {} };
-  const rest: string[] = [];
-  for (const l of body.replace(/\r\n/g, '\n').split('\n')) {
-    const d = l.match(/^\[\^(\w+)\]:\s*(.*)$/);
-    if (d) fn.notes[d[1]!] = d[2]!;
-    else rest.push(l);
-  }
-  const image = (line: string, gallery: boolean) => {
-    const [, alt, src, caption] = line.match(IMG)!;
-    const size = sizes.get(basename(src!));
-    const img = `<img src="${attr(pictures(src!))}"${size ? ` width="${size.width}" height="${size.height}"` : ''} alt="${attr(alt!)}">`;
-    if (gallery) return `<div class="kg-gallery-image">${img}</div>`;
-    return `<figure class="kg-card kg-image-card${caption ? ' kg-card-hascaption' : ''}">${img}${caption ? `<figcaption>${inline(caption, fn)}</figcaption>` : ''}</figure>`;
-  };
-  const out: string[] = [];
-  for (let i = 0; i < rest.length;) {
-    const l = rest[i]!;
-    if (!l.trim()) {
-      i++;
-      continue;
-    }
-    if (l.startsWith('```')) {
-      const code: string[] = [];
-      for (i++; i < rest.length && !rest[i]!.startsWith('```'); i++) code.push(rest[i]!);
-      i++;
-      out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`);
-      continue;
-    }
-    const h = l.match(/^(#{1,6})\s+(.*)$/);
-    if (h) {
-      out.push(`<h${h[1]!.length}>${inline(h[2]!, fn)}</h${h[1]!.length}>`);
-      i++;
-      continue;
-    }
-    const run: string[] = [];
-    while (i < rest.length && rest[i]!.trim() && !rest[i]!.startsWith('```') && !/^#{1,6}\s/.test(rest[i]!)) run.push(rest[i++]!);
-    if (run.every((r) => IMG.test(r.trim()))) {
-      if (run.length === 1) out.push(image(run[0]!.trim(), false));
-      else
-        out.push(
-          `<figure class="kg-card kg-gallery-card kg-width-wide"><div class="kg-gallery-container"><div class="kg-gallery-row">${run
-            .map((r) => image(r.trim(), true))
-            .join('')}</div></div></figure>`
-        );
-    } else if (/^\s*(?:[-*]|\d+\.)\s/.test(run[0]!)) out.push(list(run, fn));
-    else if (run[0]!.startsWith('|')) out.push(table(run, fn));
-    else if (run[0]!.startsWith('>'))
-      out.push(
-        `<blockquote><p>${inline(
-          run
-            .map((r) => r.replace(/^>\s?/, ''))
-            .join(' ')
-            .trim(),
-          fn
-        )}</p></blockquote>`
-      );
-    else if (run.length === 1 && /^https?:\/\/\S+$/.test(run[0]!)) out.push(video(run[0]!));
-    else if (run[0]!.startsWith('<')) out.push(htmlCard(run.join('\n')));
-    else out.push(`<p>${inline(run.join(' '), fn)}</p>`);
-  }
-  if (fn.order.length)
-    out.push(
-      `<hr><ol>${fn.order.map((k, i) => `<li id="fn${i + 1}">${inline(fn.notes[k] ?? '', { order: [], notes: {} })} <a href="#fnref${i + 1}">↩</a></li>`).join('')}</ol>`
-    );
-  return out.join('\n');
-}
-
 function read(file: string): { front: Front; body: string } {
   const m = readFileSync(join(REF, file), 'utf8').match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
   if (!m) throw new Error(`${file} has no front matter.`);
@@ -237,15 +88,6 @@ async function admin(path: string, init: { method?: string; json?: unknown; form
   if (!res.ok) throw new Error(`${init.method ?? 'POST'} ${path}: ${res.status} ${text.slice(0, 600)}`);
   // Some replies are plain words ("Created" for a session).
   return res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : {};
-}
-
-/** A token for the Admin API, signed with the integration's key `id:secret` (Ghost's own scheme, a five-minute JWT). */
-function adminToken(key: string): string {
-  const [id, secret] = key.split(':') as [string, string];
-  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const now = Math.floor(Date.now() / 1000);
-  const unsigned = `${b64({ alg: 'HS256', typ: 'JWT', kid: id })}.${b64({ iat: now, exp: now + 300, aud: '/admin/' })}`;
-  return `${unsigned}.${createHmac('sha256', Buffer.from(secret, 'hex')).update(unsigned).digest('base64url')}`;
 }
 
 const keys = (): Keys => {
@@ -288,6 +130,7 @@ async function fill(): Promise<void> {
     const listed: { id: string }[] = (await admin(`${type}/?limit=all&fields=id`))[type];
     for (const p of listed) await admin(`${type}/${p.id}/`, { method: 'DELETE' });
   }
+  const sizes = new Map<string, { width: number; height: number }>() satisfies Sizes;
   for (const name of manifest.posts.flatMap((p) => (p as RefPost & { pictures?: string[] }).pictures ?? [])) {
     const file = join(REF, 'posts/pictures', name);
     if (!existsSync(file)) continue;
@@ -339,7 +182,7 @@ async function fill(): Promise<void> {
       type: 'post',
       title: p.title,
       slug: slugify(p.slug),
-      html: convert(body, pictures),
+      html: convert(body, pictures, sizes),
       custom_excerpt: front.description ?? null,
       feature_image: front.image ? pictures(front.image) : null,
       // Ghost has no private post: the members-only one is for members, which the Content API leaves out unless asked.
@@ -361,7 +204,7 @@ async function fill(): Promise<void> {
       type: 'page',
       title: p.title,
       slug: p.slug,
-      html: convert(read(p.file).body, pictures),
+      html: convert(read(p.file).body, pictures, sizes),
       status: 'published',
       visibility: 'public',
       published_at: '2025-09-01T09:00:00.000Z',
