@@ -24,6 +24,6 @@ Webflow's own copies of the reference content (`../reference/`), the seed for it
 
 ## What the import should bring
 
-- **The ZIP:** 6 pages and 2 pictures (the logo and the beds), its script and the unused picture sizes left out. Today it brings 10 pages: the four collection templates come in as blank pages (#5634).
-- **The CSVs:** Authors 3, Categories 4 and Tags 16 entries, read as a Webflow export. Never published, they come in as drafts. The Posts CSV is refused for its 239-character title (#5634), so it has no manifest entry until that is fixed.
-- **The paste:** the block's paragraph and its picture. Today the picture is left out as "1 other element" (#5634).
+- **The ZIP:** 6 pages and 2 pictures (the logo and the beds), its four collection templates, its script and the unused picture sizes left out and named (#5634).
+- **The CSVs:** Authors 3, Categories 4, Posts 15 and Tags 16 entries, read as a Webflow export. Never published, they come in as drafts. The long-title post's title is shortened to 200 characters, as the WordPress export's is (#5634).
+- **The paste:** the block's paragraph and its picture, in the figure Designer copies it in (#5634).

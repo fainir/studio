@@ -900,6 +900,95 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     expect(placed.missing).toBe(1);
   });
 
+  it('reads a rich text figure Designer gives a type, as it copies one, as its picture and caption (#5634)', () => {
+    // As the Designer copies a Rich Text block's picture: a Figure, a Block holding an Image, each with its type.
+    const r = readWebflow(
+      payload(
+        [
+          el('rt', 'RichText', ['p', 'fig', 'fig2']),
+          { _id: 'p', type: 'Paragraph', tag: 'p', classes: [], children: ['pt'], data: {} },
+          text('pt', 'The garden is at the end of Hill Lane.'),
+          {
+            _id: 'fig',
+            type: 'Figure',
+            tag: 'figure',
+            classes: [],
+            children: ['d', 'cap'],
+            data: { figure: { type: 'image', align: '' } }
+          },
+          el('d', 'Block', ['img'], { tag: 'div', text: false }),
+          {
+            _id: 'img',
+            type: 'Image',
+            tag: 'img',
+            classes: [],
+            children: [],
+            data: { attr: { src: 'https://cdn.test/beds.jpeg', alt: 'The six raised beds' }, img: { id: 'a1' } }
+          },
+          // A caption, by its tag whatever type Designer gives it.
+          { _id: 'cap', type: 'FigureCaption', tag: 'figcaption', classes: [], children: ['ct'], data: {} },
+          text('ct', 'The beds in June'),
+          // One whose picture is named only by its asset.
+          { _id: 'fig2', type: 'Figure', tag: 'figure', classes: [], children: ['d2'], data: { figure: { type: 'image', align: '' } } },
+          el('d2', 'Block', ['img2'], { tag: 'div', text: false }),
+          { _id: 'img2', type: 'Image', tag: 'img', classes: [], children: [], data: { attr: { alt: 'The gate' }, img: { id: 'a2' } } }
+        ],
+        { assets: [{ _id: 'a2', cdnUrl: 'https://cdn.test/gate.jpeg' }] }
+      )
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(r.skipped).toEqual({});
+    expect(r.blocks).toEqual([
+      {
+        kind: 'container',
+        primitive: 'stack',
+        children: [
+          { kind: 'paragraph', text: 'The garden is at the end of Hill Lane.' },
+          {
+            kind: 'container',
+            primitive: 'stack',
+            children: [
+              {
+                kind: 'container',
+                primitive: 'stack',
+                children: [{ kind: 'image', url: 'https://cdn.test/beds.jpeg', alt: 'The six raised beds' }]
+              },
+              { kind: 'paragraph', text: 'The beds in June' }
+            ]
+          },
+          {
+            kind: 'container',
+            primitive: 'stack',
+            children: [
+              { kind: 'container', primitive: 'stack', children: [{ kind: 'image', url: 'https://cdn.test/gate.jpeg', alt: 'The gate' }] }
+            ]
+          }
+        ]
+      }
+    ]);
+    expect(webflowImages(r.blocks)).toEqual(['https://cdn.test/beds.jpeg', 'https://cdn.test/gate.jpeg']);
+  });
+
+  it('keeps a Div Block whose tag is figure a container, empty or not, as any Div Block (#5634)', () => {
+    const r = readWebflow(
+      payload([el('s', 'Section', ['b']), el('b', 'Block', ['h'], { tag: 'figure' }), el('h', 'Heading', ['ht']), text('ht', 'Hi')])
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(r.blocks).toEqual([
+      {
+        kind: 'container',
+        primitive: 'stack',
+        children: [{ kind: 'container', primitive: 'stack', children: [{ kind: 'heading', level: 2, text: 'Hi' }] }]
+      }
+    ]);
+    const empty = readWebflow(payload([el('s', 'Section', ['b']), el('b', 'Block', [], { tag: 'figure' })]));
+    if (!empty.ok) throw new Error(empty.error);
+    expect(empty.skipped).toEqual({});
+    expect(empty.blocks).toEqual([
+      { kind: 'container', primitive: 'stack', children: [{ kind: 'container', primitive: 'stack', children: [] }] }
+    ]);
+  });
+
   it('refuses a copy whose pictures would take more changes than a paste makes', () => {
     const images = (n: number) =>
       payload(Array.from({ length: n }, (_, i) => el(`i${i}`, 'Image', [], { attr: { src: `https://x.test/${i}.jpg` } })));

@@ -406,7 +406,8 @@ export function readWebflow(input: unknown): WebflowReading {
     // Rich text's own elements have tags rather than Webflow types.
     const tag = t ? '' : tagOf(n);
     if (t === 'Heading' || /^h[1-6]$/.test(tag)) return heading(n);
-    if (t === 'Paragraph' || tag === 'p' || tag === 'figcaption') return paragraph(n);
+    // A figure's caption by its tag, whatever type Designer gives it: no other element is a figcaption.
+    if (t === 'Paragraph' || tag === 'p' || tagOf(n) === 'figcaption') return paragraph(n);
     if (t === 'Blockquote' || tag === 'blockquote') return paragraph(n, true);
     if (IMAGES.has(t) || tag === 'img') return image(n);
     if (t === 'List' || tag === 'ul' || tag === 'ol') {
@@ -415,8 +416,9 @@ export function readWebflow(input: unknown): WebflowReading {
         ? { kind: 'container', primitive: 'stack', tag: tagOf(n) === 'ol' ? 'ol' : 'ul', ...named(n), ...boxed(n), children: list }
         : null;
     }
-    // Rich text's pictures are figures: the picture, in a div, and its caption. An empty one is a picture lost.
-    if (tag === 'figure') {
+    // Rich text's pictures are figures: the picture, in a div, and its caption. An empty one is a picture lost. Designer
+    // copies one as a Figure (#5634); a Div Block whose tag is figure is a Div Block, below.
+    if (t === 'Figure' || tag === 'figure') {
       const children = blocksIn(n);
       if (children.length) return { kind: 'container', primitive: 'stack', ...named(n), ...boxed(n), children };
       if (!kids(n).length) skip('image');

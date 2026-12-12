@@ -471,6 +471,34 @@ interface Found {
   name: string;
 }
 
+/** The name Webflow's code export gives each collection's template page, at the export's top. */
+const WEBFLOW_TEMPLATE = /^detail_[^/]+\.html$/i;
+
+/** Whether page `html` is one Webflow made: its `<html>` names the Webflow site it is from. */
+function madeInWebflow(html: string): boolean {
+  for (const t of tagsOf(html)) if (t.name === 'html' && !t.close) return Object.hasOwn(attributes(t.text), 'data-wf-site');
+  return false;
+}
+
+/**
+ * The collection templates of a Webflow code export among `pages` (#5634), by their paths: each `detail_<collection>.html`
+ * at the export's top that Webflow made. The export leaves the collections' items out, so a template has its fields
+ * bound to nothing and no words of its own to bring. One that can't be read is left to be read with the pages, which
+ * say why it can't be.
+ */
+async function webflowTemplates(realRoot: string, root: string, pages: readonly Found[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const f of pages) {
+    if (f.dir.length || !WEBFLOW_TEMPLATE.test(f.name)) continue;
+    try {
+      if (madeInWebflow(decodePage(await readContained(realRoot, join(root, f.rel), MAX_PAGE_BYTES)).text)) out.add(f.rel);
+    } catch {
+      // Said where the pages are read.
+    }
+  }
+  return out;
+}
+
 /**
  * Every page of the site under `root` (whose real path is `realRoot`), its home page first, and the other files there,
  * looked through no deeper than MAX_DEPTH and no further than MAX_ENTRIES. Links are never followed, and nothing named
@@ -552,6 +580,9 @@ export async function readStaticSite(
     const [x, y] = [order(a), order(b)];
     return x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0);
   });
+  // Webflow's collection templates are no pages of the site, told apart before any takes an address or a place among
+  // the pages an import brings.
+  const templates = await webflowTemplates(realRoot, root, found.pages);
   // Only one page for each address: `index.htm` beside `index.html` is the same folder's, and the second is left out.
   const byFile = new Map<string, string>();
   const byFolder = new Map<string, string>();
@@ -562,6 +593,7 @@ export async function readStaticSite(
   let fresh = 0;
   let over = 0;
   for (const f of found.pages) {
+    if (templates.has(f.rel)) continue;
     const lower = f.rel.toLowerCase();
     const folder = f.dir.join('/').toLowerCase();
     if (INDEX.test(f.name) && byFolder.has(folder)) {
@@ -753,6 +785,12 @@ export async function readStaticSite(
 
   const siteFiles = await readSiteFiles(lookup, realRoot, stylesheetRefsOf, skipped, here);
   const brandTokens = brandTokenEntries(mergeCssDeclarations(siteFiles.declared));
+  if (templates.size)
+    skipped.push(
+      templates.size === 1
+        ? `1 collection template (${named([...templates])}): Webflow’s code export leaves out the collection’s items, so the template has nothing to show. Import the collection’s CSV export instead.`
+        : `${plural(templates.size, 'collection template', 'collection templates')} (${named([...templates])}): Webflow’s code export leaves out the collections’ items, so a template has nothing to show. Import each collection’s CSV export instead.`
+    );
   if (scripts.size)
     skipped.push(
       `${plural(scripts.size, 'script', 'scripts')} (${named([...scripts])}): the pages are made in SiteOrigin Builder, so the old site’s scripts don’t come with them.`
