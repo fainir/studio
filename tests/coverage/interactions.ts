@@ -5971,7 +5971,7 @@ export const INTERACTIONS: Interaction[] = [
       'item:DesignVariations:Choose changes…',
       'item:DesignVariations:Open in chat',
       'item:DesignVariations:Hand off to parent',
-      'item:DesignVariations:Hand off to a new conversation',
+      'item:DesignVariations:Hand off to new chat',
       'item:DesignVariations:Hide from the stage',
       'item:DesignVariations:Rename…',
       'item:DesignVariations:Delete…',

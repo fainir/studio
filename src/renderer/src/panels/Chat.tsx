@@ -1434,9 +1434,9 @@ export function Chat() {
   const forkRef = useRef<(opts: { throughMessageId?: string; title?: string }) => Promise<boolean>>(async () => false);
   const forkBusy = useRef(false);
   const turnBlocked = snap?.readOnly
-    ? 'This project is open read-only here, so its conversations can’t be forked.'
+    ? 'This project is open read-only here. You need edit access to create a branch.'
     : forking
-      ? 'A fork is being made. Try again in a moment.'
+      ? 'A branch is being created. Try again in a moment.'
       : clearingHistory
         ? 'The conversation history is being cleared.'
         : null;
@@ -4168,7 +4168,7 @@ export function Chat() {
     const shown = getState().conversation;
     if (!shown || forkBusy.current) return false;
     if (getState().snapshot?.readOnly)
-      return (toast('This project is open read-only here, so its conversations can’t be forked.', 'info'), false);
+      return (toast('This project is open read-only here. You need edit access to create a branch.', 'info'), false);
     if (clearingHistory) return (toast('The conversation history is being cleared.', 'info'), false);
     if (!throughMessageId && !settledReplies(shown.messages).length)
       return (toast('You can start a branch after the first reply.', 'info'), false);

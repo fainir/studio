@@ -1351,7 +1351,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
                           w.calls.push(['ai.forkConversation', args]),
                           Promise.reject(
                             new Error(
-                              "Error invoking remote method 'ai:forkConversation': Error: The project changed, so the conversation was not forked."
+                              "Error invoking remote method 'ai:forkConversation': Error: The project changed, so no branch was created."
                             )
                           )
                         )
@@ -1363,8 +1363,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       const box = page.getByRole('textbox', { name: 'Message', exact: true });
       await box.fill('/fork');
       await box.press('Enter');
-      await page.waitForFunction("so.toasts().some((t) => t.includes('not forked'))");
-      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('The project changed, so the conversation was not forked.');
+      await page.waitForFunction("so.toasts().some((t) => t.includes('no branch was created'))");
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('The project changed, so no branch was created.');
       expect(await page.evaluate("so.draft('c_r')")).toBe('/fork');
       expect(await page.evaluate('so.shown()')).toBe('c_r');
     });
@@ -1761,7 +1761,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
               ? new Proxy((t as { ai: object }).ai, {
                   get: (a, n) =>
                     n === 'forkConversation'
-                      ? () => Promise.reject(new Error('The project changed, so the conversation was not forked.'))
+                      ? () => Promise.reject(new Error('The project changed, so no branch was created.'))
                       : (a as Record<string | symbol, unknown>)[n]
                 })
               : (t as Record<string | symbol, unknown>)[k]
@@ -1770,7 +1770,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await trigger().click();
       await page.getByRole('tree', { name: 'Conversations and branches' }).waitFor();
       await page.getByRole('button', { name: 'New branch' }).click();
-      await page.waitForFunction("so.toasts().some((t) => t.includes('not forked'))");
+      await page.waitForFunction("so.toasts().some((t) => t.includes('no branch was created'))");
       // The popover went with the button that asked: focus is on the title it was opened from, not on nothing.
       await page.waitForFunction('document.activeElement?.hasAttribute("data-conversation-switcher")');
       expect(await page.evaluate('so.shown()')).toBe('c_r');

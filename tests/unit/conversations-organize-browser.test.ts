@@ -402,10 +402,10 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     // Each branch shows the first request it was asked after it was forked, never the one it took from its parent.
     await expect(row('c_b').getByTestId('conversation-own-prompt').textContent()).resolves.toBe('Try a coastal palette');
     await expect(row('c_c').getByTestId('conversation-own-prompt').textContent()).resolves.toBe('Go darker');
-    // A fork with nothing asked in it yet says so, and counts only its own requests.
-    await expect(row('c_e').getByTestId('conversation-own-prompt').textContent()).resolves.toBe('No requests since it was forked');
-    await expect(row('c_e').locator('.conversation-meta').textContent()).resolves.toContain('0 requests since the fork');
-    await expect(row('c_c').locator('.conversation-meta').textContent()).resolves.toContain('2 requests since the fork');
+    // An empty branch says so once in the count. Neither the parent’s prompt nor a second empty state goes above it.
+    expect(await row('c_e').locator('.conversation-prompt').count()).toBe(0);
+    await expect(row('c_e').locator('.conversation-meta').textContent()).resolves.toContain('No requests in this branch yet, last active');
+    await expect(row('c_c').locator('.conversation-meta').textContent()).resolves.toContain('2 requests in this branch, last active');
     // A conversation never forked shows its first request and every request, as before.
     await expect(row('c_a').locator('.conversation-prompt').textContent()).resolves.toBe('Make a bakery site');
     await expect(row('c_s').locator('.conversation-meta').textContent()).resolves.toContain('1 request,');

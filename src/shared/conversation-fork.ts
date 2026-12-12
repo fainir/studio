@@ -39,12 +39,12 @@ function shortTitle(title: string): string {
 /** What a fork asks for, read from what the editor sent: anything not a string is refused. */
 export function readForkOptions(raw: unknown): ForkConversationOptions {
   if (raw === undefined || raw === null) return {};
-  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The fork asked for could not be read.');
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The branch request could not be read.');
   const { throughMessageId, title, requireDesign } = raw as ForkConversationOptions;
   if (throughMessageId !== undefined && (typeof throughMessageId !== 'string' || !throughMessageId))
-    throw new Error('The fork asked for could not be read.');
-  if (title !== undefined && typeof title !== 'string') throw new Error('The fork asked for could not be read.');
-  if (requireDesign !== undefined && typeof requireDesign !== 'boolean') throw new Error('The fork asked for could not be read.');
+    throw new Error('The branch request could not be read.');
+  if (title !== undefined && typeof title !== 'string') throw new Error('The branch request could not be read.');
+  if (requireDesign !== undefined && typeof requireDesign !== 'boolean') throw new Error('The branch request could not be read.');
   return {
     ...(throughMessageId !== undefined ? { throughMessageId } : {}),
     ...(title !== undefined ? { title } : {}),
@@ -84,13 +84,13 @@ function cut(messages: unknown[], throughMessageId?: string): { at: number; id: 
     if (throughMessageId !== undefined) break;
   }
   if (at >= 0) return { at, id: (messages[at] as ChatMessage).id, turnNumber };
-  if (throughMessageId === undefined) throw new Error('There’s no finished reply in this conversation to fork from yet.');
+  if (throughMessageId === undefined) throw new Error('There’s no finished reply in this chat yet. Choose Branch after the first reply.');
   const named = messages.find((m) => !!m && typeof m === 'object' && (m as ChatMessage).id === throughMessageId) as ChatMessage | undefined;
-  if (!named) throw new Error('That message is no longer in the conversation, so it was not forked.');
+  if (!named) throw new Error('That message is no longer in the conversation. Choose another reply to branch from.');
   throw new Error(
     named.role === 'assistant'
-      ? 'That reply hasn’t finished yet, so the conversation can’t be forked from it.'
-      : 'A conversation is forked from one of the assistant’s replies, not from a request.'
+      ? 'That reply hasn’t finished yet. Choose Branch when it’s done.'
+      : 'Choose Branch under a finished reply from the assistant.'
   );
 }
 

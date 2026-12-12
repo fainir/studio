@@ -1601,7 +1601,9 @@ describe('forking a conversation (#5166)', () => {
     expect(second.messages).toHaveLength(4);
     expect(second.lineage).toMatchObject({ throughMessageId: 'm_c_parenta1', turnNumber: 2 });
 
-    await expect(env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parentu1' })).rejects.toThrow(/not from a request/);
+    await expect(env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parentu1' })).rejects.toThrow(
+      'Choose Branch under a finished reply from the assistant.'
+    );
     await expect(env.orch.forkConversation('c_parent', { throughMessageId: 'm_nope' })).rejects.toThrow(/no longer in the conversation/);
     await expect(env.orch.forkConversation('c_parent', { title: 'x'.repeat(TITLE_MAX + 1) })).rejects.toThrow(/up to 80 characters/);
     await expect(env.orch.forkConversation('c_missing')).rejects.toThrow(/Unknown conversation/);
@@ -2133,7 +2135,7 @@ describe('forking a conversation (#5166)', () => {
       expect(Object.keys(history(env.dir).branches!)).toEqual(['c_parent']);
       current = false;
       release();
-      await expect(forking).rejects.toThrow(/not forked/);
+      await expect(forking).rejects.toThrow('The project changed, so no branch was created.');
       await until(() => history(env.dir).branches === undefined, 'the branch to be let go');
     });
   });

@@ -654,7 +654,7 @@ export function ConversationsModal({
     const hidden = new Set(showArchived ? [] : org.archived);
     const r = stepConversation(org, items, c.id, delta, hidden);
     if (!r && rows.find((x) => x.c.id === c.id)?.depth)
-      return setMoved(`It’s already the ${delta < 0 ? 'first' : 'last'} branch listed under the conversation it was forked from.`);
+      return setMoved(`It’s already the ${delta < 0 ? 'first' : 'last'} branch listed under its parent chat.`);
     if (!r) return setMoved(delta < 0 ? 'It’s already at the top.' : 'It’s already at the bottom.');
     placed(r.org, c, r.to, col);
   };
@@ -890,7 +890,8 @@ export function ConversationsModal({
     // or says it has none yet.
     const showFirst = !shown && !fork && first && flat(first) !== c.title && (editing || titleText === c.title);
     const ownFirst = !shown && fork && own[0] && (editing || flat(own[0]) !== c.title) ? own[0] : null;
-    const noneOwn = !shown && fork && !own.length;
+    const requests = plural(own.length, 'request', 'requests');
+    const requestCount = fork ? (own.length ? `${requests} in this branch` : 'No requests in this branch yet') : requests;
     // The row's controls are described by what tells it apart: its request and when it was last used.
     const about = `${ids}-${index}`;
     const errorId = `${ids}-${index}-error`;
@@ -1000,10 +1001,6 @@ export function ConversationsModal({
               <span className="conversation-prompt" data-testid="conversation-own-prompt">
                 {ownFirst}
               </span>
-            ) : noneOwn ? (
-              <span className="conversation-prompt conversation-no-prompt" data-testid="conversation-own-prompt">
-                No requests since it was forked
-              </span>
             ) : null}
             <span className="conversation-meta">
               {current && <span className="badge accent">Current</span>}
@@ -1026,8 +1023,7 @@ export function ConversationsModal({
               )}
 
               <span>
-                {fork ? `${plural(own.length, 'request', 'requests')} since the fork` : plural(c.prompts.length, 'request', 'requests')},
-                last active{' '}
+                {requestCount}, last active{' '}
                 <Tooltip label={fullWhen(c.updatedAt)}>
                   <time dateTime={c.updatedAt}>{activityPhrase(c.updatedAt)}</time>
                 </Tooltip>

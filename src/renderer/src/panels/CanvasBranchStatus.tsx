@@ -127,7 +127,7 @@ export function canvasBranchRows(
       : {
           id: 'back',
           label: 'Switch to the main design',
-          description: 'The conversations this branch was forked from were deleted',
+          description: 'The chats this branch came from were deleted',
           disabled: true
         }
   ];

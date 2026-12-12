@@ -250,7 +250,7 @@ export function baselineOf(selected: readonly string[], members: readonly Family
  */
 export function baselineNote(base: Baseline): string {
   const [first, ...rest] = base.shared.map((c) => `“${c.title}”`);
-  return rest.length ? `Where ${first} was forked, at the same reply as ${listOf(rest)}` : `Where ${first} was forked`;
+  return rest.length ? `Where ${first} started, at the same reply as ${listOf(rest)}` : `Where ${first} started`;
 }
 
 /**
@@ -260,9 +260,8 @@ export function baselineNote(base: Baseline): string {
  */
 export function baselineTip(base: Baseline): string {
   const [first, ...rest] = base.shared.map((c) => `“${c.title}”`);
-  return rest.length
-    ? `Show ${first} as it was before it was forked, at the same reply as ${listOf(rest)}, first on the stage`
-    : `Show ${first} as it was before it was forked, first on the stage`;
+  const note = `Show the starting design of ${first} first on the stage.`;
+  return rest.length ? `${note} ${listOf(rest)} started at the same reply.` : note;
 }
 
 /** Every page any artboard's design has, each once (by ID, the first title it was given), in the order first met. */

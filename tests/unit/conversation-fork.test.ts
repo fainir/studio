@@ -142,13 +142,11 @@ describe('the messages a fork takes', () => {
       createdAt: T,
       messages: [ask('m_1', 'Warm hero'), reply('m_2'), ask('m_3', 'More'), running('m_4')]
     };
-    expect(() => forkOf(parent, { ...at, throughMessageId: 'm_1' })).toThrow(
-      /forked from one of the assistant’s replies, not from a request/
-    );
+    expect(() => forkOf(parent, { ...at, throughMessageId: 'm_1' })).toThrow('Choose Branch under a finished reply from the assistant.');
     expect(() => forkOf(parent, { ...at, throughMessageId: 'm_4' })).toThrow(/hasn’t finished yet/);
     expect(() => forkOf(parent, { ...at, throughMessageId: 'm_gone' })).toThrow(/no longer in the conversation/);
     const first: Conversation = { ...parent, messages: [ask('m_1', 'Warm hero'), running('m_2')] };
-    expect(() => forkOf(first, at)).toThrow(/no finished reply in this conversation to fork from yet/);
+    expect(() => forkOf(first, at)).toThrow('There’s no finished reply in this chat yet. Choose Branch after the first reply.');
     expect(() => forkOf({ ...parent, messages: [] }, at)).toThrow(/no finished reply/);
   });
 });
@@ -303,9 +301,9 @@ describe('the fork’s IPC', () => {
   it('is answered only in the opening it was asked in, and never in a read-only view, without asking the store', async () => {
     expect(IPC['ai:forkConversation'].api).toBe('ai.forkConversation');
     const m = main();
-    await expect(forkInOpening('w0', m)).rejects.toThrow('The project changed, so the conversation was not forked.');
+    await expect(forkInOpening('w0', m)).rejects.toThrow('The project changed, so no branch was created.');
     m.key = null;
-    await expect(forkInOpening('w1', m)).rejects.toThrow(/not forked/);
+    await expect(forkInOpening('w1', m)).rejects.toThrow('The project changed, so no branch was created.');
     m.key = 'w1';
     m.readOnly = 'Another app is editing this project.';
     await expect(forkInOpening('w1', m)).rejects.toThrow('Another app is editing this project.');
@@ -324,17 +322,17 @@ describe('the fork’s IPC', () => {
       return made;
     });
     // Made as the opening ended: the editor now asking is another opening's, which is not handed it.
-    await expect(forkInOpening('w1', m)).rejects.toThrow('The project changed while the conversation was being forked.');
+    await expect(forkInOpening('w1', m)).rejects.toThrow('The project changed while the branch was being created.');
     expect(seen!()).toBe(false);
     // Refused by the store once the opening ended: an earlier opening's reason is not this one's to hear.
     const failed = main(async () => {
       failed.key = 'w2';
       throw new Error('disk full');
     });
-    await expect(forkInOpening('w1', failed)).rejects.toThrow('The project changed, so the conversation was not forked.');
+    await expect(forkInOpening('w1', failed)).rejects.toThrow('The project changed, so no branch was created.');
     // Refused while the opening lasts: its own reason.
     const refused = main(async () => {
-      throw new Error('That conversation was deleted, so it was not forked.');
+      throw new Error('That conversation was deleted, so no branch was created.');
     });
     await expect(forkInOpening('w1', refused)).rejects.toThrow(/was deleted/);
   });

@@ -939,7 +939,7 @@ export abstract class ConversationStore {
       session.readOnly
         ? session.readOnly.reason
         : changed()
-          ? 'The project changed, so the conversation was not forked.'
+          ? 'The project changed, so no branch was created.'
           : this.clearingAll
             ? 'The conversation history is being cleared. Try again in a moment.'
             : // A compaction changes the conversation before it is saved, and is put back when that fails.
@@ -971,7 +971,7 @@ export abstract class ConversationStore {
         const turn = refusal();
         if (turn) throw new Error(turn);
         // A delete queued ahead of it has removed the conversation and its files; one queued behind it waits for it.
-        if (deleted.has(id)) throw new Error('That conversation was deleted, so it was not forked.');
+        if (deleted.has(id)) throw new Error('That conversation was deleted, so no branch was created.');
         const source =
           snapshot ??
           (await this.readStoredConversation(dir, id).catch((e: NodeJS.ErrnoException) => {
@@ -980,7 +980,7 @@ export abstract class ConversationStore {
         // Only into the project's own chat folder, reached through plain folders: never through a link to elsewhere.
         await fs.mkdir(dir, { recursive: true });
         if (!(await privateFolder(session.local(), '', ['sessions', 'chat'])))
-          throw new Error('The project’s chat history is not in a plain folder, so the conversation was not forked.');
+          throw new Error('The project’s chat history is not in a plain folder, so no branch was created.');
         // Its name as it stands now: a rename queued ahead has landed, or been put back when its save failed.
         source.title = this.names.get(id) ?? held?.title ?? source.title;
         if (!title?.trim() && !this.listedTitles) {
@@ -1012,7 +1012,7 @@ export abstract class ConversationStore {
           );
         } else if (requireDesign && fork.messages[fork.messages.length - 1]?.id !== forkPoint(source.messages))
           // With no design state to record, an earlier reply's design can't be had: refused, as the session would.
-          throw new Error('The site’s design at that reply is no longer kept, so the conversation can’t be forked from there.');
+          throw new Error('The site’s design at that reply is no longer kept, so you can’t branch from there. Try a later reply.');
         // Its files first, then the conversation that names them: a fork listed always offers what its turns made.
         const files = await this.copyForkedFiles(session, dir, source.id, fork, refusal);
         try {
@@ -1069,7 +1069,7 @@ export abstract class ConversationStore {
     for (const m of fork.messages) if (m?.role === 'assistant') for (const f of storedGeneratedFiles(m.result?.files)) made.set(f.id, f);
     if (!made.size) return { undo: async () => undefined };
     if (!(await privateFolder(session.local(), from)))
-      throw new Error('The files this conversation made are no longer available, so it was not forked.');
+      throw new Error('The files this conversation made are no longer available, so no branch was created.');
     // Its own folder, new: one already there is not this fork's to fill, or to take back.
     const own = join(dir, fork.id);
     await fs.mkdir(dir, { recursive: true });
@@ -1085,7 +1085,7 @@ export abstract class ConversationStore {
         if (why) throw new Error(why);
         const name = generatedFileStoredName(f);
         const bytes = await readGeneratedCopy(join(dir, ...generatedFilesDir(from), name), f.bytes);
-        if (!bytes) throw new Error(`The file “${f.name}” this conversation made is no longer available, so it was not forked.`);
+        if (!bytes) throw new Error(`The file “${f.name}” this conversation made is no longer available, so no branch was created.`);
         await fs.writeFile(join(target, name), bytes, { flag: 'wx' });
       }
     } catch (e) {
