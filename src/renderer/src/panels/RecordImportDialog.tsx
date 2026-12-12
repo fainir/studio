@@ -31,6 +31,10 @@ const PROBLEMS_SHOWN = 12;
 const TERMS_SHOWN = 6;
 /** The most records the review names whose titles are shortened: more are counted. */
 const SHORTENED_SHOWN = 3;
+/** The most records the review names with a status it doesn't know, each with its status: more are counted. */
+const OTHER_STATUS_SHOWN = 3;
+/** How much of a status the review quotes. */
+const STATUS_CHARS = 40;
 /** How much of a column's first value the review shows, to say what the column holds. */
 const SAMPLE_CHARS = 60;
 
@@ -351,6 +355,24 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
           : (names[0] ?? '')
         : counted(rows.length, table.format === 'csv' ? 'row' : 'record', table.format === 'csv' ? 'rows' : 'records');
     return `${which}, ${rows.length > 1 ? 'each ' : ''}to fit the ${RECORD_TITLE_MAX} characters a title can have`;
+  })();
+  // The records whose status is neither published nor draft (#5641), each a draft: a few by name with their status, more counted.
+  const otherStatusText = (() => {
+    const rows = plan.otherStatus;
+    const at = mapping.indexOf('status');
+    const status = (r: number) => {
+      const v = table.rows[r]?.[at];
+      const t = (typeof v === 'string' ? (table.format === 'csv' ? fromText(v) : v) : '').replace(/\s+/g, ' ').trim();
+      return t.length > STATUS_CHARS ? `${t.slice(0, STATUS_CHARS - 1)}…` : t;
+    };
+    const says = rows.map((r, i) => `${i ? recordName(table, r).toLowerCase() : recordName(table, r)} says “${status(r)}”`);
+    const which =
+      rows.length <= OTHER_STATUS_SHOWN
+        ? says.length > 1
+          ? `${says.slice(0, -1).join(', ')} and ${says.at(-1)}`
+          : (says[0] ?? '')
+        : counted(rows.length, table.format === 'csv' ? 'row' : 'record', table.format === 'csv' ? 'rows' : 'records');
+    return `${which}, ${rows.length > 1 ? 'each ' : ''}a draft until you publish it`;
   })();
   // Only updating meets these problems: skipping the entries already here is the other way past them, said as one.
   const skipBy =
@@ -743,6 +765,11 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
               plan.shortened.length > 0 && [
                 plan.shortened.length === 1 ? 'Title shortened' : 'Titles shortened',
                 <span data-testid="record-import-shortened">{shortenedText}</span>
+              ],
+            !blocked &&
+              plan.otherStatus.length > 0 && [
+                plan.otherStatus.length === 1 ? 'Status not known' : 'Statuses not known',
+                <span data-testid="record-import-other-status">{otherStatusText}</span>
               ],
             leftOut.length > 0 && ['Not from the file', `${leftOut.join(', ')}, chosen in the editor`]
           ],

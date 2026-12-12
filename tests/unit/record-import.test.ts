@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import webflowPosts from './fixtures/webflow/blog-posts.csv?raw';
+import notionPosts from './fixtures/notion/posts.csv?raw';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -1277,8 +1278,8 @@ describe('groupings, dates, authors and status (#2129)', () => {
       ['A', 'maybe', '03/02/2025', '2025-02-30', 'x'.repeat(81), 'y'.repeat(81)],
       ['B', 'yes', '', '', '', '']
     ]);
+    // “maybe” is a status the import doesn't know: a draft (#5641), never a problem of its own.
     expect(p.problems).toEqual([
-      'Row 2, status: “maybe” is not published or draft.',
       'Row 2, publishedAt: “03/02/2025” is not a date written YYYY-MM-DD, such as 2026-11-18.',
       'Row 2, updatedAt: “2025-02-30” is not a date written YYYY-MM-DD, such as 2026-11-18.',
       `Row 2, author: the author “${'x'.repeat(40)}…” is longer than 80 characters.`,
@@ -1722,6 +1723,20 @@ describe('a Webflow CMS export (#5393)', () => {
     expect(entry(landed(s, p), 'tomatoes-on-a-balcony').draft).toBe(true);
   });
 
+  it('reads a Published On written as Notion writes a date as published, read or not, as its day (#5641)', () => {
+    const rows = parseRows();
+    rows[rows.findIndex((r) => r[1] === 'tomatoes-on-a-balcony')][9] = 'March 3, 2026';
+    const t = readCsvTable('posts.csv', csvText([table().columns, ...rows]));
+    const s = journal();
+    const read = planned(s, 'skip', t);
+    expect([read.problems, read.defaulted]).toEqual([[], 0]);
+    expect(entry(landed(s, read), 'tomatoes-on-a-balcony')).toMatchObject({ draft: false, publishedAt: '2026-03-03' });
+    const mapping = suggestMapping(s.collections.journal, t.columns).map((m) => (m === 'publishedAt' ? null : m));
+    const left = planRecordImport(s, 'journal', t, mapping, 'skip');
+    expect([left.problems, left.defaulted]).toEqual([[], 0]);
+    expect(entry(landed(s, left), 'tomatoes-on-a-balcony').draft).toBe(false);
+  });
+
   it('leaves a draft already here a draft when Webflow has only queued it', () => {
     const s = landed(journal(), planned(journal()));
     const rows = parseRows();
@@ -2064,5 +2079,187 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     expect(p.problems).toEqual([
       'The file gives 501 pictures to download, and one import downloads at most 500: split it into smaller files.'
     ]);
+  });
+});
+
+describe('a Notion database export (#5641)', () => {
+  /** A Business site with Posts: records filed under categories and tags, with a date field with a time of day and one without, at /posts/. */
+  function posts(): ProjectState {
+    const s = createStarterState('business', 'Hillside Notes', false);
+    return applyOperations(s, [
+      {
+        type: 'collection.create',
+        collectionId: 'posts',
+        name: 'Posts',
+        kind: 'structured',
+        hasBody: false,
+        pages: { detail: true, archive: true },
+        route: '/posts/',
+        fields: {
+          held: { type: 'date', label: 'Held on', default: '', time: true },
+          day: { type: 'date', label: 'Day', default: '' }
+        }
+      }
+    ] as EditOperation[]).state;
+  }
+  /** Notion's own export of every row of the reference posts' database, as it comes (#5642): a byte order mark, its dates spelled out. */
+  const table = () => readCsvTable('Posts 434e45048dd081c3ae46f7b80f92585b_all.csv', notionPosts);
+  const planned = (s: ProjectState, existing: 'skip' | 'update' = 'skip', t = table()) =>
+    planRecordImport(s, 'posts', t, suggestMapping(s.collections.posts, t.columns), existing);
+  const entry = (s: ProjectState, slug: string) => Object.values(s.collections.posts.entries).find((e) => e.slug === slug)!;
+  const landed = (s: ProjectState, p: ReturnType<typeof planned>) =>
+    applyOperations(
+      s,
+      p.records.map((r) => r.op)
+    ).state;
+
+  it('imports every row as it comes, dated as Notion dates it, its long title shortened', () => {
+    const s = posts();
+    const t = table();
+    expect(suggestMapping(s.collections.posts, t.columns)).toEqual([
+      'title',
+      null,
+      'terms:categories',
+      'publishedAt',
+      'excerpt',
+      'slug',
+      'status',
+      'terms:tags'
+    ]);
+    const p = planned(s);
+    expect(p.problems).toEqual([]);
+    expect([p.creates, p.published, p.defaulted]).toEqual([15, 12, 0]);
+    expect(p.shortened).toEqual([5]);
+    const after = landed(s, p);
+    expect(entry(after, 'compost-heap')).toMatchObject({ title: 'Starting a compost heap', publishedAt: '2026-03-03', draft: false });
+    expect(entry(after, 'harvest-supper').publishedAt).toBe('2025-09-27');
+    expect(entry(after, 'winter-plans')).toMatchObject({ publishedAt: '2026-11-30', draft: true });
+  });
+
+  it('imports a status other than published or draft as a draft, whatever new entries are imported as, and names its rows', () => {
+    const s = posts();
+    const t = table();
+    const p = planRecordImport(s, 'posts', t, suggestMapping(s.collections.posts, t.columns), 'skip', { newStatus: 'published' });
+    expect(p.problems).toEqual([]);
+    // Private and Scheduled: off the website until their author publishes them.
+    expect(p.otherStatus).toEqual([6, 12]);
+    const after = landed(s, p);
+    expect(entry(after, 'members-shed-key').draft).toBe(true);
+    expect(entry(after, 'spring-fair-2027')).toMatchObject({ draft: true, publishedAt: '2027-03-01' });
+    // Read again to update, a published entry the file now gives another status is taken off the website, and said.
+    const here = landed(s, planned(s));
+    const rows = table().rows.map((r) => [...r]);
+    rows[0][6] = 'In progress';
+    const again = planned(here, 'update', { ...t, rows });
+    expect([again.problems, again.unpublishing, again.otherStatus]).toEqual([[], 1, [0]]);
+    expect(entry(landed(here, again), 'compost-heap').draft).toBe(true);
+  });
+
+  it('gives a record with a blank status the import’s choice beside one whose status it doesn’t know', () => {
+    const s = posts();
+    const t = readCsvTable(
+      'mixed.csv',
+      csvText([
+        ['Title', 'Status'],
+        ['Blank', ''],
+        ['Private', 'Private'],
+        ['Archived', 'Not started']
+      ])
+    );
+    const p = planRecordImport(s, 'posts', t, ['title', 'status'], 'skip', { newStatus: 'published' });
+    expect([p.problems, p.defaulted, p.published, p.otherStatus]).toEqual([[], 1, 1, [1, 2]]);
+    expect(p.records.map((r) => (r.op as { draft?: boolean }).draft)).toEqual([false, undefined, undefined]);
+    // Archived, a record is a draft whatever its status says: its status is not what made it one.
+    const archived = readCsvTable(
+      'archived.csv',
+      csvText([
+        ['Title', 'Status', 'Archived'],
+        ['Kept', 'Private', 'true']
+      ])
+    );
+    expect(planRecordImport(s, 'posts', archived, ['title', 'status', 'archived'], 'skip').otherStatus).toEqual([]);
+  });
+
+  it('still refuses a yes or no that says nothing, and anything but published or draft under a column named for one', () => {
+    const s = posts();
+    const t = readCsvTable(
+      'flags.csv',
+      csvText([
+        ['Title', 'Status', 'Draft', 'Published'],
+        ['Yes', 'yes', '', ''],
+        ['Flase', '', 'flase', ''],
+        ['Private', '', '', 'Private']
+      ])
+    );
+    for (const [i, column] of [
+      [1, 'Status'],
+      [2, 'Draft'],
+      [3, 'Published']
+    ] as const) {
+      const mapping: RecordMapping = ['title', null, null, null];
+      mapping[i] = 'status';
+      expect(planRecordImport(s, 'posts', t, mapping, 'skip').problems).toEqual([
+        `Row ${i + 1}, ${column}: “${t.rows[i - 1][i]}” is not published or draft.`
+      ]);
+    }
+    // A status that is not text is no status's words.
+    const p = planRecordImport(
+      s,
+      'posts',
+      readJsonTable('p.json', '[{"title": "A", "status": 42}, {"title": "B", "status": "Private"}]'),
+      ['title', 'status'],
+      'skip'
+    );
+    expect([p.problems, p.otherStatus]).toEqual([['Record 1, status: “42” is not published or draft.'], [1]]);
+  });
+
+  it('reads the dates and times Notion writes, a range by its start', () => {
+    const s = posts();
+    const cases: Array<[string, string, string]> = [
+      ['March 3, 2026', '2026-03-03', '2026-03-03'],
+      ['February 01, 2024', '2024-02-01', '2024-02-01'],
+      ['Sep 26, 2024 12:51 AM', '2024-09-26', '2024-09-26T00:51'],
+      ['February 1, 2024 7:00 PM (GMT+1)', '2024-02-01', '2024-02-01T19:00'],
+      ['March 3, 2026 09:41', '2026-03-03', '2026-03-03T09:41'],
+      ['December 31, 2025 12:00 PM (GMT-5:30)', '2025-12-31', '2025-12-31T12:00'],
+      ['March 3, 2026 → March 5, 2026', '2026-03-03', '2026-03-03'],
+      ['February 1, 2024 7:00 AM (GMT+1) → 8 AM', '2024-02-01', '2024-02-01T07:00']
+    ];
+    const t = readCsvTable(
+      'dates.csv',
+      csvText([['Title', 'Date', 'Last edited', 'Held on', 'Day'], ...cases.map(([cell], i) => [`Post ${i}`, cell, cell, cell, cell])])
+    );
+    const p = planRecordImport(s, 'posts', t, ['title', 'publishedAt', 'updatedAt', 'field:held', 'field:day'], 'skip');
+    expect(p.problems).toEqual([]);
+    expect(p.records.map((r) => r.op)).toEqual(
+      cases.map(([, day, held]) => expect.objectContaining({ publishedAt: day, updatedAt: day, values: { held, day } }))
+    );
+  });
+
+  it('refuses a spelled date that is no day, or a time that is no time', () => {
+    const s = posts();
+    const bad = [
+      'February 30, 2026',
+      'Marchy 3, 2026',
+      'March 3, 26',
+      'March 3, 2026 13:00 PM',
+      'March 3, 2026 0:30 AM',
+      'March 3, 2026 9:61 AM',
+      'March 3, 2026 24:00',
+      'March 3, 2026 9',
+      'March 3, 2026 9:00 AM (GMT+99:99)',
+      'March 3, 2026 9:00 AM (GMT+15)',
+      'March 3, 2026 → ',
+      'March 3, 2026 → garbage',
+      // A range's end is a day there is, and is only a time of day after a start with one.
+      'March 3, 2026 → February 30, 2026',
+      'March 3, 2026 → 8 AM',
+      'March 3, 2026 7:00 AM → 8 AM → 9 AM'
+    ];
+    const t = readCsvTable('dates.csv', csvText([['Title', 'Date'], ...bad.map((cell, i) => [`Post ${i}`, cell])]));
+    const p = planRecordImport(s, 'posts', t, ['title', 'publishedAt'], 'skip');
+    expect(p.problems).toEqual(
+      bad.map((cell, i) => `Row ${i + 2}, Date: “${cell.trim()}” is not a date written YYYY-MM-DD, such as 2026-11-18.`)
+    );
   });
 });
