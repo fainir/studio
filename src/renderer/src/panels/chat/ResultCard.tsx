@@ -39,6 +39,7 @@ import {
 import { summaryNow, turnState } from '@shared/turns';
 import { PROVIDER_BILLING_URLS } from '@shared/links';
 import { TurnPictures } from '../../components/TurnPictures';
+import { Tooltip } from '../../components/Tooltip';
 import { CopyText } from '../../components/CopyText';
 import { Facts } from '../../components/ui';
 import { summaryOf, outcome, TokenCount } from './turn';
@@ -80,7 +81,7 @@ export function ResultCard({
   onReview: (entryId: string, items?: string[]) => void;
   onContinue?: () => void;
   onRetry?: () => void;
-  /** The note Continue and Try again are read with: what goes with them, when that is news to the model. */
+  /** The note Continue and Resend now are read with: what goes with them, when that is news to the model. */
   continueNote?: string;
   /** Continue's words, when the request it carries on reaches further than the composer does now. */
   continueLabel?: string;
@@ -212,12 +213,17 @@ export function ResultCard({
         .filter(Boolean)
         .join(', ')
     : passes.length
-      ? `${passes.length} ${passes.length === 1 ? 'check' : 'checks'} passed`
+      ? `${passes.length} ${passes.length === 1 ? 'check' : 'checks'}`
       : '';
+  const passed = !exceptions && passes.length > 0;
+  const stepsText = steps.length ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : '';
   const checkCount = issues.length + unverified.length + passes.length;
   // A failed, stopped or undone turn can be tried again from its original request, while there is a composer to write in.
-  // Not beside Open billing: rewording the request cannot add credit, and Try again sends it once there is some.
-  const retryable = (failedOrStopped || reverted) && canCompose && !billingUrl;
+  // Not beside Open billing: rewording the request cannot add credit, and Resend now sends it once there is some.
+  // An edit the AI reported but never applied is recorded as no changes with an issue. Give it a way back to
+  // the draft too, without offering another request on a clean inspection or a read-only answer.
+  const unapplied = r.status === 'no-changes' && !r.ask && !r.needs && !m.guest && issues.length > 0;
+  const retryable = (failedOrStopped || reverted || unapplied) && canCompose && !billingUrl;
   const retry = () => putRequestBack(m);
   // Copy is for what the AI wrote: not the app's own words for a request stopped before it said anything, and not an
   // undone turn's report until it is opened.
@@ -229,6 +235,13 @@ export function ResultCard({
   // Undo all is in the list of the turn's changes, while it is shown (#4549).
   const footUndo = r.canUndo && undoable && !rowsShown;
   const inlineRetry = quiet && retryable && !footUndo && !reviewEntry && !repair && !onContinue && !onRetry && !edition;
+  const editRequest = retryable && (
+    <Tooltip label="Edit and try again" state="Review the original request before sending">
+      <button className={inlineRetry ? 'btn btn-sm btn-ghost turn-retry' : 'btn btn-sm'} onClick={() => void retry()}>
+        <Pencil /> Edit and try again
+      </button>
+    </Tooltip>
+  );
   return (
     <div className={`result-card ${r.status}${quiet ? ' settled' : ''}${reverted ? ' reverted' : ''}`}>
       <div className="result-head">
@@ -410,12 +423,17 @@ export function ResultCard({
               <button
                 ref={stepsToggle}
                 className="reply-toggle"
+                aria-label={[passed ? `${checksText} passed` : checksText, stepsText].filter(Boolean).join(', ')}
                 aria-expanded={open}
                 aria-controls={stepsId}
                 onClick={() => setOpen(!open)}
               >
                 <span className="reply-label">
-                  {[checksText, steps.length ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(', ')}
+                  {passed && <Check aria-hidden="true" className="turn-check-mark" />}
+                  {checksText}
+                  {passed && <span className="turn-check-word"> passed</span>}
+                  {checksText && stepsText ? ', ' : ''}
+                  {stepsText}
                 </span>
                 <ChevronDown className="caret" aria-hidden="true" />
               </button>
@@ -429,13 +447,7 @@ export function ResultCard({
               </span>
             )}
             {/* An older card's way back has a row of its own under the rest, and comes after it in the keyboard's order too. */}
-            {inlineRetry && (
-              <span className="turn-retry-row">
-                <button className="btn btn-sm btn-ghost turn-retry" onClick={() => void retry()}>
-                  <Pencil /> Edit and try again
-                </button>
-              </span>
-            )}
+            {inlineRetry && <span className="turn-retry-row">{editRequest}</span>}
           </div>
         )}
         {open && (
@@ -534,9 +546,11 @@ export function ResultCard({
           {/* The same request again, once the setup is fixed: nothing to retype. It too is sent at once, so it is read
               with the same note as Continue. */}
           {onRetry && (
-            <button className="btn btn-sm" onClick={onRetry} aria-describedby={continueNote}>
-              <RefreshCw /> Try again
-            </button>
+            <Tooltip label="Resend now" state="Send the original request again and keep your current draft">
+              <button className="btn btn-sm" onClick={onRetry} aria-describedby={continueNote}>
+                <RefreshCw /> Resend now
+              </button>
+            </Tooltip>
           )}
           {footUndo && (
             <button className="btn btn-sm" onClick={() => onUndo(m.runId!)}>
@@ -549,11 +563,7 @@ export function ResultCard({
               <History /> Review in history
             </button>
           )}
-          {retryable && (
-            <button className="btn btn-sm" onClick={() => void retry()}>
-              <Pencil /> Edit and try again
-            </button>
-          )}
+          {editRequest}
         </div>
       )}
     </div>

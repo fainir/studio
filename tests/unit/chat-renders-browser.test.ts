@@ -575,6 +575,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     ]);
     // Open goes to the page in the editor.
     expect(await list.getByRole('button', { name: 'Open Home' }).count()).toBe(1);
+    expect(await list.getByRole('button', { name: 'Open Home' }).innerText()).toBe('Open');
 
     // The newest step's Undo all is History's own Undo; the bulk action sits over the list, not in the card's foot.
     expect(await live.locator('.result-foot').getByRole('button', { name: 'Undo all' }).count()).toBe(0);
@@ -2210,6 +2211,19 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.answer')")).toEqual([]);
     expect(await page.evaluate('so.confirming()')).toBeNull();
     expect(await box.inputValue()).toBe('/clear');
+  });
+
+  it('brings an unapplied edit back to the composer without sending, leaving ordinary answers alone', async () => {
+    await page.evaluate("so.ended('no-changes')");
+    const retry = page.locator('[data-message-id="m_live"]').getByRole('button', { name: 'Edit and try again' });
+    await page.evaluate('so.result({ ask: false })');
+    expect(await retry.count()).toBe(0);
+    await page.evaluate("so.result({ ask: true, checks: [{ status: 'issue', text: 'Broken link.' }] })");
+    expect(await retry.count()).toBe(0);
+    await page.evaluate("so.result({ ask: false, checks: [{ status: 'issue', text: 'No change was made.' }] })");
+    await retry.click();
+    await expect.poll(() => page.evaluate('so.draft()')).toBe('And the last one?');
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
   });
 
   it('offers the billing page, not a rewrite of the request, when the account has no credit (#3388)', async () => {

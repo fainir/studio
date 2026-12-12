@@ -1,5 +1,5 @@
 import { useEffect, useId, useReducer, useRef, useState } from 'react';
-import { Check, ChevronRight, RotateCcw, SquareArrowOutUpRight } from 'lucide-react';
+import { Check, ChevronRight, RotateCcw } from 'lucide-react';
 import type { AiTurnChanges, AiTurnRow, ChatChange, ProjectSnapshot } from '@shared/api';
 import type { ApplyResult } from '@shared/ops';
 import { itemsUndone } from '@shared/turns';
@@ -286,21 +286,19 @@ function TurnRow({
           {/* Spaces between the parts keep the button's name in words; the row's layout spaces them on screen. */}
           <ChevronRight className="caret" aria-hidden="true" />
           <span className="turn-row-name">{row.name}</span> <span className="turn-row-kind">{rowKindText(row)}</span>{' '}
-          <Counts counts={rowCounts(row)} />
-        </button>
-        <span className="turn-row-actions">
+          <Counts counts={rowCounts(row)} />{' '}
           {/* Where the change stands is plain status, the neutral badge: green is the shared header and footer's. */}
           {standing !== 'pending' ? (
             <span className="badge turn-row-state">{STANDING_LABEL[standing]}</span>
           ) : (
             <span className="sr-only">{STANDING_LABEL[standing]}</span>
           )}
+        </button>
+        <span className="turn-row-actions">
           {!gone && target && canOpen(target) && (
-            <Tooltip label="Open">
-              <button className="btn btn-sm btn-ghost" aria-label={`Open ${row.name}`} onClick={() => openChange(target)}>
-                <SquareArrowOutUpRight aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <button className="btn btn-sm turn-row-open" aria-label={`Open ${row.name}`} onClick={() => openChange(target)}>
+              Open
+            </button>
           )}
           {standing === 'pending' && (
             <button className="btn btn-sm" disabled={off} aria-label={`Keep ${row.name}`} onClick={onKeep}>
@@ -309,7 +307,7 @@ function TurnRow({
           )}
           {!gone && (
             <Tooltip state={whole ? 'Goes back only with the whole turn: opens the review in History.' : undefined}>
-              <button className="btn btn-sm" disabled={off} aria-label={`Undo ${row.name}`} onClick={onUndo}>
+              <button className="btn btn-sm btn-ghost" disabled={off} aria-label={`Undo ${row.name}`} onClick={onUndo}>
                 Undo
               </button>
             </Tooltip>

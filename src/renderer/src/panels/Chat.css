@@ -915,6 +915,33 @@
   .result-body > .turn-foot {
     margin-top: -2px;
   }
+  .turn-check-mark {
+    display: none;
+  }
+  /* Keep a routine all-clear, its steps, Copy and Branch together on a narrow card. The toggle's accessible
+     name always includes "passed". Issues and checks that couldn't run are always said in full. */
+  @container result-body (width < 286px) {
+    .turn-foot {
+      column-gap: 4px;
+    }
+    .turn-foot-end {
+      gap: 2px;
+    }
+    .turn-foot .reply-toggle {
+      padding-inline-end: 3px;
+      gap: 3px;
+    }
+    .turn-check-mark {
+      display: inline;
+      width: 12px;
+      height: 12px;
+      margin-inline-end: 3px;
+      vertical-align: -2px;
+    }
+    .turn-check-word {
+      display: none;
+    }
+  }
   .reply-foot .result-usage {
     color: var(--text-3);
     white-space: normal;
@@ -1593,7 +1620,7 @@
   .turn-row-head {
     display: flex;
     align-items: flex-start;
-    gap: 6px;
+    gap: 2px;
     border-radius: var(--r-sm);
   }
   .turn-row-head:hover {
@@ -1603,12 +1630,12 @@
     display: flex;
     flex: 1;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 8px;
+    align-items: center;
+    gap: 2px 5px;
     min-width: 0;
     min-height: 28px;
     padding-block: 5px;
-    padding-inline: 22px 0;
+    padding-inline: 20px 0;
     position: relative;
     border: 0;
     border-radius: var(--r-sm);
@@ -1637,6 +1664,12 @@
   }
   .turn-row-kind {
     color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  @container result-body (width < 354px) {
+    .turn-row-name {
+      flex-basis: 100%;
+    }
   }
   .turn-row.undone .turn-row-name {
     color: var(--text-2);
@@ -1646,13 +1679,15 @@
     display: inline-flex;
     flex: none;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     padding-block: 4px;
-    padding-inline: 0 6px;
+    padding-inline: 0 4px;
   }
-  .turn-row-actions .btn svg {
-    width: 13px;
-    height: 13px;
+  .turn-row-actions .btn {
+    padding-inline: 6px;
+  }
+  .turn-row-actions .turn-row-open {
+    color: var(--accent-text);
   }
   .turn-row-diff {
     display: flex;
