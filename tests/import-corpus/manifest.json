@@ -314,6 +314,74 @@
       }
     },
     {
+      "path": "tests/import-corpus/webflow/hillside-notes.webflow.zip",
+      "reader": "file",
+      "expect": {
+        "posts": 0,
+        "pages": 10,
+        "pictures": 2,
+        "missingPictures": 0,
+        "skipped": [
+          "1 script (js/webflow.js): the pages are made in SiteOrigin Builder, so the old site’s scripts don’t come with them.",
+          "4 other files that no page shows or links to (images/beds-p-500.jpeg, images/beds-p-800.jpeg, images/favicon.ico, images/webclip.png): they stay in the ZIP file."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/webflow/Hillside Notes - Authors - 6b1da73083f5f438210f237c.csv",
+      "reader": "webflow-csv",
+      "expect": {
+        "webflow": true,
+        "entries": 3,
+        "published": 0,
+        "drafts": 3,
+        "richText": 0,
+        "pictures": 0
+      }
+    },
+    {
+      "path": "tests/import-corpus/webflow/Hillside Notes - Categories - 6b1da7e06488428f0ba301f8.csv",
+      "reader": "webflow-csv",
+      "expect": {
+        "webflow": true,
+        "entries": 4,
+        "published": 0,
+        "drafts": 4,
+        "richText": 0,
+        "pictures": 0
+      }
+    },
+    {
+      "path": "tests/import-corpus/webflow/Hillside Notes - Tags - 6b1da79dda8477fbb0a19812.csv",
+      "reader": "webflow-csv",
+      "expect": {
+        "webflow": true,
+        "entries": 16,
+        "published": 0,
+        "drafts": 16,
+        "richText": 0,
+        "pictures": 0
+      }
+    },
+    {
+      "path": "tests/import-corpus/webflow/designer-visit.json",
+      "reader": "webflow-paste",
+      "expect": {
+        "elements": 3,
+        "pictures": 0,
+        "skipped": "Left out 1 other element."
+      }
+    },
+    {
+      "path": "tests/import-corpus/webflow/designer-visit.web-custom-data.bin",
+      "reader": "webflow-paste",
+      "expect": {
+        "elements": 3,
+        "pictures": 0,
+        "skipped": "Left out 1 other element."
+      }
+    },
+    {
       "path": "tests/import-corpus/saved-pages/harbour-bakery",
       "reader": "web-address",
       "address": "https://harbour-bakery.example.com/",
