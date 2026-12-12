@@ -29,6 +29,7 @@ import { arrange, type ConversationOrganization } from '@shared/conversation-org
 import { plainMentions } from '@shared/chat-mentions';
 import { api, errorText, getState, noteUnread, toast, useStore } from '../../store';
 import { renamedConversation } from '../../lib/conversation-edits';
+import { handoffTarget } from '../../lib/branch-handoff';
 import { Tooltip } from '../../components/Tooltip';
 import { openMenus, Spinner, useMenu, type MenuItem } from '../../components/ui';
 import { isImeComposing } from '../../lib/ime';
@@ -429,7 +430,7 @@ function SwitcherPopover({
     const queued = queueLabel(queues, c.id);
     const onCanvas = branched && c.id === owner;
     const about = relation || glance || draft || queued || onCanvas;
-    const mention = l?.parentDeleted ? `Mention “${c.title}” in a new chat` : `Mention “${c.title}” in its parent’s draft`;
+    const mention = l?.parentDeleted || !parent ? `Mention “${c.title}” in a new chat` : `Mention “${c.title}” in its parent’s draft`;
     // Named by its state, then its title (and how many branches it holds), so one waiting for an answer says so before
     // a long title does; described by whether it is pinned, when it was last active and how it is related: never by the
     // hand-off button's words, which are that button's own.
@@ -563,6 +564,7 @@ function SwitcherPopover({
 
   // A fork still being made has nothing finished to hand on yet, from the keyboard as from its row.
   const subjectRun = handOffSubject ? Object.values(runs).find((x) => x.conversationId === handOffSubject.id) : undefined;
+  const handToNew = handOffSubject && handoffTarget(handOffSubject, list)?.kind === 'new';
   const subjectBusy =
     handOffSubject && subjectRun && runLabel(handOffSubject.id, subjectRun) ? `“${handOffSubject.title}” is still being made` : null;
 
@@ -808,14 +810,12 @@ function SwitcherPopover({
         {onHandOff &&
           handOffSubject &&
           action(
-            'Hand off to parent',
+            handToNew ? 'Hand off to new chat' : 'Hand off to parent',
             <CornerLeftUp aria-hidden="true" />,
             switchBlocked ?? subjectBusy,
             () => onHandOff(handOffSubject, list),
             'handoff',
-            handOffSubject.lineage?.parentDeleted
-              ? 'Mention this branch in a new chat. Its parent was deleted.'
-              : 'Mention this branch in its parent’s draft.',
+            handToNew ? 'Mention this branch in a new chat. Its parent was deleted.' : 'Mention this branch in its parent’s draft.',
             `Mention “${handOffSubject.title}” without sending a message or merging changes`
           )}
         {action('Find, rename or delete…', <Search aria-hidden="true" />, manageBlocked, onManage, 'manage')}
@@ -1156,7 +1156,7 @@ export function LineageBar({
       <button
         type="button"
         className="link-btn chat-lineage-handoff"
-        aria-label="Hand off to parent"
+        aria-label={from.deleted ? 'Hand off to new chat' : 'Hand off to parent'}
         aria-disabled={handOffWhy ? true : undefined}
         data-lineage-handoff
         onClick={() => (handOffWhy ? toast(handOffWhy, 'info') : onHandOff())}

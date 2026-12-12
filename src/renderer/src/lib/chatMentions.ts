@@ -480,6 +480,17 @@ export interface ShownDraft {
   mentions: ShownMention[];
 }
 
+/** A handoff or a combination of branches, still waiting for the author's own words. */
+export function onlyChatReferences(shown: ShownDraft): boolean {
+  if (!shown.mentions.length) return false;
+  let at = 0;
+  for (const m of shown.mentions) {
+    if (m.mention.kind !== 'conversation' || shown.text.slice(at, m.start).trim()) return false;
+    at = m.end;
+  }
+  return !shown.text.slice(at).trim();
+}
+
 /** The box's text for a draft: each token as `@` and its name, so no kind or ID is ever in the box. */
 export function shownDraft(draft: string): ShownDraft {
   let text = '';

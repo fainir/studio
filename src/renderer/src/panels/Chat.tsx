@@ -257,6 +257,7 @@ import {
   mentionMenuShows,
   mentionOptions,
   mentionQuery,
+  onlyChatReferences,
   shownDraft,
   shownOffset,
   swapMentionEdit,
@@ -814,6 +815,7 @@ export function Chat() {
   // so a copy pastes back into the same project after it is opened again, and into no other.
   const mentionBox = useMentionBox(boxDraft, conversation?.id, snap ? `${snap.dir}\n${snap.state.manifest?.projectId ?? ''}` : null);
   const boxText = asking ? answerText : mentionBox.shown.text;
+  const needsInstructions = !asking && onlyChatReferences(mentionBox.shown);
   /**
    * Dictation into the message (#4536): the composer's microphone. Its words are written as the author's own edits of
    * the box (each one step of its Undo), and what is still being said is only painted at the caret. The edits it
@@ -5717,6 +5719,7 @@ export function Chat() {
                   ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}`
                   : [
                       `${headroomId}-sends`,
+                      needsInstructions ? `${headroomId}-instructions` : '',
                       steerWhy ? `${headroomId}-steer-why` : '',
                       `${headroomId}-keys`,
                       chipKeys ? `${headroomId}-chips` : '',
@@ -5954,6 +5957,15 @@ export function Chat() {
               </div>
             )}
           </div>
+          {needsInstructions && (
+            <p className="composer-instructions" id={`${headroomId}-instructions`}>
+              {askMode
+                ? 'Add your question about the design.'
+                : mentionBox.shown.mentions.length > 1
+                  ? 'Describe what to bring over from each chat.'
+                  : 'Describe what to bring over from this chat.'}
+            </p>
+          )}
           {/* What goes with the message, under it: what it applies to, then its images. While a question waits, the
               composer only answers it, and both come back afterwards. */}
           {/* What goes with the message, under its text: its images and documents, then its text files. */}

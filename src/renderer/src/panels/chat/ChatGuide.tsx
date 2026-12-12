@@ -146,8 +146,8 @@ function GuideDialog({ onClose }: { onClose: () => void }) {
             choose individual changes. Trying multiple variations sends a request for each.
           </Tip>
           <Tip icon={<CornerLeftUp />} title="Pass an idea to the parent chat">
-            <strong>Hand off</strong> puts a mention of the branch in its parent’s draft. You can add instructions before sending. The
-            designs stay separate.
+            <strong>Hand off</strong> mentions the branch in its parent’s draft, or in a new chat if the parent was deleted. Tell the AI
+            what to bring over. The designs stay separate.
           </Tip>
         </div>
       </div>

@@ -1241,6 +1241,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.waitForFunction("so.shown() === 'c_r'");
       expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_fork'], ['c_r']]);
       expect(await page.evaluate("so.draft('c_r')")).toBe('Bring back @[Coastal palette](conversation:c_fork) ');
+      expect(await page.locator('.composer-instructions').count()).toBe(0);
       expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([]);
     });
 
@@ -1685,11 +1686,22 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.locator('.chat-lineage-text').innerText()).toBe('From “Renders”, since deleted, at reply 20');
       expect(await page.locator('.chat-lineage-parent').count()).toBe(0);
       // Its work is handed to a new conversation instead (#5178), the fork named in its message box.
-      await page.locator('.chat-lineage').getByRole('button', { name: 'Hand off to parent' }).click();
+      await trigger().click();
+      const actions = page.getByRole('group', { name: 'Conversation actions' });
+      await actions.getByRole('button', { name: 'Hand off to new chat' }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('.chat-lineage').getByRole('button', { name: 'Hand off to new chat' }).click();
       await page.waitForFunction("so.shown() === 'c_new'");
       expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
       expect(await page.evaluate("so.calls('ai.openConversation')")).not.toContainEqual(['c_r']);
       expect(await page.evaluate("so.draft('c_new')")).toBe('@[Coastal palette](conversation:c_fork) ');
+      expect(await page.locator('.composer-instructions').innerText()).toBe('Add your question about the design.');
+      await page.evaluate("so.setChatMode('edit')");
+      expect(await page.locator('.composer-instructions').innerText()).toContain('Describe what to bring over');
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.press('End');
+      await box.press('a');
+      expect(await page.locator('.composer-instructions').count()).toBe(0);
     });
 
     it('opens a branch picked while a change to the site is still being saved only once it has landed (#5403)', async () => {

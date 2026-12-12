@@ -36,6 +36,7 @@ import {
   mentionMenuShows,
   mentionOptions,
   mentionQuery,
+  onlyChatReferences,
   shownDraft,
   shownOffset,
   swapMentionEdit,
@@ -345,6 +346,14 @@ describe('the box shows each mention by its name (#4187)', () => {
   const H = mentionToken(hero);
   const P = mentionToken(pricing);
   const draft = `Move ${H} above ${P} now`;
+
+  it('prompts for instructions only while the draft contains just conversation references', () => {
+    const first = mentionToken({ kind: 'conversation', conversationId: 'c_a', label: 'Try new colors' });
+    const second = mentionToken({ kind: 'conversation', conversationId: 'c_b', label: 'Clean lines' });
+    expect(onlyChatReferences(shownDraft(` ${first} \n ${second} `))).toBe(true);
+    for (const text of ['', 'Try new colors', P, `${first} ${H}`, `Use ${first}`, `${first} and ${second}`, `${first} please`])
+      expect(onlyChatReferences(shownDraft(text))).toBe(false);
+  });
 
   it('shows a token as @ and its name, with no kind or ID, and finds each offset in both', () => {
     const shown = shownDraft(draft);
