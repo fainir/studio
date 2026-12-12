@@ -354,6 +354,16 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     expect(keptWithQueue({}, {}, {}, queue, 'w1').drafts).toEqual({ c1: 'Now the footer' });
   });
 
+  it('restores the queued edit target, and requires a new choice if the recovered draft combines different ones', () => {
+    const target = { key: 'home', label: 'Home', pageId: 'pg_home' };
+    const first = queued({ target });
+    const second = queued({ id: 'q2', target: { key: 'about', label: 'About', pageId: 'pg_about' } });
+    const saved = (items: QueuedMessage[]) => keptWithQueue({}, {}, {}, { c1: line({ items }) }, 'w1').preferences.c1;
+    expect(saved([first]).target).toEqual(target);
+    expect(saved([first, second]).target).toEqual({ key: 'mixed', label: 'several different targets' });
+    expect(saved([first, queued({ context: { ...first.context, mode: 'ask' } })])).toEqual({ mode: 'ask', pageOnly: true });
+  });
+
   it('recovers a combined draft as read-only if it contains a queued or unsent question', () => {
     const ask = queued({ context: { ...queued().context, mode: 'ask' } });
     const queue = { c1: line({ items: [queued(), ask] }) };

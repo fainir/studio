@@ -1273,7 +1273,7 @@ export interface LocalWorkspaceState {
   /** Unsent AI messages, keyed by the conversation they were written in. */
   chatDrafts?: Record<string, string>;
   /** What each unsent message may do, even after another conversation switches between Ask and Edit. */
-  chatDraftSettings?: Record<string, { mode: ChatMode; pageOnly?: true }>;
+  chatDraftSettings?: Record<string, { mode: ChatMode; pageOnly?: true; target?: ChatDraftTarget }>;
   /** Library images attached to those unsent messages, by asset ID, keyed the same way. */
   chatImages?: Record<string, string[]>;
   /** Text files attached to those unsent messages (#1925), keyed the same way: kept whole, since nothing else holds them. */
@@ -2274,6 +2274,15 @@ export type RunStatus =
 
 /** edit: the AI may change the site. ask: a read-only question; the AI reads the site and changes nothing. */
 export type ChatMode = 'edit' | 'ask';
+
+/** The edit target the author saw when leaving a draft. A reminder, never permission to send or to widen scope. */
+export interface ChatDraftTarget {
+  key: string;
+  label: string;
+  /** A page or single selection the author can return to, if it still exists. */
+  pageId?: string;
+  selection?: ElementRef;
+}
 
 /** How far an edit on a page may reach: the selected element, the page, or the whole site. */
 export type ChatEditScope = 'selection' | 'page' | 'site';

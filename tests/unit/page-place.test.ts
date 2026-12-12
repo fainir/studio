@@ -80,6 +80,22 @@ function nestedQuote() {
 }
 
 describe('the place kept for a page', () => {
+  it('can return to a named part of a code component while it still exists', () => {
+    const s = starter();
+    const home = homeOf(s);
+    const id = lastSection(s, home);
+    const def = s.components[(s.pages[home].nodes[id] as InstanceNode).definitionId];
+    expect(def.kind).toBe('code');
+    const [partId, part] = Object.entries(def.parts).find(([id]) => id !== 'root')!;
+    const selected = ref(page(home), part.nodeId, { instancePath: [id], partId });
+    expect(placeToKeep(s, home, selected)).toEqual(selected);
+    expect(selectionBack(s, home, selected, true)).toEqual(selected);
+    expect(readPlaces(s, { [home]: selected })).toEqual({ [home]: selected });
+    expect(placeToKeep(s, home, { ...selected, nodeId: 'unknown' })).toBeNull();
+    expect(placeToKeep(without(s, home, id), home, selected)).toBeNull();
+    expect(placeToKeep(s, home, { ...selected, nodeId: id, instancePath: [] })).toBeNull();
+  });
+
   it('is the element selected on the page, a shared part shown there included', () => {
     const s = starter();
     const home = homeOf(s);

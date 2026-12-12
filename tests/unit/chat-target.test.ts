@@ -6,9 +6,11 @@ import { applyOperations } from '@pipeline/apply';
 import { grantsWider, type ChatContext, type ChatMessage } from '@shared/api';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import {
+  canReturnToDraftTarget,
   chatContextFor,
   codeDesign,
   composerScope,
+  draftTarget,
   editScope,
   requestTarget,
   retryView,
@@ -117,6 +119,33 @@ function project() {
 }
 
 const enabled = { page: true, scope: 'selection' as const };
+
+describe('an edit draft left behind on the canvas', () => {
+  it('compares element IDs even when labels match, and only offers a return to that element while it exists', () => {
+    const { state, home } = project();
+    const page = state.pages[home];
+    const scope = (nodeId: string) =>
+      composerScope(state, {
+        pageId: home,
+        selection: { owner: { kind: 'page', id: home }, nodeId, instancePath: [] },
+        definitionMode: null
+      });
+    const first = page.rootIds[0];
+    const original = draftTarget(scope(first), 'selection', 'Heading');
+    expect(canReturnToDraftTarget(state, original)).toBe(true);
+    expect(draftTarget(scope(first), 'selection', 'New name').key).toBe(original.key);
+    expect(draftTarget(scope(page.rootIds[1]), 'selection', 'Heading').key).not.toBe(original.key);
+    const whole = draftTarget(scope(first), 'site', 'Whole site');
+    expect(whole.pageId).toBeUndefined();
+    expect(canReturnToDraftTarget(state, whole)).toBe(false);
+    const pageOnly = draftTarget(scope(first), 'page', 'Home');
+    expect(canReturnToDraftTarget(state, pageOnly)).toBe(true);
+    delete page.nodes[first];
+    expect(canReturnToDraftTarget(state, original)).toBe(false);
+    delete state.pages[home];
+    expect(canReturnToDraftTarget(state, pageOnly)).toBe(false);
+  });
+});
 const user = (id: string, context?: ChatContext): ChatMessage => ({
   id,
   role: 'user',

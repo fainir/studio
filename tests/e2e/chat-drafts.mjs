@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { clickPreview, createProject, eventually, launch, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('chat-drafts');
 const sites = join(WORK, 'sites');
@@ -395,6 +395,58 @@ await eventually(async () => {
   const s = await app.evaluate(() => globalThis.__sent);
   assert.equal(s.length, 2, 'the message is sent');
   assert.deepEqual(s[1].ctx.mentions, [{ kind: 'token', tokenId: 'color.accent', label: 'Accent' }]);
+});
+
+step('a heading draft cannot be sent to a shared header selected in another chat');
+await createProject(win, { name: 'Harbour House', parentDir: sites, starter: 'business', sampleImages: false });
+await openAiTab();
+const frame = win.frameLocator('.frame-box iframe');
+const heading = frame.locator('main h1').first();
+await heading.waitFor();
+await win.getByRole('button', { name: 'Rename conversation', exact: true }).click();
+const rename = win.getByRole('textbox', { name: 'Conversation name' });
+await rename.fill('Introduction');
+await rename.press('Enter');
+await eventually(async () => assert.equal(await chatTitle().textContent(), 'Introduction'));
+for (let i = 0; i < 4 && !/heading/i.test(await scopeChip().innerText()); i++) {
+  await clickPreview(win, heading);
+  await win.waitForTimeout(300);
+}
+assert.match(await scopeChip().innerText(), /heading/i);
+const headingDraft = 'Make this heading shorter';
+await type(headingDraft);
+await newChat().click();
+await composerIs('');
+await clickPreview(win, frame.locator('header a:visible').first());
+await eventually(async () => assert.match(await scopeChip().innerText(), /across pages/));
+await pick('Introduction');
+await composerIs(headingDraft);
+const changedTarget = win.getByRole('group', { name: 'Choose where to apply this draft' });
+await changedTarget.waitFor();
+assert.match(await changedTarget.innerText(), /Heading.*Header across pages/);
+const harbour = (await win.evaluate(() => window.builder.project.snapshot())).dir;
+await eventually(async () => {
+  const saved = JSON.parse(workspace(harbour));
+  const kept = saved.chatDraftSettings[saved.chatConversation];
+  assert.equal(kept.target.selection.partId, 'heading', 'the draft still belongs to the original selection');
+});
+assert.equal(await sendButton().isDisabled(), true);
+assert.equal(await win.getByRole('button', { name: 'Try variations of this request' }).isDisabled(), true);
+await message().press('Enter');
+await eventually(async () => assert.equal(await changedTarget.evaluate((el) => el === document.activeElement), true));
+assert.equal(await app.evaluate(() => globalThis.__sent.length), 2);
+await changedTarget.getByRole('button', { name: 'Restore original target' }).click();
+await changedTarget.waitFor({ state: 'detached' });
+await eventually(async () => assert.match(await scopeChip().innerText(), /heading/i));
+await composerIs(headingDraft);
+assert.equal(await sendButton().isDisabled(), false);
+await message().press('Enter');
+await eventually(async () => {
+  const sent = await app.evaluate(() => globalThis.__sent);
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].ctx.scope, 'selection');
+  assert.equal(sent[2].ctx.selection.partId, 'heading');
+  assert.equal(sent[2].ctx.selection.owner.kind, 'page');
 });
 
 await app.close();

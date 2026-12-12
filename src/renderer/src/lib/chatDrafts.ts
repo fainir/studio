@@ -1,10 +1,11 @@
 import { MAX_CHAT_SCREENSHOTS, readScreenshots, type ChatScreenshot } from '@shared/chat-screenshots';
-import type { ChatImageRef, ChatTextFile, LocalWorkspaceState } from '@shared/api';
+import type { ChatDraftTarget, ChatImageRef, ChatTextFile, LocalWorkspaceState } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { documentFormat, documentTypeLabel } from '@shared/document-files';
 import { filesBytes, MAX_TEXT_FILES, readTextFile, textFileName, textFileRoom, textFileRoomNote } from '@shared/chat-text-files';
 import { newId } from '@shared/ids';
 import { plural } from './storage';
+import { readPageRef } from './page-place';
 
 /**
  * A library record as a message attaches it (#1924): an image, a downloadable document with what it is ("PDF"), or a
@@ -50,14 +51,27 @@ export type ChatDrafts = Record<string, string>;
 
 export type ChatDraftSettings = NonNullable<LocalWorkspaceState['chatDraftSettings']>;
 
+function savedTarget(raw: unknown): ChatDraftTarget | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { key, label, pageId, selection } = raw as Record<string, unknown>;
+  if (typeof key !== 'string' || !key || typeof label !== 'string' || !label) return null;
+  if (typeof pageId !== 'string' || !pageId) return { key, label };
+  if (selection === undefined) return { key, label, pageId };
+  // A broken reference can still explain the change, but must never turn into a return to the whole page.
+  const ref = readPageRef(selection);
+  return ref ? { key, label, pageId, selection: ref } : { key, label };
+}
+
 /** A stored draft may narrow the next message, never grant access to the whole site. */
 export function cleanDraftSettings(raw: unknown): ChatDraftSettings {
   const out: ChatDraftSettings = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const [id, value] of Object.entries(raw)) {
     if (!/^c_[a-z0-9]+$/.test(id) || !value || typeof value !== 'object' || Array.isArray(value)) continue;
-    const { mode, pageOnly } = value as Record<string, unknown>;
-    if (mode === 'ask' || mode === 'edit') out[id] = { mode, ...(pageOnly === true ? { pageOnly: true } : {}) };
+    const { mode, pageOnly, target } = value as Record<string, unknown>;
+    const kept = mode === 'edit' && savedTarget(target);
+    if (mode === 'ask' || mode === 'edit')
+      out[id] = { mode, ...(pageOnly === true ? { pageOnly: true } : {}), ...(kept ? { target: kept } : {}) };
   }
   return out;
 }
@@ -65,7 +79,8 @@ export function cleanDraftSettings(raw: unknown): ChatDraftSettings {
 /** Keep the draft's settings with its text and attachments and forget them when the last of them goes. */
 export function withDraftSettings(preferences: ChatDraftSettings, id: string, next?: ChatDraftSettings[string]): ChatDraftSettings {
   const prev = preferences[id];
-  if (prev?.mode === next?.mode && prev?.pageOnly === next?.pageOnly) return preferences;
+  if (next?.mode === 'edit' && !next.target && prev?.target) next = { ...next, target: prev.target };
+  if (prev?.mode === next?.mode && prev?.pageOnly === next?.pageOnly && prev?.target === next?.target) return preferences;
   if (next) return { ...preferences, [id]: next };
   const { [id]: _drop, ...rest } = preferences;
   return rest;

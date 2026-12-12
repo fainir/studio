@@ -2,7 +2,15 @@
  * Follow-ups written while a request runs (#1998, #4540): queued by the composer, they go one at a time, each once the
  * request before it has ended cleanly. Anything else pauses the queue by the composer until the author resumes it.
  */
-import { turnQuestions, type AppSettings, type ChatContext, type ChatMessage, type ProviderId, type ProviderStatus } from '@shared/api';
+import {
+  turnQuestions,
+  type AppSettings,
+  type ChatContext,
+  type ChatDraftTarget,
+  type ChatMessage,
+  type ProviderId,
+  type ProviderStatus
+} from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { LocalStudent } from '@shared/ai-students';
 import { filesBytes, MAX_TEXT_FILES, MAX_TEXT_MESSAGE_BYTES } from '@shared/chat-text-files';
@@ -34,6 +42,8 @@ export interface QueuedMessage {
   text: string;
   /** What it goes with, fixed when it was queued: its mode, page, element, reach, images and text files. */
   context: ChatContext;
+  /** The edit target as shown to the author, when this returns as part of a draft on restart. */
+  target?: ChatDraftTarget;
   /**
    * Where the composer said the next message goes when it was queued, and the local server then: it goes on its own
    * only there. Null when the AI was not set up.
@@ -376,7 +386,22 @@ export function keptWithQueue(
     const typed = draftFor(d, id);
     const readOnly = preferences[id]?.mode === 'ask' || q.items.some((m) => m.context.mode === 'ask');
     const narrow = preferences[id]?.pageOnly || q.items.some((m) => m.context.scope === 'page' || m.context.scope === 'selection');
-    savedPreferences = withDraftSettings(savedPreferences, id, { mode: readOnly ? 'ask' : 'edit', ...(narrow ? { pageOnly: true } : {}) });
+    // Different edit targets cannot all be restored in one draft. Require a choice even if the
+    // project reopens on one of them. A question in the queue already keeps the entire draft read-only.
+    let target = preferences[id]?.target;
+    for (const item of q.items) {
+      if (!item.target) continue;
+      if (target && target.key !== item.target.key) {
+        target = { key: 'mixed', label: 'several different targets' };
+        break;
+      }
+      target = item.target;
+    }
+    savedPreferences = withDraftSettings(savedPreferences, id, {
+      mode: readOnly ? 'ask' : 'edit',
+      ...(narrow ? { pageOnly: true } : {}),
+      ...(!readOnly && target ? { target } : {})
+    });
     // Nothing the draft holds is ever dropped to make room: each queued message's attachments come back, oldest first,
     // only while they fit beside the draft's own and those already back.
     let ids: string[] = [];

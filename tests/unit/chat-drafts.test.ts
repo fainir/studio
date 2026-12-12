@@ -175,6 +175,28 @@ describe('saving the composer state', () => {
     for (const raw of [undefined, null, ['c_a'], 'c_a']) expect(cleanGrants(raw)).toEqual({});
   });
 
+  it('keeps a selection with an edit, never widens a broken one to its page and forgets it for a question', () => {
+    const target = {
+      key: 'selection',
+      label: 'Heading',
+      pageId: 'pg_home',
+      selection: { owner: { kind: 'page', id: 'pg_home' }, instancePath: ['n_hero'], nodeId: 'heading', partId: 'heading' }
+    };
+    const saved = cleanDraftSettings({
+      c_a: { mode: 'edit', target },
+      c_b: { mode: 'edit', target: { ...target, selection: { nodeId: 'heading' } } },
+      c_c: { mode: 'ask', target }
+    });
+    expect(saved).toEqual({
+      c_a: { mode: 'edit', target },
+      c_b: { mode: 'edit', target: { key: 'selection', label: 'Heading' } },
+      c_c: { mode: 'ask' }
+    });
+    const narrowed = withDraftSettings(saved, 'c_a', { mode: 'edit', pageOnly: true });
+    expect(moveDraftSettings(narrowed, 'c_a', 'c_next').c_next.target).toEqual(target);
+    expect(withDraftSettings(narrowed, 'c_a', { mode: 'ask' }).c_a).toEqual({ mode: 'ask' });
+  });
+
   it('keeps the mode on a moved draft, saves a changed mode alone and rejects invalid workspace entries', () => {
     const preferences = cleanDraftSettings({
       c_a: { mode: 'ask' },

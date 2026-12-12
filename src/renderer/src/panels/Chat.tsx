@@ -184,6 +184,7 @@ import {
   chatContextFor,
   codeDesign,
   composerScope,
+  draftTarget,
   editScope,
   layoutName,
   seoChatView,
@@ -306,6 +307,7 @@ import { slashArgument, slashCommand, slashMatches, type SlashCommand, type Slas
 import { transcriptMarkdown, transcriptMatcher } from './chat/transcript';
 import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout, editPrompt } from './chat/scope';
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
+import { useDraftTarget } from './chat/useDraftTarget';
 import { UserMessage, AssistantMessage } from './chat/Messages';
 import { DeveloperModeOffer, offersDeveloperRetry } from './chat/TurnParts';
 import { MentionedText, MentionMarks, MentionMenu, OpenConversationContext, useMentionBox } from './chat/Mentions';
@@ -2177,7 +2179,7 @@ export function Chat() {
   const found = scopeOptions.find((o) => o.value === scopeValue) ?? scopeOptions[0] ?? null;
   // A selection in the shared header or footer reaches every page, so the chip says so in words, not only in green.
   const shell = found?.value === 'selection' ? sharedSelection : null;
-  const scopeNow = found && shell ? { ...found, where: shellItself ? 'shared across pages' : shell } : found;
+  const scopeNow = found && shell ? { ...found, where: shellItself ? 'across pages' : shell } : found;
   const [editHeading, editDetail] = editPrompt(found?.value ?? scopeValue, scope, { shell, openNoun, contentOnly, partOnly, boundary });
   // A question changes nothing, so what it is about is shown, not chosen: the element or page the next edit would
   // start from (switch to Edit to change it). Ask never rewrites the Edit choice.
@@ -2554,6 +2556,16 @@ export function Chat() {
     </Tooltip>
   ) : null;
   const focusComposer = () => requestAnimationFrame(() => taRef.current?.focus());
+  /** The command the composer holds, which its buttons run rather than sending. */
+  const command = slashCommand(composerText);
+  const draftAim =
+    hasDraft && !askMode && !command && scopeNow && !requestsUnavailable ? draftTarget(scope, scopeNow.value, scopeNow.chip) : null;
+  const changedTarget = useDraftTarget(
+    conversation?.id,
+    draftAim,
+    !workspace && !component && !scope.post && !scope.template,
+    focusComposer
+  );
   // The box forced open for a handoff with no provider connected (#3770) goes again when its draft is cleared or the
   // author leaves for another page, project, view or the chat itself.
   const draftFirstOrigin = useRef<string | null>(null);
@@ -3211,6 +3223,7 @@ export function Chat() {
   };
   const sendOnce = async (text: string, context?: ChatContext, opts?: SendOpts): Promise<boolean> => {
     if (!text.trim() || running || sending || !conversation || cycleOpening.current) return false;
+    if (!context && changedTarget) return (changedTarget.prompt(), false);
     const lock = getState().snapshot?.readOnly;
     if (lock && (!lock.canUnlock || !(context ? context.mode === 'ask' : askMode))) return (toast(lock.reason, 'info'), false);
     if (!configured) return (openSettings(), false);
@@ -3419,6 +3432,7 @@ export function Chat() {
    * checks it, so it can go as it is. Null, having said why, while it can't go yet.
    */
   const composerMessage = (verb: 'queue' | 'send'): { text: string; ctx: ChatContext } | null => {
+    if (changedTarget) return (changedTarget.prompt(), null);
     const fail = (message: string) => (toast(message, 'info'), null);
     if (dropping)
       return fail(`The dropped files are still being added. ${verb === 'queue' ? 'Queue' : 'Send'} your message once they show under it.`);
@@ -3465,8 +3479,14 @@ export function Chat() {
     const s = getState();
     const stopping = stoppedRun(afterRunId) || runTracked(s, afterRunId)?.status === 'stopping';
     const left = s.conversation?.id !== conversationId;
-    const item: QueuedMessage = { id: newId('queued'), text, context: ctx, recipient: destination };
-    const paused = stopping ? STOPPED : left ? 'You left this conversation before they were sent.' : undefined;
+    const item: QueuedMessage = {
+      id: newId('queued'),
+      text,
+      context: ctx,
+      recipient: destination,
+      ...(draftAim ? { target: draftAim } : {})
+    };
+    const paused = stopping ? STOPPED : left ? 'You switched conversations.' : undefined;
     setQueue(
       enqueue(s.chatQueue, { workspaceKey: snap.workspaceKey, conversationId, afterRunId, asked, ...(paused ? { paused } : {}) }, item)
     );
@@ -4405,10 +4425,8 @@ export function Chat() {
     spent();
     toast('Opened search for this conversation.', 'success');
   };
-  /** The command the composer holds, which its buttons run rather than sending. */
-  const command = slashCommand(composerText);
   /** Whether the message box holds a request that variations could be tried on (#5400): text, not a command, nothing in flight. */
-  const canFanOut = !!draft.trim() && !command && !switching && !running && !sending && !steering;
+  const canFanOut = !!draft.trim() && !command && !changedTarget && !switching && !running && !sending && !steering;
   /**
    * Why what the composer holds can't go into this conversation's running request (#4540), worked out as it is written
    * rather than once it is sent: attachments, the other mode, or another target than the request's. The box, Steer,
@@ -5436,6 +5454,7 @@ export function Chat() {
           )}
         </div>
       )}
+      {!asking && changedTarget?.notice}
       {askOnly && msgs.length > 0 && <p className="chat-byok-note">New messages aren’t saved in this read-only project.</p>}
       {!requestsUnavailable && (configured || asking || draftFirst) ? (
         // One box, written in first: the text, then one row of what goes with it. Answering, it is one row: the reply
@@ -6170,7 +6189,7 @@ export function Chat() {
                 >
                   <button
                     className="send-btn queue-btn"
-                    disabled={!draft.trim() || (!command && (sending || steering || waiting || dropping))}
+                    disabled={!draft.trim() || !!changedTarget || (!command && (sending || steering || waiting || dropping))}
                     onClick={(e) => {
                       if (e.detail > 1) return;
                       dictation.cancel();
@@ -6199,7 +6218,7 @@ export function Chat() {
                 >
                   <button
                     className="send-btn queue-btn steer-btn"
-                    disabled={!draft.trim() || (!command && (sending || steering || dropping || !canSteer))}
+                    disabled={!draft.trim() || !!changedTarget || (!command && (sending || steering || dropping || !canSteer))}
                     onClick={(e) => {
                       if (e.detail > 1) return;
                       dictation.cancel();
@@ -6278,11 +6297,17 @@ export function Chat() {
                 )}
                 <Tooltip
                   label={chatVariations && !askMode ? 'Try 2 variations' : 'Send'}
-                  state={running && !command ? 'You can send once the request in the other conversation finishes' : undefined}
+                  state={
+                    changedTarget
+                      ? 'Choose where to apply this draft first'
+                      : running && !command
+                        ? 'You can send once the request in the other conversation finishes'
+                        : undefined
+                  }
                 >
                   <button
                     className="send-btn"
-                    disabled={!draft.trim() || switching || (!command && (running || sending || steering))}
+                    disabled={!draft.trim() || !!changedTarget || switching || (!command && (running || sending || steering))}
                     aria-label={
                       running && !command
                         ? 'Send (available when the other conversation’s request finishes)'

@@ -3328,6 +3328,21 @@
     margin: 8px 12px 0;
     border-radius: var(--r-md);
   }
+  .draft-target-change {
+    background: var(--amber-soft);
+    overflow-wrap: anywhere;
+    max-height: 24vh;
+    overflow-y: auto;
+  }
+  .draft-target-change p {
+    margin: 0;
+  }
+  .draft-target-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 4px;
+  }
   /* A follow-up queued behind the running request: its words, what goes with it, and what can be done with it. */
   .chat > .scope-note.queued-message {
     display: block;
