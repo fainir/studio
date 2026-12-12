@@ -520,9 +520,8 @@ describe('a picture a sync cannot take (#5636)', () => {
     });
   });
 
-  it('fails when no picture came through and one’s host could not be reached, as when the network is down', async () => {
-    const down: ImageFetcher = async (url) => {
-      if (url.endsWith('polytunnel.png')) throw new PictureError('image', 'a picture could not be loaded (404)');
+  it('fails when no picture’s host answered and one could not be reached, as when the network is down', async () => {
+    const down: ImageFetcher = async () => {
       throw new PictureError('network', 'a picture’s address could not be found', true);
     };
     expect(await runSync({ ...request, id: 2 }, { adapters, fetchImage: down })).toEqual({
@@ -530,6 +529,19 @@ describe('a picture a sync cannot take (#5636)', () => {
       ok: false,
       code: 'network',
       detail: 'a picture’s address could not be found'
+    });
+    // A host that answered, if only to say its picture is not there, says the network is up: every picture is left out.
+    const gone: ImageFetcher = async (url, ...rest) => (url.endsWith('polytunnel.png') ? web(url, ...rest) : down(url, ...rest));
+    expect(await runSync({ ...request, id: 6 }, { adapters, fetchImage: gone })).toMatchObject({
+      ok: true,
+      records,
+      images: [],
+      missingImages: [
+        'url:https://cdn.example/polytunnel.png',
+        'url:https://cdn.example/logo.svg',
+        'url:https://cdn.example/good.png',
+        'url:https://cdn.example/seeds.heic'
+      ]
     });
     // One host not reached while others answer is that picture's: left out.
     const oneHost: ImageFetcher = async (url, ...rest) => {

@@ -3,8 +3,8 @@
  * the pictures of the records that changed since they were last synced, each written to the spool the main process
  * named as it arrives (or, with none, sent in the reply). The records are all or nothing: a reader that fails part way
  * or a record that cannot be an entry fails the whole sync, so no entry is ever drafted for a record that was only not
- * read. A picture that will not load for a reason of its own is left out and named in the reply (#5636), unless none
- * came through and one's host could not be reached: the network is down. Kept apart from the process so it can be
+ * read. A picture that will not load for a reason of its own is left out and named in the reply (#5636), unless no
+ * picture's host answered and one could not be reached: the network is down. Kept apart from the process so it can be
  * tested.
  */
 import { promises as fs } from 'node:fs';
@@ -538,9 +538,11 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   // With a spool, each picture is written to its file as it arrives and is never held: only its size is sent.
   const spool = req.spool;
   const images: SyncImage[] = [];
-  // The pictures left out for a reason of their own (#5636), by identity, and the first whose host was not reached.
+  // The pictures left out for a reason of their own (#5636), by identity; the first whose host was not reached, and
+  // whether any picture's host answered at all.
   const missing: string[] = [];
   let unreached: AdapterError | undefined;
+  let answered = false;
   let total = 0;
   for (const [key, img] of wanted) {
     const refused = checkAddress(img.url);
@@ -614,6 +616,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       // What came across of it before it was given up on counts against what one sync brings, as a kept one does.
       total += written;
       if (e instanceof PictureError && e.network) unreached ??= e;
+      else answered = true;
       continue;
     }
     const size = spool !== undefined ? written : got!.bytes?.byteLength;
@@ -621,6 +624,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     const mime = got!.mime.split(';')[0].trim().toLowerCase();
     const ext = Object.hasOwn(IMAGE_EXTENSIONS, mime) ? IMAGE_EXTENSIONS[mime] : undefined;
     total += size;
+    answered = true;
     // A file that is no picture a sync takes (an SVG, a HEIC) is that picture's, left out as one that will not load.
     if (!ext) {
       if (!(await leaveOut())) return failed('failed', KEEP_FAILED);
@@ -629,8 +633,9 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     if (size > MAX_IMAGE_BYTES || total > MAX_IMAGES_BYTES) return failed('too-large', 'its pictures are too large to sync');
     images.push(spool !== undefined ? { key, mime, ext, size } : { key, mime, ext, size, bytes: got!.bytes });
   }
-  // No picture came through, and one's host could not be reached: the network is down, and the sync fails as it did.
-  if (!images.length && unreached) return failed(unreached.code, unreached.detail);
+  // No picture's host answered, and one could not be reached: the network is down, and the sync fails as it did. One
+  // that answered, if only to say a picture is not there, says it is up.
+  if (!answered && unreached) return failed(unreached.code, unreached.detail);
   return {
     id: req.id,
     ok: true,

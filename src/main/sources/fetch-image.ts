@@ -21,8 +21,8 @@ const LOCAL = 'a picture is on this computer or the local network, which a sync 
 /**
  * What a failed fetch is as an adapter's error: its detail in the words the importers read it by (url-images.ts,
  * remote-image.ts). A picture's own failure is a PictureError (#5636), which a sync leaves out: its server's answer, or,
- * as `network`, its host not reached or not answering in time, which says the network is down only when no picture
- * came through at all. An address a sync never fetches from (this computer, a port, credentials, a host it cannot
+ * as `network`, its host not reached or not answering in time, which says the network is down only when no picture's
+ * host answered at all. An address a sync never fetches from (this computer, a port, credentials, a host it cannot
  * check), the sync being stopped, and the app's own downloads being too many stay failures of the whole sync.
  */
 function adapterError(f: SafeFetchFailure): AdapterError {
