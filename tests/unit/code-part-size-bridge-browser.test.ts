@@ -53,6 +53,19 @@ ul{margin:0;padding:0}
 <div style="display: contents" data-so-ctx="page:p" data-so-node="plans" data-so-part-items='{"so-oi-aaa":["card","p,1"],"so-oi-bbb":["card","p_two"]}' data-so-code="true">
   <ul><li id="c1" class="so-part--card so-oi-aaa">One</li><li id="c2" class="so-part--card so-oi-bbb">Two</li></ul>
 </div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="alt" data-so-part-items='{"so-oi-r1c":["rowCopy","r1"],"so-oi-r1p":["rowPicture","r1"],"so-oi-r2c":["rowCopy","r,2"],"so-oi-r2p":["rowPicture","r,2"],"so-oi-r2r":["row","r,2"],"so-oi-r3c":["rowCopy","r3"],"so-oi-r3p":["rowPicture","r3"]}' data-so-code="true">
+  <ul class="so-part--rows">
+    <li class="so-part--row" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px;height:auto"><div id="r1c" class="so-part--rowCopy so-oi-r1c" style="grid-column:span 5;height:20px"></div><figure id="r1p" class="so-part--rowPicture so-oi-r1p" style="display:none;margin:0"></figure></li>
+    <li class="so-part--row so-oi-r2r" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px;height:auto"><div id="r2c" class="so-part--rowCopy so-oi-r2c" style="grid-column:8 / span 5;grid-row:1;height:20px"></div><figure id="r2p" class="so-part--rowPicture so-oi-r2p" style="grid-column:1 / span 7;grid-row:1;margin:0;height:30px"></figure></li>
+    <li class="so-part--row" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px;height:auto"><div style="display:contents"><div id="r3c" class="so-part--rowCopy so-oi-r3c" style="grid-column:span 5;height:20px"></div></div><figure id="r3p" class="so-part--rowPicture so-oi-r3p" style="grid-column:span 7;margin:0;height:30px"></figure></li>
+  </ul>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="feed" data-so-code="true">
+  <ul>
+    <li style="display:flex;width:400px;height:auto"><div id="f1c" class="so-part--rowCopy" style="width:100px;height:20px"></div></li>
+    <li style="display:flex;width:400px;height:auto"><div id="f2c" class="so-part--rowCopy" style="width:100px;height:20px"></div><div id="f2p" class="so-part--rowPicture" style="width:200px;height:20px"></div></li>
+  </ul>
+</div>
 </div><script type="module" src="/bridge.js"></script></body></html>`;
 
 const HOST = `<!doctype html><title>host</title>
@@ -222,6 +235,49 @@ describe.skipIf(!browserInstalled)('the page’s side of a code component part�
     expect(await gapAt()).toBe(58);
     expect(await heights('copy')).toEqual([before]);
     await send('track', { selected: null, hovered: null });
+  });
+
+  it('measures a split between two repeated parts in one row: the item asked for, else the first showing both (#5623)', async () => {
+    const box = (id: string) =>
+      page.evaluate<{ x: number; width: number }>(
+        `(() => { const r = frames[0].document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.x, width: r.width }; })()`
+      );
+    const rowsFor = async (node: string, handleRows: unknown, extra: Record<string, unknown> = {}) => {
+      await send('track', { selected: { ctx: 'page:p', node, items: '', ...extra }, hovered: null, handleRows });
+      return (await lastReply('rects')).handleRows;
+    };
+    const ask = (item = '') => [{ between: ['rowCopy', 'rowPicture'], item }];
+    // The first row hides its picture: the second, which shows its picture first, is the first showing both.
+    const first = (await rowsFor('alt', ask()))['rowCopy,rowPicture'];
+    expect(first.a.box).toMatchObject(await box('r2c'));
+    expect(first.b.box).toMatchObject(await box('r2p'));
+    expect(first.a.box.x).toBeGreaterThan(first.b.box.x);
+    // Laid out by the row's own box, a part of its own, with its grid's tracks; the item as a part picked in it names it.
+    expect(first.holder.cols).toHaveLength(12);
+    expect(first).toMatchObject({ holderPart: 'row', item: 'r%2C2' });
+    // The selection's own part and item are not the row asked for.
+    expect((await rowsFor('alt', ask(), { part: 'rowCopy', partItem: 'r3' }))['rowCopy,rowPicture'].item).toBe('r%2C2');
+    // The item asked for: its row alone, through a box that lays out nothing of its own; none where it hides one of the two.
+    const third = (await rowsFor('alt', ask('r3')))['rowCopy,rowPicture'];
+    expect(third.a.box).toMatchObject(await box('r3c'));
+    expect(third.b.box).toMatchObject(await box('r3p'));
+    expect(third).toMatchObject({ holderPart: 'row', item: 'r3' });
+    expect(third.holder.cols).toHaveLength(12);
+    expect(await rowsFor('alt', ask('r1'))).toEqual({});
+    expect(await rowsFor('alt', ask('gone'))).toEqual({});
+    // A list whose rows the page names no items for: the two are paired by the box laying them out.
+    const feed = (await rowsFor('feed', ask()))['rowCopy,rowPicture'];
+    expect(feed.a.box).toMatchObject(await box('f2c'));
+    expect(feed.b.box).toMatchObject(await box('f2p'));
+    expect(feed.holder.inner.width).toBe(400);
+    expect(feed.item).toBeUndefined();
+    expect(feed.holderPart).toBeUndefined();
+    // Malformed asks are left out; none asked, none reported.
+    expect(
+      await rowsFor('alt', [{ between: ['rowCopy', 'rowCopy'] }, { between: ['<x>', 'rowPicture'] }, { between: ['rowCopy'] }])
+    ).toBeUndefined();
+    await send('track', { selected: { ctx: 'page:p', node: 'alt', items: '' }, hovered: null });
+    expect((await lastReply('rects')).handleRows).toBeUndefined();
   });
 
   it('measures the parts a split names, with the grid’s tracks, and shows a drag of its variable on its part', async () => {

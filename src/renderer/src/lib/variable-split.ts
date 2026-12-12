@@ -22,7 +22,6 @@ import { cssNames } from '@shared/styles';
 import {
   handleParts,
   handleShown,
-  handlesOn,
   handlesProblems,
   liveVariables,
   partVariable,

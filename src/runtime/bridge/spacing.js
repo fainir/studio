@@ -727,13 +727,6 @@ function handlePartOf(el, seen) {
   return part;
 }
 
-/** The box that lays out `el`: its parent, through any that lays out no box of its own (display: contents). */
-function layoutParent(el) {
-  let p = el.parentElement;
-  while (p && getComputedStyle(p).display === 'contents') p = p.parentElement;
-  return p;
-}
-
 /**
  * The rows of the selected placement that its splits between two repeated parts stand in (bridge.handleRows), by the
  * two parts' IDs joined with a comma: for each, the two parts as they show in one item of their list, and the box that

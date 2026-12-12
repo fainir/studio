@@ -8,6 +8,7 @@ import { validateState } from '@pipeline/validate';
 import { placementCss } from '@generator/style-rules';
 import { generateComponentsCss, generateSiteCss } from '@generator/index';
 import { P } from '@catalogue/dsl';
+import { handlesProblems } from '@shared/part-variables';
 import { foundationDesign } from './fixtures/packs';
 import {
   planVariableHandle,
@@ -19,11 +20,13 @@ import {
   splitXFor,
   handlesMeasure,
   tracksFor,
-  handlesShownFor
+  handlesShownFor,
+  handleRowsMeasure,
+  splitRowMeasured
 } from '../../src/renderer/src/lib/variable-split';
 import { stylePreview } from '../../src/renderer/src/lib/style-preview';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
-import { handlePartsOf, type FrameTrack } from '../../src/renderer/src/lib/payload';
+import { handlePartsOf, handleRowsOf, type FrameTrack } from '../../src/renderer/src/lib/payload';
 import { componentDetail, describeSelection } from '@agent/context';
 import { selectionTools } from '@agent/selection';
 import { executeTool } from '@agent/tools';
@@ -253,7 +256,7 @@ describe('the splits a selection draws, and what dragging one writes', () => {
     expect(selectedHandles(f.s, partRef(f, 'container'))?.handles).toEqual([HANDLE]);
     expect(selectedHandles(f.s, partRef(f, 'heading'))).toBeNull();
     expect(handlesShownFor(f.def, 'media')).toEqual([]);
-    expect(handlesMeasure([HANDLE])).toEqual(['content', 'figure', 'container']);
+    expect(handlesMeasure(f.def, [HANDLE])).toEqual(['content', 'figure', 'container']);
   });
 
   it('writes the variable on the part it is set on, at the size being edited, unless another value would win where shown', () => {
@@ -349,6 +352,129 @@ describe('the splits a selection draws, and what dragging one writes', () => {
     expect(splitMeasured({ ...HANDLE, between: ['content', 'gone'] }, parts)).toBeNull();
     // Held by a part it names itself: no holder apart from them.
     expect(splitMeasured({ ...HANDLE, part: HANDLE.between[0] }, parts)?.holder).toBeUndefined();
+  });
+});
+
+describe('a split between two parts repeated for each item of a list (#5623)', () => {
+  /**
+   * The Split hero given a list of rows, each its copy beside its picture laid out by the row itself, the share every
+   * row's copy takes declared on the container (shown once) and split between the two parts of each row.
+   */
+  const ROWS: SplitHandle = { ...HANDLE, label: 'Row copy and picture', between: ['rowCopy', 'rowPicture'] };
+  const rows = () => {
+    const f = fresh();
+    f.def.properties = {
+      ...f.def.properties,
+      rows: P.list('Rows', 'Row', { title: P.text('Title', 'A row') }, [{ title: 'One' }, { title: 'Two' }])
+    };
+    f.def.parts = {
+      ...f.def.parts,
+      row: { nodeId: 'row', label: 'Row', list: 'rows' },
+      rowCopy: { nodeId: 'rowCopy', label: 'Row copy', list: 'rows' },
+      rowPicture: { nodeId: 'rowPicture', label: 'Row picture', list: 'rows' },
+      tab: { nodeId: 'tab', label: 'Tab', list: 'tabs' }
+    };
+    f.def.handles = [ROWS];
+    return f;
+  };
+  const part = (box: typeof COPY, extra: Record<string, unknown> = {}) => ({ box, rtl: false, ...extra });
+
+  it('is drawn on the placement, on the part its variable is set on, and on any part repeated for the same list', () => {
+    const f = rows();
+    expect(handlesProblems(f.def)).toEqual([]);
+    expect(selectedHandles(f.s, { owner: f.owner, instancePath: [], nodeId: f.inst.id })?.handles).toEqual([ROWS]);
+    // A row's own box, its copy or picture: it is in one of the rows.
+    for (const id of ['row', 'rowCopy', 'rowPicture', 'container'])
+      expect(selectedHandles(f.s, partRef(f, id))?.handles, id).toEqual([ROWS]);
+    // Another list's part, or a part shown once that it does not name.
+    expect(selectedHandles(f.s, partRef(f, 'tab'))).toBeNull();
+    expect(selectedHandles(f.s, partRef(f, 'heading'))).toBeNull();
+  });
+
+  it('is measured in one row: the item a part of the same list is selected in, else the first that shows both', () => {
+    const f = rows();
+    // Its parts are not measured one by one, the others' still are.
+    expect(handlesMeasure(f.def, [ROWS, HANDLE])).toEqual(['content', 'figure', 'container']);
+    expect(handleRowsMeasure(f.def, [ROWS, HANDLE], 'row', 'item-2')).toEqual([{ between: ['rowCopy', 'rowPicture'], item: 'item-2' }]);
+    expect(handleRowsMeasure(f.def, [ROWS], 'rowPicture', 'item-1')).toEqual([{ between: ['rowCopy', 'rowPicture'], item: 'item-1' }]);
+    // The section, the container shown once, another list's part, or a part picked in no one item: the first row.
+    for (const [id, item] of [
+      [undefined, undefined],
+      ['container', undefined],
+      ['tab', 'item-2'],
+      ['row', undefined]
+    ] as const)
+      expect(handleRowsMeasure(f.def, [ROWS], id, item)).toEqual([{ between: ['rowCopy', 'rowPicture'], item: '' }]);
+  });
+
+  it('stands in the row the page measured, between that row’s two parts, laid out by the row’s own box', () => {
+    const measured = handleRowsOf({
+      'rowCopy,rowPicture': {
+        a: part(COPY),
+        b: part(PICTURE),
+        holder: part(PICTURE, { cols: COLS, inner: { x: 100, width: 1290 }, gap: 30 }),
+        holderPart: 'row',
+        item: 'item-2'
+      },
+      // Anything malformed is left out.
+      'rowCopy,bad id!': { a: part(COPY), b: part(PICTURE) },
+      'rowCopy,figure': { a: part(COPY), b: { box: { x: 'a' } } },
+      lone: { a: part(COPY), b: part(PICTURE) }
+    });
+    expect(Object.keys(measured)).toEqual(['rowCopy,rowPicture']);
+    const row = measured['rowCopy,rowPicture'];
+    expect(row).toMatchObject({ holderPart: 'row', item: 'item-2' });
+    expect(splitRowMeasured(ROWS, measured)).toEqual({ a: row.a, b: row.b, holder: row.holder, row });
+    // A mirrored row (the picture first) reads the drag from its own first part.
+    const mirrored = handleRowsOf({ 'rowCopy,rowPicture': { a: part({ ...COPY, x: 870 }), b: part({ ...PICTURE, x: 100 }) } });
+    const m = splitRowMeasured(ROWS, mirrored)!;
+    expect(splitLine(m.a.box, m.b.box)?.dir).toBe(-1);
+    // A stacked row draws none, nor one the page found no row for, nor one drawn at another size.
+    const stacked = splitRowMeasured(ROWS, handleRowsOf({ 'rowCopy,rowPicture': { a: part(COPY), b: part({ ...PICTURE, y: 500 }) } }))!;
+    expect(splitLine(stacked.a.box, stacked.b.box)).toBeNull();
+    expect(splitRowMeasured(ROWS, {})).toBeNull();
+    expect(splitRowMeasured(ROWS, null)).toBeNull();
+    expect(
+      splitRowMeasured(ROWS, handleRowsOf({ 'rowCopy,rowPicture': { a: part(COPY), b: part(PICTURE, { distorted: true }) } }))
+    ).toBeNull();
+    // Its parts measured one by one are not its row.
+    expect(splitRowMeasured(ROWS, handlePartsOf({ rowCopy: part(COPY), rowPicture: part(PICTURE) }) as never)).toBeNull();
+  });
+
+  it('writes the one value every row shares, on the part shown once, and says it is for every row', () => {
+    const f = rows();
+    const plan = planVariableHandle(f.def, f.inst, f.owner, ROWS, 'base', 'desktop', { a: part(COPY), b: part(PICTURE), item: 'item-2' })!;
+    expect(plan.target).toMatchObject({ nodeId: f.inst.id, partId: 'container', offered: ['var:copyShare'], everyItem: false });
+    expect(plan.target.itemId).toBeUndefined();
+    expect(splitText(5, 12, SPLIT, 1, ['Row copy', 'Row picture'], true)).toBe('Row copy 5 and Row picture 7, for every row');
+    expect(splitText(4, 12, SPLIT, -1, ['Row copy', 'Row picture'], true)).toBe(
+      'Row picture 8 and Row copy 4, Wide picture, for every row'
+    );
+  });
+
+  it('draws none in a row whose own styles, or the row’s, lay out what it drives, and still does in another row', () => {
+    const f = rows();
+    const at = (item: string, holderPart?: string) => ({ a: part(COPY), b: part(PICTURE), item, ...(holderPart ? { holderPart } : {}) });
+    const plan = (inst: InstanceNode, row = at('item-1', 'row')) => planVariableHandle(f.def, inst, f.owner, ROWS, 'base', 'desktop', row);
+    expect(plan(f.inst)).not.toBeNull();
+    // Every row's picture placed on the columns, or every row's own columns.
+    expect(plan({ ...f.inst, overrides: { rowPicture: { base: { customCss: 'grid-column: 1 / -1' } } } })).toBeNull();
+    expect(plan({ ...f.inst, overrides: { row: { base: { gridTemplate: '1fr 2fr' } } } })).toBeNull();
+    // The container is not what lays the rows out: its own columns leave the divider.
+    expect(plan({ ...f.inst, overrides: { container: { base: { gridTemplate: '1fr 2fr' } } } })).not.toBeNull();
+    // One row's own picture placed on its columns: that row draws none, the other still does.
+    const pinned: InstanceNode = {
+      ...f.inst,
+      itemOverrides: { rowPicture: { list: 'rows', items: { 'item-1': { base: { customCss: 'grid-column: 1 / -1' } } } } }
+    };
+    expect(plan(pinned, at('item-1'))).toBeNull();
+    expect(plan(pinned, at('item-2'))).not.toBeNull();
+    // An item ID as the page writes it, escaped.
+    const odd: InstanceNode = {
+      ...f.inst,
+      itemOverrides: { rowCopy: { list: 'rows', items: { 'a,b%': { desktop: { customCss: 'grid-column: 2' } } } } }
+    };
+    expect(plan(odd, at('a%2Cb%25'))).toBeNull();
   });
 });
 
