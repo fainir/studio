@@ -1809,7 +1809,17 @@ describe('loading every installed pack', () => {
         /hero\.split: part "container": the variable copyShare has the CSS name "--so-split"/
       ],
       ['a default off its bounds', (c) => (c.parts.container.variables!.copyShare.default = 12), /default that is not one of its values/],
-      ['a split of a part the section lacks', (c) => (c.handles![0].between = ['content', 'nope']), /needs "between": two different parts/],
+      [
+        'a split of a part the section lacks',
+        (c) => ((c.handles![0] as SplitHandle).between = ['content', 'nope']),
+        /needs "between": two different parts/
+      ],
+      [
+        'an edge bound to a variable its part lacks',
+        (c) =>
+          c.handles!.push({ kind: 'edge', label: 'Rise', part: 'content', variable: 'copyShare', edge: 'top', grows: 'left' } as never),
+        /handle 2 \(Rise\) binds copyShare, which part "content" does not declare/
+      ],
       ['a split that does not say how it sizes', (c) => delete (c.handles![0] as Partial<SplitHandle>).sizing, /"sizing" is "tracks"/],
       [
         'a split bound to a CSS name',

@@ -6,7 +6,7 @@ import { bridge } from './state.js';
 import { leftBehind } from './navigation.js';
 import { CODE_ROOT_CLASS, findAll, PART_CLASS, partOwner } from './dom.js';
 import { scheduleRects } from './rects.js';
-import { NUMBER_VALUE, PART_VARIABLE, SPACING_MEDIA } from './spacing.js';
+import { NUMBER_VALUE, PART_VARIABLE, SITE_SHEET, SPACING_MEDIA } from './spacing.js';
 
 /**
  * The picks being shown, by control. Each is a stylesheet of the page's own (never the elements' inline styles, which
@@ -153,8 +153,6 @@ const STYLE_SHOW_MS = 15000;
 /** How long an option pointed at in the editor shows at most (#4594): the editor takes it off long before, unless it lost track. */
 const STYLE_POINTED_MS = 60000;
 const STYLE_MARK = 'data-so-sp';
-/** The site's stylesheet, where the saved rule of every pick lives (the generator's src/lib/siteorigin/styles/site.css). */
-const SITE_SHEET = 'style[data-vite-dev-id*="siteorigin/styles/site.css"], link[rel="stylesheet"][href*="siteorigin/styles/site.css"]';
 
 function validStyleDecls(decls, props, max) {
   if (!Array.isArray(decls) || decls.length > max) return null;

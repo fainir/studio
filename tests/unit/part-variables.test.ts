@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, PartVariable, SplitHandle } from '@shared/types';
 import {
+  handleParts,
   handleShown,
   handlesOn,
   handlesProblems,
@@ -259,7 +260,7 @@ describe('handles: a canvas control bound to a part variable', () => {
     stringControls.parts.figure = { ...stringControls.parts.figure, styleControls: 'columnSpan' as never };
     expect(() => handlesProblems(stringControls)).not.toThrow();
     const cases: Array<[ComponentDefinition, RegExp]> = [
-      [split({ kind: 'edge' }), /handle 1 is of kind "edge"; a handle is a "split"/],
+      [split({ kind: 'slider' }), /handle 1 is of kind "slider"; a handle is a "split" or an "edge"/],
       [split({ label: '' }), /has no label/],
       [split({ of: 1 }), /divides by 1; "of" is a whole number from 2 to 24/],
       [split({ of: 12.5 }), /"of" is a whole number/],
@@ -426,6 +427,81 @@ describe('variables and handles by layout (#5625)', () => {
       /belongs to layout options that copyShare does not, so no placement would show it/
     );
     expect(handlesProblems(layered({ layout: ['split'] }, { layout: ['split', 'wide'] }))).toEqual([]);
+  });
+});
+
+describe('handles: an edge, one side of a part bound to a variable', () => {
+  const RISE: PartVariable = {
+    css: '--hero-rise',
+    kind: 'number',
+    label: 'Panel overlap',
+    min: -2,
+    max: 6,
+    step: 0.5,
+    default: 0,
+    presets: [{ value: 3, label: 'Deep' }]
+  };
+  /** The hero with its copy rising over the picture by a variable of its own, and an edge for its top. */
+  const rising = (edge: Record<string, unknown> = {}, more: Partial<ComponentDefinition> = {}): ComponentDefinition => {
+    const def = hero(more);
+    def.parts.content = { ...def.parts.content, variables: { panelRise: RISE } };
+    def.handles = [
+      ...(def.handles ?? []),
+      { kind: 'edge', label: 'Panel overlap', part: 'content', variable: 'panelRise', edge: 'top', grows: 'up', ...edge } as never
+    ];
+    return def;
+  };
+
+  it('takes one side of a part, on either axis, bound to any variable the part declares, beside a split', () => {
+    expect(handlesProblems(rising())).toEqual([]);
+    expect(handlesProblems(rising({ edge: 'right', grows: 'left' }))).toEqual([]);
+    expect(handlesProblems(rising({ edge: 'bottom', grows: 'down' }))).toEqual([]);
+    // The side of another part than the one the variable is set on: a rail whose width its row's columns set.
+    expect(handlesProblems(rising({ edgePart: 'figure', edge: 'left', grows: 'right' }))).toEqual([]);
+    expect(handlesOn(rising(), 'content').map((h) => h.kind)).toEqual(['split', 'edge']);
+    expect(handlesOn(rising({ edgePart: 'figure' }), 'figure').map((h) => h.kind)).toEqual(['split', 'edge']);
+    expect(handlesOn(rising(), 'figure').map((h) => h.kind)).toEqual(['split']);
+    expect(handleParts(rising({ edgePart: 'figure' }).handles![1])).toEqual(['content', 'figure']);
+    expect(handleParts(rising().handles![1])).toEqual(['content']);
+  });
+
+  it('refuses an edge it could not draw', () => {
+    const listed = rising();
+    listed.parts.card = { ...listed.parts.card, variables: { cardRise: { ...RISE, css: '--card-rise' } } };
+    const cases: Array<[ComponentDefinition, RegExp]> = [
+      [rising({ edge: 'middle' }), /handle 2 \(Panel overlap\) drags the side "middle"; "edge" is "top", "bottom", "left" or "right"/],
+      [rising({ grows: 'left' }), /grows "left"; a drag across its top side grows "up" or "down"/],
+      [rising({ edge: 'left', grows: 'up' }), /grows "up"; a drag across its left side grows "left" or "right"/],
+      [rising({ edge: 'bottom', grows: 'right' }), /grows "right"; a drag across its bottom side grows "up" or "down"/],
+      [rising({ edge: 'right', grows: 'down' }), /grows "down"; a drag across its right side grows "left" or "right"/],
+      [rising({ grows: undefined }), /grows undefined/],
+      [rising({ label: ' ' }), /has no label/],
+      [rising({ of: 12 }), /has "of", which an edge does not take/],
+      [rising({ variable: 'copyShare' }), /binds copyShare, which part "content" does not declare/],
+      [rising({ part: 'root' }), /sets its variable on the root part/],
+      [rising({ edgePart: 'nope' }), /drags a side of the part "nope", which the component does not have/],
+      [rising({ edgePart: 'root' }), /drags a side of the root part/],
+      [rising({ edgePart: 'card' }), /drags a side of part "card", which is repeated for each item of a list/],
+      [
+        (() => {
+          listed.handles![1] = { ...listed.handles![1], part: 'card', variable: 'cardRise' } as never;
+          return listed;
+        })(),
+        /sets cardRise on part "card", which is repeated for each item of a list/
+      ],
+      // One variable, one handle, whatever its kind.
+      [rising({ part: 'container', variable: 'copyShare' }), /handle 2 \(Panel overlap\) binds copyShare, which handle 1 binds too/]
+    ];
+    for (const [def, reason] of cases) expect(handlesProblems(def)[0], String(reason)).toMatch(reason);
+  });
+
+  it('leaves a variable to the next handle where the first that binds it is refused for its own reasons', () => {
+    const def = hero();
+    def.handles = [
+      { ...def.handles![0], of: 1 } as never,
+      { kind: 'edge', label: 'Copy edge', part: 'container', variable: 'copyShare', edge: 'right', grows: 'right' } as never
+    ];
+    expect(handlesProblems(def)).toEqual([expect.stringMatching(/^handle 1 \(Copy and picture\) divides by 1/)]);
   });
 });
 

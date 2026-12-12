@@ -42,6 +42,11 @@ ul{margin:0;padding:0}
   <div id="twins" style="height:200px;overflow:auto;overflow-anchor:none"><div style="height:100px"></div><div id="twin" class="so-part--twin sq" style="width:100px"></div><div class="so-part--twin sq" style="width:200px"></div><div style="height:40px"></div></div>
   <div id="actions" class="so-part--actions" style="display:flex;gap:8px;width:300px"><span id="first" style="display:block;width:50px">A</span><span id="second" style="display:block;width:50px">B</span></div>
   <div id="split" class="so-part--split" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px"><div id="lhs" class="so-part--lhs" style="grid-column:auto / span var(--split, 5);height:40px"></div><div id="rhs" class="so-part--rhs" style="grid-column:auto / span calc(12 - var(--split, 5));height:60px"></div></div>
+  <div id="stage" class="so-part--stage" style="--rise:0;--tok:12px;padding-top:100px"><div id="lift" style="transition:padding-top 300ms linear;padding-top:calc(var(--rise) * 1px)"><div id="sheet" class="so-part--sheet" style="margin-top:calc(var(--rise) * -1 * var(--tok));height:50px"></div></div></div>
+  <div id="rails"><div class="so-part--rail" style="--rail:10;width:calc(var(--rail) * 4px);height:10px"></div><div id="pinned" class="so-part--pin" style="--pin:10;width:calc(var(--pin) * 4px);height:10px"></div></div>
+  <div class="so-part--fixed" style="--fixed:10;width:calc(var(--fixed) * 2px);height:10px"></div>
+  <div id="window" style="height:100px;overflow:auto"><div class="so-part--tall" style="--tall:300;height:calc(var(--tall) * 1px)"></div></div>
+  <style>#pinned{width:320px !important}.so-part--fixed.so-part--fixed.so-part--fixed.so-part--fixed{--fixed:50 !important}</style>
   <div data-so-ctx="page:p" data-so-node="btn"><img id="stray" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div></section>
 </div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="hero2" data-so-code="true"><img id="other" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div>
@@ -249,6 +254,127 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     expect(await width('lhs')).toBe(240);
     expect(await shown()).not.toMatch(/--so-split/);
     await send('track', { selected: null, hovered: null });
+  });
+
+  it('tries where a side stands at each value of a variable, painting none of them, and says where nothing moves it', async () => {
+    const styles = () => page.evaluate<number>(`frames[0].document.querySelectorAll('style[data-so-spacing]').length`);
+    const marks = () => page.evaluate<number>(`frames[0].document.querySelectorAll('[data-so-edge]').length`);
+    const before = await styles();
+    // As strong as a code part's saved rule (three classes, important), unless the test says otherwise.
+    const SAVED = { times: 3, important: true };
+    const reply = async (payload: Record<string, unknown>) => {
+      await send('tryEdge', { requestId: 'r', desc: { ctx: 'page:p', node: 'hero', items: '' }, weight: SAVED, ...payload });
+      return lastReply('edgeTried');
+    };
+    // The side as the page shows it, then at each value.
+    const ask = async (payload: Record<string, unknown>) => {
+      const r = await reply(payload);
+      return { requestId: r.requestId, shown: r.rects[0], rects: r.rects.slice(1) };
+    };
+    // A sheet whose top rises a site style a step (12px), less the 1px a wrapper's padding (which eases) adds back.
+    const tried = await ask({ owner: 'stage', edge: 'sheet', css: '--rise', values: [0, 1, 2.5] });
+    expect(tried.requestId).toBe('r');
+    const tops = tried.rects.map((r: { y: number }) => r.y - tried.rects[0].y);
+    expect(tops).toEqual([0, -11, -27.5]);
+    expect(tried.shown).toEqual(tried.rects[0]);
+    // Put back within the same task: no rule or mark left, the page as it was, and nothing set easing from a value tried.
+    expect(await styles()).toBe(before);
+    expect(await marks()).toBe(0);
+    expect(await page.evaluate<number>(`frames[0].document.getAnimations().length`)).toBe(0);
+    const top = await page.evaluate<number>(`frames[0].document.getElementById('sheet').getBoundingClientRect().y`);
+    expect(top).toBe(tried.rects[0].y);
+    // A side its stylesheet moves, and one a rule of the page's own pins: each value tried puts it in the same place.
+    const rail = await ask({ owner: 'rail', edge: 'rail', css: '--rail', values: [10, 20] });
+    expect(rail.rects.map((r: { width: number }) => r.width)).toEqual([40, 80]);
+    const pinned = await ask({ owner: 'pin', edge: 'pin', css: '--pin', values: [10, 20] });
+    expect(pinned.rects.map((r: { width: number }) => r.width)).toEqual([320, 320]);
+    // A part the page does not show, a variable of the theme contract's, no weight to try it at: nothing measured.
+    expect(await reply({ owner: 'stage', edge: 'gone', css: '--rise', values: [1] })).toMatchObject({ requestId: 'r', unmeasured: true });
+    expect(await reply({ owner: 'stage', edge: 'sheet', css: '--so-rise', values: [1] })).toMatchObject({ unmeasured: true });
+    expect(await reply({ owner: 'rail', edge: 'rail', css: '--rail', values: [1], weight: null })).toMatchObject({ unmeasured: true });
+    // A variable a site style holds `!important` with four classes: over a saved rule of three it holds the side still,
+    // as it would hold a save; a saved rule of five would win. Not important, a saved rule loses to it however strong.
+    const widths = async (weight: { times: number; important: boolean }) =>
+      (await ask({ owner: 'fixed', edge: 'fixed', css: '--fixed', values: [10, 30], weight })).rects.map((r: { width: number }) => r.width);
+    expect(await widths(SAVED)).toEqual([100, 100]);
+    expect(await widths({ times: 5, important: true })).toEqual([20, 60]);
+    expect(await widths({ times: 5, important: false })).toEqual([100, 100]);
+    expect(await marks()).toBe(0);
+    expect(await styles()).toBe(before);
+    // A drag's preview is as strong as the saved rule too, on every copy: a copy a site style pins stays put while it
+    // shows, as it will once saved. The drag's own tries beat its preview, and say where the side shows meanwhile.
+    const railWidth = () => page.evaluate<number>(`frames[0].document.querySelector('.so-part--rail').getBoundingClientRect().width`);
+    const fixedWidth = () => page.evaluate<number>(`frames[0].document.querySelector('.so-part--fixed').getBoundingClientRect().width`);
+    const preview = (drag: string, part: string, css: string, value: string) =>
+      send('spacingPreview', {
+        drag,
+        desc: { ctx: 'page:p', node: 'hero', items: '', part },
+        media: null,
+        decls: [[css, value]],
+        weight: SAVED
+      });
+    // With the site's stylesheet first in <head>, as the editor's pages have it: each goes right after it.
+    await page.evaluate(`(() => {
+      const d = frames[0].document;
+      const site = d.createElement('style');
+      site.id = 'site-sheet';
+      site.setAttribute('data-vite-dev-id', '/p/src/lib/siteorigin/styles/site.css');
+      d.head.prepend(site);
+    })()`);
+    await preview('e1', 'rail', '--rail', '30');
+    await preview('e2', 'fixed', '--fixed', '30');
+    expect(await railWidth()).toBe(120);
+    expect(await fixedWidth()).toBe(100);
+    // Every time, not only the first.
+    for (const values of [
+      [10, 20],
+      [15, 25]
+    ]) {
+      const during = await ask({ owner: 'rail', edge: 'rail', css: '--rail', values });
+      expect(during.shown.width).toBe(120);
+      expect(during.rects.map((r: { width: number }) => r.width)).toEqual(values.map((v) => v * 4));
+    }
+    expect(await railWidth()).toBe(120);
+    // A copy drawn while the drag holds still takes the value too.
+    await page.evaluate(`(() => {
+      const d = frames[0].document;
+      const rail = d.querySelector('.so-part--rail');
+      // Drawn new, not copied, so it carries no mark of its own.
+      const copy = d.createElement('div');
+      copy.className = 'so-part--rail';
+      copy.style.cssText = rail.style.cssText;
+      copy.id = 'rail-copy';
+      rail.after(copy);
+    })()`);
+    await page.evaluate(`new Promise((r) => frames[0].requestAnimationFrame(() => frames[0].requestAnimationFrame(r)))`);
+    expect(await page.evaluate<number>(`frames[0].document.getElementById('rail-copy').getBoundingClientRect().width`)).toBe(120);
+    await send('spacingPreview', { drag: 'e1', clear: true });
+    await send('spacingPreview', { drag: 'e2', clear: true });
+    expect(await railWidth()).toBe(40);
+    expect(await marks()).toBe(0);
+    await page.evaluate(`(() => {
+      const d = frames[0].document;
+      d.getElementById('rail-copy').remove();
+      d.getElementById('site-sheet').remove();
+    })()`);
+    expect(await styles()).toBe(before);
+    // A value that shortens what a box scrolls is not read (the scroll moved the side, not the value), the values after
+    // it are read at the scroll as it was, and the box is left scrolled where it was.
+    const scrolled = () => page.evaluate<number>(`frames[0].document.getElementById('window').scrollTop`);
+    await page.evaluate(`frames[0].document.getElementById('window').scrollTop = 150`);
+    const tall = await ask({ owner: 'tall', edge: 'tall', css: '--tall', values: [300, 120, 400] });
+    expect(tall.rects[1]).toBeNull();
+    expect(tall.rects[2].y).toBe(tall.rects[0].y);
+    expect(tall.rects[2].height).toBe(400);
+    expect(await scrolled()).toBe(150);
+    // A transition under way in the placement would be cut short by holding it: nothing is tried until it ends.
+    await page.evaluate(`frames[0].document.getElementById('stage').style.setProperty('--rise', '4')`);
+    expect(await reply({ owner: 'stage', edge: 'sheet', css: '--rise', values: [0] })).toMatchObject({ unmeasured: true });
+    await page.evaluate(`(() => {
+      const d = frames[0].document;
+      d.getElementById('stage').style.setProperty('--rise', '0');
+      d.getAnimations().forEach((a) => a.finish());
+    })()`);
   });
 
   it('flags each split part something scales, rotates or zooms, leaving the rest measured, and a flat depth move alone', async () => {
