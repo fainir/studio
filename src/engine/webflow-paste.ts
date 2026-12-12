@@ -415,8 +415,9 @@ export function readWebflow(input: unknown): WebflowReading {
         ? { kind: 'container', primitive: 'stack', tag: tagOf(n) === 'ol' ? 'ol' : 'ul', ...named(n), ...boxed(n), children: list }
         : null;
     }
-    // Rich text's pictures are figures: the picture, in a div, and its caption. An empty one is a picture lost.
-    if (tag === 'figure') {
+    // Rich text's pictures are figures: the picture, in a div, and its caption. An empty one is a picture lost. Designer
+    // copies one as a Figure (#5634); a Div Block whose tag is figure is a Div Block, below.
+    if (t === 'Figure' || tag === 'figure') {
       const children = blocksIn(n);
       if (children.length) return { kind: 'container', primitive: 'stack', ...named(n), ...boxed(n), children };
       if (!kids(n).length) skip('image');
@@ -435,6 +436,8 @@ export function readWebflow(input: unknown): WebflowReading {
         children
       };
     }
+    // A figure's caption that Designer gives a type of its own (#5634), by its tag once no type above has taken it.
+    if (tagOf(n) === 'figcaption') return paragraph(n);
     return (void skip(reason(n)), null);
   };
 

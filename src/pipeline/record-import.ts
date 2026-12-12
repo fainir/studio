@@ -16,7 +16,8 @@
  *
  * The import is planned against the project as it is and lands as one change, undone in one step, or not at all: any
  * problem (a cell its field can't hold, a slug another address has, two records with one slug) stops it, named by
- * record and column, before anything changes.
+ * record and column, before anything changes. A title longer than an entry's can be is no problem: it is shortened at a
+ * word, as a WordPress post's is, and the review names its record (#5634).
  */
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { AUTHOR_ID_RE, authorWithSlug, entryCreditsProblem, isProfileCredit, projectAuthors } from '@shared/authors';
@@ -63,6 +64,7 @@ import { linkCount } from '@shared/link-count';
 import { isCalendarDate } from '@shared/dates';
 import { CURRENCY_CODES } from '@shared/page-structured-data';
 import { columnName, recordName, type RecordTable } from '@shared/record-table';
+import { clipAtWord } from '@shared/clip-text';
 import { applyOperations } from './apply';
 import { contentModeRefusal } from './content-mode';
 import { fieldValue, MAX_REFERENCES, MAX_TERMS } from '@engine/collections';
@@ -101,7 +103,8 @@ export type ExistingRecords = 'skip' | 'update';
 /** What a new entry is when its record gives no status: a draft, or published. */
 export type NewRecordStatus = 'draft' | 'published';
 
-const TITLE_MAX = 200;
+/** The longest title an entry has: a longer one is shortened to it (#5634). */
+export const RECORD_TITLE_MAX = 200;
 const EXCERPT_MAX = 320;
 const AUTHOR_MAX = TEXT_LIMITS.entryCredit;
 /** The longest name a term may have (as engine/terms.ts takes it). */
@@ -890,6 +893,11 @@ export interface RecordImportPlan {
   unchanged: number;
   /** The pictures the import downloads into the library as it lands (#5394), each address once. */
   pictures: number;
+  /**
+   * The records whose title is longer than an entry's can be, by their place in the file: each entry's title shortened
+   * at a word to RECORD_TITLE_MAX, as the review says (#5634). Only those the import writes a title for.
+   */
+  shortened: number[];
   /** What stops the import, each naming its record and column where it has one. */
   problems: string[];
   /** How many of those problems each column of the file has, by its place: what the review marks beside the column. */
@@ -944,6 +952,7 @@ export function planRecordImport(
     existing: 0,
     unchanged: 0,
     pictures: 0,
+    shortened: [],
     problems: [],
     columnProblems: table.columns.map(() => 0),
     problemColumn: {},
@@ -1129,11 +1138,17 @@ export function planRecordImport(
     };
     // The title: a new entry needs one; an entry here keeps its own when the record leaves it out.
     const titleCell = cell(titleAt);
-    // Trimmed as the engine trims it, and no more: the title an entry has reads back as it is.
-    const title = titleCell === undefined || isBlank(titleCell) ? '' : inexact(titleCell) ? undefined : textOf(titleCell)?.trim();
+    // Trimmed as the engine trims it, and no more: the title an entry has reads back as it is. One longer than an
+    // entry's is shortened at a word, as a WordPress post's is, rather than stopping every record (#5634).
+    const read = titleCell === undefined || isBlank(titleCell) ? '' : inexact(titleCell) ? undefined : textOf(titleCell)?.trim();
+    const clipped = read === undefined ? undefined : clipAtWord(read, RECORD_TITLE_MAX);
+    const title = clipped?.text;
+    let shortened = false;
     if (title === undefined) problem(titleAt, inexact(titleCell) ? INEXACT : 'it holds a list or an object, where the title is text');
-    else if (title.length > TITLE_MAX) problem(titleAt, `the title is longer than ${TITLE_MAX} characters`);
-    else if (title && title !== entry?.title) op.title = title;
+    else if (title && title !== entry?.title) {
+      op.title = title;
+      shortened = !!clipped?.cut;
+    }
     // Without a title column, every new entry lacks one: said once, after the records.
     else if (!title && titleAt < 0 && !entry) {
       bad = true;
@@ -1318,6 +1333,7 @@ export function planRecordImport(
       if (op.draft === false) plan.published++;
       if (draft === undefined) plan.defaulted++;
     }
+    if (shortened) plan.shortened.push(row);
     plan.records.push({ row, op: op as EditOperation, ...(pictures.length ? { pictures } : {}) });
   });
   plan.pictures = new Set(plan.records.flatMap((r) => r.pictures ?? []).map((p) => p.url)).size;

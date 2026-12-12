@@ -277,6 +277,67 @@ describe('planning an import into a structured collection', () => {
     expect(bySlug(after, 'summer-2')).toMatchObject({ title: 'Summer', draft: true, values: { tuition: 1200 } });
   });
 
+  it('shortens a title longer than an entry’s at a word, as a WordPress post’s, naming its record, rather than stopping the import (#5634)', () => {
+    const s = courses();
+    const long =
+      'What we learned from a whole year of keeping a notebook in the shed: the weather, the sowing dates, the slugs, the harvests, the volunteers who came and went, and the one week in August when absolutely everything seemed to ripen at once';
+    expect(long.length).toBeGreaterThan(200);
+    // No space to cut at: cut at the most, never between the two halves of an emoji.
+    const unbroken = `${'x'.repeat(198)}😀${'y'.repeat(10)}`;
+    // Its whole title would make the slug garden-notebook: the title it has makes garden.
+    const garden = `Garden${'!'.repeat(192)} notebook`;
+    const p = plan(s, [
+      ['title', 'slug'],
+      ['Soils', ''],
+      [long, ''],
+      [unbroken, 'unbroken'],
+      [garden, '']
+    ]);
+    expect(p.problems).toEqual([]);
+    expect(p.creates).toBe(4);
+    expect(p.shortened).toEqual([1, 2, 3]);
+    const after = apply(s, p);
+    const shed = Object.values(after.collections.courses.entries).find((e) => e.title.startsWith('What we learned'))!;
+    expect(shed.title).toBe(
+      'What we learned from a whole year of keeping a notebook in the shed: the weather, the sowing dates, the slugs, the harvests, the volunteers who came and went, and the one week in August when…'
+    );
+    expect(shed.title.length).toBeLessThanOrEqual(200);
+    // Its slug is made from the title it has.
+    expect(shed.slug).toMatch(/^what-we-learned-from-a-whole-year/);
+    expect(bySlug(after, 'unbroken').title).toBe(`${'x'.repeat(198)}…`);
+    expect(bySlug(after, 'soils').title).toBe('Soils');
+    expect(bySlug(after, 'garden').title).toBe(`Garden${'!'.repeat(192)}…`);
+
+    // Imported again to update them, the titles they have already are the shortened ones: nothing to shorten or change.
+    const again = plan(
+      after,
+      [
+        ['title', 'slug'],
+        [long, shed.slug!],
+        [unbroken, 'unbroken']
+      ],
+      'update'
+    );
+    expect(again.problems).toEqual([]);
+    expect(again.shortened).toEqual([]);
+    expect([again.updates, again.unchanged]).toEqual([0, 2]);
+    // A title changed here is shortened again from the file's, and said.
+    const renamed = applyOperations(after, [
+      { type: 'entry.update', collectionId: 'courses', entryId: shed.id, title: 'The shed notebook' }
+    ] as EditOperation[]).state;
+    const back = plan(
+      renamed,
+      [
+        ['title', 'slug'],
+        [long, shed.slug!]
+      ],
+      'update'
+    );
+    expect(back.problems).toEqual([]);
+    expect(back.shortened).toEqual([0]);
+    expect(apply(renamed, back).collections.courses.entries[shed.id].title).toBe(shed.title);
+  });
+
   it('numbers a slug made from a title that is a name Windows keeps for a device, as it numbers one already held', () => {
     const s = courses();
     const p = plan(s, [['title'], ['Aux'], ['Con']]);

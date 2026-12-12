@@ -2,12 +2,13 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEve
 import { FileDown, TriangleAlert } from 'lucide-react';
 import type { RecordTable } from '@shared/record-table';
 import type { RecordImportProblem } from '@shared/api';
-import { columnName } from '@shared/record-table';
+import { columnName, recordName } from '@shared/record-table';
 import { viewAsRole } from '../lib/view-as';
 import {
   fieldsLeftOut,
   fromText,
   planRecordImport,
+  RECORD_TITLE_MAX,
   recordImportTargetProblem,
   recordTargets,
   suggestMapping,
@@ -28,6 +29,8 @@ import './ImportReview.css';
 const PROBLEMS_SHOWN = 12;
 /** The new terms named for each grouping; the rest are counted. */
 const TERMS_SHOWN = 6;
+/** The most records the review names whose titles are shortened: more are counted. */
+const SHORTENED_SHOWN = 3;
 /** How much of a column's first value the review shows, to say what the column holds. */
 const SAMPLE_CHARS = 60;
 
@@ -337,6 +340,18 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       )
       .join('; ');
   })();
+  // The records whose titles are shortened to fit (#5634): a few by name, more counted.
+  const shortenedText = (() => {
+    const rows = plan.shortened;
+    const names = rows.map((r, i) => (i ? recordName(table, r).toLowerCase() : recordName(table, r)));
+    const which =
+      rows.length <= SHORTENED_SHOWN
+        ? names.length > 1
+          ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+          : (names[0] ?? '')
+        : counted(rows.length, table.format === 'csv' ? 'row' : 'record', table.format === 'csv' ? 'rows' : 'records');
+    return `${which}, ${rows.length > 1 ? 'each ' : ''}to fit the ${RECORD_TITLE_MAX} characters a title can have`;
+  })();
   // Only updating meets these problems: skipping the entries already here is the other way past them, said as one.
   const skipBy =
     skipping && !skipping.problems.length
@@ -405,7 +420,8 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                       ? `${counted(plan.updates, `${noun} updated`, `${nouns} updated`)}`
                       : `${counted(plan.existing, noun, nouns)} already as the file has ${plan.existing === 1 ? 'it' : 'them'}`
                   : '',
-                plan.newTerms ? counted(plan.newTerms, 'new term', 'new terms') : ''
+                plan.newTerms ? counted(plan.newTerms, 'new term', 'new terms') : '',
+                plan.shortened.length ? counted(plan.shortened.length, 'title shortened', 'titles shortened') : ''
               ]
                 .filter(Boolean)
                 .join('; ')}.`.replace(/^./, (c) => c.toUpperCase()),
@@ -723,6 +739,11 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                 )}
               </span>
             ],
+            !blocked &&
+              plan.shortened.length > 0 && [
+                plan.shortened.length === 1 ? 'Title shortened' : 'Titles shortened',
+                <span data-testid="record-import-shortened">{shortenedText}</span>
+              ],
             leftOut.length > 0 && ['Not from the file', `${leftOut.join(', ')}, chosen in the editor`]
           ],
           [
