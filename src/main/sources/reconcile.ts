@@ -324,8 +324,7 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
       // The record's own words for its picture, from the record and never the picture's (two records may show one file
       // and say different things of it); none clears yesterday's, the file unchanged. One line within the limit,
       // whatever a converter gave. None for a picture left out.
-      featuredImageAlt:
-        featured && r.featuredImage?.$image.alt?.trim() ? oneLine(r.featuredImage.$image.alt, TEXT_LIMITS.imageAlt) : null,
+      featuredImageAlt: featured && r.featuredImage?.$image.alt?.trim() ? oneLine(r.featuredImage.$image.alt, TEXT_LIMITS.imageAlt) : null,
       terms,
       // Its search settings as the record gives them: one it leaves out goes back to what the entry's page says.
       seoTitle: r.seo?.title ?? '',

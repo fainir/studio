@@ -10,7 +10,15 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
-import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncedEntryId, syncOperations } from '../../src/main/sources/reconcile';
+import {
+  INCOMPLETE,
+  knownHashes,
+  planIsEmpty,
+  planSourceSync,
+  SyncPlanError,
+  syncedEntryId,
+  syncOperations
+} from '../../src/main/sources/reconcile';
 import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss } from '@engine/sources';
 import { orderedEntries } from '@shared/collections';
 import { collectionsSummary } from '../../src/agent/context';
@@ -147,6 +155,67 @@ describe('planning a sync', () => {
     expect(plan.updates.map((u) => u.record.externalId)).toEqual(['1']);
     expect(changed.collections.team.entries[id1].authors).toEqual([{ credit: 'Ana Ruiz' }]);
     expect(changed.authors).toEqual(directory);
+  });
+
+  it('writes a record without a picture the sync left out, as it would a record without it, and stamps it to be tried again (#5636)', () => {
+    let s = project();
+    s.assets.assets.img_good = {
+      id: 'img_good',
+      name: 'Good',
+      file: 'static/assets/good-1a2b3c4d.png',
+      mime: 'image/png',
+      bytes: 10,
+      width: 8,
+      height: 8,
+      hash: 'good',
+      kind: 'image',
+      createdAt: AT
+    };
+    const lost = { $image: { url: 'https://cdn.example/lost.png', alt: 'Gone' } };
+    const good = { $image: { url: 'https://cdn.example/good.png' } };
+    const records = [
+      rec('1', {
+        featuredImage: lost,
+        values: { role: 'Maker', photo: lost },
+        body: [
+          { type: 'p', spans: [{ text: 'Before.' }] },
+          { type: 'image', assetId: '$image:https://cdn.example/lost.png', alt: '' },
+          { type: 'image', assetId: '$image:https://cdn.example/good.png', alt: 'Kept' }
+        ] as NormalizedRecord['body']
+      }),
+      rec('2', { featuredImage: good })
+    ];
+    const source = s.sources!.people;
+    const missing = new Set(['url:https://cdn.example/lost.png']);
+    const plan = planSourceSync(s, source, records, AT, missing);
+    expect([...plan.images.keys()]).toEqual(['url:https://cdn.example/good.png']);
+    expect([...plan.missing]).toEqual(['url:https://cdn.example/lost.png']);
+    expect([...plan.incomplete]).toEqual(['1']);
+    const id1 = syncedEntryId('people', '1', () => false);
+    const id2 = syncedEntryId('people', '2', () => false);
+    expect(plan.provenance[id1].contentHash).toBe(`${INCOMPLETE}${recordHash(records[0])}`);
+    expect(plan.provenance[id2].contentHash).toBe(recordHash(records[1]));
+    const assets = new Map([['url:https://cdn.example/good.png', 'img_good']]);
+    s = applyOperations(s, syncOperations(plan, s, assets), {
+      sourceSync: { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance }
+    }).state;
+    const one = s.collections.team.entries[id1];
+    expect(one.featuredImage).toBeUndefined();
+    expect(one.featuredImageAlt).toBeUndefined();
+    expect(one.values).toEqual({ role: 'Maker' });
+    expect(one.body?.map((b) => [b.type, (b as { assetId?: string }).assetId])).toEqual([
+      ['p', undefined],
+      ['image', 'img_good']
+    ]);
+    expect(s.collections.team.entries[id2].featuredImage).toBe('img_good');
+    // The next sync takes the record for a changed one, so the worker fetches its pictures again.
+    expect(knownHashes(s, s.sources!.people)['1']).toBe(`${INCOMPLETE}${recordHash(records[0])}`);
+    const again = planSourceSync(s, s.sources!.people, records, LATER);
+    expect(again.updates.map((u) => u.record.externalId)).toEqual(['1']);
+    expect(again.unchanged).toBe(1);
+    expect(again.provenance[id1].contentHash).toBe(recordHash(records[0]));
+    // A picture neither brought in nor left out is never written as missing.
+    expect(() => syncOperations(again, s, assets)).toThrow(SyncPlanError);
   });
 
   it('drafts an entry whose record has gone, keeping its ID and every link to it, and publishes it again when it is back', () => {

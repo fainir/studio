@@ -388,6 +388,29 @@ describe('a conditional sync of a project', () => {
     expect(same).toMatchObject({ ok: true, unchanged: 2, cache: { etag: ETAG, basis: cache.basis } });
   });
 
+  it('keeps no validators after a sync that left a picture out, so the next reads the source whole and tries it again (#5636)', async () => {
+    const { s, deps, asked, answers } = await setup();
+    answers.push(async () => ({ records: people, images: [], validators: { etag: ETAG } }));
+    const first = await syncSource(deps, 'people');
+    const cache = (first.ok && first.cache) as SourceSyncCache;
+    expect(cache).toMatchObject({ etag: ETAG });
+    // Ben now shows a picture that will not load: he lands without it, and no validators are kept for this read.
+    const shown = [people[0], { ...people[1], featuredImage: { $image: { url: 'https://cdn.example/ben.png' } } }];
+    answers.push(async () => ({
+      records: shown,
+      images: [],
+      missingImages: ['url:https://cdn.example/ben.png'],
+      validators: { etag: ETAG }
+    }));
+    const partial = await syncSource({ ...deps, cache }, 'people');
+    expect(asked[1].conditional).toEqual({ etag: ETAG });
+    expect(partial).toMatchObject({ ok: true, updated: 1, unchanged: 1, missingPictures: { count: 1, records: 1, titles: ['Ben'] } });
+    expect(partial).not.toHaveProperty('cache');
+    const ben = Object.values(s.state.collections.team.entries).find((e) => e.title === 'Ben')!;
+    expect(ben.featuredImage).toBeUndefined();
+    expect(ben.source?.contentHash).toMatch(/^incomplete:/);
+  });
+
   it('reads the source whole once the collection changed since, and lands no 304 over a project changed meanwhile', async () => {
     const { s, deps, asked, answers } = await setup();
     answers.push(async () => ({ records: people, images: [], validators: { etag: ETAG } }));

@@ -426,8 +426,7 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
                 (inspected || !isDroppedLinks(m.droppedLinks, m.records.length, typeof request.converter === 'string'))) ||
               (m.cutText !== undefined && (inspected || !isCutText(m.cutText, m.records.length))) ||
               // Only a sync's pictures are left out, each once, and never one it says it fetched.
-              (m.missingImages !== undefined &&
-                ((request.mode ?? 'sync') !== 'sync' || !areMissingImages(m.missingImages, m.images))) ||
+              (m.missingImages !== undefined && ((request.mode ?? 'sync') !== 'sync' || !areMissingImages(m.missingImages, m.images))) ||
               // Not modified only answers a sync sent validators, and brings nothing.
               (m.notModified !== undefined &&
                 (m.notModified !== true ||
