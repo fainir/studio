@@ -406,8 +406,7 @@ export function readWebflow(input: unknown): WebflowReading {
     // Rich text's own elements have tags rather than Webflow types.
     const tag = t ? '' : tagOf(n);
     if (t === 'Heading' || /^h[1-6]$/.test(tag)) return heading(n);
-    // A figure's caption by its tag, whatever type Designer gives it: no other element is a figcaption.
-    if (t === 'Paragraph' || tag === 'p' || tagOf(n) === 'figcaption') return paragraph(n);
+    if (t === 'Paragraph' || tag === 'p' || tag === 'figcaption') return paragraph(n);
     if (t === 'Blockquote' || tag === 'blockquote') return paragraph(n, true);
     if (IMAGES.has(t) || tag === 'img') return image(n);
     if (t === 'List' || tag === 'ul' || tag === 'ol') {
@@ -437,6 +436,8 @@ export function readWebflow(input: unknown): WebflowReading {
         children
       };
     }
+    // A figure's caption that Designer gives a type of its own (#5634), by its tag once no type above has taken it.
+    if (tagOf(n) === 'figcaption') return paragraph(n);
     return (void skip(reason(n)), null);
   };
 

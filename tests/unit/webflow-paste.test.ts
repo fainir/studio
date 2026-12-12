@@ -969,7 +969,7 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     expect(webflowImages(r.blocks)).toEqual(['https://cdn.test/beds.jpeg', 'https://cdn.test/gate.jpeg']);
   });
 
-  it('keeps a Div Block whose tag is figure a container, empty or not, as any Div Block (#5634)', () => {
+  it('keeps a Div Block whose tag is figure or figcaption a container, empty or not, as any Div Block (#5634)', () => {
     const r = readWebflow(
       payload([el('s', 'Section', ['b']), el('b', 'Block', ['h'], { tag: 'figure' }), el('h', 'Heading', ['ht']), text('ht', 'Hi')])
     );
@@ -987,6 +987,12 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     expect(empty.blocks).toEqual([
       { kind: 'container', primitive: 'stack', children: [{ kind: 'container', primitive: 'stack', children: [] }] }
     ]);
+    // Its blocks kept, never read as a caption's words.
+    const caption = readWebflow(
+      payload([el('s', 'Section', ['b']), el('b', 'Block', ['h'], { tag: 'figcaption' }), el('h', 'Heading', ['ht']), text('ht', 'Hi')])
+    );
+    if (!caption.ok) throw new Error(caption.error);
+    expect(caption.blocks).toEqual(r.blocks);
   });
 
   it('refuses a copy whose pictures would take more changes than a paste makes', () => {

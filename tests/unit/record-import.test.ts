@@ -284,15 +284,18 @@ describe('planning an import into a structured collection', () => {
     expect(long.length).toBeGreaterThan(200);
     // No space to cut at: cut at the most, never between the two halves of an emoji.
     const unbroken = `${'x'.repeat(198)}😀${'y'.repeat(10)}`;
+    // Its whole title would make the slug garden-notebook: the title it has makes garden.
+    const garden = `Garden${'!'.repeat(192)} notebook`;
     const p = plan(s, [
       ['title', 'slug'],
       ['Soils', ''],
       [long, ''],
-      [unbroken, 'unbroken']
+      [unbroken, 'unbroken'],
+      [garden, '']
     ]);
     expect(p.problems).toEqual([]);
-    expect(p.creates).toBe(3);
-    expect(p.shortened).toEqual([1, 2]);
+    expect(p.creates).toBe(4);
+    expect(p.shortened).toEqual([1, 2, 3]);
     const after = apply(s, p);
     const shed = Object.values(after.collections.courses.entries).find((e) => e.title.startsWith('What we learned'))!;
     expect(shed.title).toBe(
@@ -303,6 +306,7 @@ describe('planning an import into a structured collection', () => {
     expect(shed.slug).toMatch(/^what-we-learned-from-a-whole-year/);
     expect(bySlug(after, 'unbroken').title).toBe(`${'x'.repeat(198)}…`);
     expect(bySlug(after, 'soils').title).toBe('Soils');
+    expect(bySlug(after, 'garden').title).toBe(`Garden${'!'.repeat(192)}…`);
 
     // Imported again to update them, the titles they have already are the shortened ones: nothing to shorten or change.
     const again = plan(

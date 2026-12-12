@@ -195,7 +195,7 @@ describe('reading a plain static website (#4562)', () => {
     const source = await readStaticSite(root, {});
     expect(source.pages!.map((p) => p.from)).toEqual(['index.html', 'about.html', 'shop/detail_bags.html']);
     expect(source.skipped).toContain(
-      '2 collection templates (detail_notes.html, detail_tags.html): Webflow’s code export leaves out the collections’ items, so a template has nothing to show. Import each collection’s CSV export instead.'
+      '2 collection templates (detail_notes.html, detail_tags.html): each shows its collection’s items, which Webflow’s code export leaves out. Import each collection’s CSV export instead.'
     );
     // Its script is said once, as the pages that are kept name it; a link to a template is to no page of the site.
     expect(source.skipped.join('\n')).toContain('1 script (js/webflow.js)');
@@ -225,7 +225,7 @@ describe('reading a plain static website (#4562)', () => {
     write(one, 'index.html', wf('<p>Home</p>'));
     write(one, 'detail_notes.html', wf(''));
     expect((await readStaticSite(one, {})).skipped).toContain(
-      '1 collection template (detail_notes.html): Webflow’s code export leaves out the collection’s items, so the template has nothing to show. Import the collection’s CSV export instead.'
+      '1 collection template (detail_notes.html): it shows its collection’s items, which Webflow’s code export leaves out. Import the collection’s CSV export instead.'
     );
   });
 

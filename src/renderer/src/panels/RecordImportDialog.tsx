@@ -350,7 +350,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
           ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
           : (names[0] ?? '')
         : counted(rows.length, table.format === 'csv' ? 'row' : 'record', table.format === 'csv' ? 'rows' : 'records');
-    return `${which}, ${rows.length > 1 ? 'each ' : ''}to the ${RECORD_TITLE_MAX} characters a title can have`;
+    return `${which}, ${rows.length > 1 ? 'each ' : ''}to fit the ${RECORD_TITLE_MAX} characters a title can have`;
   })();
   // Only updating meets these problems: skipping the entries already here is the other way past them, said as one.
   const skipBy =
@@ -420,7 +420,8 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                       ? `${counted(plan.updates, `${noun} updated`, `${nouns} updated`)}`
                       : `${counted(plan.existing, noun, nouns)} already as the file has ${plan.existing === 1 ? 'it' : 'them'}`
                   : '',
-                plan.newTerms ? counted(plan.newTerms, 'new term', 'new terms') : ''
+                plan.newTerms ? counted(plan.newTerms, 'new term', 'new terms') : '',
+                plan.shortened.length ? counted(plan.shortened.length, 'title shortened', 'titles shortened') : ''
               ]
                 .filter(Boolean)
                 .join('; ')}.`.replace(/^./, (c) => c.toUpperCase()),

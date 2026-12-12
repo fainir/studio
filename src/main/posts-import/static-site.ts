@@ -20,7 +20,7 @@ import { decodeEntities } from '@shared/html-entities';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { emptyReport, htmlToPlain, htmlToRichText } from '@shared/html-reader';
 import { MediaTable, segmentsWithin } from './media';
-import { readContained } from './files';
+import { readContained, readContainedHead } from './files';
 import { folderLookup, SITE_ZIP_WORDING, type PictureLookup } from './pictures';
 import { linkedFileFormat, pathExtension } from './file-formats';
 import { brandTokenEntries, mergeCssDeclarations, readCssDeclarations, type CssDeclarations } from './css-tokens';
@@ -473,6 +473,8 @@ interface Found {
 
 /** The name Webflow's code export gives each collection's template page, at the export's top. */
 const WEBFLOW_TEMPLATE = /^detail_[^/]+\.html$/i;
+/** How much of a page is read to tell whether Webflow made it: its `<html>` comes after only a doctype and two comments. */
+const WEBFLOW_MARK_BYTES = 8 * 1024;
 
 /** Whether page `html` is one Webflow made: its `<html>` names the Webflow site it is from. */
 function madeInWebflow(html: string): boolean {
@@ -482,16 +484,16 @@ function madeInWebflow(html: string): boolean {
 
 /**
  * The collection templates of a Webflow code export among `pages` (#5634), by their paths: each `detail_<collection>.html`
- * at the export's top that Webflow made. The export leaves the collections' items out, so a template has its fields
- * bound to nothing and no words of its own to bring. One that can't be read is left to be read with the pages, which
- * say why it can't be.
+ * at the export's top that Webflow made, told by the start of the file alone. A template shows its collection's items,
+ * which the export leaves out, so its fields are bound to nothing. One that can't be read is left to be read with the
+ * pages, which say why it can't be.
  */
 async function webflowTemplates(realRoot: string, root: string, pages: readonly Found[]): Promise<Set<string>> {
   const out = new Set<string>();
   for (const f of pages) {
     if (f.dir.length || !WEBFLOW_TEMPLATE.test(f.name)) continue;
     try {
-      if (madeInWebflow(decodePage(await readContained(realRoot, join(root, f.rel), MAX_PAGE_BYTES)).text)) out.add(f.rel);
+      if (madeInWebflow(decodePage(await readContainedHead(realRoot, join(root, f.rel), WEBFLOW_MARK_BYTES)).text)) out.add(f.rel);
     } catch {
       // Said where the pages are read.
     }
@@ -788,8 +790,8 @@ export async function readStaticSite(
   if (templates.size)
     skipped.push(
       templates.size === 1
-        ? `1 collection template (${named([...templates])}): Webflow’s code export leaves out the collection’s items, so the template has nothing to show. Import the collection’s CSV export instead.`
-        : `${plural(templates.size, 'collection template', 'collection templates')} (${named([...templates])}): Webflow’s code export leaves out the collections’ items, so a template has nothing to show. Import each collection’s CSV export instead.`
+        ? `1 collection template (${named([...templates])}): it shows its collection’s items, which Webflow’s code export leaves out. Import the collection’s CSV export instead.`
+        : `${plural(templates.size, 'collection template', 'collection templates')} (${named([...templates])}): each shows its collection’s items, which Webflow’s code export leaves out. Import each collection’s CSV export instead.`
     );
   if (scripts.size)
     skipped.push(

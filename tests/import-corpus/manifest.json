@@ -322,7 +322,7 @@
         "pictures": 2,
         "missingPictures": 0,
         "skipped": [
-          "4 collection templates (detail_authors.html, detail_categories.html, detail_notes.html, detail_tags.html): Webflow’s code export leaves out the collections’ items, so a template has nothing to show. Import each collection’s CSV export instead.",
+          "4 collection templates (detail_authors.html, detail_categories.html, detail_notes.html, detail_tags.html): each shows its collection’s items, which Webflow’s code export leaves out. Import each collection’s CSV export instead.",
           "1 script (js/webflow.js): the pages are made in SiteOrigin Builder, so the old site’s scripts don’t come with them.",
           "4 other files that no page shows or links to (images/beds-p-500.jpeg, images/beds-p-800.jpeg, images/favicon.ico, images/webclip.png): they stay in the ZIP file."
         ]
