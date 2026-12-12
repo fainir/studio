@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
-import { MousePointerClick } from 'lucide-react';
-import type { ChatDraftTarget, ConversationSummary } from '@shared/api';
+import { MessageCircleQuestionMark, MousePointerClick } from 'lucide-react';
+import type { ChatDraftTarget, ChatMode, ConversationSummary } from '@shared/api';
 import { getState, setState, switchingHere, useStore } from '../../store';
 import { selectPage } from '../../lib/actions';
 import { canReturnToDraftTarget } from '../../lib/chatTarget';
@@ -12,9 +12,11 @@ export function useDraftTarget(
   target: ChatDraftTarget | null,
   canLeaveView: boolean,
   focus: () => void,
+  chooseMode: ((mode: ChatMode) => void) | null,
   fresh: { list: ConversationSummary[] | null; open: (id: string) => void } | null
 ) {
-  const saved = useStore((s) => id && s.chatDraftSettings[id]?.target);
+  const settings = useStore((s) => (id ? s.chatDraftSettings[id] : undefined));
+  const saved = settings?.target;
   const shown = useStore((s) => s.aiOpen && !switchingHere(s));
   const last = useRef<{ id: string; key: string } | null>(null);
   const choice = useRef<HTMLDivElement>(null);
@@ -36,9 +38,45 @@ export function useDraftTarget(
     last.current = shown && id && target ? { id, key: target.key } : null;
     // Picking a new target with this draft still in view is intentional. On opening a chat, the
     // target on the canvas belongs to the chat just left. Keep asking until one is chosen.
-    if (shown && target && !designChanged && (!saved || (saved.key !== target.key && before?.id === id && before?.key === saved.key)))
+    if (
+      shown &&
+      target &&
+      settings?.mode === 'edit' &&
+      !designChanged &&
+      (!saved || (saved.key !== target.key && before?.id === id && before?.key === saved.key))
+    )
       remember();
   });
+
+  if (chooseMode && settings?.mode === 'ask') {
+    return {
+      prompt: () => choice.current?.focus(),
+      notice: (
+        <div
+          className="scope-note draft-target-change"
+          role="group"
+          aria-label="Review this question before editing"
+          tabIndex={-1}
+          ref={choice}
+        >
+          <MessageCircleQuestionMark aria-hidden="true" />
+          <div>
+            <p>
+              You wrote this in <strong>Ask</strong>. Edit can change <strong>{target?.label ?? 'your site'}</strong>.
+            </p>
+            <div className="draft-target-actions">
+              <button type="button" className="link" onClick={() => chooseMode('ask')}>
+                Keep in Ask
+              </button>
+              <button type="button" className="link" onClick={() => chooseMode('edit')}>
+                Use for edit
+              </button>
+            </div>
+          </div>
+        </div>
+      )
+    };
+  }
 
   if (!target || !saved || (target.key === saved.key && !designChanged)) return null;
   const state = getState().snapshot?.state;

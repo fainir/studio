@@ -1,8 +1,7 @@
 // Unsent AI messages stay with the conversation and the project they were written in (issue #11): a new
 // conversation starts with an empty composer and its starters, returning to a thread restores its draft, and
 // creating, opening or closing to another project never carries one client's text into another's chat.
-// Conversations are seeded through the project's own chat storage; the API key is a placeholder that is never
-// sent anywhere, because no message is ever sent.
+// Conversations are seeded through the project's own chat storage. Sends are captured in the main process.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -296,6 +295,11 @@ await app.evaluate(({ ipcMain }) => {
     globalThis.__sent.push({ text, ctx, conversationId });
     return { ok: true, runId: 'run_captured' };
   });
+  ipcMain.removeHandler('ai:tryVariations');
+  ipcMain.handle('ai:tryVariations', (_e, text, ctx, count) => {
+    globalThis.__sent.push({ text, ctx, count });
+    return { ok: true };
+  });
 });
 const homeId = (await win.evaluate(() => window.builder.project.snapshot())).state.site.homePageId;
 const missing = 'The page Reader requests (/reader-requests/) was not created.';
@@ -447,6 +451,56 @@ await eventually(async () => {
   assert.equal(sent[2].ctx.scope, 'selection');
   assert.equal(sent[2].ctx.selection.partId, 'heading');
   assert.equal(sent[2].ctx.selection.owner.kind, 'page');
+});
+
+step('Try variations in the Inspector cannot send a question as two edits without a choice');
+await composerIs('');
+await setMode('Ask');
+const question = 'Can I change this heading just on the home page?';
+await type(question);
+const inspectVariations = async () => {
+  await win.locator('.rail-right [data-rail="ai"]').click();
+  const inspector = win.getByRole('button', { name: 'Inspector', exact: true });
+  if ((await inspector.getAttribute('aria-pressed')) !== 'true') await inspector.click();
+  await win.getByRole('button', { name: 'Try variations of Heading…', exact: true }).click();
+  await composerIs(question);
+};
+await inspectVariations();
+const review = win.getByRole('group', { name: 'Review this question before editing' });
+await review.waitFor({ timeout: 4000 });
+assert.match(await review.innerText(), /Heading/);
+assert.equal(await sendButton().isDisabled(), true);
+await message().press('Enter');
+await eventually(async () => assert.equal(await review.evaluate((el) => el === document.activeElement), true));
+await review.getByRole('button', { name: 'Keep in Ask' }).click();
+await modeIs('Ask');
+await composerIs(question);
+await inspectVariations();
+await review.getByRole('button', { name: 'Use for edit' }).click();
+await modeIs('Edit');
+await review.waitFor({ state: 'detached' });
+assert.match(await win.locator('.composer').innerText(), /2 AI requests/);
+await win.getByRole('button', { name: 'Cancel variations', exact: true }).click();
+await composerIs(question);
+await win.getByRole('button', { name: 'Send', exact: true }).waitFor();
+assert.equal(await app.evaluate(() => globalThis.__sent.length), 3);
+
+step('Try variations from the canvas names the two requests and uses the chosen heading');
+const variants = 'Make this heading more inviting';
+await type(variants);
+await clickPreview(win, heading, { button: 'right' });
+await win.getByRole('menuitem', { name: 'Try variations…', exact: true }).click();
+await composerIs(variants);
+await win.getByRole('button', { name: 'Try 2 variations', exact: true }).waitFor();
+assert.match(await win.locator('.composer').innerText(), /2 AI requests for 2 variations/);
+await message().press('Enter');
+await eventually(async () => {
+  const sent = await app.evaluate(() => globalThis.__sent);
+  assert.equal(sent.length, 4);
+  assert.equal(sent[3].count, 2);
+  assert.equal(sent[3].text, variants);
+  assert.equal(sent[3].ctx.scope, 'selection');
+  assert.equal(sent[3].ctx.selection.partId, 'heading');
 });
 
 await app.close();

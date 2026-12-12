@@ -2396,10 +2396,16 @@ function draftFollows(before: State, p: Partial<State>): Partial<State> {
   }
   const scope = (p.chatContextEnabled ?? before.chatContextEnabled).scope;
   const narrow = scope === 'page' || (scope === 'selection' && !!selected);
+  // Edit with AI sets a target and opens Edit. An existing question is still a question until
+  // the author picks a mode in the composer. Keep it that way through typing and a restart too.
+  // Edit and try again supplies the message itself, after asking to replace any draft.
+  const mode = p.chatMode ?? before.chatMode;
+  const reviewQuestion =
+    !moved && mode === 'edit' && preferences[id]?.mode === 'ask' && (!p.chatMode || (p.chatContextEnabled && !p.chatDrafts));
   const next = withDraftSettings(
     preferences,
     id,
-    draft ? { mode: p.chatMode ?? before.chatMode, ...(narrow ? { pageOnly: true } : {}) } : undefined
+    draft ? { mode: reviewQuestion ? 'ask' : mode, ...(narrow ? { pageOnly: true } : {}) } : undefined
   );
   return next === preferences ? p : { ...p, chatDraftSettings: next };
 }
@@ -2415,7 +2421,8 @@ function draftFollows(before: State, p: Partial<State>): Partial<State> {
 function scopeFollows(p: Partial<State>): Partial<State> {
   const s = useStore.getState();
   const held = Object.keys(s.chatDraftScopes).length > 0;
-  if (!held && (p.chatContextEnabled || s.chatContextEnabled.scope === 'selection')) return p;
+  const variations = s.chatVariations && !('chatVariations' in p);
+  if (!held && !variations && (p.chatContextEnabled || s.chatContextEnabled.scope === 'selection')) return p;
   const subject = (x: SeoViewSubject | null | undefined) => (x ? seoSubjectKey(x) : null);
   const moved =
     ('pageId' in p && p.pageId !== s.pageId) ||
@@ -2427,6 +2434,17 @@ function scopeFollows(p: Partial<State>): Partial<State> {
     ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
     ('templateMode' in p && (p.templateMode?.collectionId ?? null) !== (s.templateMode?.collectionId ?? null)) ||
     selectsAnother(p, s);
+  // Try variations from the canvas or Inspector is an instruction for this selection alone.
+  // Going back to Edit or to a chat after leaving it should never silently double the next send.
+  if (
+    variations &&
+    (moved ||
+      p.chatMode === 'ask' ||
+      (p.chatContextEnabled && p.chatContextEnabled.scope !== s.chatContextEnabled.scope) ||
+      ('conversation' in p && p.conversation?.id !== s.conversation?.id) ||
+      ('snapshot' in p && p.snapshot?.workspaceKey !== s.snapshot?.workspaceKey))
+  )
+    p = { ...p, chatVariations: null };
   if (!moved) return p;
   if (held) p = { ...p, chatDraftScopes: {} };
   return p.chatContextEnabled || s.chatContextEnabled.scope === 'selection'

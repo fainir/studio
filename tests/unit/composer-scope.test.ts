@@ -11,6 +11,7 @@ vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => {} }
 interface EditorState {
   conversation: { id: string } | null;
   chatMode: 'ask' | 'edit';
+  chatVariations: string | null;
   chatDraftSettings: Record<string, { mode: 'ask' | 'edit'; pageOnly?: true }>;
   chatDrafts: Record<string, string>;
   chatImages: Record<string, string[]>;
@@ -69,6 +70,48 @@ describe('the scope of the next AI message', () => {
     expect(scope()).toBe('site');
     setState({ pageId: 'pg_contact', selection: ref('n_intro'), chatContextEnabled: { page: true, scope: 'page' } });
     expect(scope()).toBe('page');
+  });
+
+  it('keeps a question read-only until its author chooses Edit for the draft itself', () => {
+    const conversation = { id: 'c_question' };
+    setState({ conversation, chatMode: 'ask', chatDrafts: { c_question: 'Can I change this?' } });
+    const external = { chatMode: 'edit', selection: ref('heading'), chatContextEnabled: { page: true, scope: 'selection' } } as const;
+    setState(external);
+    expect(getState().chatMode).toBe('edit');
+    expect(getState().chatDraftSettings.c_question.mode).toBe('ask');
+    // Changing the target or adding to this text is not consent to edit.
+    choose('site');
+    setState({ chatDrafts: { c_question: 'Can I change this everywhere?' } });
+    expect(getState().chatDraftSettings.c_question.mode).toBe('ask');
+    setState({ conversation: { id: 'c_other' } });
+    setState({ conversation });
+    expect(getState().chatMode).toBe('ask');
+    setState(external);
+    setState({ chatMode: 'edit' });
+    expect(getState().chatDraftSettings.c_question.mode).toBe('edit');
+    setState({ chatDrafts: {} });
+    setState({ conversation: null });
+  });
+
+  it('leaves Try variations behind on changing mode, target or chat', () => {
+    setState({ pageId: 'pg_home', selection: ref('heading'), conversation: { id: 'c_element' }, chatMode: 'edit' });
+    const arm = () => setState({ chatVariations: 'for this selection' });
+    arm();
+    setState({ selection: ref('heading') });
+    expect(getState().chatVariations).toBe('for this selection');
+    setState({ selection: ref('body') });
+    expect(getState().chatVariations).toBeNull();
+    arm();
+    choose('site');
+    expect(getState().chatVariations).toBeNull();
+    arm();
+    setState({ chatMode: 'ask' });
+    setState({ chatMode: 'edit' });
+    expect(getState().chatVariations).toBeNull();
+    arm();
+    setState({ conversation: { id: 'c_other' } });
+    expect(getState().chatVariations).toBeNull();
+    setState({ conversation: null });
   });
 
   it('restores the mode and reach of text and image drafts together without widening another chat', () => {

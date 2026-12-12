@@ -2677,6 +2677,7 @@
   }
   /* Why the message in the box can only be queued behind the running request: one quiet line under the chips, its
      glyph the Queue button's, so it reads as what Queue and Enter will do rather than as a warning. */
+  .composer-variation-note,
   .composer-steer-why,
   .composer-instructions {
     display: flex;
@@ -2691,6 +2692,18 @@
   .composer-instructions {
     padding: 0 10px 4px;
   }
+  .composer-variation-note {
+    margin: 4px 6px 0;
+    padding: 5px 6px;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .composer-variation-note button {
+    flex: none;
+    margin-left: auto;
+  }
+  .composer-variation-note > svg,
   .composer-steer-why > svg {
     flex: none;
     width: 12px;

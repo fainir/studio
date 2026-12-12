@@ -2578,14 +2578,15 @@ export function Chat() {
   /** The command the composer holds, which its buttons run rather than sending. */
   const command = slashCommand(composerText);
   const commandLabel = command ? `Run ${composerText.trim().split(/\s/, 1)[0]}` : '';
-  const draftAim =
-    hasDraft && !askMode && !command && scopeNow && !requestsUnavailable ? draftTarget(scope, scopeNow.value, scopeNow.chip) : null;
+  const editingDraft = hasDraft && !askMode && !command && !requestsUnavailable;
+  const draftAim = editingDraft && scopeNow ? draftTarget(scope, scopeNow.value, scopeNow.chip) : null;
   if (draftAim && !msgs.length && snap?.designOwner) draftAim.designId = snap.designOwner;
   const changedTarget = useDraftTarget(
     conversation?.id,
     draftAim,
     !workspace && !component && !scope.post && !scope.template,
     focusComposer,
+    editingDraft ? pickMode : null,
     msgs.length ? null : { list: conversationList, open: openNamed }
   );
   // The box forced open for a handoff with no provider connected (#3770) goes again when its draft is cleared or the
@@ -4485,6 +4486,7 @@ export function Chat() {
   };
   /** Whether the message box holds a request that variations could be tried on (#5400): text, not a command, nothing in flight. */
   const canFanOut = !!draft.trim() && !command && !changedTarget && !switching && !running && !sending && !steering;
+  const tryingPair = chatVariations && !askMode && !asking && !command && !runHere && configured;
   /**
    * Why what the composer holds can't go into this conversation's running request (#4540), worked out as it is written
    * rather than once it is sent: attachments, the other mode, or another target than the request's. The box, Steer,
@@ -5699,6 +5701,23 @@ export function Chat() {
               )}
             </div>
           )}
+          {tryingPair && (
+            <div className="composer-variation-note">
+              <Shuffle aria-hidden="true" />
+              <span id={`${headroomId}-variations`}>2 AI requests for 2 variations</span>
+              <button
+                type="button"
+                className="link-btn"
+                aria-label="Cancel variations"
+                onClick={() => {
+                  setState({ chatVariations: null });
+                  focusComposer();
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
           {/* While a request runs here, a message it would not take (another target, the other mode, attachments) says so
               before it is sent, under the chips it differs by, rather than in a toast once it has been queued. It names
               the key that queues it too: at the column's usual width the foot's key hint has no room left to say it. */}
@@ -5772,6 +5791,7 @@ export function Chat() {
                   ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}`
                   : [
                       `${headroomId}-sends`,
+                      tryingPair ? `${headroomId}-variations` : '',
                       needsInstructions ? `${headroomId}-instructions` : '',
                       steerWhy ? `${headroomId}-steer-why` : '',
                       `${headroomId}-keys`,

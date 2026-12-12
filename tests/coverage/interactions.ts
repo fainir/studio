@@ -6166,13 +6166,17 @@ export const INTERACTIONS: Interaction[] = [
     start: 'A page, an element of it or the whole site chosen in the chat, with a request typed',
     routes: [
       'chat:Compare these variations',
+      'chat:Cancel variations',
+      'chat:Keep in Ask',
+      'chat:Use for edit',
+      'panel:Inspector › Try variations',
       'item:Chat:Try 2 variations',
       'item:Chat:Try 3 variations',
       'item:Chat:Send as one request instead',
       'item:context-menu:Try variations…'
     ],
     outcome:
-      'The request and a reply saying where its variations are join the conversation; each variation is a conversation of its own, forked from that reply and tried on a draft of its design with its own preview; hosted ones go at once while the site stays editable, local ones one at a time; each kept one moves only its own branch, a stopped one leaves nothing behind, and Design Variations opens on them',
+      'The composer shows how many requests will be sent. An unsent Ask question needs a choice first. Each variation has its own conversation, design and preview. Hosted requests run together and local requests run one at a time. The site stays editable. Each kept variation moves only its own branch. A stopped one leaves nothing behind. The reply reopens that set of variations.',
     scenario: 'Business starter · scripted model',
     proof: [
       {
@@ -6180,14 +6184,23 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'reopen the two variations of an earlier request, even after trying another pair'
       },
+      {
+        test: 'tests/e2e/chat-drafts.mjs',
+        kind: 'e2e',
+        step: 'Try variations in the Inspector cannot send a question as two edits without a choice'
+      },
+      {
+        test: 'tests/e2e/chat-drafts.mjs',
+        kind: 'e2e',
+        step: 'Try variations from the canvas names the two requests and uses the chosen heading'
+      },
       { test: 'tests/unit/agent-variations.test.ts', kind: 'unit' },
       { test: 'tests/unit/isolated-draft.test.ts', kind: 'unit' },
       { test: 'tests/unit/ai-run-scheduler.test.ts', kind: 'unit' }
     ],
     gaps: [
       {
-        missing:
-          'No e2e script chooses Try variations from the canvas menu or the Inspector, or watches the variations run beside an edit made by hand on the canvas',
+        missing: 'No e2e script watches the variations run beside an edit made by hand on the canvas',
         owner: 'assistant'
       }
     ]

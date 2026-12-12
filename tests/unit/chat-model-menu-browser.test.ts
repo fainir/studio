@@ -194,6 +194,23 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     expect(await calls('ai.send')).toEqual([]);
   });
 
+  it('shows the two requests before Enter, with a way back to one without sending or losing the draft', async () => {
+    await mount([hosted('openai', true)], 'openai');
+    await page.evaluate("so.mode('edit'); so.arm()");
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    const cancel = page.getByRole('button', { name: 'Cancel variations', exact: true });
+    await cancel.waitFor({ timeout: 3000 });
+    const note = page.locator('.composer .composer-variation-note span');
+    expect(await note.innerText()).toContain('2 AI requests for 2 variations');
+    expect((await box.getAttribute('aria-describedby'))?.split(' ')).toContain(await note.getAttribute('id'));
+    await cancel.click();
+    await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
+    expect(await box.inputValue()).toBe('Which pages need images?');
+    await expect.poll(() => box.and(page.locator(':focus')).count()).toBe(1);
+    expect(await calls('ai.send')).toEqual([]);
+    expect(await calls('ai.tryVariations')).toEqual([]);
+  });
+
   it('cancels armed variations from the composer with nothing typed, and never fans a slash command out (#5400)', async () => {
     await mount([hosted('openai', true)], 'openai');
     await page.evaluate("so.mode('edit')");
