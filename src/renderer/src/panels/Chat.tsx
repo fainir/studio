@@ -444,13 +444,21 @@ export function Chat() {
   const chatVariations = useStore(variationsArmed);
   const variationsMenu = useMenu();
   const runMode = useStore((s) => shownRun(s)?.mode ?? null);
-  const askMode = chatMode === 'ask';
+  // Another copy of Builder holds the project: the agent can read it for a question. Other read-only
+  // openings (for example a missing theme) can't accept requests at all. Existing chats can still be read.
+  const askOnly = !!snap?.readOnly?.canUnlock;
+  const requestsUnavailable = !!snap?.readOnly && !askOnly;
+  const askMode = askOnly || chatMode === 'ask';
   const providers = useStore((s) => s.providers);
   const settings = useStore((s) => s.settings);
   const chatFocus = useStore((s) => s.chatFocus);
   const chatCodeAdd = useStore((s) => s.chatCodeAdd);
   const chatCodeFocus = useStore((s) => s.chatCodeFocus);
   const aiOpen = useStore((s) => s.aiOpen);
+  // A question written here stays a question if the project is unlocked before it is sent.
+  useEffect(() => {
+    if (aiOpen && askOnly && chatMode !== 'ask') setState({ chatMode: 'ask' });
+  }, [aiOpen, askOnly, chatMode]);
   // Write with AI before an AI provider is connected: the box still takes the page's copy, which waits there as the
   // conversation's draft and is sent once a provider is connected.
   const [draftBox, setDraftBox] = useState<'handoff' | 'manual' | null>(null);
@@ -1063,8 +1071,8 @@ export function Chat() {
   // undoes in order, so any later edit (manual or AI) makes an older turn's Undo fail.
   const undoableId = undoableTurn(msgs, history);
   // Work that has been undone is not continued from (its card offers a fresh attempt instead): History says which.
-  const resumable = running ? undefined : resumableId(msgs, history);
-  const retryable = running ? undefined : retryableId(msgs);
+  const resumable = running || snap?.readOnly ? undefined : resumableId(msgs, history);
+  const retryable = running || requestsUnavailable || (askOnly && !msgs.at(-1)?.result?.ask) ? undefined : retryableId(msgs);
   // The title the conversation switcher lists it by: the author's name for it, or its first request cut at a word.
   const title = conversation && (msgs.length || conversation.named) ? storedTitle(conversation) : NEW_CONVERSATION;
 
@@ -1398,7 +1406,7 @@ export function Chat() {
   /** A compaction asked for and not answered yet (#4543): a second press asks nothing more. */
   const compactingNow = useRef(false);
   // Starters are offered on an empty conversation, with no draft, while a model can answer it.
-  const fresh = msgs.length === 0 && (configured || !anyConnected) && !notReady && !!conversation && !draft.trim();
+  const fresh = !requestsUnavailable && msgs.length === 0 && (configured || !anyConnected) && !notReady && !!conversation && !draft.trim();
   // The site's search findings for the starters (#599), from the project worker's report (#4300), asked for only while
   // the panel shows starters: none until it is ready, and none when the audit could not read the project, which
   // Project health reports.
@@ -3201,6 +3209,8 @@ export function Chat() {
   };
   const sendOnce = async (text: string, context?: ChatContext, opts?: SendOpts): Promise<boolean> => {
     if (!text.trim() || running || sending || !conversation || cycleOpening.current) return false;
+    const lock = getState().snapshot?.readOnly;
+    if (lock && (!lock.canUnlock || !(context ? context.mode === 'ask' : askMode))) return (toast(lock.reason, 'info'), false);
     if (!configured) return (openSettings(), false);
     // Another conversation is being opened (#5403): the message would be built on the design shown, and land on its.
     if (switchingIn(getState().snapshot?.workspaceKey))
@@ -4770,7 +4780,15 @@ export function Chat() {
             else setAway(false);
           }}
         >
-          {msgs.length === 0 && (
+          {requestsUnavailable && snap.readOnly && !msgs.length && (
+            <div className="chat-empty">
+              <div className="chat-empty-head">
+                <h3>AI requests unavailable</h3>
+                <p>{snap.readOnly.reason}</p>
+              </div>
+            </div>
+          )}
+          {!requestsUnavailable && msgs.length === 0 && (
             // Quiet on purpose: it sits beside the user's own site. It starts at the top of the log, where the first
             // request will land, so nothing jumps when one is sent.
             // Once the composer is there, what leaves the computer sits at the foot, just above the box it is about, in
@@ -4796,12 +4814,16 @@ export function Chat() {
                       (!configured
                         ? anyConnected
                           ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t set up. Another provider is.`
-                          : 'Then describe a change, or ask how your site works.'
+                          : askOnly
+                            ? 'This project is open read-only. Connect a provider to ask about it.'
+                            : 'Then describe a change, or ask how your site works.'
                         : askMode
-                          ? 'The AI answers without changing anything.'
+                          ? askOnly
+                            ? 'This project is open read-only. New questions and answers won’t be saved.'
+                            : 'The AI answers without changing anything.'
                           : editDetail)}
                   </p>
-                  {configured && !waitingForDevice && (
+                  {configured && !waitingForDevice && !askOnly && (
                     <button type="button" className="link-btn" onClick={() => pickMode(askMode ? 'edit' : 'ask')}>
                       {askMode ? 'Switch to Edit' : 'Ask without making changes'}
                     </button>
@@ -4886,7 +4908,7 @@ export function Chat() {
                         </p>
                       )}
                       {/* What recovery there is, said as it is: AI edits are steps in History, like the author's own. */}
-                      <p className="chat-byok-note">You can review AI edits and undo recent changes in History.</p>
+                      {!askOnly && <p className="chat-byok-note">You can review AI edits and undo recent changes in History.</p>}
                       {suggestions.length > 0 && (
                         <>
                           <p className="chat-examples-label" id="chat-examples-label">
@@ -5041,7 +5063,7 @@ export function Chat() {
                       reviewEntry={reviewEntryId(m, history, m.id === undoableId)}
                       latest={i === msgs.length - 1}
                       // Edit and try again puts a request back in the box, which waits until the current run is over.
-                      canCompose={configured && !pending && !sending}
+                      canCompose={configured && !requestsUnavailable && (!askOnly || !!m.result?.ask) && !pending && !sending}
                       asking={asking}
                       onUndo={onUndoTurn}
                       onReview={onReviewTurn}
@@ -5387,7 +5409,8 @@ export function Chat() {
           )}
         </div>
       )}
-      {configured || asking || draftFirst ? (
+      {askOnly && msgs.length > 0 && <p className="chat-byok-note">New messages aren’t saved in this read-only project.</p>}
+      {!requestsUnavailable && (configured || asking || draftFirst) ? (
         // One box, written in first: the text, then one row of what goes with it. Answering, it is one row: the reply
         // and its Send. Anywhere in the box that is not a control puts the caret in the text.
         <div
@@ -5500,31 +5523,37 @@ export function Chat() {
           {!asking && (
             <div className="composer-target" ref={targetRowRef}>
               {/* Edit or Ask, as one quiet menu button: the current mode is on it, the other one a click away. */}
-              <Tooltip
-                label="Change mode"
-                state={
-                  askMode
-                    ? 'Ask is a read-only question: the AI reads the site and changes nothing.'
-                    : 'Edit: the AI makes the changes you describe.'
-                }
-              >
-                <button
-                  type="button"
-                  className={`btn btn-sm btn-ghost composer-mode${askMode ? ' ask' : ''}`}
-                  aria-label={`What your next message does: ${askMode ? 'Ask, a read-only question' : 'Edit'}`}
-                  {...modeMenu.triggerProps()}
-                  onClick={(e) => openModeMenu(e.currentTarget)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                    e.preventDefault();
-                    openModeMenu(e.currentTarget, e.key === 'ArrowUp');
-                  }}
+              {askOnly ? (
+                <span className="badge">
+                  <MessageCircleQuestionMark aria-hidden="true" /> Ask only
+                </span>
+              ) : (
+                <Tooltip
+                  label="Change mode"
+                  state={
+                    askMode
+                      ? 'Ask is a read-only question: the AI reads the site and changes nothing.'
+                      : 'Edit: the AI makes the changes you describe.'
+                  }
                 >
-                  {askMode ? <MessageCircleQuestionMark /> : <Pencil />}
-                  {askMode ? 'Ask' : 'Edit'}
-                  <ChevronDown className="caret" aria-hidden="true" />
-                </button>
-              </Tooltip>
+                  <button
+                    type="button"
+                    className={`btn btn-sm btn-ghost composer-mode${askMode ? ' ask' : ''}`}
+                    aria-label={`What your next message does: ${askMode ? 'Ask, a read-only question' : 'Edit'}`}
+                    {...modeMenu.triggerProps()}
+                    onClick={(e) => openModeMenu(e.currentTarget)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                      e.preventDefault();
+                      openModeMenu(e.currentTarget, e.key === 'ArrowUp');
+                    }}
+                  >
+                    {askMode ? <MessageCircleQuestionMark /> : <Pencil />}
+                    {askMode ? 'Ask' : 'Edit'}
+                    <ChevronDown className="caret" aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              )}
               {scopeNow && (
                 <>
                   {scopeChoices.length > 1 ? (
@@ -6260,7 +6289,12 @@ export function Chat() {
       ) : null}
       {/* Outside the composer, so its presses never reach the composer's own (which put the caret in the message). */}
       {chipPopover}
-      {!configured && !asking && msgs.length > 0 && (
+      {requestsUnavailable && snap.readOnly && msgs.length > 0 && (
+        <div className="chat-connect" role="status">
+          <span>AI requests unavailable. {snap.readOnly.reason}</span>
+        </div>
+      )}
+      {!requestsUnavailable && !configured && !asking && msgs.length > 0 && (
         <div className="chat-connect">
           {waitingForDevice ? (
             <>

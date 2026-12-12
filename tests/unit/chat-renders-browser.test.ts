@@ -656,6 +656,28 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate('so.modal()')).toBeNull();
   });
 
+  it('keeps a question read-only if edit access returns while it is being written', async () => {
+    await page.evaluate(
+      `so.done(); so.patch({chatMode:'edit', snapshot: { ...so.state('snapshot'), readOnly: {reason: 'Open in another window.', canUnlock: true} } })`
+    );
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await page.getByText('Ask only', { exact: true }).waitFor();
+    expect(await page.locator('.composer-mode').count()).toBe(0);
+    expect(await page.locator('.chat').innerText()).toContain('New messages aren’t saved');
+    await box.fill('Why is the footer shared?');
+    await page.evaluate("so.patch({snapshot: {...so.state('snapshot'), readOnly: null}})");
+    await page.locator('.composer-mode.ask').waitFor();
+    await box.press('Enter');
+    await expect.poll(() => page.evaluate("so.calls('ai.send')[0]?.[1].mode")).toBe('ask');
+  });
+
+  it('keeps the transcript visible but explains why the composer is unavailable without the theme', async () => {
+    await page.evaluate(`so.done(); so.patch({snapshot: { ...so.state('snapshot'), readOnly: {reason: 'Missing theme.'} } })`);
+    await page.getByText('AI requests unavailable. Missing theme.').waitFor();
+    expect(await page.locator('.composer').count()).toBe(0);
+    expect(await page.locator('.chat').innerText()).toContain('And the last one?');
+  });
+
   it('renders no message while the composer is typed in', async () => {
     await page.evaluate('so.done()');
     const box = page.getByRole('textbox', { name: 'Message', exact: true });

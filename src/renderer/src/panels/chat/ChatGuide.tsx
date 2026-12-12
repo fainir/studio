@@ -57,6 +57,31 @@ function GuideDialog({ onClose }: { onClose: () => void }) {
   const [topic, setTopic] = useState('editing');
   const contentOnly = useStore((s) => contentModeOn(s.snapshot?.state));
   const readOnly = useStore((s) => s.snapshot?.readOnly);
+  if (readOnly) {
+    return (
+      <Modal title="Chat guide" icon={<BookOpen />} onClose={onClose}>
+        <div className="chat-guide-read-only">
+          <Tip icon={<Globe />} title="This project is read-only here">
+            {readOnly.reason}
+          </Tip>
+          {readOnly.canUnlock ? (
+            <Tip icon={<MessageCircleQuestionMark />} title="You can still ask questions">
+              Try “Where do I change the navigation?” or type <strong>@</strong> to ask about a page. Copy any replies you want to keep. New
+              messages won’t be saved when you close the project.
+            </Tip>
+          ) : (
+            <Tip icon={<History />} title="AI requests unavailable">
+              You can still read previous conversations.
+            </Tip>
+          )}
+          <Tip icon={<GitBranch />} title="Read a branch without switching designs">
+            Open the conversation title to see previous chats and branches. Choosing one shows its messages and leaves the canvas as it is.
+            Creating a branch requires edit access.
+          </Tip>
+        </div>
+      </Modal>
+    );
+  }
   const topics = [
     { value: 'editing', label: 'Editing', controls: `${id}-editing` },
     { value: 'context', label: 'Context', controls: `${id}-context` },
@@ -75,11 +100,7 @@ function GuideDialog({ onClose }: { onClose: () => void }) {
             Select an element on the canvas, then check the target beside <strong>Edit</strong>. Choose the selection, the page or the whole
             site. Shared headers and footers change across pages.
           </Tip>
-          {readOnly ? (
-            <Tip icon={<Globe />} title="This project is read-only here">
-              {readOnly.reason}
-            </Tip>
-          ) : contentOnly ? (
+          {contentOnly ? (
             <Tip icon={<Globe />} title="Content mode protects this design">
               Update text, images, links, search details and entries. Unlock design editing to change the layout, styles or page structure.
             </Tip>

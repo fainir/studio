@@ -696,6 +696,12 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await trigger.click();
     expect(await panel.innerText()).toContain('Content mode protects this design');
     expect(await panel.innerText()).not.toContain('Developer mode');
+    await page!.evaluate(
+      `window.__set({snapshot: {...window.__store.getState().snapshot, readOnly: { reason: 'Open in another window.', canUnlock: true }}})`
+    );
+    await dialog.getByText('You can still ask questions').waitFor();
+    expect(await dialog.innerText()).not.toContain('Choose what Edit can change');
+    expect(await dialog.innerText()).toContain('Read a branch without switching designs');
   });
 
   it('leads from the AI column to the working notes it reads, in Site settings’ Project group (#2897)', async () => {

@@ -4,7 +4,8 @@
   .chat-guide-topics {
     display: grid;
   }
-  .chat-guide-topics > [role='tabpanel'] {
+  .chat-guide-topics > [role='tabpanel'],
+  .chat-guide-read-only {
     grid-area: 1 / 1;
     display: flex;
     flex-direction: column;
@@ -3662,6 +3663,9 @@
     font-size: 12px;
     line-height: 18px;
     color: var(--text-3);
+  }
+  .chat > .chat-byok-note {
+    margin: 0 16px 6px;
   }
   /* What the free tier receives, said under its button before it is chosen (#3865). */
   .chat-free-tier-note {
