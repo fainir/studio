@@ -1,5 +1,7 @@
 # Assistant audit and model integration
 
+For the editor walkthrough, see the [AI chat usability audit](ai-usability-audit.md). It covers starting and branching chats, edit targets, model choice and recovery.
+
 Builder chooses a recipient, builds the tools that recipient may use in this editor view, and measures the request including those tools. Each change goes through the same validated edit pipeline as a manual edit. The installed theme supplies the catalogue, properties, slots, variants, tokens and examples.
 
 ## What reaches the model
