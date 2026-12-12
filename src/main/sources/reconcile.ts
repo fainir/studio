@@ -7,7 +7,8 @@
  */
 import { writtenCredits } from '@shared/authors';
 import { createHash } from 'node:crypto';
-import type { Collection, EntrySource, ProjectState, SourceDoc } from '@shared/types';
+import type { Collection, EntrySource, ProjectState, PropSchema, SourceDoc } from '@shared/types';
+import { isEmptyPropValue } from '@shared/required';
 import type { EditOperation } from '@shared/ops';
 import { findEntry, orderedEntries } from '@shared/collections';
 import { sourceRemoval } from '@shared/sources';
@@ -256,9 +257,10 @@ export function planSourceSync(
  * `assetIds` gives for its identity. A sync writes a record whole: every detail it leaves out is cleared on its entry,
  * except its address and date, which a new entry is given and an entry keeps. A picture the sync left out (#5636) is
  * written as no picture: an empty one in its field or cell, never the field's default (which may be another picture),
- * and refused where an empty picture is as a picture would be; its block out of the text, its featured picture none.
- * A list's row whose picture is required goes without it, as a gallery's photo does once its picture is gone. Removals
- * come last, once every surviving entry says what it now says.
+ * and refused where a picture is as one brought in would be; its block out of the text, its featured picture none. A
+ * field or cell that must have a picture shows its own default instead, and a list's row whose required picture has
+ * none goes without it, as a gallery's photo does once its picture is gone. Removals come last, once every surviving
+ * entry says what it now says.
  */
 export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: ReadonlyMap<string, string>): EditOperation[] {
   const c = state.collections[plan.collectionId];
@@ -279,22 +281,24 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
           return id ? [{ ...b, assetId: id }] : [];
         })
       : blocks;
-  /** A picture's value: the library image it brought in, or an empty picture for one the sync left out. */
-  const picture = (ref: { $image: SourceImage }, id = asset(ref.$image)) =>
+  /** A picture's value: the library image it brought in, or none for one the sync left out. */
+  const picture = (ref: { $image: SourceImage }, id: string | null) =>
     id ? { assetId: id, alt: ref.$image.alt ?? '' } : { assetId: null, alt: '' };
-  // A list's rows, each picture cell given the library image its address brought in. A row whose required picture was
-  // left out goes without it.
-  const rows = (v: unknown, cells: Readonly<Record<string, { required?: boolean }>>) =>
+  // A list's rows, each picture cell given the library image its address brought in. A picture left out of a cell that
+  // must have one is the cell's default, and a row with none to give goes without it.
+  const rows = (v: unknown, cells: Readonly<Record<string, PropSchema>>) =>
     Array.isArray(v)
       ? v.flatMap((row) => {
           if (!row || typeof row !== 'object' || Array.isArray(row)) return [row];
           let lost = false;
           const out = Object.fromEntries(
-            Object.entries(row as Record<string, unknown>).map(([k, cell]): [string, unknown] => {
-              if (!isImageRef(cell)) return [k, cell];
+            Object.entries(row as Record<string, unknown>).flatMap(([k, cell]): Array<[string, unknown]> => {
+              if (!isImageRef(cell)) return [[k, cell]];
               const id = asset(cell.$image);
-              if (!id && Object.hasOwn(cells, k) && cells[k].required) lost = true;
-              return [k, picture(cell, id)];
+              const f = Object.hasOwn(cells, k) ? cells[k] : undefined;
+              if (id || f?.type !== 'image' || !f.required) return [[k, picture(cell, id)]];
+              if (isEmptyPropValue(f, f.default)) lost = true;
+              return [];
             })
           );
           return lost ? [] : [out];
@@ -313,9 +317,11 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
         .filter(([, f]) => f?.type !== 'list')
         .map(([name]): [string, unknown] => [name, null]),
       ...Object.entries(r.values ?? {}).map(([name, v]): [string, unknown] => {
-        if (isImageRef(v)) return [name, picture(v)];
         const f = c.settings.fields?.[name];
-        return [name, f?.type === 'list' ? rows(v, f.fields) : text(v)];
+        if (!isImageRef(v)) return [name, f?.type === 'list' ? rows(v, f.fields) : text(v)];
+        const id = asset(v.$image);
+        // A field that must have a picture shows its own default for one left out: none would be refused.
+        return [name, !id && f?.type === 'image' && f.required ? null : picture(v, id)];
       })
     ]);
     const featured = r.featuredImage ? asset(r.featuredImage.$image) : null;

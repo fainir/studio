@@ -157,6 +157,69 @@ describe('planning a sync', () => {
     expect(changed.authors).toEqual(directory);
   });
 
+  it('gives a field or cell that must have a picture its default for one left out, and a row with none goes without it (#5636)', () => {
+    let s = project();
+    s.assets.assets.img_good = {
+      id: 'img_good',
+      name: 'Good',
+      file: 'static/assets/good-1a2b3c4d.png',
+      mime: 'image/png',
+      bytes: 10,
+      width: 8,
+      height: 8,
+      hash: 'good',
+      kind: 'image',
+      createdAt: AT
+    };
+    const good = { assetId: 'img_good', alt: '' };
+    const none = { assetId: null, alt: '' };
+    const list = (pic: object) => ({
+      type: 'list',
+      label: 'Shots',
+      itemLabel: 'Shot',
+      fields: { pic: { type: 'image', label: 'Picture', ...pic }, caption: { type: 'string', label: 'Caption', default: '' } }
+    });
+    s = applyOperations(s, [
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          role: { type: 'string', label: 'Role', default: '' },
+          cover: { type: 'image', label: 'Cover', required: true, default: good },
+          photo: { type: 'image', label: 'Photo', default: good },
+          shots: list({ required: true, default: none }),
+          frames: list({ required: true, default: good }),
+          stills: list({ default: good })
+        }
+      }
+    ] as EditOperation[]).state;
+    const lost = { $image: { url: 'https://cdn.example/lost.png' } };
+    const came = { $image: { url: 'https://cdn.example/good.png' } };
+    const rows = [
+      { id: 'a', pic: lost, caption: 'Lost' },
+      { id: 'b', pic: came, caption: 'Kept' }
+    ];
+    const records = [rec('1', { values: { role: 'Maker', cover: lost, photo: lost, shots: rows, frames: rows, stills: rows } })];
+    const plan = planSourceSync(s, s.sources!.people, records, AT, new Set(['url:https://cdn.example/lost.png']));
+    const next = applyOperations(s, syncOperations(plan, s, new Map([['url:https://cdn.example/good.png', 'img_good']])), {
+      sourceSync: { sourceId: 'people', collectionId: plan.collectionId, provenance: plan.provenance }
+    }).state;
+    const { values } = next.collections.team.entries[syncedEntryId('people', '1', () => false)];
+    // The required cover shows its own default; the optional photo none, never its default.
+    expect(values?.cover).toBeUndefined();
+    expect(values?.photo).toEqual(none);
+    // A shot must have a picture and has none to fall back on: that row goes. A frame takes its default; a still is empty.
+    expect(values?.shots).toEqual([{ id: 'b', pic: good, caption: 'Kept' }]);
+    expect(values?.frames).toEqual([
+      { id: 'a', pic: good, caption: 'Lost' },
+      { id: 'b', pic: good, caption: 'Kept' }
+    ]);
+    expect(values?.stills).toEqual([
+      { id: 'a', pic: none, caption: 'Lost' },
+      { id: 'b', pic: good, caption: 'Kept' }
+    ]);
+  });
+
   it('writes a record without a picture the sync left out, as it would a record without it, and stamps it to be tried again (#5636)', () => {
     let s = project();
     s.assets.assets.img_good = {
