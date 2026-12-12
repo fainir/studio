@@ -391,6 +391,7 @@ export function ConversationsModal({
   /** Focus after a row has gone: the next row's Open, else the last one's, else the search field. */
   const focusRow = (index: number) =>
     requestAnimationFrame(() => {
+      if (document.activeElement === searchRef.current) return;
       const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>('.conversation-open');
       const target = buttons?.length ? buttons[Math.min(index, buttons.length - 1)] : searchRef.current;
       target?.focus();
@@ -398,6 +399,9 @@ export function ConversationsModal({
   /** Back to a row's action once it has moved or redrawn: the search field when it is no longer listed. */
   const focusAction = (id: string, col: Col, scroll = false) =>
     requestAnimationFrame(() => {
+      // The author may already be typing a new search after pressing Open or Compare. Only explicit
+      // navigation (Ctrl+Tab or moving a row) should take the keyboard back out of the search field.
+      if (!scroll && document.activeElement === searchRef.current) return;
       const row = listRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
       const button =
         row?.querySelector<HTMLButtonElement>(`button[data-col="${col}"]`) ?? row?.querySelector<HTMLButtonElement>('button[data-col]');

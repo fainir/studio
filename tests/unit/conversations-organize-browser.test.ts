@@ -59,6 +59,7 @@ const BRIDGE = `
     'ai.shownConversation': () => {
       const id = window.mainShows || 'c_a';
       if (id === 'fail') return Promise.reject(new Error('The project is closing.'));
+      if (id === 'defer') return new Promise((_, reject) => (window.failRead = () => reject(new Error('The comparison failed.'))));
       return { id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [], lineage: id === 'c_a' ? undefined : { rootId: 'c_a' } };
     },
     // Thread a's own design is off the canvas, and no other conversation keeps it (#5429).
@@ -253,7 +254,7 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await open({ ...EMPTY, pinned: ['c_d'] }, { c_b: true });
     await expect(row('c_b').getByTestId('conversation-unread').textContent()).resolves.toBe('Unread');
     await expect(row('c_a').getAttribute('draggable')).resolves.toBe('true');
-    await page.getByRole('button', { name: 'Unread' }).click();
+    await page.getByRole('button', { name: 'Unread', exact: true }).click();
     await expect.poll(listed).toEqual([{ head: null, rows: ['c_b'] }]);
     await expect(page.locator('.conversation-moves-off').textContent()).resolves.toBe(
       'Clear the search and filters to move conversations.'
@@ -264,7 +265,7 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await page.keyboard.press('Alt+ArrowDown');
     await expect(page.getByRole('status').filter({ hasText: 'Clear the search and filters' }).count()).resolves.toBe(1);
     expect(await saves()).toEqual([]);
-    await page.getByRole('button', { name: 'Unread' }).click();
+    await page.getByRole('button', { name: 'Unread', exact: true }).click();
     await page.getByRole('button', { name: 'Pinned' }).click();
     await expect.poll(listed).toEqual([{ head: null, rows: ['c_d'] }]);
     await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('zebra');
@@ -447,6 +448,17 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await expect(page.getByText('“Bakery” couldn’t be compared. The project is closing.').waitFor()).resolves.toBeUndefined();
     await expect(compared()).resolves.toEqual(['c_e']);
     await expect(opened()).resolves.toEqual([]);
+    // Opening a comparison can take a moment. Typing a new search meanwhile keeps the keyboard in the field
+    // even when the failure would ordinarily restore focus to Compare.
+    await page.evaluate("window.mainShows = 'defer'");
+    await row('c_b').locator('[data-col="compare"]').click();
+    await page.waitForFunction('!!window.failRead');
+    const search = page.getByRole('searchbox', { name: 'Find a conversation' });
+    await search.focus();
+    await page.evaluate('window.failRead()');
+    await page.getByText('“Bakery” couldn’t be compared. The comparison failed.').waitFor();
+    await page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
     await page.evaluate("window.mainShows = ''");
     // Another family's conversation is opened first, as Open would, then compared.
     await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('');
