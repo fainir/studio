@@ -77,7 +77,7 @@ export const CODE_ROOT_CLASS = 'so-code-root';
  * placement gave it (`so-part--total`). Only attributes are read.
  */
 function partIdOf(el) {
-  if (HAS_ATTRIBUTE.call(el, 'data-so-part')) return el.getAttribute('data-so-part') || '';
+  if (HAS_ATTRIBUTE.call(el, 'data-so-part')) return GET_ATTRIBUTE.call(el, 'data-so-part') || '';
   // The placement's class comes after any the code writes itself, so the last one is the part's.
   let part = '';
   for (const c of CLASS_LIST.call(el)) if (c.startsWith(PART_CLASS) && c.length > PART_CLASS.length) part = c.slice(PART_CLASS.length);
@@ -89,7 +89,7 @@ function partIdOf(el) {
  * too), and is found as either, while a click on it names the last (partIdOf).
  */
 function marksPart(el, part) {
-  if (HAS_ATTRIBUTE.call(el, 'data-so-part')) return el.getAttribute('data-so-part') === part;
+  if (HAS_ATTRIBUTE.call(el, 'data-so-part')) return GET_ATTRIBUTE.call(el, 'data-so-part') === part;
   return CLASS_LIST.call(el).contains(PART_CLASS + part);
 }
 /** The attribute a code component's author marks text with, through the hook only the preview gives it (#1074). */
@@ -651,6 +651,7 @@ export function headerBoxes() {
 
 /** Read through the prototype, as the getters in readability.js are: a form's control named "hasAttribute" would hide it. */
 export const HAS_ATTRIBUTE = Element.prototype.hasAttribute;
+const GET_ATTRIBUTE = Element.prototype.getAttribute;
 /** An element's parent and classes, read the same way: a control named "parentElement" would loop a walk up. */
 export const PARENT = Object.getOwnPropertyDescriptor(Node.prototype, 'parentElement').get;
 const CLASS_LIST = Object.getOwnPropertyDescriptor(Element.prototype, 'classList').get;
