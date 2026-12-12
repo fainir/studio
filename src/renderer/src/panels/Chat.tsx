@@ -453,7 +453,9 @@ export function Chat() {
   const aiOpen = useStore((s) => s.aiOpen);
   // Write with AI before an AI provider is connected: the box still takes the page's copy, which waits there as the
   // conversation's draft and is sent once a provider is connected.
-  const [draftFirst, setDraftFirst] = useState(false);
+  const [draftBox, setDraftBox] = useState<'handoff' | 'manual' | null>(null);
+  const draftFirst = draftBox !== null;
+  const draftButton = useRef<HTMLButtonElement>(null);
   // What happens to files and images, folded under the empty conversation's privacy line.
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const privacyId = useId();
@@ -2546,7 +2548,10 @@ export function Chat() {
   // author leaves for another page, project, view or the chat itself.
   const draftFirstOrigin = useRef<string | null>(null);
   const draftHadText = useRef(false);
-  const draftFirstHere = `${snap?.workspaceKey ?? ''}|${pageId ?? ''}|${workspace}|${scope.component?.id ?? ''}`;
+  const draftFirstHere =
+    draftBox === 'manual'
+      ? (conversation?.id ?? '')
+      : `${snap?.workspaceKey ?? ''}|${pageId ?? ''}|${workspace}|${scope.component?.id ?? ''}`;
   useEffect(() => {
     const hasText = !!draft.trim();
     if (!draftFirst) {
@@ -2559,18 +2564,20 @@ export function Chat() {
     draftFirstOrigin.current ??= draftFirstHere;
     if (hasText) draftHadText.current = true;
     if (
+      (draftBox === 'manual' && configured) ||
       draftFirstResets({
         forced: draftFirst,
         pending: !!chatFocus,
         origin: draftFirstOrigin.current,
         here: draftFirstHere,
         chatShown: aiOpen,
-        hadText: draftHadText.current,
+        // An author who opened the box to write can erase the last letter and keep typing.
+        hadText: draftBox !== 'manual' && draftHadText.current,
         hasText
       })
     )
-      setDraftFirst(false);
-  }, [draftFirst, draft, chatFocus, draftFirstHere, aiOpen]);
+      setDraftBox(null);
+  }, [draftBox, configured, draftFirst, draft, chatFocus, draftFirstHere, aiOpen]);
   // Write with AI's request for the message box, once the box is ready (see writePageWithAi and chatFocusStep).
   useLayoutEffect(() => {
     if (!chatFocus) return;
@@ -2586,7 +2593,7 @@ export function Chat() {
       asking: !!asking
     });
     if (step === 'drop') return void setState({ chatFocus: null });
-    if (step === 'show-box') return setDraftFirst(true);
+    if (step === 'show-box') return setDraftBox('handoff');
     if (step === 'wait' || !ta) return;
     // A request put in the box from elsewhere (Fix with AI) may run to several lines.
     sizeToFit(ta);
@@ -2651,7 +2658,7 @@ export function Chat() {
     const caretAt = at + edit.shown.length;
     answeredAt.current = 0;
     // With no AI provider connected yet the box still takes the message, as it does Write with AI's.
-    if (!configured) setDraftFirst(true);
+    if (!configured && !draftFirst) setDraftBox('handoff');
     codeCaret.current = { conversationId: conversation.id, draft: next, caret: caretAt };
     lastCaret.current = { conversationId: conversation.id, text: shownDraft(next).text, at: caretAt };
     const id = conversation.id;
@@ -3999,16 +4006,28 @@ export function Chat() {
 
   // A draft, even one with only attachments, can be left in the switcher and picked up later. Only a completely
   // blank chat has nothing to put aside. The header, switcher and Command Menu share this decision.
+  // Starting a chat is local. A missing model, including a pinned model that was unloaded, only blocks sending.
   const blank = !msgs.length && !conversation?.named && !hasDraft;
   const newBlocked = clearingHistory
     ? 'The conversation history is being cleared.'
     : sending
       ? 'Your message is still being sent.'
-      : !configured
-        ? 'Set up an AI provider to start a conversation.'
-        : blank
-          ? 'This conversation is new already.'
-          : null;
+      : blank
+        ? 'This conversation is new already.'
+        : null;
+  const draftLink = !configured && !draftFirst && conversation && (hasDraft || !msgs.length) && (
+    <button
+      ref={draftButton}
+      type="button"
+      className="link-btn"
+      onClick={() => {
+        setDraftBox('manual');
+        focusComposer();
+      }}
+    >
+      {hasDraft ? 'Edit unsent draft' : 'Write a draft first'}
+    </button>
+  );
   // The Command Menu's New AI conversation and Find, rename or delete (#2057), once the chat shows in this project.
   const chatCommand = useStore((s) => s.chatCommand);
   useEffect(() => {
@@ -4174,7 +4193,7 @@ export function Chat() {
    * with the earlier one kept in the conversation switcher. When the button would not start one, or a request is still
    * running, the chat says why and the text stays in the box.
    */
-  const composerNow = useRef({ configured, clearingHistory, sending });
+  const composerNow = useRef({ clearingHistory, sending });
   /** A `/clear` being confirmed or opening its conversation: a second one meanwhile asks nothing more. */
   const clearing = useRef(false);
   const clearCommand = async () => {
@@ -4231,7 +4250,7 @@ export function Chat() {
   const modelShown = modelLines(msgs, routed ? null : next);
   useLayoutEffect(() => {
     turnActions.current = { undoTurn, reviewTurn, continueRequest, retryRequest, msgs };
-    composerNow.current = { configured, clearingHistory, sending };
+    composerNow.current = { clearingHistory, sending };
   });
   const previousRequest: (ChatMessage | undefined)[] = [];
   let lastRequest: ChatMessage | undefined;
@@ -4765,7 +4784,7 @@ export function Chat() {
                     {waitingForDevice
                       ? 'Local model unavailable'
                       : !configured
-                        ? anyConnected && !draftFirst
+                        ? anyConnected
                           ? 'Choose another model'
                           : 'Connect an AI provider'
                         : askMode
@@ -4775,7 +4794,7 @@ export function Chat() {
                   <p>
                     {waitingForDevice ??
                       (!configured
-                        ? anyConnected && !draftFirst
+                        ? anyConnected
                           ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t set up. Another provider is.`
                           : 'Then describe a change, or ask how your site works.'
                         : askMode
@@ -4787,6 +4806,7 @@ export function Chat() {
                       {askMode ? 'Switch to Edit' : 'Ask without making changes'}
                     </button>
                   )}
+                  {draftLink}
                 </div>
               )}
               {!configured ? (
@@ -4794,7 +4814,7 @@ export function Chat() {
                   {/* Another provider may be set up already: switching to it is the way on, and leads; Settings follows. */}
                   {waitingForDevice ? (
                     connectedModelButton(true)
-                  ) : !draftFirst && anyConnected ? (
+                  ) : anyConnected ? (
                     <>
                       {connectedModelButton(true)}
                       <button className="btn" onClick={openSettings}>
@@ -5979,8 +5999,8 @@ export function Chat() {
               </div>
             )}
           <div className="composer-foot">
-            {!asking && !configured && !anyConnected && <span className="composer-connect-note">Connect a provider to send</span>}
-            {!asking && (configured || anyConnected) && modelButton}
+            {!asking && !configured && draftBox === 'manual' && <span className="composer-connect-note">Draft only</span>}
+            {!asking && configured && modelButton}
             {/* The key to learn, as the Enter choice in App settings has it. It takes only the room left over, and goes
                 whole where it does not fit. An answer's row has no room for it. */}
             {asking ? (
@@ -6142,6 +6162,18 @@ export function Chat() {
                   </button>
                 </Tooltip>
               </>
+            ) : !configured && draftBox === 'manual' ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-label="Done editing draft"
+                onClick={() => {
+                  setDraftBox(null);
+                  requestAnimationFrame(() => (draftButton.current ?? logRef.current)?.focus());
+                }}
+              >
+                Done
+              </button>
             ) : !configured ? (
               <button className="btn btn-sm btn-primary" onClick={openSettings}>
                 <KeyRound /> Connect to send…
@@ -6235,7 +6267,7 @@ export function Chat() {
               <span>{waitingForDevice}</span>
               <span className="chat-connect-actions">{connectedModelButton(true, true)}</span>
             </>
-          ) : !draftFirst && anyConnected ? (
+          ) : anyConnected ? (
             <>
               <span>{provider?.label ?? 'This chat’s provider'} isn’t set up. Choose another model for this chat, or set it up again.</span>
               <span className="chat-connect-actions">
@@ -6255,6 +6287,7 @@ export function Chat() {
               </span>
             </>
           )}
+          {draftLink}
         </div>
       )}
       {attachMenu.node}

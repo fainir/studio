@@ -1453,6 +1453,49 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await tree.count()).toBe(0);
     });
 
+    it('can inspect a draft and start another chat when the old model is unavailable, without sending anything', async () => {
+      await page.evaluate('so.done()');
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.fill('Keep this request for later');
+      await page.evaluate('so.unconfigure()');
+      expect(await box.count()).toBe(0);
+      await page.getByRole('button', { name: 'Edit unsent draft' }).click();
+      await expect.poll(() => box.inputValue()).toBe('Keep this request for later');
+      await box.fill('');
+      expect(await page.evaluate("document.activeElement?.getAttribute('aria-label')")).toBe('Message');
+      await box.fill('Keep this revised request');
+      await page.getByRole('button', { name: 'Done editing draft' }).click();
+      await expect.poll(() => page.evaluate('document.activeElement?.innerText')).toBe('Edit unsent draft');
+      await page.keyboard.press('Enter');
+      expect(await box.inputValue()).toBe('Keep this revised request');
+      expect(await page.locator('.composer .send-btn').count()).toBe(0);
+      await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+      await page.waitForFunction("so.shown() === 'c_new'");
+      await page.getByRole('button', { name: 'Write a draft first' }).click();
+      expect(await box.inputValue()).toBe('');
+      await box.fill('An entirely new message');
+      expect(await page.evaluate("so.draft('c_r')")).toBe('Keep this revised request');
+      expect(await page.evaluate("so.draft('c_new')")).toBe('An entirely new message');
+      expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+      expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
+    });
+
+    it('runs /clear locally with the provider disconnected and keeps the old chat', async () => {
+      await page.evaluate('so.done()');
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.fill('/clear');
+      await page.evaluate('so.unconfigure()');
+      await page.getByRole('button', { name: 'Edit unsent draft' }).click();
+      await box.press('Enter');
+      await page.waitForFunction('so.confirming() !== null');
+      await page.evaluate('so.confirm(true)');
+      await page.waitForFunction("so.shown() === 'c_new'");
+      expect(await page.evaluate("so.draft('c_r')")).toBe('');
+      expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
+      expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+      expect(await page.evaluate("so.calls('ai.clearHistory')")).toEqual([]);
+    });
+
     it('keeps the keyboard in the conversation opened with no provider set up, where there is no composer', async () => {
       await page.evaluate('so.done()');
       await listed(LIST);
