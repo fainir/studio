@@ -662,7 +662,8 @@ describe('leaving out the badge Framer adds to every page (#5644)', () => {
       const text = richTextToPlain(page.body);
       expect(text, html).toContain('The last frost came late this year.');
       expect(text, html).not.toMatch(BADGE_WORDS);
-      expect(linksIn(page.body).filter((l) => (l.link as { target?: string }).target === 'https://www.framer.com/'), html).toEqual([]);
+      // Only the author's own link to Framer, where the page has one.
+      expect(linksIn(page.body).filter((l) => l.text !== 'Framer' && /framer\.com/.test(JSON.stringify(l.link))), html).toEqual([]);
     }
   });
 

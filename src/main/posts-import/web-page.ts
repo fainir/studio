@@ -3,7 +3,7 @@
  * in Framer, Webflow or a hosted builder), fetched once by the main process and read here, in the import reader, as a
  * plain website's page is (static-site.ts): its title, its description, and its text from its `<main>` when it marks
  * one, else its `<body>` less its navigation, less what a browser never shows of it (a responsive design's other copies
- * included). It becomes one new draft page, which an import from the address it ends up at knows again (#5617). Its links go where they went, to the old site or another, its addresses read
+ * included) and what its platform adds to every page (Framer's badge). It becomes one new draft page, which an import from the address it ends up at knows again (#5617). Its links go where they went, to the old site or another, its addresses read
  * from where the page was fetched (or its `<base href>`); its pictures are on the web, and are downloaded for the
  * review into its own folder (download.ts) before the import adds them to Assets. A page whose HTML holds no text and no
  * pictures, as one a script draws in the browser sends, is refused, with why: nothing on it is run.
@@ -387,6 +387,15 @@ export function displayBy({ rules, unsure }: DisplayRules): (classes: ReadonlySe
   };
 }
 
+/**
+ * Whether an element of a page is one its platform adds to every page it publishes, never the author's (#5644):
+ * Framer's "Made in Framer" badge, a link to Framer in a container of its own that a page on its free plan ends with.
+ * Known by the container's id or the link's class, exactly, so an author's own link to Framer stays.
+ */
+export function platformAdded(classes: ReadonlySet<string>, id?: string): boolean {
+  return id === '__framer-badge-container' || classes.has('__framer-badge');
+}
+
 /** Where the page's pictures are looked for: nowhere but the web, so every one is offered for downloading. */
 const pageLookup: PictureLookup = {
   place: PAGE_PLACE,
@@ -428,8 +437,8 @@ export async function readWebPage(
   const files = pageFiles(html);
   // Where its addresses are read from: where it was fetched, or the web address its `<base href>` names from there.
   const base = pageBase(html, page.href);
-  // What a browser shows on a large screen: its stylesheets' copies of the design for it.
-  const published = { display: displayBy(displayRules(html, base, styles)) };
+  // What a browser shows on a large screen: its stylesheets' copies of the design for it, less what its platform adds.
+  const published = { display: displayBy(displayRules(html, base, styles)), platform: platformAdded };
   const parts = pageParts(html, (attrs) => !unseenOnPage(attrs, published));
   const media = new MediaTable(pageLookup, undefined, true);
   const notes: string[] = [];
