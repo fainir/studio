@@ -1,9 +1,11 @@
 /**
  * One sync, as the sync worker runs it: read every record of the source with its kind's reader, check each, and fetch
  * the pictures of the records that changed since they were last synced, each written to the spool the main process
- * named as it arrives (or, with none, sent in the reply). The reply is all or nothing: a reader that
- * fails part way, a record that cannot be an entry or a picture that will not load fails the whole sync, so no entry
- * is ever drafted for a record that was only not read. Kept apart from the process so it can be tested.
+ * named as it arrives (or, with none, sent in the reply). The records are all or nothing: a reader that fails part way
+ * or a record that cannot be an entry fails the whole sync, so no entry is ever drafted for a record that was only not
+ * read. A picture that will not load for a reason of its own is left out and named in the reply (#5636), unless none
+ * came through and one's host could not be reached: the network is down. Kept apart from the process so it can be
+ * tested.
  */
 import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
@@ -17,7 +19,7 @@ import { redactSecrets } from './redact';
 import { effectiveMapping, graphqlReadProblem, holdsSecretValue } from '@shared/sources';
 import { fillSecrets, fillSecretsJson } from '@shared/source-paths';
 import { recordHash, slugIsStem } from './hash';
-import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
+import { AdapterError, PictureError, type AdapterEnv, type SourceAdapter } from './registry';
 import { createTransport, NotModified, type Fetch, type Validators } from './transport';
 import { mappingFieldsProblem, mapRecord, MappingError, missingTermsDetail, MissingTermsError, shapeConverted } from './mapping';
 import { ConverterError, converterProblems, readsItsOwnWay, runConverter } from './converter';
@@ -536,6 +538,9 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   // With a spool, each picture is written to its file as it arrives and is never held: only its size is sent.
   const spool = req.spool;
   const images: SyncImage[] = [];
+  // The pictures left out for a reason of their own (#5636), by identity, and the first whose host was not reached.
+  const missing: string[] = [];
+  let unreached: AdapterError | undefined;
   let total = 0;
   for (const [key, img] of wanted) {
     const refused = checkAddress(img.url);
@@ -546,46 +551,82 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         'a picture’s address that no record holds, which its converter made: an AI request syncs only pictures the records name, and Sync now in Content syncs the rest'
       );
     const max = Math.min(MAX_IMAGE_BYTES, MAX_IMAGES_BYTES - total);
-    let got: Awaited<ReturnType<ImageFetcher>>;
-    let file: FileHandle | null = null;
+    // A picture's own failure leaves it out, as one too large alone does; one too large for the room the pictures
+    // before it left, a file that could not be kept, or anything else is the whole sync's.
+    const itsOwn = (e: unknown): e is AdapterError =>
+      e instanceof PictureError || (e instanceof AdapterError && e.code === 'too-large' && max === MAX_IMAGE_BYTES);
+    let got: Awaited<ReturnType<ImageFetcher>> | undefined;
+    let file: FileHandle | undefined;
+    let open = false;
+    let over = false;
     let written = 0;
     const keep = async (chunk: Uint8Array) => {
+      // A piece that arrives once the picture was given up on is never written: its place may be the next one's.
+      if (over || !file) throw new AdapterError('failed', KEEP_FAILED);
       written += chunk.byteLength;
       if (written > max) throw new AdapterError('too-large', 'its pictures are too large to sync');
-      await writeAll(file!, chunk).catch(() => {
+      await writeAll(file, chunk).catch(() => {
         throw new AdapterError('failed', KEEP_FAILED);
       });
     };
+    /** Leave the picture out: the file this sync made for it goes, so the next is kept in its place. */
+    const leaveOut = async (): Promise<boolean> => {
+      try {
+        if (file) await fs.unlink(join(spool!, spoolFile(images.length)));
+      } catch {
+        return false;
+      }
+      missing.push(key);
+      return true;
+    };
+    let lost: { e: unknown } | undefined;
     try {
-      if (spool !== undefined)
+      if (spool !== undefined) {
         file = await openSpoolFile(spool, images.length).catch(() => {
           throw new AdapterError('failed', KEEP_FAILED);
         });
+        open = true;
+      }
       got = await deps.fetchImage(img.url, max, signal, checkAddress, file ? keep : undefined, own);
       // A fetcher that answers with the bytes all at once has them written as one piece.
       if (file && got.bytes) await keep(got.bytes);
       // Closed before it is said to be there: a write the system reports only on closing fails the sync too.
       if (file) {
-        const kept = file;
-        file = null;
-        await kept.close().catch(() => {
+        open = false;
+        await file.close().catch(() => {
           throw new AdapterError('failed', KEEP_FAILED);
         });
       }
     } catch (e) {
-      return failed(e instanceof AdapterError ? e.code : 'image', e instanceof AdapterError ? e.detail : undefined);
+      lost = { e };
     } finally {
-      await file?.close().catch(() => undefined);
+      over = true;
+      // Once any write still under way is done: a handle's close waits for it.
+      if (open) await file?.close().catch(() => undefined);
     }
-    const size = spool !== undefined ? written : got.bytes?.byteLength;
+    if (lost) {
+      const { e } = lost;
+      if (signal.aborted || !itsOwn(e))
+        return failed(e instanceof AdapterError ? e.code : 'image', e instanceof AdapterError ? e.detail : undefined);
+      if (!(await leaveOut())) return failed('failed', KEEP_FAILED);
+      if (e instanceof PictureError && e.network) unreached ??= e;
+      continue;
+    }
+    const size = spool !== undefined ? written : got!.bytes?.byteLength;
     if (size === undefined) return failed('image');
-    const mime = got.mime.split(';')[0].trim().toLowerCase();
+    const mime = got!.mime.split(';')[0].trim().toLowerCase();
     const ext = Object.hasOwn(IMAGE_EXTENSIONS, mime) ? IMAGE_EXTENSIONS[mime] : undefined;
-    if (!ext) return failed('image', 'a picture is not a JPEG, PNG, WebP, GIF or AVIF image');
+    // A file that is no picture a sync takes (an SVG, a HEIC) is that picture's, left out as one that will not load.
+    if (!ext) {
+      if (!(await leaveOut())) return failed('failed', KEEP_FAILED);
+      continue;
+    }
     total += size;
     if (size > MAX_IMAGE_BYTES || total > MAX_IMAGES_BYTES) return failed('too-large', 'its pictures are too large to sync');
-    images.push(spool !== undefined ? { key, mime, ext, size } : { key, mime, ext, size, bytes: got.bytes });
+    images.push(spool !== undefined ? { key, mime, ext, size } : { key, mime, ext, size, bytes: got!.bytes });
   }
+  // No picture came through, and one's host could not be reached: the network is down, and the sync fails as it did.
+  if (!images.length && unreached) return failed(unreached.code, unreached.detail);
   return {
     id: req.id,
     ok: true,
@@ -593,6 +634,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     images,
     ...(dropped.count ? { droppedLinks: dropped } : {}),
     ...(cutText ? { cutText } : {}),
+    ...(missing.length ? { missingImages: missing } : {}),
     ...(replied ? { validators: replied } : {})
   };
 }

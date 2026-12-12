@@ -79,6 +79,18 @@ const areSyncImages = (images: unknown[], spooled: boolean): images is SyncImage
   return total <= MAX_IMAGES_BYTES;
 };
 
+/** A reply's pictures left out (#5636): a list with no hole, each a picture's identity once, none of them fetched. */
+const areMissingImages = (keys: unknown, images: readonly SyncImage[]): keys is string[] => {
+  if (!Array.isArray(keys) || !keys.length) return false;
+  const seen = new Set(images.map((img) => img.key));
+  for (let i = 0; i < keys.length; i++) {
+    const key: unknown = keys[i];
+    if (typeof key !== 'string' || !/^(?:url|id):./s.test(key) || seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
+};
+
 /** Why a sync failed: the worker's reasons, and the client's own. */
 export type SyncErrorCode = SyncFailure | 'timeout' | 'crashed' | 'stopped' | 'not-started';
 
@@ -141,6 +153,8 @@ export interface SyncResult {
   droppedLinks?: DroppedLinks;
   /** The records whose text was cut to fit an entry (#5577). */
   cutText?: CutText;
+  /** The pictures left out for a reason of their own (#5636), by identity: none of them among `images`. */
+  missingImages?: string[];
   /** The source answered `304 Not Modified` to the request's validators (#4558): it has what the last sync read. */
   notModified?: true;
   /** The validators the source's one reply came with (#4558), to send on the next sync. */
@@ -411,9 +425,17 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
               (m.droppedLinks !== undefined &&
                 (inspected || !isDroppedLinks(m.droppedLinks, m.records.length, typeof request.converter === 'string'))) ||
               (m.cutText !== undefined && (inspected || !isCutText(m.cutText, m.records.length))) ||
+              // Only a sync's pictures are left out, each once, and never one it says it fetched.
+              (m.missingImages !== undefined &&
+                ((request.mode ?? 'sync') !== 'sync' || !areMissingImages(m.missingImages, m.images))) ||
               // Not modified only answers a sync sent validators, and brings nothing.
               (m.notModified !== undefined &&
-                (m.notModified !== true || !request.conditional || m.records.length || m.images.length || m.validators !== undefined)) ||
+                (m.notModified !== true ||
+                  !request.conditional ||
+                  m.records.length ||
+                  m.images.length ||
+                  m.missingImages !== undefined ||
+                  m.validators !== undefined)) ||
               // Only a sample shows the table it read.
               (m.table !== undefined && (request.mode !== 'sample' || !isSourceTable(m.table, MAX_RECORDS))) ||
               // Only a sample shows the feeds a website names.
@@ -431,6 +453,7 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
                     ? { droppedLinks: { count: m.droppedLinks.count, records: m.droppedLinks.records, first: [...m.droppedLinks.first] } }
                     : {}),
                   ...(m.cutText ? { cutText: { records: m.cutText.records, first: [...m.cutText.first] } } : {}),
+                  ...(m.missingImages ? { missingImages: [...m.missingImages] } : {}),
                   ...(m.notModified ? { notModified: true as const } : {}),
                   ...withValidators(inspected || request.mode === 'sample' ? undefined : m.validators),
                   ...(m.table ? { table: copyTable(m.table) } : {}),

@@ -24,6 +24,22 @@ export class AdapterError extends Error {
   }
 }
 
+/**
+ * A picture that could not be taken for a reason of its own (#5636): its server's answer (a status, a file that is no
+ * picture a sync takes, one too large alone), or, with `network`, its host not reached. A sync leaves that picture out
+ * and says which records lost one, as the posts import does, rather than failing whole; when no picture came through
+ * at all and one was not reached, the network is down, and the sync fails as it did.
+ */
+export class PictureError extends AdapterError {
+  constructor(
+    code: SyncFailure,
+    detail?: string,
+    public readonly network = false
+  ) {
+    super(code, detail);
+  }
+}
+
 /** Where the hosted services are asked, which tests point at a server of their own. */
 export interface AdapterEnv {
   endpoints?: { contentful?: string; sanity?: string; notion?: string; storyblok?: string; airtable?: string };
