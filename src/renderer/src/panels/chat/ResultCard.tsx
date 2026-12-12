@@ -57,8 +57,8 @@ import { DesignDirections } from './DesignDirections';
 export function ResultCard({
   m,
   recipient,
-  undoable,
-  reviewEntry,
+  undoable: newest,
+  reviewEntry: reviewStep,
   latest,
   canCompose,
   onUndo,
@@ -89,6 +89,17 @@ export function ResultCard({
 }) {
   const history = useStore((s) => s.snapshot?.history);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
+  const owner = useStore((s) => s.snapshot?.designOwner);
+  const chat = useStore((s) => s.conversation?.id);
+  const forks = useContext(TurnForkContext);
+  // A copied reply has the original run ID. Its diff is still useful here, but only the chat that made
+  // the change can take it back, and only while its design is on the canvas.
+  const entry = history?.entries.find((e) => e.source === 'ai' && !!m.runId && e.runId === m.runId);
+  const entryId = entry?.id;
+  const elsewhere = entry?.branch && (entry.branch !== chat || entry.branch !== owner) ? entry.branch : undefined;
+  const original = elsewhere && forks?.source?.(elsewhere);
+  const undoable = newest && !elsewhere;
+  const reviewEntry = elsewhere ? undefined : reviewStep;
   // The turn as it was said, and where its change stands now: History's to say, however it was undone or redone.
   const turn = turnState(m, history)!;
   /** The turn's History step, when it changed components in place: they are pictured before and after it (#3477). */
@@ -124,7 +135,7 @@ export function ResultCard({
   const resultText = summaryOf({ ...r, summary: summaryNow(turn) });
   // Only the conversation's latest turn is ever continued, so only it is told how. What Undo keeps once later changes
   // came after it is said too, beside the way to review it (issue 164).
-  const note = standingNote(m, history, latest) ?? reviewNote(m, history, latest, !!reviewEntry);
+  const note = standingNote(m, history, latest) ?? (elsewhere ? undefined : reviewNote(m, history, latest, !!reviewEntry));
   const reviewId = useId();
   const head = outcome(r);
   const steps = m.activities ?? [];
@@ -152,7 +163,6 @@ export function ResultCard({
   /** The files the turn made (#1926): kept however its changes ended, so offered whatever became of them. */
   const files = storedGeneratedFiles(r.files);
   /** The turn's own History step, while History holds it: its changes are listed from it, each to open and undo (#4549). */
-  const entryId = useStore((s) => s.snapshot?.history?.entries.find((e) => e.source === 'ai' && !!m.runId && e.runId === m.runId)?.id);
   const rowsShown = !!entryId && !!workspaceKey && !!m.runId && r.canUndo && !undone;
   // A turn that could be undone whose History step has aged out keeps its changes listed, and says its way back went.
   const lostUndo = !rowsShown && !undone && undoDropped(m, history);
@@ -230,7 +240,7 @@ export function ResultCard({
   const stockStop = r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim());
   const copyable = !!resultText.trim() && !stockStop && (!reverted || showReport);
   // Every settled turn offers Fork from here at its foot (#5173), once the chat offers forking at all.
-  const forkable = !!useContext(TurnForkContext) && !m.guest;
+  const forkable = !!forks && !m.guest;
   // An older card whose only way on is to try again keeps that on its last row, quietly, rather than a footer of its own.
   // Undo all is in the list of the turn's changes, while it is shown (#4549).
   const footUndo = r.canUndo && undoable && !rowsShown;
@@ -343,6 +353,23 @@ export function ResultCard({
                 changes={r.changes}
                 conflicted={r.status === 'conflicted'}
                 latest={undoable}
+                sourceNote={
+                  elsewhere &&
+                  (original ? (
+                    <>
+                      To undo, switch to the original design.{' '}
+                      <Tooltip label="Open original chat" state={`Switch to “${original.title}” to review its changes.`}>
+                        <button className="link-btn" type="button" onClick={original.open}>
+                          Open original chat
+                        </button>
+                      </Tooltip>
+                    </>
+                  ) : elsewhere === chat ? (
+                    'To undo, put this conversation’s design on the canvas first.'
+                  ) : (
+                    'These changes belong to another conversation.'
+                  ))
+                }
                 onUndoTurn={() => onUndo(m.runId!)}
                 onReview={onReview}
               />

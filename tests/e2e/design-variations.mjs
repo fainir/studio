@@ -142,6 +142,8 @@ try {
   const coastalId = first.id;
   assert.equal(first.lineage.parentId, rootId);
   assert.deepEqual(first.messages, parent.messages);
+  await page().getByRole('button', { name: 'Open original chat' }).waitFor();
+  assert.equal(await page().locator('.turn-changes').getByRole('button', { name: /^Undo/ }).count(), 0);
   await page().locator('.chat-lineage-parent').click();
   await boundary().waitFor({ state: 'detached' });
   await page().getByRole('button', { name: 'Conversations and branches' }).click();
@@ -153,6 +155,10 @@ try {
   assert.deepEqual(second.messages, parent.messages);
   assert.notEqual(second.title, first.title);
   await rename('Bold');
+  await page().getByRole('button', { name: 'Open original chat' }).click();
+  await boundary().waitFor({ state: 'detached' });
+  await page().getByRole('button', { name: 'Undo all' }).waitFor();
+  assert.equal((await current()).id, rootId);
 
   step('the Coastal branch given a design of its own');
   // The branches show under the conversation open now, which they were forked from.

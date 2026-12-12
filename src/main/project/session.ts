@@ -3734,6 +3734,7 @@ export class ProjectSession extends EventEmitter {
     redoLabel: string;
     entries: {
       components?: number | undefined;
+      branch?: string | undefined;
       guestName?: string | undefined;
       preview?: string | undefined;
       revertsRunId?: string | undefined;

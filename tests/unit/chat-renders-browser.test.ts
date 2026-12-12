@@ -549,6 +549,24 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate('so.calls("project.aiTurnCaptures")')).toEqual([['h_live', 'w']]);
   });
 
+  it('keeps copied changes readable without offering Undo or Keep on another design', async () => {
+    await page.evaluate(`so.changed(); so.askToKeep(true); {
+      const s = so.state('snapshot');
+      so.patch({ snapshot: { ...s, designOwner: 'c_r', history: { ...s.history, entries: s.history.entries.map(e => ({ ...e, branch: 'c_parent' })) } } });
+    }`);
+    const live = page.locator('[data-message-id="m_live"]');
+    const list = live.getByRole('group', { name: '2 changes' });
+    await list.waitFor();
+    expect(await live.getByRole('button', { name: /^(Undo|Keep)/ }).count()).toBe(0);
+    expect(await list.getByText('Applied', { exact: true }).count()).toBe(0);
+    expect(await list.getByRole('button', { name: 'Open Home' }).count()).toBe(1);
+    await list.getByRole('button', { name: /^Home Page changed/ }).click();
+    expect(await list.getByRole('list', { name: 'What changed in Home' }).innerText()).toContain('Welcome home');
+    // The original is no longer listed. No dead link.
+    expect(await live.locator('[data-turn-original]').textContent()).toContain('another conversation');
+    expect(await live.getByRole('button', { name: 'Open original chat' }).count()).toBe(0);
+  });
+
   it('lists each change of a turn with its diff and counts, undoes one on its own, and asks to keep them when asked to (#4549)', async () => {
     await page.evaluate('so.changed()');
     const live = page.locator('[data-message-id="m_live"]');

@@ -595,6 +595,8 @@ export interface HistoryInfo {
     revision: number;
     applied: boolean;
     runId?: string;
+    /** The conversation whose design owns this step. A branch can display a copy of its reply. */
+    branch?: string;
     /** The AI run this step took back on its own, keeping the edits made after it (issue 164). */
     revertsRunId?: string;
     /**

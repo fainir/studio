@@ -1443,9 +1443,13 @@ export function Chat() {
       points: forkPoints,
       blocked: turnBlocked,
       latest: latestReply,
+      source: (id) => {
+        const original = conversationList?.find((c) => c.id === id);
+        return original && id !== conversation?.id ? { title: original.title, open: () => openNamed(id) } : null;
+      },
       fork: (id) => void forkRef.current({ throughMessageId: id })
     }),
-    [forkPoints, turnBlocked, latestReply]
+    [forkPoints, turnBlocked, latestReply, conversationList, conversation?.id, openNamed]
   );
   // Design directions (#5179): the branch each card of the open conversation has, from the list the head reads, and
   // the cards being branched now, by conversation (a fork's cards have the same IDs as its parent's).

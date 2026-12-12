@@ -22,6 +22,8 @@ export interface TurnForks {
    */
   latest: string | null;
   fork: (messageId: string) => void;
+  /** A copied turn's own conversation, when it can still be opened. */
+  source?: (id: string) => { title: string; open: () => void } | null;
 }
 
 /**
