@@ -475,7 +475,7 @@ export function SpacingHandles({
     const sel = st && handleParts ? selectedHandles(st, selection) : null;
     if (!sel || !handleParts) return [];
     const out: Grip[] = [];
-    sel.handles.forEach((h, i) => {
+    sel.handles.forEach((h) => {
       if (h.kind !== 'split') return;
       const plan = planVariableHandle(sel.def, sel.inst, selection.owner, h, scope, shown);
       // The two parts, and the part holding them: its grid's tracks, and the row they share with the gap between them.
