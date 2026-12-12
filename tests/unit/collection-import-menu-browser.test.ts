@@ -545,4 +545,35 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(entry('botany')).toMatchObject({ draft: true, terms: { categories: ['earth'] } });
     await expect.poll(() => so('toasts')).toContain('Imported 2 courses (1 draft, 1 published) in Courses.');
   });
+
+  it('names the records whose status it doesn’t know, each with its status, and imports them as drafts (#5641)', async () => {
+    await mount(site(), 'courses');
+    await so('answer', {
+      reviewContentImport: {
+        ok: true,
+        kind: 'records',
+        collectionId: 'courses',
+        table: table([
+          ['title', 'Status'],
+          ['Soil science', 'Published'],
+          ['Botany', 'Private'],
+          ['Ecology', 'In progress']
+        ])
+      }
+    });
+    await chooseFile('courses');
+    const dialog = page.getByRole('dialog', { name: 'Import into Courses' });
+    await dialog.waitFor();
+    expect(await dialog.getByTestId('record-import-column-1').inputValue()).toBe('status');
+    await expect
+      .poll(() => dialog.getByTestId('record-import-other-status').textContent())
+      .toBe('Row 3 says “Private” and row 4 says “In progress”, each a draft until you publish it');
+    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('3: 2 drafts and 1 published');
+    expect(await dialog.getByTestId('record-import-problems').count()).toBe(0);
+    await dialog.getByTestId('record-import-confirm').click();
+    await dialog.waitFor({ state: 'detached' });
+    const after = await project();
+    const entry = (slug: string) => Object.values(after.collections.courses.entries).find((e) => e.slug === slug);
+    expect([entry('soil-science')?.draft, entry('botany')?.draft, entry('ecology')?.draft]).toEqual([false, true, true]);
+  });
 });
