@@ -47,10 +47,16 @@ const BRIDGE = `
     apply: () => any('')
   });
   window.__saved = [];
-  const project = new Proxy({}, { get: (_, key) => (key === 'saveLocalState' ? async (patch) => void window.__saved.push(patch) : key === 'then' ? undefined : any('project.' + String(key))) });
+  const project = new Proxy({
+    saveLocalState: async (patch) => void window.__saved.push(patch),
+    publishingFormer: async () => ({ok: true, former: null})
+  }, { get: (target, key) => key === 'then' ? undefined : target[key] ?? any('project.' + String(key)) });
   // App settings lists the providers as it opens (#3390): each one, none with a key.
   const keyless = ['openai', 'anthropic', 'local'].map((id) => ({ id, label: id, configured: false, source: null, storage: 'local-file', models: [] }));
-  const ai = new Proxy({}, { get: (_, key) => (key === 'providers' ? async () => keyless : key === 'then' ? undefined : any('ai.' + String(key))) });
+  const ai = new Proxy({
+    providers: async () => keyless,
+    localContext: async () => ({server: 'http://127.0.0.1:9/v1', reportedWindow: null})
+  }, { get: (target, key) => key === 'then' ? undefined : target[key] ?? any('ai.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'project' ? project : key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(String(key))) });
 `;
 
@@ -554,6 +560,29 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.locator('.rail-right [data-rail="inspect"]').click();
     l = await layout();
     expect([l.sidebar, l.dock > 0, l.ai, l.pressed]).toEqual([0, true, 0, ['Inspector']]);
+  });
+
+  it('lets the author type immediately after opening AI from the rail and leaves a deliberate focus move alone', async () => {
+    await open(1440);
+    await page!.evaluate(`(async () => {
+      const providers = await window.builder.ai.providers();
+      Object.assign(providers.find(p=>p.id==='local'), {configured:true, source:'stored', models:[{id:'test-model',label:'Test model'}]});
+      window.__set({providers});
+    })()`);
+    await toggle().click();
+    expect(errors).toEqual([]);
+    await page!.getByRole('textbox', { name: 'Message', exact: true }).waitFor({ timeout: 2500 });
+    await expect.poll(focused).toBe('Message');
+    await page!.keyboard.type('Draft my opening');
+    expect(await state('s.chatDrafts.c_1')).toBe('Draft my opening');
+    await toggle().click();
+    await page!.evaluate(`(async () => {
+      document.querySelector('.rail-right [data-rail="ai"]').click();
+      await Promise.resolve();
+      document.querySelector('#editor-ai .chat-guide-trigger').focus();
+    })()`);
+    await page!.waitForTimeout(120);
+    expect(await focused()).toBe('Chat guide');
   });
 
   it('keeps the conversation’s draft and a waiting question through hiding and showing the column', async () => {
