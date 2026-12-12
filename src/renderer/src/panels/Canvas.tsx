@@ -5447,8 +5447,8 @@ export function Canvas() {
     const splitRows = splitMeasures?.rows ?? null;
     // A code placement's own box is measured on its code's root element (the bridge's ownBoxOf); where the page gives no
     // report for it (its root lays out nothing either), only its component's handles (dividers, edges) are drawn.
-    const componentOnly =
-      !spaceFor && !!splitMeasures && (Object.keys(splitMeasures.parts).length > 0 || Object.keys(splitMeasures.rows).length > 0);
+    // Rows asked for count even while the page finds none: a divider being dragged keeps the row it began in (SpacingHandles).
+    const componentOnly = !spaceFor && !!splitMeasures && (Object.keys(splitMeasures.parts).length > 0 || splitMeasures.rows !== null);
     // Where the handles are drawn: the box the page measured for them (a code placement's root element, which its wrapper's
     // outline may be larger than), else the selection's.
     const spaceRect = (spaceFor && spacing?.layout?.box) || rects.selected[0];

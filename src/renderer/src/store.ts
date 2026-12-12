@@ -1645,8 +1645,9 @@ export interface OverlayState {
   stylePart: { key: string; boxes: Rect[] } | null;
   /** The parts the selected code placement's split handles name (shared/part-variables.ts), as the page measured them
    *  for the selection it names (`key`, the selection as the page names it), for their dividers, and the rows its splits
-   *  between two parts repeated for each item of a list stand in (`rows`, by their two part IDs). */
-  handleParts: { key: string; parts: Record<string, FrameHandlePart>; rows: Record<string, FrameHandleRow> } | null;
+   *  between two parts repeated for each item of a list stand in (`rows`, by their two part IDs; null where none was
+   *  asked for). */
+  handleParts: { key: string; parts: Record<string, FrameHandlePart>; rows: Record<string, FrameHandleRow> | null } | null;
   /** How wide the nearest query container around the selection is on the page (`width` null: there is none), with the
    *  selection it was measured for (queryKey): whether the Style section's container widths reach it here (#4139). */
   queryWidth: { key: string; width: number | null } | null;

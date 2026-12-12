@@ -444,7 +444,13 @@ function splitProblem(def: HandleDef, h: Record<string, unknown>, bound: Map<str
     return `binds ${h.variable as string}, which goes in steps of ${variableStep(v)} from ${v.min} to ${v.max}; a split's shares are whole`;
   if (v.min < 1 || v.max > of - 1) return `binds ${h.variable as string}, from ${v.min} to ${v.max}; a split of ${of} takes 1 to ${of - 1}`;
   const between = h.between;
-  if (!Array.isArray(between) || between.length !== 2 || !between.every((id) => hasPart(def, id)) || between[0] === between[1])
+  if (
+    !Array.isArray(between) ||
+    between.length !== 2 ||
+    !hasPart(def, between[0]) ||
+    !hasPart(def, between[1]) ||
+    between[0] === between[1]
+  )
     return 'needs "between": two different parts of the component';
   for (const id of between as string[]) {
     if (id === 'root') return 'splits the root part, which holds the others';

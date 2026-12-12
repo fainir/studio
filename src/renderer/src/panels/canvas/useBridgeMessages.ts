@@ -1093,7 +1093,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const handleParts =
             p.handleParts === undefined && p.handleRows === undefined
               ? null
-              : { key: JSON.stringify(p.selectedDesc ?? null), parts: handlePartsOf(p.handleParts), rows: handleRowsOf(p.handleRows) };
+              : {
+                  key: JSON.stringify(p.selectedDesc ?? null),
+                  parts: handlePartsOf(p.handleParts),
+                  rows: p.handleRows === undefined ? null : handleRowsOf(p.handleRows)
+                };
           if (JSON.stringify(handleParts) !== JSON.stringify(getOverlay().handleParts)) measured.handleParts = handleParts;
           const slots = slotBoxes(p.slots);
           const slotsSeen = JSON.stringify(slots);

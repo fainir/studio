@@ -731,17 +731,21 @@ function handlePartOf(el, seen) {
 
 /**
  * Whether a repeated part shows in its row: it lays out a box, and is painted (not visibility: hidden). One laid out as
- * its children (display: contents) has no box of its own to ask, and shows where they do.
+ * its children (display: contents) has no box of its own to ask, and shows where one of them does.
  */
 function rowPartShows(el) {
   if (!rectOf(el)) return false;
-  if (getComputedStyle(el).display === 'contents') return true;
+  if (getComputedStyle(el).display === 'contents') return [...CHILDREN.call(el)].some(rowPartShows);
   return Element.prototype.checkVisibility?.call(el, { visibilityProperty: true }) !== false;
 }
+// The elements' own accessors: a form control named like one ("contains", "children") shadows it on its form.
+const CHILDREN = Object.getOwnPropertyDescriptor(Element.prototype, 'children').get;
+const PARENT = Object.getOwnPropertyDescriptor(Node.prototype, 'parentElement').get;
+const holds = (p, x) => Node.prototype.contains.call(p, x);
 
 /** The smallest element holding both `x` and `y`. */
 function commonAncestor(x, y) {
-  for (let p = x.parentElement; p; p = p.parentElement) if (p.contains(y)) return p;
+  for (let p = PARENT.call(x); p; p = PARENT.call(p)) if (holds(p, y)) return p;
   return null;
 }
 
@@ -752,7 +756,7 @@ function commonAncestor(x, y) {
  * it is one, else the first item, in the page's order, where both show; none where the item asked for does not show
  * both. The two are one item's where the page names an item for either (its item class), and then only where it names
  * the same one for both; where it names none (a list worked out from a collection), where the smallest element holding
- * both holds no other copy of either. `asked` echoes the item asked for, `item` the one measured, `holderPart` the part
+ * both is the box laying both out and holds no other copy of either. `asked` echoes the item asked for, `item` the one measured, `holderPart` the part
  * the box laying them out is (and `holderItem` its own item, where it repeats too).
  */
 export function handleRowsReport(desc, rows) {
@@ -768,6 +772,12 @@ export function handleRowsReport(desc, rows) {
     const everyA = all(a);
     const everyB = all(b);
     const shownB = everyB.filter(rowPartShows);
+    // Each element's box laying it out, read once: the pairs below compare them.
+    const parents = new Map();
+    const parentOf = (e) => {
+      if (!parents.has(e)) parents.set(e, layoutParent(e));
+      return parents.get(e);
+    };
     for (const ea of everyA) {
       const owner = partOwner(ea);
       const item = partItemOf(ea, owner, a);
@@ -777,16 +787,18 @@ export function handleRowsReport(desc, rows) {
         if (partOwner(e) !== owner) return false;
         const other = partItemOf(e, owner, b);
         if (item || other) return item === other;
+        // Named by no item: laid out by one box, the smallest element holding both holding no other copy of either.
+        if (parentOf(e) !== parentOf(ea)) return false;
         const both = commonAncestor(ea, e);
-        return !!both && everyA.filter((x) => both.contains(x)).length === 1 && everyB.filter((x) => both.contains(x)).length === 1;
+        return !!both && everyA.filter((x) => holds(both, x)).length === 1 && everyB.filter((x) => holds(both, x)).length === 1;
       });
       if (!eb) continue;
       const pa = handlePartOf(ea, seen);
       const pb = handlePartOf(eb, seen);
       if (!pa || !pb) continue;
       // The box laying the two out within the placement: none where they sit in different boxes, or it lays out no box.
-      const holder = layoutParent(ea);
-      const shared = holder && holder === layoutParent(eb) && owner.contains(holder) ? holder : null;
+      const holder = parentOf(ea);
+      const shared = holder && holder === parentOf(eb) && holds(owner, holder) ? holder : null;
       const ph = shared ? handlePartOf(shared, seen) : null;
       // The part it is, where its author marked one: its own styles may lay the row out instead.
       const marked = ph && partOwner(shared) === owner ? partDesc(shared) : null;

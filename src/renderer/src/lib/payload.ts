@@ -608,6 +608,8 @@ export function handleRowsOf(v: unknown): Record<string, FrameHandleRow> {
     const a = handlePartOf(row.a);
     const b = handlePartOf(row.b);
     if (!a || !b) continue;
+    // An answer that does not say what it was asked for is none.
+    if (typeof row.asked !== 'string' || row.asked.length > MAX_ITEM) continue;
     const holder = row.holder === undefined ? null : handlePartOf(row.holder);
     out[key] = {
       a,
@@ -616,7 +618,7 @@ export function handleRowsOf(v: unknown): Record<string, FrameHandleRow> {
       ...(typeof row.holderPart === 'string' && PART_ID.test(row.holderPart) ? { holderPart: row.holderPart } : {}),
       ...(itemOf(row.holderItem) ? { holderItem: row.holderItem as string } : {}),
       ...(itemOf(row.item) ? { item: row.item as string } : {}),
-      asked: typeof row.asked === 'string' && row.asked.length <= MAX_ITEM ? row.asked : ''
+      asked: row.asked
     };
   }
   return out;

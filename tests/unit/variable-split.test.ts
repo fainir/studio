@@ -420,7 +420,9 @@ describe('a split between two parts repeated for each item of a list (#5623)', (
       // Anything malformed is left out: a bad part ID, a part that is no box, the same part twice, no pair.
       'rowCopy,bad id!': { a: part(COPY), b: part(PICTURE) },
       'rowCopy,figure': { a: part(COPY), b: { box: { x: 'a' } } },
-      'rowCopy,rowCopy': { a: part(COPY), b: part(PICTURE) },
+      'rowCopy,rowCopy': { a: part(COPY), b: part(PICTURE), asked: '' },
+      // An answer that does not say what it was asked for.
+      'rowTitle,rowPicture': { a: part(COPY), b: part(PICTURE) },
       lone: { a: part(COPY), b: part(PICTURE) }
     });
     expect(Object.keys(measured)).toEqual(['rowCopy,rowPicture']);

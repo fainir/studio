@@ -66,6 +66,9 @@ ul{margin:0;padding:0}
 <div style="display: contents" data-so-ctx="page:p" data-so-node="vis" data-so-code="true">
   <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy" style="width:100px;height:20px"></div><div class="so-part--rowPicture" style="width:200px;height:20px;visibility:hidden"></div></li><li style="display:flex;width:400px;height:auto"><div id="v2c" class="so-part--rowCopy" style="width:100px;height:20px"></div><div id="v2p" class="so-part--rowPicture" style="width:200px;height:20px"></div></li></ul>
 </div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="wrapped" data-so-code="true">
+  <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy" style="display:contents;visibility:hidden"><span style="display:block;width:100px;height:20px"></span></div><div class="so-part--rowPicture" style="width:200px;height:20px"></div></li><li style="display:flex;width:400px;height:auto"><div id="fo2c" class="so-part--rowCopy" style="display:contents"><span style="display:block;width:100px;height:20px"></span></div><div id="fo2p" class="so-part--rowPicture" style="width:200px;height:20px"></div></li></ul>
+</div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="zero" data-so-code="true">
   <div style="display:grid;grid-template-columns:100px 100px;width:0;height:0;overflow:visible"><div id="z1c" class="so-part--rowCopy" style="height:20px"></div><div id="z1p" class="so-part--rowPicture" style="height:20px"></div></div>
 </div>
@@ -294,6 +297,11 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     const zero = (await rowsFor('zero', ask()))['rowCopy,rowPicture'];
     expect(zero.a.box).toMatchObject(await box('z1c'));
     expect(zero.holder).toBeUndefined();
+    // A part laid out as its children shows where they do: one whose children are hidden does not.
+    const wrapped = (await rowsFor('wrapped', ask()))['rowCopy,rowPicture'];
+    expect(wrapped.b.box).toMatchObject(await box('fo2p'));
+    expect(wrapped.a.box.y).toBe(wrapped.b.box.y);
+    expect(wrapped.a.box.width).toBe(100);
     // Malformed asks are left out; none asked, none reported.
     const sparse = new Array(2);
     sparse[1] = 'rowPicture';
