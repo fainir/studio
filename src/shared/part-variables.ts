@@ -449,12 +449,26 @@ function splitProblem(def: HandleDef, h: Record<string, unknown>, bound: Map<str
   for (const id of between as string[]) {
     if (id === 'root') return 'splits the root part, which holds the others';
     const part = def.parts[id];
-    if (part.list !== undefined)
-      return `splits part "${id}", which is repeated for each item of a list; a split is between two parts shown once`;
     const placed = Array.isArray(part.styleControls) ? part.styleControls.find((c) => COLUMN_PLACERS.includes(c)) : undefined;
     if (placed) return `splits part "${id}", which declares ${placed}: the two would fight over its columns`;
   }
-  return null;
+  // Two parts shown once, or two shown for each item of the same list: the divider stands in one item's row, and its
+  // variable, on a part outside the list, gives every row the same proportion.
+  const [a, b] = between as [string, string];
+  const [listA, listB] = [def.parts[a].list, def.parts[b].list];
+  if (listA === listB) return null;
+  const rule = 'a split is between two parts shown once, or two repeated for each item of the same list';
+  if (listA === undefined || listB === undefined) {
+    const [repeated, once] = listA === undefined ? [b, a] : [a, b];
+    return `splits part "${repeated}", which is repeated for each item of a list, from part "${once}", which is shown once; ${rule}`;
+  }
+  return `splits parts "${a}" and "${b}", which are repeated for the items of different lists; ${rule}`;
+}
+
+/** The list a split's two parts are each shown once per item of, or undefined for a split of two parts shown once. */
+export function splitList(def: Pick<ComponentDefinition, 'parts'>, h: Pick<SplitHandle, 'between'>): string | undefined {
+  const list = Object.hasOwn(def.parts, h.between[0]) ? def.parts[h.between[0]].list : undefined;
+  return typeof list === 'string' ? list : undefined;
 }
 
 /** The way a drag across each side makes it larger, by the side's axis. */

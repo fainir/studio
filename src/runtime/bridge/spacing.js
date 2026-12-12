@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { boxSelectorOf, findAll, ownBoxOf, rectOf } from './dom.js';
+import { boxSelectorOf, findAll, ownBoxOf, partDesc, partItemOf, partOwner, rectOf } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { childrenOf } from './readability.js';
 import { HOLD } from './token-preview.js';
@@ -699,29 +699,83 @@ export function handlePartsReport(desc, ids) {
   for (const id of ids) {
     // In the copy of the placement selected (a repeated page's row), its first element that shows.
     const el = findAll({ ...desc, part: id, partItem: '' }).find((e) => rectOf(e));
-    if (!el) continue;
-    const box = rectOf(el);
-    const s = getComputedStyle(el);
-    if (!drawnAsLaidOut(el, s, seen)) {
-      out[id] = { box, rtl: s.direction === 'rtl', distorted: true };
-      continue;
+    if (el) out[id] = handlePartOf(el, seen);
+  }
+  return out;
+}
+
+/** One element a handle names, measured as handlePartsReport reports it. */
+function handlePartOf(el, seen) {
+  const box = rectOf(el);
+  const s = getComputedStyle(el);
+  if (!drawnAsLaidOut(el, s, seen)) return { box, rtl: s.direction === 'rtl', distorted: true };
+  const part = { box, rtl: s.direction === 'rtl' };
+  const grid = isGrid(s.display);
+  if ((grid || /(^|\s|-)flex$/.test(s.display)) && s.contentVisibility !== 'hidden') {
+    const x = box.x + el.clientLeft + pxOf(s.paddingLeft) - el.scrollLeft;
+    const w = contentWidth(el, s);
+    const gap = usedGap(s.columnGap, w);
+    // The row the two parts share and the gap between them, for a split that divides what is left after the gap.
+    part.inner = { x, width: w };
+    if (gap !== null) part.gap = gap;
+    if (grid) {
+      const packed = /^((un)?safe )?(normal|stretch|start|flex-start)$/.test(s.justifyContent);
+      const cols = placeTracks(trackSizes(s.gridTemplateColumns, 24), gap, x, x + w, packed, part.rtl);
+      if (cols) part.cols = cols;
     }
-    const part = { box, rtl: s.direction === 'rtl' };
-    const grid = isGrid(s.display);
-    if ((grid || /(^|\s|-)flex$/.test(s.display)) && s.contentVisibility !== 'hidden') {
-      const x = box.x + el.clientLeft + pxOf(s.paddingLeft) - el.scrollLeft;
-      const w = contentWidth(el, s);
-      const gap = usedGap(s.columnGap, w);
-      // The row the two parts share and the gap between them, for a split that divides what is left after the gap.
-      part.inner = { x, width: w };
-      if (gap !== null) part.gap = gap;
-      if (grid) {
-        const packed = /^((un)?safe )?(normal|stretch|start|flex-start)$/.test(s.justifyContent);
-        const cols = placeTracks(trackSizes(s.gridTemplateColumns, 24), gap, x, x + w, packed, part.rtl);
-        if (cols) part.cols = cols;
-      }
+  }
+  return part;
+}
+
+/** The box that lays out `el`: its parent, through any that lays out no box of its own (display: contents). */
+function layoutParent(el) {
+  let p = el.parentElement;
+  while (p && getComputedStyle(p).display === 'contents') p = p.parentElement;
+  return p;
+}
+
+/**
+ * The rows of the selected placement that its splits between two repeated parts stand in (bridge.handleRows), by the
+ * two parts' IDs joined with a comma: for each, the two parts as they show in one item of their list, and the box that
+ * lays both out, measured as handlePartsReport measures a part. The item asked for (`item`, as partDesc names it) when
+ * it is one, else the first item, in the page's order, where both show; none where the item asked for does not show
+ * both. The two are paired within one item by its item class where the page gives them one, else by the box that lays
+ * them out. `item` reports the item measured, where the page names it, and `holderPart` the part the box laying them
+ * out is, where it is one.
+ */
+export function handleRowsReport(desc, rows) {
+  const out = {};
+  const seen = new Map();
+  for (const row of rows) {
+    const [a, b] = row.between;
+    const key = `${a},${b}`;
+    if (Object.hasOwn(out, key)) continue;
+    // The copy of the placement selected (a repeated page's row), whatever in it is selected.
+    const place = { ctx: desc.ctx, node: desc.node, items: typeof desc.items === 'string' ? desc.items : '' };
+    const firsts = findAll({ ...place, part: a, ...(row.item ? { partItem: row.item } : {}) });
+    const seconds = findAll({ ...place, part: b, ...(row.item ? { partItem: row.item } : {}) });
+    for (const ea of firsts) {
+      if (!rectOf(ea)) continue;
+      const owner = partOwner(ea);
+      const item = owner ? partItemOf(ea, owner, a) : '';
+      const holder = layoutParent(ea);
+      const eb = seconds.find(
+        (e) => rectOf(e) && partOwner(e) === owner && (item ? partItemOf(e, owner, b) === item : layoutParent(e) === holder)
+      );
+      if (!eb) continue;
+      // The box laying the two out within the placement: none where they sit in different boxes.
+      const shared = holder && holder === layoutParent(eb) && owner && owner.contains(holder) ? holder : null;
+      // The part it is, where its author marked one: its own styles may lay the row out instead.
+      const holderPart = shared && partOwner(shared) === owner ? partDesc(shared)?.part : undefined;
+      out[key] = {
+        a: handlePartOf(ea, seen),
+        b: handlePartOf(eb, seen),
+        ...(shared ? { holder: handlePartOf(shared, seen) } : {}),
+        ...(holderPart ? { holderPart } : {}),
+        ...(item ? { item } : {})
+      };
+      break;
     }
-    out[id] = part;
   }
   return out;
 }

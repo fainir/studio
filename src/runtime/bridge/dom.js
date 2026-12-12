@@ -220,7 +220,7 @@ function encodeItem(id) {
   return String(id).replaceAll('%', '%25').replaceAll(',', '%2C');
 }
 /** The item (encoded) a code placement's repeated part is shown for, by the item class it carries; '' for none. */
-function partItemOf(el, owner, part) {
+export function partItemOf(el, owner, part) {
   const map = partItemsOf(owner);
   if (!map) return '';
   for (const c of el.classList || []) {

@@ -6,7 +6,7 @@ import { CommentPinBar, CommentPinLayer } from '../components/CommentPins';
 import { PersonalizeCard } from './PersonalizeCard';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { handlesTarget } from '../lib/spacing-drag';
-import { handlesMeasure, selectedHandles } from '../lib/variable-split';
+import { handleRowsMeasure, handlesMeasure, selectedHandles } from '../lib/variable-split';
 import { chosenReach, reachVersion, subscribeReach } from '../lib/item-reach';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
@@ -2590,7 +2590,19 @@ export function Canvas() {
       ...(sizing?.everyItem ? { sizeEvery: true } : {}),
       // A code placement's part is measured for its handles only where it declares a size or spacing of its own (#4900).
       ...((sizing || splits) && selected?.part ? { handlesPart: true } : {}),
-      ...(splits ? { handleParts: handlesMeasure(splits.handles) } : {}),
+      ...(splits ? { handleParts: handlesMeasure(splits.def, splits.handles) } : {}),
+      // Its splits between two parts repeated for each item of a list (#5623), each measured in one row: the item selected,
+      // where a part of the same list is, else the first row showing both.
+      ...(splits
+        ? {
+            handleRows: handleRowsMeasure(
+              splits.def,
+              splits.handles,
+              s.selection?.instancePath.length ? s.selection.partId : undefined,
+              selected?.partItem
+            )
+          }
+        : {}),
       hovered: descFor(getOverlay().hover, hoverPlacement.current),
       slots: trackedSlots(),
       // The part whose picture is framed first, so the page's limit on marks only ever leaves out a live one.
@@ -5430,10 +5442,13 @@ export function Canvas() {
     // A drag reads and previews the box at the canvas's screen size, so it has no handles while a container width is
     // being edited: that width's value shows wherever the element sits in a container that wide, not where it is dragged.
     // The parts the selection's component handles name, as measured for it: a report for the one before draws nothing here.
-    const splitParts = handleParts && handleParts.key === JSON.stringify(spaceDesc) ? handleParts.parts : null;
+    const splitMeasures = handleParts && handleParts.key === JSON.stringify(spaceDesc) ? handleParts : null;
+    const splitParts = splitMeasures?.parts ?? null;
+    const splitRows = splitMeasures?.rows ?? null;
     // A code placement's own box is measured on its code's root element (the bridge's ownBoxOf); where the page gives no
     // report for it (its root lays out nothing either), only its component's handles (dividers, edges) are drawn.
-    const componentOnly = !spaceFor && !!splitParts && Object.keys(splitParts).length > 0;
+    const componentOnly =
+      !spaceFor && !!splitMeasures && (Object.keys(splitMeasures.parts).length > 0 || Object.keys(splitMeasures.rows).length > 0);
     // Where the handles are drawn: the box the page measured for them (a code placement's root element, which its wrapper's
     // outline may be larger than), else the selection's.
     const spaceRect = (spaceFor && spacing?.layout?.box) || rects.selected[0];
@@ -6010,6 +6025,7 @@ export function Canvas() {
                   snapGrid={gridSettings.snap ? gridLayout : null}
                   // Only as measured for this selection: a report for the one before never draws its handles here.
                   handleParts={splitParts}
+                  handleRows={splitRows}
                   // Where the selection's outline shows: the part of the frame the canvas shows, less a header that stays
                   // in view over it. A handle is pressed only there.
                   view={{

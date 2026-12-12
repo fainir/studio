@@ -56,6 +56,11 @@ export const bridge = {
   handlesPart: false,
   /** The parts of the selected placement a split handle names, measured for its divider (handlePartsReport). */
   handleParts: [],
+  /**
+   * The splits of the selected placement between two parts repeated for each item of a list, measured in one item's row
+   * (handleRowsReport): each its two part IDs (`between`) and the item asked for (`item`, '' for the first that shows both).
+   */
+  handleRows: [],
   hovered: null,
   // The empty slots of the selected placement the editor draws Add buttons in (#657): measured with each outline.
   trackedSlots: [],

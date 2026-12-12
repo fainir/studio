@@ -15,6 +15,7 @@ import {
   partVariable,
   partVariablesProblems,
   snapVariable,
+  splitList,
   variableKey,
   variableValueProblem,
   withoutVariables
@@ -60,6 +61,18 @@ const hero = (over: Partial<ComponentDefinition> = {}): ComponentDefinition =>
     ],
     ...over
   }) as ComponentDefinition;
+
+/**
+ * Alternating rows in code: each item of the list shows its copy beside its picture, and the list's own part, shown
+ * once, declares the share every row's copy takes (#5623).
+ */
+const alternating = (): ComponentDefinition => {
+  const def = hero();
+  def.parts.cardCopy = { nodeId: 'cardCopy', label: 'Row copy', list: 'items' };
+  def.parts.cardPicture = { nodeId: 'cardPicture', label: 'Row picture', list: 'items' };
+  def.handles = [{ ...(def.handles![0] as SplitHandle), between: ['cardCopy', 'cardPicture'] }];
+  return def;
+};
 
 /** The hero with one part's variable declaration changed. */
 const declaring = (v: unknown, name = 'copyShare'): ComponentDefinition => {
@@ -231,6 +244,19 @@ describe('handles: a canvas control bound to a part variable', () => {
     expect(handlesProblems(hero({ handles: undefined }))).toEqual([]);
   });
 
+  it('takes a split between two parts repeated for each item of the same list, its variable on a part shown once (#5623)', () => {
+    const def = alternating();
+    expect(handlesProblems(def)).toEqual([]);
+    expect(splitList(def, def.handles![0] as SplitHandle)).toBe('items');
+    expect(splitList(hero(), hero().handles![0] as SplitHandle)).toBeUndefined();
+    // Its variable still belongs to one part outside the list, so every row keeps the same proportion.
+    const onRow = alternating();
+    onRow.parts.cardCopy = { ...onRow.parts.cardCopy, variables: { copyShare: SPLIT } };
+    onRow.parts.container = { ...onRow.parts.container, variables: undefined };
+    onRow.handles = [{ ...(onRow.handles![0] as SplitHandle), part: 'cardCopy' }];
+    expect(handlesProblems(onRow)[0]).toMatch(/sets copyShare on part "cardCopy", which is repeated for each item of a list/);
+  });
+
   it('refuses a split it could not draw or that would fight the parts’ own columns', () => {
     const fighting = hero();
     fighting.parts.figure = { ...fighting.parts.figure, styleControls: ['columnSpan'] };
@@ -280,7 +306,30 @@ describe('handles: a canvas control bound to a part variable', () => {
       [split({ between: ['content', 'content'] }), /needs "between": two different parts/],
       [split({ between: ['content', 'nope'] }), /needs "between": two different parts/],
       [split({ between: ['root', 'figure'] }), /splits the root part/],
-      [split({ between: ['content', 'card'] }), /splits part "card", which is repeated for each item of a list/],
+      [
+        split({ between: ['content', 'card'] }),
+        /splits part "card", which is repeated for each item of a list, from part "content", which is shown once/
+      ],
+      [
+        split({ between: ['card', 'content'] }),
+        /splits part "card", which is repeated for each item of a list, from part "content", which is shown once/
+      ],
+      [
+        (() => {
+          const def = alternating();
+          def.parts.cardPicture = { ...def.parts.cardPicture, list: 'tabs' };
+          return def;
+        })(),
+        /splits parts "cardCopy" and "cardPicture", which are repeated for the items of different lists/
+      ],
+      [
+        (() => {
+          const def = alternating();
+          def.parts.cardPicture = { ...def.parts.cardPicture, styleControls: ['columnStart'] };
+          return def;
+        })(),
+        /splits part "cardPicture", which declares columnStart/
+      ],
       [fighting, /splits part "figure", which declares columnSpan: the two would fight over its columns/],
       [split({ axis: 'y' }), /has "axis", which a split does not take/],
       [
