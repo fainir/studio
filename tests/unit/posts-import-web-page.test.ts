@@ -627,7 +627,8 @@ const framerArticle = (after: string, inside = '') => `<!doctype html>
 </body></html>`;
 
 describe('leaving out the badge Framer adds to every page (#5644)', () => {
-  const read = async (html: string) => (await readWebPage(html, 'https://sparkly-decisions-965422.framer.app/blog/spring-planting', {})).pages![0];
+  const read = async (html: string) =>
+    (await readWebPage(html, 'https://sparkly-decisions-965422.framer.app/blog/spring-planting', {})).pages![0];
   const BADGE_WORDS = /Create a free website with Framer/;
 
   it('brings an article page’s own text and links without Framer’s badge', async () => {
@@ -650,20 +651,23 @@ describe('leaving out the badge Framer adds to every page (#5644)', () => {
       framerArticle('', FRAMER_BADGE),
       `<html><body><main><p>The last frost came late this year.</p>${FRAMER_BADGE}</main></body></html>`,
       // Shown by its own style, `!important` too.
-      framerArticle(FRAMER_BADGE.replace('<div id="__framer-badge-container">', '<div id="__framer-badge-container" style="display:flex !important">')),
+      framerArticle(
+        FRAMER_BADGE.replace('<div id="__framer-badge-container">', '<div id="__framer-badge-container" style="display:flex !important">')
+      ),
       framerArticle(FRAMER_BADGE.replace('style="will-change:transform;', 'style="display:block !important;will-change:transform;')),
       // The link alone, without its container, and the container with no link of the class in it.
       framerArticle('<a class="__framer-badge" href="https://www.framer.com" title="Made in Framer">Create a free website with Framer</a>'),
-      framerArticle('<div id="__framer-badge-container"><p>Create a free website with Framer</p><div><div></div></div></div>'),
-      // One left open takes what follows it, as a browser's would.
-      framerArticle('<div id="__framer-badge-container"><a class="__framer-badge" href="https://www.framer.com">Create a free website with Framer')
+      framerArticle('<div id="__framer-badge-container"><p>Create a free website with Framer</p><div><div></div></div></div>')
     ]) {
       const page = await read(html);
       const text = richTextToPlain(page.body);
       expect(text, html).toContain('The last frost came late this year.');
       expect(text, html).not.toMatch(BADGE_WORDS);
       // Only the author's own link to Framer, where the page has one.
-      expect(linksIn(page.body).filter((l) => l.text !== 'Framer' && /framer\.com/.test(JSON.stringify(l.link))), html).toEqual([]);
+      expect(
+        linksIn(page.body).filter((l) => l.text !== 'Framer' && /framer\.com/.test(JSON.stringify(l.link))),
+        html
+      ).toEqual([]);
     }
   });
 
@@ -676,6 +680,19 @@ describe('leaving out the badge Framer adds to every page (#5644)', () => {
     const text = richTextToPlain(page.body);
     expect(text).toContain('Written after the badge.');
     expect(text).not.toMatch(BADGE_WORDS);
+    // One left open in the article ends with the article, as a browser ends it: what follows comes in.
+    const open = richTextToPlain(
+      (
+        await read(
+          framerArticle(
+            '<p>Written after the article.</p>',
+            '<div id="__framer-badge-container"><a class="__framer-badge" href="https://www.framer.com">Create a free website with Framer'
+          )
+        )
+      ).body
+    );
+    expect(open).toContain('Written after the article.');
+    expect(open).not.toMatch(BADGE_WORDS);
   });
 
   it('says a page whose only words are the badge has nothing to bring', async () => {
