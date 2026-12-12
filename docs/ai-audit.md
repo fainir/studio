@@ -15,7 +15,7 @@ The model can use `request_tools` in any language. A request opens its groups fo
 | Area | What the assistant can do | Boundary |
 | --- | --- | --- |
 | Welcome and Personalize | Recommend a design from the catalogue. Draft the home page lead from a quick brief. | Welcome verifies its catalogue entries. Personalize uses the loaded model and applies an accepted draft as one undoable edit. |
-| Ask | Read the project, locate a field and look up 17 Builder help topics on demand, including themes, navigation, previews, versions and model choices. | The offered tools are read-only. |
+| Ask | Read the project, locate a field and look up 18 Builder help topics on demand, including chats and branches, themes, navigation, previews, versions and model choices. | The offered tools are read-only. |
 | Selection | Set one editable field or style directly. More tools handle variants, links, tables, lists, parts and placement styles. | The original target is pinned. Repeating a completed assignment at the same revision adds no edit. |
 | Page and site | Find pages, compose sections and nested blocks, edit navigation, search details, brand, structure and site settings. | Page-level and selection-level checks still apply. Large page indexes can be searched and paged. |
 | Components and data | Work on reusable designs, source, collections, posts, layouts, external data, endpoints and shop bindings. | The workspace, Developer mode, available integrations and author permissions determine the offer. |
