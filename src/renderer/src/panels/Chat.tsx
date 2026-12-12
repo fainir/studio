@@ -6217,6 +6217,53 @@ export function Chat() {
               </Tooltip>
             )}
             {!asking && conversation && <DictationButton dictation={dictation} state={dictationState} />}
+            {!asking && !runHere && configured && !askMode && !snap.readOnly && (
+              // Try variations (#5176): two or three takes on the request, each in a conversation of its own, tried on
+              // drafts of this conversation's design while the site stays as it is.
+              <Tooltip label="Try variations" state={chatVariations ? 'Your message is tried as variations' : undefined}>
+                <button
+                  type="button"
+                  className={`icon-btn sm composer-variations${chatVariations ? ' active' : ''}`}
+                  aria-label="Try variations of this request"
+                  aria-pressed={chatVariations}
+                  disabled={switching || (!canFanOut && !chatVariations)}
+                  {...variationsMenu.triggerProps()}
+                  onClick={(e) =>
+                    variationsMenu.openAt(
+                      e.currentTarget,
+                      [
+                        // A slash command, an empty message or a request in flight is never fanned out (#5400); the armed
+                        // mode can still be cancelled then.
+                        ...(canFanOut
+                          ? [
+                              { info: true, label: 'Each variation sends a separate AI request in its own branch.' },
+                              {
+                                label: 'Try 2 variations',
+                                icon: <Shuffle />,
+                                onSelect: () => void send(undefined, undefined, { variations: 2 })
+                              },
+                              {
+                                label: 'Try 3 variations',
+                                icon: <Shuffle />,
+                                onSelect: () => void send(undefined, undefined, { variations: 3 })
+                              }
+                            ]
+                          : []),
+                        ...(chatVariations
+                          ? [
+                              ...(canFanOut ? [{ separator: true }] : []),
+                              { label: 'Send as one request instead', onSelect: () => setState({ chatVariations: null }) }
+                            ]
+                          : [])
+                      ],
+                      'Try variations'
+                    )
+                  }
+                >
+                  <Shuffle />
+                </button>
+              </Tooltip>
+            )}
             {command ? (
               <Tooltip label={commandLabel} state="Runs in the editor without sending a message to the AI">
                 <button
@@ -6321,53 +6368,6 @@ export function Chat() {
               </button>
             ) : (
               <>
-                {!askMode && !snap.readOnly && (
-                  // Try variations (#5176): two or three takes on the request, each in a conversation of its own, tried on
-                  // drafts of this conversation's design while the site stays as it is.
-                  <Tooltip label="Try variations" state={chatVariations ? 'Your message is tried as variations' : undefined}>
-                    <button
-                      type="button"
-                      className={`icon-btn sm composer-variations${chatVariations ? ' active' : ''}`}
-                      aria-label="Try variations of this request"
-                      aria-pressed={chatVariations}
-                      disabled={switching || (!canFanOut && !chatVariations)}
-                      {...variationsMenu.triggerProps()}
-                      onClick={(e) =>
-                        variationsMenu.openAt(
-                          e.currentTarget,
-                          [
-                            // A slash command, an empty message or a request in flight is never fanned out (#5400); the armed
-                            // mode can still be cancelled then.
-                            ...(canFanOut
-                              ? [
-                                  { info: true, label: 'Each variation sends a separate AI request in its own branch.' },
-                                  {
-                                    label: 'Try 2 variations',
-                                    icon: <Shuffle />,
-                                    onSelect: () => void send(undefined, undefined, { variations: 2 })
-                                  },
-                                  {
-                                    label: 'Try 3 variations',
-                                    icon: <Shuffle />,
-                                    onSelect: () => void send(undefined, undefined, { variations: 3 })
-                                  }
-                                ]
-                              : []),
-                            ...(chatVariations
-                              ? [
-                                  ...(canFanOut ? [{ separator: true }] : []),
-                                  { label: 'Send as one request instead', onSelect: () => setState({ chatVariations: null }) }
-                                ]
-                              : [])
-                          ],
-                          'Try variations'
-                        )
-                      }
-                    >
-                      <Shuffle />
-                    </button>
-                  </Tooltip>
-                )}
                 <Tooltip
                   label={chatVariations && !askMode ? 'Try 2 variations' : 'Send'}
                   state={
