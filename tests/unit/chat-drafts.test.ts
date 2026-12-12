@@ -26,6 +26,9 @@ import {
   lastSentText,
   pastedImageFiles,
   cleanDrafts,
+  cleanDraftSettings,
+  moveDraftSettings,
+  withDraftSettings,
   cleanImages,
   draftFor,
   hasChatDraft,
@@ -170,6 +173,30 @@ describe('saving the composer state', () => {
     expect(chatStatePatch({ ...before, grants }, { ...st(null, {}, null), grants: {} })).toBeNull();
     expect(cleanGrants({ c_a: true, c_b: 'yes', 'not-an-id': true, c_c: false })).toEqual({ c_a: true });
     for (const raw of [undefined, null, ['c_a'], 'c_a']) expect(cleanGrants(raw)).toEqual({});
+  });
+
+  it('keeps the mode on a moved draft, saves a changed mode alone and rejects invalid workspace entries', () => {
+    const preferences = cleanDraftSettings({
+      c_a: { mode: 'ask' },
+      c_b: { mode: 'edit' },
+      c_odd: { mode: 'admin' },
+      'bad id': 'edit',
+      ['__proto__']: 'ask'
+    });
+    expect(preferences).toEqual({ c_a: { mode: 'ask' }, c_b: { mode: 'edit' } });
+    expect(cleanDraftSettings(['edit'])).toEqual({});
+    expect(withDraftSettings(preferences, 'c_a', { mode: 'ask' })).toBe(preferences);
+    expect(moveDraftSettings(preferences, 'c_unknown', 'c_c')).toBe(preferences);
+    const moved = moveDraftSettings(preferences, 'c_a', 'c_c');
+    expect(moved).toEqual({ c_b: { mode: 'edit' }, c_c: { mode: 'ask' } });
+    expect(withDraftSettings(moved, 'c_c')).toEqual({ c_b: { mode: 'edit' } });
+    const base = st('project', { c_a: 'Advice' }, 'c_a');
+    const edit = withDraftSettings(preferences, 'c_a', { mode: 'edit' });
+    expect(chatStatePatch({ ...base, preferences }, { ...base, preferences: edit })).toEqual({
+      key: 'project',
+      patch: { chatDraftSettings: edit }
+    });
+    expect(chatStatePatch({ ...base, preferences }, { ...base, preferences: edit, key: 'other' })).toBeNull();
   });
 
   it('saves nothing when a project’s own state is loaded, or the project is left', () => {

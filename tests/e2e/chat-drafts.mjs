@@ -22,6 +22,21 @@ const suggestions = () => win.getByRole('group', { name: 'Choose one to fill the
 const sendButton = () => win.locator('.send-btn');
 const chatTitle = () => win.locator('.chat-title');
 const newChat = () => win.getByRole('button', { name: 'New conversation', exact: true });
+const modeButton = () => win.getByRole('button', { name: /^What your next message does/ });
+const setMode = async (mode) => {
+  await modeButton().click();
+  await win.getByRole('menuitemradio', { name: new RegExp(`^${mode}`) }).click();
+};
+const modeIs = async (mode) =>
+  assert.equal(
+    await modeButton().getAttribute('aria-label'),
+    `What your next message does: ${mode === 'Ask' ? 'Ask, a read-only question' : 'Edit'}`
+  );
+const scopeChip = () => win.locator('.composer .scope-chip');
+const setScope = async (name) => {
+  await scopeChip().click();
+  await win.getByRole('menuitemradio', { name }).click();
+};
 const openAiTab = async () => {
   if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
     await win.locator('.rail-right [data-rail="ai"]').click();
@@ -83,6 +98,7 @@ await openProject(kloof);
 await eventually(async () => assert.equal(await chatTitle().textContent(), 'Add a photo to the home page'));
 
 step('a new conversation starts empty, with its starters');
+await setScope(/^This page/);
 await type('Add another photo here');
 await win.getByRole('button', { name: 'New conversation', exact: true }).click();
 await eventually(async () => assert.equal(await chatTitle().textContent(), 'New conversation'));
@@ -103,17 +119,21 @@ await pick('Add a photo to the home page');
 await composerIs('Add another photo here');
 await pick('Make the brand colour navy');
 await composerIs('');
+await setScope(/^Whole site/);
 await type('Use navy for the buttons too');
 await pick('Add a photo to the home page');
 await composerIs('Add another photo here');
+assert.doesNotMatch(await scopeChip().getAttribute('aria-label'), /Whole site/, 'a different chat cannot widen a page draft');
 await pick('Make the brand colour navy');
 await composerIs('Use navy for the buttons too');
+assert.match(await scopeChip().getAttribute('aria-label'), /Whole site/, 'the author’s choice stays with the draft on this page');
 
 step('a draft left in a new conversation can be picked up again');
 await newChat().click();
 await composerIs('');
 assert.equal(await newChat().isDisabled(), true, 'a blank chat already has an empty composer');
 await type('Write a calmer About page');
+await setMode('Ask');
 assert.equal(await newChat().isEnabled(), true, 'start a second message without losing the first');
 await newChat().click();
 await composerIs('');
@@ -124,6 +144,7 @@ await name.fill('Planning');
 await name.press('Enter');
 await eventually(async () => assert.equal(await chatTitle().textContent(), 'Planning'));
 assert.equal(await newChat().isEnabled(), true, 'an explicitly named conversation stays in the list');
+await setMode('Edit');
 await type('My private draft for the header');
 await win.getByRole('button', { name: /^Conversations and branches/ }).click();
 await switcher().getByRole('button', { name: 'New conversation', exact: true }).click();
@@ -140,6 +161,7 @@ await composerIs('Add another photo here');
 await pick('Write a calmer About page');
 await eventually(async () => assert.equal(await chatTitle().textContent(), 'New conversation'));
 await composerIs('Write a calmer About page');
+await modeIs('Ask');
 // Picked up, it is the open conversation's draft, no longer one waiting in the list.
 await win.getByRole('button', { name: /^Conversations and branches/ }).click();
 await entries().filter({ hasText: 'Add a photo to the home page' }).waitFor();
@@ -148,6 +170,7 @@ await win.keyboard.press('Escape');
 await switcher().waitFor({ state: 'detached' });
 await pick('Make the brand colour navy');
 await composerIs('Use navy for the buttons too');
+await modeIs('Edit');
 
 step('creating another site starts its chat empty');
 await createProject(win, { name: '灯台', parentDir: sites, starter: 'blank', sampleImages: false });
@@ -197,7 +220,6 @@ await eventually(async () =>
 );
 // A starter about another page widens what the AI may change for its own draft, and clearing the draft gives the
 // page scope back.
-const scopeChip = () => win.locator('.composer .scope-chip');
 const scopeBefore = await scopeChip().getAttribute('aria-label');
 assert.match(scopeBefore, /^What the AI may change: (?!Whole site)/, 'the page scope comes first');
 await suggestions().locator('.suggestion', { hasText: 'On another page' }).click();
@@ -249,11 +271,21 @@ assert.doesNotMatch(await recipient(), /GPT-6 Luna/);
 await pick('Rewrite the hero after the restart');
 await composerIs('Rewrite the hero after the restart');
 assert.match(await recipient(), /GPT-6 Luna/);
+await modeIs('Edit');
+await pick('Write a calmer About page');
+await composerIs('Write a calmer About page');
+await modeIs('Ask');
 // The earlier threads keep theirs.
 await pick('Make the brand colour navy');
 await composerIs('Use navy for the buttons too');
+await modeIs('Edit');
 await pick('Add a photo to the home page');
 await composerIs('Add another photo here');
+assert.doesNotMatch(
+  await scopeChip().getAttribute('aria-label'),
+  /Whole site/,
+  'a page draft stays narrow on reopening an untouched starter'
+);
 
 step('an unfinished request offers Continue, sent with its own context and leaving the draft alone (#88)');
 // Sends are captured in the main process, so nothing reaches a provider.

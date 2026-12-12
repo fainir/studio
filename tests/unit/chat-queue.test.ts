@@ -343,10 +343,24 @@ describe('queued follow-up messages (#1998, #4540)', () => {
       drafts: { c1: 'Now the footer\n(Attach again: 3 images. The queued messages came back as one, which can’t carry them all.)\n\nNext' },
       images: { c1: ['d', 'e'] },
       files: { c1: [file] },
-      shots: {}
+      shots: {},
+      preferences: { c1: { mode: 'edit', pageOnly: true } }
     });
     // With nothing typed since, the box comes back with the queued message alone.
     expect(keptWithQueue({}, {}, {}, queue, 'w1').drafts).toEqual({ c1: 'Now the footer' });
+  });
+
+  it('recovers a combined draft as read-only if it contains a queued or unsent question', () => {
+    const ask = queued({ context: { ...queued().context, mode: 'ask' } });
+    const queue = { c1: line({ items: [queued(), ask] }) };
+    expect(keptWithQueue({}, {}, {}, queue, 'w1').preferences).toEqual({ c1: { mode: 'ask', pageOnly: true } });
+    expect(keptWithQueue({ c1: 'Edit' }, {}, {}, queue, 'w1', {}, { c1: { mode: 'edit' } }).preferences).toEqual({
+      c1: { mode: 'ask', pageOnly: true }
+    });
+    const edits = { c1: line({ items: [queued()] }) };
+    const preferences = { c1: { mode: 'ask', pageOnly: true }, c2: { mode: 'edit' } } as const;
+    expect(keptWithQueue({ c1: 'Question?' }, {}, {}, edits, 'w1', {}, preferences).preferences).toBe(preferences);
+    expect(keptWithQueue({}, {}, {}, queue, 'another opening').preferences).toEqual({});
   });
 
   it('brings every queued message back, oldest first, with the attachments of each that still fits (#4540)', () => {

@@ -1272,6 +1272,8 @@ export interface LocalWorkspaceState {
   aiOpen?: boolean;
   /** Unsent AI messages, keyed by the conversation they were written in. */
   chatDrafts?: Record<string, string>;
+  /** What each unsent message may do, even after another conversation switches between Ask and Edit. */
+  chatDraftSettings?: Record<string, { mode: ChatMode; pageOnly?: true }>;
   /** Library images attached to those unsent messages, by asset ID, keyed the same way. */
   chatImages?: Record<string, string[]>;
   /** Text files attached to those unsent messages (#1925), keyed the same way: kept whole, since nothing else holds them. */

@@ -6,7 +6,7 @@
 import type { Conversation, ConversationSummary, RunStatus } from '@shared/api';
 import { api, confirmDialog, getState, setState, type ConfirmDetail } from '../store';
 import { withAttachedCopy } from './chatCopiedComponent';
-import { hasChatDraft, withDraft, withImages, withScreenshots, withTextFiles } from './chatDrafts';
+import { hasChatDraft, withDraft, withDraftSettings, withImages, withScreenshots, withTextFiles } from './chatDrafts';
 import { queueFor, withQueue } from './chatQueue';
 import { retargetDrops } from './chat-drop';
 import { activityPhrase, cutFromRequest } from './conversations';
@@ -164,8 +164,11 @@ export function forgetConversation(id: string, active: Conversation): void {
   const now = getState();
   const { [id]: _read, ...stillUnread } = now.chatUnread;
   const { [id]: _granted, ...stillGranted } = now.chatSiteGrants;
+  const { [id]: _scope, ...scopes } = now.chatDraftScopes;
   setState({
     chatDrafts: withDraft(now.chatDrafts, id, ''),
+    chatDraftSettings: withDraftSettings(now.chatDraftSettings, id),
+    chatDraftScopes: scopes,
     chatImages: withImages(now.chatImages, id, []),
     chatTextFiles: withTextFiles(now.chatTextFiles, id, []),
     chatScreenshots: withScreenshots(now.chatScreenshots, id, []),

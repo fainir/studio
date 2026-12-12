@@ -14,9 +14,11 @@ import {
   screenshotsFor,
   textFilesFor,
   withDraft,
+  withDraftSettings,
   withImages,
   withScreenshots,
   withTextFiles,
+  type ChatDraftSettings,
   type ChatDrafts,
   type ChatImages,
   type ChatScreenshots,
@@ -322,19 +324,20 @@ export function queuedContext(
 }
 
 /** The keyed lists each queued message adds to the draft that is saved, by the queue they were worked out for. */
-type KeptLists = { drafts: ChatDrafts; images: ChatImages; files: ChatTextFiles; shots: ChatScreenshots };
+type KeptLists = { drafts: ChatDrafts; preferences: ChatDraftSettings; images: ChatImages; files: ChatTextFiles; shots: ChatScreenshots };
 const keptMemo = new WeakMap<ChatQueue, KeptLists & { out: KeptLists }>();
 
 /** No screenshots, the same object each time, so a caller without them still meets the memo. */
 const NO_SHOTS: ChatScreenshots = {};
+const NO_PREFERENCES: ChatDraftSettings = {};
 
 /**
  * The unsent messages as they are saved with the opening: each conversation's draft with its queued messages (this
  * opening's) put back in front of it, oldest first, so a queued message closed or reloaded before it was sent comes back
  * in the box rather than being lost. A queued message's images and text files come back with it while one message can
  * carry them all with the draft's own and those of the messages before it; otherwise only its words come back, and the
- * draft keeps its own. Its screenshots likewise, on their own count. They come back as a draft, with the composer's own
- * mode and target. Unchanged lists are the same objects.
+ * draft keeps its own. Its screenshots likewise, on their own count. If a question is among them the combined
+ * message comes back in Ask so an unsent question never becomes an edit. Unchanged lists are the same objects.
  */
 export function keptWithQueue(
   drafts: ChatDrafts,
@@ -342,19 +345,32 @@ export function keptWithQueue(
   files: ChatTextFiles,
   queue: ChatQueue,
   workspaceKey: string | null | undefined,
-  shots: ChatScreenshots = NO_SHOTS
+  shots: ChatScreenshots = NO_SHOTS,
+  preferences: ChatDraftSettings = NO_PREFERENCES
 ): KeptLists {
   const kept = Object.values(queue).filter((q) => q.workspaceKey === workspaceKey && q.items.length);
-  if (!kept.length) return { drafts, images, files, shots };
+  if (!kept.length) return { drafts, images, files, shots, preferences };
   const memo = keptMemo.get(queue);
-  if (memo && memo.drafts === drafts && memo.images === images && memo.files === files && memo.shots === shots) return memo.out;
+  if (
+    memo &&
+    memo.drafts === drafts &&
+    memo.images === images &&
+    memo.files === files &&
+    memo.shots === shots &&
+    memo.preferences === preferences
+  )
+    return memo.out;
   let d = drafts;
   let i = images;
   let f = files;
   let sh = shots;
+  let savedPreferences = preferences;
   for (const q of kept) {
     const id = q.conversationId;
     const typed = draftFor(d, id);
+    const readOnly = preferences[id]?.mode === 'ask' || q.items.some((m) => m.context.mode === 'ask');
+    const narrow = preferences[id]?.pageOnly || q.items.some((m) => m.context.scope === 'page' || m.context.scope === 'selection');
+    savedPreferences = withDraftSettings(savedPreferences, id, { mode: readOnly ? 'ask' : 'edit', ...(narrow ? { pageOnly: true } : {}) });
     // Nothing the draft holds is ever dropped to make room: each queued message's attachments come back, oldest first,
     // only while they fit beside the draft's own and those already back.
     let ids: string[] = [];
@@ -403,7 +419,7 @@ export function keptWithQueue(
     }
     if (ownShots.length) sh = withScreenshots(sh, id, [...ownShots, ...draftShots.filter((x) => !ownShots.some((o) => o.id === x.id))]);
   }
-  const out = { drafts: d, images: i, files: f, shots: sh };
-  keptMemo.set(queue, { drafts, images, files, shots, out });
+  const out = { drafts: d, images: i, files: f, shots: sh, preferences: savedPreferences };
+  keptMemo.set(queue, { drafts, images, files, shots, preferences, out });
   return out;
 }

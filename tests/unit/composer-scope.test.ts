@@ -9,6 +9,13 @@ vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => {} }
 // The editor's store is DOM code, outside this test project's types: loaded by a path the type checker does not
 // follow, with just the shapes this test uses.
 interface EditorState {
+  conversation: { id: string } | null;
+  chatMode: 'ask' | 'edit';
+  chatDraftSettings: Record<string, { mode: 'ask' | 'edit'; pageOnly?: true }>;
+  chatDrafts: Record<string, string>;
+  chatImages: Record<string, string[]>;
+  chatTargetSite: string | null;
+  chatDraftScopes: Record<string, EditorState['chatContextEnabled']>;
   pageId: string | null;
   selection: ElementRef | null;
   definitionMode: { definitionId: string; returnPageId: string } | null;
@@ -62,5 +69,49 @@ describe('the scope of the next AI message', () => {
     expect(scope()).toBe('site');
     setState({ pageId: 'pg_contact', selection: ref('n_intro'), chatContextEnabled: { page: true, scope: 'page' } });
     expect(scope()).toBe('page');
+  });
+
+  it('restores the mode and reach of text and image drafts together without widening another chat', () => {
+    const a = { id: 'c_a' },
+      b = { id: 'c_b' };
+    setState({ pageId: 'pg_home', selection: null, conversation: a, chatMode: 'ask', chatDrafts: { c_a: 'Is this clear?' } });
+    choose('page');
+    setState({ conversation: b });
+    expect(scope()).toBe('selection');
+    setState({ chatMode: 'edit', chatImages: { c_b: ['image'] }, chatTargetSite: 'post' });
+    choose('site');
+    setState({ conversation: a });
+    expect(getState().chatMode).toBe('ask');
+    expect(scope()).toBe('page');
+    expect(getState().chatTargetSite).toBeNull();
+    expect(getState().chatDraftSettings).toEqual({ c_a: { mode: 'ask', pageOnly: true }, c_b: { mode: 'edit' } });
+    setState({ conversation: b });
+    expect(scope()).toBe('site');
+    expect(getState().chatMode).toBe('edit');
+    setState({ conversation: a });
+    // The selection changed while this draft was put aside. Its site choice can no longer follow it.
+    setState({ selection: ref('heading') });
+    setState({ conversation: b });
+    expect(scope()).toBe('selection');
+    expect(getState().chatDraftScopes).toEqual({});
+    setState({ chatImages: {} });
+    expect(getState().chatDraftSettings).toEqual({ c_a: { mode: 'ask', pageOnly: true } });
+    setState({ conversation: a, chatMode: 'edit' });
+    expect(getState().chatMode).toBe('edit');
+    expect(getState().chatDraftSettings).toEqual({ c_a: { mode: 'edit', pageOnly: true } });
+    setState({ chatDrafts: {} });
+    expect(getState().chatDraftSettings).toEqual({});
+  });
+
+  it('clears a wider draft scope when the editor moves even if the current chat already follows the selection', () => {
+    const a = { id: 'c_all' },
+      b = { id: 'c_page' };
+    setState({ pageId: 'pg_home', selection: null, conversation: a, chatDrafts: { c_all: 'Make it warmer' } });
+    choose('site');
+    setState({ conversation: b });
+    expect(scope()).toBe('selection');
+    setState({ pageId: 'pg_about' });
+    setState({ conversation: a });
+    expect(scope()).toBe('selection');
   });
 });

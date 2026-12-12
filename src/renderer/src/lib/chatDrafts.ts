@@ -48,6 +48,33 @@ export const isDroppedDocument = (path: string): boolean => {
  */
 export type ChatDrafts = Record<string, string>;
 
+export type ChatDraftSettings = NonNullable<LocalWorkspaceState['chatDraftSettings']>;
+
+/** A stored draft may narrow the next message, never grant access to the whole site. */
+export function cleanDraftSettings(raw: unknown): ChatDraftSettings {
+  const out: ChatDraftSettings = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, value] of Object.entries(raw)) {
+    if (!/^c_[a-z0-9]+$/.test(id) || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const { mode, pageOnly } = value as Record<string, unknown>;
+    if (mode === 'ask' || mode === 'edit') out[id] = { mode, ...(pageOnly === true ? { pageOnly: true } : {}) };
+  }
+  return out;
+}
+
+/** Keep the draft's settings with its text and attachments and forget them when the last of them goes. */
+export function withDraftSettings(preferences: ChatDraftSettings, id: string, next?: ChatDraftSettings[string]): ChatDraftSettings {
+  const prev = preferences[id];
+  if (prev?.mode === next?.mode && prev?.pageOnly === next?.pageOnly) return preferences;
+  if (next) return { ...preferences, [id]: next };
+  const { [id]: _drop, ...rest } = preferences;
+  return rest;
+}
+
+export function moveDraftSettings(preferences: ChatDraftSettings, from: string, to: string): ChatDraftSettings {
+  return from === to || !preferences[from] ? preferences : withDraftSettings(withDraftSettings(preferences, from), to, preferences[from]);
+}
+
 /** The unsent message for a conversation: '' when it has none, or before any conversation is shown. */
 export function draftFor(drafts: ChatDrafts, conversationId: string | null | undefined): string {
   return (conversationId && Object.hasOwn(drafts, conversationId) && drafts[conversationId]) || '';
@@ -185,6 +212,7 @@ export interface ChatPersistState {
   /** The opening of the project (its snapshot's workspaceKey), or null when none is open. */
   key: string | null;
   drafts: ChatDrafts;
+  preferences?: ChatDraftSettings;
   /** The images attached to those drafts. */
   images?: ChatImages;
   /** The text files attached to those drafts (#1925). */
@@ -204,6 +232,7 @@ export function chatStatePatch(prev: ChatPersistState, next: ChatPersistState): 
   if (!next.key || next.key !== prev.key) return null;
   const patch: LocalWorkspaceState = {};
   if (next.drafts !== prev.drafts) patch.chatDrafts = next.drafts;
+  if (next.preferences && next.preferences !== prev.preferences) patch.chatDraftSettings = next.preferences;
   if (next.images && next.images !== prev.images) patch.chatImages = next.images;
   if (next.files && next.files !== prev.files) patch.chatTextFiles = next.files;
   if (next.shots && next.shots !== prev.shots) patch.chatScreenshots = next.shots;

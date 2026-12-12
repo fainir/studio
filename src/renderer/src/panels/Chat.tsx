@@ -79,6 +79,7 @@ import {
   toast,
   useStore,
   confirmDialog,
+  carryChatDraft,
   selectChatDraft,
   selectChatImages,
   setChatDraft,
@@ -111,10 +112,6 @@ import {
   imagesFor,
   MAX_CHAT_IMAGES,
   lastSentText,
-  moveDraft,
-  moveImages,
-  moveScreenshots,
-  moveTextFiles,
   screenshotsFor,
   textFilesFor,
   withDraft,
@@ -152,7 +149,6 @@ import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_LIMITS, SITEORIGIN_AI_MODEL } f
 import { localServerKey } from '@shared/local';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import {
-  carryPick,
   chatAi,
   chatModelFor,
   deviceChat,
@@ -245,7 +241,7 @@ import {
 } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { composerKeyHint, queueKeyLabel } from '../lib/shortcut-keys';
-import { afterSendCopy, attachedCopyFor, moveAttachedCopy, withAttachedCopy } from '../lib/chatCopiedComponent';
+import { afterSendCopy, attachedCopyFor, withAttachedCopy } from '../lib/chatCopiedComponent';
 import { componentCopyHere, confirmedComponentCopy } from '../lib/clipboard';
 import {
   TOKEN_GROUP_NAMES,
@@ -3746,9 +3742,7 @@ export function Chat() {
   // Only the latest switch shows, and a thread whose request is still going is shown as main has it (openThread).
   const show = (
     pending: Parameters<typeof openThread>[0],
-    unsent?: (
-      c: NonNullable<typeof conversation>
-    ) => Pick<ReturnType<typeof getState>, 'chatDrafts' | 'chatImages' | 'chatTextFiles' | 'chatModels'>,
+    unsent?: (c: NonNullable<typeof conversation>) => ReturnType<typeof carryChatDraft>,
     asked: Element | null = document.activeElement
   ) =>
     void openThread(pending, opening, unsent).then(
@@ -3888,20 +3882,10 @@ export function Chat() {
    * picked up in a new conversation of its own with everything attached to it and the model it was to go to.
    */
   const recoverDraft = (draftId: string) =>
-    show(
-      api.ai.newConversation(),
-      (c) => (
-        moveWidened(draftId, c.id),
-        {
-          chatDrafts: moveDraft(getState().chatDrafts, draftId, c.id),
-          chatImages: moveImages(getState().chatImages, draftId, c.id),
-          chatTextFiles: moveTextFiles(getState().chatTextFiles, draftId, c.id),
-          chatScreenshots: moveScreenshots(getState().chatScreenshots, draftId, c.id),
-          chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, draftId, c.id),
-          chatModels: carryPick(getState().chatModels, draftId, c.id)
-        }
-      )
-    );
+    show(api.ai.newConversation(), (c) => {
+      moveWidened(draftId, c.id);
+      return carryChatDraft(draftId, c.id);
+    });
   /** A Clear history being asked about, as main reads what it would lose (#5429). */
   const askingClear = useRef(false);
   /**
@@ -4108,6 +4092,8 @@ export function Chat() {
           // A queued follow-up goes with the messages it followed (#1998).
           replaceThread(c, {
             chatDrafts: {},
+            chatDraftSettings: {},
+            chatDraftScopes: {},
             chatImages: {},
             chatTextFiles: {},
             chatScreenshots: {},
@@ -4143,20 +4129,10 @@ export function Chat() {
           }
         : null;
     const opened = api.ai.newConversation().finally(() => (freshing.current = false));
-    show(
-      opened,
-      (c) => (
-        moveWidened(from, c.id),
-        {
-          chatDrafts: moveDraft(getState().chatDrafts, from, c.id),
-          chatImages: moveImages(getState().chatImages, from, c.id),
-          chatTextFiles: moveTextFiles(getState().chatTextFiles, from, c.id),
-          chatScreenshots: moveScreenshots(getState().chatScreenshots, from, c.id),
-          chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, from, c.id),
-          chatModels: carryPick(getState().chatModels, from, c.id, carried)
-        }
-      )
-    );
+    show(opened, (c) => {
+      moveWidened(from, c.id);
+      return carryChatDraft(from, c.id, carried);
+    });
   };
 
   /**

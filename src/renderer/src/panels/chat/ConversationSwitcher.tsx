@@ -793,7 +793,7 @@ function SwitcherPopover({
           forkBlocked,
           onFork,
           'fork',
-          open.messages.length
+          canCopy
             ? 'Copy this chat through the last reply and try a separate design.'
             : 'After the first reply, try a separate design with a copy of this chat.'
         )}
