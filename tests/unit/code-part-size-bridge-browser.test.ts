@@ -60,25 +60,18 @@ ul{margin:0;padding:0}
     <li class="so-part--row" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px;height:auto"><div style="display:contents"><div id="r3c" class="so-part--rowCopy so-oi-r3c" style="grid-column:span 5;height:20px"></div></div><figure id="r3p" class="so-part--rowPicture so-oi-r3p" style="grid-column:span 7;margin:0;height:30px"></figure></li>
   </ul>
 </div>
-<div style="display: contents" data-so-ctx="page:p" data-so-node="mixed" data-so-code="true">
-  <div style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));width:590px"><div style="display:contents"><div id="m1c" class="so-part--rowCopy" style="grid-column:span 5;height:20px"></div><div class="so-part--rowPicture" style="display:none"></div></div><div style="display:contents"><div class="so-part--rowCopy" style="display:none"></div><div id="m2p" class="so-part--rowPicture" style="grid-column:span 7;height:20px"></div></div></div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="vis" data-so-part-items='{"so-oi-v1rowCopy": ["rowCopy", "v1"], "so-oi-v1rowPicture": ["rowPicture", "v1"], "so-oi-v2rowCopy": ["rowCopy", "v2"], "so-oi-v2rowPicture": ["rowPicture", "v2"]}' data-so-code="true">
+  <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy so-oi-v1rowCopy" style="width:100px;height:20px"></div><div class="so-part--rowPicture so-oi-v1rowPicture" style="width:200px;height:20px;visibility:hidden"></div></li><li style="display:flex;width:400px;height:auto"><div id="v2c" class="so-part--rowCopy so-oi-v2rowCopy" style="width:100px;height:20px"></div><div id="v2p" class="so-part--rowPicture so-oi-v2rowPicture" style="width:200px;height:20px"></div></li></ul>
 </div>
-<div style="display: contents" data-so-ctx="page:p" data-so-node="vis" data-so-code="true">
-  <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy" style="width:100px;height:20px"></div><div class="so-part--rowPicture" style="width:200px;height:20px;visibility:hidden"></div></li><li style="display:flex;width:400px;height:auto"><div id="v2c" class="so-part--rowCopy" style="width:100px;height:20px"></div><div id="v2p" class="so-part--rowPicture" style="width:200px;height:20px"></div></li></ul>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="wrapped" data-so-part-items='{"so-oi-w1rowCopy": ["rowCopy", "w1"], "so-oi-w1rowPicture": ["rowPicture", "w1"], "so-oi-w2rowCopy": ["rowCopy", "w2"], "so-oi-w2rowPicture": ["rowPicture", "w2"]}' data-so-code="true">
+  <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy so-oi-w1rowCopy" style="display:contents;visibility:hidden"><span style="display:block;width:100px;height:20px"></span></div><div class="so-part--rowPicture so-oi-w1rowPicture" style="width:200px;height:20px"></div></li><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy so-oi-w2rowCopy" style="display:contents"><span style="display:block;width:100px;height:20px"></span></div><div id="fo2p" class="so-part--rowPicture so-oi-w2rowPicture" style="width:200px;height:20px"></div></li></ul>
 </div>
-<div style="display: contents" data-so-ctx="page:p" data-so-node="wrapped" data-so-code="true">
-  <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy" style="display:contents;visibility:hidden"><span style="display:block;width:100px;height:20px"></span></div><div class="so-part--rowPicture" style="width:200px;height:20px"></div></li><li style="display:flex;width:400px;height:auto"><div id="fo2c" class="so-part--rowCopy" style="display:contents"><span style="display:block;width:100px;height:20px"></span></div><div id="fo2p" class="so-part--rowPicture" style="width:200px;height:20px"></div></li></ul>
-</div>
-<div style="display: contents" data-so-ctx="page:p" data-so-node="cells" data-so-code="true">
-  <ul><li style="display:flex;width:400px;height:auto"><div><div class="so-part--rowCopy" style="width:100px;height:20px"></div></div></li><li style="display:flex;width:400px;height:auto"><div><div id="c2c" class="so-part--rowCopy" style="width:100px;height:20px"></div></div><div><div id="c2p" class="so-part--rowPicture" style="width:200px;height:20px"></div></div></li></ul>
-</div>
-<div style="display: contents" data-so-ctx="page:p" data-so-node="zero" data-so-code="true">
-  <div style="display:grid;grid-template-columns:100px 100px;width:0;height:0;overflow:visible"><div id="z1c" class="so-part--rowCopy" style="height:20px"></div><div id="z1p" class="so-part--rowPicture" style="height:20px"></div></div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="zero" data-so-part-items='{"so-oi-z1rowCopy": ["rowCopy", "z1"], "so-oi-z1rowPicture": ["rowPicture", "z1"]}' data-so-code="true">
+  <div style="display:grid;grid-template-columns:100px 100px;width:0;height:0;overflow:visible"><div id="z1c" class="so-part--rowCopy so-oi-z1rowCopy" style="height:20px"></div><div id="z1p" class="so-part--rowPicture so-oi-z1rowPicture" style="height:20px"></div></div>
 </div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="feed" data-so-code="true">
   <ul>
-    <li style="display:flex;width:400px;height:auto"><div id="f1c" class="so-part--rowCopy" style="width:100px;height:20px"></div></li>
-    <li style="display:flex;width:400px;height:auto"><div id="f2c" class="so-part--rowCopy" style="width:100px;height:20px"></div><div id="f2p" class="so-part--rowPicture" style="width:200px;height:20px"></div></li>
+    <li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy" style="width:100px;height:20px"></div><div class="so-part--rowPicture" style="width:200px;height:20px"></div></li>
   </ul>
 </div>
 </div><script type="module" src="/bridge.js"></script></body></html>`;
@@ -280,36 +273,26 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     expect(third.holder.cols).toHaveLength(12);
     expect(await rowsFor('alt', ask('r1'))).toEqual({});
     expect(await rowsFor('alt', ask('gone'))).toEqual({});
-    // A list whose rows the page names no items for: the two are paired by the box laying them out.
-    const feed = (await rowsFor('feed', ask()))['rowCopy,rowPicture'];
-    expect(feed.a.box).toMatchObject(await box('f2c'));
-    expect(feed.b.box).toMatchObject(await box('f2p'));
-    expect(feed.holder.inner.width).toBe(400);
-    expect(feed.item).toBeUndefined();
-    expect(feed.holderPart).toBeUndefined();
+    // A list whose rows the page names no items for (one worked out from a collection) has no row to measure.
+    expect(await rowsFor('feed', ask())).toEqual({});
     // Each answer says what it was asked for.
     expect(first.asked).toBe('');
     expect(third.asked).toBe('r3');
-    // Two items' parts that one grid happens to lay side by side (each row laid out as its children) are no row.
-    expect(await rowsFor('mixed', ask())).toEqual({});
     // A part hidden but kept in the layout (visibility: hidden) does not show: the next row is the first showing both.
     const vis = (await rowsFor('vis', ask()))['rowCopy,rowPicture'];
     expect(vis.a.box).toMatchObject(await box('v2c'));
     expect(vis.b.box).toMatchObject(await box('v2p'));
+    expect(vis.item).toBe('v2');
     // A box laying them out that has no size of its own is no holder, and the rest of the report still comes.
     const zero = (await rowsFor('zero', ask()))['rowCopy,rowPicture'];
     expect(zero.a.box).toMatchObject(await box('z1c'));
     expect(zero.holder).toBeUndefined();
     // A part laid out as its children shows where they do: one whose children are hidden does not.
     const wrapped = (await rowsFor('wrapped', ask()))['rowCopy,rowPicture'];
+    expect(wrapped.item).toBe('w2');
     expect(wrapped.b.box).toMatchObject(await box('fo2p'));
     expect(wrapped.a.box.y).toBe(wrapped.b.box.y);
     expect(wrapped.a.box.width).toBe(100);
-    // Each in a cell of its own within the row: still that row's two, with no one box laying them out.
-    const cells = (await rowsFor('cells', ask()))['rowCopy,rowPicture'];
-    expect(cells.a.box).toMatchObject(await box('c2c'));
-    expect(cells.b.box).toMatchObject(await box('c2p'));
-    expect(cells.holder).toBeUndefined();
     // Malformed asks are left out; none asked, none reported.
     const sparse = new Array(2);
     sparse[1] = 'rowPicture';

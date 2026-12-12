@@ -441,7 +441,8 @@ them:
   For two repeated parts (a picture beside its copy in each row of alternating features), `part` is still shown once,
   usually the list's own (`rows`), so every row takes the same share; `tracks` and `space` then read the box that lays
   out each row's two parts (their shared parent, `.alternating__row` say) rather than `part`. Give both parts their item
-  class (`so_oi?.[item.id]?.copy`) so the divider can pair them in one row.
+  class (`so_oi?.[item.id]?.copy`): the divider pairs them in one row by it. A list worked out from a collection (a
+  feed of posts) gives its rows no item classes, so a split between its repeated parts draws no divider.
 - `label` (up to 60 characters) is required. A variable is bound by one handle at most, and a section has at most 8.
 - `variants` (optional) names the variant options it belongs to, by axis, beside its variable's own (below).
 

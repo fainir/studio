@@ -738,9 +738,16 @@ function rowPartShows(el) {
   if (getComputedStyle(el).display === 'contents') return [...CHILDREN.call(el)].some(rowPartShows);
   return Element.prototype.checkVisibility?.call(el, { visibilityProperty: true }) !== false;
 }
+/** The part an element is (partDesc), or null: a form whose controls shadow what that reads is none. */
+function markedPart(el) {
+  try {
+    return partDesc(el);
+  } catch {
+    return null;
+  }
+}
 // The elements' own accessors: a form control named like one ("contains", "children") shadows it on its form.
 const CHILDREN = Object.getOwnPropertyDescriptor(Element.prototype, 'children').get;
-const PARENT = Object.getOwnPropertyDescriptor(Node.prototype, 'parentElement').get;
 const holds = (p, x) => Node.prototype.contains.call(p, x);
 
 /**
@@ -748,9 +755,8 @@ const holds = (p, x) => Node.prototype.contains.call(p, x);
  * two parts' IDs joined with a comma: for each, the two parts as they show in one item of their list, and the box that
  * lays both out, measured as handlePartsReport measures a part. The item asked for (`item`, as partDesc names it) when
  * it is one, else the first item, in the page's order, where both show; none where the item asked for does not show
- * both. The two are one item's where the page names an item for either (its item class), and then only where it names
- * the same one for both; where it names none (a list worked out from a collection), where the elements around one copy
- * of the first that hold no other copy of it hold exactly one of the second. `asked` echoes the item asked for, `item` the one measured, `holderPart` the part
+ * both. The two are one item's by the item class the page gives each: a list it names no items for (one worked out from
+ * a collection) has no row to measure. `asked` echoes the item asked for, `item` the one measured, `holderPart` the part
  * the box laying them out is (and `holderItem` its own item, where it repeats too).
  */
 export function handleRowsReport(desc, rows) {
@@ -763,43 +769,21 @@ export function handleRowsReport(desc, rows) {
     const key = `${a},${b}`;
     if (Object.hasOwn(out, key)) continue;
     const all = (part) => findAll({ ...place, part }).filter((e) => partOwner(e));
-    const everyA = all(a);
-    const everyB = all(b);
-    // How many copies of each part every element holds, and the last it holds: a row named by no item is the elements
-    // around one copy of the first holding no other copy of it, and the copy of the second they reach first.
-    const tally = (els) => {
-      const count = new Map();
-      const last = new Map();
-      for (const x of els)
-        for (let p = PARENT.call(x); p; p = PARENT.call(p)) {
-          count.set(p, (count.get(p) ?? 0) + 1);
-          last.set(p, x);
-        }
-      return { count, last };
-    };
-    let tallies = null;
-    const unnamedPartner = (ea) => {
-      tallies ??= { a: tally(everyA), b: tally(everyB) };
-      for (let p = PARENT.call(ea); p && tallies.a.count.get(p) === 1; p = PARENT.call(p)) {
-        const n = tallies.b.count.get(p) ?? 0;
-        if (n > 1) return null;
-        if (n === 1) return tallies.b.last.get(p);
-      }
-      return null;
-    };
-    for (const ea of everyA) {
+    // The second part's copies that show, by placement and the item the page names for each, read once.
+    const seconds = new Map();
+    for (const e of all(b)) {
+      const owner = partOwner(e);
+      const item = partItemOf(e, owner, b);
+      if (!item || !rowPartShows(e)) continue;
+      if (!seconds.has(owner)) seconds.set(owner, new Map());
+      if (!seconds.get(owner).has(item)) seconds.get(owner).set(item, e);
+    }
+    for (const ea of all(a)) {
       const owner = partOwner(ea);
       const item = partItemOf(ea, owner, a);
-      if (row.item && item !== row.item) continue;
-      if (!rowPartShows(ea)) continue;
-      let eb;
-      if (item) eb = everyB.find((e) => partOwner(e) === owner && partItemOf(e, owner, b) === item && rowPartShows(e));
-      else {
-        // Named by no item: the one copy of the second sharing the smallest box around it with no other of either.
-        const e = unnamedPartner(ea);
-        eb = e && partOwner(e) === owner && !partItemOf(e, owner, b) && rowPartShows(e) ? e : undefined;
-      }
-      if (!eb) continue;
+      if (!item || (row.item && item !== row.item)) continue;
+      const eb = seconds.get(owner)?.get(item);
+      if (!eb || !rowPartShows(ea)) continue;
       const pa = handlePartOf(ea, seen);
       const pb = handlePartOf(eb, seen);
       if (!pa || !pb) continue;
@@ -808,7 +792,7 @@ export function handleRowsReport(desc, rows) {
       const shared = holder && holder === layoutParent(eb) && holds(owner, holder) ? holder : null;
       const ph = shared ? handlePartOf(shared, seen) : null;
       // The part it is, where its author marked one: its own styles may lay the row out instead.
-      const marked = ph && partOwner(shared) === owner ? partDesc(shared) : null;
+      const marked = ph && partOwner(shared) === owner ? markedPart(shared) : null;
       out[key] = {
         a: pa,
         b: pb,
