@@ -4091,7 +4091,12 @@ export function Chat() {
       {hasDraft ? 'Edit unsent draft' : 'Write a draft first'}
     </button>
   );
-  // The Command Menu's New AI conversation and Find, rename or delete (#2057), once the chat shows in this project.
+  // The editor's Command menu and the composer's / commands lead to the same local controls.
+  const showChatMenu = (name: 'guide' | 'chats') => {
+    if (name === 'chats') return openChats.current?.();
+    (taRef.current ?? chatHead.current?.querySelector<HTMLElement>('[data-conversation-switcher]'))?.focus();
+    setGuideOpen(true);
+  };
   const chatCommand = useStore((s) => s.chatCommand);
   useEffect(() => {
     if (!chatCommand) return;
@@ -4100,6 +4105,13 @@ export function Chat() {
     if (Date.now() - chatCommand.at > CHAT_FOCUS_WAIT_MS) return void setState({ chatCommand: null });
     if (!aiOpen || !conversation) return;
     setState({ chatCommand: null });
+    if (chatCommand.kind === 'guide' || chatCommand.kind === 'chats') return showChatMenu(chatCommand.kind);
+    if (chatCommand.kind === 'compare') {
+      void openDesignVariations().then((opened) => {
+        if (!opened && stillOpen()) focusTitle();
+      });
+      return;
+    }
     // The menu left focus on nothing for a new conversation to take (CommandMenu claims it): one that doesn't open
     // gives the keyboard the conversation's title, so it is still in the chat.
     if (clearingHistory || sending) return void (toast('Try again when the AI finishes.', 'info'), focusTitle());
@@ -4454,11 +4466,8 @@ export function Chat() {
       else if (draftFor(getState().chatDrafts, from) === ran) setChatDraft(from, '');
     };
     if (name === 'guide' || name === 'chats') {
-      taRef.current?.focus();
       spent();
-      if (name === 'guide') setGuideOpen(true);
-      else openChats.current?.();
-      return;
+      return showChatMenu(name);
     }
     // Design Variations (#5175) opens on the conversation's branches, and says why when it has none to compare.
     if (name === 'compare') return void openDesignVariations().then((opened) => opened && spent());

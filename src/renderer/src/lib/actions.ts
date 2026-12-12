@@ -2405,8 +2405,8 @@ export function writePageWithAi(pageId: string) {
   saveLocal({ chatMode: 'edit' });
 }
 
-/** Command Menu: open the AI chat on a new conversation, or on Find, rename or delete for the earlier ones (Chat carries them out). */
-export function aiConversationCommand(kind: 'new' | 'manage') {
+/** The Command menu opens the chat first so its actions also work from a closed panel. */
+export function aiConversationCommand(kind: NonNullable<State['chatCommand']>['kind']) {
   const s = getState();
   if (!s.snapshot || !aiChatOffered(s)) return;
   setState({ aiOpen: true, chatCommand: { kind, workspaceKey: s.snapshot.workspaceKey, at: Date.now() } });

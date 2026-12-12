@@ -5470,13 +5470,37 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Start, find or steer an AI conversation from the command menu, or hand it what I typed there',
     start: 'Business site, the command menu open',
-    routes: ['command:ai:new', 'command:ai:manage', 'command:ai:ask', 'command:ai:site', 'command:handoff:edit', 'command:handoff:ask'],
+    routes: [
+      'command:ai:new',
+      'command:ai:manage',
+      'command:ai:chats',
+      'command:ai:compare',
+      'command:ai:guide',
+      'chat:Chat guide',
+      'chat:/ Commands',
+      'chat:@ Mention',
+      'command:ai:ask',
+      'command:ai:site',
+      'command:handoff:edit',
+      'command:handoff:ask'
+    ],
     outcome:
-      'New AI conversation opens the chat on a fresh conversation; Ask AI a question switches the chat to Ask and Edit whole site with AI to Edit on the whole site; typed text that matches nothing is offered to the AI as a change or a question and lands in its message box to send',
-    scenario: 'unit fixtures · none',
-    proof: [{ test: 'tests/unit/command-menu-ai-browser.test.ts', kind: 'unit' }],
-    gaps: [
-      { missing: 'No e2e script chooses these commands, and no test chooses Find, rename or delete AI conversations…', owner: 'assistant' }
+      'The menu opens the guide, history, the branch switcher and a comparison without changing the draft. New starts a fresh conversation. Ask and Whole site choose the next mode and scope. An unmatched request can be handed to the chat to review before sending.',
+    scenario: 'Business starter with a scripted model',
+    proof: [
+      {
+        test: 'tests/e2e/conversations.mjs',
+        kind: 'e2e',
+        step: 'the Command menu opens chat help, history, branches and comparisons without sending a draft'
+      },
+      { test: 'tests/unit/command-menu-ai-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/ai-column-browser.test.ts', kind: 'unit', step: 'explains edit reach, context and branches in the chat' },
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'offers the guide and the chat switcher from the first message'
+      },
+      { test: 'tests/unit/chat-renders-browser.test.ts', kind: 'unit', step: 'offers mentions and commands without saving a stray prefix' }
     ]
   },
   {
@@ -5508,7 +5532,15 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Ask the assistant a question without it changing anything',
     start: 'Business site with its own studio hours, viewed on Home',
-    routes: ['chat:Mode', 'item:Chat:Ask', 'item:Chat:Edit', 'chat:Open in inspector', 'item:Chat:<data>'],
+    routes: [
+      'chat:Mode',
+      'chat:Ask without making changes',
+      'chat:Switch to Edit',
+      'item:Chat:Ask',
+      'item:Chat:Edit',
+      'chat:Open in inspector',
+      'item:Chat:<data>'
+    ],
     outcome:
       'The answer quotes the site and names the Inspector’s path while the site and its history stay unchanged; the editor says the AI is reading and editing goes on; Open in inspector opens the page, selects the element and focuses the field, and says so once the row is gone',
     scenario: 'Business starter · scripted model server',
@@ -5899,7 +5931,12 @@ export const INTERACTIONS: Interaction[] = [
     intent:
       'See that the canvas shows a forked conversation’s design, with the chat closed, and go back to the main design, its conversation or Design Variations',
     start: 'A conversation forked from another, its design on the canvas',
-    routes: ['item:CanvasBranchStatus:Switch to *', 'item:CanvasBranchStatus:Open * in chat', 'item:CanvasBranchStatus:Design Variations'],
+    routes: [
+      'item:CanvasBranchStatus:Switch to *',
+      'item:CanvasBranchStatus:Open * in chat',
+      'item:CanvasBranchStatus:Read * in chat',
+      'item:CanvasBranchStatus:Design Variations'
+    ],
     outcome:
       'The status bar names the branch whose design is on the canvas, whatever the chat shows or whether it is open; its menu switches to the main design (or the nearest conversation the branch came from that is still there), opens the branch in the chat, or opens Design Variations, and Publish changes, the Publish dialog and Export name the branch before anything goes out (#5406)',
     scenario: 'Business starter · none',
@@ -6054,21 +6091,35 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'assistant.branches',
     area: 'assistant',
-    intent: 'Fork a conversation from its latest reply or an earlier one, and move between its branches',
+    intent: 'Branch a conversation from its latest reply or an earlier one, and move between its branches',
     start: 'A conversation with several settled replies, forked before, one of its early turns aged out of History',
     routes: [
       'chat:Conversations and branches',
-      'chat:Fork this conversation',
-      'chat:Fork from here',
+      'chat:New branch',
+      'chat:Branch from here',
       'chat:Rename conversation',
       'chat:Hand off to parent',
+      'chat:Hand off to new chat',
+      'chat:Open original chat',
+      'chat:Compare designs',
       'chat:Message',
       'chat:Find, rename or delete…'
     ],
     outcome:
-      'The chat’s title opens every conversation as a tree, each branch under the one it was forked from with its design at a glance and its live request, worked from the arrow keys; `/fork Name`, Fork this conversation and a reply’s Fork from here make a fork and open it, never asking the AI, and a reply whose design aged out says why instead; the fork says where it came from in one line under the head, and that its parent was deleted once it is; its Hand off to parent opens the parent with the fork named in its message box, or a new conversation once the parent is deleted (#5178); the title is renamed in place; the manager names each branch’s parent and says a parent’s branches stay before it is deleted',
-    scenario: 'Blank starter · none',
+      'The conversation title opens the branch tree. New branch and /branch start from the latest design, including manual edits. Branch on an earlier reply starts from that point. Each copy shows where it starts and links back to its parent. Hand off adds a mention to the parent’s draft, or to a fresh chat after the parent is deleted.',
+    scenario: 'Business starter with a scripted model',
     proof: [
+      {
+        test: 'tests/e2e/design-variations.mjs',
+        kind: 'e2e',
+        step: 'a design made in a first conversation, and two branches forked from it'
+      },
+      { test: 'tests/e2e/conversations.mjs', kind: 'e2e', step: 'deleting a parent keeps its branch and hands off to a new unsent chat' },
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'runs a named /branch from the keyboard without sending a prompt'
+      },
       {
         test: 'tests/unit/chat-renders-browser.test.ts',
         kind: 'unit',
@@ -6077,7 +6128,7 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/unit/chat-renders-browser.test.ts',
         kind: 'unit',
-        step: 'offers Fork from here on every settled reply, and says why on one whose design is no longer kept'
+        step: 'offers Branch from here on every settled reply, and says why on one whose design is no longer kept'
       },
       {
         test: 'tests/unit/chat-renders-browser.test.ts',
@@ -6106,13 +6157,6 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'unit',
         step: 'forks a conversation read beside another’s request from its own design, never the one on the site (#5173)'
       }
-    ],
-    gaps: [
-      {
-        missing:
-          'No e2e script forks from the chat’s own controls, works the branch tree in the built app or deletes a parent with branches',
-        owner: 'assistant'
-      }
     ]
   },
   {
@@ -6121,6 +6165,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Try one design request as two or three variations side by side, while I go on editing the site',
     start: 'A page, an element of it or the whole site chosen in the chat, with a request typed',
     routes: [
+      'chat:Compare these variations',
       'item:Chat:Try 2 variations',
       'item:Chat:Try 3 variations',
       'item:Chat:Send as one request instead',
@@ -6130,6 +6175,11 @@ export const INTERACTIONS: Interaction[] = [
       'The request and a reply saying where its variations are join the conversation; each variation is a conversation of its own, forked from that reply and tried on a draft of its design with its own preview; hosted ones go at once while the site stays editable, local ones one at a time; each kept one moves only its own branch, a stopped one leaves nothing behind, and Design Variations opens on them',
     scenario: 'Business starter · scripted model',
     proof: [
+      {
+        test: 'tests/e2e/design-variations.mjs',
+        kind: 'e2e',
+        step: 'reopen the two variations of an earlier request, even after trying another pair'
+      },
       { test: 'tests/unit/agent-variations.test.ts', kind: 'unit' },
       { test: 'tests/unit/isolated-draft.test.ts', kind: 'unit' },
       { test: 'tests/unit/ai-run-scheduler.test.ts', kind: 'unit' }
@@ -6137,7 +6187,7 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [
       {
         missing:
-          'No e2e script chooses Try variations from the composer, the canvas menu or the Inspector, or watches the variations run beside an edit made by hand on the canvas',
+          'No e2e script chooses Try variations from the canvas menu or the Inspector, or watches the variations run beside an edit made by hand on the canvas',
         owner: 'assistant'
       }
     ]
@@ -6176,6 +6226,11 @@ export const INTERACTIONS: Interaction[] = [
     routes: [
       'chat:Conversations and branches',
       'chat:New conversation',
+      'chat:Edit unsent draft',
+      'chat:Write a draft first',
+      'chat:Restore original target',
+      'chat:Use current target',
+      'chat:Use current design',
       'chat:Find, rename or delete…',
       'chat:More actions',
       'item:ConversationSwitcher:Clear history…',
@@ -6188,6 +6243,23 @@ export const INTERACTIONS: Interaction[] = [
       'A continued conversation moves to the top; it is renamed and found by a phrase from a later request; one is deleted after a cancelled attempt, its draft with it; each conversation keeps its own draft across switches, projects and a restart; an unfinished request offers Continue; after a reopen the kept threads and the site edit are there',
     scenario: 'Blank starter · scripted model server',
     proof: [
+      {
+        test: 'tests/unit/chat-renders-browser.test.ts',
+        kind: 'unit',
+        step: 'can inspect a draft and start another chat when the old model is unavailable'
+      },
+      { test: 'tests/unit/chat-renders-browser.test.ts', kind: 'unit', step: 'reveals a nested branch with a paused queue' },
+      { test: 'tests/unit/chat-renders-browser.test.ts', kind: 'unit', step: 'starts a new chat with /new' },
+      {
+        test: 'tests/e2e/design-variations.mjs',
+        kind: 'e2e',
+        step: 'a draft over one branch waits for a choice on the same page of another design'
+      },
+      {
+        test: 'tests/e2e/chat-drafts.mjs',
+        kind: 'e2e',
+        step: 'a heading draft cannot be sent to a shared header selected in another chat'
+      },
       { test: 'tests/e2e/conversations.mjs', kind: 'e2e', step: 'the keeper reopened from the manager and continued: it moves to the top' },
       { test: 'tests/e2e/conversations.mjs', kind: 'e2e', step: 'found by a distinctive phrase from a later request' },
       { test: 'tests/e2e/conversations.mjs', kind: 'e2e', step: 'deleting it: cancelled once, then confirmed' },
@@ -6252,13 +6324,13 @@ export const INTERACTIONS: Interaction[] = [
       'item:ConversationSwitcher:Copy chat as Markdown'
     ],
     outcome:
-      'Cmd/Ctrl+F in the AI column opens a find bar that counts the matches, steps between them with Enter and Shift+Enter, opens folded turns holding one, brings it into view, and closes on Escape; the copy is the requests and replies in order as Markdown, attachments by name, steps left out, cut short with a notice past its cap; typing `/` in an empty message lists `/clear`, `/find`, `/export`, `/compare` and `/fork`, which do their work in the editor without asking the AI',
+      'Cmd/Ctrl+F in the AI column opens a find bar that counts the matches, steps between them with Enter and Shift+Enter, opens folded turns holding one, brings it into view, and closes on Escape; the copy is the requests and replies in order as Markdown, attachments by name, steps left out, cut short with a notice past its cap; typing `/` lists available local commands including `/find` and `/export` for a conversation with replies',
     scenario: 'Blank starter · none',
     proof: [
       {
         test: 'tests/unit/chat-renders-browser.test.ts',
         kind: 'unit',
-        step: 'runs `/find` and `/export` in the editor, from the menu, Enter or Send, and never asks the AI (#4542)'
+        step: 'runs `/find` and `/export` in the editor, from the menu, Enter or Run, and never asks the AI (#4542)'
       },
       {
         test: 'tests/unit/chat-renders-browser.test.ts',
@@ -6293,9 +6365,8 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Try again when the AI provider failed',
     start: 'A request that the provider refuses or cannot answer',
-    routes: ['chat:Edit and try again', 'chat:Try again'],
-    outcome:
-      'The failure shows on its turn saying nothing changed; Edit and try again sends the request again as a new run; Try again lands it once the model answers',
+    routes: ['chat:Edit and try again', 'chat:Resend now'],
+    outcome: 'The failed turn says what happened. Edit and try again opens the request for review. Resend now retries it immediately.',
     scenario: 'business-v1 · scripted; Business starter · scripted model server',
     proof: [
       {
@@ -6308,7 +6379,7 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'e2e',
         step: 'no server: Chat says so instead of offering starters, and a request fails saying nothing changed'
       },
-      { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'once the model answers, Try again lands the same request' },
+      { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'once the model answers, Resend now lands the same request' },
       { test: 'tests/unit/adapters.test.ts', kind: 'unit' }
     ]
   },

@@ -1263,8 +1263,8 @@ export interface State {
    * focus there once it shows (a provider that is still loading can swap the box in late), then lets the request go.
    */
   chatFocus: ChatFocusRequest | null;
-  /** A Command Menu request for the chat to start a new conversation or open Find, rename or delete, taken once Chat shows (see Chat). */
-  chatCommand: { kind: 'new' | 'manage'; workspaceKey: string; at: number } | null;
+  /** A local Command menu action, taken once Chat shows in this project. */
+  chatCommand: { kind: 'new' | 'manage' | 'guide' | 'chats' | 'compare'; workspaceKey: string; at: number } | null;
   /** Code from the code editor for the composer to take at its caret (#4545), taken once by Chat (see lib/chatCodeHandoff). */
   chatCodeAdd: ChatCodeAdd | null;
   /** The composer's focus after code was added from a dialog that has since closed (#4545), taken once by Chat. */

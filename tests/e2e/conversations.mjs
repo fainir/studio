@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Session } from '../driver/session.ts';
-import { eventually, scratch, step } from './harness.mjs';
+import { MOD, eventually, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('conversations');
 const session = new Session({ parentDir: WORK });
@@ -313,6 +313,79 @@ try {
   const reopened = await saved();
   assert.equal(reopened.state.site.name, 'Kiln and Clay Studio', 'the keeper’s site edit is still there');
   assert.equal(reopened.history.entries.filter((e) => e.applied).length, historyAfter, 'and its step in History');
+
+  step('the Command menu opens chat help, history, branches and comparisons without sending a draft');
+  const command = async (query, label) => {
+    await page().keyboard.press(`${MOD}+k`);
+    const dialog = page().getByRole('dialog', { name: 'Command menu' });
+    const input = dialog.getByRole('combobox');
+    await input.fill(query);
+    await dialog.getByRole('option', { name: label, selected: true }).waitFor({ timeout: 5000 });
+    await input.press('Enter');
+    await dialog.waitFor({ state: 'detached' });
+  };
+  const message = page().getByRole('textbox', { name: 'Message', exact: true });
+  const started = await mark();
+  await message.fill(DRAFT);
+  await page().locator('.rail-right [data-rail="ai"]').click();
+  await message.waitFor({ state: 'hidden' });
+  await command('chat guide', 'AI chat guide');
+  const guide = page().getByRole('dialog', { name: 'Chat guide' });
+  await guide.waitFor();
+  await page().keyboard.press('Escape');
+  await guide.waitFor({ state: 'detached' });
+  await eventually(async () => assert.equal(await message.evaluate((el) => document.activeElement === el), true));
+  assert.equal(await message.inputValue(), DRAFT);
+  await command('chat history', 'Find, rename or delete AI conversations');
+  await row(keeperId).waitFor();
+  await page().keyboard.press('Escape');
+  await manager().waitFor({ state: 'detached' });
+  await command('branch', 'Switch AI chats and branches');
+  const tree = page().getByRole('dialog', { name: 'Conversations and branches' });
+  await tree.getByRole('button', { name: 'New branch', exact: true }).click();
+  await page().locator('[data-branch-start]').waitFor();
+  const child = (await shown()).conversationId;
+  assert.notEqual(child, keeperId);
+  await command('compare designs', 'Compare AI designs');
+  const stage = page().getByTestId('design-variations');
+  await stage.waitFor();
+  await page().locator('[data-design-variations-toggle]').click();
+  await stage.waitFor({ state: 'detached' });
+  await command('switch chat', 'Switch AI chats and branches');
+  await tree.locator(`[data-branch-row="${keeperId}"]`).click();
+  await eventually(async () => assert.equal(await message.inputValue(), DRAFT));
+  await command('new chat', 'New AI conversation');
+  await eventually(async () => assert.equal(await message.inputValue(), ''));
+  assert.notEqual((await shown()).conversationId, keeperId);
+  await command('chat drafts', 'Switch AI chats and branches');
+  await tree.locator(`[data-branch-row="${keeperId}"]`).click();
+  await eventually(async () => assert.equal(await message.inputValue(), DRAFT));
+  assert.equal((await observe({ after: started })).entries.filter((e) => e.type === 'run.started').length, 0);
+
+  step('deleting a parent keeps its branch and hands off to a new unsent chat');
+  await openManager();
+  await row(keeperId)
+    .getByRole('button', { name: /^Delete/ })
+    .click();
+  await confirm.waitFor();
+  assert.match(await confirm.innerText(), /1 branch and your other conversations stay/);
+  await confirm.getByRole('button', { name: 'Delete conversation' }).click();
+  await row(keeperId).waitFor({ state: 'detached' });
+  await row(child).getByRole('button', { name: /^Open/ }).click();
+  await manager().waitFor({ state: 'detached' });
+  const hand = page().getByRole('button', { name: 'Hand off to new chat' });
+  await hand.waitFor();
+  assert.equal((await shown()).conversationId, child);
+  await hand.click();
+  await page().getByText('Describe what to bring over from this chat.', { exact: true }).waitFor();
+  const handed = await shown();
+  assert.notEqual(handed.conversationId, child);
+  assert.equal(handed.messages.length, 0);
+  assert.equal(
+    (await listed()).some((c) => c.id === keeperId),
+    false
+  );
+  assert.equal((await observe({ after: started })).entries.filter((e) => e.type === 'run.started').length, 0);
 
   assert.deepEqual(session.pageErrors, [], 'no page errors');
   assert.equal((await ok('session.close')).ended, 'quit');
