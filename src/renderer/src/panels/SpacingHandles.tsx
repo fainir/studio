@@ -576,12 +576,13 @@ export function SpacingHandles({
     const sel = st && handleParts && tryEdge ? selectedHandles(st, selection) : null;
     if (!sel || !handleParts || !tryEdge) return [];
     const out: Grip[] = [];
-    sel.handles.forEach((h, i) => {
+    sel.handles.forEach((h) => {
       if (h.kind !== 'edge') return;
       const plan = planVariableHandle(sel.def, sel.inst, selection.owner, h, scope, shown);
       const part = plan ? edgeMeasured(h, handleParts) : null;
       if (!plan || !part) return;
-      const id = `edge-variable-${i}`;
+      // By its place among all the component declares, so a layout showing another edge never takes this one's tries.
+      const id = `edge-variable-${sel.def.handles?.indexOf(h) ?? 0}`;
       const { spec } = plan;
       // A variable whose steps are too many to count takes none a handle can reach.
       if (edgeSteps(spec) === 0) return;
