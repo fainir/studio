@@ -304,6 +304,7 @@ import {
 import { sizeToFit, FOLLOW_PX, reducedMotion, markScrolled, measureQuestion, RevealContext, FindContext, type Reveal } from './chat/layout';
 import { TranscriptFindBar, isFindKey, useTranscriptFind } from './chat/TranscriptFind';
 import { SlashMenu } from './chat/SlashMenu';
+import { ChatGuideDialog } from './chat/ChatGuide';
 import { slashArgument, slashCommand, slashMatches, type SlashCommand, type SlashCommandName } from '../lib/slashCommands';
 import { transcriptMarkdown, transcriptMatcher } from './chat/transcript';
 import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout, editPrompt } from './chat/scope';
@@ -489,6 +490,8 @@ export function Chat() {
   const [slashShut, setSlashShut] = useState<{ conversationId: string; draft: string } | null>(null);
   const [slashActive, setSlashActive] = useState<{ key: string; i: number }>({ key: '', i: 0 });
   const slashListId = useId();
+  const [guideOpen, setGuideOpen] = useState(false);
+  const openChats = useRef<(() => void) | null>(null);
   // A drag that ends anywhere (dropped elsewhere, or cancelled) leaves the composer unhighlighted.
   useEffect(() => {
     const done = () => {
@@ -2927,7 +2930,16 @@ export function Chat() {
   };
 
   /** The commands the `/` menu offers (#4542). A waiting question takes `/` as the start of an answer, so none then. */
-  const slashTyped = !asking && !waiting && conversation ? slashMatches(boxDraft) : [];
+  const canLeaveChat = !!(msgs.length || conversation?.named || images.length || shots.length || textFiles.length || attachedCopy);
+  const slashTyped =
+    !asking && !waiting && conversation
+      ? slashMatches(boxDraft, {
+          hasMessages: !!msgs.length,
+          canLeave: canLeaveChat,
+          canBranch: !!latestReply && !turnBlocked,
+          canCompare: branched
+        })
+      : [];
   // Put away, it stays away only while what it was put away over is being typed after.
   const slashAway = !!slashShut && slashShut.conversationId === conversation?.id;
   if (slashAway && !draft.startsWith(slashShut.draft)) setSlashShut(null);
@@ -4418,8 +4430,7 @@ export function Chat() {
     if (name === 'new') {
       if (question || waiting) return toast('Answer the question or stop the request first.', 'info');
       if (newBlocked) return toast(newBlocked, 'info');
-      if (!shown.messages.length && !shown.named && !images.length && !shots.length && !textFiles.length && !attachedCopy)
-        return toast('This conversation is new already.', 'info');
+      if (!canLeaveChat) return toast('This conversation is new already.', 'info');
       return show(api.ai.newConversation(), () => {
         const drafts = getState().chatDrafts;
         return draftFor(drafts, from) === ran ? { chatDrafts: withDraft(drafts, from, '') } : {};
@@ -4430,6 +4441,13 @@ export function Chat() {
       if (question) setAnswerBox((b) => (b.key === question && b.text === ran ? { key: b.key, text: '' } : b));
       else if (draftFor(getState().chatDrafts, from) === ran) setChatDraft(from, '');
     };
+    if (name === 'guide' || name === 'chats') {
+      taRef.current?.focus();
+      spent();
+      if (name === 'guide') setGuideOpen(true);
+      else openChats.current?.();
+      return;
+    }
     // Design Variations (#5175) opens on the conversation's branches, and says why when it has none to compare.
     if (name === 'compare') return void openDesignVariations().then((opened) => opened && spent());
     // A fork of this conversation from its latest reply (#5173), named as typed after the command: the command leaves the
@@ -4647,6 +4665,7 @@ export function Chat() {
           {/* The conversation and branch tree switcher (#5173): the title opens every conversation as a tree. */}
           <ConversationSwitcher
             conversation={conversation}
+            openRef={openChats}
             title={title}
             opening={opening}
             list={conversationList}
@@ -6415,6 +6434,7 @@ export function Chat() {
       {modeMenu.node}
       {modelMenu.node}
       {variationsMenu.node}
+      {guideOpen && <ChatGuideDialog onClose={() => setGuideOpen(false)} />}
       {createPortal(
         <div className="sr-only" role="status" aria-live="polite">
           {announce}

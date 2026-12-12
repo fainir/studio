@@ -7,7 +7,18 @@
  * starting a new conversation and the conversation's and the project's other actions beside it. A fork open in the
  * chat says where it came from in one slim line under the head (LineageBar).
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronDown,
@@ -854,6 +865,7 @@ export type HandOffSubject = Pick<ConversationSummary, 'id' | 'title' | 'lineage
  */
 export function ConversationSwitcher({
   conversation,
+  openRef,
   title,
   opening,
   list,
@@ -875,6 +887,8 @@ export function ConversationSwitcher({
   onHandOff
 }: {
   conversation: Conversation;
+  /** Open the same tree from /chats, including drafts the manager doesn't list. */
+  openRef: RefObject<(() => void) | null>;
   title: string;
   opening: string;
   /** The project's conversations as the head last read them (useConversationList), or null while unread. */
@@ -907,6 +921,7 @@ export function ConversationSwitcher({
   onHandOff?: (c: HandOffSubject, list: ConversationSummary[] | null) => void;
 }) {
   const [shown, setShown] = useState(false);
+  useImperativeHandle(openRef, () => () => setShown(true), []);
   const trigger = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);

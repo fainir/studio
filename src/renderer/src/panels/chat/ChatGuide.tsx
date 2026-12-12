@@ -35,7 +35,7 @@ export function ChatGuide() {
           <BookOpen aria-hidden="true" /> <span>Chat guide</span>
         </button>
       </Tooltip>
-      {open && <GuideDialog onClose={() => setOpen(false)} />}
+      {open && <ChatGuideDialog onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -52,7 +52,7 @@ function Tip({ icon, title, children }: { icon: ReactNode; title: string; childr
   );
 }
 
-function GuideDialog({ onClose }: { onClose: () => void }) {
+export function ChatGuideDialog({ onClose }: { onClose: () => void }) {
   const id = useId();
   const [topic, setTopic] = useState('editing');
   const contentOnly = useStore((s) => contentModeOn(s.snapshot?.state));

@@ -7,6 +7,8 @@ export const SLASH_COMMANDS = [
   { name: 'new', text: '/new', description: 'Start a new conversation and keep this one' },
   { name: 'clear', text: '/clear', description: 'Confirm a fresh start and keep this chat', typedOnly: true },
   { name: 'find', text: '/find', description: 'Search this conversation' },
+  { name: 'guide', text: '/guide', description: 'See what chat can change' },
+  { name: 'chats', text: '/chats', description: 'Open conversations, branches and drafts' },
   { name: 'export', text: '/export', description: 'Copy the chat as Markdown' },
   { name: 'compare', text: '/compare', description: 'Compare this conversation’s variations side by side' },
   { name: 'fork', text: '/branch', description: 'Branch from the last finished reply, with an optional name', named: true },
@@ -39,9 +41,21 @@ export function slashArgument(text: string): string {
 }
 
 /** The commands the composer's menu offers: those a draft that is nothing but `/` and the start of a name could become. */
-export function slashMatches(draft: string): readonly SlashCommand[] {
+export function slashMatches(
+  draft: string,
+  chat?: { hasMessages: boolean; canLeave: boolean; canBranch: boolean; canCompare: boolean }
+): readonly SlashCommand[] {
   // List each action once with the same words as the header and the reply. Typing a specific verb
   // also offers /clear (with a confirmation) and /fork, so completion keeps the word being typed.
   if (!draft.startsWith('/')) return [];
-  return SLASH_COMMANDS.filter((c) => c.text.startsWith(draft) && (draft !== '/' || !('typedOnly' in c)));
+  if (draft !== '/') return SLASH_COMMANDS.filter((c) => c.text.startsWith(draft));
+  return SLASH_COMMANDS.filter((c) => {
+    if ('typedOnly' in c) return false;
+    if (!chat) return true;
+    if (c.name === 'new') return chat.canLeave;
+    if (c.name === 'find' || c.name === 'export') return chat.hasMessages;
+    if (c.name === 'fork') return chat.canBranch;
+    if (c.name === 'compare') return chat.canCompare;
+    return true;
+  });
 }

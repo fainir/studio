@@ -102,7 +102,7 @@ describe('the question the composer answers', () => {
   });
 
   it('takes `/find` and `/export` the same way, and offers a command only for the start of its name (#4542)', () => {
-    for (const name of ['new', 'find', 'export', 'compare'] as const) {
+    for (const name of ['new', 'find', 'guide', 'chats', 'export', 'compare'] as const) {
       expect(slashCommand(` /${name}\n`)).toBe(name);
       expect(slashCommand(`/${name} these notes`)).toBeNull();
       expect(composerAction({ text: `/${name}`, waiting: false, running: false })).toBe('command');
@@ -111,14 +111,31 @@ describe('the question the composer answers', () => {
       expect(composerAction({ text: `/${name}`, waiting: true, running: true })).toBe('command');
       expect(composerAction({ text: `/${name} these notes`, waiting: false, running: false })).toBe('send');
     }
-    expect(slashMatches('/').map((c) => c.text)).toEqual(['/new', '/find', '/export', '/compare', '/branch']);
+    expect(slashMatches('/').map((c) => c.text)).toEqual(['/new', '/find', '/guide', '/chats', '/export', '/compare', '/branch']);
     expect(slashMatches('/n').map((c) => c.name)).toEqual(['new']);
     expect(slashMatches('/b').map((c) => c.name)).toEqual(['fork']);
     expect(slashMatches('/cl').map((c) => c.name)).toEqual(['clear']);
     expect(slashMatches('/ex').map((c) => c.name)).toEqual(['export']);
-    expect(slashMatches('/c').map((c) => c.name)).toEqual(['clear', 'compare']);
+    expect(slashMatches('/c').map((c) => c.name)).toEqual(['clear', 'chats', 'compare']);
     expect(slashMatches('/f').map((c) => c.name)).toEqual(['find', 'fork']);
     for (const draft of ['', ' /', '/help', '/export ', '/find\n', 'a /', '/E', '/fork Coastal']) expect(slashMatches(draft)).toEqual([]);
+  });
+
+  it('shows commands that are ready to run in an empty, saved or branched conversation', () => {
+    const empty = { hasMessages: false, canLeave: false, canBranch: false, canCompare: false };
+    expect(slashMatches('/', empty).map((c) => c.text)).toEqual(['/guide', '/chats']);
+    expect(slashMatches('/', { ...empty, canLeave: true }).map((c) => c.text)).toEqual(['/new', '/guide', '/chats']);
+    expect(slashMatches('/', { hasMessages: true, canLeave: true, canBranch: true, canCompare: true }).map((c) => c.text)).toEqual([
+      '/new',
+      '/find',
+      '/guide',
+      '/chats',
+      '/export',
+      '/compare',
+      '/branch'
+    ]);
+    // An explicitly typed command still gets its usual refusal, and never becomes a provider request.
+    expect(slashMatches('/br', empty).map((c) => c.text)).toEqual(['/branch']);
   });
 
   it('takes `/fork` with an optional name, the one command that reads on past its word (#5173)', () => {

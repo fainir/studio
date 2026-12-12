@@ -969,6 +969,31 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
   });
 
+  it('offers the guide and the chat switcher from the first message without creating a draft or calling the model', async () => {
+    await page.evaluate(
+      "so.done(); so.show({ id: 'c_new', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] })"
+    );
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    const menu = page.getByRole('listbox', { name: 'Chat commands' });
+    await page.getByRole('button', { name: '/ Commands' }).click();
+    expect(await menu.locator('.slash-name').allTextContents()).toEqual(['/guide', '/chats']);
+    await box.press('Enter');
+    const guide = page.getByRole('dialog', { name: 'Chat guide' });
+    await guide.waitFor();
+    await page.keyboard.press('Escape');
+    await guide.waitFor({ state: 'detached' });
+    await page.waitForFunction("document.activeElement?.getAttribute('aria-label') === 'Message'");
+    expect(await box.inputValue()).toBe('');
+    await box.fill('/chats');
+    await box.press('Enter');
+    await page.getByRole('tree', { name: 'Conversations and branches' }).waitFor();
+    await page.keyboard.press('Escape');
+    expect(await box.inputValue()).toBe('');
+    expect(await page.evaluate("so.draft('c_new')")).toBe('');
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([]);
+  });
+
   it('opens a menu of commands on `/`, worked from the keys while the cursor stays in the message (#4542)', async () => {
     await page.evaluate('so.done()');
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -978,8 +1003,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await menu.getByRole('option').allTextContents()).toEqual([
       '/newStart a new conversation and keep this one',
       '/findSearch this conversation',
+      '/guideSee what chat can change',
+      '/chatsOpen conversations, branches and drafts',
       '/exportCopy the chat as Markdown',
-      '/compareCompare this conversation’s variations side by side',
       '/branchBranch from the last finished reply, with an optional name'
     ]);
     expect(await selected()).toBe('/new');
@@ -1042,7 +1068,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.addStyleTag({ content: [layers, ...sheets].join('\n') });
       // The menu lies over the page as wide as the window here (above), so the window is the composer's width.
       await page.setViewportSize({ width, height: 800 });
-      await page.evaluate('so.done()');
+      // Include a branch so Compare is available too.
+      await page.evaluate(`so.done(); {
+        const current = window.answers['ai.conversations'];
+        const branch = {...current.list[0], ...window.answers['ai.forkConversation']};
+        window.answers['ai.conversations'] = {...current, list: [...current.list, branch]};
+        so.edited();
+      }`);
+      await page.locator('[data-branch-count="1"]').waitFor({ state: 'attached' });
       await page.getByRole('textbox', { name: 'Message', exact: true }).pressSequentially('/');
       await page.getByRole('listbox', { name: 'Chat commands' }).waitFor();
       const rows = await page.evaluate<Array<{ text: string; cut: boolean; inside: boolean; lines: number }>>(`(() =>
@@ -1061,6 +1094,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(rows.map((r) => r.text)).toEqual([
         'Start a new conversation and keep this one',
         'Search this conversation',
+        'See what chat can change',
+        'Open conversations, branches and drafts',
         'Copy the chat as Markdown',
         'Compare this conversation’s variations side by side',
         'Branch from the last finished reply, with an optional name'
