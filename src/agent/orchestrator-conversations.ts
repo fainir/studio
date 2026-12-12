@@ -120,6 +120,9 @@ export abstract class ConversationStore {
    * rename (whatever copy of the conversation it holds) writes this name, never the one it replaced.
    */
   protected names = new Map<string, string>();
+  /** Titles read or saved in this opening, including automatic ones. A new branch gets a distinct name without
+   * reading every transcript a second time. Only the file queue changes the index. */
+  protected listedTitles: Map<string, string> | null = null;
   /**
    * The threads of requests that ended in this opening and are not saved yet: their write is queued, failed, or was
    * skipped (a project read-only here saves none). Each is held as it is, so it can be opened, read and listed again
@@ -214,6 +217,27 @@ export abstract class ConversationStore {
     return c;
   }
 
+  /** Read the list in the file queue. A direct branch before the first listing also needs its titles. */
+  private async readConversations(dir: string, opening: object): Promise<Conversation[]> {
+    const read: Conversation[] = [];
+    // Reading never creates the folder: a read-only project must stay untouched. The first save makes it.
+    const files = await fs.readdir(dir).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return [] as string[];
+      throw e;
+    });
+    for (const f of files) {
+      const m = f.match(/^(c_[a-z0-9]+)\.json$/);
+      if (!m) continue;
+      try {
+        read.push(await this.readStoredConversation(dir, m[1]));
+      } catch {
+        /* skip */
+      }
+    }
+    if (this.opening === opening) this.listedTitles = new Map(read.map((c) => [c.id, c.title]));
+    return read;
+  }
+
   /** `opts.design`: each fork's design at a glance too (ConversationSummary.design, #5171), compared from its branch. */
   async loadConversations(opts: { design?: boolean } = {}): Promise<{
     active: Conversation;
@@ -231,21 +255,7 @@ export abstract class ConversationStore {
     // Read in turn with the changes queued before it (a rename or delete already asked for is in the list), and
     // before any asked for after it.
     const { list, organization, revision } = await this.queueFileChange(async () => {
-      const read: Conversation[] = [];
-      // Reading never creates the folder: a read-only project must stay untouched. The first save makes it.
-      const files = await fs.readdir(dir).catch((e: NodeJS.ErrnoException) => {
-        if (e.code === 'ENOENT') return [] as string[];
-        throw e;
-      });
-      for (const f of files) {
-        const m = f.match(/^(c_[a-z0-9]+)\.json$/);
-        if (!m) continue;
-        try {
-          read.push(await this.readStoredConversation(dir, m[1]));
-        } catch {
-          /* skip */
-        }
-      }
+      const read = await this.readConversations(dir, opening);
       return { list: read, organization: await this.readOrganization(dir), revision: this.organizationRevision };
     });
     this.sameSession(session);
@@ -967,7 +977,16 @@ export abstract class ConversationStore {
           throw new Error('The project’s chat history is not in a plain folder, so the conversation was not forked.');
         // Its name as it stands now: a rename queued ahead has landed, or been put back when its save failed.
         source.title = this.names.get(id) ?? held?.title ?? source.title;
-        const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title, directionId });
+        if (!title?.trim() && !this.listedTitles) {
+          await this.readConversations(dir, opening);
+          const changedWhileReading = refusal();
+          if (changedWhileReading) throw new Error(changedWhileReading);
+        }
+        const fork = forkOf(
+          source,
+          { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title, directionId },
+          title?.trim() ? undefined : new Set(this.listedTitles?.values())
+        );
         // Its design state, recorded before its file is written: a crash between them leaves a branch with no file,
         // which the next opening lets go. From its parent's latest reply, the design the fork was asked for; from an
         // earlier one, the design that reply's turn left.
@@ -992,6 +1011,7 @@ export abstract class ConversationStore {
         const files = await this.copyForkedFiles(session, dir, source.id, fork, refusal);
         try {
           await this.writeFileAtomically(dir, `${fork.id}.json`, JSON.stringify(fork), opening, () => !refusal());
+          if (this.opening === opening) this.listedTitles?.set(fork.id, fork.title);
         } catch (e) {
           await files.undo();
           throw new Error(refusal() ?? (e instanceof Error ? e.message : String(e)));
@@ -1109,6 +1129,7 @@ export abstract class ConversationStore {
           await fs.rm(files, { recursive: true, force: true });
         await fs.rm(join(dir, `${id}.json`), { force: true });
         deleted.add(id);
+        if (this.deleted === deleted) this.listedTitles?.delete(id);
         // Its branch goes with it (#5168), and whatever only that kept is let go: its forks keep their own. One that
         // can't be let go now is, when the project next opens, as its conversation has no file.
         await session.dropBranches?.([id]).catch(() => undefined);
@@ -1188,6 +1209,7 @@ export abstract class ConversationStore {
     }
     this.sameSession(session);
     this.unsaved.clear();
+    this.listedTitles?.clear();
     this.unread.clear();
     this.picks++;
     this.conversation = this.freshConversation();
@@ -1226,7 +1248,9 @@ export abstract class ConversationStore {
    * `opening`, a write that the project's closing overtook fails rather than being moved into place.
    */
   private async writeConversation(dir: string, conv: Conversation, opening?: object) {
+    const titles = this.listedTitles;
     await this.writeFileAtomically(dir, `${conv.id}.json`, JSON.stringify(conv), opening);
+    titles?.set(conv.id, conv.title);
   }
 
   /** Replace file `name` in the chat folder whole, as writeConversation does. */

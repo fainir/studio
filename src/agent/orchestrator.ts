@@ -635,6 +635,7 @@ export class Orchestrator extends ConversationStore {
     this.deleted = new Set();
     this.removing = new Set();
     this.names = new Map();
+    this.listedTitles = null;
     this.unsaved = new Map();
     this.unread = new Set();
     this.opening = {};

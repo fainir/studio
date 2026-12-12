@@ -1532,6 +1532,25 @@ describe('forking a conversation (#5166)', () => {
     return c;
   };
 
+  it('gives branches distinct names even when created together, after reopening and after renaming', async () => {
+    const env = await setup();
+    env.write(three('c_parent'));
+    const parent = 'Make a launch checklist';
+    await env.orch.loadConversations();
+    const [first, second] = await Promise.all([env.orch.forkConversation('c_parent'), env.orch.forkConversation('c_parent')]);
+    expect(first.title).toBe(`Branch of ${parent}`);
+    expect(second.title).toBe(`Branch 2 of ${parent}`);
+
+    const reopened = env.make();
+    const child = await reopened.forkConversation(second.id);
+    expect(child.title).toBe(`Branch 3 of ${parent}`);
+    expect(child.lineage?.parentTitle).toBe(second.title);
+    await reopened.renameConversation(second.id, 'Coastal');
+    expect((await reopened.forkConversation('c_parent', { title: '   ' })).title).toBe(second.title);
+    await reopened.deleteConversation(first.id);
+    expect((await reopened.forkConversation('c_parent')).title).toBe(first.title);
+  });
+
   it('forks from the latest settled reply: saved at once, with where it came from, and nothing opened', async () => {
     const env = await setup();
     env.write(three('c_parent'));
@@ -1547,7 +1566,7 @@ describe('forking a conversation (#5166)', () => {
     expect(env.stored(fork.id)).toEqual(saved);
     expect(designState).toEqual({ baseStateRef: expect.stringMatching(/^[a-f0-9]{64}$/), headStateRef: designState?.baseStateRef });
     expect(fork.messages).toEqual(env.stored('c_parent').messages);
-    expect(fork.title).toBe('Fork of Make a launch checklist');
+    expect(fork.title).toBe('Branch of Make a launch checklist');
     expect(Date.parse(fork.createdAt)).toBeGreaterThan(Date.parse('2026-11-23T09:00:00.000Z'));
     expect(fork.lineage).toEqual({
       rootId: 'c_parent',
@@ -1568,7 +1587,7 @@ describe('forking a conversation (#5166)', () => {
     await env.orch.openConversation(fork.id);
     await env.ask('Try a darker palette');
     expect(env.stored(fork.id).messages).toHaveLength(8);
-    expect(env.stored(fork.id)).toMatchObject({ title: 'Fork of Make a launch checklist', lineage: fork.lineage });
+    expect(env.stored(fork.id)).toMatchObject({ title: 'Branch of Make a launch checklist', lineage: fork.lineage });
     expect(readFileSync(env.file('c_parent'), 'utf8')).toBe(parent);
   });
 
@@ -1695,7 +1714,7 @@ describe('forking a conversation (#5166)', () => {
       await expect(renaming).rejects.toThrow(/disk full/);
       const fork = await forking;
       expect(fork.lineage?.parentTitle).toBe('Make a launch checklist');
-      expect(fork.title).toBe('Fork of Make a launch checklist');
+      expect(fork.title).toBe('Branch of Make a launch checklist');
     } finally {
       spy.mockRestore();
     }

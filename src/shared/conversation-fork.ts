@@ -9,9 +9,6 @@ import type { ChatMessage, Conversation, ConversationLineage, ForkConversationOp
 import { cleanTitle, readLineage, storedTitle, TITLE_MAX } from './conversations';
 import { planReplay, readCompactions } from './earlier-summary';
 
-/** How a fork's title begins when the author gives it no name. */
-const FORK_PREFIX = 'Fork of ';
-
 /** A reply whose turn has ended, however it ended: only these can be forked from. One still running has no result. */
 function settledReply(m: unknown): m is ChatMessage {
   if (!m || typeof m !== 'object') return false;
@@ -19,12 +16,19 @@ function settledReply(m: unknown): m is ChatMessage {
   return role === 'assistant' && !!result && typeof result === 'object' && typeof result.status === 'string';
 }
 
-/** The title a fork takes when the author gives it no name: its parent's, said to be a fork, never "Fork of Fork of". */
-export function forkTitle(parentTitle: string): string {
-  const base = parentTitle.replace(/^(?:Fork of(?:\s+|$))+/u, '');
-  // A parent called nothing but "Fork of" lends its name as it is.
-  if (!base) return parentTitle;
-  const chars = Array.from(`${FORK_PREFIX}${base}`);
+/** Put the number first so two branches can be told apart even in a narrow chat header. */
+export function forkTitle(parentTitle: string, taken: ReadonlySet<string> = new Set()): string {
+  const base = parentTitle.replace(/^(?:Branch(?: \d+)? of\s+)+/u, '');
+  let n = 1;
+  for (;;) {
+    const title = shortTitle(`Branch${n === 1 ? '' : ` ${n}`} of ${base}`);
+    if (title !== parentTitle && !taken.has(title)) return title;
+    n++;
+  }
+}
+
+function shortTitle(title: string): string {
+  const chars = Array.from(title);
   if (chars.length <= TITLE_MAX) return chars.join('');
   return `${chars
     .slice(0, TITLE_MAX - 1)
@@ -103,7 +107,8 @@ export function forkOf(
     throughMessageId,
     title,
     directionId
-  }: { id: string; createdAt: string; throughMessageId?: string; title?: string; directionId?: string }
+  }: { id: string; createdAt: string; throughMessageId?: string; title?: string; directionId?: string },
+  taken?: ReadonlySet<string>
 ): Conversation {
   const messages: unknown[] = Array.isArray(source.messages) ? source.messages : [];
   const { at, turnNumber } = cut(messages, throughMessageId);
@@ -135,7 +140,7 @@ export function forkOf(
   };
   return {
     id,
-    title: named ?? forkTitle(parentTitle),
+    title: named ?? forkTitle(parentTitle, taken),
     ...(named ? { named: true } : {}),
     createdAt,
     messages: prefix,
