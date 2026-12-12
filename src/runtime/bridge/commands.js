@@ -177,9 +177,9 @@ export function installCommands() {
                         r &&
                         Array.isArray(r.between) &&
                         r.between.length === 2 &&
-                        r.between.every((id) => typeof id === 'string' && /^[A-Za-z_$][\w$-]{0,59}$/.test(id)) &&
+                        [r.between[0], r.between[1]].every((id) => typeof id === 'string' && /^[A-Za-z_$][\w$-]{0,59}$/.test(id)) &&
                         r.between[0] !== r.between[1] &&
-                        (r.item === undefined || (typeof r.item === 'string' && r.item.length <= 512))
+                        (r.item === undefined || (typeof r.item === 'string' && r.item.length <= 2048))
                     )
                     .slice(0, 8)
                     .map((r) => ({ between: [r.between[0], r.between[1]], item: r.item || '' }))

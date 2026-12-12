@@ -447,8 +447,10 @@ them:
 
 The divider shows while the placement or any part a handle names is selected, wherever the two parts sit side by side on
 the page (overlapping down it and not across it); it can be taken anywhere along the taller part's height, its grip drawn
-at the middle. A split between two repeated parts is drawn in one row: with a part of that list selected, in the row it is
-in, and otherwise in the first row that shows both. A row whose two are stacked, or that hides one, draws none; a row
+at the middle. A split between two repeated parts is offered with the placement, `part`, or any part repeated for that list selected,
+and is drawn in one row: with a part of that list selected, in the row it is in, and otherwise in the first row that
+shows both. Its takeover check reads the two parts and the box laying out the row (where it is a part), not `part`'s own
+columns. A row whose two are stacked, or that hides one, draws none; a row
 whose own styles lay out what the split drives draws none either, while the others still do. Dragging it moves every row
 together, and its readout says so ("Copy 5 and Picture 7, for every row"). It is not drawn where the placement's own styles or Custom CSS lay out what the split drives at the size
 shown (`part`'s columns, a part's place on them, or for `space` a part's own width), nor where another value would win at

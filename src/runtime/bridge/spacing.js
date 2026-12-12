@@ -699,14 +699,16 @@ export function handlePartsReport(desc, ids) {
   for (const id of ids) {
     // In the copy of the placement selected (a repeated page's row), its first element that shows.
     const el = findAll({ ...desc, part: id, partItem: '' }).find((e) => rectOf(e));
-    if (el) out[id] = handlePartOf(el, seen);
+    const part = el ? handlePartOf(el, seen) : null;
+    if (part) out[id] = part;
   }
   return out;
 }
 
-/** One element a handle names, measured as handlePartsReport reports it. */
+/** One element a handle names, measured as handlePartsReport reports it; null where it lays out no box. */
 function handlePartOf(el, seen) {
   const box = rectOf(el);
+  if (!box) return null;
   const s = getComputedStyle(el);
   if (!drawnAsLaidOut(el, s, seen)) return { box, rtl: s.direction === 'rtl', distorted: true };
   const part = { box, rtl: s.direction === 'rtl' };
@@ -728,44 +730,74 @@ function handlePartOf(el, seen) {
 }
 
 /**
+ * Whether a repeated part shows in its row: it lays out a box, and is painted (not visibility: hidden). One laid out as
+ * its children (display: contents) has no box of its own to ask, and shows where they do.
+ */
+function rowPartShows(el) {
+  if (!rectOf(el)) return false;
+  if (getComputedStyle(el).display === 'contents') return true;
+  return Element.prototype.checkVisibility?.call(el, { visibilityProperty: true }) !== false;
+}
+
+/** The smallest element holding both `x` and `y`. */
+function commonAncestor(x, y) {
+  for (let p = x.parentElement; p; p = p.parentElement) if (p.contains(y)) return p;
+  return null;
+}
+
+/**
  * The rows of the selected placement that its splits between two repeated parts stand in (bridge.handleRows), by the
  * two parts' IDs joined with a comma: for each, the two parts as they show in one item of their list, and the box that
  * lays both out, measured as handlePartsReport measures a part. The item asked for (`item`, as partDesc names it) when
  * it is one, else the first item, in the page's order, where both show; none where the item asked for does not show
- * both. The two are paired within one item by its item class where the page gives them one, else by the box that lays
- * them out. `item` reports the item measured, where the page names it, and `holderPart` the part the box laying them
- * out is, where it is one.
+ * both. The two are one item's where the page names an item for either (its item class), and then only where it names
+ * the same one for both; where it names none (a list worked out from a collection), where the smallest element holding
+ * both holds no other copy of either. `asked` echoes the item asked for, `item` the one measured, `holderPart` the part
+ * the box laying them out is (and `holderItem` its own item, where it repeats too).
  */
 export function handleRowsReport(desc, rows) {
   const out = {};
   const seen = new Map();
+  // The copy of the placement selected (a repeated page's row), whatever in it is selected.
+  const place = { ctx: desc.ctx, node: desc.node, items: typeof desc.items === 'string' ? desc.items : '' };
   for (const row of rows) {
     const [a, b] = row.between;
     const key = `${a},${b}`;
     if (Object.hasOwn(out, key)) continue;
-    // The copy of the placement selected (a repeated page's row), whatever in it is selected.
-    const place = { ctx: desc.ctx, node: desc.node, items: typeof desc.items === 'string' ? desc.items : '' };
-    const firsts = findAll({ ...place, part: a, ...(row.item ? { partItem: row.item } : {}) });
-    const seconds = findAll({ ...place, part: b, ...(row.item ? { partItem: row.item } : {}) });
-    for (const ea of firsts) {
-      if (!rectOf(ea)) continue;
+    const all = (part) => findAll({ ...place, part }).filter((e) => partOwner(e));
+    const everyA = all(a);
+    const everyB = all(b);
+    const shownB = everyB.filter(rowPartShows);
+    for (const ea of everyA) {
       const owner = partOwner(ea);
-      const item = owner ? partItemOf(ea, owner, a) : '';
-      const holder = layoutParent(ea);
-      const eb = seconds.find(
-        (e) => rectOf(e) && partOwner(e) === owner && (item ? partItemOf(e, owner, b) === item : layoutParent(e) === holder)
-      );
+      const item = partItemOf(ea, owner, a);
+      if (row.item && item !== row.item) continue;
+      if (!rowPartShows(ea)) continue;
+      const eb = shownB.find((e) => {
+        if (partOwner(e) !== owner) return false;
+        const other = partItemOf(e, owner, b);
+        if (item || other) return item === other;
+        const both = commonAncestor(ea, e);
+        return !!both && everyA.filter((x) => both.contains(x)).length === 1 && everyB.filter((x) => both.contains(x)).length === 1;
+      });
       if (!eb) continue;
-      // The box laying the two out within the placement: none where they sit in different boxes.
-      const shared = holder && holder === layoutParent(eb) && owner && owner.contains(holder) ? holder : null;
+      const pa = handlePartOf(ea, seen);
+      const pb = handlePartOf(eb, seen);
+      if (!pa || !pb) continue;
+      // The box laying the two out within the placement: none where they sit in different boxes, or it lays out no box.
+      const holder = layoutParent(ea);
+      const shared = holder && holder === layoutParent(eb) && owner.contains(holder) ? holder : null;
+      const ph = shared ? handlePartOf(shared, seen) : null;
       // The part it is, where its author marked one: its own styles may lay the row out instead.
-      const holderPart = shared && partOwner(shared) === owner ? partDesc(shared)?.part : undefined;
+      const marked = ph && partOwner(shared) === owner ? partDesc(shared) : null;
       out[key] = {
-        a: handlePartOf(ea, seen),
-        b: handlePartOf(eb, seen),
-        ...(shared ? { holder: handlePartOf(shared, seen) } : {}),
-        ...(holderPart ? { holderPart } : {}),
-        ...(item ? { item } : {})
+        a: pa,
+        b: pb,
+        ...(ph ? { holder: ph } : {}),
+        ...(marked?.part ? { holderPart: marked.part } : {}),
+        ...(marked?.part && marked.partItem ? { holderItem: marked.partItem } : {}),
+        ...(item ? { item } : {}),
+        asked: row.item
       };
       break;
     }

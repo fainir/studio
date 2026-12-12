@@ -13,6 +13,7 @@ import {
   splitLine,
   splitMeasured,
   splitRowMeasured,
+  handleRowsMeasure,
   splitText,
   splitValueAt,
   splitValues,
@@ -206,8 +207,9 @@ interface Grip {
   /** A corner whose shape Shift frees. */
   free?: boolean;
   /** A split a code component declares between two of its parts (shared/part-variables.ts): its handle and the line it
-   *  was drawn on, and the grid's tracks there (a drag keeps the row it began in). It steps by whole shares, and writes its variable on the part it names (`target`), shown there (`desc`). */
-  share?: { handle: SplitHandle; line: SplitLine; cols: FrameTrack[] | null };
+   *  was drawn on, and for one between two parts repeated for each item of a list, the row's tracks and the two parts'
+   *  boxes there (a drag keeps the row it began in). It steps by whole shares, and writes its variable on the part it names (`target`), shown there (`desc`). */
+  share?: { handle: SplitHandle; line: SplitLine; row?: { cols: FrameTrack[] | null; boxes: [FrameRect, FrameRect] } };
   /** An edge a code component declares on one side of a part (shared/part-variables.ts): the side as the page shows it,
    *  where it stood when the handle was drawn (frame pixels along its axis), and what the page has said of where each
    *  value tried puts it. It steps by the variable's own steps, and writes it on the part it names (`target`). */
@@ -485,21 +487,34 @@ export function SpacingHandles({
       // The two parts, and the part holding them: its grid's tracks, and the row they share with the gap between them. A
       // split between two parts repeated for each item of a list stands in one of their rows, as the page measured it.
       const everyRow = splitList(sel.def, h) !== undefined;
-      const inRow = everyRow ? splitRowMeasured(h, handleRows) : null;
-      const measured = everyRow ? inRow : handleParts ? splitMeasured(h, handleParts) : null;
-      const plan = measured ? planVariableHandle(sel.def, sel.inst, selection.owner, h, scope, shown, inRow?.row) : null;
-      if (!plan || !measured) return;
-      const { a, b, holder } = measured;
+      // The row asked for, as the canvas asks the page for it (Canvas's syncTrack).
+      const asked = everyRow
+        ? (handleRowsMeasure(sel.def, [h], selection.instancePath.length ? selection.partId : undefined, desc.partItem)[0]?.item ?? '')
+        : '';
       // Numbered by its place among the component's handles, not among those shown: a layout switch that offers other
       // splits never hands a divider being dragged another's number.
       const id = `split-variable-${sel.def.handles?.indexOf(h) ?? 0}`;
-      const row = holder?.inner ? { ...holder.inner, gap: holder.gap } : null;
       // A divider being dragged keeps the line it was drawn on and the grid's tracks there while its own
-      // preview moves the parts (the row it began in, for a split repeated for each item of a list); at rest it stands
-      // where the component's CSS puts the value it shows (never merely between the two parts' boxes).
+      // preview moves the parts; at rest it stands where the component's CSS puts the value it shows (never merely
+      // between the two parts' boxes). A split repeated for each item of a list keeps the row it began in, its tracks and
+      // its two parts, whatever row the page measures meanwhile (a value tried may hide one of that row's parts, and the
+      // first row showing both moves), or none.
       const heldShare = drag.current?.grip.id === id ? drag.current.grip.share : undefined;
+      const heldRow = everyRow ? heldShare?.row : undefined;
+      const inRow = everyRow ? splitRowMeasured(h, handleRows, asked) : null;
+      const measured = everyRow
+        ? (inRow ??
+          (heldRow ? { a: { box: heldRow.boxes[0], rtl: false }, b: { box: heldRow.boxes[1], rtl: false }, holder: undefined } : null))
+        : handleParts
+          ? splitMeasured(h, handleParts)
+          : null;
+      const plan = measured ? planVariableHandle(sel.def, sel.inst, selection.owner, h, scope, shown, inRow?.row) : null;
+      if (!plan || !measured) return;
+      const { a, b, holder } = measured;
+      const row = holder?.inner ? { ...holder.inner, gap: holder.gap } : null;
       const held = heldShare?.line;
-      const cols = heldShare ? heldShare.cols : (holder?.cols ?? null);
+      const cols = heldRow ? heldRow.cols : (holder?.cols ?? null);
+      const boxes: [FrameRect, FrameRect] = heldRow?.boxes ?? [a.box, b.box];
       const found = held ? null : splitLine(a.box, b.box, row);
       const restX = found ? splitXFor(found, plan.value, h, cols) : null;
       const line = held ?? (found && restX !== null ? { ...found, x: restX } : null);
@@ -522,7 +537,7 @@ export function SpacingHandles({
         property: plan.key,
         axis: 'x',
         at: { x: x * z, y: (line.top + line.height / 2) * z },
-        bands: [screen(a.box), screen(b.box)],
+        bands: [screen(boxes[0]), screen(boxes[1])],
         scale: null,
         start: 0,
         rest: said(plan.value),
@@ -545,7 +560,7 @@ export function SpacingHandles({
         media: previewMedia(scope),
         unchanged: (v) => v.value === plan.value,
         text: (v) => said(Number(v.value)),
-        share: { handle: h, line, cols },
+        share: { handle: h, line, ...(everyRow ? { row: heldRow ?? { cols, boxes } } : {}) },
         target: plan.target,
         // Shown on the part the variable is set on (never the root: see handlesProblems), wherever the selection is
         // within the placement.

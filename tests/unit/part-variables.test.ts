@@ -68,6 +68,7 @@ const hero = (over: Partial<ComponentDefinition> = {}): ComponentDefinition =>
  */
 const alternating = (): ComponentDefinition => {
   const def = hero();
+  def.properties = { ...def.properties, items: { type: 'list', label: 'Rows', itemLabel: 'Row', fields: {}, default: [] } as never };
   def.parts.cardCopy = { nodeId: 'cardCopy', label: 'Row copy', list: 'items' };
   def.parts.cardPicture = { nodeId: 'cardPicture', label: 'Row picture', list: 'items' };
   def.handles = [{ ...(def.handles![0] as SplitHandle), between: ['cardCopy', 'cardPicture'] }];
@@ -321,6 +322,24 @@ describe('handles: a canvas control bound to a part variable', () => {
           return def;
         })(),
         /splits parts "cardCopy" and "cardPicture", which are repeated for the items of different lists/
+      ],
+      [
+        (() => {
+          const def = alternating();
+          def.parts.cardCopy = { ...def.parts.cardCopy, list: 'rows' };
+          def.parts.cardPicture = { ...def.parts.cardPicture, list: 'rows' };
+          return def;
+        })(),
+        /splits parts "cardCopy" and "cardPicture", repeated for "rows", which is not one of the component's list properties/
+      ],
+      [
+        // Both rules broken: the columns are named first.
+        (() => {
+          const def = alternating();
+          def.parts.cardPicture = { ...def.parts.cardPicture, list: 'tabs', styleControls: ['columnSpan'] };
+          return def;
+        })(),
+        /splits part "cardPicture", which declares columnSpan/
       ],
       [
         (() => {

@@ -456,8 +456,16 @@ function splitProblem(def: HandleDef, h: Record<string, unknown>, bound: Map<str
   // variable, on a part outside the list, gives every row the same proportion.
   const [a, b] = between as [string, string];
   const [listA, listB] = [def.parts[a].list, def.parts[b].list];
-  if (listA === listB) return null;
   const rule = 'a split is between two parts shown once, or two repeated for each item of the same list';
+  if (listA === listB) {
+    if (listA === undefined) return null;
+    // The list they repeat for is one of the component's list properties, where it declares them.
+    const props = (def as { properties?: unknown }).properties;
+    const prop = plain(props) && typeof listA === 'string' && Object.hasOwn(props, listA) ? props[listA] : undefined;
+    if (typeof listA !== 'string' || (plain(props) && !(plain(prop) && prop.type === 'list')))
+      return `splits parts "${a}" and "${b}", repeated for ${JSON.stringify(listA)?.slice(0, 62)}, which is not one of the component's list properties`;
+    return null;
+  }
   if (listA === undefined || listB === undefined) {
     const [repeated, once] = listA === undefined ? [b, a] : [a, b];
     return `splits part "${repeated}", which is repeated for each item of a list, from part "${once}", which is shown once; ${rule}`;

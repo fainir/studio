@@ -585,10 +585,17 @@ export interface FrameHandleRow {
   b: FrameHandlePart;
   holder?: FrameHandlePart;
   holderPart?: string;
+  /** The holder's own item, where it is a part repeated for each item of a list too. */
+  holderItem?: string;
   item?: string;
+  /** The item it was asked for ('' for the first row showing both), so an answer to another ask is never drawn. */
+  asked: string;
 }
 
 const PART_ID = /^[A-Za-z_$][\w$-]{0,59}$/;
+/** The longest item, as the page names it, a row is asked or answered for. */
+const MAX_ITEM = 2048;
+const itemOf = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && v.length <= MAX_ITEM;
 
 /** The rows the frame measured the selection's splits between repeated parts in, by their two part IDs (`a,b`). */
 export function handleRowsOf(v: unknown): Record<string, FrameHandleRow> {
@@ -596,7 +603,7 @@ export function handleRowsOf(v: unknown): Record<string, FrameHandleRow> {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   for (const [key, r] of Object.entries(v).slice(0, 8)) {
     const ids = key.split(',');
-    if (ids.length !== 2 || !ids.every((id) => PART_ID.test(id)) || !r || typeof r !== 'object') continue;
+    if (ids.length !== 2 || !ids.every((id) => PART_ID.test(id)) || ids[0] === ids[1] || !r || typeof r !== 'object') continue;
     const row = r as Record<string, unknown>;
     const a = handlePartOf(row.a);
     const b = handlePartOf(row.b);
@@ -607,7 +614,9 @@ export function handleRowsOf(v: unknown): Record<string, FrameHandleRow> {
       b,
       ...(holder ? { holder } : {}),
       ...(typeof row.holderPart === 'string' && PART_ID.test(row.holderPart) ? { holderPart: row.holderPart } : {}),
-      ...(typeof row.item === 'string' && row.item && row.item.length <= 512 ? { item: row.item } : {})
+      ...(itemOf(row.holderItem) ? { holderItem: row.holderItem as string } : {}),
+      ...(itemOf(row.item) ? { item: row.item as string } : {}),
+      asked: typeof row.asked === 'string' && row.asked.length <= MAX_ITEM ? row.asked : ''
     };
   }
   return out;

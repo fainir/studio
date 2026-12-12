@@ -145,16 +145,19 @@ export function splitMeasured(
 
 /**
  * The parts a split between two parts repeated for each item of a list stands between, in the row the page measured
- * them in, and the box laying the two out there; null where that row does not show both, or where any of them is drawn
- * at another size than its tracks and gaps.
+ * them in for `asked` (the item asked for, handleRowsMeasure), and the box laying the two out there; null where that row
+ * does not show both, where it was measured for another ask, or where any of them is drawn at another size than its
+ * tracks and gaps.
  */
 export function splitRowMeasured(
   h: SplitHandle,
-  rows: Record<string, FrameHandleRow> | null | undefined
+  rows: Record<string, FrameHandleRow> | null | undefined,
+  asked: string
 ): { a: FrameHandlePart; b: FrameHandlePart; holder: FrameHandlePart | undefined; row: FrameHandleRow } | null {
   const key = handleRowKey(h);
   const row = rows && Object.hasOwn(rows, key) ? rows[key] : undefined;
-  if (!row) return null;
+  // Measured for another ask (the selection moved to another row's part): not this one's row.
+  if (!row || row.asked !== asked) return null;
   return row.a.distorted || row.b.distorted || row.holder?.distorted ? null : { a: row.a, b: row.b, holder: row.holder, row };
 }
 
@@ -189,10 +192,14 @@ function takenOver(def: ComponentDefinition, inst: InstanceNode, handle: SplitHa
         partId,
         [...(partId === handle.part ? [drives.holder] : []), ...(handle.between.includes(partId) ? [drives.parts] : [])]
       ]);
-  const item = row?.item ? decodeItemId(row.item) : undefined;
   return checks.some(([partId, tests]) => {
     const shared = inst.overrides && Object.hasOwn(inst.overrides, partId) ? inst.overrides[partId] : undefined;
-    const own = item !== undefined ? itemStylesOf(def, inst, partId, item) : undefined;
+    // The row's own item's styles for the part, where it repeats: the holder's item is its own list's.
+    const item = partId === row?.holderPart ? row.holderItem : row?.item;
+    const list = Object.hasOwn(def.parts, partId) ? def.parts[partId].list : undefined;
+    // A list connected to a collection shows its entries, which the page gives no item styles (as the generator writes).
+    const kept = item && list !== undefined && !Object.hasOwn(inst.listSources ?? {}, list);
+    const own = kept ? itemStylesOf(def, inst, partId, decodeItemId(item)) : undefined;
     return [shared, own].some((rs) => writesLayout(rs, tests, shown));
   });
 }

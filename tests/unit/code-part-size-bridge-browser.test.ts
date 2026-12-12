@@ -60,6 +60,15 @@ ul{margin:0;padding:0}
     <li class="so-part--row" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px;height:auto"><div style="display:contents"><div id="r3c" class="so-part--rowCopy so-oi-r3c" style="grid-column:span 5;height:20px"></div></div><figure id="r3p" class="so-part--rowPicture so-oi-r3p" style="grid-column:span 7;margin:0;height:30px"></figure></li>
   </ul>
 </div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="mixed" data-so-code="true">
+  <div style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));width:590px"><div style="display:contents"><div id="m1c" class="so-part--rowCopy" style="grid-column:span 5;height:20px"></div><div class="so-part--rowPicture" style="display:none"></div></div><div style="display:contents"><div class="so-part--rowCopy" style="display:none"></div><div id="m2p" class="so-part--rowPicture" style="grid-column:span 7;height:20px"></div></div></div>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="vis" data-so-code="true">
+  <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy" style="width:100px;height:20px"></div><div class="so-part--rowPicture" style="width:200px;height:20px;visibility:hidden"></div></li><li style="display:flex;width:400px;height:auto"><div id="v2c" class="so-part--rowCopy" style="width:100px;height:20px"></div><div id="v2p" class="so-part--rowPicture" style="width:200px;height:20px"></div></li></ul>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="zero" data-so-code="true">
+  <div style="display:grid;grid-template-columns:100px 100px;width:0;height:0;overflow:visible"><div id="z1c" class="so-part--rowCopy" style="height:20px"></div><div id="z1p" class="so-part--rowPicture" style="height:20px"></div></div>
+</div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="feed" data-so-code="true">
   <ul>
     <li style="display:flex;width:400px;height:auto"><div id="f1c" class="so-part--rowCopy" style="width:100px;height:20px"></div></li>
@@ -272,9 +281,30 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     expect(feed.holder.inner.width).toBe(400);
     expect(feed.item).toBeUndefined();
     expect(feed.holderPart).toBeUndefined();
+    // Each answer says what it was asked for.
+    expect(first.asked).toBe('');
+    expect(third.asked).toBe('r3');
+    // Two items' parts that one grid happens to lay side by side (each row laid out as its children) are no row.
+    expect(await rowsFor('mixed', ask())).toEqual({});
+    // A part hidden but kept in the layout (visibility: hidden) does not show: the next row is the first showing both.
+    const vis = (await rowsFor('vis', ask()))['rowCopy,rowPicture'];
+    expect(vis.a.box).toMatchObject(await box('v2c'));
+    expect(vis.b.box).toMatchObject(await box('v2p'));
+    // A box laying them out that has no size of its own is no holder, and the rest of the report still comes.
+    const zero = (await rowsFor('zero', ask()))['rowCopy,rowPicture'];
+    expect(zero.a.box).toMatchObject(await box('z1c'));
+    expect(zero.holder).toBeUndefined();
     // Malformed asks are left out; none asked, none reported.
+    const sparse = new Array(2);
+    sparse[1] = 'rowPicture';
     expect(
-      await rowsFor('alt', [{ between: ['rowCopy', 'rowCopy'] }, { between: ['<x>', 'rowPicture'] }, { between: ['rowCopy'] }])
+      await rowsFor('alt', [
+        { between: ['rowCopy', 'rowCopy'] },
+        { between: ['<x>', 'rowPicture'] },
+        { between: ['rowCopy'] },
+        { between: sparse },
+        { between: ['rowCopy', 'rowPicture'], item: 7 }
+      ])
     ).toBeUndefined();
     await send('track', { selected: { ctx: 'page:p', node: 'alt', items: '' }, hovered: null });
     expect((await lastReply('rects')).handleRows).toBeUndefined();

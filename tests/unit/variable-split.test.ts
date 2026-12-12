@@ -414,38 +414,51 @@ describe('a split between two parts repeated for each item of a list (#5623)', (
         b: part(PICTURE),
         holder: part(PICTURE, { cols: COLS, inner: { x: 100, width: 1290 }, gap: 30 }),
         holderPart: 'row',
-        item: 'item-2'
+        item: 'item-2',
+        asked: 'item-2'
       },
-      // Anything malformed is left out.
+      // Anything malformed is left out: a bad part ID, a part that is no box, the same part twice, no pair.
       'rowCopy,bad id!': { a: part(COPY), b: part(PICTURE) },
       'rowCopy,figure': { a: part(COPY), b: { box: { x: 'a' } } },
+      'rowCopy,rowCopy': { a: part(COPY), b: part(PICTURE) },
       lone: { a: part(COPY), b: part(PICTURE) }
     });
     expect(Object.keys(measured)).toEqual(['rowCopy,rowPicture']);
     const row = measured['rowCopy,rowPicture'];
-    expect(row).toMatchObject({ holderPart: 'row', item: 'item-2' });
-    expect(splitRowMeasured(ROWS, measured)).toEqual({ a: row.a, b: row.b, holder: row.holder, row });
+    expect(row).toMatchObject({ holderPart: 'row', item: 'item-2', asked: 'item-2' });
+    expect(row.holder?.cols).toEqual(COLS);
+    expect(splitRowMeasured(ROWS, measured, 'item-2')).toEqual({ a: row.a, b: row.b, holder: row.holder, row });
+    // Measured for another ask (the selection has moved to another row's part, or off the list): not drawn for this one.
+    expect(splitRowMeasured(ROWS, measured, '')).toBeNull();
+    expect(splitRowMeasured(ROWS, measured, 'item-1')).toBeNull();
+    const first = (r: Record<string, unknown>) =>
+      handleRowsOf({ 'rowCopy,rowPicture': { a: part(COPY), b: part(PICTURE), asked: '', ...r } });
     // A mirrored row (the picture first) reads the drag from its own first part.
-    const mirrored = handleRowsOf({ 'rowCopy,rowPicture': { a: part({ ...COPY, x: 870 }), b: part({ ...PICTURE, x: 100 }) } });
-    const m = splitRowMeasured(ROWS, mirrored)!;
+    const m = splitRowMeasured(ROWS, first({ a: part({ ...COPY, x: 870 }), b: part({ ...PICTURE, x: 100 }) }), '')!;
     expect(splitLine(m.a.box, m.b.box)?.dir).toBe(-1);
     // A stacked row draws none, nor one the page found no row for, nor one drawn at another size.
-    const stacked = splitRowMeasured(ROWS, handleRowsOf({ 'rowCopy,rowPicture': { a: part(COPY), b: part({ ...PICTURE, y: 500 }) } }))!;
+    const stacked = splitRowMeasured(ROWS, first({ b: part({ ...PICTURE, y: 500 }) }), '')!;
     expect(splitLine(stacked.a.box, stacked.b.box)).toBeNull();
-    expect(splitRowMeasured(ROWS, {})).toBeNull();
-    expect(splitRowMeasured(ROWS, null)).toBeNull();
-    expect(
-      splitRowMeasured(ROWS, handleRowsOf({ 'rowCopy,rowPicture': { a: part(COPY), b: part(PICTURE, { distorted: true }) } }))
-    ).toBeNull();
+    expect(splitRowMeasured(ROWS, {}, '')).toBeNull();
+    expect(splitRowMeasured(ROWS, null, '')).toBeNull();
+    expect(splitRowMeasured(ROWS, first({ b: part(PICTURE, { distorted: true }) }), '')).toBeNull();
+    expect(splitRowMeasured(ROWS, first({ holder: part(PICTURE, { distorted: true }) }), '')).toBeNull();
     // Its parts measured one by one are not its row.
-    expect(splitRowMeasured(ROWS, handlePartsOf({ rowCopy: part(COPY), rowPicture: part(PICTURE) }) as never)).toBeNull();
+    expect(splitRowMeasured(ROWS, handlePartsOf({ rowCopy: part(COPY), rowPicture: part(PICTURE) }) as never, '')).toBeNull();
   });
 
   it('writes the one value every row shares, on the part shown once, and says it is for every row', () => {
     const f = rows();
-    const plan = planVariableHandle(f.def, f.inst, f.owner, ROWS, 'base', 'desktop', { a: part(COPY), b: part(PICTURE), item: 'item-2' })!;
+    const row = { a: part(COPY), b: part(PICTURE), item: 'item-2', asked: 'item-2' };
+    const plan = planVariableHandle(f.def, f.inst, f.owner, ROWS, 'base', 'desktop', row)!;
+    expect(plan).toMatchObject({ value: 5, stored: undefined });
     expect(plan.target).toMatchObject({ nodeId: f.inst.id, partId: 'container', offered: ['var:copyShare'], everyItem: false });
     expect(plan.target.itemId).toBeUndefined();
+    // The value every row shows is the one stored on the part shown once, and another size's still wins over All sizes.
+    f.inst.overrides = { container: { base: { 'var:copyShare': 7 } } as never };
+    expect(planVariableHandle(f.def, f.inst, f.owner, ROWS, 'base', 'desktop', row)).toMatchObject({ value: 7, stored: 7 });
+    f.inst.overrides = { container: { desktop: { 'var:copyShare': 7 } } as never };
+    expect(planVariableHandle(f.def, f.inst, f.owner, ROWS, 'base', 'desktop', row)).toBeNull();
     expect(splitText(5, 12, SPLIT, 1, ['Row copy', 'Row picture'], true)).toBe('Row copy 5 and Row picture 7, for every row');
     expect(splitText(4, 12, SPLIT, -1, ['Row copy', 'Row picture'], true)).toBe(
       'Row picture 8 and Row copy 4, Wide picture, for every row'
@@ -454,7 +467,14 @@ describe('a split between two parts repeated for each item of a list (#5623)', (
 
   it('draws none in a row whose own styles, or the row’s, lay out what it drives, and still does in another row', () => {
     const f = rows();
-    const at = (item: string, holderPart?: string) => ({ a: part(COPY), b: part(PICTURE), item, ...(holderPart ? { holderPart } : {}) });
+    const at = (item: string, holderPart?: string, holderItem?: string) => ({
+      a: part(COPY),
+      b: part(PICTURE),
+      item,
+      asked: item,
+      ...(holderPart ? { holderPart } : {}),
+      ...(holderItem ? { holderItem } : {})
+    });
     const plan = (inst: InstanceNode, row = at('item-1', 'row')) => planVariableHandle(f.def, inst, f.owner, ROWS, 'base', 'desktop', row);
     expect(plan(f.inst)).not.toBeNull();
     // Every row's picture placed on the columns, or every row's own columns.
@@ -469,12 +489,21 @@ describe('a split between two parts repeated for each item of a list (#5623)', (
     };
     expect(plan(pinned, at('item-1'))).toBeNull();
     expect(plan(pinned, at('item-2'))).not.toBeNull();
+    // A list connected to a collection shows its entries, which take no item styles: one kept for later pins nothing.
+    expect(plan({ ...pinned, listSources: { rows: { collectionId: 'posts' } } as never }, at('item-1'))).not.toBeNull();
     // An item ID as the page writes it, escaped.
     const odd: InstanceNode = {
       ...f.inst,
       itemOverrides: { rowCopy: { list: 'rows', items: { 'a,b%': { desktop: { customCss: 'grid-column: 2' } } } } }
     };
     expect(plan(odd, at('a%2Cb%25'))).toBeNull();
+    // The row's own box repeated for each item too: read by its own item, never the two parts'.
+    const ownRow: InstanceNode = {
+      ...f.inst,
+      itemOverrides: { row: { list: 'rows', items: { 'item-3': { base: { gridTemplate: '1fr 1fr' } } } } }
+    };
+    expect(plan(ownRow, at('item-1', 'row', 'item-3'))).toBeNull();
+    expect(plan(ownRow, at('item-3', 'row', 'item-1'))).not.toBeNull();
   });
 });
 
