@@ -307,6 +307,10 @@ try {
     .click();
   const dialog = page().getByRole('dialog', { name: /^Choose changes from/ });
   await dialog.waitFor();
+  assert.ok(
+    await dialog.locator('.modal-subtitle').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    'the whole note about which branch changes must be visible'
+  );
   await shot('choose-changes', dialog);
   await dialog.getByRole('checkbox', { name: 'All colors' }).check();
   await shot('choose-changes-picked', dialog, { themes: ['light'] });

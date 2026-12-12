@@ -140,7 +140,8 @@ export function ChatGuideDialog({ onClose }: { onClose: () => void }) {
           </Tip>
           <Tip icon={<GitBranch />} title="Try a separate design">
             Choose <strong>Branch</strong> under a reply to copy the chat up to that point. Branch from the latest reply to include recent
-            manual edits, or an earlier reply to try the design as it was then.
+            manual edits, or an earlier reply to try the design as it was then. To return, click the parent name after <strong>From</strong>
+            .
           </Tip>
           {!contentOnly && (
             <Tip icon={<Shuffle />} title="Ask for alternatives">
@@ -150,7 +151,13 @@ export function ChatGuideDialog({ onClose }: { onClose: () => void }) {
           )}
           <Tip icon={<Columns3 />} title="Compare before choosing">
             {contentOnly ? 'Unlock design editing to switch designs.' : 'Switching branches also switches designs.'} Open{' '}
-            <strong>Compare designs</strong> to see them side by side. {!contentOnly && 'Use a whole design or choose individual changes.'}
+            <strong>Compare designs</strong> to see them side by side.{' '}
+            {!contentOnly && (
+              <>
+                <strong>Use</strong> applies all or part of a design to the canvas. In a branch’s <strong>More actions</strong> menu,{' '}
+                <strong>Promote</strong> replaces the original design.
+              </>
+            )}
           </Tip>
           <Tip icon={<CornerLeftUp />} title="Pass an idea to the parent chat">
             <strong>Hand off</strong> mentions the branch in its parent’s draft, or in a new chat if the parent was deleted. Tell the AI

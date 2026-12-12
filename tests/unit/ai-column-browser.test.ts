@@ -716,6 +716,9 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await panel.innerText()).toContain('Each uses one AI request.');
     expect(await panel.innerText()).toContain('each one you try edits a separate copy of the whole site');
     expect(await panel.innerText()).toContain('Switching branches also switches designs');
+    expect(await panel.innerText()).toContain('click the parent name after From');
+    expect(await panel.innerText()).toContain('Use applies all or part of a design to the canvas');
+    expect(await panel.innerText()).toContain('More actions menu, Promote replaces the original design');
     await page!.keyboard.press('Escape');
     await expect.poll(focused).toBe('Chat guide');
     expect(await state('s.chatDrafts.c_1')).toBe('Draft for a different audience');
@@ -727,6 +730,9 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await trigger.click();
     expect(await panel.innerText()).toContain('Content mode protects this design');
     expect(await panel.innerText()).not.toContain('Developer mode');
+    await dialog.getByRole('tab', { name: 'Chats and branches' }).click();
+    expect(await panel.innerText()).toContain('Unlock design editing');
+    expect(await panel.innerText()).not.toContain('Promote');
     await page!.evaluate(
       `window.__set({snapshot: {...window.__store.getState().snapshot, readOnly: { reason: 'Open in another window.', canUnlock: true }}})`
     );

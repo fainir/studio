@@ -2721,7 +2721,7 @@
   }
   .composer-variation-note button {
     flex: none;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .composer-variation-note > svg,
   .composer-steer-why > svg {

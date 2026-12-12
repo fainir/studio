@@ -1589,6 +1589,29 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     expect(await page.evaluate('window.__adopts.length')).toBe(4);
   });
 
+  it('keeps both branch names and the destination of chosen changes visible even at the title limit', async () => {
+    await shown();
+    const source = 'Coastal'.padEnd(80, 'a');
+    const into = 'Alternative homepage with a dark header, new pricing and a redesigned footer';
+    await page.evaluate(`
+      window.__review = new Promise(() => {});
+      window.__list = window.__list.map((c) => c.id === 'c_coastal' ? { ...c, title: ${JSON.stringify(source)} }
+        : c.id === 'c_bold' ? { ...c, title: ${JSON.stringify(into)} } : c);
+      window.store.setState((s) => ({ conversation: { ...s.conversation, title: ${JSON.stringify(into)} }, conversationsEdited: s.conversationsEdited + 1 }));
+    `);
+    await page.getByRole('button', { name: `Use “${source}” on the canvas` }).click();
+    await page.getByRole('menuitem', { name: /Choose changes/ }).click();
+    const dialog = page.getByRole('dialog', { name: `Choose changes from “${source}”` });
+    expect(await dialog.locator('.modal-subtitle').innerText()).toBe(
+      `Tick what to apply to “${into}”, the branch open in the chat. “${source}” stays as it is.`
+    );
+    for (const selector of ['.modal-titles h2', '.modal-subtitle']) {
+      expect(await dialog.locator(selector).evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(
+        true
+      );
+    }
+  });
+
   it('ticks only the branch’s own colours with all colours, marking those changed on the open branch (#5437)', async () => {
     await shown();
     const review = {

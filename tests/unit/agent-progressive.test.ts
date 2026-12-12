@@ -426,6 +426,8 @@ describe('Frontier tool disclosure', () => {
     for (const name of ['/compare', 'Compare designs', 'Choose changes', 'Promote', 'Escape']) expect(replies[1]).toContain(name);
     expect(replies[1]).toContain('Compare all directions sends one request per untried card');
     expect(replies[1]).toContain('without new requests');
+    expect(replies[1]).toContain('Choose changes for the design on the canvas');
+    expect(replies[1]).toContain('In More actions, Promote applies the whole design to the original');
     expect(builderHelp(env.session.state, 'assistant_scope')).toContain('Chat guide');
     expect(builderHelp(env.session.state, 'version_history')).toContain('Open original chat');
     expect(env.session.revision).toBe(0);
