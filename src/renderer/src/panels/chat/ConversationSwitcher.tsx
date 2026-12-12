@@ -302,14 +302,16 @@ function SwitcherPopover({
     () => ({ chatDrafts: drafts, chatImages: images, chatTextFiles: files, chatCopiedComponent: copies, chatScreenshots: shots }),
     [drafts, images, files, copies, shots]
   );
-  const shownExpanded = useMemo(
-    () =>
-      expanded ??
-      pathsTo(forest, (c) => c.id === open.id || c.id === owner || hasChatDraft(draftState, c.id) || !!queueLabel(queues, c.id)).add(
-        open.id
-      ),
-    [expanded, forest, open.id, owner, draftState, queues]
-  );
+  const shownExpanded = useMemo(() => {
+    if (expanded) return expanded;
+    const paths = pathsTo(
+      forest,
+      (c) => c.id === open.id || c.id === owner || hasChatDraft(draftState, c.id) || !!queueLabel(queues, c.id)
+    );
+    // Starting a fresh chat over a design keeps its variations in reach.
+    if (owner) paths.add(owner);
+    return paths.add(open.id);
+  }, [expanded, forest, open.id, owner, draftState, queues]);
   const groupRows = useMemo(() => groups.map((g) => ({ group: g, rows: visibleRows(g.forest, shownExpanded) })), [groups, shownExpanded]);
   // One order for the keyboard, through every group, as the rows show top to bottom.
   const rows = useMemo(() => groupRows.flatMap((g) => g.rows), [groupRows]);
@@ -473,6 +475,11 @@ function SwitcherPopover({
           className={`branch-row${current ? ' current' : ''}`}
           data-branch-row={c.id}
           style={{ paddingInlineStart: (toggleRoom ? 2 : 8) + indentLevel(r.depth) * INDENT }}
+          // Keyboard focus changes the hand-off action and can shrink the tree. Keep a pressed row
+          // under the pointer until its click opens it, including at the bottom of a scrolling list.
+          onMouseDown={(e) => {
+            if (e.button === 0) e.preventDefault();
+          }}
           onClick={() => pick(c.id)}
           onFocus={() => setFocus(c.id)}
         >

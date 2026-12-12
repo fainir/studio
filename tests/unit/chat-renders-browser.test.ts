@@ -1052,20 +1052,24 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
   });
 
+  const loadChatStyles = async () => {
+    // Named whole, so test:changed sees which stylesheets this reads.
+    const sheets = [
+      'src/renderer/src/styles/tokens.css',
+      'src/renderer/src/styles/reset.css',
+      'src/renderer/src/styles/primitives.css',
+      'src/renderer/src/styles/layout.css',
+      'src/renderer/src/panels/Chat.css'
+    ].map((f) => readFileSync(resolve(f), 'utf8'));
+    const layers = /^@layer [\w, ]+;$/m.exec(readFileSync(resolve('src/renderer/src/styles/index.css'), 'utf8'))?.[0] ?? '';
+    await page.addStyleTag({ content: [layers, ...sheets].join('\n') });
+  };
+
   // What each command does wraps in its column at the chat's narrowest rather than being cut short (#5432): the menu is
   // as wide as the composer, a little under the chat panel's 300px least and 320px default.
   for (const width of [260, 300])
     it(`shows what every command does in full in a ${width}px command menu (#5432)`, async () => {
-      // Named whole, so test:changed sees which stylesheets this reads.
-      const sheets = [
-        'src/renderer/src/styles/tokens.css',
-        'src/renderer/src/styles/reset.css',
-        'src/renderer/src/styles/primitives.css',
-        'src/renderer/src/styles/layout.css',
-        'src/renderer/src/panels/Chat.css'
-      ].map((f) => readFileSync(resolve(f), 'utf8'));
-      const layers = /^@layer [\w, ]+;$/m.exec(readFileSync(resolve('src/renderer/src/styles/index.css'), 'utf8'))?.[0] ?? '';
-      await page.addStyleTag({ content: [layers, ...sheets].join('\n') });
+      await loadChatStyles();
       // The menu lies over the page as wide as the window here (above), so the window is the composer's width.
       await page.setViewportSize({ width, height: 800 });
       // Include a branch so Compare is available too.
@@ -1457,7 +1461,33 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await nested.locator('[data-branch-canvas]').innerText()).toBe('On canvas');
       expect(await nested.locator('.branch-about').innerText()).not.toContain('Draft');
       expect(await page.locator('[data-branch-row="c_r"]').getAttribute('aria-current')).toBe('true');
+      await page.keyboard.press('Escape');
+      await page.evaluate("so.owner('c_a')");
+      await trigger().click();
+      await nested.waitFor();
+      expect(await page.locator('[data-branch-row="c_a"]').getAttribute('aria-expanded')).toBe('true');
       expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([]);
+    });
+
+    it('keeps a branch under the pointer as it is pressed at the bottom of a scrolling tree', async () => {
+      await loadChatStyles();
+      await page.evaluate('so.done()');
+      await listed([LIST[0], ...Array.from({ length: 15 }, (_, i) => ({ ...LIST[1], id: `c_var${i}`, title: `Palette ${i}` }))]);
+      await trigger().click();
+      const last = page.locator('.branch-tree [data-branch-row]').last();
+      await last.waitFor();
+      const id = await last.getAttribute('data-branch-row');
+      await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), { ...FORK, id });
+      await last.scrollIntoViewIfNeeded();
+      const tree = page.locator('.branch-tree');
+      const before = await tree.boundingBox();
+      const r = (await last.boundingBox())!;
+      await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+      await page.mouse.down();
+      const pressed = await tree.boundingBox();
+      await page.mouse.up();
+      expect(pressed).toEqual(before);
+      await expect.poll(() => page.evaluate("so.calls('ai.openConversation')")).toEqual([[id]]);
     });
 
     it('opens every conversation as a tree from the title, worked from the keys, without taking the transcript’s height', async () => {
