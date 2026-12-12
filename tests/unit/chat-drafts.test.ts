@@ -28,6 +28,7 @@ import {
   cleanDrafts,
   cleanImages,
   draftFor,
+  hasChatDraft,
   imagesFor,
   moveDraft,
   moveImages,
@@ -42,6 +43,31 @@ import {
 } from '../../src/renderer/src/lib/chatDrafts';
 
 describe('drafts per conversation', () => {
+  it('offers New for drafts with words or any attachment, leaving a blank chat alone', () => {
+    const blank = {
+      chatDrafts: { c_a: '  ', c_b: 'Other' },
+      chatImages: {},
+      chatTextFiles: {},
+      chatScreenshots: {},
+      chatCopiedComponent: {}
+    };
+    expect(hasChatDraft(blank, 'c_a')).toBe(false);
+    expect(hasChatDraft(blank, 'c_b')).toBe(true);
+    expect(hasChatDraft({ ...blank, chatImages: { c_a: ['a_pic'] } }, 'c_a')).toBe(true);
+    expect(hasChatDraft({ ...blank, chatCopiedComponent: { c_a: { definitionId: 'card' } } }, 'c_a')).toBe(true);
+    expect(hasChatDraft({ ...blank, chatTextFiles: { c_a: [{ id: 'tf_notes', name: 'notes.txt', text: 'Notes' }] } }, 'c_a')).toBe(true);
+    const shot = {
+      id: 's_12345678',
+      mediaType: 'image/png',
+      width: 50,
+      height: 30,
+      viewport: { width: 1280, height: 800, breakpoint: 'desktop' },
+      region: { x: 0, y: 0, width: 50, height: 30 },
+      capturedAt: '2026-11-24T00:00:00.000Z'
+    } as const;
+    expect(hasChatDraft({ ...blank, chatScreenshots: { c_a: [shot] } }, 'c_a')).toBe(true);
+  });
+
   it('a new conversation starts empty, and returning to the first restores its draft', () => {
     let drafts: ChatDrafts = {};
     drafts = withDraft(drafts, 'c_home', 'Add another photo here');

@@ -21,6 +21,7 @@ const message = () => win.getByRole('textbox', { name: 'Message' });
 const suggestions = () => win.getByRole('group', { name: 'Choose one to fill the message box' });
 const sendButton = () => win.locator('.send-btn');
 const chatTitle = () => win.locator('.chat-title');
+const newChat = () => win.getByRole('button', { name: 'New conversation', exact: true });
 const openAiTab = async () => {
   if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
     await win.locator('.rail-right [data-rail="ai"]').click();
@@ -109,9 +110,31 @@ await pick('Make the brand colour navy');
 await composerIs('Use navy for the buttons too');
 
 step('a draft left in a new conversation can be picked up again');
-await win.getByRole('button', { name: 'New conversation', exact: true }).click();
+await newChat().click();
 await composerIs('');
+assert.equal(await newChat().isDisabled(), true, 'a blank chat already has an empty composer');
 await type('Write a calmer About page');
+assert.equal(await newChat().isEnabled(), true, 'start a second message without losing the first');
+await newChat().click();
+await composerIs('');
+await eventually(async () => assert.ok(await message().evaluate((el) => el === document.activeElement)));
+await win.getByRole('button', { name: 'Rename conversation', exact: true }).click();
+const name = win.getByRole('textbox', { name: 'Conversation name' });
+await name.fill('Planning');
+await name.press('Enter');
+await eventually(async () => assert.equal(await chatTitle().textContent(), 'Planning'));
+assert.equal(await newChat().isEnabled(), true, 'an explicitly named conversation stays in the list');
+await type('My private draft for the header');
+await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+await switcher().getByRole('button', { name: 'New conversation', exact: true }).click();
+await composerIs('');
+await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+const planning = switcher().getByRole('treeitem', { name: /Planning/ });
+await planning.getByText('Draft', { exact: true }).waitFor();
+await planning.click();
+await composerIs('My private draft for the header');
+assert.equal(await chatTitle().textContent(), 'Planning');
+await message().fill('');
 await pick('Add a photo to the home page');
 await composerIs('Add another photo here');
 await pick('Write a calmer About page');
@@ -206,12 +229,26 @@ step('a draft in a new conversation survives a restart');
 await win.getByRole('button', { name: 'New conversation', exact: true }).click();
 await composerIs('');
 await type('Rewrite the hero after the restart');
+// Where an unsent message goes matters too. Give it a model different from the default.
+await win.locator('.composer-model').click();
+await win.getByRole('menuitemradio', { name: /^GPT-6 Luna,/ }).click();
+const recipient = () => win.locator('.composer-model').getAttribute('aria-label');
+await eventually(async () => assert.match(await recipient(), /GPT-6 Luna/));
 await app.close();
 allErrors.push(...errors);
 ({ app, win, errors } = await launch(WORK));
 await openProject(kloof);
 await eventually(async () => assert.equal(await chatTitle().textContent(), 'New conversation'));
 await composerIs('Rewrite the hero after the restart');
+await eventually(async () => assert.match(await recipient(), /GPT-6 Luna/));
+// The latest saved conversation is named but has no requests. A fresh draft never takes its name.
+await pick('Planning');
+await composerIs('');
+assert.equal(await chatTitle().textContent(), 'Planning');
+assert.doesNotMatch(await recipient(), /GPT-6 Luna/);
+await pick('Rewrite the hero after the restart');
+await composerIs('Rewrite the hero after the restart');
+assert.match(await recipient(), /GPT-6 Luna/);
 // The earlier threads keep theirs.
 await pick('Make the brand colour navy');
 await composerIs('Use navy for the buttons too');

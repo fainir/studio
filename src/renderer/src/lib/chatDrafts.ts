@@ -84,8 +84,30 @@ export function moveDraft(drafts: ChatDrafts, from: string, to: string): ChatDra
   return withDraft(withDraft(drafts, to, draftFor(drafts, from)), from, '');
 }
 
+interface DraftState {
+  chatDrafts: ChatDrafts;
+  chatImages: ChatImages;
+  chatTextFiles: ChatTextFiles;
+  chatCopiedComponent: Record<string, unknown>;
+  chatScreenshots: ChatScreenshots;
+}
+
+function attachmentCount(s: DraftState, id: string): number {
+  return (
+    imagesFor(s.chatImages, id).length +
+    textFilesFor(s.chatTextFiles, id).length +
+    screenshotsFor(s.chatScreenshots, id).length +
+    (Object.hasOwn(s.chatCopiedComponent, id) ? 1 : 0)
+  );
+}
+
+/** A draft can be just an attachment. Use the same test for starting a chat, listing drafts and warning on deletion. */
+export function hasChatDraft(s: DraftState, id: string): boolean {
+  return !!(draftFor(s.chatDrafts, id).trim() || attachmentCount(s, id));
+}
+
 /**
- * Drafts written in a new conversation that was left before anything was sent. Such a conversation is never saved,
+ * Drafts written in an unnamed new conversation that was left before anything was sent. Such a conversation is never saved,
  * so these are listed with the earlier conversations, where the draft can be picked up again.
  */
 export function unsentDrafts(
@@ -103,11 +125,13 @@ export function unsentDrafts(
   const ids = [
     ...new Set([...Object.keys(drafts), ...Object.keys(images), ...Object.keys(files), ...Object.keys(copies), ...Object.keys(shots)])
   ];
-  const attached = (id: string) =>
-    imagesFor(images, id).length + textFilesFor(files, id).length + (Object.hasOwn(copies, id) ? 1 : 0) + screenshotsFor(shots, id).length;
-  return ids
-    .filter((id) => id !== openId && !saved.has(id) && (draftFor(drafts, id).trim() || attached(id)))
-    .map((id) => ({ id, text: draftFor(drafts, id), ...(attached(id) ? { images: attached(id) } : {}) }));
+  const state = { chatDrafts: drafts, chatImages: images, chatTextFiles: files, chatCopiedComponent: copies, chatScreenshots: shots };
+  return ids.flatMap((id) => {
+    if (id === openId || saved.has(id)) return [];
+    const text = draftFor(drafts, id);
+    const count = attachmentCount(state, id);
+    return text.trim() || count ? [{ id, text, ...(count ? { images: count } : {}) }] : [];
+  });
 }
 
 /** Drafts read from a workspace file: only non-empty text keyed by a conversation ID survives. */

@@ -79,6 +79,7 @@ import {
   shownTitle
 } from '../lib/conversation-edits';
 import { activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../lib/conversations';
+import { hasChatDraft } from '../lib/chatDrafts';
 import { isImeComposing } from '../lib/ime';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { plural } from '../lib/storage';
@@ -88,6 +89,11 @@ import { lineageNote } from '../lib/branch-tree';
 import { familyOf, hasBranches } from '../lib/design-variations';
 import { DesignGlance, designSummary } from '../components/DesignGlance';
 import { BlockedNote, BlockedStatus, aiRunning } from '../components/BlockedNote';
+
+function DraftBadge({ id }: { id: string }) {
+  const draft = useStore((s) => hasChatDraft(s, id));
+  return draft ? <span className="badge">Draft</span> : null;
+}
 
 /** The conversations as main lists them, how the author organized them, and the revision that organization was read at. */
 export interface ConversationListing {
@@ -986,6 +992,7 @@ export function ConversationsModal({
             ) : null}
             <span className="conversation-meta">
               {current && <span className="badge accent">Current</span>}
+              <DraftBadge id={c.id} />
               {editing && status}
               {pinned && (
                 <span className="badge" data-testid="conversation-pinned">

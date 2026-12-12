@@ -281,7 +281,7 @@ export abstract class ConversationStore {
       if (run) s.run = run;
       if (this.unread.has(s.id)) s.unread = true;
     }
-    // Listing never replaces the open conversation: a new one is not on disk until its first message, and one
+    // Listing never replaces the open conversation: a new one is not on disk until named or sent to, and one
     // mid-run is saved only when the run ends. Swapping it would send the next message to another thread.
     // With none open yet, the one continued most recently opens.
     if (!this.conversation) {
@@ -470,7 +470,7 @@ export abstract class ConversationStore {
   /**
    * A request running in the open conversation goes on in the background: it adds to, and saves, its own thread. The
    * site keeps its design, and the author's saves stay with the conversation whose design it is, until something is
-   * sent in the new one (#5170): it has no file to come back to before that.
+   * sent in the new one (#5170). Giving it a name alone doesn't claim the design.
    */
   async newConversation(): Promise<Conversation> {
     this.notClearing();
@@ -773,8 +773,8 @@ export abstract class ConversationStore {
   }
 
   /**
-   * Name a conversation, in turn with every change already queued. The open one takes the name and is saved with it
-   * (one with nothing in it yet is saved, name and all, with its first message); any other is rewritten in its file.
+   * Name a conversation, in turn with every change already queued. Naming a blank conversation is an explicit
+   * request to keep it. Its unsent draft stays in the workspace, separate from the transcript.
    */
   async renameConversation(id: string, name: unknown): Promise<{ id: string; title: string }> {
     const session = this.deps.session();
@@ -785,20 +785,25 @@ export abstract class ConversationStore {
     const title = cleanTitle(name);
     if (!title) throw new Error(`A conversation’s name needs some text, up to ${TITLE_MAX} characters.`);
     const { names } = this;
+    // Clicking New can blur the name field and switch away before this write runs. An unnamed, empty chat has
+    // no file to read in that case. Only use it if it is still empty when the write reaches the front of the queue.
+    const fresh = this.conversation?.id === id && !this.conversation.messages.length ? this.conversation : null;
     await this.queueFileChange(async () => {
       // Checked when its turn comes: the project may have been taken over, or the conversation deleted, meanwhile.
       if (session.readOnly) throw new Error(session.readOnly.reason);
       if (this.deleted.has(id)) throw new Error('Unknown conversation.');
       this.sameSession(session);
       // The open conversation, or one a request left unsaved (see unsaved), is newer than its file, if it has one.
-      const open = this.conversation?.id === id ? this.conversation : (this.unsaved.get(id)?.conv ?? null);
+      const open =
+        this.conversation?.id === id
+          ? this.conversation
+          : (this.unsaved.get(id)?.conv ?? (fresh && !fresh.named && !fresh.messages.length ? fresh : null));
       // Its entry as it is now: a request that ends in it before this write lands registers a newer save of its own.
       const held = this.unsaved.get(id);
       // Never with a running request's messages (that request saves them, and the name, when it ends); a request in
       // another thread changes nothing here.
       if (open && ![...this.runs.values()].some((r) => r.transcript.conv === open)) {
-        // Written from memory, whose messages are all settled. One with nothing in it yet is saved, name and all, with
-        // its first message.
+        // Written from memory, whose messages are all settled.
         const before = { title: open.title, named: open.named, name: names.get(id) };
         open.title = title;
         open.named = true;
@@ -1199,7 +1204,7 @@ export abstract class ConversationStore {
     // An earlier opening of the project saves nothing: its session may be closing, its lock gone. Also covers a run
     // that ends after another app took the project over.
     if (opening !== this.opening || session.readOnly) return null;
-    if (!conv.messages.length || !/^c_[a-z0-9]+$/.test(conv.id)) return null;
+    if ((!conv.messages.length && !conv.named) || !CONVERSATION_ID.test(conv.id)) return null;
     const saved = JSON.parse(JSON.stringify(conv)) as Conversation;
     return async () => {
       // Checked again when the write's turn comes: the project may have been taken over or closed, or the

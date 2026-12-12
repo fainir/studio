@@ -6,7 +6,7 @@
 import type { Conversation, ConversationSummary, RunStatus } from '@shared/api';
 import { api, confirmDialog, getState, setState, type ConfirmDetail } from '../store';
 import { withAttachedCopy } from './chatCopiedComponent';
-import { draftFor, imagesFor, screenshotsFor, textFilesFor, withDraft, withImages, withScreenshots, withTextFiles } from './chatDrafts';
+import { hasChatDraft, withDraft, withImages, withScreenshots, withTextFiles } from './chatDrafts';
 import { queueFor, withQueue } from './chatQueue';
 import { retargetDrops } from './chat-drop';
 import { activityPhrase, cutFromRequest } from './conversations';
@@ -106,12 +106,7 @@ export async function askDeleteConversation(
   const designKept = !!lost && !lost.includes(c.id);
   const s = getState();
   // Follow-ups queued in it (#1998, #4540) are unsent too.
-  const unsent =
-    !!draftFor(s.chatDrafts, c.id).trim() ||
-    imagesFor(s.chatImages, c.id).length > 0 ||
-    textFilesFor(s.chatTextFiles, c.id).length > 0 ||
-    screenshotsFor(s.chatScreenshots, c.id).length > 0 ||
-    !!queueFor(s.chatQueue, c.id);
+  const unsent = hasChatDraft(s, c.id) || !!queueFor(s.chatQueue, c.id);
   const first = c.prompts[0];
   // Its branches (#5173), every one forked from it or from one of them: each stays, whole, with its own design.
   const kids = branchesOf(list, c.id);

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { moveAttachedCopy } from './lib/chatCopiedComponent';
+import { carryPick } from './lib/chatModel';
 import {
   api,
   applyAiEvent,
@@ -804,6 +805,8 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
       getState().chatScreenshots
     );
     const plan = planned.kind === 'open' && !picked ? ({ kind: 'active' } as const) : planned;
+    // Never move a loose draft into a named conversation, even one with no messages yet.
+    const needsFresh = plan.kind === 'fresh' && (active.messages.length > 0 || !!active.named);
     let conversation = active;
     if (!current()) return;
     // It takes the site as it is (#5170): the design the project was left with is the one it was last open with.
@@ -818,10 +821,10 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
     // in the active one (a window reloaded mid-request) goes on in its own thread, answered and stopped from there
     // (#1125). One that cannot be started (the history is being cleared) leaves the active thread shown, and the draft
     // stays with the unsent conversations, to be picked up later.
-    else if (plan.kind === 'fresh' && active.messages.length) conversation = await api.ai.newConversation().catch(() => active);
+    else if (needsFresh) conversation = await api.ai.newConversation().catch(() => active);
     if (!current()) return;
     const id = conversation.id;
-    const kept = plan.kind === 'fresh' && conversation === active && active.messages.length > 0;
+    const kept = needsFresh && conversation === active;
     const moved = () => {
       const s = getState();
       return plan.kind === 'fresh' && !kept
@@ -830,7 +833,8 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
             chatImages: moveImages(s.chatImages, plan.from, id),
             chatTextFiles: moveTextFiles(s.chatTextFiles, plan.from, id),
             chatScreenshots: moveScreenshots(s.chatScreenshots, plan.from, id),
-            chatCopiedComponent: moveAttachedCopy(s.chatCopiedComponent, plan.from, id)
+            chatCopiedComponent: moveAttachedCopy(s.chatCopiedComponent, plan.from, id),
+            chatModels: carryPick(s.chatModels, plan.from, id)
           }
         : {};
     };

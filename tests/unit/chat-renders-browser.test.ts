@@ -748,11 +748,13 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.getByRole('textbox', { name: 'Your answer', exact: true }).count()).toBe(0);
     expect(await page.locator('.chat-log').getAttribute('aria-busy')).not.toBe('true');
     // It holds the app, yet a message here can go: main starts it beside the request, or queues it in turn (#5169).
+    // Only a genuinely empty conversation has nothing to leave behind.
+    expect(await page.getByRole('button', { name: 'New conversation' }).isDisabled()).toBe(true);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Next, the footer');
     expect(await page.getByRole('button', { name: /^Send/ }).isDisabled()).toBe(false);
-    // Other conversations can be read meanwhile; this one is empty, so a new one has nothing to leave behind.
+    // Other conversations can be read meanwhile, or started with this draft kept in the switcher.
     expect(await page.getByRole('button', { name: /Conversations and branches/ }).isDisabled()).toBe(false);
-    expect(await page.getByRole('button', { name: 'New conversation' }).isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: 'New conversation' }).isEnabled()).toBe(true);
     // Answer goes back to the thread that asked, to its question and the answer box; the message written in the other
     // thread stays there.
     await strip.getByRole('button', { name: 'Answer' }).click();

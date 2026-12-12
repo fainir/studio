@@ -106,6 +106,7 @@ import {
   attachableRef,
   attachImage,
   draftFor,
+  hasChatDraft,
   imagesFor,
   MAX_CHAT_IMAGES,
   lastSentText,
@@ -415,6 +416,7 @@ export function Chat() {
   const shots = useStore((s) => screenshotsFor(s.chatScreenshots, s.conversation?.id));
   // The copied component attached to the message (#3476), and the one Copy component holds, which the composer offers.
   const attachedCopy = useStore((s) => attachedCopyFor(s.chatCopiedComponent, s.conversation?.id));
+  const hasDraft = useStore((s) => !!s.conversation && hasChatDraft(s, s.conversation.id));
   const offerCopyId = useStore((s) => componentCopyHere(s)?.definitionId ?? null);
   const offerCopyLabel = useStore((s) => componentCopyHere(s)?.label ?? '');
   const selection = useStore((s) => s.selection);
@@ -3976,6 +3978,18 @@ export function Chat() {
     setAnnounce('Showing the pins’ request in the conversation.');
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A draft, even one with only attachments, can be left in the switcher and picked up later. Only a completely
+  // blank chat has nothing to put aside. The header, switcher and Command Menu share this decision.
+  const blank = !msgs.length && !conversation?.named && !hasDraft;
+  const newBlocked = clearingHistory
+    ? 'The conversation history is being cleared.'
+    : sending
+      ? 'Your message is still being sent.'
+      : !configured
+        ? 'Set up an AI provider to start a conversation.'
+        : blank
+          ? 'This conversation is new already.'
+          : null;
   // The Command Menu's New AI conversation and Find, rename or delete (#2057), once the chat shows in this project.
   const chatCommand = useStore((s) => s.chatCommand);
   useEffect(() => {
@@ -3990,8 +4004,8 @@ export function Chat() {
     if (clearingHistory || sending) return void (toast('Try again when the AI finishes.', 'info'), focusTitle());
     if (chatCommand.kind === 'new') {
       // As the New conversation button does: a draft stays with the conversation it was written in.
-      if (!configured) return void (toast('Set up an AI provider to start a conversation.', 'info'), focusTitle());
-      if (msgs.length === 0) return void focusComposer();
+      if (blank && configured) return void focusComposer();
+      if (newBlocked) return void (toast(newBlocked, 'info'), focusTitle());
       // Focus that is still on nothing once it opens is the composer's; put anywhere meanwhile, it stays there.
       return show(api.ai.newConversation(), undefined, null);
     }
@@ -4551,17 +4565,7 @@ export function Chat() {
             forkBlocked={
               turnBlocked ?? (settledReplies(msgs).length ? null : 'There’s no finished reply in this conversation to fork from yet.')
             }
-            newBlocked={
-              clearingHistory
-                ? 'The conversation history is being cleared.'
-                : sending
-                  ? 'Your message is still being sent.'
-                  : !configured
-                    ? 'Set up an AI provider to start a conversation.'
-                    : msgs.length === 0
-                      ? 'This conversation is new already.'
-                      : null
-            }
+            newBlocked={newBlocked}
             canCopy={msgs.length > 0}
             clearBlocked={
               // Main deletes nothing in a project open read-only here: the question would say otherwise.
@@ -4602,11 +4606,17 @@ export function Chat() {
               </button>
             </Tooltip>
           )}
-          <Tooltip label="New conversation">
+          <Tooltip
+            label="New conversation"
+            state={
+              newBlocked ??
+              (hasDraft ? 'Your draft stays in Conversations and branches.' : 'Keep the current design and start with no messages.')
+            }
+          >
             <button
               className="icon-btn sm"
               aria-label="New conversation"
-              disabled={clearingHistory || sending || !conversation || msgs.length === 0 || !configured}
+              disabled={!!newBlocked}
               onClick={() => show(api.ai.newConversation())}
             >
               <Plus />

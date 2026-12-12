@@ -20,7 +20,7 @@ import { Tooltip } from '../../components/Tooltip';
 import { openMenus, Spinner, useMenu, type MenuItem } from '../../components/ui';
 import { isImeComposing } from '../../lib/ime';
 import { activityHint, runLabel } from '../../lib/conversations';
-import { unsentDrafts } from '../../lib/chatDrafts';
+import { hasChatDraft, unsentDrafts } from '../../lib/chatDrafts';
 import { afterOrganizing, branchCanvasNote } from '../Conversations';
 import { RunBadge } from './RunBadge';
 import { DesignGlance, designSummary } from '../../components/DesignGlance';
@@ -397,7 +397,11 @@ function SwitcherPopover({
     const badge = liveBadge(c.id, run, !!(unread[c.id] || listedC?.unread), current);
     const glance = listedC?.design ? designSummary(listedC.design) : null;
     const isPinned = pinned.has(c.id);
-    const about = relation || glance;
+    const draft = hasChatDraft(
+      { chatDrafts: drafts, chatImages: images, chatTextFiles: files, chatCopiedComponent: copies, chatScreenshots: shots },
+      c.id
+    );
+    const about = relation || glance || draft;
     // Named by its state, then its title (and how many branches it holds), so one waiting for an answer says so before
     // a long title does; described by whether it is pinned, when it was last active and how it is related: never by the
     // hand-off button's words, which are that button's own.
@@ -484,6 +488,7 @@ function SwitcherPopover({
             </span>
             {about && (
               <span className="branch-about" id={`${rowId}-a`}>
+                {draft && <span className="badge">Draft</span>}
                 {relation && <span className="branch-relation">{relation}</span>}
                 {listedC?.design && glance && <DesignGlance design={listedC.design} summary={glance} />}
               </span>

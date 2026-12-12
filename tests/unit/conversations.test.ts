@@ -672,12 +672,33 @@ describe('managing conversations (#235)', () => {
     await env.ask('And a footer');
     expect(env.stored(open)).toMatchObject({ title: 'About page', named: true });
     expect(env.stored(open).messages).toHaveLength(4);
-    // A new conversation named before its first message keeps the name once that message is sent.
+  });
+
+  it('keeps an explicitly named chat across a switch and a restart, even before its first message', async () => {
+    const env = await setup();
     const fresh = await env.orch.newConversation();
-    await env.orch.renameConversation(fresh.id, 'Footer ideas');
     expect(existsSync(env.file(fresh.id))).toBe(false);
-    await env.ask('Suggest footer links');
+    await env.orch.renameConversation(fresh.id, 'Footer ideas');
+    expect(env.stored(fresh.id)).toMatchObject({ id: fresh.id, title: 'Footer ideas', named: true, messages: [] });
+    const other = await env.orch.newConversation();
+    expect((await env.orch.loadConversations()).list.map((c) => c.id)).toEqual([fresh.id]);
+    expect(existsSync(env.file(other.id))).toBe(false);
+    const restarted = env.make();
+    expect((await restarted.loadConversations()).active).toMatchObject({ id: fresh.id, title: 'Footer ideas', messages: [] });
+    await env.ask('Suggest footer links', restarted);
     expect(env.stored(fresh.id)).toMatchObject({ title: 'Footer ideas', named: true });
+  });
+
+  it('saves the name even when a new chat is opened while the first rename waits to write', async () => {
+    const env = await setup();
+    const fresh = await env.orch.newConversation();
+    const release = hold(env.orch);
+    const renamed = env.orch.renameConversation(fresh.id, 'Early ideas');
+    const next = await env.orch.newConversation();
+    release();
+    await renamed;
+    expect((await env.orch.loadConversations()).active.id).toBe(next.id);
+    expect(await env.orch.openConversation(fresh.id)).toMatchObject({ id: fresh.id, title: 'Early ideas', named: true, messages: [] });
   });
 
   it('a delete queued behind a transcript write lands after it, so the deleted file never comes back', async () => {
