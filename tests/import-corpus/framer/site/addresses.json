@@ -1,0 +1,53 @@
+{
+  "https://sparkly-decisions-965422.framer.app/about": {
+    "file": "sparkly-decisions-965422.framer.app/about.html"
+  },
+  "https://sparkly-decisions-965422.framer.app/blog/spring-planting": {
+    "file": "sparkly-decisions-965422.framer.app/blog/spring-planting.html"
+  },
+  "https://sparkly-decisions-965422.framer.app/blog/seed-swap": {
+    "file": "sparkly-decisions-965422.framer.app/blog/seed-swap.html"
+  },
+  "https://sparkly-decisions-965422.framer.app/blog/garden-notes-arabic": {
+    "file": "sparkly-decisions-965422.framer.app/blog/garden-notes-arabic.html"
+  },
+  "https://sparkly-decisions-965422.framer.app/blog/planting-day-video": {
+    "file": "sparkly-decisions-965422.framer.app/blog/planting-day-video.html"
+  },
+  "https://framerusercontent.com/images/7kCYhVCsuPlRWbVKlmxM5UJGHwg.jpg?width=600&height=800": {
+    "file": "framerusercontent.com/images/7kCYhVCsuPlRWbVKlmxM5UJGHwg.jpg%3Fwidth%3D600%26height%3D800",
+    "type": "image/avif"
+  },
+  "https://framerusercontent.com/images/SNKYIZBCLCLfUc2aRGSlP3KbFA.heic": {
+    "redirect": "/assets/SNKYIZBCLCLfUc2aRGSlP3KbFA.heic",
+    "status": 308
+  },
+  "https://framerusercontent.com/images/T4g29TEY1PeUIiIURCGtWKyNcNk.png?scale-down-to=512&width=800&height=600": {
+    "file": "framerusercontent.com/images/T4g29TEY1PeUIiIURCGtWKyNcNk.png%3Fscale-down-to%3D512%26width%3D800%26height%3D600",
+    "type": "image/avif"
+  },
+  "https://framerusercontent.com/images/T4g29TEY1PeUIiIURCGtWKyNcNk.png?width=800&height=600": {
+    "file": "framerusercontent.com/images/T4g29TEY1PeUIiIURCGtWKyNcNk.png%3Fwidth%3D800%26height%3D600",
+    "type": "image/avif"
+  },
+  "https://framerusercontent.com/images/gZkkiJ8HOEWNYueaiIsnoMo6w.jpg?scale-down-to=1024&width=1280&height=720": {
+    "file": "framerusercontent.com/images/gZkkiJ8HOEWNYueaiIsnoMo6w.jpg%3Fscale-down-to%3D1024%26width%3D1280%26height%3D720",
+    "type": "image/webp"
+  },
+  "https://framerusercontent.com/images/gZkkiJ8HOEWNYueaiIsnoMo6w.jpg?scale-down-to=512&width=1280&height=720": {
+    "file": "framerusercontent.com/images/gZkkiJ8HOEWNYueaiIsnoMo6w.jpg%3Fscale-down-to%3D512%26width%3D1280%26height%3D720",
+    "type": "image/avif"
+  },
+  "https://framerusercontent.com/images/gZkkiJ8HOEWNYueaiIsnoMo6w.jpg?width=1280&height=720": {
+    "file": "framerusercontent.com/images/gZkkiJ8HOEWNYueaiIsnoMo6w.jpg%3Fwidth%3D1280%26height%3D720",
+    "type": "image/avif"
+  },
+  "https://framerusercontent.com/images/iNqixijqUrUaZv92dKYUF2nc4.png?width=600&height=800": {
+    "file": "framerusercontent.com/images/iNqixijqUrUaZv92dKYUF2nc4.png%3Fwidth%3D600%26height%3D800",
+    "type": "image/webp"
+  },
+  "https://framerusercontent.com/assets/SNKYIZBCLCLfUc2aRGSlP3KbFA.heic": {
+    "file": "framerusercontent.com/assets/SNKYIZBCLCLfUc2aRGSlP3KbFA.heic",
+    "type": "application/octet-stream"
+  }
+}

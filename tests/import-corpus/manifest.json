@@ -428,6 +428,96 @@
           "1 stylesheet: the page takes the theme’s design, so the old site’s styles don’t come with it."
         ]
       }
+    },
+    {
+      "path": "tests/import-corpus/framer/site",
+      "reader": "web-address",
+      "address": "https://sparkly-decisions-965422.framer.app/",
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 4,
+        "missingPictures": 0,
+        "offeredDownloads": 0,
+        "skipped": [
+          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/framer/site",
+      "reader": "web-address",
+      "address": "https://sparkly-decisions-965422.framer.app/about",
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 1,
+        "missingPictures": 0,
+        "offeredDownloads": 0,
+        "skipped": [
+          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/framer/site",
+      "reader": "web-address",
+      "address": "https://sparkly-decisions-965422.framer.app/blog/spring-planting",
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 2,
+        "missingPictures": 0,
+        "offeredDownloads": 0,
+        "skipped": [
+          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/framer/site",
+      "reader": "web-address",
+      "address": "https://sparkly-decisions-965422.framer.app/blog/seed-swap",
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 3,
+        "missingPictures": 1,
+        "offeredDownloads": 0,
+        "skipped": [
+          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/framer/site",
+      "reader": "web-address",
+      "address": "https://sparkly-decisions-965422.framer.app/blog/garden-notes-arabic",
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 0,
+        "missingPictures": 0,
+        "offeredDownloads": 0,
+        "skipped": [
+          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+        ]
+      }
+    },
+    {
+      "path": "tests/import-corpus/framer/site",
+      "reader": "web-address",
+      "address": "https://sparkly-decisions-965422.framer.app/blog/planting-day-video",
+      "expect": {
+        "posts": 0,
+        "pages": 1,
+        "pictures": 0,
+        "missingPictures": 0,
+        "offeredDownloads": 0,
+        "skipped": [
+          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+        ]
+      }
     }
   ],
   "cases": [
