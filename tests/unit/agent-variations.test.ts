@@ -202,7 +202,9 @@ describe('Try variations (#5176)', () => {
     // The request and a reply saying where the variations are join the conversation it was asked in.
     const asked = made.conversation!.messages;
     expect(asked.map((m) => m.role)).toEqual(['user', 'assistant']);
-    expect(asked[1].result?.summary).toMatch(/Trying 3 variations/);
+    expect(asked[1].result?.summary).toBe('Requested 3 variations. Each has its own chat and design.');
+    expect(asked[1].result?.variationIds).toEqual(made.variations!.map((v) => v.conversationId));
+    expect((await env.orch.readConversation(parent)).conversation.messages).toEqual(asked);
     // Each is a conversation of its own, not opened: the author stays where they were.
     expect(env.orch.conversation?.id).toBe(parent);
     expect(new Set(made.variations!.map((v) => v.conversationId)).size).toBe(3);
@@ -224,8 +226,12 @@ describe('Try variations (#5176)', () => {
     expect(hero(env.session.state).props.heading).toBe(original);
     expect(env.session.state.site.name).toBe('Edited meanwhile');
     expect(await env.headingOf(parent)).toBe(original);
-    for (const v of made.variations!) {
-      const ended = (await env.orch.readConversation(v.conversationId)).conversation.messages.at(-1)!;
+    for (const [i, v] of made.variations!.entries()) {
+      const messages = (await env.orch.readConversation(v.conversationId)).conversation.messages;
+      expect(messages[1].result?.variationIds).toBeUndefined();
+      expect(messages[2].text).toContain(`Variation ${i + 1} of 3.`);
+      expect(messages[2].text).toContain('Change only this branch.');
+      const ended = messages.at(-1)!;
       expect(ended.result?.status).toBe('completed');
       // A variation's change is its branch's: nothing on the site to undo.
       expect(ended.result?.canUndo).toBe(false);

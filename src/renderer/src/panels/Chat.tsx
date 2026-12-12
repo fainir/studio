@@ -1443,6 +1443,7 @@ export function Chat() {
   // The latest settled reply, which forks from the design as it is now (#5432): from the messages shown, so it moves on
   // the moment a reply settles, before main is asked again where the conversation can be forked from.
   const latestReply = conversation ? (settledReplies(conversation.messages).at(-1)?.id ?? null) : null;
+  const comparing = useStore(designVariationsShown);
   const turnForks = useMemo<TurnForks>(
     () => ({
       points: forkPoints,
@@ -1452,9 +1453,19 @@ export function Chat() {
         const original = conversationList?.find((c) => c.id === id);
         return original && id !== conversation?.id ? { title: original.title, open: () => openNamed(id) } : null;
       },
+      comparison: (messageId, ids) => {
+        const parent = conversation?.id;
+        if (comparing || !parent || !conversationList) return null;
+        // Through a copied reply, only the original parent has these children. Later forks of the same reply
+        // and variations tried since aren't part of this comparison.
+        const kept = ids.filter((id) =>
+          conversationList.some((c) => c.id === id && c.lineage?.parentId === parent && c.lineage.throughMessageId === messageId)
+        );
+        return kept.length ? () => void openDesignVariations({ select: [parent, ...kept] }) : null;
+      },
       fork: (id) => void forkRef.current({ throughMessageId: id })
     }),
-    [forkPoints, turnBlocked, latestReply, conversationList, conversation?.id, openNamed]
+    [forkPoints, turnBlocked, latestReply, conversationList, conversation?.id, openNamed, comparing]
   );
   // Design directions (#5179): the branch each card of the open conversation has, from the list the head reads, and
   // the cards being branched now, by conversation (a fork's cards have the same IDs as its parent's).
@@ -1481,7 +1492,6 @@ export function Chat() {
       open: openNamed
     };
   }, [conversation?.id, directionMade, directionsBusy, directionsBlocked, openNamed]);
-  const comparing = useStore(designVariationsShown);
   if (!snap) return null;
   const st = snap.state;
   // What the next message is about: the page, or the component edited everywhere, and the element within it.

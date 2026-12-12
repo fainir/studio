@@ -24,6 +24,8 @@ export interface TurnForks {
   fork: (messageId: string) => void;
   /** A copied turn's own conversation, when it can still be opened. */
   source?: (id: string) => { title: string; open: () => void } | null;
+  /** The original chat can reopen the variations from a request while at least one is still here. */
+  comparison?: (messageId: string, variations: string[]) => (() => void) | null;
 }
 
 /**

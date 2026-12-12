@@ -2642,6 +2642,8 @@ export interface ChatMessage {
     ask?: boolean;
     /** Fields the AI located for the answer, each offered as "Open in inspector". */
     locations?: FieldLocation[];
+    /** Try variations: the chats started for this request, in order, so the same comparison can be reopened. */
+    variationIds?: string[];
     /**
      * Design directions the reply proposed (#5179), two or three, each a card the author can branch into a variation of
      * its own; read through `storedDirections`. Only on a reply that asked for them: an ordinary one has none.

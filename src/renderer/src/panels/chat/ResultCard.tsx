@@ -198,7 +198,13 @@ export function ResultCard({
   // What the final checks found, said beside the outcome so a finished turn never reads cleaner than it was.
   // Once project history holds a turn as undone, that is its outcome; what it reported stays below as its record. Its
   // check counts are left off the header, since they describe changes that are no longer there.
-  const shown = reverted ? { icon: <RotateCcw />, label: 'Changes undone' } : head;
+  const variations = Array.isArray(r.variationIds) && r.variationIds.length ? r.variationIds : null;
+  const compare = variations && forks?.comparison?.(m.id, variations);
+  const shown = reverted
+    ? { icon: <RotateCcw />, label: 'Changes undone' }
+    : variations
+      ? { icon: <Columns2 />, label: 'Design variations' }
+      : head;
   const qualifiers = (
     reverted
       ? []
@@ -323,6 +329,11 @@ export function ResultCard({
             <div className="result-summary">
               <Md text={resultText} />
             </div>
+            {compare && (
+              <button type="button" className="link-btn" onClick={compare}>
+                Compare these variations
+              </button>
+            )}
             {!reverted && note && (
               <p id={reviewId} className="result-standing">
                 {note}

@@ -53,15 +53,13 @@ const script = (args) => ok('assistant.script', args);
 const TEAL = '#0f766e';
 const CORAL = '#e8590c';
 const PLUM = '#7e22ce';
-const brand = (brandColor) =>
-  script({
-    steps: [
-      // A small model's whole-site run asks for the brand tool first (#5496).
-      { tool: 'request_tools', args: { groups: ['brand'] }, status: 'Getting the brand tool' },
-      { tool: 'update_site_brand', args: { brandColor }, status: 'Changing the brand colour' },
-      { tool: 'finish', args: { message: `The brand colour is ${brandColor} now.` } }
-    ]
-  });
+const brandSteps = (brandColor) => [
+  // A small model's whole-site run asks for the brand tool first (#5496).
+  { tool: 'request_tools', args: { groups: ['brand'] }, status: 'Getting the brand tool' },
+  { tool: 'update_site_brand', args: { brandColor }, status: 'Changing the brand colour' },
+  { tool: 'finish', args: { message: `The brand colour is ${brandColor} now.` } }
+];
+const brand = (brandColor) => script({ steps: brandSteps(brandColor) });
 
 /**
  * The editor's window. Not the session's bound page: a window the app opens for a run's own checks starts on the
@@ -471,6 +469,48 @@ try {
   await eventually(async () => assert.equal(heads()[rootId], unpromoted[rootId]));
   assert.equal(await page().locator('.chat-title').textContent(), 'Teal first');
   assert.deepEqual((await page().evaluate(() => window.builder.ai.conversations())).organization.archived, [coastalId]);
+
+  step('reopen the two variations of an earlier request, even after trying another pair');
+  await wholeSite();
+  const pairs = [];
+  for (const [name, first, second] of [
+    ['Cool', '#074f76', '#633e85'],
+    ['Warm', '#a03e15', '#b43472']
+  ]) {
+    await script({ steps: [...brandSteps(first), ...brandSteps(second)] });
+    await message.fill(`${name} brand colors`);
+    const start = await mark();
+    await page().getByRole('button', { name: 'Try variations of this request' }).click();
+    await page().getByRole('menuitem', { name: 'Try 2 variations' }).click();
+    await stage().waitFor();
+    const runs = await eventually(async () => {
+      const started = (await observe({ after: start })).entries.filter((e) => e.type === 'run.started');
+      assert.equal(started.length, 2);
+      return started;
+    });
+    for (const run of runs) assert.equal((await wait(run.runId)).run.status, 'completed');
+    const ids = runs.map((r) => r.conversationId);
+    const reply = (await current()).messages.at(-1);
+    assert.equal(reply.result.summary, 'Requested 2 variations. Each has its own chat and design.');
+    assert.deepEqual(reply.result.variationIds, ids);
+    pairs.push(ids);
+    await toggle.click();
+    await stage().waitFor({ state: 'detached' });
+  }
+  const comparePair = page().getByRole('button', { name: 'Compare these variations' });
+  await eventually(async () => assert.equal(await comparePair.count(), 2));
+  await comparePair.first().click();
+  await stage().waitFor();
+  await eventually(async () =>
+    assert.deepEqual(
+      await stage()
+        .locator('.variations-card')
+        .evaluateAll((els) => els.map((el) => el.getAttribute('data-variation')).sort()),
+      [rootId, ...pairs[0]].sort()
+    )
+  );
+  await toggle.click();
+  assert.equal(await canvasHas(TEAL), true);
 
   assert.deepEqual(session.pageErrors, [], 'no page errors');
   assert.equal((await ok('session.close')).ended, 'quit');
