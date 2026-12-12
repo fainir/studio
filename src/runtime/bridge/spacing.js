@@ -743,20 +743,14 @@ const CHILDREN = Object.getOwnPropertyDescriptor(Element.prototype, 'children').
 const PARENT = Object.getOwnPropertyDescriptor(Node.prototype, 'parentElement').get;
 const holds = (p, x) => Node.prototype.contains.call(p, x);
 
-/** The smallest element holding both `x` and `y`. */
-function commonAncestor(x, y) {
-  for (let p = PARENT.call(x); p; p = PARENT.call(p)) if (holds(p, y)) return p;
-  return null;
-}
-
 /**
  * The rows of the selected placement that its splits between two repeated parts stand in (bridge.handleRows), by the
  * two parts' IDs joined with a comma: for each, the two parts as they show in one item of their list, and the box that
  * lays both out, measured as handlePartsReport measures a part. The item asked for (`item`, as partDesc names it) when
  * it is one, else the first item, in the page's order, where both show; none where the item asked for does not show
  * both. The two are one item's where the page names an item for either (its item class), and then only where it names
- * the same one for both; where it names none (a list worked out from a collection), where the smallest element holding
- * both is the box laying both out and holds no other copy of either. `asked` echoes the item asked for, `item` the one measured, `holderPart` the part
+ * the same one for both; where it names none (a list worked out from a collection), where the elements around one copy
+ * of the first that hold no other copy of it hold exactly one of the second. `asked` echoes the item asked for, `item` the one measured, `holderPart` the part
  * the box laying them out is (and `holderItem` its own item, where it repeats too).
  */
 export function handleRowsReport(desc, rows) {
@@ -771,34 +765,47 @@ export function handleRowsReport(desc, rows) {
     const all = (part) => findAll({ ...place, part }).filter((e) => partOwner(e));
     const everyA = all(a);
     const everyB = all(b);
-    const shownB = everyB.filter(rowPartShows);
-    // Each element's box laying it out, read once: the pairs below compare them.
-    const parents = new Map();
-    const parentOf = (e) => {
-      if (!parents.has(e)) parents.set(e, layoutParent(e));
-      return parents.get(e);
+    // How many copies of each part every element holds, and the last it holds: a row named by no item is the elements
+    // around one copy of the first holding no other copy of it, and the copy of the second they reach first.
+    const tally = (els) => {
+      const count = new Map();
+      const last = new Map();
+      for (const x of els)
+        for (let p = PARENT.call(x); p; p = PARENT.call(p)) {
+          count.set(p, (count.get(p) ?? 0) + 1);
+          last.set(p, x);
+        }
+      return { count, last };
+    };
+    let tallies = null;
+    const unnamedPartner = (ea) => {
+      tallies ??= { a: tally(everyA), b: tally(everyB) };
+      for (let p = PARENT.call(ea); p && tallies.a.count.get(p) === 1; p = PARENT.call(p)) {
+        const n = tallies.b.count.get(p) ?? 0;
+        if (n > 1) return null;
+        if (n === 1) return tallies.b.last.get(p);
+      }
+      return null;
     };
     for (const ea of everyA) {
       const owner = partOwner(ea);
       const item = partItemOf(ea, owner, a);
       if (row.item && item !== row.item) continue;
       if (!rowPartShows(ea)) continue;
-      const eb = shownB.find((e) => {
-        if (partOwner(e) !== owner) return false;
-        const other = partItemOf(e, owner, b);
-        if (item || other) return item === other;
-        // Named by no item: laid out by one box, the smallest element holding both holding no other copy of either.
-        if (parentOf(e) !== parentOf(ea)) return false;
-        const both = commonAncestor(ea, e);
-        return !!both && everyA.filter((x) => holds(both, x)).length === 1 && everyB.filter((x) => holds(both, x)).length === 1;
-      });
+      let eb;
+      if (item) eb = everyB.find((e) => partOwner(e) === owner && partItemOf(e, owner, b) === item && rowPartShows(e));
+      else {
+        // Named by no item: the one copy of the second sharing the smallest box around it with no other of either.
+        const e = unnamedPartner(ea);
+        eb = e && partOwner(e) === owner && !partItemOf(e, owner, b) && rowPartShows(e) ? e : undefined;
+      }
       if (!eb) continue;
       const pa = handlePartOf(ea, seen);
       const pb = handlePartOf(eb, seen);
       if (!pa || !pb) continue;
       // The box laying the two out within the placement: none where they sit in different boxes, or it lays out no box.
-      const holder = parentOf(ea);
-      const shared = holder && holder === parentOf(eb) && holds(owner, holder) ? holder : null;
+      const holder = layoutParent(ea);
+      const shared = holder && holder === layoutParent(eb) && holds(owner, holder) ? holder : null;
       const ph = shared ? handlePartOf(shared, seen) : null;
       // The part it is, where its author marked one: its own styles may lay the row out instead.
       const marked = ph && partOwner(shared) === owner ? partDesc(shared) : null;

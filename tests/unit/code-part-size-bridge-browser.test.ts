@@ -69,6 +69,9 @@ ul{margin:0;padding:0}
 <div style="display: contents" data-so-ctx="page:p" data-so-node="wrapped" data-so-code="true">
   <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy" style="display:contents;visibility:hidden"><span style="display:block;width:100px;height:20px"></span></div><div class="so-part--rowPicture" style="width:200px;height:20px"></div></li><li style="display:flex;width:400px;height:auto"><div id="fo2c" class="so-part--rowCopy" style="display:contents"><span style="display:block;width:100px;height:20px"></span></div><div id="fo2p" class="so-part--rowPicture" style="width:200px;height:20px"></div></li></ul>
 </div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="cells" data-so-code="true">
+  <ul><li style="display:flex;width:400px;height:auto"><div><div class="so-part--rowCopy" style="width:100px;height:20px"></div></div></li><li style="display:flex;width:400px;height:auto"><div><div id="c2c" class="so-part--rowCopy" style="width:100px;height:20px"></div></div><div><div id="c2p" class="so-part--rowPicture" style="width:200px;height:20px"></div></div></li></ul>
+</div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="zero" data-so-code="true">
   <div style="display:grid;grid-template-columns:100px 100px;width:0;height:0;overflow:visible"><div id="z1c" class="so-part--rowCopy" style="height:20px"></div><div id="z1p" class="so-part--rowPicture" style="height:20px"></div></div>
 </div>
@@ -302,6 +305,11 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     expect(wrapped.b.box).toMatchObject(await box('fo2p'));
     expect(wrapped.a.box.y).toBe(wrapped.b.box.y);
     expect(wrapped.a.box.width).toBe(100);
+    // Each in a cell of its own within the row: still that row's two, with no one box laying them out.
+    const cells = (await rowsFor('cells', ask()))['rowCopy,rowPicture'];
+    expect(cells.a.box).toMatchObject(await box('c2c'));
+    expect(cells.b.box).toMatchObject(await box('c2p'));
+    expect(cells.holder).toBeUndefined();
     // Malformed asks are left out; none asked, none reported.
     const sparse = new Array(2);
     sparse[1] = 'rowPicture';
