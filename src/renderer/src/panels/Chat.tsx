@@ -320,7 +320,7 @@ import { startDictation } from '../lib/dictation/session';
 import { CorrectionLearner } from '../lib/dictation/learning';
 import { correctionKnown, dictationNow, saveCorrection } from '../lib/dictation/words';
 import { DEFAULT_DICTATION_SETTINGS } from '@shared/dictation';
-import { contentModeOn } from '@shared/content-mode';
+import { CONTENT_MODE_UNLOCK, contentModeOn } from '@shared/content-mode';
 import { formDestinationLookup } from '@engine/form-destinations';
 import './Chat.css';
 
@@ -1476,7 +1476,11 @@ export function Chat() {
     ? 'This project is open read-only here, so its directions can’t be tried.'
     : clearingHistory
       ? 'The conversation history is being cleared.'
-      : null;
+      : contentModeOn(snap?.state)
+        ? CONTENT_MODE_UNLOCK
+        : !configured
+          ? 'Set up an AI provider to try a direction.'
+          : null;
   // The replies a branch is counted against are settled: a new message, not each streamed word, can change what is made.
   const directionMade = useMemo(
     () => directionBranches(conversation ?? null, conversationList),

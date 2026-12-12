@@ -47,15 +47,21 @@ export function DesignDirections({ m }: { m: ChatMessage }) {
   if (!cards.length) return null;
   const ids = cards.map((d) => d.id);
   const anyBusy = !!actions && ids.some((id) => actions.busy.has(directionKey(m.id, id)));
-  const allMade = !!actions && ids.every((id) => actions.branches.has(directionKey(m.id, id)));
+  // The first comparison can start several requests. Comparing again reuses the branches already there.
+  const missing = ids.filter((id) => !actions?.branches.has(directionKey(m.id, id))).length;
+  const allMade = missing === 0;
+  const requests = allMade ? 'No new AI requests' : `Sends ${missing} AI request${missing === 1 ? '' : 's'}`;
+  const unavailable = anyBusy ? COMPARE_BUSY : allMade ? null : actions?.blocked;
   const compare = () => {
     if (!actions) return;
-    if (anyBusy) return toast(COMPARE_BUSY, 'info');
-    if (actions.blocked && !allMade) return toast(actions.blocked, 'info');
+    if (unavailable) return toast(unavailable, 'info');
     actions.branch(m.id, ids, true);
   };
   return (
     <section className="directions" aria-label="Design directions">
+      {actions && !allMade && (
+        <p className="direction-note">{actions.blocked ?? 'Each new direction edits a separate copy of the whole site.'}</p>
+      )}
       <ol className="direction-list">
         {cards.map((d) => (
           <DirectionCard key={d.id} m={m} d={d} actions={actions} />
@@ -65,23 +71,27 @@ export function DesignDirections({ m }: { m: ChatMessage }) {
         <Tooltip
           label="Compare all directions"
           state={
-            anyBusy
-              ? COMPARE_BUSY
-              : actions.blocked && !allMade
-                ? actions.blocked
-                : allMade
-                  ? 'Show every direction’s variation side by side'
-                  : 'Try every direction as a variation and show them side by side as they are made'
+            unavailable ||
+            (allMade
+              ? 'No new AI requests. Show the existing variations side by side.'
+              : `${requests} to try the remaining directions on separate copies of the whole site. Shows all variations side by side.`)
           }
         >
           <button
             type="button"
             className="btn btn-sm direction-compare"
-            aria-disabled={anyBusy || (!!actions.blocked && !allMade) || undefined}
+            aria-disabled={unavailable ? true : undefined}
             aria-busy={anyBusy || undefined}
             onClick={compare}
           >
-            <Columns3 aria-hidden="true" /> Compare all directions
+            <span>
+              <Columns3 aria-hidden="true" /> Compare all directions
+            </span>
+            {!unavailable && (
+              <span className="direction-requests" aria-hidden="true">
+                {requests}
+              </span>
+            )}
           </button>
         </Tooltip>
       )}
@@ -149,29 +159,36 @@ function DirectionCard({ m, d, actions }: { m: ChatMessage; d: DesignDirection; 
         </div>
       </dl>
       {actions && (
-        <Tooltip
-          state={
-            made
-              ? working
-                ? `${working}. Open the variation of “${d.title}”, a branch of this conversation`
-                : `Open the variation of “${d.title}”, a branch of this conversation`
-              : busy
-                ? `“${d.title}” is being started as a variation`
-                : (actions.blocked ?? `Try “${d.title}” as a variation, in a branch of this conversation that starts at this reply`)
-          }
-        >
-          <button
-            type="button"
-            className="btn btn-sm direction-branch"
-            data-branch={made ?? undefined}
-            aria-disabled={(!made && (busy || !!actions.blocked)) || undefined}
-            aria-busy={busy || undefined}
-            onClick={press}
+        <div className="direction-action">
+          <Tooltip
+            state={
+              made
+                ? working
+                  ? `${working}. Open the variation of “${d.title}”, a branch of this conversation`
+                  : `Open the variation of “${d.title}”, a branch of this conversation`
+                : busy
+                  ? `“${d.title}” is being started as a variation`
+                  : (actions.blocked ?? `Sends 1 AI request to try “${d.title}” on a copy of the whole site in a branch from this reply.`)
+            }
           >
-            {made ? <MessagesSquare aria-hidden="true" /> : busy ? <Spinner decorative /> : <GitBranch aria-hidden="true" />}
-            {made ? 'Open variation' : busy ? 'Starting variation…' : 'Try this direction'}
-          </button>
-        </Tooltip>
+            <button
+              type="button"
+              className="btn btn-sm direction-branch"
+              data-branch={made ?? undefined}
+              aria-disabled={(!made && (busy || !!actions.blocked)) || undefined}
+              aria-busy={busy || undefined}
+              onClick={press}
+            >
+              {made ? <MessagesSquare aria-hidden="true" /> : busy ? <Spinner decorative /> : <GitBranch aria-hidden="true" />}
+              {made ? 'Open variation' : busy ? 'Starting variation…' : 'Try this direction'}
+            </button>
+          </Tooltip>
+          {!made && !busy && !actions.blocked && (
+            <span className="direction-requests" aria-hidden="true">
+              1 AI request
+            </span>
+          )}
+        </div>
       )}
     </li>
   );

@@ -259,7 +259,7 @@ import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@pipeline/developer-mode';
 import type { MotionAt, MotionCheckResult } from '@shared/motion-check';
 import { changedMotionCode, MAX_MOTION_CHECKS, motionFindings, motionPlacement } from './motion-check';
-import { contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
+import { CONTENT_MODE_UNLOCK, contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
 import {
   formRoutingPrompt,
   formRoutingQuestion,
@@ -1825,6 +1825,9 @@ export class Orchestrator extends ConversationStore {
     const late = changed();
     if (late) return refuse(late);
     if (session.readOnly) return refuse(session.readOnly.reason);
+    // A direction is a whole-site redesign, even when the card came from a read-only question.
+    // Existing branches can still be read when the author has since locked the design.
+    if (contentModeOn(session.state)) return refuse(CONTENT_MODE_UNLOCK);
     if (!this.deps.variation || !session.directionSeed || !session.branchNow)
       return refuse('Design directions can’t be tried in this project.');
     if (this.generation !== generation) return refuse('The AI was stopped, so no direction was tried.');

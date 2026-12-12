@@ -155,5 +155,4 @@ export function directionContext(asked: ChatContext | undefined, state: ProjectS
 }
 
 /** A reply whose design directions came with no words of their own (#5179): what it says above its cards. */
-export const directionsIntro = (count: number): string =>
-  `Here are ${count} design directions to choose from. Branch one to try it as a variation, or compare them all side by side.`;
+export const directionsIntro = (count: number): string => `Here are ${count} design directions. Try one or compare them side by side.`;

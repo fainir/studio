@@ -679,6 +679,30 @@ describe('Design direction branches (#5179)', () => {
     expect((await env.orch.loadConversations()).list.filter((c) => c.lineage?.directionId === ids[0])).toHaveLength(1);
   });
 
+  it('opens existing directions but never sends a new design brief after the project enters Content mode', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    env.adapters.push(takes(env.session.state, 'Quiet take', null));
+    const first = await env.orch.branchDirections(parent, reply, [ids[0]]);
+    const child = first.branches![0].conversationId;
+    await until(() => !env.orch.busy, 'the first variation to end');
+    expect((await env.session.setEditingMode('content')).ok).toBe(true);
+    const left = (await env.orch.loadConversations()).list.map((c) => c.id);
+    const existing = { directionId: ids[0], conversationId: child, existing: true };
+    expect(await env.orch.branchDirections(parent, reply, [ids[0]])).toEqual({ ok: true, branches: [existing] });
+    expect(await env.orch.branchDirections(parent, reply, [ids[1]])).toEqual({
+      ok: false,
+      message: expect.stringContaining('Content mode')
+    });
+    expect(await env.orch.branchDirections(parent, reply, ids)).toEqual({
+      ok: true,
+      branches: [existing],
+      message: expect.stringContaining('Content mode')
+    });
+    expect((await env.orch.loadConversations()).list.map((c) => c.id)).toEqual(left);
+    expect(env.orch.busy).toBe(false);
+  });
+
   it('compares all: the branches missing are made from one design, beside the one made before', async () => {
     const env = await setup();
     const { parent, reply, ids } = await proposed(env);

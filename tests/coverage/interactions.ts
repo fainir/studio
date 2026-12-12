@@ -6212,7 +6212,7 @@ export const INTERACTIONS: Interaction[] = [
     start: 'A conversation in the chat, asking for visual directions, design ideas or different looks for the site',
     routes: ['chat:Try this direction', 'chat:Open variation', 'chat:Compare all directions'],
     outcome:
-      'The reply carries two or three direction cards (a name, a rationale, colour swatches, heading and body fonts, and the layout it stresses), kept through a reload and a fork; Try this direction forks the conversation from that reply, named after the card, and tries its direction on a draft of its own, Open variation goes to the branch made before rather than making another, and Compare all directions branches every card from one design and opens Design Variations on them; an ordinary reply shows no cards',
+      'The reply keeps its proposed directions through a reload and a fork. Each new direction uses one request on a separate copy of the whole site. The cards show how many requests a comparison will start. Existing variations open without another request, even when Content mode prevents trying a new design.',
     scenario: 'Business starter · scripted model',
     proof: [
       { test: 'tests/unit/design-directions.test.ts', kind: 'unit' },
@@ -6221,12 +6221,13 @@ export const INTERACTIONS: Interaction[] = [
         kind: 'unit',
         step: 'compares all: the branches missing are made from one design, beside the one made before'
       },
-      { test: 'tests/unit/chat-directions-browser.test.ts', kind: 'unit' }
+      { test: 'tests/unit/chat-directions-browser.test.ts', kind: 'unit' },
+      { test: 'tests/e2e/design/branching-studio.mjs', kind: 'design' }
     ],
     gaps: [
       {
         missing:
-          'No e2e script asks the built app for design directions, clicks a card’s Try this direction or Compare all directions, or watches Design Variations open on the branches',
+          'The design capture seeds the cards, then tries one, compares all three and reopens the comparison. Only unit tests ask a model adapter to propose the cards.',
         owner: 'assistant'
       }
     ]

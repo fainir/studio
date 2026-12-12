@@ -713,6 +713,8 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await panel.innerText()).toContain('Working notes');
     await page!.keyboard.press('ArrowRight');
     expect(await panel.innerText()).toContain('Hand off');
+    expect(await panel.innerText()).toContain('Each uses one AI request.');
+    expect(await panel.innerText()).toContain('each one you try edits a separate copy of the whole site');
     expect(await panel.innerText()).toContain('Switching branches also switches designs');
     await page!.keyboard.press('Escape');
     await expect.poll(focused).toBe('Chat guide');

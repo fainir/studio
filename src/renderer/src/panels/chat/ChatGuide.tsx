@@ -12,7 +12,8 @@ import {
   NotebookPen,
   Paperclip,
   Plus,
-  Settings
+  Settings,
+  Shuffle
 } from 'lucide-react';
 import { contentModeOn } from '@shared/content-mode';
 import { Modal, Segmented } from '../../components/ui';
@@ -141,10 +142,15 @@ export function ChatGuideDialog({ onClose }: { onClose: () => void }) {
             Choose <strong>Branch</strong> under a reply to copy the chat up to that point. Branch from the latest reply to include recent
             manual edits, or an earlier reply to try the design as it was then.
           </Tip>
+          {!contentOnly && (
+            <Tip icon={<Shuffle />} title="Ask for alternatives">
+              In Edit, use <strong>Try variations</strong> beside Send for two or three takes on the same request. Each uses one AI request.
+              If a reply offers design directions, each one you try edits a separate copy of the whole site.
+            </Tip>
+          )}
           <Tip icon={<Columns3 />} title="Compare before choosing">
             {contentOnly ? 'Unlock design editing to switch designs.' : 'Switching branches also switches designs.'} Open{' '}
-            <strong>Compare designs</strong> to see them side by side. {!contentOnly && 'Use a whole design or choose individual changes. '}
-            Trying multiple variations sends a request for each.
+            <strong>Compare designs</strong> to see them side by side. {!contentOnly && 'Use a whole design or choose individual changes.'}
           </Tip>
           <Tip icon={<CornerLeftUp />} title="Pass an idea to the parent chat">
             <strong>Hand off</strong> mentions the branch in its parent’s draft, or in a new chat if the parent was deleted. Tell the AI

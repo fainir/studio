@@ -139,7 +139,7 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'partial', mode: 'edit' });",
   '  }),',
   // The live turn's end as main sends it (#1998): its status first, then the turn with its result.
-  "  ended: (status) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status, mode: 'ask' })),",
+  "  ended: (status, mode = 'ask') => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status, mode })),",
   "  result: (result, model) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text: 'Done.', model: model ?? { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' }, result: { status: 'no-changes', summary: 'Done.', changes: [], validation: [], checks: [], canUndo: false, ask: true, ...result } } })),",
   // The live turn names the model it went to, as main sends it once the model is set up.
   "  reached: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), model: { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' } } })),",
@@ -2237,12 +2237,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     const branchOf = (title: string) => card(title).locator('.direction-branch');
 
     it('shows a reply’s cards, branches a card once however often it is pressed, then opens its branch, and compares them all', async () => {
-      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate("so.ended('no-changes', 'edit')");
       await page.evaluate(
-        (c) => (globalThis as unknown as { so: { result(r: object): void } }).so.result({ summary: 'Two to try.', directions: c }),
+        (c) =>
+          (globalThis as unknown as { so: { result(r: object): void } }).so.result({ summary: 'Two to try.', directions: c, ask: false }),
         CARDS
       );
       await expect.poll(() => page.locator('[data-message-id="m_live"] .direction').count()).toBe(2);
+      expect(await page.locator('[data-message-id="m_live"] .reply-outcome-label').innerText()).toBe('2 directions proposed');
       expect(await branchOf('Quiet Modernism').innerText()).toBe('Try this direction');
       // Main takes its time: the button says so, and a second press asks nothing more of it.
       await page.evaluate(() => {
@@ -2312,6 +2314,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         (c) => (globalThis as unknown as { so: { result(r: object): void } }).so.result({ summary: 'Two to try.', directions: c }),
         CARDS
       );
+      expect(await page.locator('[data-message-id="m_live"] .reply-outcome-label').innerText()).toBe('Answered, site unchanged');
       await page.evaluate(() => {
         const w = globalThis as unknown as { answers: Record<string, unknown>; releaseBranch: (r: unknown) => void };
         w.answers['ai.branchDirections'] = new Promise((r) => (w.releaseBranch = r));
