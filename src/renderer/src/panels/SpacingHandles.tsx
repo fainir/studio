@@ -485,10 +485,9 @@ export function SpacingHandles({
       // The two parts, and the part holding them: its grid's tracks, and the row they share with the gap between them. A
       // split between two parts repeated for each item of a list stands in one of their rows, as the page measured it.
       const everyRow = splitList(sel.def, h) !== undefined;
-      const measured = everyRow ? splitRowMeasured(h, handleRows) : handleParts ? splitMeasured(h, handleParts) : null;
-      const plan = measured
-        ? planVariableHandle(sel.def, sel.inst, selection.owner, h, scope, shown, 'row' in measured ? measured.row : undefined)
-        : null;
+      const inRow = everyRow ? splitRowMeasured(h, handleRows) : null;
+      const measured = everyRow ? inRow : handleParts ? splitMeasured(h, handleParts) : null;
+      const plan = measured ? planVariableHandle(sel.def, sel.inst, selection.owner, h, scope, shown, inRow?.row) : null;
       if (!plan || !measured) return;
       const { a, b, holder } = measured;
       // Numbered by its place among the component's handles, not among those shown: a layout switch that offers other

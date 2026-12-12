@@ -436,18 +436,25 @@ them:
     line's share of `of`.
   - `"space"`: the two share what is left of `part`'s row after the gap between them, `between[0]` taking
     `value / of` of it (`flex: 0 0 calc((100% - gap) * value / of)`, say). The divider stands in the middle of the gap.
-- `between` names two different parts, neither `root`, neither repeated per item of a list (a split is between two parts
-  shown once), and neither declaring `columnSpan` or `columnStart`, which would fight the split over the same columns.
+- `between` names two different parts, neither `root`, both shown once or both repeated for each item of the same list
+  (`list`), and neither declaring `columnSpan` or `columnStart`, which would fight the split over the same columns.
+  For two repeated parts (a picture beside its copy in each row of alternating features), `part` is still shown once,
+  usually the list's own (`rows`), so every row takes the same share; `tracks` and `space` then read the box that lays
+  out each row's two parts (their shared parent, `.alternating__row` say) rather than `part`. Give both parts their item
+  class (`so_oi?.[item.id]?.copy`) so the divider can pair them in one row.
 - `label` (up to 60 characters) is required. A variable is bound by one handle at most, and a section has at most 8.
 - `variants` (optional) names the variant options it belongs to, by axis, beside its variable's own (below).
 
 The divider shows while the placement or any part a handle names is selected, wherever the two parts sit side by side on
 the page (overlapping down it and not across it); it can be taken anywhere along the taller part's height, its grip drawn
-at the middle. It is not drawn where the placement's own styles or Custom CSS lay out what the split drives at the size
+at the middle. A split between two repeated parts is drawn in one row: with a part of that list selected, in the row it is
+in, and otherwise in the first row that shows both. A row whose two are stacked, or that hides one, draws none; a row
+whose own styles lay out what the split drives draws none either, while the others still do. Dragging it moves every row
+together, and its readout says so ("Copy 5 and Picture 7, for every row"). It is not drawn where the placement's own styles or Custom CSS lay out what the split drives at the size
 shown (`part`'s columns, a part's place on them, or for `space` a part's own width), nor where another value would win at
 the size shown. A first part shown on the right (a right-to-left page, a layout that puts it second) is read from its own
 side. The page shows each value as it goes, the readout names each part's share in the order they stand on the page
-("Picture 7 · Copy 5") and the preset it is, and letting go saves one edit at the size being edited, as the other handles
+("Picture 7 and Copy 5") and the preset it is, and letting go saves one edit at the size being edited, as the other handles
 do. A gutter a split stands in offers no gap handle of its own. Focused, the arrow keys move it a value, Home and End to
 the lowest and highest it reaches, Enter saves and Escape puts it back.
 
