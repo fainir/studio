@@ -2564,6 +2564,7 @@ export function Chat() {
   const focusComposer = () => requestAnimationFrame(() => taRef.current?.focus());
   /** The command the composer holds, which its buttons run rather than sending. */
   const command = slashCommand(composerText);
+  const commandLabel = command ? `Run ${composerText.trim().split(/\s/, 1)[0]}` : '';
   const draftAim =
     hasDraft && !askMode && !command && scopeNow && !requestsUnavailable ? draftTarget(scope, scopeNow.value, scopeNow.chip) : null;
   const changedTarget = useDraftTarget(
@@ -3821,7 +3822,7 @@ export function Chat() {
   // Only the latest switch shows, and a thread whose request is still going is shown as main has it (openThread).
   const show = (
     pending: Parameters<typeof openThread>[0],
-    unsent?: (c: NonNullable<typeof conversation>) => ReturnType<typeof carryChatDraft>,
+    unsent?: Parameters<typeof openThread>[2],
     asked: Element | null = document.activeElement
   ) =>
     void openThread(pending, opening, unsent).then(
@@ -4254,12 +4255,12 @@ export function Chat() {
     try {
       const ok = await confirmDialog({
         title: 'Start a new conversation?',
-        body: 'The chat is cleared so the AI starts fresh, without this conversation’s messages.',
+        body: 'The new chat starts without this conversation’s messages.',
         details: [
           { kind: 'keep', text: 'This conversation stays in the conversation list.' },
           { kind: 'keep', text: 'Changes the AI made to your site stay, and you can still undo them.' }
         ],
-        confirmLabel: 'Clear chat'
+        confirmLabel: 'Start new chat'
       });
       // Cancelled, or the project or the conversation changed while the question was open.
       if (ok !== true || !stillOpen() || getState().conversation?.id !== from) return;
@@ -4412,6 +4413,18 @@ export function Chat() {
     const from = shown.id;
     const question = askingKey;
     const ran = question ? getState().chatAnswer.text : draftFor(getState().chatDrafts, from);
+    // /new works like New, including while the previous chat is busy. Leave attached files with their
+    // draft and remove only the command, only after the new chat opens.
+    if (name === 'new') {
+      if (question || waiting) return toast('Answer the question or stop the request first.', 'info');
+      if (newBlocked) return toast(newBlocked, 'info');
+      if (!shown.messages.length && !shown.named && !images.length && !shots.length && !textFiles.length && !attachedCopy)
+        return toast('This conversation is new already.', 'info');
+      return show(api.ai.newConversation(), () => {
+        const drafts = getState().chatDrafts;
+        return draftFor(drafts, from) === ran ? { chatDrafts: withDraft(drafts, from, '') } : {};
+      });
+    }
     // Only the words that ran: the author may have written on, or moved to another conversation, while they did.
     const spent = () => {
       if (question) setAnswerBox((b) => (b.key === question && b.text === ran ? { key: b.key, text: '' } : b));
@@ -6173,7 +6186,23 @@ export function Chat() {
               </Tooltip>
             )}
             {!asking && conversation && <DictationButton dictation={dictation} state={dictationState} />}
-            {asking ? (
+            {command ? (
+              <Tooltip label={commandLabel} state="Runs in the editor without sending a message to the AI">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  aria-label={commandLabel}
+                  disabled={switching}
+                  onClick={(e) => {
+                    if (e.detail > 1) return;
+                    dictation.cancel();
+                    runCommand(command);
+                  }}
+                >
+                  Run
+                </button>
+              </Tooltip>
+            ) : asking ? (
               <Tooltip label="Send answer">
                 <button
                   className="send-btn"
@@ -6182,7 +6211,6 @@ export function Chat() {
                   onClick={(e) => {
                     // The second click of a double click would land on Send once the question is answered.
                     if (e.detail > 1) return;
-                    if (command) return runCommand(command);
                     void answer(asking, answerText, true);
                     focusComposer();
                   }}
@@ -6205,11 +6233,10 @@ export function Chat() {
                 >
                   <button
                     className="send-btn queue-btn"
-                    disabled={!draft.trim() || !!changedTarget || (!command && (sending || steering || waiting || dropping))}
+                    disabled={!draft.trim() || !!changedTarget || sending || steering || waiting || dropping}
                     onClick={(e) => {
                       if (e.detail > 1) return;
                       dictation.cancel();
-                      if (command) return runCommand(command);
                       queueDraft();
                     }}
                   >
@@ -6234,11 +6261,10 @@ export function Chat() {
                 >
                   <button
                     className="send-btn queue-btn steer-btn"
-                    disabled={!draft.trim() || !!changedTarget || (!command && (sending || steering || dropping || !canSteer))}
+                    disabled={!draft.trim() || !!changedTarget || sending || steering || dropping || !canSteer}
                     onClick={(e) => {
                       if (e.detail > 1) return;
                       dictation.cancel();
-                      if (command) return runCommand(command);
                       void steerDraft();
                     }}
                   >
@@ -6316,25 +6342,24 @@ export function Chat() {
                   state={
                     changedTarget
                       ? 'Choose where to apply this draft first'
-                      : running && !command
+                      : running
                         ? 'You can send once the request in the other conversation finishes'
                         : undefined
                   }
                 >
                   <button
                     className="send-btn"
-                    disabled={!draft.trim() || !!changedTarget || switching || (!command && (running || sending || steering))}
+                    disabled={!draft.trim() || !!changedTarget || switching || running || sending || steering}
                     aria-label={
-                      running && !command
+                      running
                         ? 'Send (available when the other conversation’s request finishes)'
-                        : chatVariations && !askMode && !command
+                        : chatVariations && !askMode
                           ? 'Try 2 variations'
                           : 'Send'
                     }
                     onClick={(e) => {
                       if (e.detail > 1) return;
                       dictation.cancel();
-                      if (command) return runCommand(command);
                       void send(undefined, undefined, chatVariations && !askMode ? { variations: 2 } : undefined);
                     }}
                   >

@@ -1,14 +1,16 @@
 /**
  * The AI composer's built-in commands (#4542). Each runs in the editor and never reaches the AI provider, and only on
  * its own: a command word followed by anything else (`/export these notes`) is an ordinary message. The one exception
- * is a command that takes a name (`/fork Coastal palette`, #5173): what follows its word is the name.
+ * is a command that takes a name (`/branch Coastal palette`, #5173): what follows its word is the name.
  */
 export const SLASH_COMMANDS = [
-  { name: 'clear', text: '/clear', description: 'Start a new conversation' },
+  { name: 'new', text: '/new', description: 'Start a new conversation and keep this one' },
+  { name: 'clear', text: '/clear', description: 'Confirm a fresh start and keep this chat', typedOnly: true },
   { name: 'find', text: '/find', description: 'Search this conversation' },
   { name: 'export', text: '/export', description: 'Copy the chat as Markdown' },
   { name: 'compare', text: '/compare', description: 'Compare this conversation’s variations side by side' },
-  { name: 'fork', text: '/fork', description: 'Branch from the last finished reply, with an optional name', named: true }
+  { name: 'fork', text: '/branch', description: 'Branch from the last finished reply, with an optional name', named: true },
+  { name: 'fork', text: '/fork', description: 'Branch from the last finished reply, with an optional name', named: true, typedOnly: true }
 ] as const;
 
 export type SlashCommand = (typeof SLASH_COMMANDS)[number];
@@ -38,5 +40,8 @@ export function slashArgument(text: string): string {
 
 /** The commands the composer's menu offers: those a draft that is nothing but `/` and the start of a name could become. */
 export function slashMatches(draft: string): readonly SlashCommand[] {
-  return draft.startsWith('/') ? SLASH_COMMANDS.filter((c) => c.text.startsWith(draft)) : [];
+  // List each action once with the same words as the header and the reply. Typing a specific verb
+  // also offers /clear (with a confirmation) and /fork, so completion keeps the word being typed.
+  if (!draft.startsWith('/')) return [];
+  return SLASH_COMMANDS.filter((c) => c.text.startsWith(draft) && (draft !== '/' || !('typedOnly' in c)));
 }

@@ -875,6 +875,20 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live']]);
   });
 
+  it('starts a new chat with /new and keeps the previous thread free of command text', async () => {
+    await page.evaluate('so.done()');
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await box.fill('/new');
+    expect(await page.getByRole('button', { name: 'Send', exact: true }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Run /new' }).click();
+    await page.waitForFunction("so.shown() === 'c_new'");
+    expect(await page.evaluate("so.draft('c_r')")).toBe('');
+    expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    expect(await page.evaluate('so.confirming()')).toBeNull();
+    expect(await box.inputValue()).toBe('');
+  });
+
   it('never sends `/clear` to the AI: it starts a new conversation once confirmed, and says why while a request runs (#1356)', async () => {
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
     // While the request runs, nothing is cleared or asked, and the chat says why; the text stays in the box.
@@ -905,8 +919,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([]);
     expect(await page.evaluate("so.draft('c_r')")).toBe('/clear');
     await page.evaluate('so.idle()');
-    // Confirmed, from the Send button: a new conversation, with the earlier one left without the command as its draft.
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    // Confirmed, from the Run button: a new conversation, with the earlier one left without the command as its draft.
+    await page.getByRole('button', { name: 'Run /clear', exact: true }).click();
     await page.waitForFunction('so.confirming() !== null');
     await page.evaluate('so.confirm(true)');
     await page.waitForFunction("so.shown() === 'c_new'");
@@ -962,28 +976,28 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     const selected = () => menu.getByRole('option', { selected: true }).locator('.slash-name').textContent();
     await box.pressSequentially('/');
     expect(await menu.getByRole('option').allTextContents()).toEqual([
-      '/clearStart a new conversation',
+      '/newStart a new conversation and keep this one',
       '/findSearch this conversation',
       '/exportCopy the chat as Markdown',
       '/compareCompare this conversation’s variations side by side',
-      '/forkBranch from the last finished reply, with an optional name'
+      '/branchBranch from the last finished reply, with an optional name'
     ]);
-    expect(await selected()).toBe('/clear');
+    expect(await selected()).toBe('/new');
     expect(await box.getAttribute('aria-activedescendant')).toBe(await menu.getByRole('option').first().getAttribute('id'));
     // The arrows wrap both ways.
     await box.press('ArrowUp');
-    expect(await selected()).toBe('/fork');
+    expect(await selected()).toBe('/branch');
     await box.press('ArrowDown');
     await box.press('ArrowDown');
     expect(await selected()).toBe('/find');
     expect(await box.getAttribute('aria-activedescendant')).toBe(await menu.getByRole('option').nth(1).getAttribute('id'));
     await box.press('ArrowUp');
-    expect(await selected()).toBe('/clear');
+    expect(await selected()).toBe('/new');
     // A menu typed afresh starts at its first row, whatever the last one was on.
     await box.press('ArrowUp');
     await box.press('Backspace');
     await box.pressSequentially('/');
-    expect(await selected()).toBe('/clear');
+    expect(await selected()).toBe('/new');
     await box.press('ArrowDown');
     // Tab writes the name in and puts the menu away, running nothing.
     await box.press('Tab');
@@ -1045,7 +1059,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
           };
         }))()`);
       expect(rows.map((r) => r.text)).toEqual([
-        'Start a new conversation',
+        'Start a new conversation and keep this one',
         'Search this conversation',
         'Copy the chat as Markdown',
         'Compare this conversation’s variations side by side',
@@ -1056,7 +1070,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(rows.at(-1)!.lines).toBeGreaterThan(1);
     });
 
-  it('runs `/find` and `/export` in the editor, from the menu, Enter or Send, and never asks the AI (#4542)', async () => {
+  it('runs `/find` and `/export` in the editor, from the menu, Enter or Run, and never asks the AI (#4542)', async () => {
     await page.evaluate('so.done()');
     await page.evaluate(
       "window.copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => (window.copied.push(t), Promise.resolve()) } })"
@@ -1080,7 +1094,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate<string[]>('so.toasts()')).toContain('Copied the conversation as Markdown.');
     // The whole command, sent with the button.
     await box.fill(' /export ');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('button', { name: 'Run /export', exact: true }).click();
     await page.waitForFunction("window.copied.length === 2 && so.draft('c_r') === ''");
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
     // Enter with no menu open runs it too.
@@ -1113,7 +1127,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   it('runs a command while a request goes on rather than queueing it, and keeps it when it can’t run (#4542)', async () => {
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
     await box.fill('/find');
-    await page.getByRole('button', { name: 'Queue' }).click();
+    await page.getByRole('button', { name: 'Run /find' }).click();
     await page.getByRole('textbox', { name: 'Find in this conversation' }).waitFor();
     expect(await page.evaluate('so.queued()')).toBeNull();
     // A clipboard that refuses leaves the command to try again.
@@ -1137,7 +1151,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   it('runs a command typed where an answer goes, and never answers with it (#4542)', async () => {
     await page.evaluate('so.ask()');
     const answer = page.getByRole('textbox', { name: 'Your answer', exact: true });
-    for (const press of [() => answer.press('Enter'), () => page.getByRole('button', { name: 'Send answer' }).click()]) {
+    for (const press of [() => answer.press('Enter'), () => page.getByRole('button', { name: 'Run /find' }).click()]) {
       await answer.fill('/find');
       await press();
       await page.getByRole('textbox', { name: 'Find in this conversation' }).waitFor();
@@ -1226,6 +1240,24 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         `{ const s=so.state('snapshot'); so.patch({snapshot:{...s,aiBusy:false,state:{...s.state,manifest:{...s.state.manifest,editingMode:'content'}}}}) }`
       );
       expect(await note.innerText()).toContain('Unlock design editing');
+    });
+
+    it('runs a named /branch from the keyboard without sending a prompt', async () => {
+      await page.evaluate('so.done()');
+      await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), FORK);
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.pressSequentially('/br');
+      await box.press('Tab');
+      expect(await box.inputValue()).toBe('/branch');
+      await box.pressSequentially(' Coastal palette');
+      expect(await page.getByRole('button', { name: 'Run /branch' }).count()).toBe(1);
+      await box.press('Enter');
+      await page.waitForFunction("so.shown() === 'c_fork'");
+      expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([
+        ['c_r', 'w', { title: 'Coastal palette', requireDesign: true }]
+      ]);
+      expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+      expect(await page.evaluate("so.draft('c_r')")).toBe('');
     });
 
     it('forks from `/fork` with a name, from the latest reply, opens the fork and never asks the AI', async () => {
@@ -2334,10 +2366,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate('so.ask()');
     const box = page.getByRole('textbox', { name: 'Your answer', exact: true });
     await box.fill('/clear');
-    // Enter and Send answer each say why, and neither answers.
+    // Enter and Run each say why, and neither answers.
     await box.press('Enter');
     expect(await page.evaluate<string[]>('so.toasts()')).toEqual([expect.stringContaining('waiting for your answer')]);
-    await page.getByRole('button', { name: 'Send answer' }).click();
+    await page.getByRole('button', { name: 'Run /clear' }).click();
     expect(await page.evaluate<string[]>('so.toasts()')).toHaveLength(2);
     expect(await page.evaluate("so.calls('ai.answer')")).toEqual([]);
     expect(await page.evaluate('so.confirming()')).toBeNull();
@@ -2871,9 +2903,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await sends()).toEqual([]);
     });
 
-    it('treats `/clear` as the command from the Queue button too, never queuing it', async () => {
+    it('treats `/clear` as the command from the Run button during a request too, never queuing it', async () => {
       await box().fill('/clear');
-      await page.getByRole('button', { name: 'Queue' }).click();
+      await page.getByRole('button', { name: 'Run /clear' }).click();
       expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(expect.stringContaining('once the AI finishes'));
       expect(await page.evaluate('so.queued()')).toBeNull();
       expect(await page.evaluate("so.draft('c_r')")).toBe('/clear');

@@ -102,7 +102,7 @@ describe('the question the composer answers', () => {
   });
 
   it('takes `/find` and `/export` the same way, and offers a command only for the start of its name (#4542)', () => {
-    for (const name of ['find', 'export', 'compare'] as const) {
+    for (const name of ['new', 'find', 'export', 'compare'] as const) {
       expect(slashCommand(` /${name}\n`)).toBe(name);
       expect(slashCommand(`/${name} these notes`)).toBeNull();
       expect(composerAction({ text: `/${name}`, waiting: false, running: false })).toBe('command');
@@ -111,7 +111,10 @@ describe('the question the composer answers', () => {
       expect(composerAction({ text: `/${name}`, waiting: true, running: true })).toBe('command');
       expect(composerAction({ text: `/${name} these notes`, waiting: false, running: false })).toBe('send');
     }
-    expect(slashMatches('/').map((c) => c.name)).toEqual(['clear', 'find', 'export', 'compare', 'fork']);
+    expect(slashMatches('/').map((c) => c.text)).toEqual(['/new', '/find', '/export', '/compare', '/branch']);
+    expect(slashMatches('/n').map((c) => c.name)).toEqual(['new']);
+    expect(slashMatches('/b').map((c) => c.name)).toEqual(['fork']);
+    expect(slashMatches('/cl').map((c) => c.name)).toEqual(['clear']);
     expect(slashMatches('/ex').map((c) => c.name)).toEqual(['export']);
     expect(slashMatches('/c').map((c) => c.name)).toEqual(['clear', 'compare']);
     expect(slashMatches('/f').map((c) => c.name)).toEqual(['find', 'fork']);
@@ -119,6 +122,9 @@ describe('the question the composer answers', () => {
   });
 
   it('takes `/fork` with an optional name, the one command that reads on past its word (#5173)', () => {
+    expect(slashCommand('/branch')).toBe('fork');
+    expect(slashArgument('/branch  Coastal palette')).toBe('Coastal palette');
+    for (const route of ['/news', '/branching', '/branch/contact', '/new/']) expect(slashCommand(route)).toBeNull();
     expect(slashCommand('/fork')).toBe('fork');
     expect(slashArgument('/fork')).toBe('');
     expect(slashCommand('  /fork  Coastal   palette \n')).toBe('fork');
