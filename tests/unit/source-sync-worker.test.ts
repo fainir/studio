@@ -603,7 +603,7 @@ describe('a picture a sync cannot take (#5636)', () => {
     expect(unreached).toMatchObject({ code: 'network', network: true });
     // Each way a fetch fails, as its own (a host that answered, if wrongly), its host's not reached, or the sync's.
     const failing = (code: SafeFetchErrorCode) =>
-      createFetchImage(async () => ({ ok: false, code, message: code, host: 'cdn.example.com' }))(
+      createFetchImage(async () => ({ ok: false, code, message: code, host: 'cdn.example.com', redirected: false }))(
         'https://cdn.example.com/c.png',
         1000,
         signal,

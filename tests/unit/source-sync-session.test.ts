@@ -581,7 +581,8 @@ describe('syncing a source into a project', () => {
     expect(s.state.assets.assets[benPicture].hash).toBe(createHash('sha256').update(pictures['https://cdn.example/ben.png']).digest('hex'));
     expect(spools()).toEqual([]);
 
-    // Synced again while it still answers 404: Bo is tried again, and said again; Ana and Ben are left alone.
+    // Synced again while it still answers 404: Bo is tried again, every picture he shows, and said again; Ana and Ben are
+    // left alone.
     world.fetched = [];
     expect(await syncSource(deps, 'people')).toMatchObject({
       ok: true,
@@ -591,7 +592,7 @@ describe('syncing a source into a project', () => {
       images: 0,
       missingPictures: { count: 1, records: 1, titles: ['Bo'] }
     });
-    expect(world.fetched).toEqual(['https://cdn.example/ana.png']);
+    expect(world.fetched).toEqual(['https://cdn.example/ana.png', 'https://cdn.example/ben.png']);
 
     // Once it loads, Bo is written whole, his pictures the library's own, and stamped as his record is.
     world.missing = [];

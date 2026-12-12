@@ -53,13 +53,15 @@ function adapterError(f: SafeFetchFailure): AdapterError {
       return new AdapterError('image', 'a picture’s host could not be checked as public from this network');
     case 'timeout':
       return new PictureError('network', 'a picture took too long to arrive', true);
-    // Its host answered, if not as a picture's should: a certificate it cannot prove, a reply no HTTP.
     case 'headers-too-large':
     case 'unsupported-encoding':
     case 'invalid-compression':
+      return new PictureError('image', 'a picture could not be loaded');
+    // Its host answered, if not as a picture's should (a certificate it cannot prove, a reply that is no HTTP): the
+    // picture's, though an importer says it as one not reached.
     case 'tls':
     case 'invalid-response':
-      return new PictureError('image', 'a picture could not be loaded');
+      return new PictureError('network');
     // Not reached, or not answered in time: whether that is the host or the network shows only across every picture.
     case 'network':
       return new PictureError('network', undefined, true);
