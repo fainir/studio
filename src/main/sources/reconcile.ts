@@ -255,8 +255,10 @@ export function planSourceSync(
  * The operations that carry out `plan` in the project as it is in `state`, with each picture as the library image
  * `assetIds` gives for its identity. A sync writes a record whole: every detail it leaves out is cleared on its entry,
  * except its address and date, which a new entry is given and an entry keeps. A picture the sync left out (#5636) is
- * written as the record would be without it: its field cleared to its default, its cell left out of its row, its block
- * out of the text. Removals come last, once every surviving entry says what it now says.
+ * written as no picture: an empty one in its field or cell, never the field's default (which may be another picture),
+ * and refused where an empty picture is as a picture would be; its block out of the text, its featured picture none.
+ * A list's row whose picture is required goes without it, as a gallery's photo does once its picture is gone. Removals
+ * come last, once every surviving entry says what it now says.
  */
 export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: ReadonlyMap<string, string>): EditOperation[] {
   const c = state.collections[plan.collectionId];
@@ -277,20 +279,26 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
           return id ? [{ ...b, assetId: id }] : [];
         })
       : blocks;
-  // A list's rows, each picture cell given the library image its address brought in, and each cell's text its pictures.
-  const rows = (v: unknown) =>
+  /** A picture's value: the library image it brought in, or an empty picture for one the sync left out. */
+  const picture = (ref: { $image: SourceImage }, id = asset(ref.$image)) =>
+    id ? { assetId: id, alt: ref.$image.alt ?? '' } : { assetId: null, alt: '' };
+  // A list's rows, each picture cell given the library image its address brought in. A row whose required picture was
+  // left out goes without it.
+  const rows = (v: unknown, cells: Readonly<Record<string, { required?: boolean }>>) =>
     Array.isArray(v)
-      ? v.map((row) =>
-          row && typeof row === 'object' && !Array.isArray(row)
-            ? Object.fromEntries(
-                Object.entries(row as Record<string, unknown>).flatMap(([k, cell]): Array<[string, unknown]> => {
-                  if (!isImageRef(cell)) return [[k, cell]];
-                  const id = asset(cell.$image);
-                  return id ? [[k, { assetId: id, alt: cell.$image.alt ?? '' }]] : [];
-                })
-              )
-            : row
-        )
+      ? v.flatMap((row) => {
+          if (!row || typeof row !== 'object' || Array.isArray(row)) return [row];
+          let lost = false;
+          const out = Object.fromEntries(
+            Object.entries(row as Record<string, unknown>).map(([k, cell]): [string, unknown] => {
+              if (!isImageRef(cell)) return [k, cell];
+              const id = asset(cell.$image);
+              if (!id && Object.hasOwn(cells, k) && cells[k].required) lost = true;
+              return [k, picture(cell, id)];
+            })
+          );
+          return lost ? [] : [out];
+        })
       : v;
   const fields = (r: NormalizedRecord) => {
     // Own keys whatever they are named, so a record's "__proto__" reaches the engine, which refuses it, rather than nothing.
@@ -305,9 +313,9 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
         .filter(([, f]) => f?.type !== 'list')
         .map(([name]): [string, unknown] => [name, null]),
       ...Object.entries(r.values ?? {}).map(([name, v]): [string, unknown] => {
-        if (!isImageRef(v)) return [name, c.settings.fields?.[name]?.type === 'list' ? rows(v) : text(v)];
-        const id = asset(v.$image);
-        return [name, id ? { assetId: id, alt: v.$image.alt ?? '' } : null];
+        if (isImageRef(v)) return [name, picture(v)];
+        const f = c.settings.fields?.[name];
+        return [name, f?.type === 'list' ? rows(v, f.fields) : text(v)];
       })
     ]);
     const featured = r.featuredImage ? asset(r.featuredImage.$image) : null;

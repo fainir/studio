@@ -202,7 +202,8 @@ describe('planning a sync', () => {
     const one = s.collections.team.entries[id1];
     expect(one.featuredImage).toBeUndefined();
     expect(one.featuredImageAlt).toBeUndefined();
-    expect(one.values).toEqual({ role: 'Maker' });
+    // No picture in its field, never the field's default, which could be another picture.
+    expect(one.values).toEqual({ role: 'Maker', photo: { assetId: null, alt: '' } });
     expect(one.body?.map((b) => [b.type, (b as { assetId?: string }).assetId])).toEqual([
       ['p', undefined],
       ['image', 'img_good']
@@ -216,6 +217,16 @@ describe('planning a sync', () => {
     expect(again.provenance[id1].contentHash).toBe(recordHash(records[0]));
     // A picture neither brought in nor left out is never written as missing.
     expect(() => syncOperations(again, s, assets)).toThrow(SyncPlanError);
+    // A picture where the collection takes none is refused whether it came or not: one that did not come hides nothing.
+    const odd = [rec('1'), rec('2', { featuredImage: good }), rec('3', { values: { role: lost } })];
+    const grant = (p: ReturnType<typeof planSourceSync>) => ({
+      sourceSync: { sourceId: source.id, collectionId: p.collectionId, provenance: p.provenance }
+    });
+    const came = planSourceSync(s, source, odd, LATER);
+    const lostKey = new Map([...assets, ['url:https://cdn.example/lost.png', 'img_good']]);
+    expect(() => applyOperations(s, syncOperations(came, s, lostKey), grant(came))).toThrow(/Role/);
+    const left = planSourceSync(s, source, odd, LATER, missing);
+    expect(() => applyOperations(s, syncOperations(left, s, assets), grant(left))).toThrow(/Role/);
   });
 
   it('drafts an entry whose record has gone, keeping its ID and every link to it, and publishes it again when it is back', () => {

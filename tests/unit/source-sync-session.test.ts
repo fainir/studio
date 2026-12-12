@@ -504,6 +504,13 @@ describe('syncing a source into a project', () => {
           pic: { type: 'image', label: 'Picture', default: { assetId: null, alt: '' } },
           caption: { type: 'string', label: 'Caption', default: '' }
         }
+      },
+      // A row of this one is nothing without its picture.
+      shots: {
+        type: 'list',
+        label: 'Shots',
+        itemLabel: 'Shot',
+        fields: { pic: { type: 'image', label: 'Picture', default: { assetId: null, alt: '' }, required: true } }
       }
     });
     const spools = () => (existsSync(deps.spoolRoot) ? readdirSync(deps.spoolRoot) : []);
@@ -516,8 +523,8 @@ describe('syncing a source into a project', () => {
     const old = new Date('2020-01-01T00:00:00Z');
     utimesSync(anaFile, old, old);
 
-    // Ana's picture now answers 404. Bo shows it as his featured picture, his photo, a gallery cell and a block of his
-    // text, and is listed before Ben, whose own picture loads: Bo lands without it, Ben with his, Ana as she was.
+    // Ana's picture now answers 404. Bo shows it as his featured picture, his photo, a gallery cell, a shot and a block
+    // of his text, and is listed before Ben, whose own picture loads: Bo lands without it, Ben with his, Ana as she was.
     world.missing = ['https://cdn.example/ana.png'];
     world.fetched = [];
     const bo = person('2', 'Bo', {
@@ -528,6 +535,10 @@ describe('syncing a source into a project', () => {
         gallery: [
           { id: 'r1', pic: ana, caption: 'The beds' },
           { id: 'r2', caption: 'No picture' }
+        ],
+        shots: [
+          { id: 's1', pic: ana },
+          { id: 's2', pic: { $image: { url: 'https://cdn.example/ben.png', name: 'Ben' } } }
         ]
       },
       body: [
@@ -554,19 +565,20 @@ describe('syncing a source into a project', () => {
     expect(left).toMatchObject({ title: 'Bo', values: { role: 'Grower' } });
     expect(left.featuredImage).toBeUndefined();
     expect(left.featuredImageAlt).toBeUndefined();
-    expect(left.values?.photo).toBeUndefined();
+    // No picture, never the field's default, which could be another.
+    expect(left.values?.photo).toEqual({ assetId: null, alt: '' });
     expect(left.values?.gallery).toEqual([
       { id: 'r1', pic: { assetId: null, alt: '' }, caption: 'The beds' },
       { id: 'r2', pic: { assetId: null, alt: '' }, caption: 'No picture' }
     ]);
+    const benPicture = entry('3').featuredImage!;
+    expect(left.values?.shots).toEqual([{ id: 's2', pic: { assetId: benPicture, alt: '' } }]);
     expect(left.body).toEqual([
       { type: 'p', spans: [{ text: 'Before.' }] },
       { type: 'p', spans: [{ text: 'After.' }] }
     ]);
     expect(left.source?.contentHash).toMatch(/^incomplete:sha256:/);
-    expect(s.state.assets.assets[entry('3').featuredImage!].hash).toBe(
-      createHash('sha256').update(pictures['https://cdn.example/ben.png']).digest('hex')
-    );
+    expect(s.state.assets.assets[benPicture].hash).toBe(createHash('sha256').update(pictures['https://cdn.example/ben.png']).digest('hex'));
     expect(spools()).toEqual([]);
 
     // Synced again while it still answers 404: Bo is tried again, and said again; Ana and Ben are left alone.
@@ -592,7 +604,11 @@ describe('syncing a source into a project', () => {
       featuredImageAlt: 'Ana in the beds',
       values: { photo: { assetId: anaPicture } }
     });
-    expect((back.values!.gallery as Array<{ pic: unknown }>)[0].pic).toEqual({ assetId: anaPicture, alt: '' });
+    expect((back.values!.gallery as unknown as Array<{ pic: unknown }>)[0].pic).toEqual({ assetId: anaPicture, alt: '' });
+    expect(back.values?.shots).toEqual([
+      { id: 's1', pic: { assetId: anaPicture, alt: '' } },
+      { id: 's2', pic: { assetId: benPicture, alt: '' } }
+    ]);
     expect(back.body?.[1]).toMatchObject({ type: 'image', assetId: anaPicture, alt: 'The beds' });
     expect(back.source?.contentHash).toMatch(/^sha256:/);
     world.fetched = [];

@@ -551,6 +551,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         'a picture’s address that no record holds, which its converter made: an AI request syncs only pictures the records name, and Sync now in Content syncs the rest'
       );
     const max = Math.min(MAX_IMAGE_BYTES, MAX_IMAGES_BYTES - total);
+    // The pictures before it, kept or left out, brought all one sync brings.
+    if (max <= 0) return failed('too-large', 'its pictures are too large to sync');
     // A picture's own failure leaves it out, as one too large alone does; one too large for the room the pictures
     // before it left, a file that could not be kept, or anything else is the whole sync's.
     const itsOwn = (e: unknown): e is AdapterError =>
@@ -609,6 +611,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       if (signal.aborted || !itsOwn(e))
         return failed(e instanceof AdapterError ? e.code : 'image', e instanceof AdapterError ? e.detail : undefined);
       if (!(await leaveOut())) return failed('failed', KEEP_FAILED);
+      // What came across of it before it was given up on counts against what one sync brings, as a kept one does.
+      total += written;
       if (e instanceof PictureError && e.network) unreached ??= e;
       continue;
     }
@@ -616,12 +620,12 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     if (size === undefined) return failed('image');
     const mime = got!.mime.split(';')[0].trim().toLowerCase();
     const ext = Object.hasOwn(IMAGE_EXTENSIONS, mime) ? IMAGE_EXTENSIONS[mime] : undefined;
+    total += size;
     // A file that is no picture a sync takes (an SVG, a HEIC) is that picture's, left out as one that will not load.
     if (!ext) {
       if (!(await leaveOut())) return failed('failed', KEEP_FAILED);
       continue;
     }
-    total += size;
     if (size > MAX_IMAGE_BYTES || total > MAX_IMAGES_BYTES) return failed('too-large', 'its pictures are too large to sync');
     images.push(spool !== undefined ? { key, mime, ext, size } : { key, mime, ext, size, bytes: got!.bytes });
   }

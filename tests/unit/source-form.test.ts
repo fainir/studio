@@ -573,6 +573,10 @@ describe('a sync, and detaching', () => {
     expect(missingPicturesText({ count: 1, records: 2, titles: [] })).toBe(
       'A picture in 2 records could not be brought in, so their entries were synced without it. Each sync tries again: if it is still left out, check it loads at the source and is a JPEG, PNG, WebP, GIF or AVIF image.'
     );
+    // Two pictures of one record.
+    expect(missingPicturesText({ count: 2, records: 1, titles: ['Seed swap'] })).toBe(
+      '2 pictures in “Seed swap” could not be brought in, so its entry was synced without them. Each sync tries again: if they are still left out, check they load at the source and are JPEG, PNG, WebP, GIF or AVIF images.'
+    );
     const base = { ok: true as const, revision: 1, created: 0, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0, images: 0 };
     expect(
       syncSummary('Replay', { ...base, created: 15, images: 12, missingPictures: { count: 1, records: 1, titles: ['Polytunnel'] } })

@@ -21,9 +21,9 @@ const LOCAL = 'a picture is on this computer or the local network, which a sync 
 /**
  * What a failed fetch is as an adapter's error: its detail in the words the importers read it by (url-images.ts,
  * remote-image.ts). A picture's own failure is a PictureError (#5636), which a sync leaves out: its server's answer, or,
- * as `network`, its host not reached, which says the network is down only when no picture came through at all. An
- * address a sync never fetches from (this computer, a port, credentials, a host it cannot check), the sync being
- * stopped, and the app's own downloads being too many stay failures of the whole sync.
+ * as `network`, its host not reached or not answering in time, which says the network is down only when no picture
+ * came through at all. An address a sync never fetches from (this computer, a port, credentials, a host it cannot
+ * check), the sync being stopped, and the app's own downloads being too many stay failures of the whole sync.
  */
 function adapterError(f: SafeFetchFailure): AdapterError {
   switch (f.code) {
@@ -53,13 +53,15 @@ function adapterError(f: SafeFetchFailure): AdapterError {
       return new AdapterError('image', 'a picture’s host could not be checked as public from this network');
     case 'timeout':
       return new PictureError('network', 'a picture took too long to arrive', true);
+    // Its host answered, if not as a picture's should: a certificate it cannot prove, a reply no HTTP.
     case 'headers-too-large':
     case 'unsupported-encoding':
     case 'invalid-compression':
-      return new PictureError('image', 'a picture could not be loaded');
-    case 'network':
     case 'tls':
     case 'invalid-response':
+      return new PictureError('image', 'a picture could not be loaded');
+    // Not reached, or not answered in time: whether that is the host or the network shows only across every picture.
+    case 'network':
       return new PictureError('network', undefined, true);
     default:
       return new AdapterError('network');

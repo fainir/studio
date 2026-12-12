@@ -14,8 +14,10 @@ import { airtableFieldKey, airtableView } from '../../src/main/sources/airtable'
 import { recordHash } from '../../src/main/sources/hash';
 import { mapRecord } from '../../src/main/sources/mapping';
 import {
+  imageKey,
   PATH_SIGNED_STAND_IN,
   namesPathSignedHost,
+  recordImages,
   unsignedText,
   withoutSignedUrls,
   withoutTextSignatures
@@ -292,15 +294,12 @@ describe('an Airtable table', () => {
         return { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' };
       }
     });
-    // Each picture by who it is: the one that loaded brought, the expired one named as left out.
-    expect(reply).toMatchObject({
-      ok: true,
-      images: [{ key: expect.stringMatching(/^id:/) }],
-      missingImages: [expect.stringMatching(/^id:/)]
-    });
-    const sent = reply as Extract<SyncReply, { ok: true }>;
-    expect(sent.missingImages).not.toContain(sent.images[0].key);
-    expect(recordsOf(reply)).toHaveLength(2);
+    // Each picture by who it is, as its record names it: the one that loaded brought, the expired one named as left out.
+    const records = recordsOf(reply);
+    expect(records).toHaveLength(2);
+    const keyOf = (n: number) => recordImages(records.find((r) => r.externalId === recId(n))!).map(imageKey);
+    expect(keyOf(1)).toEqual([expect.stringMatching(/^id:/)]);
+    expect(reply).toMatchObject({ ok: true, images: [{ key: keyOf(1)[0] }], missingImages: keyOf(3) });
   });
 
   it('shows a Test no address Airtable signs, in the records as entries or as Airtable sent them', async () => {
