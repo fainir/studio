@@ -9,9 +9,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSyncRunner, SyncError, type SyncHandle } from '../../src/main/sources/client';
 import { runSync, type ImageFetcher } from '../../src/main/sources/run';
-import { AdapterError, type SourceAdapter } from '../../src/main/sources/registry';
+import { AdapterError, PictureError, type SourceAdapter } from '../../src/main/sources/registry';
 import { recordHash } from '../../src/main/sources/hash';
 import { cannedWeb, closeCannedWebs, testNetwork } from './safe-fetch-harness';
+import type { SafeFetchErrorCode } from '../../src/main/safe-fetch/types';
 import {
   MAX_IMAGE_BYTES,
   MAX_IMAGES_BYTES,
@@ -300,6 +301,34 @@ describe('the sync worker client', () => {
     await expect(createSyncRunner(empty.spawn).run('Team', request)).rejects.toMatchObject({ code: 'invalid' });
   });
 
+  it('passes on the pictures a sync left out, and only a sync’s, each once and none it fetched (#5636)', async () => {
+    const image: SyncImage = { key: 'url:https://cdn.example/a.png', mime: 'image/png', ext: '.png', size: 1, bytes: new Uint8Array([1]) };
+    const run = (missingImages: unknown, req: Partial<SyncRequest> = {}) =>
+      createSyncRunner(
+        fakeWorker((m, w) => w.reply({ id: m.id, ok: true, records: [record('1')], images: [image], missingImages } as SyncReply)).spawn
+      ).run('Team', { ...request, ...req });
+    const left = ['url:https://cdn.example/b.png', 'id:asset-7'];
+    const got = await run(left);
+    expect(got).toMatchObject({ images: [image], missingImages: left });
+    expect(got.missingImages).not.toBe(left);
+    for (const wrong of [
+      [],
+      'url:https://cdn.example/b.png',
+      ['url:https://cdn.example/b.png', 'url:https://cdn.example/b.png'],
+      [image.key],
+      [7],
+      ['https://cdn.example/b.png'],
+      [undefined, 'url:https://cdn.example/b.png']
+    ])
+      await expect(run(wrong), JSON.stringify(wrong)).rejects.toMatchObject({ code: 'invalid' });
+    for (const mode of ['sample', 'inspect'] as const) await expect(run(left, { mode })).rejects.toMatchObject({ code: 'invalid' });
+    // Nor beside a reply that says nothing changed.
+    const unchanged = createSyncRunner(
+      fakeWorker((m, w) => w.reply({ id: m.id, ok: true, records: [], images: [], notModified: true, missingImages: left })).spawn
+    );
+    await expect(unchanged.run('Team', { ...request, conditional: { etag: '"1"' } })).rejects.toMatchObject({ code: 'invalid' });
+  });
+
   it('ends a worker whose first kill worked only once', async () => {
     const listeners: Record<string, Array<() => void>> = {};
     let kills = 0;
@@ -434,13 +463,12 @@ describe('a sync as the worker runs it', () => {
       detail: 'a record has a detail no entry has'
     });
     const withPicture = async () => [record('1', { featuredImage: { $image: { url: 'https://cdn.example/a.png' } } })];
+    // A failure that is no picture's own (#5636) is the sync's: no reply carries some of its pictures.
     expect(
       await run(withPicture, async () => {
         throw new Error('ECONNRESET');
       })
     ).toMatchObject({ ok: false, code: 'image' });
-    expect(await run(withPicture, async () => ({ bytes: png, mime: 'image/svg+xml' }))).toMatchObject({ ok: false, code: 'image' });
-    // The second of two pictures failing fails it all: no reply carries some of its pictures.
     const two = async () => [
       record('1', { featuredImage: { $image: { url: 'https://cdn.example/a.png' } } }),
       record('2', { featuredImage: { $image: { url: 'https://cdn.example/b.png' } } })
@@ -460,6 +488,156 @@ describe('a sync as the worker runs it', () => {
       ok: false,
       code: 'adapter-unavailable'
     });
+  });
+});
+
+describe('a picture a sync cannot take (#5636)', () => {
+  const png = new Uint8Array([137, 80, 78, 71]);
+  const at = (name: string) => ({ $image: { url: `https://cdn.example/${name}` } });
+  const records = [
+    record('1', { featuredImage: at('polytunnel.png') }),
+    record('2', { featuredImage: at('logo.svg') }),
+    record('3', { featuredImage: at('good.png'), body: [{ type: 'image', assetId: '$image:https://cdn.example/seeds.heic', alt: '' }] }),
+    record('4', { featuredImage: at('good.png') })
+  ];
+  const adapters: Record<string, SourceAdapter> = { fixture: { read: async () => records } };
+  /** A picture's server: a 404 for the missing one, an SVG and a HEIC for the two no sync takes. */
+  const web: ImageFetcher = async (url) => {
+    if (url.endsWith('polytunnel.png')) throw new PictureError('image', 'a picture could not be loaded (404)');
+    if (url.endsWith('.svg')) return { bytes: png, mime: 'image/svg+xml' };
+    if (url.endsWith('.heic')) throw new PictureError('image', 'a picture is not a JPEG, PNG, WebP, GIF or AVIF image');
+    return { bytes: png, mime: 'image/png' };
+  };
+
+  it('brings every record with the pictures that loaded, and names those left out', async () => {
+    const reply = await runSync({ ...request, id: 1 }, { adapters, fetchImage: web });
+    expect(reply).toEqual({
+      id: 1,
+      ok: true,
+      records,
+      images: [{ key: 'url:https://cdn.example/good.png', mime: 'image/png', ext: '.png', size: 4, bytes: png }],
+      missingImages: ['url:https://cdn.example/polytunnel.png', 'url:https://cdn.example/logo.svg', 'url:https://cdn.example/seeds.heic']
+    });
+  });
+
+  it('fails when no picture’s host answered and one could not be reached, as when the network is down', async () => {
+    const down: ImageFetcher = async () => {
+      throw new PictureError('network', 'a picture’s address could not be found', true);
+    };
+    expect(await runSync({ ...request, id: 2 }, { adapters, fetchImage: down })).toEqual({
+      id: 2,
+      ok: false,
+      code: 'network',
+      detail: 'a picture’s address could not be found'
+    });
+    // A host that answered, if only to say its picture is not there, says the network is up: every picture is left out.
+    const gone: ImageFetcher = async (url, ...rest) => (url.endsWith('polytunnel.png') ? web(url, ...rest) : down(url, ...rest));
+    expect(await runSync({ ...request, id: 6 }, { adapters, fetchImage: gone })).toMatchObject({
+      ok: true,
+      records,
+      images: [],
+      missingImages: [
+        'url:https://cdn.example/polytunnel.png',
+        'url:https://cdn.example/logo.svg',
+        'url:https://cdn.example/good.png',
+        'url:https://cdn.example/seeds.heic'
+      ]
+    });
+    // One host not reached while others answer is that picture's: left out.
+    const oneHost: ImageFetcher = async (url, ...rest) => {
+      if (url.endsWith('logo.svg')) throw new PictureError('network', 'a picture took too long to arrive', true);
+      return web(url, ...rest);
+    };
+    expect(await runSync({ ...request, id: 3 }, { adapters, fetchImage: oneHost })).toMatchObject({
+      ok: true,
+      images: [{ key: 'url:https://cdn.example/good.png' }],
+      missingImages: ['url:https://cdn.example/polytunnel.png', 'url:https://cdn.example/logo.svg', 'url:https://cdn.example/seeds.heic']
+    });
+    // Every picture refused by its own server says nothing of the network: the records come, with none.
+    const refused: ImageFetcher = async () => {
+      throw new PictureError('image', 'a picture could not be loaded (410)');
+    };
+    expect(await runSync({ ...request, id: 4 }, { adapters, fetchImage: refused })).toMatchObject({
+      ok: true,
+      records,
+      images: [],
+      missingImages: [
+        'url:https://cdn.example/polytunnel.png',
+        'url:https://cdn.example/logo.svg',
+        'url:https://cdn.example/good.png',
+        'url:https://cdn.example/seeds.heic'
+      ]
+    });
+  });
+
+  it('fails a stopped sync, whatever its picture says', async () => {
+    const stop = new AbortController();
+    // Stopped at the last picture, once one came through, by a failure that would otherwise leave it out.
+    const stopping: ImageFetcher = async (url, ...rest) => {
+      if (!url.endsWith('.heic')) return web(url, ...rest);
+      stop.abort();
+      throw new PictureError('image', 'a picture could not be loaded (404)');
+    };
+    expect(await runSync({ ...request, id: 5 }, { adapters, fetchImage: stopping, signal: stop.signal })).toEqual({
+      id: 5,
+      ok: false,
+      code: 'image',
+      detail: 'a picture could not be loaded (404)'
+    });
+  });
+
+  it('says a picture’s own failure as one, and the network’s and an address it never fetches from as the sync’s', async () => {
+    const { createFetchImage, SYNC_PICTURES } = await import('../../src/main/sources/fetch-image');
+    const signal = new AbortController().signal;
+    const site = await cannedWeb({
+      'https://cdn.example.com/gone.png': () => new Response('Not found', { status: 404 }),
+      'https://cdn.example.com/logo.svg': () =>
+        new Response('<svg xmlns="http://www.w3.org/2000/svg"/>', { headers: { 'content-type': 'image/svg+xml' } }),
+      'https://cdn.example.com/hop.png': () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/admin.png' } })
+    });
+    const fetch = createFetchImage(site.fetch, { expect: SYNC_PICTURES });
+    const why = (url: string) => fetch(url, 100_000, signal, (u) => (u.includes('127.0.0.1') ? 'local' : null)).catch((e: unknown) => e);
+    const gone = await why('https://cdn.example.com/gone.png');
+    expect(gone).toBeInstanceOf(PictureError);
+    expect(gone).toMatchObject({ code: 'image', detail: 'a picture could not be loaded (404)', network: false });
+    const svg = await why('https://cdn.example.com/logo.svg');
+    expect(svg).toBeInstanceOf(PictureError);
+    expect(svg).toMatchObject({ detail: 'a picture is not a JPEG, PNG, WebP, GIF or AVIF image', network: false });
+    // A redirect to this computer is refused as an address a sync never fetches from: the whole sync's.
+    const hop = await why('https://cdn.example.com/hop.png');
+    expect(hop).toMatchObject({ code: 'image', detail: 'local' });
+    expect(hop).not.toBeInstanceOf(PictureError);
+    const lost = testNetwork({ resolve: () => Promise.reject(new Error('ENOTFOUND')) });
+    const unreached = await createFetchImage(lost.fetch)('https://cdn.example.com/c.png', 1000, signal, () => null).catch(
+      (e: unknown) => e
+    );
+    expect(unreached).toBeInstanceOf(PictureError);
+    expect(unreached).toMatchObject({ code: 'network', network: true });
+    // Each way a fetch fails, as its own (a host that answered, if wrongly), its host's not reached, or the sync's.
+    const failing = (code: SafeFetchErrorCode) =>
+      createFetchImage(async () => ({ ok: false, code, message: code, host: 'cdn.example.com', redirected: false }))(
+        'https://cdn.example.com/c.png',
+        1000,
+        signal,
+        () => null
+      ).catch((e: unknown) => e as AdapterError);
+    const as = async (code: SafeFetchErrorCode) => {
+      const e = await failing(code);
+      return e instanceof PictureError ? (e.network ? 'unreached' : 'its own') : 'the sync’s';
+    };
+    const codes: SafeFetchErrorCode[] = ['tls', 'invalid-response', 'http-status', 'headers-too-large', 'network', 'timeout', 'not-found'];
+    expect(await Promise.all(codes.map(as))).toEqual(['its own', 'its own', 'its own', 'its own', 'unreached', 'unreached', 'unreached']);
+    for (const code of [
+      'refused',
+      'blocked-address',
+      'blocked-port',
+      'credentials',
+      'unverifiable',
+      'too-large',
+      'cancelled',
+      'busy'
+    ] as const)
+      expect(await as(code)).toBe('the sync’s');
   });
 });
 
@@ -523,28 +701,40 @@ describe('a sync with a spool (#1045)', () => {
 
   it('keeps the limits of a picture and of a sync on what it writes, and never writes through what is already there', async () => {
     const limits: number[] = [];
-    // More than the fetcher was told it may bring, as a server that sends past its length would.
-    const flood: ImageFetcher = async (_url, max, _signal, _check, sink) => {
+    // More than the fetcher was told it may bring, as a server that sends past its length would: that picture is too
+    // large alone, so it is left out (#5636), refused before any of it is written and its file gone.
+    const written: number[] = [];
+    const flood: ImageFetcher = async (url, max, _signal, _check, sink) => {
       limits.push(max);
-      await sink!(new Uint8Array(max + 1).subarray(0, max + 1));
+      if (url.endsWith('a.png')) return { bytes: pictures[url], mime: 'image/png' };
+      await sink!(new Uint8Array(max + 1).subarray(0, max + 1)).catch((e: unknown) => {
+        written.push(readdirSync(flooded).length);
+        throw e;
+      });
       return { size: max + 1, mime: 'image/png' };
     };
     const flooded = spoolDir();
-    expect(await runSync({ ...request, id: 3, spool: flooded }, { adapters, fetchImage: flood })).toMatchObject({
-      ok: false,
-      code: 'too-large'
+    expect(await runSync({ ...request, id: 3, spool: flooded }, { adapters, fetchImage: flood })).toEqual({
+      id: 3,
+      ok: true,
+      records,
+      images: [{ key: 'url:https://cdn.example/a.png', mime: 'image/png', ext: '.png', size: 7 }],
+      missingImages: ['url:https://cdn.example/b.png']
     });
-    expect(limits).toEqual([MAX_IMAGE_BYTES]);
-    // Refused before any of it is written, as is a picture a fetcher hands over whole.
-    expect(readFileSync(join(flooded, spoolFile(0))).length).toBe(0);
+    expect(limits).toEqual([MAX_IMAGE_BYTES, MAX_IMAGE_BYTES]);
+    expect(written).toEqual([1]);
+    // The picture after it is kept in its place.
+    expect(readdirSync(flooded)).toEqual([spoolFile(0)]);
+    expect(new Uint8Array(readFileSync(join(flooded, spoolFile(0))))).toEqual(pictures['https://cdn.example/a.png']);
+    // As is a picture a fetcher hands over whole.
     const whole = spoolDir();
     expect(
       await runSync(
         { ...request, id: 7, spool: whole },
         { adapters, fetchImage: async () => ({ bytes: new Uint8Array(MAX_IMAGE_BYTES + 1), mime: 'image/png' }) }
       )
-    ).toMatchObject({ ok: false, code: 'too-large' });
-    expect(readFileSync(join(whole, spoolFile(0))).length).toBe(0);
+    ).toMatchObject({ ok: true, images: [], missingImages: ['url:https://cdn.example/b.png', 'url:https://cdn.example/a.png'] });
+    expect(readdirSync(whole)).toEqual([]);
     // The second picture may bring only what the first left of the sync's limit.
     const block = new Uint8Array(MAX_IMAGE_BYTES);
     const big: ImageFetcher = async (_url, max, _signal, _check, sink) => {
@@ -567,6 +757,19 @@ describe('a sync with a spool (#1045)', () => {
       MAX_IMAGE_BYTES,
       MAX_IMAGES_BYTES - 5 * MAX_IMAGE_BYTES
     ]);
+    // What came across of a picture left out counts too (#5636): five too large alone leave the sixth only the rest.
+    const over = new Uint8Array(MAX_IMAGE_BYTES + 1);
+    const flooding: ImageFetcher = async (_url, max, _signal, _check, sink) => {
+      limits.push(max);
+      await sink!(over);
+      return { size: over.length, mime: 'image/png' };
+    };
+    limits.length = 0;
+    const floodedAll = spoolDir();
+    expect(
+      await runSync({ ...request, id: 8, spool: floodedAll }, { adapters: { fixture: { read: async () => many } }, fetchImage: flooding })
+    ).toMatchObject({ ok: false, code: 'too-large' });
+    expect(limits).toEqual([...Array(5).fill(MAX_IMAGE_BYTES), MAX_IMAGES_BYTES - 5 * (MAX_IMAGE_BYTES + 1)]);
     // A link where a picture's file would go is never written through.
     const spool = spoolDir();
     const outside = join(spoolDir(), 'elsewhere');
@@ -587,6 +790,59 @@ describe('a sync with a spool (#1045)', () => {
       )
     ).toMatchObject({ ok: false, code: 'failed' });
     expect(existsSync(gone)).toBe(false);
+  });
+
+  it('takes away the file of a picture left out part way, so the next is kept in its place, and never what it did not make (#5636)', async () => {
+    const spool = spoolDir();
+    // The first picture's server sends a piece, then the rest never comes: a picture of its own that failed.
+    const partway: ImageFetcher = async (url, _max, _signal, _check, sink) => {
+      if (url.endsWith('b.png')) {
+        await sink!(new Uint8Array([137, 80]));
+        expect(readFileSync(join(spool, spoolFile(0)))).toHaveLength(2);
+        throw new PictureError('network', 'a picture took too long to arrive', true);
+      }
+      await sink!(pictures[url]);
+      return { size: pictures[url].length, mime: 'image/png' };
+    };
+    expect(await runSync({ ...request, id: 1, spool }, { adapters, fetchImage: partway })).toEqual({
+      id: 1,
+      ok: true,
+      records,
+      images: [{ key: 'url:https://cdn.example/a.png', mime: 'image/png', ext: '.png', size: 7 }],
+      missingImages: ['url:https://cdn.example/b.png']
+    });
+    expect(readdirSync(spool)).toEqual([spoolFile(0)]);
+    expect(new Uint8Array(readFileSync(join(spool, spoolFile(0))))).toEqual(pictures['https://cdn.example/a.png']);
+    // A piece that arrives once its picture was given up on is never written, into its file or the next one's.
+    let late!: (chunk: Uint8Array) => Promise<void>;
+    const lingering = spoolDir();
+    const stray: ImageFetcher = async (url, _max, _signal, _check, sink) => {
+      if (url.endsWith('b.png')) {
+        late = sink!;
+        throw new PictureError('image', 'a picture could not be loaded (503)');
+      }
+      await expect(late(new Uint8Array([1, 2, 3]))).rejects.toMatchObject({ code: 'failed' });
+      await sink!(pictures[url]);
+      return { size: pictures[url].length, mime: 'image/png' };
+    };
+    expect(await runSync({ ...request, id: 2, spool: lingering }, { adapters, fetchImage: stray })).toMatchObject({
+      ok: true,
+      images: [{ key: 'url:https://cdn.example/a.png', size: 7 }],
+      missingImages: ['url:https://cdn.example/b.png']
+    });
+    expect(new Uint8Array(readFileSync(join(lingering, spoolFile(0))))).toEqual(pictures['https://cdn.example/a.png']);
+    // A file this sync could not make (a link put in its place) is the sync's failure, and is left as it is.
+    const linked = spoolDir();
+    const outside = join(spoolDir(), 'elsewhere');
+    writeFileSync(outside, 'theirs');
+    symlinkSync(outside, join(linked, spoolFile(0)));
+    expect(await runSync({ ...request, id: 3, spool: linked }, { adapters, fetchImage: partway })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'a picture could not be kept while it was fetched'
+    });
+    expect(readFileSync(outside, 'utf8')).toBe('theirs');
+    expect(readdirSync(linked)).toEqual([spoolFile(0)]);
   });
 
   it('dials a picture’s host where its name was checked, never looking it up again (DNS rebinding)', async () => {
