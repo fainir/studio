@@ -1582,7 +1582,7 @@ describe('splitDragValue: where a divider gets to', () => {
 // is caught.
 // A span edge is a grip, square like a divider, as a size's corner is; a selection's Add button stands over the handles
 // with a 32px target (.ov-add's 22px, its press reaching 5px past it all round).
-type Kind = 'padding' | 'margin' | 'gap' | 'split' | 'width' | 'span' | 'size' | 'corner' | 'add';
+type Kind = 'padding' | 'margin' | 'gap' | 'split' | 'width' | 'span' | 'size' | 'corner' | 'edge' | 'add';
 const target = (s: { x: number; y: number; axis: 'x' | 'y'; kind: Kind }) => {
   const add = s.kind === 'add';
   const bar = !add && s.kind !== 'split' && s.kind !== 'width' && s.kind !== 'span' && s.kind !== 'corner';

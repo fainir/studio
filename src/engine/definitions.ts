@@ -798,9 +798,12 @@ export function removePart(state: ProjectState, op: Op<'component.removePart'>):
   if (!own(def.parts, op.partId)) fail(`"${def.name}" has no part "${op.partId}".`);
   delete def.parts[op.partId];
   dropPartOverrides(state, def.id, op.partId);
-  // A split that names the part, or sets a variable it declared, goes with it.
-  if (def.handles) {
-    const kept = def.handles.filter((h) => h?.part !== op.partId && !(Array.isArray(h?.between) && h.between.includes(op.partId)));
+  // A handle that names the part (a split between it and another, an edge dragging its side), or sets a variable it
+  // declared, goes with it. Read defensively: a hand-edited project's handles may not be well formed.
+  if (Array.isArray(def.handles)) {
+    const names = (h: Record<string, unknown> | null | undefined) =>
+      !!h && (h.part === op.partId || h.edgePart === op.partId || (Array.isArray(h.between) && h.between.includes(op.partId)));
+    const kept = def.handles.filter((h) => !names(h as unknown as Record<string, unknown> | null));
     if (kept.length) def.handles = kept;
     else delete def.handles;
   }

@@ -1183,11 +1183,11 @@ export const splitMedia = (scope: ResponsiveScope): string | null => (scope === 
 // Keeping handles apart
 // ---------------------------------------------------------------------------
 
-/** What a handle on the overlay sets: padding, margin and gap are bars; a column divider, a max width and a grid item's
- *  span edge are grips; a size is a square on the edge that moves (a bar's target), and a corner one on the corner (a
- *  grip's). */
+/** What a handle on the overlay sets: padding, margin and gap are bars; a column divider, a max width, a grid item's
+ *  span edge and a component's edge are grips; a size is a square on the edge that moves (a bar's target), and a corner
+ *  one on the corner (a grip's). */
 /** A handle's kind, or (`add`) one of the canvas's Add buttons, which handles placed after it keep clear of. */
-export type HandleKind = 'padding' | 'margin' | 'gap' | 'width' | 'split' | 'span' | 'size' | 'corner' | 'add';
+export type HandleKind = 'padding' | 'margin' | 'gap' | 'width' | 'split' | 'span' | 'size' | 'corner' | 'edge' | 'add';
 
 /** A handle on the overlay: what it is, where it sits and which way it drags. `add` is one of the selection's own Add
  *  buttons, which stand over the handles, so a handle keeps clear of it. */
@@ -1209,7 +1209,8 @@ export const LONG_HALF = 16;
  */
 export function hitHalves(h: { kind: HandleKind; axis: 'x' | 'y' }): { hx: number; hy: number } {
   if (h.kind === 'add') return { hx: ADD_HALF, hy: ADD_HALF };
-  if (h.kind === 'split' || h.kind === 'width' || h.kind === 'span' || h.kind === 'corner') return { hx: GRIP_HALF, hy: GRIP_HALF };
+  if (h.kind === 'split' || h.kind === 'width' || h.kind === 'span' || h.kind === 'corner' || h.kind === 'edge')
+    return { hx: GRIP_HALF, hy: GRIP_HALF };
   return h.axis === 'y' ? { hx: LONG_HALF, hy: GRIP_HALF } : { hx: GRIP_HALF, hy: LONG_HALF };
 }
 

@@ -726,6 +726,139 @@ export function handlePartsReport(desc, ids) {
   return out;
 }
 
+/** Marks a code part's copies carry while an edge handle shows or tries its variable on them as a save would. */
+const EDGE_MARK = 'data-so-edge';
+const EDGE_TRY = 'try';
+/**
+ * How strong the site's stylesheet writes a placement's own rule for a part ({ times, important }: the generator's
+ * overrideWeight), or null: the rule repeats the part's override class `times` times, which a mark as many times
+ * matches (an attribute weighs as a class).
+ */
+function edgeWeight(w) {
+  const times = w && typeof w === 'object' ? Number(w.times) : NaN;
+  return Number.isSafeInteger(times) && times > 0 && times <= 8 ? { times, important: w.important === true } : null;
+}
+const edgeSelector = (token, times) => `[${EDGE_MARK}~="${CSS.escape(token)}"]`.repeat(times);
+/** Mark `els` with `token`, and only those: an element no longer among them loses it. */
+function markEdge(els, token) {
+  for (const el of els) {
+    const now = (el.getAttribute(EDGE_MARK) || '').split(' ').filter(Boolean);
+    if (!now.includes(token)) el.setAttribute(EDGE_MARK, [...now, token].join(' '));
+  }
+  unmarkEdge(token, new Set(els));
+}
+function unmarkEdge(token, keep) {
+  for (const el of document.querySelectorAll(`[${EDGE_MARK}~="${CSS.escape(token)}"]`)) {
+    if (keep && keep.has(el)) continue;
+    const rest = (el.getAttribute(EDGE_MARK) || '').split(' ').filter((t) => t && t !== token);
+    if (rest.length) el.setAttribute(EDGE_MARK, rest.join(' '));
+    else el.removeAttribute(EDGE_MARK);
+  }
+}
+/** The stylesheets of the edge previews shown, which a try goes after. */
+const EDGE_SHEET = 'data-so-edge-sheet';
+/**
+ * Put a rule as strong as a saved one where the saved one is: right after the site's stylesheet and the previews already
+ * shown there, so it beats them and every stylesheet after still beats it, as it would the save. Last in <head> on a
+ * page without one.
+ */
+function afterSite(el) {
+  let at = [...document.querySelectorAll(SITE_SHEET)].pop();
+  if (!at) return void document.head.append(el);
+  while (
+    at.nextElementSibling &&
+    at.nextElementSibling !== el &&
+    at.nextElementSibling.matches(`style[data-so-style-preview], style[${EDGE_SHEET}]`)
+  )
+    at = at.nextElementSibling;
+  at.after(el);
+}
+
+/**
+ * Where the box of part `edge` of the selected placement stands with the variable `css`, set on part `owner`, at each of
+ * `values` (an edge handle's, renderer/src/lib/variable-edge.ts): tried on the page and put back within one task, so no
+ * value tried is ever painted, and whatever preview is shown stays. A theme may turn the value into the box's place
+ * however it likes (a calc(), a site style), and a placement's own styles may pin it: only the page can say where it
+ * goes. Transitions are held across the placement while it tries, and its own value is read again before they are let
+ * go, so nothing animates from a value tried. Null where the part is not shown, or while a transition is under way in
+ * the placement (holding it would cut it short); null for a value that draws it scaled, rotated or zoomed, where its box
+ * is not where its side is, or that scrolls a box round the side (it moved with the scroll, not the value).
+ *
+ * Each value is tried as strong as the placement's own saved rule for the part (`weight`, see edgeWeight), right after the
+ * site's stylesheet and the previews shown there (a drag's own among them, which it so beats): what would beat a value
+ * saved (a site style marked important, on any copy) beats the value tried, and the side is seen not to move. The first
+ * box is the side as the page shows it before any value is tried.
+ */
+export function tryHandleEdge(desc, owner, edge, css, values, weight) {
+  const w = edgeWeight(weight);
+  if (!w || !desc || typeof desc.ctx !== 'string' || typeof desc.node !== 'string') return null;
+  if (typeof owner !== 'string' || typeof edge !== 'string' || !owner || !edge || !PART_VARIABLE.test(String(css))) return null;
+  const list = Array.isArray(values) ? values.filter((v) => typeof v === 'number' && Number.isFinite(v)).slice(0, 64) : [];
+  const place = { ctx: desc.ctx, node: desc.node, items: typeof desc.items === 'string' ? desc.items : '' };
+  // Measured on the copy selected (a repeated page's row), tried on every copy, as a drag's preview shows.
+  const el = findAll({ ...place, part: edge, partItem: '' }).find((e) => rectOf(e));
+  if (!el || !list.length) return null;
+  const every = { ...place, items: '' };
+  const root = boxSelectorOf(every);
+  const copies = Array.from(document.querySelectorAll(root));
+  const eases = (a) => typeof CSSTransition === 'function' && a instanceof CSSTransition && a.playState !== 'finished';
+  const within = (a) => {
+    const t = a.effect && a.effect.target;
+    return !!t && copies.some((c) => c.contains(t));
+  };
+  if (document.getAnimations().some((a) => eases(a) && within(a))) return null;
+  const still = document.createElement('style');
+  const tried = document.createElement('style');
+  still.setAttribute('data-so-spacing', '');
+  tried.setAttribute('data-so-spacing', '');
+  // Pseudo-elements too: a ::before the variable sizes moves the side as surely as the part's own box.
+  still.textContent = [root, `${root} *`, `${root}::before`, `${root}::after`, `${root} *::before`, `${root} *::after`]
+    .join(',')
+    .concat('{transition:none !important}');
+  const owners = findAll({ ...every, part: owner, partItem: '' });
+  // A value tried that shortens what a box scrolls clamps its scroll: the boxes round the side and in every copy tried
+  // (and the page) are put back as they were before each value is read, and one read with a box round the side (or the
+  // page) still moved is not read at all.
+  const boxes = new Set();
+  for (const c of [el, ...owners]) {
+    for (let e = c; e; e = e.parentElement) boxes.add(e);
+    for (const e of c.getElementsByTagName('*')) boxes.add(e);
+  }
+  const scrolled = [...boxes].filter((e) => e.scrollTop || e.scrollLeft).map((e) => [e, e.scrollTop, e.scrollLeft, e.contains(el)]);
+  const [wx, wy] = [scrollX, scrollY];
+  const moved = () =>
+    scrollX !== wx || scrollY !== wy || scrolled.some(([e, top, left, round]) => round && (e.scrollTop !== top || e.scrollLeft !== left));
+  const restore = () => {
+    for (const [e, top, left] of scrolled) if (e.scrollTop !== top || e.scrollLeft !== left) e.scrollTo({ left, top, behavior: 'instant' });
+    if (scrollX !== wx || scrollY !== wy) scrollTo({ left: wx, top: wy, behavior: 'instant' });
+  };
+  document.head.append(still);
+  markEdge(owners, EDGE_TRY);
+  afterSite(tried);
+  const sel = edgeSelector(EDGE_TRY, w.times);
+  const out = [];
+  try {
+    // The page as it is, with transitions held, so the first value tried starts none.
+    const now = rectOf(el);
+    out.push(now && drawnAsLaidOut(el) ? { x: now.x, y: now.y, width: now.width, height: now.height } : null);
+    for (const v of list) {
+      tried.textContent = `${sel}{${css}:${v}${w.important ? ' !important' : ''}}`;
+      // Each value read at the scroll the page had, where it still allows it.
+      restore();
+      const box = rectOf(el);
+      const shifted = moved();
+      out.push(box && !shifted && drawnAsLaidOut(el) ? { x: box.x, y: box.y, width: box.width, height: box.height } : null);
+    }
+  } finally {
+    tried.remove();
+    unmarkEdge(EDGE_TRY);
+    rectOf(el);
+    still.remove();
+    restore();
+  }
+  return out;
+}
+
 /**
  * Where trying it told nothing, the share of its growth a box's left edge takes as its side padding grows, from how
  * its container lays it out: null where its width holds (a border box its container stretches, grows, or sizes, or one
@@ -1045,7 +1178,10 @@ const SPACING_PROPS = new Map([
 ]);
 /** A code part's own variable (shared/part-variables.ts PART_VARIABLE_RE) and a number, as a split drag writes it. */
 export const PART_VARIABLE = /^--(?!so-)[a-z][a-z0-9-]{1,47}$/;
-export const NUMBER_VALUE = /^-?\d+(\.\d+)?$/;
+/** The site's stylesheet, where the saved rule of every pick lives (the generator's src/lib/siteorigin/styles/site.css). */
+export const SITE_SHEET =
+  'style[data-vite-dev-id*="siteorigin/styles/site.css"], link[rel="stylesheet"][href*="siteorigin/styles/site.css"]';
+export const NUMBER_VALUE = /^-?\d+(\.\d+)?(e[+-]?\d+)?$/;
 const shownProp = (k, v) =>
   typeof v === 'string' && (SPACING_PROPS.has(k) ? SPACING_PROPS.get(k).test(v) : PART_VARIABLE.test(k) && NUMBER_VALUE.test(v));
 export const SPACING_MEDIA = /^\((min|max)-width: \d+(\.\d+)?px\)( and \((min|max)-width: \d+(\.\d+)?px\))?$/;
@@ -1073,12 +1209,17 @@ export function clearSpacing(drag) {
     if (drag !== undefined && id !== drag) continue;
     if (p.raf) cancelAnimationFrame(p.raf);
     p.el.remove();
+    if (p.token) unmarkEdge(p.token);
     spacingShown.delete(id);
   }
   scheduleRects();
 }
 
-export function showSpacing(drag, desc, decls, media) {
+/**
+ * Show a drag's value on the page. `weight` (an edge handle's, see edgeWeight): shown as strong as the placement's saved
+ * rule, on every copy of the part, so the page never shows a value a save would not (a copy a site style pins stays put).
+ */
+export function showSpacing(drag, desc, decls, media, weight) {
   const list = Array.isArray(decls) ? decls.filter((d) => Array.isArray(d) && typeof d[0] === 'string' && shownProp(d[0], d[1])) : [];
   if (
     !desc ||
@@ -1088,13 +1229,21 @@ export function showSpacing(drag, desc, decls, media) {
     (media !== null && media !== undefined && !(typeof media === 'string' && SPACING_MEDIA.test(media)))
   )
     return clearSpacing(drag);
+  const w = typeof desc.part === 'string' && desc.part ? edgeWeight(weight) : null;
   let p = spacingShown.get(drag);
   if (p?.raf) cancelAnimationFrame(p.raf);
+  if (p && !!p.token !== !!w) {
+    clearSpacing(drag);
+    p = undefined;
+  }
   if (!p) {
     const el = document.createElement('style');
     el.setAttribute('data-so-spacing', '');
-    document.head.appendChild(el);
-    p = { el };
+    if (w) {
+      el.setAttribute(EDGE_SHEET, '');
+      afterSite(el);
+    } else document.head.appendChild(el);
+    p = { el, token: w ? `drag-${String(drag).replace(/\s/g, '_')}` : '' };
     spacingShown.set(drag, p);
   }
   // A code placement's part is named by its marker (and one item's by that item), so the preview shows on it alone.
@@ -1109,18 +1258,40 @@ export function showSpacing(drag, desc, decls, media) {
   };
   const wrap = (rule) => (media ? `@media ${media}{${rule}}` : rule);
   // A code placement's own box is its root, inside its wrapper.
-  const sel = boxSelectorOf(target);
-  // Transitions stay off while it shows, so the page's own value can be read the moment the rule steps aside.
+  const box = boxSelectorOf(target);
+  // The weighted value shows on every copy, so transitions are held on every copy too.
+  const hold = w ? boxSelectorOf({ ...target, items: '' }) : box;
+  const sel = w ? edgeSelector(p.token, w.times) : box;
+  const token = p.token;
+  const mark = w ? () => markEdge(findAll({ ...target, items: '', partItem: '' }), token) : null;
+  if (mark) mark();
+  const bang = !w || w.important ? ' !important' : '';
+  // Transitions stay off while it shows, so the page's own value can be read the moment the rule steps aside: held by
+  // the part's own selector, whatever weight the value takes.
   Object.assign(p, {
     desc: target,
+    mark,
     props: list.map((d) => d[0]),
-    text: wrap(`${sel}{${list.map(([k, v]) => `${k}:${v} !important`).join(';')};transition:none !important}`),
-    still: wrap(`${sel}{transition:none !important}`),
+    text: wrap(
+      w
+        ? `${sel}{${list.map(([k, v]) => `${k}:${v}${bang}`).join(';')}}${hold}{transition:none !important}`
+        : `${sel}{${list.map(([k, v]) => `${k}:${v} !important`).join(';')};transition:none !important}`
+    ),
+    still: wrap(`${hold}{transition:none !important}`),
     until: null,
     deadline: 0,
     raf: 0
   });
   p.el.textContent = p.text;
+  // A copy the page draws while the drag holds still (a new row) takes the mark too.
+  if (mark) {
+    const keep = () => {
+      if (spacingShown.get(drag) !== p || p.until !== null) return;
+      mark();
+      p.raf = requestAnimationFrame(keep);
+    };
+    p.raf = requestAnimationFrame(keep);
+  }
   scheduleRects();
 }
 
@@ -1133,8 +1304,11 @@ export function showSpacing(drag, desc, decls, media) {
 export function settleSpacing(drag) {
   const p = spacingShown.get(drag);
   if (!p || p.until === null) return;
+  if (p.raf) cancelAnimationFrame(p.raf);
   p.raf = 0;
   if (bridge.revision > p.until || Date.now() > p.deadline) return clearSpacing(drag);
+  // Copies the page drew again since (a new row) take the mark too.
+  if (p.mark) p.mark();
   if (bridge.revision === p.until) {
     const els = findAll(p.desc).map(ownBoxOf);
     const read = () =>

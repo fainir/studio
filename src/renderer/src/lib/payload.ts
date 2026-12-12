@@ -377,6 +377,15 @@ export function spaceSizes(v: unknown, expected: number): Array<number | null> |
   return Array.from(v, (n) => (finite(n) && n >= 0 && n < 100000 ? n : null));
 }
 
+/**
+ * The boxes the page gave a part for each value of a variable tried (an edge handle's, the bridge's tryHandleEdge), in
+ * the order asked, null for one it could not measure; null for a malformed list.
+ */
+export function triedRects(v: unknown, expected: number): Array<FrameRect | null> | null {
+  if (!Array.isArray(v) || v.length !== expected) return null;
+  return Array.from(v, (r) => (isRect(r) ? { x: r.x, y: r.y, width: r.width, height: r.height } : null));
+}
+
 /** Measured boxes in request order, where a missing (hidden) element is null; null for a malformed list. Each
  *  box has its element's CSS order (0 unless an Order style moves it among its siblings). */
 export function measuredRects(

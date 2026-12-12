@@ -10,16 +10,16 @@ import { generateComponentsCss, generateSiteCss } from '@generator/index';
 import { P } from '@catalogue/dsl';
 import { foundationDesign } from './fixtures/packs';
 import {
-  planVariableSplit,
-  selectedSplits,
+  planVariableHandle,
+  selectedHandles,
   splitLine,
   splitMeasured,
   splitText,
   splitValueAt,
   splitXFor,
-  splitsMeasure,
+  handlesMeasure,
   tracksFor,
-  splitsShownFor
+  handlesShownFor
 } from '../../src/renderer/src/lib/variable-split';
 import { stylePreview } from '../../src/renderer/src/lib/style-preview';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
@@ -248,36 +248,51 @@ describe('the readout', () => {
 describe('the splits a selection draws, and what dragging one writes', () => {
   it('draws every split on the placement, and on a part only those that name it', () => {
     const f = fresh();
-    expect(selectedSplits(f.s, { owner: f.owner, instancePath: [], nodeId: f.inst.id })?.handles).toEqual([HANDLE]);
-    expect(selectedSplits(f.s, partRef(f, 'figure'))?.handles).toEqual([HANDLE]);
-    expect(selectedSplits(f.s, partRef(f, 'container'))?.handles).toEqual([HANDLE]);
-    expect(selectedSplits(f.s, partRef(f, 'heading'))).toBeNull();
-    expect(splitsShownFor(f.def, 'media')).toEqual([]);
-    expect(splitsMeasure([HANDLE])).toEqual(['content', 'figure', 'container']);
+    expect(selectedHandles(f.s, { owner: f.owner, instancePath: [], nodeId: f.inst.id })?.handles).toEqual([HANDLE]);
+    expect(selectedHandles(f.s, partRef(f, 'figure'))?.handles).toEqual([HANDLE]);
+    expect(selectedHandles(f.s, partRef(f, 'container'))?.handles).toEqual([HANDLE]);
+    expect(selectedHandles(f.s, partRef(f, 'heading'))).toBeNull();
+    expect(handlesShownFor(f.def, 'media')).toEqual([]);
+    expect(handlesMeasure([HANDLE])).toEqual(['content', 'figure', 'container']);
   });
 
   it('writes the variable on the part it is set on, at the size being edited, unless another value would win where shown', () => {
     const f = fresh();
-    const plan = planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')!;
+    const plan = planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')!;
     expect(plan).toMatchObject({ value: 5, stored: undefined });
     expect(plan).toMatchObject({ key: 'var:copyShare' });
     expect(plan.target).toMatchObject({ nodeId: f.inst.id, partId: 'container', offered: ['var:copyShare'], everyItem: false });
     f.inst.overrides = { container: { base: { 'var:copyShare': 4 } as never } };
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')).toMatchObject({ value: 4, stored: 4 });
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toMatchObject({ value: 4, stored: undefined });
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')).toMatchObject({ value: 4, stored: 4 });
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toMatchObject({ value: 4, stored: undefined });
     // Another size than the canvas shows, a desktop value under All sizes, a container width's.
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'tablet', 'desktop')).toBeNull();
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'tablet', 'desktop')).toBeNull();
     f.inst.overrides = { container: { desktop: { 'var:copyShare': 7 } as never } };
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')).toBeNull();
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toMatchObject({ value: 7, stored: 7 });
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')).toBeNull();
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toMatchObject({ value: 7, stored: 7 });
     f.inst.overrides = { container: { 'cq-wide': { 'var:copyShare': 7 } as never } };
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toBeNull();
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toBeNull();
+  });
+
+  it('reads a Desktop value on a Wide screen, where Desktop’s rules reach (#5384)', () => {
+    const f = fresh();
+    f.inst.overrides = { container: { base: { 'var:copyShare': 4 }, desktop: { 'var:copyShare': 7 } } as never };
+    // All sizes would not show on Wide, where Desktop's value wins; Wide's own starts from Desktop's.
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'base', 'wide')).toBeNull();
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'wide', 'wide')).toMatchObject({ value: 7, stored: undefined });
+    f.inst.overrides = { container: { desktop: { 'var:copyShare': 7 }, wide: { 'var:copyShare': 8 } } as never };
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'wide', 'wide')).toMatchObject({ value: 8, stored: 8 });
+    // Wide's own does not reach Desktop.
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toMatchObject({ value: 7, stored: 7 });
+    // A placement's own columns for Desktop lay the split out on Wide too.
+    f.inst.overrides = { container: { desktop: { customCss: 'grid-template-columns: 1fr 1fr' } } as never };
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'wide', 'wide')).toBeNull();
   });
 
   it('draws no divider where the placement’s own styles lay out what the split drives', () => {
     const f = fresh();
     const plan = (overrides: InstanceNode['overrides'], handle: SplitHandle = HANDLE) =>
-      planVariableSplit(f.def, { ...f.inst, overrides }, f.owner, handle, 'base', 'desktop');
+      planVariableHandle(f.def, { ...f.inst, overrides }, f.owner, handle, 'base', 'desktop');
     expect(plan({})).not.toBeNull();
     // The holder's columns, a part's place on them, or the same in Custom CSS, at All sizes or the size shown.
     expect(plan({ container: { base: { gridTemplate: '1fr 2fr' } } })).toBeNull();
@@ -352,7 +367,7 @@ describe('a split and a variable that belong to some layouts (#5625)', () => {
 
   it('draws the divider, and offers the variable, only on a placement showing those options, keeping its value through a switch', () => {
     const f = byLayout();
-    expect(selectedSplits(f.s, whole(f))?.handles).toEqual([f.def.handles![0]]);
+    expect(selectedHandles(f.s, whole(f))?.handles).toEqual([f.def.handles![0]]);
     const enumOf = (st: ProjectState) =>
       (
         selectionTools(st, { owner: f.owner, nodeId: f.inst.id })!.find((t) => t.name === 'style_selected_element')!.parameters
@@ -362,8 +377,8 @@ describe('a split and a variable that belong to some layouts (#5625)', () => {
     let s = setVar(f, 7).state;
     s = switchTo(s, f, 'media-start');
     // Not drawn, not offered to the assistant, not told as the placement's: the layout's CSS doesn't read it.
-    expect(selectedSplits(s, whole(f))).toBeNull();
-    expect(selectedSplits(s, partRef(f, 'figure'))).toBeNull();
+    expect(selectedHandles(s, whole(f))).toBeNull();
+    expect(selectedHandles(s, partRef(f, 'figure'))).toBeNull();
     expect((describeSelection(s, whole(f)) as { variables?: unknown }).variables).toBeUndefined();
     const tool = selectionTools(s, { owner: f.owner, nodeId: f.inst.id })!.find((t) => t.name === 'style_selected_element')!;
     const offered = (tool.parameters.properties as Record<string, { items: { properties: { property: { enum: string[] } } } }>).styles;
@@ -374,8 +389,8 @@ describe('a split and a variable that belong to some layouts (#5625)', () => {
     expect(validateState(s).filter((d) => d.code.startsWith('STYLE_VARIABLE') || d.code === 'VARIABLE_DECLARATION_INVALID')).toEqual([]);
     // And there again on switching back.
     s = switchTo(s, f, 'default');
-    expect(selectedSplits(s, whole(f))?.handles).toHaveLength(1);
-    expect(planVariableSplit(f.def, placedAfter(s, f), f.owner, f.def.handles![0], 'base', 'desktop')?.value).toBe(7);
+    expect(selectedHandles(s, whole(f))?.handles).toHaveLength(1);
+    expect(planVariableHandle(f.def, placedAfter(s, f), f.owner, f.def.handles![0], 'base', 'desktop')?.value).toBe(7);
     expect((describeSelection(s, whole(f)) as { variables?: unknown }).variables).toEqual({
       container: { 'var:copyShare': expect.objectContaining({ set: { base: 7 }, variants: { layout: ['default'] } }) }
     });
@@ -393,13 +408,13 @@ describe('a split and a variable that belong to some layouts (#5625)', () => {
     };
     f.def.handles = [...f.def.handles!, other];
     expect(validateState(f.s).filter((d) => d.code.includes('VARIABLE') || d.code.includes('HANDLE'))).toEqual([]);
-    expect(selectedSplits(f.s, whole(f))?.handles.map((h) => h.variable)).toEqual(['copyShare']);
+    expect(selectedHandles(f.s, whole(f))?.handles.map((h) => h.variable)).toEqual(['copyShare']);
     let s = setVar(f, 4).state;
     s = switchTo(s, f, 'media-start');
-    expect(selectedSplits(s, whole(f))?.handles.map((h) => h.variable)).toEqual(['pictureShare']);
+    expect(selectedHandles(s, whole(f))?.handles.map((h) => h.variable)).toEqual(['pictureShare']);
     // The figure selected offers only the split that belongs to the layout shown.
-    expect(selectedSplits(s, partRef(f, 'figure'))?.handles).toEqual([other]);
-    expect(selectedSplits(f.s, partRef(f, 'figure'))?.handles.map((h) => h.variable)).toEqual(['copyShare']);
+    expect(selectedHandles(s, partRef(f, 'figure'))?.handles).toEqual([other]);
+    expect(selectedHandles(f.s, partRef(f, 'figure'))?.handles.map((h) => h.variable)).toEqual(['copyShare']);
     // Each keeps its own value: one set here leaves the other layout's as it was.
     s = applyOperations(s, [
       {
@@ -412,9 +427,9 @@ describe('a split and a variable that belong to some layouts (#5625)', () => {
         value: 8
       } as never
     ]).state;
-    expect(planVariableSplit(f.def, placedAfter(s, f), f.owner, other, 'base', 'desktop')?.value).toBe(8);
+    expect(planVariableHandle(f.def, placedAfter(s, f), f.owner, other, 'base', 'desktop')?.value).toBe(8);
     s = switchTo(s, f, 'default');
-    expect(planVariableSplit(f.def, placedAfter(s, f), f.owner, f.def.handles![0], 'base', 'desktop')?.value).toBe(4);
+    expect(planVariableHandle(f.def, placedAfter(s, f), f.owner, f.def.handles![0], 'base', 'desktop')?.value).toBe(4);
     expect(placedAfter(s, f).overrides).toMatchObject({
       container: { base: { 'var:copyShare': 4 } },
       figure: { base: { 'var:pictureShare': 8 } }
@@ -424,9 +439,9 @@ describe('a split and a variable that belong to some layouts (#5625)', () => {
   it('draws a split that belongs to fewer options than its variable only on those, the variable offered on the rest', () => {
     const f = fresh();
     f.def.handles = [{ ...HANDLE, variants: { layout: ['default'] } }];
-    expect(selectedSplits(f.s, whole(f))?.handles).toHaveLength(1);
+    expect(selectedHandles(f.s, whole(f))?.handles).toHaveLength(1);
     const s = switchTo(f.s, f, 'media-start');
-    expect(selectedSplits(s, whole(f))).toBeNull();
+    expect(selectedHandles(s, whole(f))).toBeNull();
     expect((describeSelection(s, whole(f)) as { variables?: Record<string, unknown> }).variables?.container).toBeDefined();
   });
 
@@ -456,7 +471,7 @@ describe('a split and a variable that belong to some layouts (#5625)', () => {
     expect(said).toMatch(/the variable copyShare names the layout "default", which the component does not have/);
     expect(said).toMatch(/handle 1 \(Copy and picture\) names the layout "default"/);
     // Offered nowhere, drawn nowhere, still written.
-    expect(selectedSplits(s, whole(f))).toBeNull();
+    expect(selectedHandles(s, whole(f))).toBeNull();
     expect(placementCss(s, placedAfter(s, f))).toMatch(/--hero-split: 7 !important/);
   });
 
@@ -878,5 +893,25 @@ describe('a component’s own edits keep its variables and splits in step', () =
     ).toThrow(/splits part "figure", which declares columnSpan/);
     const removed = applyOperations(renamed, [{ type: 'component.removePart', definitionId: f.def.id, partId: 'figure' } as never]).state;
     expect(removed.components[f.def.id].handles).toBeUndefined();
+  });
+
+  it('drops an edge whose part or dragged side is removed, keeping the handles that name neither', () => {
+    const f = fresh();
+    const RISE = { ...SPLIT, css: '--hero-rise', label: 'Rise', min: 0, max: 8, default: 0, presets: undefined };
+    const edge = { kind: 'edge', label: 'Rise', part: 'container', variable: 'rise', edgePart: 'content', edge: 'top', grows: 'up' };
+    f.s.components[f.def.id] = {
+      ...f.s.components[f.def.id],
+      owner: 'project',
+      parts: { ...f.def.parts, container: { ...f.def.parts.container, variables: { copyShare: SPLIT, rise: RISE } } },
+      handles: [HANDLE, edge as never]
+    };
+    const remove = (partId: string) =>
+      applyOperations(f.s, [{ type: 'component.removePart', definitionId: f.def.id, partId } as never]).state.components[f.def.id].handles;
+    // The side it drags, and with it the split between that part and the picture.
+    expect(remove('content')).toBeUndefined();
+    // The picture: the split goes, the edge stays.
+    expect(remove('figure')).toEqual([edge]);
+    // The part its variable is set on: both go.
+    expect(remove('container')).toBeUndefined();
   });
 });

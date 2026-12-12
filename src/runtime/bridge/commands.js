@@ -24,7 +24,7 @@ import {
 import { dropGhost, ghostSpecOf, ghostWanted } from './ghost.js';
 import { marksOf, sameMarks, scheduleRects, sendRects } from './rects.js';
 import { setCursorOn } from './cursor.js';
-import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } from './spacing.js';
+import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown, tryHandleEdge } from './spacing.js';
 import { clearStyle, stylePreviewMessage } from './style-preview.js';
 import { clearTokens, tokenPreviewMessage } from './token-preview.js';
 import { endMove, movePreviewMessage, settleMove } from './move-preview.js';
@@ -592,6 +592,14 @@ export function installCommands() {
             send('spaceMeasured', { requestId: m.payload.requestId, px: measureSpace(vars, m.payload.desc, m.payload.basis) });
             break;
           }
+          // Where a side of a part of the selected placement stands at each of a few values of a variable (an edge
+          // handle's), tried without painting any of them (spacing.js tryHandleEdge). Only on the page it was asked of.
+          case 'tryEdge': {
+            const p = m.payload;
+            const rects = leftBehind(m) ? null : tryHandleEdge(p.desc, p.owner, p.edge, p.css, p.values, p.weight);
+            send('edgeTried', rects ? { requestId: p.requestId, rects } : { requestId: p.requestId, unmeasured: true });
+            break;
+          }
           // The surroundings of a placement, for Component Studio opened from it (#4533): taken from this page only, so one
           // asked of a page this frame has since left (or one without the placement) is answered as unmeasured.
           case 'measureSurroundings': {
@@ -641,7 +649,7 @@ export function installCommands() {
                 p.deadline = Date.now() + 8000;
                 settleSpacing(drag);
               }
-            } else showSpacing(drag, m.payload.desc, m.payload.decls, m.payload.media);
+            } else showSpacing(drag, m.payload.desc, m.payload.decls, m.payload.media, m.payload.weight);
             break;
           }
           // A style chosen in the Inspector: shown before its save, handed to the save, or put back.

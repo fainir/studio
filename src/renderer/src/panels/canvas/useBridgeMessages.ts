@@ -1566,6 +1566,14 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           }
           break;
         }
+        case 'edgeTried': {
+          const w = measureWaiters.current.get(String(p.requestId));
+          if (w) {
+            measureWaiters.current.delete(String(p.requestId));
+            w(unmeasured ? null : p.rects);
+          }
+          break;
+        }
         case 'spaceMeasured': {
           const w = measureWaiters.current.get(String(p.requestId));
           if (w) {
