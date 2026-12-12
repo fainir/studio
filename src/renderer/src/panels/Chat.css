@@ -2435,6 +2435,32 @@
   .composer-field textarea {
     position: relative;
   }
+  /* The unused second line of an empty message. Keep the placeholder and the middle of the box clickable. */
+  .composer-shortcuts {
+    position: absolute;
+    inset-inline-start: 7px;
+    bottom: 0;
+    display: flex;
+    gap: 5px;
+  }
+  .composer-shortcuts button {
+    border: 0;
+    border-radius: var(--r-sm);
+    padding: 0 5px;
+    font-size: 12px;
+    line-height: 22px;
+    background: transparent;
+    color: var(--text-3);
+  }
+  .composer-shortcuts button:is(:hover, :focus-visible) {
+    background: var(--hover);
+    color: var(--text);
+  }
+  @container composer (width < 246px) {
+    .composer-shortcuts {
+      display: none;
+    }
+  }
   .composer-marks {
     position: absolute;
     inset: 0;
@@ -2986,6 +3012,12 @@
     gap: 2px;
     padding: 0 10px;
   }
+  .chat-empty-head .link-btn {
+    align-self: flex-start;
+    min-height: 22px;
+    font-size: 12px;
+    text-align: start;
+  }
   .chat-empty h3 {
     display: flex;
     align-items: center;
@@ -3134,6 +3166,14 @@
     height: 14px;
     margin-top: 2px;
     color: var(--text-3);
+  }
+  @media (max-height: 760px) {
+    .chat-empty.composing {
+      gap: 10px;
+    }
+    .chat-empty.composing .suggestion {
+      padding-block: 4px;
+    }
   }
   .suggestion-body {
     display: flex;

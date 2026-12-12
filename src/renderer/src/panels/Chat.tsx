@@ -304,7 +304,7 @@ import { TranscriptFindBar, isFindKey, useTranscriptFind } from './chat/Transcri
 import { SlashMenu } from './chat/SlashMenu';
 import { slashArgument, slashCommand, slashMatches, type SlashCommand, type SlashCommandName } from '../lib/slashCommands';
 import { transcriptMarkdown, transcriptMatcher } from './chat/transcript';
-import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout } from './chat/scope';
+import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout, editPrompt } from './chat/scope';
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
 import { UserMessage, AssistantMessage } from './chat/Messages';
 import { DeveloperModeOffer, offersDeveloperRetry } from './chat/TurnParts';
@@ -792,10 +792,15 @@ export function Chat() {
   }, [askingKey]);
   const answerText = askingKey && answerBox.key === askingKey ? answerBox.text : '';
   const composerText = asking ? answerText : draft;
+  // The shortcuts preview a prefix in the box, never a sendable or saved draft. Typing or picking a row makes
+  // it an ordinary edit. Leaving the box or pressing Escape before that leaves the conversation empty.
+  const [menuPrefix, setMenuPrefix] = useState<'' | '@' | '/'>('');
+  const boxDraft = draft || menuPrefix;
+  useEffect(() => setMenuPrefix(''), [conversation?.id, askingKey, aiOpen, draft]);
   // The box shows each mention in the draft by its name (#4187), and reads each edit back onto the draft.
   // The project a copy's mentions name items in: its folder and projectId, as an editor copy is told apart (lib/clipboard),
   // so a copy pastes back into the same project after it is opened again, and into no other.
-  const mentionBox = useMentionBox(draft, conversation?.id, snap ? `${snap.dir}\n${snap.state.manifest?.projectId ?? ''}` : null);
+  const mentionBox = useMentionBox(boxDraft, conversation?.id, snap ? `${snap.dir}\n${snap.state.manifest?.projectId ?? ''}` : null);
   const boxText = asking ? answerText : mentionBox.shown.text;
   /**
    * Dictation into the message (#4536): the composer's microphone. Its words are written as the author's own edits of
@@ -1964,6 +1969,16 @@ export function Chat() {
       : component
         ? component.name
         : '';
+  const sharedSelection =
+    !component && scope.selection?.owner.kind === 'shell'
+      ? scope.selection.owner.id === 'footer'
+        ? 'shared footer'
+        : 'shared header'
+      : null;
+  const shellItself = sharedSelection === `shared ${selName?.toLowerCase()}`;
+  const sharedReach = shellItself ? 'Shared across pages' : `In the ${sharedSelection}, across pages`;
+  const contentOnly = contentModeOn(st);
+  const siteDescription = contentOnly ? 'Text, images, links and entries across the site' : 'Pages, menus, shared styles and collections';
   const wholeFrom: ScopeChoice[] =
     askMode || !openKey
       ? []
@@ -1971,7 +1986,7 @@ export function Chat() {
           {
             value: 'wide',
             label: 'Whole site',
-            description: 'Any page, the header and footer, styles and collections',
+            description: siteDescription,
             icon: <Globe />,
             title: `Whole site, from ${openName}`,
             chip: 'Whole site',
@@ -2014,7 +2029,7 @@ export function Chat() {
             : {
                 value: 'site' as const,
                 label: 'Whole site',
-                description: 'Any page, the header and footer, styles and collections',
+                description: siteDescription,
                 icon: <Globe />,
                 title: emptyTitle,
                 chip: 'Whole site',
@@ -2050,7 +2065,7 @@ export function Chat() {
                     {
                       value: 'selection' as const,
                       label: selLabel,
-                      description: more ? 'Only these layers' : 'Only this element',
+                      description: more ? 'These layers wherever the component is used' : 'This element wherever the component is used',
                       icon: <MousePointerClick />,
                       title: askMode ? `${groupWho}, in ${component.name}` : `Only ${groupWho}, in ${component.name} everywhere it is used`,
                       chip: selLabel,
@@ -2079,25 +2094,29 @@ export function Chat() {
                       {
                         value: 'selection' as const,
                         label: selName,
-                        description: more
-                          ? askMode
-                            ? 'The selected layers'
-                            : 'Only these layers'
-                          : askMode
-                            ? 'The selected element'
-                            : partOnly
-                              ? 'Only this part of the component'
-                              : boundary
-                                ? `The component that holds ${selLabel}`
-                                : 'Only this element',
+                        description: sharedSelection
+                          ? sharedReach
+                          : more
+                            ? askMode
+                              ? 'The selected layers'
+                              : 'Only these layers'
+                            : askMode
+                              ? 'The selected element'
+                              : partOnly
+                                ? 'Only this part of the component'
+                                : boundary
+                                  ? `The component that holds ${selLabel}`
+                                  : 'Only this element',
                         icon: <MousePointerClick />,
-                        title: askMode
-                          ? `${groupWho} on ${page.title}`
-                          : partOnly
-                            ? `Only ${boundary}`
-                            : scope.selection?.instancePath.length
-                              ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}`
-                              : `Only ${groupWho}`,
+                        title: sharedSelection
+                          ? `${selName}, ${sharedReach.toLowerCase()}`
+                          : askMode
+                            ? `${groupWho} on ${page.title}`
+                            : partOnly
+                              ? `Only ${boundary}`
+                              : scope.selection?.instancePath.length
+                                ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}`
+                                : `Only ${groupWho}`,
                         chip: selName,
                         where: page.title
                       }
@@ -2106,7 +2125,11 @@ export function Chat() {
                 {
                   value: 'page' as const,
                   label: 'This page',
-                  description: askMode ? `${page.title}, as a whole` : `${page.title}: its sections and settings`,
+                  description: askMode
+                    ? `${page.title}, as a whole`
+                    : contentOnly
+                      ? `Content on ${page.title}`
+                      : `Sections and settings on ${page.title}`,
                   icon: <FileText />,
                   title: `This page: ${page.title}`,
                   chip: page.title
@@ -2117,7 +2140,7 @@ export function Chat() {
                       {
                         value: 'site' as const,
                         label: 'Whole site',
-                        description: 'Any page, the header and footer, and styles',
+                        description: siteDescription,
                         icon: <Globe />,
                         title: `Whole site, from ${page.title}`,
                         chip: 'Whole site',
@@ -2141,16 +2164,9 @@ export function Chat() {
           : chosen;
   const found = scopeOptions.find((o) => o.value === scopeValue) ?? scopeOptions[0] ?? null;
   // A selection in the shared header or footer reaches every page, so the chip says so in words, not only in green.
-  const shell =
-    !component && found?.value === 'selection' && scope.selection?.owner.kind === 'shell'
-      ? scope.selection.owner.id === 'footer'
-        ? 'shared footer'
-        : 'shared header'
-      : null;
-  const scopeNow =
-    found && shell
-      ? { ...found, where: shell, title: askMode ? `${found.title}, in the ${shell}` : `${found.title}, in the ${shell} on every page` }
-      : found;
+  const shell = found?.value === 'selection' ? sharedSelection : null;
+  const scopeNow = found && shell ? { ...found, where: shellItself ? 'shared across pages' : shell } : found;
+  const [editHeading, editDetail] = editPrompt(found?.value ?? scopeValue, scope, { shell, openNoun, contentOnly, partOnly, boundary });
   // A question changes nothing, so what it is about is shown, not chosen: the element or page the next edit would
   // start from (switch to Edit to change it). Ask never rewrites the Edit choice.
   const scopeChoices = askMode ? (scopeNow ? [scopeNow] : []) : scopeOptions;
@@ -2233,22 +2249,28 @@ export function Chat() {
       askMode ? 'Your question is about' : 'What the AI may change',
       { focusLast, above: true }
     );
+  const pickMode = (v: 'edit' | 'ask') => {
+    setState({ chatMode: v });
+    saveLocal({ chatMode: v });
+    focusComposer();
+  };
   const openModeMenu = (el: HTMLElement, focusLast = false) => {
-    const pick = (v: 'edit' | 'ask') => {
-      setState({ chatMode: v });
-      saveLocal({ chatMode: v });
-      focusComposer();
-    };
     modeMenu.openAt(
       el,
       [
-        { label: 'Edit', description: 'Makes the changes you describe', icon: <Pencil />, checked: !askMode, onSelect: () => pick('edit') },
+        {
+          label: 'Edit',
+          description: 'Makes the changes you describe',
+          icon: <Pencil />,
+          checked: !askMode,
+          onSelect: () => pickMode('edit')
+        },
         {
           label: 'Ask',
           description: 'Answers without changing anything',
           icon: <MessageCircleQuestionMark />,
           checked: askMode,
-          onSelect: () => pick('ask')
+          onSelect: () => pickMode('ask')
         }
       ],
       'What your next message does',
@@ -2784,7 +2806,8 @@ export function Chat() {
       // Editing the message that came back makes its next Enter a deliberate send.
       answeredAt.current = 0;
       const typedAt = box.selectionStart === box.selectionEnd ? box.selectionStart : null;
-      const was = selectChatDraft(getState());
+      const was = selectChatDraft(getState()) || menuPrefix;
+      if (menuPrefix) setMenuPrefix('');
       const next = mentionBox.read(box.value, typedAt, was, input);
       // An edit by hand (dictation's own are told where it makes them): a correction of dictated words, perhaps.
       if (!dictationWriting.current)
@@ -2814,7 +2837,7 @@ export function Chat() {
 
   /** The `@` being typed and the rows its menu offers, while the message box has focus and no question waits. */
   const typedMention: MentionQuery | null =
-    !asking && conversation && boxFocused ? mentionQuery(draft, caret === null ? null : draftOffset(mentionBox.shown, caret)) : null;
+    !asking && conversation && boxFocused ? mentionQuery(boxDraft, caret === null ? null : draftOffset(mentionBox.shown, caret)) : null;
   // One put away with Escape is not searched for at all.
   const mention = typedMention && mentionShut !== typedMention.start ? typedMention : null;
   const mentionPage = scope.page?.id ?? pageId ?? null;
@@ -2843,7 +2866,7 @@ export function Chat() {
    *  box's own edit where it can be, so the box's Undo takes it out again. */
   const pickMention = (row: MentionOption | undefined) => {
     if (!row || !mention || !conversation) return;
-    const next = insertMention(draft, mention, row.mention);
+    const next = insertMention(boxDraft, mention, row.mention);
     answeredAt.current = 0;
     const before = mentionBox.shown;
     const after = shownDraft(next.text);
@@ -2854,7 +2877,7 @@ export function Chat() {
       start,
       end,
       shown: after.text.slice(start, after.text.length - (before.text.length - end)),
-      draft: next.text.slice(mention.start, next.text.length - (draft.length - mention.end))
+      draft: next.text.slice(mention.start, next.text.length - (boxDraft.length - mention.end))
     };
     const ta = taRef.current;
     if (ta && mentionBox.write(ta, edit)) {
@@ -2868,7 +2891,7 @@ export function Chat() {
   };
 
   /** The commands the `/` menu offers (#4542). A waiting question takes `/` as the start of an answer, so none then. */
-  const slashTyped = !asking && !waiting && conversation ? slashMatches(draft) : [];
+  const slashTyped = !asking && !waiting && conversation ? slashMatches(boxDraft) : [];
   // Put away, it stays away only while what it was put away over is being typed after.
   const slashAway = !!slashShut && slashShut.conversationId === conversation?.id;
   if (slashAway && !draft.startsWith(slashShut.draft)) setSlashShut(null);
@@ -2876,6 +2899,17 @@ export function Chat() {
   const slashKey = `${conversation?.id}:${draft}`;
   const slashAt = slashActive.key === slashKey ? Math.min(slashActive.i, Math.max(0, slashTyped.length - 1)) : 0;
   const slashOption = (i: number) => `${slashListId}-o${i}`;
+  const openShortcut = (prefix: '@' | '/') => {
+    if (selectChatDraft(getState()) || !taRef.current) return;
+    taRef.current.focus();
+    setMentionShut(null);
+    setSlashShut(null);
+    setMentionActive({ key: '', i: 0 });
+    setSlashActive({ key: '', i: 0 });
+    caretAfterPick.current = { text: prefix, caret: 1 };
+    setCaret(1);
+    setMenuPrefix(prefix);
+  };
   /** Write the command's whole name in place of what was typed of it, as the box's own edit so its Undo takes it back. */
   const completeCommand = ({ text }: SlashCommand) => {
     if (!conversation || draft === text) return;
@@ -4736,7 +4770,7 @@ export function Chat() {
                           : 'Connect an AI provider'
                         : askMode
                           ? 'Ask how your site works'
-                          : 'Describe a change to your site'}
+                          : editHeading}
                   </h3>
                   <p>
                     {waitingForDevice ??
@@ -4746,8 +4780,13 @@ export function Chat() {
                           : 'Then describe a change, or ask how your site works.'
                         : askMode
                           ? 'The AI answers without changing anything.'
-                          : 'You can review AI edits and undo recent changes in History.')}
+                          : editDetail)}
                   </p>
+                  {configured && !waitingForDevice && (
+                    <button type="button" className="link-btn" onClick={() => pickMode(askMode ? 'edit' : 'ask')}>
+                      {askMode ? 'Switch to Edit' : 'Ask without making changes'}
+                    </button>
+                  )}
                 </div>
               )}
               {!configured ? (
@@ -5603,6 +5642,7 @@ export function Chat() {
               }}
               onBlur={(e) => {
                 setBoxFocused(false);
+                setMenuPrefix('');
                 noteCaret(e.currentTarget);
               }}
               onSelect={(e) => {
@@ -5673,6 +5713,12 @@ export function Chat() {
                 // A key in the box is the author's: their caret, not dictation's, is where the next words go.
                 if (dictatedTo.current) dictatedTo.current.pending = false;
                 if (!asking) mentionBox.keyDown(e);
+                if (menuPrefix && e.key === 'Escape' && !isImeComposing(e)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setMenuPrefix('');
+                  return;
+                }
                 // Alt+Down at a token or component chip opens its popover, as a click on it does (#4544).
                 if (
                   !asking &&
@@ -5794,6 +5840,20 @@ export function Chat() {
                 }
               }}
             />
+            {!boxText && conversation && configured && !asking && !waiting && !runHere && !sending && !dictation.active && (
+              <div className="composer-shortcuts">
+                <Tooltip label="Mention a page, section, conversation or other item">
+                  <button type="button" aria-haspopup="listbox" onClick={() => openShortcut('@')}>
+                    @ Mention
+                  </button>
+                </Tooltip>
+                <Tooltip label="Find, copy, branch or compare chats">
+                  <button type="button" aria-haspopup="listbox" onClick={() => openShortcut('/')}>
+                    / Commands
+                  </button>
+                </Tooltip>
+              </div>
+            )}
           </div>
           {/* What goes with the message, under it: what it applies to, then its images. While a question waits, the
               composer only answers it, and both come back afterwards. */}

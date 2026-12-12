@@ -881,6 +881,39 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
   });
 
+  it('offers mentions and commands without saving a stray prefix, sending or losing typed text', async () => {
+    const shortcuts = page.locator('.composer-shortcuts');
+    expect(await shortcuts.count()).toBe(0);
+    await page.evaluate('so.done()');
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    const mention = shortcuts.getByRole('button', { name: '@ Mention' });
+    const commands = shortcuts.getByRole('button', { name: '/ Commands' });
+    await mention.click();
+    await page.getByRole('listbox', { name: /^Mention a page/ }).waitFor();
+    expect(await box.inputValue()).toBe('@');
+    expect(await page.evaluate('so.draft()')).toBe('');
+    await page.keyboard.press('Escape');
+    expect(await box.inputValue()).toBe('');
+    expect(await box.evaluate((el) => el === document.activeElement)).toBe(true);
+    await commands.click();
+    await page.getByRole('listbox', { name: 'Chat commands' }).waitFor();
+    expect(await box.inputValue()).toBe('/');
+    expect(await page.evaluate('so.draft()')).toBe('');
+    await box.blur();
+    expect(await box.inputValue()).toBe('');
+    await commands.press('Enter');
+    await page.keyboard.type('fi');
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate('so.draft()')).toBe('/find');
+    expect(await shortcuts.count()).toBe(0);
+    await box.fill('');
+    await mention.click();
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate('so.draft()')).toContain('Home');
+    expect(await page.locator('.composer-marks mark').count()).toBe(1);
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+  });
+
   it('opens a menu of commands on `/`, worked from the keys while the cursor stays in the message (#4542)', async () => {
     await page.evaluate('so.done()');
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
