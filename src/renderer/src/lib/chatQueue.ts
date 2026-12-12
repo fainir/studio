@@ -78,6 +78,12 @@ export function queueFor(queue: ChatQueue, conversationId: string | null | undef
   return (conversationId && Object.hasOwn(queue, conversationId) && queue[conversationId]) || null;
 }
 
+/** A queued follow-up is separate from a draft. A paused one needs the author's attention. */
+export function queueLabel(queue: ChatQueue, id: string): string | null {
+  const q = queueFor(queue, id);
+  return q ? (q.paused ? 'Queue paused' : `${q.items.length} queued`) : null;
+}
+
 /** The queue with this conversation's queue set, or removed (`null`, or none left in it). */
 export function withQueue(queue: ChatQueue, conversationId: string, q: ConversationQueue | null): ChatQueue {
   if (!q || !q.items.length) {

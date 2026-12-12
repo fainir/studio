@@ -34,6 +34,7 @@ import { openMenus, Spinner, useMenu, type MenuItem } from '../../components/ui'
 import { isImeComposing } from '../../lib/ime';
 import { activityHint, runLabel } from '../../lib/conversations';
 import { hasChatDraft, unsentDrafts } from '../../lib/chatDrafts';
+import { queueLabel } from '../../lib/chatQueue';
 import { afterOrganizing, branchCanvasNote } from '../Conversations';
 import { RunBadge } from './RunBadge';
 import { DesignGlance, designSummary } from '../../components/DesignGlance';
@@ -199,6 +200,7 @@ function SwitcherPopover({
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
   const unread = useStore((s) => s.chatUnread) ?? NO_UNREAD;
   const drafts = useStore((s) => s.chatDrafts) ?? NONE;
+  const queues = useStore((s) => s.chatQueue) ?? NONE;
   const images = useStore((s) => s.chatImages) ?? NONE;
   const files = useStore((s) => s.chatTextFiles) ?? NONE;
   const copies = useStore((s) => s.chatCopiedComponent) ?? NONE;
@@ -287,8 +289,12 @@ function SwitcherPopover({
     [drafts, images, files, copies, shots]
   );
   const shownExpanded = useMemo(
-    () => expanded ?? pathsTo(forest, (c) => c.id === open.id || c.id === owner || hasChatDraft(draftState, c.id)).add(open.id),
-    [expanded, forest, open.id, owner, draftState]
+    () =>
+      expanded ??
+      pathsTo(forest, (c) => c.id === open.id || c.id === owner || hasChatDraft(draftState, c.id) || !!queueLabel(queues, c.id)).add(
+        open.id
+      ),
+    [expanded, forest, open.id, owner, draftState, queues]
   );
   const groupRows = useMemo(() => groups.map((g) => ({ group: g, rows: visibleRows(g.forest, shownExpanded) })), [groups, shownExpanded]);
   // One order for the keyboard, through every group, as the rows show top to bottom.
@@ -420,8 +426,9 @@ function SwitcherPopover({
     const glance = listedC?.design ? designSummary(listedC.design) : null;
     const isPinned = pinned.has(c.id);
     const draft = hasChatDraft(draftState, c.id);
+    const queued = queueLabel(queues, c.id);
     const onCanvas = branched && c.id === owner;
-    const about = relation || glance || draft || onCanvas;
+    const about = relation || glance || draft || queued || onCanvas;
     const mention = l?.parentDeleted ? `Mention “${c.title}” in a new chat` : `Mention “${c.title}” in its parent’s draft`;
     // Named by its state, then its title (and how many branches it holds), so one waiting for an answer says so before
     // a long title does; described by whether it is pinned, when it was last active and how it is related: never by the
@@ -515,6 +522,7 @@ function SwitcherPopover({
                   </span>
                 )}
                 {draft && <span className="badge">Draft</span>}
+                {queued && <span className="badge">{queued}</span>}
                 {relation && <span className="branch-relation">{relation}</span>}
                 {listedC?.design && glance && <DesignGlance design={listedC.design} summary={glance} />}
               </span>
@@ -904,6 +912,11 @@ export function ConversationSwitcher({
   const field = useRef<HTMLInputElement>(null);
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
   const unread = useStore((s) => s.chatUnread) ?? NO_UNREAD;
+  const paused = useStore((s) =>
+    Object.values(s.chatQueue ?? {}).reduce((n, q) => n + (q.paused && q.conversationId !== conversation.id ? q.items.length : 0), 0)
+  );
+  const pauseNote =
+    paused === 1 ? 'A queued message is paused in another conversation.' : `${paused} messages are paused in other conversations.`;
   // The switcher and Rename belong to the conversation and opening they were opened in.
   useEffect(() => {
     setShown(false);
@@ -998,7 +1011,7 @@ export function ConversationSwitcher({
 
   return (
     <>
-      <Tooltip label={title} state={status ? `${status.text}. Switch conversations and branches` : 'Switch conversations and branches'}>
+      <Tooltip label={title} state={`${status ? status.text + '. ' : ''}${paused ? pauseNote + ' ' : ''}Switch conversations and branches`}>
         <button
           ref={trigger}
           type="button"
@@ -1008,7 +1021,7 @@ export function ConversationSwitcher({
           // Its name is what it does; the conversation open now is what describes it, so a title never reads as another
           // control's name ("New conversation").
           aria-label="Conversations and branches"
-          aria-describedby={`${titleId}${branches > 0 ? ` ${titleId}-n` : ''}${status ? ` ${titleId}-e` : ''}`}
+          aria-describedby={`${titleId}${branches > 0 ? ` ${titleId}-n` : ''}${status ? ` ${titleId}-e` : ''}${paused ? ` ${titleId}-q` : ''}`}
           data-conversation-switcher
           onClick={() => setShown((s) => !s)}
         >
@@ -1027,6 +1040,14 @@ export function ConversationSwitcher({
             <span className={`chat-elsewhere ${status.kind}`} data-elsewhere={status.kind}>
               <span className="sr-only" id={`${titleId}-e`}>
                 {status.text}
+              </span>
+            </span>
+          )}
+          {paused > 0 && (
+            <span className="badge" data-paused-elsewhere={paused}>
+              <span aria-hidden="true">{paused} paused</span>
+              <span id={`${titleId}-q`} className="sr-only">
+                {pauseNote}
               </span>
             </span>
           )}

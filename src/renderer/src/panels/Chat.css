@@ -2629,6 +2629,15 @@
   .composer-keys > span {
     padding-inline-end: 4px;
   }
+  .composer-keys.follow-up {
+    flex: none;
+    justify-content: flex-start;
+    height: auto;
+    padding: 0 12px 4px;
+    font-size: 12px;
+    white-space: normal;
+    color: var(--text-2);
+  }
   /* Answering a question: the reply and its Send on one row, with no empty footer under it. */
   .composer.file-over {
     border-color: var(--accent);
@@ -3321,20 +3330,41 @@
   }
   /* A follow-up queued behind the running request: its words, what goes with it, and what can be done with it. */
   .chat > .scope-note.queued-message {
+    display: block;
     background: var(--panel-2);
   }
-  .queued-message > svg {
+  .queued-message summary {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    list-style: none;
+    cursor: pointer;
+    border-radius: var(--r-sm);
+  }
+  .queued-message summary::-webkit-details-marker {
+    display: none;
+  }
+  .queued-message summary > svg {
+    flex: none;
+    align-self: flex-start;
+    width: 14px;
+    height: 14px;
+    margin-top: 3px;
     color: var(--text-2);
   }
-  .queued-message.held > svg {
+  .queued-message:not([open]) summary .caret {
+    transform: rotate(-90deg);
+  }
+  .queued-message.held summary > svg:first-child,
+  .queued-message summary:hover strong {
     color: var(--accent-text);
   }
-  .queued-message > span {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
+  .queued-body {
+    padding-inline-start: 20px;
   }
   .queued-head {
+    flex: 1;
+    min-width: 0;
     color: var(--text-2);
   }
   .queued-head strong {
@@ -3371,7 +3401,7 @@
     padding: 0;
     display: grid;
     gap: 6px;
-    max-height: 30vh;
+    max-height: clamp(88px, calc(40vh - 150px), 30vh);
     overflow-y: auto;
   }
   .queued-item {

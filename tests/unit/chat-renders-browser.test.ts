@@ -1580,6 +1580,23 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await tree.count()).toBe(0);
     });
 
+    it('reveals a nested branch with a paused queue alongside its draft and unread reply', async () => {
+      await page.evaluate('so.done()');
+      await listed(LIST);
+      await page.evaluate(`so.setDraft('c_b', 'An unsent idea');
+        so.patch({ chatUnread: { c_b: true }, chatQueue: {
+          c_b: { workspaceKey: so.state('snapshot').workspaceKey, conversationId: 'c_b', items: [{ id: 'q1', text: 'Another idea' }], paused: 'You switched conversations.' }
+        } })`);
+      await trigger().locator('[data-paused-elsewhere="1"]').waitFor();
+      expect(await trigger().locator('[data-elsewhere]').getAttribute('data-elsewhere')).toBe('unread');
+      await trigger().click();
+      const child = page.locator('[data-branch-row="c_b"]');
+      await child.getByText('Queue paused').waitFor();
+      expect(await child.getByText('Draft').count()).toBe(1);
+      await page.evaluate('so.patch({chatQueue: {}})');
+      await trigger().locator('[data-paused-elsewhere]').waitFor({ state: 'detached' });
+    });
+
     it('shows each conversation’s live request and unread reply in the tree, and forks or starts one from beside it', async () => {
       await page.evaluate('so.done()');
       await listed(LIST);
@@ -2555,7 +2572,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       });
 
     it('queues the message with what goes with it, and sends it once the request has ended cleanly', async () => {
-      expect(await box().getAttribute('placeholder')).toBe('Steer this request, or queue a follow-up…');
+      expect(await box().getAttribute('placeholder')).toBe('Steer now or queue a follow-up…');
       await queue();
       // Out of the box and onto its card, with Send now, Edit and Remove; nothing is sent yet, and nothing is said to wait.
       expect(await page.evaluate<string>('so.draft()')).toBe('');
@@ -2584,6 +2601,37 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       // Sent once, whatever renders after it.
       await page.evaluate('so.idle()');
       expect(await sends()).toHaveLength(1);
+    });
+
+    it('lets the keyboard fold a long queue away without sending or discarding the follow-ups', async () => {
+      await queue('First');
+      await queue('Second');
+      const summary = card().locator('summary');
+      await summary.press('Enter');
+      expect(await items().first().isVisible()).toBe(false);
+      await queue('Third');
+      expect(await items().last().isVisible()).toBe(false);
+      expect(await summary.innerText()).toContain('3');
+      await summary.press('Space');
+      await items().last().waitFor();
+      expect(await items().locator('.queued-text').allInnerTexts()).toEqual(['First', 'Second', 'Third']);
+      expect(await sends()).toEqual([]);
+      expect(await steers()).toEqual([]);
+    });
+
+    it('says what happened to a follow-up left in another chat and shows one Send action when it is the only item', async () => {
+      await queue();
+      await page.evaluate('so.secondQuestion()');
+      await page.locator('[data-paused-elsewhere="1"]').waitFor();
+      expect(await page.evaluate('so.queueAll().c_r.paused')).toBe('You switched conversations.');
+      await page.evaluate('so.firstAgain()');
+      await card()
+        .getByText(/You switched conversations/)
+        .waitFor();
+      expect(await page.locator('[data-paused-elsewhere]').count()).toBe(0);
+      expect(await card().getByRole('button', { name: 'Resume' }).count()).toBe(0);
+      expect(await card().getByRole('button', { name: 'Send now' }).count()).toBe(1);
+      expect(await sends()).toEqual([]);
     });
 
     it('queues several, and sends them one at a time, each once the request before it has ended cleanly (#4540)', async () => {

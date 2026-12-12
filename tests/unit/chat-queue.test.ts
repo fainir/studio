@@ -9,6 +9,7 @@ import {
   pauseQueuesAfter,
   queuedContext,
   queueFor,
+  queueLabel,
   queuedStep,
   queuedTarget,
   routingFrontier,
@@ -54,6 +55,9 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     // The second joins the first, which keeps the request it waits for.
     expect(queueFor(queue, 'c1')).toEqual({ ...at, items: [a, b] });
     expect(queueFor(queue, 'c2')).toBeNull();
+    expect(queueLabel(queue, 'c2')).toBeNull();
+    expect(queueLabel(queue, 'c1')).toBe('2 queued');
+    expect(queueLabel(pauseQueue(queue, 'c1', 'You switched conversations.'), 'c1')).toBe('Queue paused');
     expect(queueFor(queue, null)).toBeNull();
     // A message no longer queued is not changed by what was meant for it.
     expect(updateQueued(queue, 'c1', 'other', { editing: true })).toBe(queue);

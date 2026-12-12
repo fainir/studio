@@ -80,6 +80,7 @@ import {
 } from '../lib/conversation-edits';
 import { activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../lib/conversations';
 import { hasChatDraft } from '../lib/chatDrafts';
+import { queueLabel } from '../lib/chatQueue';
 import { isImeComposing } from '../lib/ime';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { plural } from '../lib/storage';
@@ -90,9 +91,15 @@ import { familyOf, hasBranches } from '../lib/design-variations';
 import { DesignGlance, designSummary } from '../components/DesignGlance';
 import { BlockedNote, BlockedStatus, aiRunning } from '../components/BlockedNote';
 
-function DraftBadge({ id }: { id: string }) {
+function UnsentBadges({ id }: { id: string }) {
   const draft = useStore((s) => hasChatDraft(s, id));
-  return draft ? <span className="badge">Draft</span> : null;
+  const queued = useStore((s) => queueLabel(s.chatQueue, id));
+  return (
+    <>
+      {draft && <span className="badge">Draft</span>}
+      {queued && <span className="badge">{queued}</span>}
+    </>
+  );
 }
 
 /** The conversations as main lists them, how the author organized them, and the revision that organization was read at. */
@@ -996,7 +1003,7 @@ export function ConversationsModal({
             ) : null}
             <span className="conversation-meta">
               {current && <span className="badge accent">Current</span>}
-              <DraftBadge id={c.id} />
+              <UnsentBadges id={c.id} />
               {editing && status}
               {pinned && (
                 <span className="badge" data-testid="conversation-pinned">

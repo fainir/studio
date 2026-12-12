@@ -1153,9 +1153,11 @@ export function Chat() {
     if (!el) return;
     // An empty conversation reads from its top; one with turns opens on its latest. Output that arrives while the reader
     // is scrolled back fires no scroll event, so the way back is checked here too.
+    // Undo can shrink one card and grow another without a new message. Reconcile the end before a
+    // scroll from the browser's layout can be mistaken for the reader scrolling up.
     if (msgs.length === 0) el.scrollTop = lastTop.current = 0;
     else keepEnd(el);
-  }, [conversation]);
+  }, [conversation, history]);
 
   // The log also changes size without scrolling: the composer grows, the run strip, a queued follow-up or a question card
   // arrives or goes, a turn changes as History undoes it, the Jump to latest row comes or goes. A followed log stays at
@@ -3618,7 +3620,7 @@ export function Chat() {
     const left = queueThread.current;
     queueThread.current = conversation?.id;
     if (!left || left === conversation?.id) return;
-    setQueue(pauseQueue(getState().chatQueue, left, 'You left this conversation before they were sent.'));
+    setQueue(pauseQueue(getState().chatQueue, left, 'You switched conversations.'));
   }, [conversation?.id]);
   // The turn of the request the queue waits for, as this conversation shows it: its questions and its result decide.
   const queuedTurn = queue ? msgs.find((m) => m.role === 'assistant' && m.runId === queue.afterRunId) : undefined;
@@ -4431,6 +4433,18 @@ export function Chat() {
       : null;
   /** Whether Enter and Steer send the message into the request running here, rather than queue it to go after. */
   const canSteer = runHere && !waiting && !queuedHere && runStatus !== 'stopping' && !steerWhy;
+  // In a narrow chat the buttons are icons, and the key hint no longer fits between them. Once Enter
+  // changes meaning, give the hint a line of its own. A refusal already explains which key queues.
+  const followUpKeys = runHere && !waiting && !steerWhy && !command && configured;
+  const keyHint = (
+    <span className={`composer-keys${followUpKeys ? ' follow-up' : ''}`} id={`${headroomId}-keys`}>
+      <span>
+        {configured && !command
+          ? composerKeyHint(api.platform, sendOnEnter, runHere ? (waiting ? null : canSteer ? 'steer' : 'queue') : 'send')
+          : null}
+      </span>
+    </span>
+  );
 
   /**
    * Send, steer, queue or answer what the composer holds, as Enter does. While this conversation's request runs, Enter
@@ -5202,22 +5216,33 @@ export function Chat() {
       )}
       {queue && (
         // Its changes are said once each through the chat's announcer, not by reading the whole card again.
-        <div className={`scope-note queued-message${queue.paused ? ' held' : ''}`} data-queued-count={queue.items.length}>
-          <Clock />
-          <span>
+        <details
+          key={queue.conversationId}
+          open
+          className={`scope-note queued-message${queue.paused ? ' held' : ''}`}
+          data-queued-count={queue.items.length}
+        >
+          <summary>
+            <Clock aria-hidden="true" />
             <span className="queued-head">
               <strong>{queue.paused ? 'Paused' : 'Queued'}</strong>
               {queue.paused ? (
                 <span className="queued-why">: {queue.paused}</span>
               ) : queue.items.length === 1 ? (
-                ' to send if this request finishes without a problem'
+                ' until this request succeeds'
               ) : (
-                ' to send in order, each once the request before it finishes without a problem'
+                ' to send in order'
               )}
             </span>
-            {queue.paused && (
+            {queue.items.length > 1 && <span className="badge">{queue.items.length}</span>}
+            <ChevronDown className="caret" aria-hidden="true" />
+          </summary>
+          <div className="queued-body">
+            {queue.paused && queue.items.length > 1 && (
               <span className="queued-actions">
-                <Tooltip state={resumeState}>
+                <Tooltip
+                  state={resumeState ?? 'Send the first message now, then each remaining message after the previous request succeeds'}
+                >
                   <button className="link" disabled={!!resumeState} onClick={() => resumeQueue(queue)}>
                     Resume
                   </button>
@@ -5242,7 +5267,9 @@ export function Chat() {
                     {itemShots.length > 0 && <ScreenshotChips shots={itemShots} label="Screenshots in this queued message" />}
                     <span className="queued-target">{queuedTarget(item.context)}</span>
                     <span className="queued-actions">
-                      <Tooltip state={nowState}>
+                      <Tooltip
+                        state={nowState ?? (runHere ? 'Add this to the current request at its next step' : 'Send just this message now')}
+                      >
                         <button
                           className="link"
                           disabled={!!nowState}
@@ -5264,8 +5291,8 @@ export function Chat() {
                 );
               })}
             </ol>
-          </span>
-        </div>
+          </div>
+        </details>
       )}
       {configured && notice && (
         <div className={`scope-note switch-note${notice.leavesComputer ? ' danger' : ''}`} role="status">
@@ -5652,7 +5679,7 @@ export function Chat() {
                     ? 'Waiting for the question…'
                     : runHere
                       ? canSteer
-                        ? 'Steer this request, or queue a follow-up…'
+                        ? 'Steer now or queue a follow-up…'
                         : 'Queue a follow-up…'
                       : // What it applies to is named on the chip above the text, so the prompt can simply ask.
                         askMode
@@ -6027,22 +6054,11 @@ export function Chat() {
                 )}
               </div>
             )}
+          {followUpKeys && keyHint}
           <div className="composer-foot">
             {!asking && !configured && draftBox === 'manual' && <span className="composer-connect-note">Draft only</span>}
             {!asking && configured && modelButton}
-            {/* The key to learn, as the Enter choice in App settings has it. It takes only the room left over, and goes
-                whole where it does not fit. An answer's row has no room for it. */}
-            {asking ? (
-              <span className="grow" />
-            ) : (
-              <span className="composer-keys" id={`${headroomId}-keys`}>
-                <span>
-                  {configured
-                    ? composerKeyHint(api.platform, sendOnEnter, runHere ? (waiting ? null : canSteer ? 'steer' : 'queue') : 'send')
-                    : null}
-                </span>
-              </span>
-            )}
+            {asking || followUpKeys ? <span className="grow" /> : keyHint}
             {!asking && meterOn && conversation && (
               <ContextMeter
                 used={meterUsed}
@@ -6146,7 +6162,11 @@ export function Chat() {
                 {/* Named in the tooltip while a narrow composer shows only the icons (#5304). */}
                 <Tooltip
                   clipped=".queue-btn-text"
-                  state={dropping ? 'Available once the dropped files are added' : 'Sends after this request, in order'}
+                  state={
+                    dropping
+                      ? 'Available once the dropped files are added'
+                      : 'Sends after this request succeeds. Switching conversations pauses the queue.'
+                  }
                 >
                   <button
                     className="send-btn queue-btn"
@@ -6174,7 +6194,7 @@ export function Chat() {
                             ? 'Available once this request starts'
                             : steerWhy
                               ? `Queue it instead. ${steerWhy}`
-                              : 'The AI reads it at its next step'
+                              : 'Add to the current request at the AI’s next step'
                   }
                 >
                   <button
