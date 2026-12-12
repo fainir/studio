@@ -1,5 +1,44 @@
 @layer components {
   /* ---------- Chat ---------- */
+  /* Keep the guide steady as its tabs change, sized to the longest one even with larger text. */
+  .chat-guide-topics {
+    display: grid;
+  }
+  .chat-guide-topics > [role='tabpanel'] {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 18px;
+    border-radius: var(--r-sm);
+  }
+  .chat-guide-topics > [hidden] {
+    visibility: hidden;
+  }
+  .chat-guide-tip {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+  }
+  .chat-guide-tip svg {
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
+  .chat-guide-tip h3 {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    margin: 0;
+  }
+  .chat-guide-tip p {
+    font-size: 13px;
+    color: var(--text-2);
+    line-height: 19px;
+    margin: 3px 0 0;
+    text-wrap: pretty;
+  }
   /* ---------- AI panel ----------
    * One place says what a run is doing: the run strip above the composer (phase, frozen target, Stop).
    * A finished turn leads with its outcome; its steps fold into the result card's header. */

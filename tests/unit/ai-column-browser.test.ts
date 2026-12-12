@@ -605,6 +605,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       expect(await page!.locator('#editor-ai').getByRole('button', { name: 'Working notes' }).count()).toBe(0);
       // A guest's chat runs on the host's AI (#3390): no way from it to this computer's AI settings.
       expect(await page!.locator('#editor-ai .ai-settings').count()).toBe(0);
+      expect(await page!.locator('#editor-ai .chat-guide-trigger').count()).toBe(0);
     });
   it('steps the right panel aside for the SEO view, giving it its width with focus kept off the toolbar (#2899), and keeps it beside the writer (#5309)', async () => {
     await open(1728);
@@ -666,6 +667,35 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.waitForTimeout(100);
     expect(await state('[s.leftTab, s.dockOpen, s.aiOpen]')).toEqual(['layers', false, false]);
     expect((await layout()).pressed).toEqual([]);
+  });
+
+  it('explains edit reach, context and branches in the chat, preserves the draft and returns keyboard focus', async () => {
+    await open(1180, { aiOpen: true });
+    const trigger = page!.getByRole('button', { name: 'Chat guide' });
+    const dialog = page!.getByRole('dialog', { name: 'Chat guide' });
+    const panel = dialog.getByRole('tabpanel');
+    await page!.evaluate(`window.__set({ chatDrafts: { c_1: 'Draft for a different audience' } })`);
+    await trigger.press('Enter');
+    await dialog.waitFor();
+    expect(await panel.innerText()).toContain('read-only answer');
+    expect(await panel.innerText()).toContain('Whole site');
+    await dialog.getByRole('tab', { name: 'Editing' }).focus();
+    await page!.keyboard.press('ArrowRight');
+    expect(await panel.innerText()).toContain('Working notes');
+    await page!.keyboard.press('ArrowRight');
+    expect(await panel.innerText()).toContain('Hand off');
+    expect(await panel.innerText()).toContain('Switching branches also switches designs');
+    await page!.keyboard.press('Escape');
+    await expect.poll(focused).toBe('Chat guide');
+    expect(await state('s.chatDrafts.c_1')).toBe('Draft for a different audience');
+    await page!.evaluate(`(() => {
+      const s = window.__store.getState();
+      const state = s.snapshot.state;
+      window.__store.setState({snapshot: {...s.snapshot, state: {...state, manifest: {...state.manifest, editingMode: 'content'}}}});
+    })()`);
+    await trigger.click();
+    expect(await panel.innerText()).toContain('Content mode protects this design');
+    expect(await panel.innerText()).not.toContain('Developer mode');
   });
 
   it('leads from the AI column to the working notes it reads, in Site settings’ Project group (#2897)', async () => {

@@ -894,7 +894,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate('so.draft()')).toBe('');
     await page.keyboard.press('Escape');
     expect(await box.inputValue()).toBe('');
-    expect(await box.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await page.evaluate("document.activeElement?.getAttribute('aria-label')")).toBe('Message');
     await commands.click();
     await page.getByRole('listbox', { name: 'Chat commands' }).waitFor();
     expect(await box.inputValue()).toBe('/');
