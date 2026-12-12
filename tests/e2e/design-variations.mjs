@@ -512,6 +512,47 @@ try {
   await toggle.click();
   assert.equal(await canvasHas(TEAL), true);
 
+  step('a draft over one branch waits for a choice on the same page of another design');
+  const choose = async (id, owner) => {
+    await page().getByRole('button', { name: 'Conversations and branches' }).click();
+    if (owner) await page().locator(`[data-branch-row="${owner}"] [data-branch-canvas]`).waitFor();
+    await page().locator(`.branch-switcher [data-branch-row="${id}"]`).click();
+    await eventually(async () => assert.equal((await current()).id, id));
+    await eventually(async () => assert.equal(await page().locator('.chat-title').textContent(), (await current()).title));
+  };
+  const [blue, purple] = pairs[0];
+  await choose(purple);
+  await page().getByRole('button', { name: 'New conversation', exact: true }).click();
+  await eventually(async () => assert.equal((await current()).messages.length, 0));
+  await rename('Purple refinements');
+  const fresh = (await current()).id;
+  const request = 'Deepen the color of this button';
+  await message.fill(request);
+  await choose(blue, purple);
+  await choose(fresh, blue);
+  const review = page().getByRole('group', { name: 'Choose where to apply this draft' });
+  const useDesign = review.getByRole('button', { name: 'Use current design' });
+  await useDesign.waitFor();
+  await eventually(async () => assert.match(await review.innerText(), /Variation 2: Cool brand colors.*Variation 1: Cool brand colors/));
+  await message.press('Enter');
+  assert.equal(await message.inputValue(), request);
+  assert.equal((await current()).messages.length, 0);
+  assert.equal(await review.evaluate((el) => el === document.activeElement), true);
+  await review.getByRole('button', { name: 'Open original chat' }).click();
+  await eventually(async () => assert.equal((await current()).id, purple));
+  await choose(fresh, purple);
+  await eventually(async () => assert.equal(await message.inputValue(), request));
+  assert.equal(await review.count(), 0);
+  await choose(blue, purple);
+  await choose(fresh, blue);
+  await useDesign.click();
+  assert.equal(await message.inputValue(), request);
+  assert.equal((await current()).messages.length, 0);
+  assert.equal(await review.count(), 0);
+  await choose(blue, blue);
+  await choose(fresh, blue);
+  assert.equal(await review.count(), 0);
+
   assert.deepEqual(session.pageErrors, [], 'no page errors');
   assert.equal((await ok('session.close')).ended, 'quit');
   passed = true;

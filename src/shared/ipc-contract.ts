@@ -288,7 +288,7 @@ const localWorkspaceState = shape({
       shape({
         mode: oneOf('edit', 'ask'),
         pageOnly: opt(oneOf(true)),
-        target: opt(shape({ key: str, label: str, pageId: opt(str), selection: opt(elementRef) }))
+        target: opt(shape({ key: str, label: str, designId: opt(str), pageId: opt(str), selection: opt(elementRef) }))
       })
     )
   ),

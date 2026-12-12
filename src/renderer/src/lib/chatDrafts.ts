@@ -53,13 +53,14 @@ export type ChatDraftSettings = NonNullable<LocalWorkspaceState['chatDraftSettin
 
 function savedTarget(raw: unknown): ChatDraftTarget | null {
   if (!raw || typeof raw !== 'object') return null;
-  const { key, label, pageId, selection } = raw as Record<string, unknown>;
+  const { key, label, designId, pageId, selection } = raw as Record<string, unknown>;
   if (typeof key !== 'string' || !key || typeof label !== 'string' || !label) return null;
-  if (typeof pageId !== 'string' || !pageId) return { key, label };
-  if (selection === undefined) return { key, label, pageId };
+  const base = { key, label, ...(typeof designId === 'string' && /^c_[a-z0-9]+$/.test(designId) ? { designId } : {}) };
+  if (typeof pageId !== 'string' || !pageId) return base;
+  if (selection === undefined) return { ...base, pageId };
   // A broken reference can still explain the change, but must never turn into a return to the whole page.
   const ref = readPageRef(selection);
-  return ref ? { key, label, pageId, selection: ref } : { key, label };
+  return ref ? { ...base, pageId, selection: ref } : base;
 }
 
 /** A stored draft may narrow the next message, never grant access to the whole site. */

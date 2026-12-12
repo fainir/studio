@@ -2281,6 +2281,8 @@ export type ChatMode = 'edit' | 'ask';
 export interface ChatDraftTarget {
   key: string;
   label: string;
+  /** A draft in a new chat can outlive the design that was on the canvas when it was written. */
+  designId?: string;
   /** A page or single selection the author can return to, if it still exists. */
   pageId?: string;
   selection?: ElementRef;

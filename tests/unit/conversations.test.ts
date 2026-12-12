@@ -2186,6 +2186,24 @@ describe('forking a conversation (#5166)', () => {
       expect(env.session.revision).toBe(revision);
     });
 
+    it('keeps the design on its branch when returning to a named chat before its first request', async () => {
+      const env = await diverged();
+      const { id } = await env.orch.newConversation();
+      await env.orch.renameConversation(id, 'Header ideas');
+      await env.orch.openConversation(env.fork);
+      expect(env.session.branchNow()).toBe(env.fork);
+      expect(await env.orch.openConversation(id)).toMatchObject({ id, title: 'Header ideas', messages: [] });
+      expect(env.session.branchNow()).toBe(env.fork);
+      await rename(env, 'Still on the fork');
+      await env.orch.openConversation(env.parent);
+      await env.orch.openConversation(env.fork);
+      expect(env.session.state.site.name).toBe('Still on the fork');
+      await env.orch.openConversation(id);
+      expect(await env.orch.send('Make it bold', env.ctx, id)).toMatchObject({ ok: true });
+      await until(() => !env.orch.busy, 'the first request to finish');
+      expect(env.session.branchNow()).toBe(id);
+    });
+
     it('opens another conversation to be read while a request holds the site, and loads it once the request has ended', async () => {
       const env = await diverged();
       env.adapter.hold = true;

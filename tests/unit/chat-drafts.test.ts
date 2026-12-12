@@ -197,6 +197,16 @@ describe('saving the composer state', () => {
     expect(withDraftSettings(narrowed, 'c_a', { mode: 'ask' }).c_a).toEqual({ mode: 'ask' });
   });
 
+  it('keeps the original design with an unsent edit, even when its chat changes IDs', () => {
+    const target = { key: 'original', label: 'Home', designId: 'c_blue' };
+    const saved = cleanDraftSettings({
+      c_a: { mode: 'edit', target },
+      c_b: { mode: 'edit', target: { ...target, designId: 'invalid' } }
+    });
+    expect(moveDraftSettings(saved, 'c_a', 'c_fresh').c_fresh.target).toEqual(target);
+    expect(saved.c_b.target).toEqual({ key: 'original', label: 'Home' });
+  });
+
   it('keeps the mode on a moved draft, saves a changed mode alone and rejects invalid workspace entries', () => {
     const preferences = cleanDraftSettings({
       c_a: { mode: 'ask' },

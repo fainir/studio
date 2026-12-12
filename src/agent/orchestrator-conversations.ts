@@ -548,6 +548,12 @@ export abstract class ConversationStore {
     // Checked after the read too: a delete may have been asked for, or the request in it started, while it was loading.
     if (this.gone(id)) throw new Error('That conversation was deleted.');
     if (pick !== this.picks) throw new Error('Another conversation was opened meanwhile.');
+    // A named draft is as new as an unnamed one. Reopening it must not take the canvas or the author's
+    // next manual save from the branch underneath. Its first request will take the design then.
+    if (c.named && !c.messages.length && !c.lineage && !session?.branchHead?.(id)) {
+      this.show(this.read(c), pick);
+      return c;
+    }
     const current = () => pick === this.picks && this.deps.session() === session && !this.gone(id);
     let checkout: ConversationCheckout | null = null;
     if (session?.checkoutBranch) {

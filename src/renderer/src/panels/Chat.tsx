@@ -2580,11 +2580,13 @@ export function Chat() {
   const commandLabel = command ? `Run ${composerText.trim().split(/\s/, 1)[0]}` : '';
   const draftAim =
     hasDraft && !askMode && !command && scopeNow && !requestsUnavailable ? draftTarget(scope, scopeNow.value, scopeNow.chip) : null;
+  if (draftAim && !msgs.length && snap?.designOwner) draftAim.designId = snap.designOwner;
   const changedTarget = useDraftTarget(
     conversation?.id,
     draftAim,
     !workspace && !component && !scope.post && !scope.template,
-    focusComposer
+    focusComposer,
+    msgs.length ? null : { list: conversationList, open: openNamed }
   );
   // The box forced open for a handoff with no provider connected (#3770) goes again when its draft is cleared or the
   // author leaves for another page, project, view or the chat itself.
