@@ -69,6 +69,9 @@ ul{margin:0;padding:0}
 <div style="display: contents" data-so-ctx="page:p" data-so-node="zero" data-so-part-items='{"so-oi-z1rowCopy": ["rowCopy", "z1"], "so-oi-z1rowPicture": ["rowPicture", "z1"]}' data-so-code="true">
   <div style="display:grid;grid-template-columns:100px 100px;width:0;height:0;overflow:visible"><div id="z1c" class="so-part--rowCopy so-oi-z1rowCopy" style="height:20px"></div><div id="z1p" class="so-part--rowPicture so-oi-z1rowPicture" style="height:20px"></div></div>
 </div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="formed" data-so-part-items='{"so-oi-f1row":["row","f1"],"so-oi-f1rowCopy":["rowCopy","f1"],"so-oi-f1rowPicture":["rowPicture","f1"]}' data-so-code="true">
+  <div><form class="so-part--row so-oi-f1row" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px"><input name="parentElement" type="hidden"><input name="classList" type="hidden"><div id="fm1c" class="so-part--rowCopy so-oi-f1rowCopy" style="grid-column:1 / span 5;grid-row:1;height:20px"></div><div id="fm1p" class="so-part--rowPicture so-oi-f1rowPicture" style="grid-column:6 / span 7;grid-row:1;height:20px"></div></form></div>
+</div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="feed" data-so-code="true">
   <ul>
     <li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy" style="width:100px;height:20px"></div><div class="so-part--rowPicture" style="width:200px;height:20px"></div></li>
@@ -273,6 +276,12 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     expect(third.holder.cols).toHaveLength(12);
     expect(await rowsFor('alt', ask('r1'))).toEqual({});
     expect(await rowsFor('alt', ask('gone'))).toEqual({});
+    // A row laid out by a form whose controls are named like what the page reads of an element (its parent, its
+    // classes) is still found, paired and named.
+    const formed = (await rowsFor('formed', ask()))['rowCopy,rowPicture'];
+    expect(formed).toMatchObject({ holderPart: 'row', holderItem: 'f1', item: 'f1' });
+    expect(formed.a.box).toMatchObject(await box('fm1c'));
+    expect(formed.holder.cols).toHaveLength(12);
     // A list whose rows the page names no items for (one worked out from a collection) has no row to measure.
     expect(await rowsFor('feed', ask())).toEqual({});
     // Each answer says what it was asked for.

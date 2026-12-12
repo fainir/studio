@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { boxSelectorOf, findAll, ownBoxOf, partDesc, partItemOf, partOwner, rectOf } from './dom.js';
+import { boxSelectorOf, findAll, ownBoxOf, PARENT, partDesc, partItemOf, partOwner, rectOf } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { childrenOf } from './readability.js';
 import { HOLD } from './token-preview.js';
@@ -65,7 +65,7 @@ function drawnAsLaidOut(el, s = getComputedStyle(el), seen = null) {
   // perspective on it would scale that. A box that keeps its children flat (no preserve-3d) ends that space, drawing
   // what it holds onto itself unscaled.
   let deep = false;
-  for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+  for (let e = el; e && e.nodeType === 1; e = PARENT.call(e)) {
     const es = e === el ? s : getComputedStyle(e);
     if (deep && es.perspective && es.perspective !== 'none') return false;
     if (deep && es.transformStyle !== 'preserve-3d') deep = false;
@@ -117,8 +117,8 @@ const PCT = /^(\d+(\.\d+)?)%$/;
 const isGrid = (display) => /(^|\s|-)grid$/.test(display);
 /** The element that lays a box out, past any laid out as its children. */
 function layoutParent(el) {
-  let p = el.parentElement;
-  while (p && getComputedStyle(p).display === 'contents') p = p.parentElement;
+  let p = PARENT.call(el);
+  while (p && getComputedStyle(p).display === 'contents') p = PARENT.call(p);
   return p;
 }
 /** A box's content width and height: inside its padding, border and scrollbar. */
@@ -276,7 +276,7 @@ function slackOf(copies, shape) {
     const below = [c];
     let checked = 0;
     let loose = false;
-    for (let p = c.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+    for (let p = PARENT.call(c); p && p !== document.documentElement; p = PARENT.call(p)) {
       if (scrolls(getComputedStyle(p))) {
         const at = scrollOf(p);
         if (at.x > 0) {
@@ -738,14 +738,6 @@ function rowPartShows(el) {
   if (getComputedStyle(el).display === 'contents') return [...CHILDREN.call(el)].some(rowPartShows);
   return Element.prototype.checkVisibility?.call(el, { visibilityProperty: true }) !== false;
 }
-/** The part an element is (partDesc), or null: a form whose controls shadow what that reads is none. */
-function markedPart(el) {
-  try {
-    return partDesc(el);
-  } catch {
-    return null;
-  }
-}
 // The elements' own accessors: a form control named like one ("contains", "children") shadows it on its form.
 const CHILDREN = Object.getOwnPropertyDescriptor(Element.prototype, 'children').get;
 const holds = (p, x) => Node.prototype.contains.call(p, x);
@@ -755,8 +747,8 @@ const holds = (p, x) => Node.prototype.contains.call(p, x);
  * two parts' IDs joined with a comma: for each, the two parts as they show in one item of their list, and the box that
  * lays both out, measured as handlePartsReport measures a part. The item asked for (`item`, as partDesc names it) when
  * it is one, else the first item, in the page's order, where both show; none where the item asked for does not show
- * both. The two are one item's by the item class the page gives each: a list it names no items for (one worked out from
- * a collection) has no row to measure. `asked` echoes the item asked for, `item` the one measured, `holderPart` the part
+ * both. The two are one item's by the item class the page gives each: a list it names no items for (a computed one, worked
+ * out from a collection) has no row to measure. `asked` echoes the item asked for, `item` the one measured, `holderPart` the part
  * the box laying them out is (and `holderItem` its own item, where it repeats too).
  */
 export function handleRowsReport(desc, rows) {
@@ -792,7 +784,7 @@ export function handleRowsReport(desc, rows) {
       const shared = holder && holder === layoutParent(eb) && holds(owner, holder) ? holder : null;
       const ph = shared ? handlePartOf(shared, seen) : null;
       // The part it is, where its author marked one: its own styles may lay the row out instead.
-      const marked = ph && partOwner(shared) === owner ? markedPart(shared) : null;
+      const marked = ph && partOwner(shared) === owner ? partDesc(shared) : null;
       out[key] = {
         a: pa,
         b: pb,
@@ -903,7 +895,7 @@ export function tryHandleEdge(desc, owner, edge, css, values, weight) {
   // page) still moved is not read at all.
   const boxes = new Set();
   for (const c of [el, ...owners]) {
-    for (let e = c; e; e = e.parentElement) boxes.add(e);
+    for (let e = c; e; e = PARENT.call(e)) boxes.add(e);
     for (const e of c.getElementsByTagName('*')) boxes.add(e);
   }
   const scrolled = [...boxes].filter((e) => e.scrollTop || e.scrollLeft).map((e) => [e, e.scrollTop, e.scrollLeft, e.contains(el)]);
