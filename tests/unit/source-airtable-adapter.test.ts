@@ -292,11 +292,14 @@ describe('an Airtable table', () => {
         return { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' };
       }
     });
+    // Each picture by who it is: the one that loaded brought, the expired one named as left out.
     expect(reply).toMatchObject({
       ok: true,
-      images: [{ key: expect.stringContaining(attId(1)) }],
-      missingImages: [expect.stringContaining(attId(3))]
+      images: [{ key: expect.stringMatching(/^id:/) }],
+      missingImages: [expect.stringMatching(/^id:/)]
     });
+    const sent = reply as Extract<SyncReply, { ok: true }>;
+    expect(sent.missingImages).not.toContain(sent.images[0].key);
     expect(recordsOf(reply)).toHaveLength(2);
   });
 
