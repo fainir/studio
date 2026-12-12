@@ -360,6 +360,7 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
   it('shows as much of the report as fits once Before the undo is opened at the end of the log', async () => {
     await open('edits');
     const last = page.locator('[data-message-id="m_a3"]');
+    expect(await atEnd()).toBe(true);
     await last.getByRole('button', { name: /Undo all/ }).click();
     await page.evaluate('so.undone()');
     await last.getByRole('button', { name: 'Before the undo' }).waitFor();
@@ -373,6 +374,17 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
     const report = await seen('[data-message-id="m_a3"] .result-summary');
     expect(inView(toggle)).toBe(true);
     expect(inView(report) || toggle.top - toggle.logTop < 16).toBe(true);
+  });
+
+  it('leaves the reader in place when History undoes a turn below them', async () => {
+    await open('edits');
+    await scrollBack(null);
+    await frames();
+    expect((await standing()).jump).toBe(true);
+    await page.evaluate('so.undone()');
+    await page.locator('[data-message-id="m_a3"]').getByRole('button', { name: 'Before the undo' }).waitFor();
+    await frames();
+    expect(await standing()).toMatchObject({ top: 0, jump: true });
   });
 
   it('keeps a reader who scrolls up while a reply streams where they are', async () => {

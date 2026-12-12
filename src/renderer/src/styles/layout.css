@@ -529,11 +529,13 @@
   .rail-ai[aria-pressed='true'] svg {
     color: inherit;
   }
-  .ai-column-head .icon-btn {
+  .ai-column-head .chat-guide-trigger {
     margin-inline-start: auto;
   }
-  /* Only the first of the head's buttons takes the free room: the rest stand beside it. */
-  .ai-column-head .icon-btn ~ .icon-btn {
+  .ai-column-head .col-status ~ .chat-guide-trigger span {
+    display: none;
+  }
+  .ai-column-head .chat-guide-trigger ~ .icon-btn {
     margin-inline-start: 0;
   }
   .ai-column-body {

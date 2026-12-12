@@ -5,7 +5,17 @@
  * always: an Undo of a switch gives the site back to the branch before it, and a branch's design the project opened
  * with stays on the site while another conversation is read.
  */
-import type { Conversation, ConversationSummary } from '@shared/api';
+import type { Conversation, ConversationSummary, ProjectSnapshot } from '@shared/api';
+import { contentModeOn } from '@shared/content-mode';
+
+/** When clicking a different design can open its messages but cannot put that design on the canvas. */
+export function branchReadNote(snapshot: Pick<ProjectSnapshot, 'readOnly' | 'aiBusy' | 'state'> | null): string | null {
+  if (snapshot?.readOnly) return 'This project is read-only. Opening a branch shows its messages and leaves the canvas unchanged.';
+  if (contentModeOn(snapshot?.state))
+    return 'You can read other branches in Content mode. Unlock design editing to load a different design.';
+  if (snapshot?.aiBusy) return 'While the AI is working, you can read other branches without switching designs.';
+  return null;
+}
 
 /** What the editor knows of the project's conversations to name the branch: each one's title and lineage. */
 export type CanvasConversation = Pick<ConversationSummary, 'id' | 'title' | 'lineage'>;

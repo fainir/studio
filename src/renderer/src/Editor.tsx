@@ -90,6 +90,7 @@ import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
 import { dismissTooltip, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
+import { ChatGuide } from './panels/chat/ChatGuide';
 import { SettingsModal } from './panels/SettingsModal';
 import { ContributorsDialog, useMovedContributorsNotice } from './panels/ContributorsDialog';
 import { ReviewInboxDialog } from './panels/ReviewInbox';
@@ -2123,6 +2124,7 @@ export function Editor() {
                     this computer's own alone, never a guest's, whose chat runs on the host's AI. */}
                 {!remoteShell && (
                   <>
+                    <ChatGuide />
                     <Tooltip label="Working notes" state="What the AI reads about this project on every request">
                       <button
                         type="button"

@@ -3,6 +3,7 @@ import { MessageCircleQuestion, Palette, SlidersHorizontal, Sparkles } from 'luc
 import { Tooltip, TooltipProvider } from '../components/Tooltip';
 import { openSiteStyles } from '../lib/actions';
 import { useAiRunMark } from '../lib/ai-run-mark';
+import { cancelPendingAiFocus, openAiPanel } from '../lib/view-menu';
 import { offeredRightTabs, rightRailIds, rightRailPress, rightRailPressed, type RightRailId } from '../lib/right-rail';
 import { getState, setState, useStore, type RightTab } from '../store';
 import { RAIL_TIP_OFFSET, useRailStop } from './Rail';
@@ -18,7 +19,11 @@ const BUTTONS: Record<RightRailId, { label: string; icon: ReactNode; panel: stri
 export function pressRightRail(id: RightRailId) {
   const r = rightRailPress(getState(), id);
   if (r === 'styles') openSiteStyles();
-  else if (r) setState(r);
+  else if (r?.aiOpen) openAiPanel('rail');
+  else if (r) {
+    if (id === 'ai') cancelPendingAiFocus();
+    setState(r);
+  }
 }
 
 /**

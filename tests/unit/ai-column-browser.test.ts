@@ -47,10 +47,16 @@ const BRIDGE = `
     apply: () => any('')
   });
   window.__saved = [];
-  const project = new Proxy({}, { get: (_, key) => (key === 'saveLocalState' ? async (patch) => void window.__saved.push(patch) : key === 'then' ? undefined : any('project.' + String(key))) });
+  const project = new Proxy({
+    saveLocalState: async (patch) => void window.__saved.push(patch),
+    publishingFormer: async () => ({ok: true, former: null})
+  }, { get: (target, key) => key === 'then' ? undefined : target[key] ?? any('project.' + String(key)) });
   // App settings lists the providers as it opens (#3390): each one, none with a key.
   const keyless = ['openai', 'anthropic', 'local'].map((id) => ({ id, label: id, configured: false, source: null, storage: 'local-file', models: [] }));
-  const ai = new Proxy({}, { get: (_, key) => (key === 'providers' ? async () => keyless : key === 'then' ? undefined : any('ai.' + String(key))) });
+  const ai = new Proxy({
+    providers: async () => keyless,
+    localContext: async () => ({server: 'http://127.0.0.1:9/v1', reportedWindow: null})
+  }, { get: (target, key) => key === 'then' ? undefined : target[key] ?? any('ai.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'project' ? project : key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(String(key))) });
 `;
 
@@ -556,6 +562,29 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect([l.sidebar, l.dock > 0, l.ai, l.pressed]).toEqual([0, true, 0, ['Inspector']]);
   });
 
+  it('lets the author type immediately after opening AI from the rail and leaves a deliberate focus move alone', async () => {
+    await open(1440);
+    await page!.evaluate(`(async () => {
+      const providers = await window.builder.ai.providers();
+      Object.assign(providers.find(p=>p.id==='local'), {configured:true, source:'stored', models:[{id:'test-model',label:'Test model'}]});
+      window.__set({providers});
+    })()`);
+    await toggle().click();
+    expect(errors).toEqual([]);
+    await page!.getByRole('textbox', { name: 'Message', exact: true }).waitFor({ timeout: 2500 });
+    await expect.poll(focused).toBe('Message');
+    await page!.keyboard.type('Draft my opening');
+    expect(await state('s.chatDrafts.c_1')).toBe('Draft my opening');
+    await toggle().click();
+    await page!.evaluate(`(async () => {
+      document.querySelector('.rail-right [data-rail="ai"]').click();
+      await Promise.resolve();
+      document.querySelector('#editor-ai .chat-guide-trigger').focus();
+    })()`);
+    await page!.waitForTimeout(120);
+    expect(await focused()).toBe('Chat guide');
+  });
+
   it('keeps the conversation’s draft and a waiting question through hiding and showing the column', async () => {
     await open(1440, { aiOpen: true });
     await page!.evaluate(`window.__store.setState({ chatDrafts: { c_1: 'Make the hero warmer' } })`);
@@ -605,6 +634,7 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       expect(await page!.locator('#editor-ai').getByRole('button', { name: 'Working notes' }).count()).toBe(0);
       // A guest's chat runs on the host's AI (#3390): no way from it to this computer's AI settings.
       expect(await page!.locator('#editor-ai .ai-settings').count()).toBe(0);
+      expect(await page!.locator('#editor-ai .chat-guide-trigger').count()).toBe(0);
     });
   it('steps the right panel aside for the SEO view, giving it its width with focus kept off the toolbar (#2899), and keeps it beside the writer (#5309)', async () => {
     await open(1728);
@@ -666,6 +696,49 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.waitForTimeout(100);
     expect(await state('[s.leftTab, s.dockOpen, s.aiOpen]')).toEqual(['layers', false, false]);
     expect((await layout()).pressed).toEqual([]);
+  });
+
+  it('explains edit reach, context and branches in the chat, preserves the draft and returns keyboard focus', async () => {
+    await open(1180, { aiOpen: true });
+    const trigger = page!.getByRole('button', { name: 'Chat guide' });
+    const dialog = page!.getByRole('dialog', { name: 'Chat guide' });
+    const panel = dialog.getByRole('tabpanel');
+    await page!.evaluate(`window.__set({ chatDrafts: { c_1: 'Draft for a different audience' } })`);
+    await trigger.press('Enter');
+    await dialog.waitFor();
+    expect(await panel.innerText()).toContain('read-only answer');
+    expect(await panel.innerText()).toContain('Whole site');
+    await dialog.getByRole('tab', { name: 'Editing' }).focus();
+    await page!.keyboard.press('ArrowRight');
+    expect(await panel.innerText()).toContain('Working notes');
+    await page!.keyboard.press('ArrowRight');
+    expect(await panel.innerText()).toContain('Hand off');
+    expect(await panel.innerText()).toContain('Each uses one AI request.');
+    expect(await panel.innerText()).toContain('each one you try edits a separate copy of the whole site');
+    expect(await panel.innerText()).toContain('Switching branches also switches designs');
+    expect(await panel.innerText()).toContain('click the parent name after From');
+    expect(await panel.innerText()).toContain('Use applies all or part of a design to the canvas');
+    expect(await panel.innerText()).toContain('More actions menu, Promote replaces the original design');
+    await page!.keyboard.press('Escape');
+    await expect.poll(focused).toBe('Chat guide');
+    expect(await state('s.chatDrafts.c_1')).toBe('Draft for a different audience');
+    await page!.evaluate(`(() => {
+      const s = window.__store.getState();
+      const state = s.snapshot.state;
+      window.__store.setState({snapshot: {...s.snapshot, state: {...state, manifest: {...state.manifest, editingMode: 'content'}}}});
+    })()`);
+    await trigger.click();
+    expect(await panel.innerText()).toContain('Content mode protects this design');
+    expect(await panel.innerText()).not.toContain('Developer mode');
+    await dialog.getByRole('tab', { name: 'Chats and branches' }).click();
+    expect(await panel.innerText()).toContain('Unlock design editing');
+    expect(await panel.innerText()).not.toContain('Promote');
+    await page!.evaluate(
+      `window.__set({snapshot: {...window.__store.getState().snapshot, readOnly: { reason: 'Open in another window.', canUnlock: true }}})`
+    );
+    await dialog.getByText('You can still ask questions').waitFor();
+    expect(await dialog.innerText()).not.toContain('Choose what Edit can change');
+    expect(await dialog.innerText()).toContain('Read a branch without switching designs');
   });
 
   it('leads from the AI column to the working notes it reads, in Site settings’ Project group (#2897)', async () => {

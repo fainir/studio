@@ -94,6 +94,14 @@ import {
   attachImage,
   chatStatePatch,
   draftFor,
+  hasChatDraft,
+  withDraftSettings,
+  type ChatDraftSettings,
+  moveDraft,
+  moveDraftSettings,
+  moveImages,
+  moveScreenshots,
+  moveTextFiles,
   keepAnswer,
   imagesFor,
   withDraft,
@@ -104,7 +112,8 @@ import {
 } from './lib/chatDrafts';
 import { keptWithQueue, pauseQueuesAfter, type ChatQueue } from './lib/chatQueue';
 import type { ScreenshotRect } from '@shared/chat-screenshots';
-import type { ChatModel } from './lib/chatModel';
+import { carryPick, type ChatModel } from './lib/chatModel';
+import { moveAttachedCopy } from './lib/chatCopiedComponent';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import {
   assetWritesUnderWay,
@@ -1163,6 +1172,10 @@ export interface State {
   runCapturing: boolean;
   /** Unsent messages per conversation of the open project (see lib/chatDrafts). */
   chatDrafts: ChatDrafts;
+  /** A question left unsent stays read-only even after another chat has edited the site. */
+  chatDraftSettings: ChatDraftSettings;
+  /** Scope choices held for other drafts on this canvas target only. Never saved as grants. */
+  chatDraftScopes: Record<string, State['chatContextEnabled']>;
   /** Library images attached to those unsent messages, by asset ID (see lib/chatDrafts). */
   chatImages: ChatImages;
   /** Text files attached to those unsent messages as source copy (#1925), kept whole (see lib/chatDrafts). */
@@ -1250,8 +1263,8 @@ export interface State {
    * focus there once it shows (a provider that is still loading can swap the box in late), then lets the request go.
    */
   chatFocus: ChatFocusRequest | null;
-  /** A Command Menu request for the chat to start a new conversation or open Find, rename or delete, taken once Chat shows (see Chat). */
-  chatCommand: { kind: 'new' | 'manage'; workspaceKey: string; at: number } | null;
+  /** A local Command menu action, taken once Chat shows in this project. */
+  chatCommand: { kind: 'new' | 'manage' | 'guide' | 'chats' | 'compare'; workspaceKey: string; at: number } | null;
   /** Code from the code editor for the composer to take at its caret (#4545), taken once by Chat (see lib/chatCodeHandoff). */
   chatCodeAdd: ChatCodeAdd | null;
   /** The composer's focus after code was added from a dialog that has since closed (#4545), taken once by Chat. */
@@ -1542,6 +1555,8 @@ const live = create<State>((set) => ({
   runSaveable: false,
   runCapturing: false,
   chatDrafts: {},
+  chatDraftSettings: {},
+  chatDraftScopes: {},
   chatImages: {},
   chatTextFiles: {},
   chatScreenshots: {},
@@ -2209,7 +2224,8 @@ export const setState = (p: Partial<State>) => {
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';
   try {
-    useStore.setState(setAsideFollows(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))), narrowed));
+    const scoped = draftFollows(before, scopeFollows(oneView(p)));
+    useStore.setState(setAsideFollows(targetSiteFollows(slotFollows(oneSelection(scoped))), narrowed));
   } finally {
     aiAsked = outerAsked;
     leftAsked = outerLeftAsked;
@@ -2329,6 +2345,72 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
 }
 
 /**
+ * Show a draft and the mode it was written in together, before Enter can send it. A conversation switch
+ * also puts aside an explicit scope choice for this draft, for as long as the same page and selection remain.
+ * The conversation's own whole-site grant and a starter's temporary widening are handled separately in Chat.
+ */
+function draftFollows(before: State, p: Partial<State>): Partial<State> {
+  const previous = before.conversation?.id;
+  const id = ('conversation' in p ? p.conversation : before.conversation)?.id;
+  if (!id || (p.snapshot && p.snapshot.workspaceKey !== before.snapshot?.workspaceKey)) return p;
+  const moved = previous !== id;
+  if (
+    !moved &&
+    !p.chatMode &&
+    !p.chatContextEnabled &&
+    !('selection' in p) &&
+    !p.chatDrafts &&
+    !p.chatImages &&
+    !p.chatTextFiles &&
+    !p.chatScreenshots &&
+    !p.chatCopiedComponent
+  )
+    return p;
+  const drafts = {
+    chatDrafts: p.chatDrafts ?? before.chatDrafts,
+    chatImages: p.chatImages ?? before.chatImages,
+    chatTextFiles: p.chatTextFiles ?? before.chatTextFiles,
+    chatScreenshots: p.chatScreenshots ?? before.chatScreenshots,
+    chatCopiedComponent: p.chatCopiedComponent ?? before.chatCopiedComponent
+  };
+  const preferences = p.chatDraftSettings ?? before.chatDraftSettings;
+  const draft = hasChatDraft(drafts, id);
+  const selected = 'selection' in p ? p.selection : before.selection;
+  if (moved) {
+    const saved = draft ? preferences[id] : undefined;
+    if (saved && !p.chatMode) p = { ...p, chatMode: saved.mode };
+    const scopes = p.chatDraftScopes ?? before.chatDraftScopes;
+    const { [id]: chosen, ...rest } = scopes;
+    // Moving a loose draft to a fresh ID also retires the scope held under its old ID.
+    if (p.chatDraftSettings) for (const key of Object.keys(rest)) if (!preferences[key]) delete rest[key];
+    // A simultaneous move to another page or selection already discarded the previous choices.
+    if (previous && !p.chatDraftScopes && before.chatContextEnabled.scope !== 'selection' && hasChatDraft(drafts, previous))
+      rest[previous] = before.chatContextEnabled;
+    const restorePage = saved?.pageOnly && !selected;
+    if (previous || restorePage)
+      p = {
+        ...p,
+        chatDraftScopes: rest,
+        chatContextEnabled: p.chatContextEnabled ?? (draft && chosen ? chosen : { page: true, scope: restorePage ? 'page' : 'selection' })
+      };
+  }
+  const scope = (p.chatContextEnabled ?? before.chatContextEnabled).scope;
+  const narrow = scope === 'page' || (scope === 'selection' && !!selected);
+  // Edit with AI sets a target and opens Edit. An existing question is still a question until
+  // the author picks a mode in the composer. Keep it that way through typing and a restart too.
+  // Edit and try again supplies the message itself, after asking to replace any draft.
+  const mode = p.chatMode ?? before.chatMode;
+  const reviewQuestion =
+    !moved && mode === 'edit' && preferences[id]?.mode === 'ask' && (!p.chatMode || (p.chatContextEnabled && !p.chatDrafts));
+  const next = withDraftSettings(
+    preferences,
+    id,
+    draft ? { mode: reviewQuestion ? 'ask' : mode, ...(narrow ? { pageOnly: true } : {}) } : undefined
+  );
+  return next === preferences ? p : { ...p, chatDraftSettings: next };
+}
+
+/**
  * What the next AI message may change starts again from the selected element (or, with none, the page) whenever what
  * the editor shows changes: another page, a component edited everywhere or not, another element, set of layers or none
  * (#3357: one layer picked alone from those selected with it is another target too), the SEO view
@@ -2337,9 +2419,10 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
  * about this) keeps it.
  */
 function scopeFollows(p: Partial<State>): Partial<State> {
-  if (p.chatContextEnabled) return p;
   const s = useStore.getState();
-  if (s.chatContextEnabled.scope === 'selection') return p;
+  const held = Object.keys(s.chatDraftScopes).length > 0;
+  const variations = s.chatVariations && !('chatVariations' in p);
+  if (!held && !variations && (p.chatContextEnabled || s.chatContextEnabled.scope === 'selection')) return p;
   const subject = (x: SeoViewSubject | null | undefined) => (x ? seoSubjectKey(x) : null);
   const moved =
     ('pageId' in p && p.pageId !== s.pageId) ||
@@ -2351,7 +2434,22 @@ function scopeFollows(p: Partial<State>): Partial<State> {
     ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
     ('templateMode' in p && (p.templateMode?.collectionId ?? null) !== (s.templateMode?.collectionId ?? null)) ||
     selectsAnother(p, s);
-  return moved ? { ...p, chatContextEnabled: { ...s.chatContextEnabled, scope: 'selection' } } : p;
+  // Try variations from the canvas or Inspector is an instruction for this selection alone.
+  // Going back to Edit or to a chat after leaving it should never silently double the next send.
+  if (
+    variations &&
+    (moved ||
+      p.chatMode === 'ask' ||
+      (p.chatContextEnabled && p.chatContextEnabled.scope !== s.chatContextEnabled.scope) ||
+      ('conversation' in p && p.conversation?.id !== s.conversation?.id) ||
+      ('snapshot' in p && p.snapshot?.workspaceKey !== s.snapshot?.workspaceKey))
+  )
+    p = { ...p, chatVariations: null };
+  if (!moved) return p;
+  if (held) p = { ...p, chatDraftScopes: {} };
+  return p.chatContextEnabled || s.chatContextEnabled.scope === 'selection'
+    ? p
+    : { ...p, chatContextEnabled: { ...s.chatContextEnabled, scope: 'selection' } };
 }
 
 /**
@@ -3110,6 +3208,25 @@ export function attachToChat(opening: string, assetId: string) {
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus());
 }
 
+/**
+ * A new ID for the same draft, whether picked up in the switcher, restored on opening, or carried to
+ * a fresh conversation. The text, attachments, mode and recipient must all change hands together.
+ */
+export function carryChatDraft(from: string, to: string, model?: ChatModel | null) {
+  const s = getState();
+  const scope = s.conversation?.id === from ? s.chatContextEnabled : s.chatDraftScopes[from];
+  return {
+    chatDrafts: moveDraft(s.chatDrafts, from, to),
+    chatDraftSettings: moveDraftSettings(s.chatDraftSettings, from, to),
+    ...(scope ? { chatContextEnabled: scope } : {}),
+    chatImages: moveImages(s.chatImages, from, to),
+    chatTextFiles: moveTextFiles(s.chatTextFiles, from, to),
+    chatScreenshots: moveScreenshots(s.chatScreenshots, from, to),
+    chatCopiedComponent: moveAttachedCopy(s.chatCopiedComponent, from, to),
+    chatModels: carryPick(s.chatModels, from, to, model)
+  };
+}
+
 /** Save drafts and the open conversation to the project they belong to, as they change. */
 export function persistChatState(s: State, prev: State) {
   // A queued follow-up is saved as part of its conversation's draft (#1998): closed or reloaded before it is sent, it
@@ -3120,13 +3237,23 @@ export function persistChatState(s: State, prev: State) {
     prev.chatTextFiles,
     prev.chatQueue,
     prev.snapshot?.workspaceKey,
-    prev.chatScreenshots
+    prev.chatScreenshots,
+    prev.chatDraftSettings
   );
-  const now = keptWithQueue(s.chatDrafts, s.chatImages, s.chatTextFiles, s.chatQueue, s.snapshot?.workspaceKey, s.chatScreenshots);
+  const now = keptWithQueue(
+    s.chatDrafts,
+    s.chatImages,
+    s.chatTextFiles,
+    s.chatQueue,
+    s.snapshot?.workspaceKey,
+    s.chatScreenshots,
+    s.chatDraftSettings
+  );
   const out = chatStatePatch(
     {
       key: prev.snapshot?.workspaceKey ?? null,
       drafts: was.drafts,
+      preferences: was.preferences,
       images: was.images,
       files: was.files,
       shots: was.shots,
@@ -3136,6 +3263,7 @@ export function persistChatState(s: State, prev: State) {
     {
       key: s.snapshot?.workspaceKey ?? null,
       drafts: now.drafts,
+      preferences: now.preferences,
       images: now.images,
       files: now.files,
       shots: now.shots,

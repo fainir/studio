@@ -6,7 +6,7 @@
 import type { Conversation } from '@shared/api';
 
 /** Why a fork asked for in an opening that has ended was not made. */
-const NOT_FORKED = 'The project changed, so the conversation was not forked.';
+const NOT_FORKED = 'The project changed, so no branch was created.';
 
 export async function forkInOpening(
   key: string,
@@ -32,6 +32,6 @@ export async function forkInOpening(
   }
   // Made for an opening that ended as it was put in place: the editor asking now is another opening's, so it isn't
   // handed it, and isn't told it was not made either.
-  if (!current()) throw new Error('The project changed while the conversation was being forked.');
+  if (!current()) throw new Error('The project changed while the branch was being created.');
   return forked;
 }

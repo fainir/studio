@@ -181,8 +181,17 @@ try {
   const paused = win.getByText('Qwen3.5 2B isn’t loaded. Wait for it or choose another model.');
   await paused.waitFor();
   assert.equal(await win.locator('.composer textarea').count(), 0);
+  assert.ok(await win.getByRole('button', { name: 'New conversation', exact: true }).isEnabled());
+  const editDraft = win.getByRole('button', { name: 'Edit unsent draft' });
+  await editDraft.waitFor();
   assert.deepEqual(await app.evaluate(() => globalThis.studentRequests), []);
   await win.screenshot({ path: join(SHOTS, 'on-device-paused.png') });
+  await editDraft.click();
+  await eventually(async () => assert.equal(await win.inputValue('.composer textarea'), draft));
+  await eventually(async () => assert.ok(await win.locator('.composer textarea').evaluate((el) => el === document.activeElement)));
+  assert.equal(await win.locator('.composer .send-btn').count(), 0);
+  assert.deepEqual(await app.evaluate(() => globalThis.studentRequests), []);
+  assert.equal(server.requests.length, 0);
   await app.evaluate(() => globalThis.releaseTestStudent());
   assert.equal((await status()).state, 'unavailable');
   await paused.waitFor();

@@ -15,6 +15,7 @@ import {
   Settings2,
   Type,
   ArrowRightLeft,
+  BookOpen,
   Keyboard,
   BadgeCheck,
   Bot,
@@ -28,6 +29,7 @@ import {
   Server,
   SearchCode,
   MessageSquareText,
+  MessagesSquare,
   FileQuestion,
   ShieldCheck,
   BookmarkPlus,
@@ -203,7 +205,17 @@ const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: stri
   { command: 'delete', label: 'Delete', keywords: '', icon: <Trash2 /> }
 ];
 /** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */
-const AI_COMMANDS: ReadonlySet<string> = new Set(['ai', 'ai:new', 'ai:manage', 'ai:ask', 'ai:site', 'brief-notes']);
+const AI_COMMANDS: ReadonlySet<string> = new Set([
+  'ai',
+  'ai:new',
+  'ai:manage',
+  'ai:ask',
+  'ai:site',
+  'ai:chats',
+  'ai:guide',
+  'ai:compare',
+  'brief-notes'
+]);
 /** What a View as preview (#5206) leaves out besides the AI's: publishing, sharing, History and importing a site. */
 const PREVIEW_HELD_COMMANDS: ReadonlySet<string> = new Set([
   'export',
@@ -790,7 +802,7 @@ export function CommandMenu() {
         id: 'ai:new',
         label: 'New AI conversation',
         keywords: 'chat assistant fresh start clear',
-        action: `Start a new AI conversation${noAi}`,
+        action: `Start with no messages on the same design${noAi}`,
         group: 'AI',
         icon: <Plus />,
         // The conversation takes focus once it opens, which can be a moment: the menu closing leaves focus on nothing
@@ -805,6 +817,33 @@ export function CommandMenu() {
         group: 'AI',
         icon: <History />,
         run: () => aiConversationCommand('manage')
+      },
+      {
+        id: 'ai:chats',
+        label: 'Switch AI chats and branches…',
+        keywords: 'conversation assistant draft drafts new branch fork copy',
+        action: 'Return to a draft or start a separate design',
+        group: 'AI',
+        icon: <MessagesSquare />,
+        run: () => (claimDialogFocus(), aiConversationCommand('chats'))
+      },
+      {
+        id: 'ai:compare',
+        label: 'Compare AI designs…',
+        keywords: 'design variations side by side',
+        action: 'Compare branches of the current conversation',
+        group: 'AI',
+        icon: <Columns2 />,
+        run: () => (claimDialogFocus(), aiConversationCommand('compare'))
+      },
+      {
+        id: 'ai:guide',
+        label: 'AI chat guide',
+        keywords: 'assistant help what can change editing scope mentions commands',
+        action: 'See what the AI can change and how to use chat',
+        group: 'AI',
+        icon: <BookOpen />,
+        run: () => (claimDialogFocus(), aiConversationCommand('guide'))
       },
       {
         id: 'ai:ask',

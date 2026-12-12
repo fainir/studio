@@ -259,7 +259,7 @@ import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@pipeline/developer-mode';
 import type { MotionAt, MotionCheckResult } from '@shared/motion-check';
 import { changedMotionCode, MAX_MOTION_CHECKS, motionFindings, motionPlacement } from './motion-check';
-import { contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
+import { CONTENT_MODE_UNLOCK, contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
 import {
   formRoutingPrompt,
   formRoutingQuestion,
@@ -635,6 +635,7 @@ export class Orchestrator extends ConversationStore {
     this.deleted = new Set();
     this.removing = new Set();
     this.names = new Map();
+    this.listedTitles = null;
     this.unsaved = new Map();
     this.unread = new Set();
     this.opening = {};
@@ -1598,14 +1599,13 @@ export class Orchestrator extends ConversationStore {
     const titled = parent.named || parent.messages.some((m) => m.role === 'user' && typeof m.text === 'string' && m.text.trim());
     const time = new Date().toISOString();
     const asked: ChatMessage = { id: newId('m'), role: 'user', text: text.trim(), time, context: structuredClone(context) };
-    const said = variationsReply(count);
     const reply: ChatMessage = {
       id: newId('m'),
       role: 'assistant',
       text: '',
       time,
       runId,
-      result: { status: 'completed', summary: said, changes: [], validation: [], canUndo: false }
+      result: { status: 'completed', summary: variationsReply(count), changes: [], validation: [], canUndo: false }
     };
     parent.messages.push(asked, reply);
     if (!titled) parent.title = autoTitle(plainMentions(text));
@@ -1672,8 +1672,8 @@ export class Orchestrator extends ConversationStore {
       for (const conv of children) this.variationsSending.delete(conv.id);
     }
     // The reply says what was tried: each variation whose request started.
-    const started = variations.filter((v) => v.runId).length;
-    if (!started)
+    const variationIds = variations.filter((v) => v.runId).map((v) => v.conversationId);
+    if (!variationIds.length)
       reply.result = {
         status: 'failed',
         summary: children.length
@@ -1683,9 +1683,10 @@ export class Orchestrator extends ConversationStore {
         validation: [],
         canUndo: false
       };
-    else if (started < count) reply.result = { ...reply.result!, summary: variationsReply(started) };
+    // Only the original request links to this group, not the copy the variations were seeded with.
+    else reply.result = { ...reply.result!, summary: variationsReply(variationIds.length), variationIds };
     // A history cleared meanwhile took the conversation with it: saved now, it would come back.
-    if (reply.result!.summary !== said && this.clears === clears && !this.clearing) await this.queueSave(transcript);
+    if (this.clears === clears && !this.clearing) await this.queueSave(transcript);
     const message = [
       failed && children.length ? `Only ${children.length} of ${count} variations could be made: ${failed}` : null,
       ...unsent
@@ -1693,8 +1694,8 @@ export class Orchestrator extends ConversationStore {
       .filter(Boolean)
       .join(' ');
     return {
-      ok: started > 0,
-      ...(message || !started ? { message: message || reply.result!.summary } : {}),
+      ok: variationIds.length > 0,
+      ...(message || !variationIds.length ? { message: message || reply.result!.summary } : {}),
       conversation: structuredClone(parent),
       variations
     };
@@ -1824,6 +1825,9 @@ export class Orchestrator extends ConversationStore {
     const late = changed();
     if (late) return refuse(late);
     if (session.readOnly) return refuse(session.readOnly.reason);
+    // A direction is a whole-site redesign, even when the card came from a read-only question.
+    // Existing branches can still be read when the author has since locked the design.
+    if (contentModeOn(session.state)) return refuse(CONTENT_MODE_UNLOCK);
     if (!this.deps.variation || !session.directionSeed || !session.branchNow)
       return refuse('Design directions can’t be tried in this project.');
     if (this.generation !== generation) return refuse('The AI was stopped, so no direction was tried.');

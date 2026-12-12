@@ -216,14 +216,14 @@ describe('the baseline', () => {
     const base = baselineOf(['coastal-calm', 'bold-concrete', 'heritage-plum'], directions)!;
     expect(base.source).toEqual({ conversationId: 'coastal-calm', at: 'base' });
     expect(base.shared.map((c) => c.id)).toEqual(['coastal-calm', 'bold-concrete', 'heritage-plum']);
-    expect(baselineNote(base)).toBe('Where “Coastal calm” was forked, at the same reply as “Bold concrete” and “Heritage plum”');
+    expect(baselineNote(base)).toBe('Where “Coastal calm” started, at the same reply as “Bold concrete” and “Heritage plum”');
     // The design shown is the first one's: the others share its reply, which doesn't promise the same design.
     expect(baselineTip(base)).toBe(
-      'Show “Coastal calm” as it was before it was forked, at the same reply as “Bold concrete” and “Heritage plum”, first on the stage'
+      'Show the starting design of “Coastal calm” first on the stage. “Bold concrete” and “Heritage plum” started at the same reply.'
     );
     // Two of them shown, with the first conversation.
     expect(baselineNote(baselineOf(['root', 'bold-concrete', 'heritage-plum'], directions)!)).toBe(
-      'Where “Bold concrete” was forked, at the same reply as “Heritage plum”'
+      'Where “Bold concrete” started, at the same reply as “Heritage plum”'
     );
   });
 
@@ -232,8 +232,8 @@ describe('the baseline', () => {
     // starting points.
     const base = baselineOf(['coastal-calm', 'later', 'nested'], directions)!;
     expect(base.shared.map((c) => c.id)).toEqual(['coastal-calm']);
-    expect(baselineNote(base)).toBe('Where “Coastal calm” was forked');
-    expect(baselineTip(base)).toBe('Show “Coastal calm” as it was before it was forked, first on the stage');
+    expect(baselineNote(base)).toBe('Where “Coastal calm” started');
+    expect(baselineTip(base)).toBe('Show the starting design of “Coastal calm” first on the stage.');
   });
 });
 

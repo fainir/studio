@@ -157,6 +157,10 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
     await set({ conversation: { id: 'c_fork', title: 'Coastal', createdAt: '', messages: [], lineage } });
     await snapshot({ designOwner: 'c_fork' });
     expect(await badge.innerText()).toContain('Coastal');
+    expect(await badge.locator('.design-branch-label').innerText()).toBe('Branch');
+    await set({ conversation: { id: 'c_fork', title: 'Branch 2 of Homepage', createdAt: '', messages: [], lineage } });
+    expect(await badge.innerText()).toBe('Branch 2 of Homepage');
+    await set({ conversation: { id: 'c_fork', title: 'Coastal', createdAt: '', messages: [], lineage } });
     expect(await badge.getAttribute('data-design-branch')).toBe('c_fork');
     expect((await hoverTip(page, badge)).name).toBe('Design branch “Coastal”');
     await badge.click();

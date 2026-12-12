@@ -595,6 +595,8 @@ export interface HistoryInfo {
     revision: number;
     applied: boolean;
     runId?: string;
+    /** The conversation whose design owns this step. A branch can display a copy of its reply. */
+    branch?: string;
     /** The AI run this step took back on its own, keeping the edits made after it (issue 164). */
     revertsRunId?: string;
     /**
@@ -1272,6 +1274,8 @@ export interface LocalWorkspaceState {
   aiOpen?: boolean;
   /** Unsent AI messages, keyed by the conversation they were written in. */
   chatDrafts?: Record<string, string>;
+  /** What each unsent message may do, even after another conversation switches between Ask and Edit. */
+  chatDraftSettings?: Record<string, { mode: ChatMode; pageOnly?: true; target?: ChatDraftTarget }>;
   /** Library images attached to those unsent messages, by asset ID, keyed the same way. */
   chatImages?: Record<string, string[]>;
   /** Text files attached to those unsent messages (#1925), keyed the same way: kept whole, since nothing else holds them. */
@@ -2273,6 +2277,17 @@ export type RunStatus =
 /** edit: the AI may change the site. ask: a read-only question; the AI reads the site and changes nothing. */
 export type ChatMode = 'edit' | 'ask';
 
+/** The edit target the author saw when leaving a draft. A reminder, never permission to send or to widen scope. */
+export interface ChatDraftTarget {
+  key: string;
+  label: string;
+  /** A draft in a new chat can outlive the design that was on the canvas when it was written. */
+  designId?: string;
+  /** A page or single selection the author can return to, if it still exists. */
+  pageId?: string;
+  selection?: ElementRef;
+}
+
 /** How far an edit on a page may reach: the selected element, the page, or the whole site. */
 export type ChatEditScope = 'selection' | 'page' | 'site';
 
@@ -2629,6 +2644,8 @@ export interface ChatMessage {
     ask?: boolean;
     /** Fields the AI located for the answer, each offered as "Open in inspector". */
     locations?: FieldLocation[];
+    /** Try variations: the chats started for this request, in order, so the same comparison can be reopened. */
+    variationIds?: string[];
     /**
      * Design directions the reply proposed (#5179), two or three, each a card the author can branch into a variation of
      * its own; read through `storedDirections`. Only on a reply that asked for them: an ordinary one has none.
