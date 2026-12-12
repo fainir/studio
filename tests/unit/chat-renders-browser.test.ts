@@ -1209,6 +1209,25 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       }, list as object[]);
     const trigger = () => page.getByRole('button', { name: /Conversations and branches/ });
 
+    it('explains before a switch when opening a branch only opens its messages', async () => {
+      await listed(LIST);
+      await page.evaluate(
+        `so.changed(); so.askToKeep(true); so.patch({snapshot:{...so.state('snapshot'),readOnly:{reason:'Already open.',canUnlock:true}}})`
+      );
+      const card = page.locator('[data-message-id="m_live"]');
+      await card.getByRole('button', { name: 'Open Home' }).waitFor();
+      expect(await card.getByRole('button', { name: /^(Undo|Keep)/ }).count()).toBe(0);
+      await trigger().click();
+      const note = page.getByTestId('switcher-canvas-note');
+      expect(await note.innerText()).toContain('leaves the canvas unchanged');
+      await page.evaluate(`so.patch({snapshot:{...so.state('snapshot'),readOnly:null,aiBusy:true}})`);
+      expect(await note.innerText()).toContain('While the AI is working');
+      await page.evaluate(
+        `{ const s=so.state('snapshot'); so.patch({snapshot:{...s,aiBusy:false,state:{...s.state,manifest:{...s.state.manifest,editingMode:'content'}}}}) }`
+      );
+      expect(await note.innerText()).toContain('Unlock design editing');
+    });
+
     it('forks from `/fork` with a name, from the latest reply, opens the fork and never asks the AI', async () => {
       await page.evaluate('so.done()');
       await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), FORK);

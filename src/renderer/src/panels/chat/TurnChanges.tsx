@@ -111,6 +111,7 @@ export function TurnChanges({
 }) {
   const got = useTurnChanges(entryId, workspaceKey);
   const history = useStore((s) => s.snapshot?.history);
+  const canChange = useStore((s) => !s.snapshot?.readOnly) && !sourceNote;
   const ask = useStore((s) => !!s.settings?.ai.askToKeepChanges) && !sourceNote;
   // The host's alone: a guest's grant may not reach every change, and History is the host's.
   const locked = useStore((s) => !s.snapshot || s.snapshot.aiBusy || !!s.snapshot.readOnly || isRemoteShell(s));
@@ -199,7 +200,7 @@ export function TurnChanges({
           {rows ? `${rows.length} ${rows.length === 1 ? 'change' : 'changes'}${conflicted && !ask ? ' kept' : ''}` : label}
         </span>
         {counts && <Counts counts={counts} />}
-        {!sourceNote && (!rows || left.length > 0) && (
+        {canChange && (!rows || left.length > 0) && (
           <span className="turn-changes-actions">
             {ask && pending.length > 0 && (
               <button className="btn btn-sm" disabled={off} onClick={() => void keep(pending, true)}>
@@ -223,6 +224,7 @@ export function TurnChanges({
               row={row}
               standing={standing(row)}
               elsewhere={!!sourceNote}
+              canChange={canChange}
               target={rowTarget(row, changes)}
               whole={!!row.wholeTurn}
               off={off}
@@ -263,6 +265,7 @@ function TurnRow({
   row,
   standing,
   elsewhere,
+  canChange,
   target,
   whole,
   off,
@@ -273,6 +276,7 @@ function TurnRow({
   row: AiTurnRow;
   standing: RowStanding;
   elsewhere: boolean;
+  canChange: boolean;
   target: ChatChange | undefined;
   /** It goes back only with the whole turn. */
   whole: boolean;
@@ -312,12 +316,12 @@ function TurnRow({
               Open
             </button>
           )}
-          {standing === 'pending' && (
+          {canChange && standing === 'pending' && (
             <button className="btn btn-sm" disabled={off} aria-label={`Keep ${row.name}`} onClick={onKeep}>
               Keep
             </button>
           )}
-          {!elsewhere && !gone && (
+          {canChange && !gone && (
             <Tooltip state={whole ? 'Goes back only with the whole turn: opens the review in History.' : undefined}>
               <button className="btn btn-sm btn-ghost" disabled={off} aria-label={`Undo ${row.name}`} onClick={onUndo}>
                 Undo

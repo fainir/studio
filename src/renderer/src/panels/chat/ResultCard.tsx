@@ -19,6 +19,7 @@ import {
 import { type ChatMessage } from '@shared/api';
 import { api, getState, setState, toast, useStore } from '../../store';
 import { comparable, openComparison } from '../../lib/theme-rebuild';
+import { branchReadNote } from '../../lib/canvas-branch';
 import { SWITCH_LABEL, openSwitch, placementRef } from '../../lib/switch-placements';
 import { instancesOf } from '@engine/tree';
 import { isRemoteShell } from '../../lib/remote-session';
@@ -90,6 +91,7 @@ export function ResultCard({
   const history = useStore((s) => s.snapshot?.history);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   const owner = useStore((s) => s.snapshot?.designOwner);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const chat = useStore((s) => s.conversation?.id);
   const forks = useContext(TurnForkContext);
   // A copied reply has the original run ID. Its diff is still useful here, but only the chat that made
@@ -97,8 +99,9 @@ export function ResultCard({
   const entry = history?.entries.find((e) => e.source === 'ai' && !!m.runId && e.runId === m.runId);
   const entryId = entry?.id;
   const elsewhere = entry?.branch && (entry.branch !== chat || entry.branch !== owner) ? entry.branch : undefined;
+  const reading = useStore((s) => (elsewhere ? branchReadNote(s.snapshot) : null));
   const original = elsewhere && forks?.source?.(elsewhere);
-  const undoable = newest && !elsewhere;
+  const undoable = newest && !elsewhere && !readOnly;
   const reviewEntry = elsewhere ? undefined : reviewStep;
   // The turn as it was said, and where its change stands now: History's to say, however it was undone or redone.
   const turn = turnState(m, history)!;
@@ -120,7 +123,13 @@ export function ResultCard({
   // was asked from first: read from the request, and carried into the comparison too.
   // Not for a live session's guest, whose grant may not reach every placement and who can't undo the host's history.
   const canSwitch = useStore(
-    (s) => canCompare && !!rebuilt && !!s.snapshot && !isRemoteShell(s) && instancesOf(s.snapshot.state, rebuilt.from).length > 0
+    (s) =>
+      canCompare &&
+      !!rebuilt &&
+      !!s.snapshot &&
+      !s.snapshot.readOnly &&
+      !isRemoteShell(s) &&
+      instancesOf(s.snapshot.state, rebuilt.from).length > 0
   );
   const startOf = () => {
     const conv = getState().conversation;
@@ -135,7 +144,7 @@ export function ResultCard({
   const resultText = summaryOf({ ...r, summary: summaryNow(turn) });
   // Only the conversation's latest turn is ever continued, so only it is told how. What Undo keeps once later changes
   // came after it is said too, beside the way to review it (issue 164).
-  const note = standingNote(m, history, latest) ?? (elsewhere ? undefined : reviewNote(m, history, latest, !!reviewEntry));
+  const note = standingNote(m, history, latest) ?? (elsewhere || readOnly ? undefined : reviewNote(m, history, latest, !!reviewEntry));
   const reviewId = useId();
   const head = outcome(r);
   const steps = m.activities ?? [];
@@ -357,15 +366,26 @@ export function ResultCard({
                   elsewhere &&
                   (original ? (
                     <>
-                      To undo, switch to the original design.{' '}
-                      <Tooltip label="Open original chat" state={`Switch to “${original.title}” to review its changes.`}>
+                      {reading ? 'These changes are from another chat.' : 'To undo, switch to the original design.'}{' '}
+                      <Tooltip
+                        label="Open original chat"
+                        state={
+                          reading
+                            ? `Read “${original.title}” without switching designs.`
+                            : `Switch to “${original.title}” to review its changes.`
+                        }
+                      >
                         <button className="link-btn" type="button" onClick={original.open}>
                           Open original chat
                         </button>
                       </Tooltip>
                     </>
                   ) : elsewhere === chat ? (
-                    'To undo, put this conversation’s design on the canvas first.'
+                    reading ? (
+                      'The canvas is showing a different design.'
+                    ) : (
+                      'To undo, put this conversation’s design on the canvas first.'
+                    )
                   ) : (
                     'These changes belong to another conversation.'
                   ))

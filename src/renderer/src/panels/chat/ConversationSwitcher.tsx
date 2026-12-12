@@ -30,6 +30,7 @@ import { plainMentions } from '@shared/chat-mentions';
 import { api, errorText, getState, noteUnread, toast, useStore } from '../../store';
 import { renamedConversation } from '../../lib/conversation-edits';
 import { handoffTarget } from '../../lib/branch-handoff';
+import { branchReadNote } from '../../lib/canvas-branch';
 import { Tooltip } from '../../components/Tooltip';
 import { openMenus, Spinner, useMenu, type MenuItem } from '../../components/ui';
 import { isImeComposing } from '../../lib/ime';
@@ -285,6 +286,7 @@ function SwitcherPopover({
   // A new chat can leave a nested branch on the canvas. Keep that branch and any drafts reachable
   // on the first opening. Once the author folds a row, respect that choice until the popover closes.
   const owner = useStore((s) => s.snapshot?.designOwner);
+  const reading = useStore((s) => branchReadNote(s.snapshot));
   const draftState = useMemo(
     () => ({ chatDrafts: drafts, chatImages: images, chatTextFiles: files, chatCopiedComponent: copies, chatScreenshots: shots }),
     [drafts, images, files, copies, shots]
@@ -728,7 +730,7 @@ function SwitcherPopover({
       </h3>
       {branched && (
         <p className="branch-switcher-canvas" id={`${id}-canvas`} data-testid="switcher-canvas-note">
-          {branchCanvasNote()}
+          {reading ?? branchCanvasNote()}
         </p>
       )}
       {!listed ? (
@@ -1137,6 +1139,7 @@ export function LineageBar({
   onHandOff?: () => void;
 }) {
   const from = lineageOf(conversation, list);
+  const reading = useStore((s) => branchReadNote(s.snapshot));
   // A fork still being made has nothing finished to hand on yet, here as in the switcher (#5180).
   const busy = useStore((s) => {
     const r = Object.values(s.aiRuns ?? NO_RUNS).find((x) => x.conversationId === conversation.id);
@@ -1179,7 +1182,7 @@ export function LineageBar({
       ) : (
         <span className="chat-lineage-text">
           <span className="chat-lineage-lead">From&nbsp;</span>
-          <Tooltip label={`Open “${from.title}”`} state={switchBlocked ?? 'Put the parent’s design back on the canvas'}>
+          <Tooltip label={`Open “${from.title}”`} state={switchBlocked ?? reading ?? 'Put the parent’s design back on the canvas'}>
             <button
               type="button"
               className="link-btn chat-lineage-parent"

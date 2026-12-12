@@ -142,8 +142,9 @@ function GuideDialog({ onClose }: { onClose: () => void }) {
             manual edits, or an earlier reply to try the design as it was then.
           </Tip>
           <Tip icon={<Columns3 />} title="Compare before choosing">
-            Switching branches also switches designs. Open <strong>Compare designs</strong> to see them side by side. Use a whole design or
-            choose individual changes. Trying multiple variations sends a request for each.
+            {contentOnly ? 'Unlock design editing to switch designs.' : 'Switching branches also switches designs.'} Open{' '}
+            <strong>Compare designs</strong> to see them side by side. {!contentOnly && 'Use a whole design or choose individual changes. '}
+            Trying multiple variations sends a request for each.
           </Tip>
           <Tip icon={<CornerLeftUp />} title="Pass an idea to the parent chat">
             <strong>Hand off</strong> mentions the branch in its parent’s draft, or in a new chat if the parent was deleted. Tell the AI

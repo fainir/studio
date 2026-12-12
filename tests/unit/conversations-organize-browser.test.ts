@@ -32,6 +32,7 @@ const ENTRY = [
   `import { getConfirm, useStore } from ${src('renderer/src/store')};`,
   'window.confirming = () => { const c = getConfirm(); return c ? { title: c.title, body: c.body, details: c.details } : null; };',
   'window.answer = (ok) => getConfirm()?.resolve(ok);',
+  "window.readOnly = () => flushSync(() => useStore.setState(s => ({snapshot:{...s.snapshot,readOnly:{reason:'Open in another window.',canUnlock:true}}})));",
   'window.switched = [];',
   'window.compared = [];',
   'window.mount = (listing, unread) => {',
@@ -188,6 +189,16 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await expect(row('c_b').getByTestId('conversation-archived').textContent()).resolves.toBe('Archived');
     await page.getByRole('button', { name: 'Unarchive “Thread b”' }).click();
     await expect.poll(async () => (await saves()).at(-1)?.[0]).toEqual({ ...EMPTY, pinned: ['c_c'] });
+  });
+
+  it('explains read-only branch access before opening another conversation from the manager', async () => {
+    const lineage = { rootId: 'c_a', parentId: 'c_a', parentTitle: 'Thread a', throughMessageId: 'm_a', turnNumber: 1, ancestorIds: [] };
+    await open(EMPTY, {}, [LIST[0], { ...LIST[1], lineage }]);
+    const note = page.getByTestId('conversation-canvas-note');
+    expect(await note.innerText()).toContain('puts its design on the canvas');
+    await page.evaluate('window.readOnly()');
+    expect(await note.innerText()).toContain('leaves the canvas unchanged');
+    expect(await row('c_b').locator('[data-col="open"]').isEnabled()).toBe(true);
   });
 
   it('names where each branch came from, and says a parent’s branches stay before it is deleted (#5173)', async () => {

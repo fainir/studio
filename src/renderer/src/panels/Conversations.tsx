@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import type { Conversation, ConversationSummary, RunState } from '@shared/api';
 import { cleanTitle, TITLE_MAX } from '@shared/conversations';
+import { branchReadNote } from '../lib/canvas-branch';
 import {
   addSection,
   arrange,
@@ -211,6 +212,7 @@ export function ConversationsModal({
   const openFamily = useStore((s) => (s.conversation ? familyOf(s.conversation) : null));
   const unread = useStore((s) => s.chatUnread);
   const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
+  const readNote = useStore((s) => branchReadNote(s.snapshot));
   const runStatus = useStore((s) => s.runStatus);
   // Every request in the project, going or waiting its turn (#5169): each row shows its own thread's.
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
@@ -857,7 +859,9 @@ export function ConversationsModal({
 
   /** Whether Compare on `c` shows the family on screen now, with nothing opened first. */
   const comparesHere = (c: ConversationSummary) => openFamily === familyOf(c);
-  const compareOpens = 'Opens this conversation, putting its design on the canvas, then compares its family’s branches side by side';
+  const compareOpens = readNote
+    ? 'Opens this conversation and compares its family’s branches side by side without replacing the current design'
+    : 'Opens this conversation, putting its design on the canvas, then compares its family’s branches side by side';
 
   const renderRow = ({ c, match, index, pinned, archived, depth }: ArrangedRow & { index: number }, g: ArrangedGroup) => {
     const editing = renaming?.id === c.id;
@@ -1344,7 +1348,7 @@ export function ConversationsModal({
         {/* What opening a branch does beyond the chat (#5433), said before it is done, by Open or by Ctrl+Tab. */}
         {(branchedFamilies.size > 0 || items.some((c) => !!c.lineage)) && (
           <p className="muted conversation-canvas-note" id={canvasNote} data-testid="conversation-canvas-note">
-            {branchCanvasNote()}
+            {readNote ?? branchCanvasNote()}
           </p>
         )}
         {!items.length || (narrowed && !found) || allArchived ? (
