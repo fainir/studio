@@ -607,3 +607,79 @@ describe('reading the text a browser shows of malformed HTML (#5561)', () => {
     ).rejects.toThrow(EMPTY_PAGE);
   });
 });
+
+/**
+ * The badge Framer adds to the end of every page of a site on its free plan (#5644), as the Framer seed's saved
+ * spring-planting page has it, its styles shortened: a link to Framer whose words are its title, never the author's.
+ */
+const FRAMER_BADGE = `<div id="__framer-badge-container"><!--$--><!--$--><!--$--><a class="framer-6jWyo framer-n0ccwk framer-v-n0ccwk framer-bmpgw8 __framer-badge" data-framer-appear-id="n0ccwk" data-framer-name="Light" data-nosnippet="true" style="will-change:transform;pointer-events:auto;opacity:0.001;transform:translateY(10px)" href="https://www.framer.com" rel="noopener" title="Create a free website with Framer, the website builder loved by startups, designers and agencies."><div class="framer-13yxzio" data-framer-name="Backdrop" style="background-color:rgb(255, 255, 255)"></div><div class="framer-19yaanm" data-framer-name="Content" style="transform:translate(-50%, -50%)"><div class="framer-1kflzx5"><div data-framer-name="Logo" class="framer-hcsc7 framer-e50co" style="transform:translateX(-50%)"></div></div><!--$--><p style="position:absolute;transform:scale(0.001)">Create a free website with Framer, the website builder loved by startups, designers and agencies.</p><div data-framer-name="Text" class="framer-g7oZR framer-1um7t9d"></div><!--/$--></div><div class="framer-j4ugry" data-framer-name="Bottom" style="opacity:0.06"></div><div class="framer-jnuwbw" data-framer-name="Border" style="opacity:0.04"></div></a><!--/$--><!--/$--><!--/$--></div>`;
+
+/** A Framer article page, as the seed's spring-planting is (no `<main>`), with `inside` in its article and `after` past it. */
+const framerArticle = (after: string, inside = '') => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Spring planting at the Hillside garden</title>
+<style>#__framer-badge-container{pointer-events:none;width:100%;display:flex;position:fixed;bottom:0}</style>
+<script type="module" src="https://framerusercontent.com/sites/abc/script_main.mjs"></script>
+</head><body>
+<div id="main" data-framer-generated-page><div class="framer-ga4k2"><header class="framer-d8z5ir"><h3><a href="../">Hillside Notes</a></h3></header>
+<div data-framer-root class="framer-JOR9r"><article class="framer-6e8x2p"><h1 class="framer-text">Spring planting at the Hillside garden</h1>
+<p class="framer-text">The last frost came late this year. The site is made in <a href="https://www.framer.com/">Framer</a>, by us.</p>${inside}
+</article></div></div></div><div id="overlay"></div>${after}
+</body></html>`;
+
+describe('leaving out the badge Framer adds to every page (#5644)', () => {
+  const read = async (html: string) => (await readWebPage(html, 'https://sparkly-decisions-965422.framer.app/blog/spring-planting', {})).pages![0];
+  const BADGE_WORDS = /Create a free website with Framer/;
+
+  it('brings an article page’s own text and links without Framer’s badge', async () => {
+    const page = await read(framerArticle(FRAMER_BADGE));
+    const text = richTextToPlain(page.body);
+    expect(text).toContain('Spring planting at the Hillside garden');
+    expect(text).toContain('The last frost came late this year.');
+    expect(text).not.toMatch(BADGE_WORDS);
+    // The author's own link to Framer stays: only the badge is left out, never a link for where it goes.
+    expect(linksIn(page.body).filter((l) => /framer\.com/.test(String((l.link as { target?: string }).target)))).toEqual([
+      { text: 'Framer', link: { type: 'url', target: 'https://www.framer.com/' } }
+    ]);
+    // Nothing is said of it: it was never the page's own.
+    expect(page.notes.join(' ')).not.toMatch(/badge|Framer/i);
+  });
+
+  it('leaves it out wherever it is, whatever shows it, and by its container or its own class', async () => {
+    for (const html of [
+      // Inside the article, and in a page's `<main>`, which is otherwise read whole.
+      framerArticle('', FRAMER_BADGE),
+      `<html><body><main><p>The last frost came late this year.</p>${FRAMER_BADGE}</main></body></html>`,
+      // Shown by its own style, `!important` too.
+      framerArticle(FRAMER_BADGE.replace('<div id="__framer-badge-container">', '<div id="__framer-badge-container" style="display:flex !important">')),
+      framerArticle(FRAMER_BADGE.replace('style="will-change:transform;', 'style="display:block !important;will-change:transform;')),
+      // The link alone, without its container, and the container with no link of the class in it.
+      framerArticle('<a class="__framer-badge" href="https://www.framer.com" title="Made in Framer">Create a free website with Framer</a>'),
+      framerArticle('<div id="__framer-badge-container"><p>Create a free website with Framer</p><div><div></div></div></div>'),
+      // One left open takes what follows it, as a browser's would.
+      framerArticle('<div id="__framer-badge-container"><a class="__framer-badge" href="https://www.framer.com">Create a free website with Framer')
+    ]) {
+      const page = await read(html);
+      const text = richTextToPlain(page.body);
+      expect(text, html).toContain('The last frost came late this year.');
+      expect(text, html).not.toMatch(BADGE_WORDS);
+      expect(linksIn(page.body).filter((l) => (l.link as { target?: string }).target === 'https://www.framer.com/'), html).toEqual([]);
+    }
+  });
+
+  it('keeps what only looks like it, and what follows it', async () => {
+    const page = await read(
+      framerArticle(
+        `${FRAMER_BADGE}<div id="__framer-badge-container-note" class="not__framer-badge __framer-badges"><p>Written after the badge.</p></div>`
+      )
+    );
+    const text = richTextToPlain(page.body);
+    expect(text).toContain('Written after the badge.');
+    expect(text).not.toMatch(BADGE_WORDS);
+  });
+
+  it('says a page whose only words are the badge has nothing to bring', async () => {
+    await expect(
+      readWebPage(`<html><body><div id="main"></div>${FRAMER_BADGE}</body></html>`, 'https://x.framer.app/a', {})
+    ).rejects.toThrow(EMPTY_PAGE);
+  });
+});
