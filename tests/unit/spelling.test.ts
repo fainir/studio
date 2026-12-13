@@ -61,6 +61,11 @@ const EXEMPT: { file: string; text: RegExp; why: string }[] = [
     why: 'an item id the notice and the health list share'
   },
   { file: 'src/main/project/image-variants.ts', text: /^centre$/, why: 'a position name sharp defines' },
+  {
+    file: 'src/main/index.ts',
+    text: /^catalogue\.images$/,
+    why: 'a perf counter name the perf scenarios and their reader share'
+  },
   { file: 'src/main/project-cli/mcp.ts', text: /^notifications\/cancelled$/, why: 'a method name the Model Context Protocol defines' },
   { file: 'src/renderer/src/panels/ExportModal.tsx', text: /^export-cancelled$/, why: 'a class name and test id' },
   {
