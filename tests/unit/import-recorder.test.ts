@@ -588,9 +588,22 @@ describe('recording a connected source’s replies', () => {
     expect(renewed.text(`<p>https://example.org/#s&copy;https://other.example.com/?q=1&nbsp!image=${direct}?w=1&grant=opaque</p>`)).toBe(
       `<p>https://example.org/#s&copy;https://other.example.com/?q=1&nbsp!image=${standIn}</p>`
     );
-    // In a feed's escaped markup, the escaped quote starts the proxy's address.
+    // Nor after a reference escaped twice or without its semicolon, nor on an address no parser reads, nor after a
+    // parameter's name.
+    for (const before of [
+      'https://example.org/?q=1&nbsp!image=',
+      'https://example.org/?q=1&amp;nbsp;image=',
+      'https://example.org/#s&#38;quot;https://other.example.com/?image=',
+      'https://example.org:bad/?q=1&image=',
+      'label=https://example.org/?image='
+    ])
+      expect(renewed.text(`<p>${before}${direct}?w=1&grant=opaque</p>`), before).toBe(`<p>${before}${standIn}</p>`);
+    // In a feed's escaped markup, the escaped quote starts the proxy's address; so does an apostrophe's.
     expect(renewed.text(`&lt;img src=&quot;https://proxy.example.com/?url=${direct}&amp;width=640&quot;&gt;`)).toBe(
       `&lt;img src=&quot;https://proxy.example.com/?url=${standIn}&amp;width=640&quot;&gt;`
+    );
+    expect(renewed.text(`&lt;img src=&apos;https://proxy.example.com/?w=2&#038;url=${direct}&#038;width=640&apos;&gt;`)).toBe(
+      `&lt;img src=&apos;https://proxy.example.com/?w=2&#038;url=${standIn}&#038;width=640&apos;&gt;`
     );
     expect(renewed.text(`${direct}?w=1&#038;h=2`)).toBe(standIn);
     // Nor is one after a parameter of no address written whole, or after a `?` in another address's fragment.

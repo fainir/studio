@@ -159,40 +159,44 @@ function unexpiring(url: string): string {
 const OUTER_END = /[\s"'<>()[\]{}`\\]/;
 /** A quote or bracket as a page or feed escapes it (`&quot;`), which ends an address as the character itself does. */
 const ESCAPED_END = /&(?:quot|apos|lt|gt);$/i;
-/** Any other character reference but an ampersand's: what it stands for (a space, a sign) is not read here. */
-const OTHER_REFERENCE = /&(?:[a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);$/i;
+/**
+ * A character reference other than an ampersand's, once those are read (`&nbsp;`, `&copy;`, a double-escaped `&quot;`),
+ * or one written without its semicolon (`&nbsp!`), as a page's text may: what it stands for (a space, a sign) is not
+ * read here.
+ */
+const OTHER_REFERENCE = /&(?:[a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);|&[a-z][a-z0-9]*(?=[^a-z0-9=&;#])/i;
 /** How far back an address's query is looked for: a longer one is not read, and the Airtable address is taken whole. */
 const QUERY_LOOKBACK = 4096;
 
 /**
  * Whether the address at `at` is written as another address's query value (`https://proxy.example.com/?url=…`): its
  * own `&` and `#` are then that address's, ending the value (#5650), where one standing alone keeps its whole query.
- * The text back to where an address starts (a space, a quote, a bracket) must be one address written whole, its query
- * holding the value as an address's parser reads it. Anything else (a character reference other than an ampersand's,
- * a proxy on the page's own path, a query longer than it reads back) is taken whole, as before: the replay check then
- * refuses the recording rather than keep it wrong, and a standalone address's query is never cut off and left behind.
+ * The text back to where an address starts (a space, a quote, a bracket) must be one address written whole, which an
+ * address's parser reads with a query that holds the value and no fragment, and no character reference but an
+ * ampersand's. Anything else (another reference, a proxy on the page's own path, a query longer than it reads back) is
+ * taken whole, as before: the replay check then refuses the recording rather than keep it wrong, and a standalone
+ * address's query is never cut off and left behind.
  */
 function inQueryValue(text: string, at: number): boolean {
   if (text[at - 1] !== '=') return false;
   const from = Math.max(0, at - QUERY_LOOKBACK);
-  // A secret's placeholder read as one character, so its braces end nothing, and an ampersand written by number
-  // (`&#38;`) as one, so its `#` starts no fragment.
-  const near = text
-    .slice(from, at)
-    .replace(/\$\{secret:[^\s{}]*\}/g, 'x')
-    .replace(/&#(?:0*38|x0*26);/gi, '&');
+  // A secret's placeholder read as one character, so its braces end nothing.
+  const near = text.slice(from, at).replace(/\$\{secret:[^\s{}]*\}/g, 'x');
   let start = near.length;
-  for (; start > 0 && !OUTER_END.test(near[start - 1]); start--) {
-    if (near[start - 1] !== ';') continue;
-    const ending = near.slice(Math.max(0, start - 40), start);
-    if (ESCAPED_END.test(ending)) break;
-    if (!/&amp;$/i.test(ending) && OTHER_REFERENCE.test(ending)) return false;
+  while (start > 0 && !OUTER_END.test(near[start - 1])) {
+    if (near[start - 1] === ';' && ESCAPED_END.test(near.slice(Math.max(0, start - 6), start))) break;
+    start--;
   }
   if (start === 0 && from > 0) return false;
-  const whole = /^(?:https?:)?\/\/[^/?#]/i.exec(near.slice(start));
-  if (!whole) return false;
-  const rest = near.slice(start + whole[0].length);
-  return rest.includes('?') && !rest.includes('#');
+  // Each ampersand as a page or feed writes it (`&amp;`, `&#38;`) read once, as an address's parser in a page would.
+  const outer = near.slice(start).replace(/&(?:amp|#0*38|#x0*26);/gi, '&');
+  if (!/^(?:https?:)?\/\//i.test(outer) || OTHER_REFERENCE.test(outer)) return false;
+  try {
+    const u = new URL(outer.startsWith('//') ? `https:${outer}` : outer);
+    return u.search.length > 1 && !u.hash && !outer.includes('#');
+  } catch {
+    return false;
+  }
 }
 
 /**

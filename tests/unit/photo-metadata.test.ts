@@ -540,6 +540,9 @@ describe('PNG text read for the secret check (#5650)', () => {
     const png = Buffer.concat([PNG_SIG, IHDR, text('tEXt', 'kept'), IDAT]);
     expect(pngTextValues(png.subarray(0, png.length - 5))).toEqual(['Comment\nkept']);
     expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, text('tEXt', 'kept'), IEND]).subarray(0, -1))).toEqual(['Comment\nkept']);
+    // A text chunk after the picture's data is read for too, one with no text included.
+    expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, IDAT, text('tEXt', 'late')]).subarray(0, -1))).toBeNull();
+    expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, chunk('tEXt', Buffer.alloc(0))]).subarray(0, 8 + IHDR.length + 8))).toBeNull();
     // A file that ends inside a chunk's length or type names no text chunk.
     expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, Buffer.from([0, 0, 0, 9, 0x74])]))).toEqual([]);
   });
