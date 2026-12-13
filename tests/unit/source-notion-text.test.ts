@@ -116,9 +116,8 @@ describe('a Notion page’s blocks as an entry’s text', () => {
       nb('toggle', [t('More')], [notionPicture('img-2', 'file-2', read)]),
       // A list item holds only words: its picture follows its list.
       nb('bulleted_list_item', [t('Item')], [notionPicture('img-3', 'file-3', read)]),
-      // No address it can be fetched from: nothing to show.
+      // No address at all: nothing to show.
       nb('image', { type: 'file_upload', file_upload: { id: 'upload-1' }, caption: [] }),
-      nb('image', { type: 'file', file: { url: 'notion://nowhere' }, caption: [] }),
       nb('paragraph', [t('After')])
     ];
     const first = notionBlocks(blocks(1));
@@ -558,15 +557,19 @@ const request = (more: Partial<SyncRequest> = {}): SyncRequest => ({
 });
 
 /** A sync of the fake Notion, its clock run on until the sync is done. */
-async function sync(fetch: Fetch, more: Partial<SyncRequest> = {}): Promise<SyncReply> {
+async function sync(
+  fetch: Fetch,
+  more: Partial<SyncRequest> = {},
+  fetchImage: (url: string) => Promise<{ bytes: Uint8Array; mime: string }> = async () => {
+    throw new Error('no picture is fetched here');
+  }
+): Promise<SyncReply> {
   let done = false;
   const p = runSync(request(more), {
     adapters: ADAPTERS,
     env: { endpoints: { notion: ORIGIN } },
     fetch,
-    fetchImage: async () => {
-      throw new Error('no picture is fetched here');
-    }
+    fetchImage
   }).finally(() => (done = true));
   while (!done) await vi.advanceTimersByTimeAsync(500);
   return p;
@@ -666,7 +669,7 @@ describe('a Notion source’s pages’ text', () => {
     expect(notion.blockAsks()).toEqual([]);
   });
 
-  it('reads a page’s pictures as Notion signs them, keyed by their blocks, and fails a picture with no address (#5369)', async () => {
+  it('reads a page’s pictures as Notion signs them, keyed by their blocks, and fails a picture that names no address (#5369)', async () => {
     const children = tree({}, pageId(1), [
       ['paragraph', [t('Beds')]],
       ['image', { type: 'file', file: { url: signedFile('file-1', 1), expiry_time: '2026-12-10T01:00:00.000Z' }, caption: [t('Ours')] }],
@@ -682,23 +685,66 @@ describe('a Notion source’s pages’ text', () => {
       { type: 'image', assetId: '$image:https://images.example/bed.jpg', alt: '' }
     ]);
     expect(textImages(r.body).map((i) => i.url)).toEqual([signedFile('file-1', 1), 'https://images.example/bed.jpg']);
-    // A picture block a picture cannot be read from (as a file attached through Notion's API is written to it, never as
-    // it is read back) fails the read, rather than leave the picture out of the text without a word.
+    // A picture block that names no address for its file (as a file attached through Notion's API is written to it,
+    // never as it is read back) fails the read, rather than leave the picture out of the text without a word. One whose
+    // address is no web address is a broken picture, left out by the sync (#5656).
     for (const image of [
       { type: 'file_upload', file_upload: { id: 'upload-1' } },
       { type: 'file', file: { expiry_time: '2026-12-10T01:00:00.000Z' } },
-      { type: 'external', external: { url: 'notion://nowhere' } },
-      { type: 'external', external: { url: 'https://' } },
-      { type: 'external', external: { url: 'https://?size=2' } },
+      { type: 'external', external: { url: '  ' } },
+      { type: 'external', external: { url: `https://images.example/${'a'.repeat(4096)}.jpg` } },
+      { type: 'external', external: 'pictures/polytunnel.jpg' },
       'image'
     ]) {
       tree(children, pageId(1), [['image', image as Record<string, unknown>]]);
       expect(await sync(fakeNotion({ pages: [page(1)], children }).fetch, { mode: 'sample' })).toMatchObject({
         ok: false,
         code: 'invalid',
-        detail: 'Notion sent a picture in a page’s text without an address it can be fetched from'
+        detail: 'Notion sent a picture in a page’s text that names no address for its file'
       });
     }
+  });
+
+  it('leaves out a picture whose address is no web address, as Notion’s Markdown import writes one it found no file for, and syncs the rest (#5656)', async () => {
+    const broken = [
+      { type: 'external', external: { url: 'pictures/polytunnel.jpg' } },
+      { type: 'external', external: { url: 'notion://nowhere' } },
+      { type: 'external', external: { url: 'https://' } },
+      { type: 'external', external: { url: 'https://?size=2' } }
+    ];
+    const children = tree({}, pageId(1), [
+      ['paragraph', [t('Beds')]],
+      ...broken.map((image): Spec => ['image', image]),
+      ['image', { type: 'external', external: { url: 'https://images.example/bed.jpg' } }]
+    ]);
+    tree(children, pageId(2), [['paragraph', [t('Second')]]]);
+    const asked: string[] = [];
+    const fetchImage = async (url: string) => {
+      asked.push(url);
+      return { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' };
+    };
+    const reply = await sync(fakeNotion({ pages: [page(1), page(2)], children }).fetch, {}, fetchImage);
+    const out = records(reply);
+    expect(out.map((r) => r.title)).toEqual(['Post 1', 'Post 2']);
+    // The broken pictures stay in the page's text, where the sync names its post as one written without them.
+    expect(textImages(out[0].body).map((i) => i.url)).toEqual([
+      'pictures/polytunnel.jpg',
+      'notion://nowhere',
+      'https://',
+      'https://?size=2',
+      'https://images.example/bed.jpg'
+    ]);
+    expect(reply.ok && reply.missingImages).toEqual([
+      'url:pictures/polytunnel.jpg',
+      'url:notion://nowhere',
+      'url:https://',
+      'url:https://?size=2'
+    ]);
+    expect(reply.ok && reply.images.map((i) => i.key)).toEqual(['url:https://images.example/bed.jpg']);
+    // Never fetched: only the picture at a web address is.
+    expect(asked).toEqual(['https://images.example/bed.jpg']);
+    // A Test says nothing of them either: a sync would not fail over them.
+    expect(records(await sync(fakeNotion({ pages: [page(1)], children }).fetch, { mode: 'sample' }))[0].title).toBe('Post 1');
   });
 
   it(`reads blocks ${MAX_TEXT_DEPTH} levels deep, and fails a page whose blocks go deeper, never asking for them`, async () => {

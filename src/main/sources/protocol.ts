@@ -635,6 +635,19 @@ export const derivedImageId = (tag: string, parts: readonly unknown[]) =>
   `${tag}:${createHash('sha256').update(JSON.stringify(parts)).digest('hex')}`;
 
 /**
+ * The tag of the identity a picture is given whose address is no web address a sync could fetch it from (#5656), such
+ * as the relative one Notion's Markdown import writes for a picture it found no file for: a broken picture at the
+ * source. A sync never fetches one: it leaves it out and names its record, as it does a picture that will not load.
+ */
+const UNREADABLE_IMAGE = 'unreadable';
+
+/** The identity of a picture at `address`, which is no web address a sync could fetch it from (UNREADABLE_IMAGE). */
+export const unreadableImageId = (address: string) => derivedImageId(UNREADABLE_IMAGE, [address]);
+
+/** Whether a picture is one whose address is no web address a sync could fetch it from (UNREADABLE_IMAGE). */
+export const isUnreadableImage = (img: Pick<SourceImage, 'id'>) => img.id?.startsWith(`${UNREADABLE_IMAGE}:`) === true;
+
+/**
  * A picture's ID by its address, when the address is signed in its query (unsignedUrl): the file's own address, the
  * same on every read, while a file put in its place is at another. Undefined for an address that is not signed, which
  * is its own identity.

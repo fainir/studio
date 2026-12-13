@@ -10,7 +10,7 @@ import { NOTION_VERSION, notionDataSourceId } from '@shared/notion-source';
 import { pathSteps } from '@shared/source-paths';
 import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
 import { MAX_RECORDS } from './protocol';
-import { NOTION_TEXT_PARENTS, NOTION_TEXT_WORDS, notionPictureAddress } from './richtext';
+import { NOTION_TEXT_PARENTS, NOTION_TEXT_WORDS, notionPictureGiven } from './richtext';
 import type { JsonReply } from './transport';
 
 const NOTION = 'https://api.notion.com';
@@ -393,9 +393,10 @@ export const notion: SourceAdapter = {
               (NOTION_TEXT_PARENTS.has(x.type) && typeof x.has_children !== 'boolean')
             )
               throw new AdapterError('invalid', 'Notion sent a block of a page’s text in a shape that cannot be read');
-            // So is a picture that does not say where its file is (#5369).
-            if (x.type === 'image' && notionPictureAddress(own) === undefined)
-              throw new AdapterError('invalid', 'Notion sent a picture in a page’s text without an address it can be fetched from');
+            // So is a picture that names no address for its file (#5369). One whose address is no web address is a
+            // broken picture, as Notion shows it, which the sync leaves out and names (#5656).
+            if (x.type === 'image' && notionPictureGiven(own) === undefined)
+              throw new AdapterError('invalid', 'Notion sent a picture in a page’s text that names no address for its file');
             blocks.push(x);
           }
         }
