@@ -319,8 +319,8 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
       bodyFormat: 'html'
     }
   },
-  // Published stories of one Storyblok space (#5366), read with its Content Delivery token. Its rich text and nested
-  // blocks are not read yet: a story's own details and its content's plain fields and pictures are.
+  // Published stories of one Storyblok space (#5366), read with its Content Delivery token: a story's own details, its
+  // content's plain fields and pictures, and its rich text (#5597). Nested blocks are not read yet.
   storyblok: {
     label: 'Storyblok',
     keys: ['region', 'contentType', 'startsWith'],

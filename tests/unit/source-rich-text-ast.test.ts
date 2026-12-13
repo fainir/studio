@@ -1,9 +1,19 @@
 /**
- * Sanity's Portable Text and Strapi 5's Blocks read as an entry's text (#2169): a source that sends its article as one
+ * Sanity's Portable Text, Strapi 5's Blocks and Storyblok's rich text read as an entry's text (#2169, #5597): a source that sends its article as one
  * of them has its text synced, never dropped as something that is not text.
  */
 import { describe, expect, it } from 'vitest';
-import { htmlRichText, isPortableText, isStrapiBlocks, portableText, strapiBlocks, type LinkRead } from '../../src/main/sources/richtext';
+import {
+  htmlRichText,
+  isPortableText,
+  isStoryblokRichText,
+  isStrapiBlocks,
+  portableText,
+  storyblokRichText,
+  strapiBlocks,
+  type LinkRead
+} from '../../src/main/sources/richtext';
+import { richTextOf } from '../../src/main/sources/mapping';
 import { flattenStrapi, sanityImageUrls, wordpressView } from '../../src/main/sources/adapters';
 
 const PORTABLE = [
@@ -355,5 +365,150 @@ describe('a connected source’s HTML with a picture in a table (#5300)', () => 
     ]);
     const code = htmlRichText('<pre><table><tr><td>foo<img src="https://example.com/p.jpg">bar</td></tr></table></pre>');
     expect(JSON.stringify(code)).toContain('foobar');
+  });
+});
+
+const text = (t: string, marks?: unknown[]) => ({ type: 'text', text: t, ...(marks ? { marks } : {}) });
+const link = (href: string, linktype = 'url', extra: Record<string, unknown> = {}) => ({
+  type: 'link',
+  attrs: { href, uuid: null, anchor: null, target: '_self', linktype, ...extra }
+});
+const STORYBLOK = {
+  type: 'doc',
+  content: [
+    { type: 'heading', attrs: { level: 1 }, content: [text('Spring planting')] },
+    {
+      type: 'paragraph',
+      content: [
+        text('Sow '),
+        text('early', [{ type: 'bold' }]),
+        text(', ', []),
+        text('then', [{ type: 'italic' }, { type: 'strike' }]),
+        text(' read '),
+        text('the guide', [link('https://example.com/seeds')]),
+        text(' or '),
+        text('our page', [link('home', 'story', { uuid: 'u-1' })]),
+        { type: 'hard_break' },
+        text('npm i', [{ type: 'code' }])
+      ]
+    },
+    {
+      type: 'bullet_list',
+      content: [
+        {
+          type: 'list_item',
+          content: [
+            { type: 'paragraph', content: [text('Tomatoes')] },
+            {
+              type: 'ordered_list',
+              attrs: { order: 1 },
+              content: [{ type: 'list_item', content: [{ type: 'paragraph', content: [text('Cherry')] }] }]
+            }
+          ]
+        },
+        { type: 'list_item', content: [{ type: 'paragraph', content: [text('Beans')] }] }
+      ]
+    },
+    {
+      type: 'blockquote',
+      content: [
+        { type: 'paragraph', content: [text('Plant')] },
+        { type: 'paragraph', content: [text('again.')] }
+      ]
+    },
+    { type: 'code_block', attrs: { class: 'language-js' }, content: [text('sow();')] },
+    {
+      type: 'paragraph',
+      content: [
+        text('Before '),
+        { type: 'image', attrs: { id: 1, src: 'https://a.storyblok.com/f/1/800x600/ab/beds.jpg', alt: 'Raised beds', title: 'The beds' } },
+        text('after')
+      ]
+    },
+    { type: 'paragraph', content: [{ type: 'image', attrs: { id: null, src: '', alt: 'Nothing chosen' } }] },
+    { type: 'horizontal_rule' },
+    { type: 'blok', attrs: { body: [{ component: 'cta' }] } },
+    { type: 'paragraph' }
+  ]
+};
+
+describe('Storyblok rich text', () => {
+  it('reads headings, marks, web links, breaks, lists inside lists, quotes, code and pictures inside paragraphs', () => {
+    const read: LinkRead = { dropped: 0 };
+    expect(storyblokRichText(STORYBLOK, read)).toEqual([
+      { type: 'h2', spans: [{ text: 'Spring planting' }] },
+      {
+        type: 'p',
+        spans: [
+          { text: 'Sow ' },
+          { text: 'early', strong: true },
+          { text: ', ' },
+          { text: 'then', em: true },
+          { text: ' read ' },
+          { text: 'the guide', link: { type: 'url', target: 'https://example.com/seeds' } },
+          { text: ' or our page\n' },
+          { text: 'npm i', code: true }
+        ]
+      },
+      { type: 'ul', items: [[{ text: 'Tomatoes' }]] },
+      { type: 'ol', items: [[{ text: 'Cherry' }]], depth: 1 },
+      { type: 'ul', items: [[{ text: 'Beans' }]] },
+      { type: 'blockquote', spans: [{ text: 'Plant again.' }] },
+      { type: 'pre', spans: [{ text: 'sow();' }], lang: 'js' },
+      { type: 'p', spans: [{ text: 'Before' }] },
+      { type: 'image', assetId: '$image:https://a.storyblok.com/f/1/800x600/ab/beds.jpg', alt: 'Raised beds', caption: 'The beds' },
+      { type: 'p', spans: [{ text: 'after' }] }
+    ]);
+    // The link to another story keeps its words, and is counted.
+    expect(read.dropped).toBe(1);
+  });
+
+  it('counts a link that cannot be kept once across the runs it marks, and keeps an email link', () => {
+    const read: LinkRead = { dropped: 0 };
+    const story = link('about', 'story', { uuid: 'u-2' });
+    const out = storyblokRichText(
+      {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              text('About ', [story]),
+              text('us', [story, { type: 'bold' }]),
+              text(' or '),
+              text('write', [link('a@example.com', 'email')])
+            ]
+          }
+        ]
+      },
+      read
+    );
+    expect(read.dropped).toBe(1);
+    expect(out).toEqual([
+      {
+        type: 'p',
+        spans: [
+          { text: 'About ' },
+          { text: 'us', strong: true },
+          { text: ' or ' },
+          { text: 'write', link: { type: 'email', target: 'a@example.com' } }
+        ]
+      }
+    ]);
+  });
+
+  it('reads a table as a line a row, and a doc with nothing in it as no text', () => {
+    const cell = (t: string) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [text(t)] }] });
+    const table = { type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [cell('Crop'), cell('Spacing')] }] }] };
+    expect(storyblokRichText(table)).toEqual([{ type: 'p', spans: [{ text: 'Crop · Spacing' }] }]);
+    expect(storyblokRichText({ type: 'doc', content: [] })).toEqual([]);
+  });
+
+  it('is what a mapped body reads a Storyblok document as, never refused as no text (#5597)', () => {
+    expect(isStoryblokRichText(STORYBLOK)).toBe(true);
+    expect(isStoryblokRichText({ type: 'doc' })).toBe(false);
+    expect(isStoryblokRichText([STORYBLOK])).toBe(false);
+    expect(richTextOf(STORYBLOK, undefined)).toEqual(storyblokRichText(STORYBLOK));
+    expect(richTextOf(STORYBLOK, 'html')?.[0]).toEqual({ type: 'h2', spans: [{ text: 'Spring planting' }] });
   });
 });
