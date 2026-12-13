@@ -1734,6 +1734,9 @@ describe('a Webflow CMS export (#5393)', () => {
     const mapping = suggestMapping(s.collections.journal, t.columns).map((m) => (m === 'publishedAt' ? null : m));
     const left = planRecordImport(s, 'journal', t, mapping, 'skip');
     expect([left.problems, left.defaulted]).toEqual([[], 0]);
+    const tomatoes = left.records.find((r) => (r.op as { slug?: string }).slug === 'tomatoes-on-a-balcony')!.op;
+    // Left out, the column says only that the item was published: it gives no date.
+    expect(tomatoes).not.toHaveProperty('publishedAt');
     expect(entry(landed(s, left), 'tomatoes-on-a-balcony').draft).toBe(false);
   });
 
@@ -2134,6 +2137,7 @@ describe('a Notion database export (#5641)', () => {
     expect(entry(after, 'compost-heap')).toMatchObject({ title: 'Starting a compost heap', publishedAt: '2026-03-03', draft: false });
     expect(entry(after, 'harvest-supper').publishedAt).toBe('2025-09-27');
     expect(entry(after, 'winter-plans')).toMatchObject({ publishedAt: '2026-11-30', draft: true });
+    expect(entry(after, 'members-shed-key')).toMatchObject({ publishedAt: '2026-08-09', draft: true });
   });
 
   it('imports a status other than published or draft as a draft, whatever new entries are imported as, and names its rows', () => {
@@ -2153,6 +2157,12 @@ describe('a Notion database export (#5641)', () => {
     const again = planned(here, 'update', { ...t, rows });
     expect([again.problems, again.unpublishing, again.otherStatus]).toEqual([[], 1, [0]]);
     expect(entry(landed(here, again), 'compost-heap').draft).toBe(true);
+    // A draft already here that the file updates otherwise stays a draft: its status changes nothing, and is not named.
+    rows[0][6] = 'Published';
+    rows[6][0] = 'Members’ notes on the shed key, again';
+    const edited = planned(here, 'update', { ...t, rows });
+    expect([edited.problems, edited.updates, edited.unpublishing, edited.otherStatus]).toEqual([[], 1, 0, []]);
+    expect(entry(landed(here, edited), 'members-shed-key')).toMatchObject({ title: 'Members’ notes on the shed key, again', draft: true });
   });
 
   it('gives a record with a blank status the import’s choice beside one whose status it doesn’t know', () => {
@@ -2169,15 +2179,16 @@ describe('a Notion database export (#5641)', () => {
     const p = planRecordImport(s, 'posts', t, ['title', 'status'], 'skip', { newStatus: 'published' });
     expect([p.problems, p.defaulted, p.published, p.otherStatus]).toEqual([[], 1, 1, [1, 2]]);
     expect(p.records.map((r) => (r.op as { draft?: boolean }).draft)).toEqual([false, undefined, undefined]);
-    // Archived, a record is a draft whatever its status says: its status is not what made it one.
+    // Archived, a record is a draft whatever its status says: its status is not what made it one. Not archived, it is.
     const archived = readCsvTable(
       'archived.csv',
       csvText([
         ['Title', 'Status', 'Archived'],
-        ['Kept', 'Private', 'true']
+        ['Kept', 'Private', 'true'],
+        ['Shown', 'Private', 'false']
       ])
     );
-    expect(planRecordImport(s, 'posts', archived, ['title', 'status', 'archived'], 'skip').otherStatus).toEqual([]);
+    expect(planRecordImport(s, 'posts', archived, ['title', 'status', 'archived'], 'skip').otherStatus).toEqual([1]);
   });
 
   it('still refuses a yes or no that says nothing, and anything but published or draft under a column named for one', () => {
@@ -2185,18 +2196,22 @@ describe('a Notion database export (#5641)', () => {
     const t = readCsvTable(
       'flags.csv',
       csvText([
-        ['Title', 'Status', 'Draft', 'Published'],
-        ['Yes', 'yes', '', ''],
-        ['Flase', '', 'flase', ''],
-        ['Private', '', '', 'Private']
+        ['Title', 'Status', 'Draft', 'Published', 'Is Draft', 'is_published'],
+        ['Yes', 'yes', '', '', '', ''],
+        ['Flase', '', 'flase', '', '', ''],
+        ['Private', '', '', 'Private', '', ''],
+        ['Scheduled', '', '', '', 'Scheduled', ''],
+        ['Hidden', '', '', '', '', 'Hidden']
       ])
     );
     for (const [i, column] of [
       [1, 'Status'],
       [2, 'Draft'],
-      [3, 'Published']
+      [3, 'Published'],
+      [4, 'Is Draft'],
+      [5, 'is_published']
     ] as const) {
-      const mapping: RecordMapping = ['title', null, null, null];
+      const mapping: RecordMapping = ['title', null, null, null, null, null];
       mapping[i] = 'status';
       expect(planRecordImport(s, 'posts', t, mapping, 'skip').problems).toEqual([
         `Row ${i + 1}, ${column}: “${t.rows[i - 1][i]}” is not published or draft.`
@@ -2223,7 +2238,10 @@ describe('a Notion database export (#5641)', () => {
       ['March 3, 2026 09:41', '2026-03-03', '2026-03-03T09:41'],
       ['December 31, 2025 12:00 PM (GMT-5:30)', '2025-12-31', '2025-12-31T12:00'],
       ['March 3, 2026 → March 5, 2026', '2026-03-03', '2026-03-03'],
-      ['February 1, 2024 7:00 AM (GMT+1) → 8 AM', '2024-02-01', '2024-02-01T07:00']
+      ['February 1, 2024 7:00 AM (GMT+1) → 8 AM', '2024-02-01', '2024-02-01T07:00'],
+      ['March 3, 2026 8 AM', '2026-03-03', '2026-03-03T08:00'],
+      // The day and time as written, never moved across midnight by the offset.
+      ['March 3, 2026 11:30 PM (GMT-8)', '2026-03-03', '2026-03-03T23:30']
     ];
     const t = readCsvTable(
       'dates.csv',
@@ -2254,6 +2272,7 @@ describe('a Notion database export (#5641)', () => {
       // A range's end is a day there is, and is only a time of day after a start with one.
       'March 3, 2026 → February 30, 2026',
       'March 3, 2026 → 8 AM',
+      'March 3, 2026 7:00 AM → garbage',
       'March 3, 2026 7:00 AM → 8 AM → 9 AM'
     ];
     const t = readCsvTable('dates.csv', csvText([['Title', 'Date'], ...bad.map((cell, i) => [`Post ${i}`, cell])]));

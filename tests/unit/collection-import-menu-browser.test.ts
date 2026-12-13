@@ -546,7 +546,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await expect.poll(() => so('toasts')).toContain('Imported 2 courses (1 draft, 1 published) in Courses.');
   });
 
-  it('names the records whose status it doesn’t know, each with its status, and imports them as drafts (#5641)', async () => {
+  it('names the records whose status it doesn’t know, each with its status, and imports them as drafts, whatever the rest are imported as (#5641)', async () => {
     await mount(site(), 'courses');
     await so('answer', {
       reviewContentImport: {
@@ -554,26 +554,39 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
         kind: 'records',
         collectionId: 'courses',
         table: table([
-          ['title', 'Status'],
-          ['Soil science', 'Published'],
-          ['Botany', 'Private'],
-          ['Ecology', 'In progress']
+          ['Notes', 'title', 'State'],
+          ['', 'Soil science', 'Published'],
+          ['', 'Botany', 'Private'],
+          ['', 'Ecology', 'In progress'],
+          ['', 'Geology', 'Done'],
+          ['', 'Zoology', 'Idea'],
+          ['', 'Ethics', '']
         ])
       }
     });
     await chooseFile('courses');
     const dialog = page.getByRole('dialog', { name: 'Import into Courses' });
     await dialog.waitFor();
-    expect(await dialog.getByTestId('record-import-column-1').inputValue()).toBe('status');
+    expect(await dialog.getByTestId('record-import-column-2').inputValue()).toBe('status');
+    // The first three by their row and status, the rest counted.
     await expect
       .poll(() => dialog.getByTestId('record-import-other-status').textContent())
-      .toBe('Row 3 says “Private” and row 4 says “In progress”, each a draft until you publish it');
-    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('3: 2 drafts and 1 published');
+      .toBe('Row 3 says “Private”, row 4 says “In progress”, row 5 says “Done” and 1 more row, each a draft until you publish it');
     expect(await dialog.getByTestId('record-import-problems').count()).toBe(0);
+    // Importing the record with no status published publishes none of those.
+    await dialog.getByTestId('record-import-publish').check();
+    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('6: 4 drafts and 2 published');
     await dialog.getByTestId('record-import-confirm').click();
     await dialog.waitFor({ state: 'detached' });
     const after = await project();
-    const entry = (slug: string) => Object.values(after.collections.courses.entries).find((e) => e.slug === slug);
-    expect([entry('soil-science')?.draft, entry('botany')?.draft, entry('ecology')?.draft]).toEqual([false, true, true]);
+    const draft = (slug: string) => Object.values(after.collections.courses.entries).find((e) => e.slug === slug)?.draft;
+    expect(['soil-science', 'botany', 'ecology', 'geology', 'zoology', 'ethics'].map(draft)).toEqual([
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]);
   });
 });
