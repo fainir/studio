@@ -1,0 +1,129 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://hillside.apicdn.sanity.io",
+        "path": "/v2021-10-21/data/query/production",
+        "query": {
+          "query": "*[_type == \"post\"] | order(_createdAt asc) {_id, _createdAt, _updatedAt, title, slug, publishedAt, excerpt, mainImage, body, \"authors\": authors[]->name, \"categories\": categories[]->title, tags}",
+          "perspective": "published"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "bodies/baseline-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cdn.sanity.io",
+        "path": "/images/hillside/production/4f8836f53118d4f7942222144421ad58ac8d70d9-800x600.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png"
+        },
+        "body": "bodies/baseline-2.png"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cdn.sanity.io",
+        "path": "/images/hillside/production/9749becf699467f3c838df78d6a3f8a2a960b181-1600x1067.jpg"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cdn.sanity.io",
+        "path": "/images/hillside/production/cfa76ba50cc10ea3731c3c1b9c2c5eae694e081e-240x240.svg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/svg+xml"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cdn.sanity.io",
+        "path": "/images/hillside/production/ee40988550acb8f95159b54a966c4ce542461f08-600x800.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/jpeg"
+        },
+        "body": "bodies/baseline-5.jpg"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cdn.sanity.io",
+        "path": "/images/hillside/production/cbdb0bdb4b98a29ca666ef841d68c4035d056104-600x800.webp"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/webp"
+        },
+        "body": "bodies/baseline-6.webp"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cdn.sanity.io",
+        "path": "/images/hillside/production/88daa2c628ea52b51a67fbfdff674a6141769dce-600x800.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png"
+        },
+        "body": "bodies/baseline-7.png"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cdn.sanity.io",
+        "path": "/images/hillside/production/819924889f0738458d62e79a888b27a3e33ea3ac-1280x720.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/jpeg"
+        },
+        "body": "bodies/baseline-8.jpg"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cdn.sanity.io",
+        "path": "/images/hillside/production/98705da397ce488a8edb001e55d4f525e1e34292-1600x900.webp"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/webp"
+        },
+        "body": "bodies/baseline-9.webp"
+      }
+    }
+  ]
+}

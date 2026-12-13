@@ -1,0 +1,22 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://hillside.apicdn.sanity.io",
+        "path": "/v2021-10-21/data/query/production",
+        "query": {
+          "query": "*[_type == \"post\"] | order(_createdAt asc) {_id, _createdAt, _updatedAt, title, slug, publishedAt, excerpt, mainImage, body, \"authors\": authors[]->name, \"categories\": categories[]->title, tags}",
+          "perspective": "published"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "bodies/empty-1.json"
+      }
+    }
+  ]
+}

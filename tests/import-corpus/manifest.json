@@ -810,6 +810,72 @@
           }
         }
       }
+    },
+    {
+      "path": "sanity/blog",
+      "adapter": "sanity",
+      "config": {
+        "projectId": "hillside",
+        "dataset": "production",
+        "groq": "*[_type == \"post\"] | order(_createdAt asc) {_id, _createdAt, _updatedAt, title, slug, publishedAt, excerpt, mainImage, body, \"authors\": authors[]->name, \"categories\": categories[]->title, tags}"
+      },
+      "mapping": {
+        "publishedAt": "publishedAt",
+        "excerpt": "excerpt",
+        "author": "authors.0",
+        "featuredImageUrl": "mainImage.asset.url",
+        "body": "body"
+      },
+      "expect": {
+        "entries": 12,
+        "changed": "post-compost-heap"
+      },
+      "variants": {
+        "repeat": {
+          "replies": "repeat.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "two records have the same ID"
+          }
+        },
+        "empty": {
+          "replies": "empty.json",
+          "expect": {
+            "unpublished": [
+              "post-a-year-in-the-shed-notebook",
+              "post-compost-heap",
+              "post-ete-en-fete-2026",
+              "post-garden-notes-arabic",
+              "post-harvest-supper",
+              "post-new-logo",
+              "post-nothing-to-say-yet",
+              "post-planting-day-video",
+              "post-polytunnel",
+              "post-seed-swap",
+              "post-spring-planting",
+              "post-spring-sowing-japanese"
+            ]
+          }
+        },
+        "field-type": {
+          "replies": "field-type.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "has no title at title"
+          }
+        },
+        "deleted": {
+          "replies": "deleted.json",
+          "expect": {
+            "updated": [
+              "post-compost-heap"
+            ],
+            "unpublished": [
+              "post-harvest-supper"
+            ]
+          }
+        }
+      }
     }
   ]
 }
