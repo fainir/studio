@@ -283,7 +283,12 @@ describe('the Hot and Top picks orders of the Themes view (#5675)', () => {
   it('offers Top picks only while some theme has a rating', () => {
     expect(hasDesignRatings(designs, discovery)).toBe(false);
     expect(hasDesignRatings(designs, rated({ quill: 0 }))).toBe(true);
-    expect(hasDesignRatings(designs.filter((x) => x.theme.id !== 'quill'), rated({ quill: 0 }))).toBe(false);
+    expect(
+      hasDesignRatings(
+        designs.filter((x) => x.theme.id !== 'quill'),
+        rated({ quill: 0 })
+      )
+    ).toBe(false);
   });
 });
 
