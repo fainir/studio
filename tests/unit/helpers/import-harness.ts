@@ -269,7 +269,7 @@ export async function importAndCheck(
     const rest: ImportSummary[] = [];
     for (let last = plan; last.skipped.some((line) => OVER_LIMIT.test(line));) {
       expect(rest.length, `times ${file} was imported again to bring what its limits left out`).toBeLessThan(MAX_AGAIN);
-      const next = await readAndPlan(reader, file, s.state);
+      const next = await readAndPlan(reader, file, s.state, address);
       if ('refused' in next) throw new Error(`${file} was read once and refused the next time: ${next.refused}`);
       const more = selectPlan(next.plan, 'skip');
       expect(more.posts.length + more.pages.length, `posts and pages importing ${file} again brings`).toBeGreaterThan(0);
@@ -304,11 +304,11 @@ export async function importAndCheck(
         twice.length,
         `posts and pages ${file} still imports a second time (#${known.reimportDuplicates}): update its manifest`
       ).toBeGreaterThan(0);
-      expect((await s.undo()).ok).toBe(true);
+      for (let n = 0; n <= rest.length; n++) expect((await s.undo()).ok).toBe(true);
       expect(s.state, `the project after undoing the import of ${file}`).toEqual(before);
-      expect((await s.redo()).ok).toBe(true);
+      for (let n = 0; n <= rest.length; n++) expect((await s.redo()).ok).toBe(true);
       expect(s.state, `the project after redoing the import of ${file}`).toEqual(imported);
-      return { summary: summarize(plan) };
+      return rest.length ? { summary: summarize(plan), rest } : { summary: summarize(plan) };
     }
     const skip = selectPlan(again.plan, 'skip');
     const steps = applied(s);
