@@ -40,18 +40,21 @@
     width: auto;
     max-width: 220px;
   }
+  /* The count stays by the filters it counts, never stranded at the far end of a wide line; the other ways to start,
+     after it, take the line's end on their own. */
   .np-gallery-filters > .np-gallery-count,
   .np-gallery-head > .np-gallery-count {
-    margin-inline-start: auto;
+    margin-inline-start: 8px;
   }
-  /* After the count, the other ways to start keep to their own width, so the count goes to the line's end with them. */
   .np-gallery-count + .np-other-starts {
     flex: none;
+    margin-inline-start: auto;
   }
+  /* Its lines closer to each other than to the designs, so they read as one bar. */
   .np-gallery-tools {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
   }
   .np-gallery-tools:empty {
     display: none;
@@ -141,7 +144,18 @@
     color: var(--accent-text, var(--text));
     font-weight: 600;
   }
+  /* A select that narrows the designs to one kind or theme is drawn as a toggle that is on (its words keep their
+     weight: a select is as wide as its longest choice at that weight, so bolder words would move the tools beside it),
+     so whatever is filtering the gallery is plain at a glance, toggles or select alike. */
+  .np-gallery-tools .select[data-active] {
+    border-color: var(--accent, var(--text));
+    background-color: color-mix(in srgb, var(--accent) 12%, var(--raised));
+    color: var(--accent-text, var(--text));
+  }
   @media (forced-colors: active) {
+    .np-gallery-tools .select[data-active] {
+      border-color: SelectedItem;
+    }
     .np-type[aria-pressed='true'] {
       forced-color-adjust: none;
       border-color: SelectedItem;
@@ -247,10 +261,12 @@
   }
   /* The designs as equals, each a card of the same size: as many a row as the container fits at a readable width (one
      a row when it is narrower than that), any more on the rows below, which the container scrolls to. */
+  /* Pictures need room between them to read as separate pages: the gaps are wider down than across, where the names
+     sit under the pictures. A card is never narrower than a picture's type can be judged at (228px). */
   .design-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--design-card-min, 200px)), 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--design-card-min, 228px)), 1fr));
+    gap: 28px 24px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -259,6 +275,8 @@
     display: flex;
     min-width: 0;
   }
+  /* The picture is the card's face (tokens.css, Cards): it alone takes the ring and the radius, and the name and its
+     line sit under it on the ground. The whole of it, picture and words, is one button. */
   .design-card {
     container-type: inline-size;
     position: relative;
@@ -269,30 +287,19 @@
     padding: 0;
     border: 0;
     border-radius: var(--r-md);
-    background: var(--raised);
-    box-shadow: var(--card-ring);
+    background: transparent;
     color: var(--text);
     text-align: start;
+  }
+  /* Under the pointer the picture keeps its edge and its place: its page swiping (FlickPreview) and the Preview cue
+     appearing are the whole answer to a hover, with no ring or lift of its own to compete with them. */
+  .design-card > .starter-art,
+  .design-card > .kit-cover-card {
+    border-radius: var(--r-md);
+    box-shadow: var(--picture-ring);
     overflow: hidden;
-    transition:
-      box-shadow 140ms,
-      transform 140ms;
   }
-  /* Under the pointer the card lifts and its edge firms (tokens.css, Cards). Keep the page unobscured as it scrolls. */
-  .design-card:hover:not(:disabled) {
-    box-shadow:
-      0 0 0 1px var(--border-control),
-      var(--card-ring-hover);
-    transform: translateY(-1px);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .design-card {
-      transition: none;
-    }
-    .design-card:hover:not(:disabled) {
-      transform: none;
-    }
-  }
+  /* The ring goes round the picture and its words together: the whole card is the one button. */
   .design-card:focus-visible {
     outline-offset: 2px;
   }
@@ -316,13 +323,14 @@
   .design-card > .kit-cover-card > .kit-cover > img {
     object-position: center top;
   }
+  /* The words under the picture, on the ground: inset a hair from the picture's edge, so they line up with the page it
+     shows rather than with its rounded corner. */
   .design-copy {
     display: flex;
     flex: 1;
     flex-direction: column;
     gap: 2px;
-    padding: 10px 12px 12px;
-    border-top: 1px solid var(--border);
+    padding: 12px 2px 4px;
   }
   /* As tall as a New badge whether or not there is one, so the names and themes of a row line up. */
   .design-name {
@@ -332,14 +340,13 @@
     min-width: 0;
     min-height: 20px;
   }
+  /* The name is what the card is: it wraps rather than being cut short. */
   .design-name > strong {
     min-width: 0;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
-    line-height: 18px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 20px;
+    overflow-wrap: anywhere;
   }
   .design-name > .badge {
     flex: none;
@@ -367,10 +374,22 @@
     flex: none;
     margin-block: -1px;
   }
-  /* On a card, a badge that doesn't fit beside the theme and page count goes under them, never cutting them. */
+  /* On a card, the theme and Installed keep to one line, so every card in a row has the same two lines and every theme
+     starts on the same edge: the badge goes to the line's end, and the theme and page count give way (cut short)
+     before it does. A narrow card's badge drops its check. */
   .design-copy > .design-theme {
-    flex-wrap: wrap;
-    row-gap: 4px;
+    gap: 6px;
+  }
+  .design-copy > .design-theme > .badge {
+    margin-inline-start: auto;
+  }
+  @container (max-width: 248px) {
+    .design-copy > .design-theme > .badge > svg {
+      display: none;
+    }
+    .design-copy > .design-theme > .badge {
+      padding-inline: 5px;
+    }
   }
   /* The name, and at its end what a click does ("Preview →"), quiet until the card is pointed at or focused. The name
      wraps before it is cut; on a narrow card the cue gives way to its arrow alone. */
@@ -403,29 +422,47 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 13px;
+    font-size: 12px;
     line-height: 20px;
-    color: var(--text-3);
-    transition: color 120ms ease;
+    color: var(--accent-text);
+    opacity: 0;
+    transition: opacity 120ms ease;
   }
   .design-go > svg {
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
     transition: transform 120ms ease;
   }
   .design-go > svg:dir(rtl) {
     transform: scaleX(-1);
   }
+  /* The arrow arrives at the caption's edge as the cue appears, never past it. */
+  /* What a card does is said where the pointer or focus is, not on every card at once: the cue keeps its room so the
+     name never moves, and shows on the card under the pointer or keyboard. Its words are for sight; the card's own
+     description says what it opens. */
   .design-card:not(:disabled):is(:hover, :focus-visible) .design-go {
-    color: var(--accent-text);
+    opacity: 1;
   }
-  .design-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg {
-    transform: translateX(2px);
+  @media (prefers-reduced-motion: no-preference) {
+    .design-go > svg {
+      transform: translateX(-2px);
+    }
+    .design-go > svg:dir(rtl) {
+      transform: translateX(2px) scaleX(-1);
+    }
+    .design-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg {
+      transform: none;
+    }
+    .design-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg:dir(rtl) {
+      transform: scaleX(-1);
+    }
   }
-  .design-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg:dir(rtl) {
-    transform: translateX(-2px) scaleX(-1);
+  @media (forced-colors: active) {
+    .design-go {
+      opacity: 1;
+    }
   }
-  @container (max-width: 200px) {
+  @container (max-width: 248px) {
     .design-go-label {
       display: none;
     }
@@ -437,8 +474,7 @@
     }
   }
   .design-copy > .design-theme > .design-theme-name {
-    flex: 1 0 auto;
-    max-width: 100%;
+    flex: 0 1 auto;
   }
   .design-theme > .badge svg {
     width: 12px;
@@ -452,16 +488,16 @@
      so one a search leaves keeps its card's size and place rather than moving to the middle. */
   /* One or two designs keep a showcase card's width; the tools above them keep the gallery's. */
   .design-grid[data-layout='showcase'] {
-    max-width: calc(var(--designs, 1) * var(--design-showcase-max, 560px) + (var(--designs, 1) - 1) * 16px);
+    max-width: calc(var(--designs, 1) * var(--design-showcase-max, 560px) + (var(--designs, 1) - 1) * 20px);
     grid-template-columns: repeat(
       auto-fill,
-      minmax(min(100%, max(var(--design-showcase-min, 240px), (100% - (var(--designs, 1) - 1) * 16px) / var(--designs, 1))), 1fr)
+      minmax(min(100%, max(var(--design-showcase-min, 240px), (100% - (var(--designs, 1) - 1) * 20px) / var(--designs, 1))), 1fr)
     );
-    gap: 16px;
+    gap: 32px 20px;
   }
   .design-grid[data-layout='showcase'] .design-copy {
     gap: 6px;
-    padding: 12px 14px 14px;
+    padding: 14px 2px 0;
   }
   .design-grid[data-layout='showcase'] .design-name > strong {
     font-size: 15px;

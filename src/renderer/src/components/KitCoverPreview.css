@@ -60,24 +60,45 @@
     opacity: 0;
     transition: opacity 180ms ease-out;
   }
+  /* In quickly, out slowly: the page appears as the pointer settles and dissolves back to the cover as it leaves. */
   .kit-flick[data-visible] {
     opacity: 1;
+    transition-duration: 120ms;
   }
   .kit-flick > canvas {
     display: block;
     width: 100%;
   }
+  /* Where the swipe is in the page: a hairline gauge by the picture's edge, short and faint so it hides almost none of
+     the page, with no face or frame to make it read as a control. A pale rail with an ink marker inside it, never
+     wider than the rail, reads over a white page and a dark footer alike. The marker is as tall as one screen of the
+     page is of all of it, and travels with the page. */
   .kit-flick-track {
     position: absolute;
-    inset-block: 5px;
     inset-inline-end: 3px;
+    inset-block: 0;
     width: 3px;
+    height: clamp(28px, 26%, 44px);
+    margin-block: auto;
+    overflow: clip;
+    border-radius: 2px;
+    background: rgb(220 226 236 / 0.62);
+    box-shadow: 0 0 0 0.5px rgb(28 39 66 / 0.12);
   }
   .kit-flick-track > span {
     display: block;
-    border-radius: 4px;
-    background: rgb(0 0 0 / 48%);
-    box-shadow: 0 0 0 1px rgb(255 255 255 / 52%);
+    border-radius: 2px;
+    background: rgb(28 39 66 / 0.76);
+  }
+  @media (forced-colors: active) {
+    .kit-flick-track {
+      forced-color-adjust: none;
+      background: Canvas;
+      box-shadow: 0 0 0 1px GrayText;
+    }
+    .kit-flick-track > span {
+      background: CanvasText;
+    }
   }
   .kit-cover-card > .kit-variation {
     position: absolute;

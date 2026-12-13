@@ -51,13 +51,13 @@ export interface CaptionMetrics {
  * the widths: what the places kept while the catalogue is read stand for, so the grid they hold is the one that comes.
  */
 export const CAPTION_DEFAULTS: CaptionMetrics = {
-  padBlock: 26,
-  padInline: 28,
+  padBlock: 12,
+  padInline: 4,
   rowGap: 2,
   colGap: 12,
   nameLine: 20,
   kindLine: 18,
-  go: 72,
+  go: 64,
   name: 120,
   kind: 190
 };

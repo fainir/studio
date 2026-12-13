@@ -1688,14 +1688,16 @@
     height: 16px;
     transition: transform 120ms ease;
   }
-  .welcome-designs-more:hover:not(:disabled) > svg {
-    transform: translateX(2px);
-  }
   .welcome-designs-more > svg:dir(rtl) {
     transform: scaleX(-1);
   }
-  .welcome-designs-more:hover:not(:disabled) > svg:dir(rtl) {
-    transform: translateX(-2px) scaleX(-1);
+  @media (prefers-reduced-motion: no-preference) {
+    .welcome-designs-more:hover:not(:disabled) > svg {
+      transform: translateX(2px);
+    }
+    .welcome-designs-more:hover:not(:disabled) > svg:dir(rtl) {
+      transform: translateX(-2px) scaleX(-1);
+    }
   }
   /* A plain blank site, said once and quietly under the designs: the designs are the way in. */
   /* Under a returning page's designs, a line apart from their cards as first run sets it. */
@@ -1798,7 +1800,7 @@
      column is narrower than a card can be. One or two designs keep a column's width rather than stretching across. */
   .welcome-design-grid {
     --cols: 3;
-    --gap: 16px;
+    --gap: 24px;
     display: grid;
     grid-template-columns: repeat(
       auto-fill,
@@ -1812,12 +1814,12 @@
   /* A first run's grid draws the columns useFirstRunLayout chose, down to a card of 176px (FIRST_RUN_CARD_MIN) where
      the finder open beside a small window leaves the pane narrow: three pictures still read there. */
   .welcome-hero .welcome-design-grid {
-    --gap: 20px;
+    --gap: 24px;
     --card-min: 176px;
   }
   @media (min-width: 1800px) and (min-height: 1000px) {
     .welcome-hero .welcome-design-grid {
-      --gap: 24px;
+      --gap: 28px;
     }
   }
   .welcome-design-grid > li {
@@ -1835,7 +1837,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
     align-content: start;
     gap: 2px 12px;
-    padding: 12px 14px 14px;
+    padding: 12px 2px 0;
   }
   .welcome-design .design-copy > * {
     grid-column: 1 / -1;
@@ -1872,27 +1874,45 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 13px;
+    font-size: 12px;
     line-height: 20px;
-    color: var(--text-3);
-    transition: color 120ms ease;
+    color: var(--accent-text);
+    transition: opacity 120ms ease;
   }
   .welcome-design-go > svg {
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
     transition: transform 120ms ease;
   }
+  /* Shown on the card under the pointer or keyboard only, as in the gallery (DesignGallery.css, .design-go). */
+  .welcome-design-go {
+    opacity: 0;
+  }
   .welcome-design:not(:disabled):is(:hover, :focus-visible) .welcome-design-go {
-    color: var(--accent-text);
+    opacity: 1;
   }
   .welcome-design-go > svg:dir(rtl) {
     transform: scaleX(-1);
   }
-  .welcome-design:not(:disabled):is(:hover, :focus-visible) .welcome-design-go > svg {
-    transform: translateX(2px);
+  /* The arrow arrives at the caption's edge as the cue appears, never past it. */
+  @media (prefers-reduced-motion: no-preference) {
+    .welcome-design-go > svg {
+      transform: translateX(-2px);
+    }
+    .welcome-design-go > svg:dir(rtl) {
+      transform: translateX(2px) scaleX(-1);
+    }
+    .welcome-design:not(:disabled):is(:hover, :focus-visible) .welcome-design-go > svg {
+      transform: none;
+    }
+    .welcome-design:not(:disabled):is(:hover, :focus-visible) .welcome-design-go > svg:dir(rtl) {
+      transform: scaleX(-1);
+    }
   }
-  .welcome-design:not(:disabled):is(:hover, :focus-visible) .welcome-design-go > svg:dir(rtl) {
-    transform: translateX(-2px) scaleX(-1);
+  @media (forced-colors: active) {
+    .welcome-design-go {
+      opacity: 1;
+    }
   }
   .welcome-design .design-name > strong {
     font-size: 15px;
@@ -1906,26 +1926,26 @@
     line-height: 18px;
     color: var(--text-2);
   }
-  /* Where a design is still to come: a card of the same size and picture (a design card's 16:10), quietly pulsing. */
+  /* Where a design is still to come: a card of the same size and picture (a design card's 16:10), quietly pulsing,
+     its picture's face and its words' lines on the ground as a card's are. */
   .welcome-design-place {
     flex: 1;
     flex-direction: column;
     min-width: 0;
-    border-radius: var(--r-md);
-    background: var(--raised);
-    box-shadow: var(--card-ring);
-    overflow: hidden;
     animation: pulse 1.6s ease-in-out infinite;
   }
   .welcome-design-place > .starter-art {
     aspect-ratio: 16 / 10;
     height: auto;
     padding: 0;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--picture-ring);
   }
   /* Its lines in the line boxes of a card's name, kind and theme, so the card that comes is the place's height exactly. */
   .welcome-design-place > .design-copy {
     gap: 2px;
-    padding: 12px 14px 14px;
+    padding: 12px 2px 0;
   }
   .welcome-design-line {
     display: block;
