@@ -2228,22 +2228,29 @@ function heifLocations(
 /** The most text, decompressed, a PNG's chunks are read for together (see pngTextValues). */
 const PNG_TEXT_MAX = 4 * 1024 * 1024;
 
+/** A PNG chunk's type that holds text: plain, compressed or international. */
+const isPngText = (type: string) => type === 'tEXt' || type === 'zTXt' || type === 'iTXt';
+
 /**
  * Every text chunk of a PNG as text, compressed or not (tEXt, zTXt, iTXt): what a picture says of itself in words, to
- * be checked for what may never be published. Empty for anything that is not a PNG; a chunk that cannot be read is
- * left out.
+ * be checked for what may never be published. Empty for anything that is not a PNG. Null when its text cannot all be
+ * checked: a text chunk that cannot be read, or one cut short by the end of the file (#5650), which may say anything.
  */
 export function pngTextValues(buf: Buffer): string[] | null {
   const out: string[] = [];
   if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) return out;
   // All its text together, decompressed, at most this much: a picture that says more cannot be checked, so null.
   let room = PNG_TEXT_MAX;
-  for (let at = 8; at + 12 <= buf.length;) {
+  for (let at = 8; at + 8 <= buf.length;) {
     const len = buf.readUInt32BE(at);
     const type = buf.toString('latin1', at + 4, at + 8);
-    if (at + 12 + len > buf.length) break;
+    // A chunk the file ends inside: text cut short cannot be checked, and anything else ends what there is to read.
+    if (at + 12 + len > buf.length) {
+      if (isPngText(type)) return null;
+      break;
+    }
     const data = buf.subarray(at + 8, at + 8 + len);
-    if (type === 'tEXt' || type === 'zTXt' || type === 'iTXt') {
+    if (isPngText(type)) {
       const nul = data.indexOf(0);
       if (room <= 0) return null;
       try {

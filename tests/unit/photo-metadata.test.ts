@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deflateSync } from 'node:zlib';
-import { addCredits, cleanPhoto, photoMetadata, sniffImageType } from '../../src/main/project/photo-metadata';
+import { addCredits, cleanPhoto, photoMetadata, pngTextValues, sniffImageType } from '../../src/main/project/photo-metadata';
 import { imageInfo } from '../../src/main/project/media';
 import {
   CAMERA_XMP,
@@ -499,6 +499,39 @@ describe('photo metadata in PNG', () => {
 
   it('refuses a PNG with a critical chunk it does not know', () => {
     expect(cleanPhoto(Buffer.concat([PNG_SIG, IHDR, chunk('ZZZZ', Buffer.alloc(2)), IDAT, IEND]))).toBeNull();
+  });
+});
+
+describe('PNG text read for the secret check (#5650)', () => {
+  const text = (type: string, body: string) =>
+    chunk(
+      type,
+      type === 'zTXt'
+        ? Buffer.concat([Buffer.from('Comment\u0000\u0000', 'latin1'), deflateSync(Buffer.from(body, 'latin1'))])
+        : type === 'iTXt'
+          ? Buffer.from(`Comment\u0000\u0000\u0000\u0000\u0000${body}`, 'utf8')
+          : Buffer.from(`Comment\u0000${body}`, 'latin1')
+    );
+
+  it('reads every text chunk of a whole PNG', () => {
+    const png = Buffer.concat([PNG_SIG, IHDR, text('tEXt', 'one'), text('zTXt', 'two'), text('iTXt', 'three'), IDAT, IEND]);
+    expect(pngTextValues(png)).toEqual(['Comment\none', 'Comment\ntwo', 'Comment\nthree']);
+  });
+
+  it('cannot check a text chunk cut short at the end of the file', () => {
+    for (const type of ['tEXt', 'zTXt', 'iTXt']) {
+      const whole = Buffer.concat([PNG_SIG, IHDR, text('tEXt', 'before'), text(type, 'token-value-that-is-secret')]);
+      // Cut inside its text, inside its checksum, and inside its header after the type.
+      for (const cut of [10, 2, whole.length - (PNG_SIG.length + IHDR.length + text('tEXt', 'before').length) - 9])
+        expect(pngTextValues(whole.subarray(0, whole.length - cut)), `${type} cut by ${cut}`).toBeNull();
+    }
+  });
+
+  it('reads past a picture chunk cut short at the end, which holds no text', () => {
+    const png = Buffer.concat([PNG_SIG, IHDR, text('tEXt', 'kept'), IDAT]);
+    expect(pngTextValues(png.subarray(0, png.length - 5))).toEqual(['Comment\nkept']);
+    // A file that ends inside a chunk's length or type names no text chunk.
+    expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, Buffer.from([0, 0, 0, 9, 0x74])]))).toEqual([]);
   });
 });
 

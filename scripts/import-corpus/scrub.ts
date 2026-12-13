@@ -150,15 +150,66 @@ function unexpiring(url: string): string {
   return unsignedUrl(url) ?? url;
 }
 
+/** What ends an address written in text, as PATH_SIGNED_IN_TEXT reads one. */
+const ADDRESS_END = /[\s"'<>()[\]{}`,\\]/;
+/** A secret's placeholder (`${secret:key}`), which the text pass writes into an address before it is read here. */
+const SECRET_PLACEHOLDER = /^\$\{secret:[^\s{}]*\}$/;
+/** The end of an address's query, up to a parameter's `=`: another address's, which an Airtable one after it is the value of. */
+const QUERY_VALUE_START = /(?:https?:)?\/\/[^\s/?#]+[^\s?#]*\?[^\s#]*=$/i;
+/** How far back an address's query is looked for: a longer one is not read, and the Airtable address is taken whole. */
+const QUERY_LOOKBACK = 4096;
+
+/**
+ * Whether the address at `at` is written as another address's query value (`https://proxy.example.com/?url=…`): its
+ * own `&` and `#` are then that address's, ending the value (#5650), where one standing alone keeps its whole query.
+ */
+function inQueryValue(text: string, at: number): boolean {
+  if (text[at - 1] !== '=') return false;
+  let start = at - 1;
+  while (start > Math.max(0, at - QUERY_LOOKBACK)) {
+    const c = text[start - 1];
+    if (c === '}') {
+      const open = text.lastIndexOf('${', start - 1);
+      if (open >= 0 && SECRET_PLACEHOLDER.test(text.slice(open, start))) {
+        start = open;
+        continue;
+      }
+    }
+    if (ADDRESS_END.test(c)) break;
+    start--;
+  }
+  // Placeholders read as one character each, so their braces end nothing, and an ampersand a page or feed writes by
+  // number (`&#38;`) as one, so its `#` starts no fragment.
+  const before = text
+    .slice(start, at)
+    .replace(/\$\{secret:[^\s{}]*\}/g, 'x')
+    .replace(/&#(?:0*38|x0*26);/gi, '&');
+  return QUERY_VALUE_START.test(before);
+}
+
+/**
+ * Each Airtable address in `text` as its own stand-in (unexpiring): to where an address ends, or, written as another
+ * address's query value, to that address's next parameter or fragment, which are kept as written and read again.
+ */
+function unexpiringPaths(text: string): string {
+  const find = new RegExp(PATH_SIGNED_IN_TEXT.source, PATH_SIGNED_IN_TEXT.flags);
+  let out = '';
+  let i = 0;
+  for (let m = find.exec(text); m; m = find.exec(text)) {
+    const cut = inQueryValue(text, m.index) ? m[0].search(/[&#]/) : -1;
+    const found = cut > 0 ? m[0].slice(0, cut) : m[0];
+    out += text.slice(i, m.index) + unexpiring(found);
+    i = find.lastIndex = m.index + found.length;
+  }
+  return out + text.slice(i);
+}
+
 /** `text` with every address in it that expires as one that does not (unexpiring). */
 function unexpiringText(text: string): string {
   const query = unsignedText(text, false);
   if (!/airtableusercontent/i.test(query)) return query;
   // Each written out as its own stand-in, then one still encoded (a link's parameter) as the app's stand-in for all.
-  return unsignedText(
-    query.replace(PATH_SIGNED_IN_TEXT, (m) => unexpiring(m)),
-    true
-  );
+  return unsignedText(unexpiringPaths(query), true);
 }
 
 /** Whether text holds an address that expires: one signed in its query or by Airtable in its path. */
