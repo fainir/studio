@@ -497,10 +497,59 @@ describe('Storyblok rich text', () => {
     ]);
   });
 
+  it('keeps a web link’s anchor, and an email link stored with its mailto: (#5597)', () => {
+    const read: LinkRead = { dropped: 0 };
+    const out = storyblokRichText(
+      {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              text('Spacing', [link('https://example.com/guide', 'url', { anchor: 'spacing' })]),
+              text('Top', [link('https://example.com/guide#top', 'url', { anchor: 'spacing' })]),
+              text('Mail', [link('mailto:a@example.com', 'email')]),
+              text(' Write', [link(' MAILTO:b@example.com ', 'email')])
+            ]
+          }
+        ]
+      },
+      read
+    );
+    expect(read.dropped).toBe(0);
+    expect(out).toEqual([
+      {
+        type: 'p',
+        spans: [
+          { text: 'Spacing', link: { type: 'url', target: 'https://example.com/guide#spacing' } },
+          { text: 'Top', link: { type: 'url', target: 'https://example.com/guide#top' } },
+          { text: 'Mail', link: { type: 'email', target: 'a@example.com' } },
+          { text: ' ' },
+          { text: 'Write', link: { type: 'email', target: 'b@example.com' } }
+        ]
+      }
+    ]);
+  });
+
   it('reads a table as a line a row, and a doc with nothing in it as no text', () => {
     const cell = (t: string) => ({ type: 'tableCell', content: [{ type: 'paragraph', content: [text(t)] }] });
     const table = { type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [cell('Crop'), cell('Spacing')] }] }] };
     expect(storyblokRichText(table)).toEqual([{ type: 'p', spans: [{ text: 'Crop · Spacing' }] }]);
+    // A cell's paragraphs keep a space between them, a row with nothing in it is no line, and a row that is no object
+    // is passed over rather than stopping the sync.
+    const twoLines = {
+      type: 'tableCell',
+      content: [
+        { type: 'paragraph', content: [text('Beans')] },
+        { type: 'paragraph', content: [text('Peas')] }
+      ]
+    };
+    const blank = { type: 'tableRow', content: [{ type: 'tableCell', content: [{ type: 'paragraph' }] }, { type: 'tableCell' }] };
+    const odd = {
+      type: 'doc',
+      content: [{ type: 'table', content: [null, blank, { type: 'tableRow', content: [twoLines, cell('30cm')] }] }]
+    };
+    expect(storyblokRichText(odd)).toEqual([{ type: 'p', spans: [{ text: 'Beans Peas · 30cm' }] }]);
     expect(storyblokRichText({ type: 'doc', content: [] })).toEqual([]);
   });
 

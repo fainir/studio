@@ -929,12 +929,18 @@ describe('a set of replies safe to commit', () => {
     writeFileSync(join(replacedSet, 'space.json'), JSON.stringify({ space: { id: Number(space) } }));
     writeFileSync(join(replacedSet, 'asset.json'), JSON.stringify({ src: `https://a.storyblok.com/f/${space}/beds.jpg` }));
     writeFileSync(join(replacedSet, 'stand-in.json'), JSON.stringify({ url: 'https://cms.example.com.test/x', size: 2970 }));
+    // The original left beside its stand-in is still found.
+    writeFileSync(
+      join(replacedSet, 'both.json'),
+      JSON.stringify({ url: 'https://cms.example.com.test/x', next: 'https://cms.example.com/y' })
+    );
     const told: Array<[string, string]> = [
       [space, '100000000000001'],
       ['https://cms.example.com', 'https://cms.example.com.test']
     ];
     expect(replySetProblems(replacedSet, { replaced: told }).sort()).toEqual([
       'asset.json holds a value it was told to write over',
+      'both.json holds a value it was told to write over',
       'space.json holds a value it was told to write over'
     ]);
     // The scrubber writes such a number over as the number it is told to, and keeps every other number.

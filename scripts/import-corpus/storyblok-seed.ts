@@ -282,6 +282,8 @@ const run: Record<string, () => Promise<void>> = {
   fill,
   async key() {
     const s = state();
+    // One token at a time: a second would leave the first live with nothing to delete it by.
+    if (s.key) throw new Error('A public token is saved already: run unkey first.');
     const made = await call<{ api_key: { id: number; token: string } }>(s, 'POST', '/api_keys', {
       api_key: { access: 'public', name: 'Import corpus recording (delete after)' }
     });

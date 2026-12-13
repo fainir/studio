@@ -555,9 +555,10 @@ type SbNode = { type?: unknown; text?: unknown; marks?: unknown; attrs?: unknown
 export const isStoryblokRichText = (v: unknown): boolean =>
   !!v && typeof v === 'object' && !Array.isArray(v) && (v as SbNode).type === 'doc' && Array.isArray((v as SbNode).content);
 
-const sbKids = (n: SbNode): SbNode[] => (Array.isArray(n.content) ? (n.content as SbNode[]) : []);
-const sbAttrs = (n: SbNode): Record<string, unknown> =>
-  n.attrs && typeof n.attrs === 'object' && !Array.isArray(n.attrs) ? (n.attrs as Record<string, unknown>) : {};
+// A node that is no object (a `null` row in a table) has nothing in it, rather than stopping the sync.
+const sbKids = (n: SbNode | null | undefined): SbNode[] => (n && Array.isArray(n.content) ? (n.content as SbNode[]) : []);
+const sbAttrs = (n: SbNode | null | undefined): Record<string, unknown> =>
+  n && n.attrs && typeof n.attrs === 'object' && !Array.isArray(n.attrs) ? (n.attrs as Record<string, unknown>) : {};
 
 /**
  * The runs of text inside a Storyblok node, bold, italic, code and web links kept, a line break as one. A link to another
@@ -581,15 +582,18 @@ function sbSpans(node: SbNode, read: LinkRead, depth = 0, last: { dropped?: stri
   if (mark) {
     const a = sbAttrs(mark);
     const kind = a.linktype ?? 'url';
+    // The part of the page it goes to is held apart from the address, as Storyblok's own renderer joins them.
+    const anchor = typeof a.anchor === 'string' ? a.anchor.trim().replace(/^#/, '') : '';
+    const href = typeof a.href === 'string' && anchor && !a.href.includes('#') ? `${a.href}#${anchor}` : a.href;
     const own =
       kind === 'url'
-        ? externalLink(a.href, a.target === '_blank', read.base)
+        ? externalLink(href, a.target === '_blank', read.base)
         : kind === 'email'
-          ? externalLink(`mailto:${sourceText(a.href)}`)
+          ? externalLink(`mailto:${typeof a.href === 'string' ? a.href.trim().replace(/^mailto:/i, '') : ''}`)
           : null;
     if (own) link = own;
     else {
-      dropped = JSON.stringify([a.href, a.uuid, a.linktype]);
+      dropped = JSON.stringify([a.href, a.uuid, a.linktype, a.anchor]);
       if (last.dropped !== dropped) read.dropped++;
     }
   }
@@ -688,11 +692,17 @@ export function storyblokRichText(value: unknown, read: LinkRead = { dropped: 0 
         const img = sbImage(n);
         if (img) blocks.push(img);
       } else if (n.type === 'table') {
-        // Each row a line, its cells one after another, as Contentful's.
+        // Each row a line, its cells one after another, as Contentful's, and a cell's paragraphs joined with a space. A
+        // row with nothing in it is no line.
         for (const row of sbKids(n)) {
-          const cells = sbKids(row).map((c) => cleanSpans(sbSpans(c, read, depth + 2)));
+          const cells = sbKids(row).map((c) =>
+            cleanSpans(
+              sbKids(c).flatMap((k, i) => [...(i && k?.type === 'paragraph' ? [{ text: ' ' }] : []), ...sbSpans(k, read, depth + 2)])
+            )
+          );
+          if (!cells.some((c) => c.length)) continue;
           const spans = cells.flatMap((c, i) => (i ? [{ text: ' · ' }, ...c] : c));
-          if (spans.length) blocks.push({ type: 'p', spans: cleanSpans(spans) });
+          blocks.push({ type: 'p', spans: cleanSpans(spans) });
         }
       } else if (n.type !== 'blok' && n.type !== 'horizontal_rule') walk(sbKids(n), depth + 1);
     }

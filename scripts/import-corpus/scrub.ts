@@ -638,10 +638,13 @@ export function textProblems(label: string, text: string, values: RecordedValues
   // A number is written over only where a reply holds it as one: as text, any number may be it by chance.
   const personal = (values.personal ?? []).filter((v) => !isNumber(v));
   if (personal.some((v) => texts.some((t) => holds(t, v)))) problems.push(`${label} holds a value of the recording account's own`);
-  // What a `replace` writes over, left where a form or a number escaped it; one its stand-in holds can't be told apart.
+  // What a `replace` writes over, left where a form or a number escaped it. Where its stand-in holds it
+  // (`https://cms.example.com` as `https://cms.example.com.test`), it is looked for in what is left once each stand-in is
+  // set aside.
   const numbers = parsed === undefined ? [] : numbersOf(parsed);
-  const replaced = (values.replaced ?? []).filter(([from, to]) => from.length >= MIN_SECRET_LENGTH && !to.includes(from));
-  if (replaced.some(([from]) => texts.some((t) => t.includes(from)) || (isNumber(from) && numbers.includes(from))))
+  const replaced = (values.replaced ?? []).filter(([from]) => from.length >= MIN_SECRET_LENGTH);
+  const leftover = (t: string, from: string, to: string) => (to.includes(from) ? t.split(to).join('\0') : t).includes(from);
+  if (replaced.some(([from, to]) => texts.some((t) => leftover(t, from, to)) || (isNumber(from) && numbers.includes(from))))
     problems.push(`${label} holds a value it was told to write over`);
   // A link's credential (`?access_token=…`), whether or not the sync asks it: a placeholder, or nothing.
   const carried = new Set(
