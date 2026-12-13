@@ -545,15 +545,58 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
  */
 const SPELLED_DAY =
   /^(?:mon|tue|wed|thu|fri|sat|sun) (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec) (\d{1,2}) (\d{4})(?: ((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?(?: GMT[+-](?:[01]\d|2[0-3])[0-5]\d(?: \([^()]{0,80}\))?)?)?$/i;
+/** A month by its English name or the first three letters of it ("March", "Mar", "Sept"), as Notion's export names one. */
+const MONTH_NAME =
+  /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/i;
+/** A date as Notion's export writes one (#5641): its month's name, day and year ("March 3, 2026", "Sep 26, 2024"), then any time of day. */
+const NOTION_DAY = /^([a-z]+) (\d{1,2}), (\d{4})(?: (.+))?$/i;
 /**
- * A date cell as written YYYY-MM-DD, or a date JavaScript wrote out (a Webflow export's) as that: the day and time of day
- * as written, in the offset it was written in. Anything else is as it was.
+ * A time of day as Notion's export writes one, in 12- or 24-hour time ("7:00 PM", "8 AM", "09:41"), then the offset it
+ * was written in when it gives one ("(GMT+1)", "(GMT-5:30)").
+ */
+const NOTION_TIME = /^(\d{1,2})(?::([0-5]\d))?(?: ?([ap]m))?(?: \(GMT(?:[+-](?:1[0-4]|0?\d)(?::?[0-5]\d)?)?\))?$/i;
+/** What Notion writes between the start of a range of dates and its end. */
+const NOTION_RANGE = ' → ';
+
+/** A Notion time of day as HH:MM in 24-hour time, as written and its offset left out; null when it is not one. */
+function notionClock(s: string): string | null {
+  const m = NOTION_TIME.exec(s);
+  // Hours alone are a time only with AM or PM after them.
+  if (!m || (!m[2] && !m[3])) return null;
+  const hour = Number(m[1]);
+  if (m[3] ? hour < 1 || hour > 12 : hour > 23) return null;
+  const h = m[3] ? (hour % 12) + (m[3].toLowerCase() === 'pm' ? 12 : 0) : hour;
+  return `${String(h).padStart(2, '0')}:${m[2] ?? '00'}`;
+}
+
+/** A Notion date as YYYY-MM-DD, with THH:MM after it when it gives a time of day; null when it is not one. */
+function notionDay(s: string): string | null {
+  const m = NOTION_DAY.exec(s);
+  if (!m || !MONTH_NAME.test(m[1])) return null;
+  const day = `${m[3]}-${String(MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+  if (m[4] === undefined) return day;
+  const time = notionClock(m[4]);
+  return time ? `${day}T${time}` : null;
+}
+
+/**
+ * A date cell as written YYYY-MM-DD, or a date JavaScript wrote out (a Webflow export's) or Notion's export wrote (#5641)
+ * as that: the day and time of day as written, in the offset it was written in. A Notion range of dates is its start,
+ * when its end is a date or a time of day too. Anything else is as it was.
  */
 function isoDay(s: string): string {
   const m = SPELLED_DAY.exec(s);
-  if (!m) return s;
-  const day = `${m[3]}-${String(MONTHS.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
-  return m[4] ? `${day}T${m[4]}` : day;
+  if (m) {
+    const day = `${m[3]}-${String(MONTHS.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+    return m[4] ? `${day}T${m[4]}` : day;
+  }
+  const [start, end, ...more] = s.split(NOTION_RANGE);
+  const notion = more.length ? null : notionDay(start);
+  if (!notion || end === undefined) return notion ?? s;
+  // The end is a day of its own, or on the start's day only its time of day, as Notion writes a range within one day.
+  const until = notionDay(end);
+  const ends = until ? isCalendarDate(until.slice(0, 10)) : notion.includes('T') && notionClock(end) !== null;
+  return ends ? notion : s;
 }
 
 class CellProblem extends Error {}
@@ -805,9 +848,12 @@ function textCell(cell: unknown, what: string): string {
 
 /**
  * Whether a status cell makes its entry a draft: "published" or "draft" (or "live", "unpublished"…), or a yes or no
- * under a column named for one of them ("Published", "Draft"), which says which a yes means.
+ * under a column named for one of them ("Published", "Draft"), which says which a yes means. Any other words under a
+ * column of statuses ("Private", "Scheduled", "In progress", as a Notion database's Status gives them: #5641) are
+ * `other`: a draft, as a WordPress post of a status the import doesn't know is, and named in the review. A yes or no
+ * that doesn't say which it means, or anything but published or draft under a column named for one, is refused.
  */
-function draftValue(cell: unknown, column: string): boolean {
+function draftValue(cell: unknown, column: string): boolean | 'other' {
   const s = textCell(cell, 'the status is published or draft');
   if (PUBLISHED.test(s)) return false;
   if (DRAFT.test(s)) return true;
@@ -815,6 +861,7 @@ function draftValue(cell: unknown, column: string): boolean {
   const says = loose(column);
   if (yes !== undefined && SAYS_DRAFT.has(says)) return yes;
   if (yes !== undefined && SAYS_PUBLISHED.has(says)) return !yes;
+  if (typeof cell === 'string' && yes === undefined && !SAYS_DRAFT.has(says) && !SAYS_PUBLISHED.has(says)) return 'other';
   return refuse(`“${s.slice(0, 40)}” is not published or draft`);
 }
 
@@ -898,6 +945,12 @@ export interface RecordImportPlan {
    * at a word to RECORD_TITLE_MAX, as the review says (#5634). Only those the import writes a title for.
    */
   shortened: number[];
+  /**
+   * The records whose status is neither published nor draft ("Private", "In progress"), by their place in the file: each
+   * entry a draft, as the review says (#5641). Only those it makes a draft: an archived record, or an entry here that is
+   * a draft already, is not named.
+   */
+  otherStatus: number[];
   /** What stops the import, each naming its record and column where it has one. */
   problems: string[];
   /** How many of those problems each column of the file has, by its place: what the review marks beside the column. */
@@ -953,6 +1006,7 @@ export function planRecordImport(
     unchanged: 0,
     pictures: 0,
     shortened: [],
+    otherStatus: [],
     problems: [],
     columnProblems: table.columns.map(() => 0),
     problemColumn: {},
@@ -1181,11 +1235,12 @@ export function planRecordImport(
     // Queued unless its Published On is a date: a cell that isn't one (read or not, as the author maps it) says nothing published.
     const publishedOn = queuedAt >= 0 ? cells[queuedAt] : undefined;
     const queued = said === false && queuedAt >= 0 && !isDate(publishedOn);
-    // An archived record is a draft, whatever its status says; one that isn't is as its status says.
+    // An archived record is a draft, whatever its status says; one that isn't is as its status says, and a status the
+    // import doesn't know makes it a draft, whatever it makes the records with none (#5641).
     const archivedCell = cell(archivedAt);
     const archived =
       archivedCell === undefined || isBlank(archivedCell) ? undefined : reading(archivedAt, () => archivedValue(archivedCell));
-    const draft = archived ? true : queued ? undefined : said;
+    const draft = archived || said === 'other' ? true : queued ? undefined : said;
     if (entry) {
       if (draft !== undefined && draft !== entry.draft) op.draft = draft;
     } else if (!(draft ?? newStatus === 'draft')) op.draft = false;
@@ -1334,6 +1389,8 @@ export function planRecordImport(
       if (draft === undefined) plan.defaulted++;
     }
     if (shortened) plan.shortened.push(row);
+    // Named when its status is what makes it a draft: not archived, and not a draft here already.
+    if (said === 'other' && !archived && (!entry || op.draft === true)) plan.otherStatus.push(row);
     plan.records.push({ row, op: op as EditOperation, ...(pictures.length ? { pictures } : {}) });
   });
   plan.pictures = new Set(plan.records.flatMap((r) => r.pictures ?? []).map((p) => p.url)).size;
