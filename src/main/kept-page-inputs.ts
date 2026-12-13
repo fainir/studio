@@ -11,10 +11,11 @@
  * changed and put back as it was makes the same page. A file added, removed or changed means the project changed
  * outside the app (an edit, a pull, a restored version), and so does a new build or a theme pack added or updated.
  */
-import { join, sep } from 'node:path';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { inBatches, isPlainFile, listFiles, projectInventory, type ExportHashes } from './export';
+import { inBatches, isPlainFile, projectInventory, type ExportHashes } from './export';
+import { eachAtMost } from './project/fsutil';
 import { hashFileAt, lookAt, readFileAt, stampOf, statTrusted } from './project/stable-read';
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { CUSTOM_SOURCE_RE, isCanonicalPath } from './project/documents';
@@ -71,15 +72,46 @@ const OUTSIDE = new Set([
   'desktop.ini'
 ]);
 
-/** The files at the project's top the page may be made from, or null when it has a folder there the inventory does not cover. */
-async function topFiles(dir: string): Promise<string[] | null> {
+/** The files and folders the page may be made from, or null for a folder the inventory does not cover. */
+async function projectTop(dir: string) {
+  const folders: string[] = [];
   const files: string[] = [];
   for (const e of await fs.readdir(dir, { withFileTypes: true })) {
-    if (OUTSIDE.has(e.name) || (KEPT_FOLDERS as readonly string[]).includes(e.name)) continue;
+    if (OUTSIDE.has(e.name)) continue;
+    if ((KEPT_FOLDERS as readonly string[]).includes(e.name)) {
+      if (!e.isDirectory()) return null;
+      folders.push(e.name);
+      continue;
+    }
     if (!e.isFile()) return null;
     files.push(e.name);
   }
-  return files.sort();
+  return { files: files.sort(), folders };
+}
+
+/**
+ * Check every route while the project opens. Visiting hundreds of sibling folders in series can miss the first
+ * snapshot, which never waits for a picture. As with the stats below, bound the reads sharing the file pool.
+ */
+async function pageFiles(dir: string): Promise<Set<string> | null> {
+  const top = await projectTop(dir);
+  if (!top) return null;
+  const listed = new Set(top.files);
+  let folders = top.folders;
+  while (folders.length) {
+    const next: string[] = [];
+    await eachAtMost(32, folders, async (folder) => {
+      for (const entry of await fs.readdir(join(dir, folder), { withFileTypes: true })) {
+        const rel = `${folder}/${entry.name}`;
+        if (entry.isDirectory()) next.push(rel);
+        else if (entry.isFile()) {
+          if (!rel.endsWith('.tmp')) listed.add(rel);
+        } else throw new Error(`Cannot verify a kept page with an unlisted entry at ${rel}.`);
+      }
+    });
+    folders = next;
+  }
+  return listed;
 }
 
 /** At most this much is read again to check a kept picture as a project opens; a project changed more than that is not shown it. */
@@ -93,10 +125,10 @@ export async function takeInputs(
   dir: string,
   opts: { cache?: ExportHashes; settleMs: number }
 ): Promise<{ fingerprint: string; inputs: KeptInputs } | null> {
-  const top = await topFiles(dir).catch(() => null);
+  const top = await projectTop(dir).catch(() => null);
   if (!top) return null;
   // Always with a cache: without one the inventory keeps no stats, and every file would be read again at the next open.
-  const roots = [...new Set([...KEPT_ROOT_FILES, ...top])];
+  const roots = [...new Set([...KEPT_ROOT_FILES, ...top.files])];
   const inv = await projectInventory(dir, { cache: opts.cache ?? new Map(), settleMs: opts.settleMs, roots });
   const inputs: KeptInputs = {};
   for (const [rel, hash] of inv.hashes) {
@@ -143,11 +175,8 @@ export function readKeptInputs(v: unknown): KeptInputs | null {
  */
 export async function inputsUnchanged(dir: string, inputs: KeptInputs, opts: { settleMs: number; rereadBytes?: number }): Promise<boolean> {
   // The same files at the top (none added, none gone), and no folder there the inventory does not cover.
-  const top = await topFiles(dir).catch(() => null);
-  if (!top) return false;
-  const listed = new Set<string>(top);
-  for (const folder of KEPT_FOLDERS)
-    for (const f of await listFiles(join(dir, folder))) if (!f.endsWith('.tmp')) listed.add(`${folder}/${f.split(sep).join('/')}`);
+  const listed = await pageFiles(dir).catch(() => null);
+  if (!listed) return false;
   if (isPlainFile(join(dir, VERCEL_CONFIG_FILE))) listed.add(VERCEL_CONFIG_FILE);
   // The files at the top the preview is configured by are each recorded, as there or as not there.
   if (KEPT_ROOT_FILES.some((rel) => !inputs[rel])) return false;

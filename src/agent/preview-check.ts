@@ -1,3 +1,4 @@
+import { MEASURE_AT_ONCE } from '@shared/measuring-frame';
 import type { ChatCheck } from '@shared/api';
 import {
   linkedGroup,
@@ -34,12 +35,6 @@ import { archivePages, collectionIndexRoutes, isIndexArchive } from '@shared/arc
 
 /** Most pages a change every page shows is checked on besides the pages the run changed; the card says the rest were not. */
 export const MAX_SAMPLED_PAGES = 4;
-
-/**
- * How many page checks run at once. Each loads its page in its own frame, so loads and the preview server's work
- * overlap; past a few they only compete for the editor's and the server's time.
- */
-export const MEASURE_AT_ONCE = 3;
 
 /** A gate that lets at most `limit` pieces of work run at once, the rest starting in the order they asked. */
 export function slots(limit: number): <T>(work: () => Promise<T>) => Promise<T> {

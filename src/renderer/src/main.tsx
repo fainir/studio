@@ -5,6 +5,7 @@ import './styles/index.css';
 import { App, abandonLeaves } from './App';
 import { registerPacks } from '@catalogue/index';
 import { api, getState, setState } from './store';
+import { askRecentsEarly } from './lib/early-recents';
 import { followCatalogue } from './lib/follow-catalogue';
 import { followAppearance } from './lib/appearance';
 import { editorI18n, followEditorLocale } from './lib/i18n';
@@ -38,6 +39,9 @@ const { ready: localeReady } = followMainLocale(
   },
   ['app', 'welcome']
 );
+// Read recent projects while the language and first render are on their way. The cards read each project's folder,
+// and can be ready when Welcome first renders. An open project drops this reading (App.tsx).
+askRecentsEarly(() => api.projects.recents());
 // A dictation model's download carries on wherever the author goes, so its failure is said wherever they are (#4535).
 followDictationFailures();
 // Every screen keeps the window's own chrome free from its first paint (#1355).

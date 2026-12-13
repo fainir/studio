@@ -21,11 +21,25 @@ describe('what the main process evaluates before its window', () => {
     expect(app).toBeGreaterThan(on);
   });
 
-  it('never the Svelte compiler, Acorn, ssh2, basic-ftp or tldts', () => {
-    const { packages } = atLaunch('src/main/index.ts');
+  it('loads the manifest schema only when a task checks a manifest', () => {
+    const hashes = atLaunch('src/main/thread-tasks/pack-files.ts');
+    expect(hashes.files).toContain('src/main/packs/verify.ts');
+    expect(hashes.packages.has('zod')).toBe(false);
+  });
+
+  it('leaves the compilers, transfer clients, Git and hosting link readers until first use', () => {
+    const { files, packages } = atLaunch('src/main/index.ts');
+    expect(files).not.toContain('src/main/packs/manifest-schema.ts');
+    expect(files).not.toContain('src/main/starter-page.ts');
+    expect(files).not.toContain('src/agent/orchestrator.ts');
+    expect(files).not.toContain('src/agent/tools.ts');
+    expect(files).not.toContain('src/agent/theme-update.ts');
+    expect(files).not.toContain('src/agent/context.ts');
+    expect(files).not.toContain('src/agent/component-inspection.ts');
+    expect(files).not.toContain('src/agent/preview-check.ts');
     // The walk reaches the app's packages: an empty list would prove nothing.
     expect(packages.has('electron')).toBe(true);
-    const lazy = ['svelte', 'acorn', '@sveltejs/acorn-typescript', 'ssh2', 'basic-ftp', 'tldts'];
+    const lazy = ['svelte', 'acorn', '@sveltejs/acorn-typescript', 'ssh2', 'basic-ftp', 'tldts', 'isomorphic-git', 'smol-toml'];
     expect([...packages.keys()].filter((p) => lazy.includes(p))).toEqual([]);
   });
 });

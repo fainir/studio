@@ -10,8 +10,7 @@ import { session as electronSession, type BrowserWindow, type WebContents } from
 import { HiddenPageHolder, inHiddenPage } from './hidden-page';
 import { measureLayoutPage } from './layout-inspection-page';
 import { inspectLayoutPage, type InspectTarget, type LayoutDeps, type LayoutLoad, type LayoutRequest } from './layout-inspection';
-import { MEASURE_AT_ONCE } from '@agent/preview-check';
-import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
+import { MEASURE_AT_ONCE, MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { newSessionId } from '@shared/bridge';
 
 /** How many pages are measured at once. */

@@ -25,8 +25,6 @@ export const MAX_CASES = 8;
 const MAX_STATE_ITEMS = 4;
 /** Cases the UI state values add in all, so a design with many choices and variants plans a bounded sweep. */
 const MAX_STATE_CASES = 16;
-/** How long one call's measurements may take before the cases not yet started are left for the next call. */
-export const INSPECT_COMPONENT_BUDGET_MS = 90_000;
 
 /** A word no line can break, then ordinary words, so a short length limit still leaves the word. */
 const LONG_WORD = 'PneumonoultramicroscopicsilicovolcanoconiosisSupercalifragilistic';

@@ -74,7 +74,7 @@ import { dockWaitsAtOpening } from './lib/layout';
 import { projectDisplayName, windowTitle } from '@shared/project-name';
 import { perfMarkAtCommit, perfOn, perfWork } from './lib/perf';
 import { editorModule, loadEditor } from './lib/editor-module';
-import { askRecentsEarly, takeEarlyRecents } from './lib/early-recents';
+import { takeEarlyRecents } from './lib/early-recents';
 import { followForTrace, reasonOf, traceEditor } from './lib/trace';
 import { followDialogsForMenu, refusedUnderDialog } from './lib/menu-dialogs';
 import { takeLinkPrompt } from './lib/deep-links';
@@ -465,9 +465,6 @@ export function App() {
     // its code and the catalogue are here: Welcome never shows in between. The changes that follow are made against
     // the copy this reads.
     const opening = transport.current();
-    // Welcome's recent projects are asked for now, just after the open project (answered first), not once that answer
-    // has come and Welcome has mounted: they do not depend on it.
-    askRecentsEarly(() => api.projects.recents());
     void opening
       .then(async (snap) => {
         if (unmounted || superseded || !snap) return;

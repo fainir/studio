@@ -46,6 +46,8 @@ const openThemes = async () => {
 };
 await win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }).click();
 await settings.waitFor();
+// On the first show the dialog's frame is there while its panels load.
+await settings.getByRole('tab', { name: 'General' }).waitFor();
 const tabs = await settings.getByRole('tab').all();
 assert.ok(tabs.length >= 4, 'App settings has its tabs');
 for (const tab of tabs) {
@@ -57,21 +59,9 @@ await settings.getByText('No themes are installed yet.', { exact: false }).waitF
 assert.equal(await settings.getByText('Comes with SiteOrigin Builder').count(), 0, 'no theme is said to come with the app');
 assert.equal(await settings.getByText('Available themes').count(), 0, 'the theme catalog’s themes are not listed in Settings');
 
-step('Browse themes closes App settings for the Themes view, and closing that returns to where Settings was opened');
-await settings.getByRole('button', { name: 'Browse themes' }).click();
-await settings.waitFor({ state: 'detached' });
-const themesView = win.getByRole('dialog', { name: 'Themes' });
-await themesView.waitFor();
-// No theme and no catalogue: no design, so no search (galleryControls); the view starts on its gallery, which says so.
-await eventually(async () =>
-  assert.equal(
-    await win.evaluate(() => document.activeElement?.classList.contains('np-gallery') ?? false),
-    true,
-    'the view starts on its empty gallery'
-  )
-);
+step('the first Settings dialog returns focus to its opener after loading its panels');
 await win.keyboard.press('Escape');
-await themesView.waitFor({ state: 'detached' });
+await settings.waitFor({ state: 'detached' });
 await eventually(async () =>
   assert.equal(
     await win
@@ -82,6 +72,28 @@ await eventually(async () =>
     'focus is back on App settings'
   )
 );
+
+step('Browse themes closes App settings for the Themes pane on Welcome');
+await openThemes();
+await settings.getByRole('button', { name: 'Browse themes' }).click();
+await settings.waitFor({ state: 'detached' });
+const themesView = win.getByRole('region', { name: 'Themes' });
+await themesView.waitFor();
+// No theme and no catalogue: no design, so no search (galleryControls); the view starts on its gallery, which says so.
+await eventually(async () =>
+  assert.equal(
+    await win.evaluate(() => document.activeElement?.classList.contains('np-gallery') ?? false),
+    true,
+    'the view starts on its empty gallery'
+  )
+);
+// On Welcome the gallery is a place beside the rail. Escape backs out of previews, and Home leaves the gallery.
+await win.keyboard.press('Escape');
+assert.ok(await themesView.isVisible(), 'Escape leaves the gallery open');
+const home = win.locator('.welcome-places').getByRole('button', { name: 'Home' });
+await home.click();
+await themesView.waitFor({ state: 'detached' });
+await eventually(async () => assert.equal(await home.getAttribute('aria-current'), 'page', 'Home is selected again'));
 
 step('New project says a theme is needed, and installs the first one from a file');
 const dialog = win.getByRole('dialog', { name: 'New project' });

@@ -11,7 +11,6 @@
  */
 import * as nodeFs from 'node:fs';
 import { promises as fs } from 'node:fs';
-import git from 'isomorphic-git';
 import { hostname, networkInterfaces } from 'node:os';
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import type { OffMachineCopy } from '@shared/backup';
@@ -200,6 +199,8 @@ async function packedSize(common: string): Promise<number> {
  * project's ID and every document opening it needs beside it. Nothing is asked of the remote itself.
  */
 async function remoteHolds(place: GitPlace, remote: string, path: string, projectId: string): Promise<boolean> {
+  // Only a project inside a repository with a remote needs the Git reader.
+  const { default: git } = await import('isomorphic-git');
   // Objects read once for every branch looked at.
   const opts = { fs: nodeFs, dir: place.top, gitdir: place.common, cache: {} };
   const at = (file: string) => (path ? `${path}/${file}` : file);
@@ -221,13 +222,14 @@ async function remoteHolds(place: GitPlace, remote: string, path: string, projec
     if (id !== projectId) continue;
     // Every document opening the project needs (documents.ts, readProject), its Home page among them: a commit of some
     // of it can't be opened.
-    if (await opensAt(opts, oid, at)) return true;
+    if (await opensAt(git, opts, oid, at)) return true;
   }
   return false;
 }
 
 /** Whether the commit `oid` has, under `at`, every document the project can't open without, and the Home page its site names. */
 async function opensAt(
+  git: typeof import('isomorphic-git').default,
   opts: { fs: typeof nodeFs; dir: string; gitdir: string; cache: object },
   oid: string,
   at: (file: string) => string

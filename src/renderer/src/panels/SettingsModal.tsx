@@ -1,5 +1,5 @@
 import './SettingsModal.css';
-import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   TriangleAlert,
   Check,
@@ -48,7 +48,7 @@ import {
   type ModelPickerRow
 } from '../lib/modelPicker';
 import { defaultChatModel, sameChatModel } from '../lib/chatModel';
-import { dialogOpener, Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
+import { DialogHandoff, dialogOpener, Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { DisclosureMark } from '../components/Disclosure';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { setAiFeatures as switchAiFeatures } from '../lib/ai-switch';
@@ -184,10 +184,12 @@ export function SettingsModal() {
   const modal = useStore((s) => s.modal);
   // What opened Settings, as its dialog takes it: the Themes view opened from here returns focus there (#5148), since
   // Browse themes goes with Settings. Taken as it mounts, before the dialog moves focus inside (in an effect of its own).
+  // On the first show the waiting dialog already took focus and hands its original opener on to us.
+  const handed = useContext(DialogHandoff);
   const openedBy = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    openedBy.current = dialogOpener();
-  }, []);
+    openedBy.current = handed ?? dialogOpener();
+  }, [handed]);
   // The provider whose setup is open in the Providers list (#3393), or none: only the one asked for (Add key or Set up
   // in a chat's model menu) opens by itself, or the default's on a first visit with nothing set up (#3772), so a plain
   // visit otherwise shows every provider at once. Opening one never changes the default model: the Default model menu

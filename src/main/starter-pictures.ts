@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto';
 import { sameKeptFrame, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
 import type { KeptShot } from './kept-page-shot';
-import { serveStarterPage, type StarterPageServer } from './starter-page';
+import type { serveStarterPage, StarterPageServer } from './starter-page';
 
 /** What the canvas is given: the picture's description, as a kept picture's, and its bytes. */
 export interface StarterPicture {
@@ -114,7 +114,14 @@ export class StarterStandIn {
   private serve(): Promise<StarterPageServer | null> {
     const opts = this.opts;
     return (this.server ??= (async () => {
-      const server = await (opts.serve ?? serveStarterPage)({ dir: opts.dir, files: opts.files(), route: opts.route, trace: opts.trace });
+      // The server includes the entire preview bridge. Only the first picture of a new project needs it.
+      const serve = opts.serve ?? (await import('./starter-page')).serveStarterPage;
+      if (this.released) return null;
+      if (!opts.current()) {
+        this.end();
+        return null;
+      }
+      const server = await serve({ dir: opts.dir, files: opts.files(), route: opts.route, trace: opts.trace });
       if (this.released) {
         server.close();
         return null;

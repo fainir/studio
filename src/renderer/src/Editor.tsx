@@ -91,7 +91,7 @@ import { dismissTooltip, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { ChatGuide } from './panels/chat/ChatGuide';
-import { SettingsModal } from './panels/SettingsModal';
+import { SettingsModal } from './components/AppSettings';
 import { ContributorsDialog, useMovedContributorsNotice } from './panels/ContributorsDialog';
 import { ReviewInboxDialog } from './panels/ReviewInbox';
 // Dialogs whose code loads the first time they show (panels/Deferred.tsx). Each one's stylesheet is imported here, where

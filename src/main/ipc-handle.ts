@@ -29,6 +29,8 @@ export interface IpcBoundary {
 export interface HandleOptions {
   /** Answer at once, also while the theme packs are being verified and when that failed: for requests that never reach a pack. */
   anytime?: boolean;
+  /** Load on first use after pack verification. Finish synchronously at dispatch, once the sender is checked again. */
+  prepare?: () => Promise<() => void> | undefined;
 }
 
 /**
@@ -39,7 +41,11 @@ export interface HandleOptions {
 export function createHandle({ ipcMain, authorize, after, trace, traced, quiet, admit }: IpcBoundary) {
   let asked = 0;
   // The channel is taken from its name alone (NoInfer), so the handler is typed by it: its answers keep their literals.
-  return function handle<C extends IpcChannel>(channel: C, fn: NoInfer<IpcHandler<C>>, { anytime = false }: HandleOptions = {}): void {
+  return function handle<C extends IpcChannel>(
+    channel: C,
+    fn: NoInfer<IpcHandler<C>>,
+    { anytime = false, prepare }: HandleOptions = {}
+  ): void {
     ipcMain.handle(channel, (event, ...sent: unknown[]) => {
       const again = () => authorize(event);
       again();
@@ -54,7 +60,17 @@ export function createHandle({ ipcMain, authorize, after, trace, traced, quiet, 
         const args = checkIpcArgs(channel, sent);
         const within = admit?.();
         const run = within ? () => within(() => fn(...args)) : () => fn(...args);
-        answer = anytime ? run() : after(again, run);
+        answer = anytime
+          ? run()
+          : after(again, () => {
+              const wait = prepare?.();
+              if (!wait) return run();
+              return wait.then((finish) => {
+                again();
+                finish();
+                return run();
+              });
+            });
       } catch (e) {
         if (!silent) trace('ipc', `#${id} ${channel} threw after ${Date.now() - at}ms: ${traced(e)}`);
         throw e;
@@ -66,5 +82,12 @@ export function createHandle({ ipcMain, authorize, after, trace, traced, quiet, 
         );
       return answer;
     });
+  };
+}
+
+/** A group of handlers that share a first-use dependency. Each is still admitted and authorized by the same boundary. */
+export function whenPrepared(register: ReturnType<typeof createHandle>, prepare: NonNullable<HandleOptions['prepare']>) {
+  return function handle<C extends IpcChannel>(channel: C, fn: NoInfer<IpcHandler<C>>): void {
+    register(channel, fn, { prepare });
   };
 }

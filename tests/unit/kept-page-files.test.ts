@@ -2,7 +2,7 @@
  * The page kept from a project's last opening (#1766), on disk: what it was rendered from, checked as the project opens
  * (main/kept-page-inputs), and where it is kept, bounded across projects (main/kept-page-store).
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
@@ -88,6 +88,65 @@ describe('what a kept page was rendered from', () => {
     writeFileSync(join(dir, 'static/hero.jpg'), bytes);
     expect(await inputsUnchanged(dir, inputs, { settleMs: 0, rereadBytes: 0 })).toBe(false);
     expect(await inputsUnchanged(dir, inputs, { settleMs: 0 })).toBe(true);
+  });
+
+  it('checks sibling routes concurrently, with a bound, and still notices a file added deep in the last one', async () => {
+    const dir = project();
+    for (let n = 0; n < 40; n++) {
+      const route = join(dir, 'src/routes', String(n), 'post');
+      mkdirSync(route, { recursive: true });
+      writeFileSync(join(route, '+page.svelte'), String(n));
+    }
+    const { inputs } = await takeInputs(dir, SETTLE);
+    const read = fs.readdir.bind(fs);
+    let active = 0;
+    let peak = 0;
+    const listing = vi.spyOn(fs, 'readdir').mockImplementation((async (...args: Parameters<typeof fs.readdir>) => {
+      peak = Math.max(peak, ++active);
+      try {
+        return await read(...args);
+      } finally {
+        active--;
+      }
+    }) as typeof fs.readdir);
+    try {
+      expect(await inputsUnchanged(dir, inputs, SETTLE)).toBe(true);
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThanOrEqual(32);
+      expect(active).toBe(0);
+      writeFileSync(join(dir, 'src/routes/39/post/+page.js'), 'export const prerender = true;');
+      expect(await inputsUnchanged(dir, inputs, SETTLE)).toBe(false);
+    } finally {
+      listing.mockRestore();
+    }
+  });
+
+  it('declines a picture if a linked folder has appeared among the routes', async () => {
+    const dir = project();
+    const { inputs } = await takeInputs(dir, SETTLE);
+    // A junction can supply new pages without changing the list of regular files in the project.
+    await fs.symlink(join(dir, 'siteorigin'), join(dir, 'src/routes/linked'), 'junction');
+    expect(await inputsUnchanged(dir, inputs, SETTLE)).toBe(false);
+  });
+
+  it('allows an absent optional folder but declines a picture when a folder cannot be checked', async () => {
+    const dir = project();
+    rmSync(join(dir, 'static'), { recursive: true });
+    const { inputs } = await takeInputs(dir, SETTLE);
+    expect(await inputsUnchanged(dir, inputs, SETTLE)).toBe(true);
+    // This new folder could contain more files. A failed read must not count as an empty folder.
+    const blocked = join(dir, 'src/routes/private');
+    mkdirSync(blocked);
+    const read = fs.readdir.bind(fs);
+    const listing = vi.spyOn(fs, 'readdir').mockImplementation((async (...args: Parameters<typeof fs.readdir>) => {
+      if (String(args[0]) === blocked) throw Object.assign(new Error('unreadable'), { code: 'EACCES' });
+      return read(...args);
+    }) as typeof fs.readdir);
+    try {
+      expect(await inputsUnchanged(dir, inputs, SETTLE)).toBe(false);
+    } finally {
+      listing.mockRestore();
+    }
   });
 
   it('is another project once a document, the code or a public file is edited outside the app', async () => {

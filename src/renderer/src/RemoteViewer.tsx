@@ -15,7 +15,7 @@ import { remotePill } from './lib/remote-view';
 import { openDialogs, Spinner } from './components/ui';
 import { copyText } from './lib/live-host';
 import { takeHandedPaths } from './lib/folder-handoff';
-import { SettingsModal } from './panels/SettingsModal';
+import { SettingsModal } from './components/AppSettings';
 
 /**
  * A guest's window while it is let into another computer's live session with no editor of the host's project open

@@ -142,7 +142,7 @@ import { DEFAULT_WINDOW, opensMenuKey, popupPoint, titleBarOverlay, windowChrome
 import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './build-info';
 import { captureMainErrors, createMainLog } from './main-log';
 import { startTrace, stopTrace, trace, traced, tracing } from './trace';
-import { createHandle } from './ipc-handle';
+import { createHandle, whenPrepared } from './ipc-handle';
 import { writingMenuTemplate } from './writing-menu';
 import {
   credentialProtection,
@@ -189,13 +189,13 @@ import type { Recipient } from '@shared/turn-model';
 import type { FrontierProvider } from '@shared/ai-routing';
 import { offeredTiers, type RouteOptions } from '@agent/routing';
 import { onDeviceModels } from './on-device';
-import { Orchestrator, type RunDelegation, type RunHost } from '@agent/orchestrator';
+import type { RunDelegation, RunHost } from '@agent/orchestrator';
+import { projectChat } from './project-chat';
 import { DESIGN_GOES_NOW } from '@agent/orchestrator-conversations';
 import { createWebPageHost } from './web-page/host';
 import { threadParser } from './web-page/parse';
 import { liveHostAi } from './live/host-ai';
 import { RELAY_URL_ENV } from '@shared/live/relay-url';
-import { INSPECT_COMPONENT_BUDGET_MS } from '@agent/component-inspection';
 import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
@@ -257,7 +257,7 @@ import { createLayoutInspector } from './layout-inspection-window';
 import { variationRunHost } from './variation-host';
 import { DraftSession } from './project/isolated-draft';
 import { createComponentInspector } from './component-inspection-window';
-import { STEP_MS } from './component-inspection-batch';
+import { INSPECT_COMPONENT_BUDGET_MS, STEP_MS } from './component-inspection-batch';
 import { measureWhenPublished } from './layout-inspection';
 import { createResponsiveChecks } from './responsive-check';
 import { KeptPageStore } from './kept-page-store';
@@ -318,8 +318,6 @@ import { endStuckFrame } from './preview-frame-process';
 import { createDraftCopies } from './draft-copies';
 import { createMainErrorReporter, errorText } from './main-errors';
 import { fixComponentSource } from '@agent/fixer';
-import { readThemeCodeWith } from '@agent/theme-update';
-import { cachedCodeNames } from './code-names-cache';
 import { recordedAdapter, type ChatRecord } from '@agent/learning';
 import { newId } from '@shared/ids';
 import { devServerUrl, editorAddress } from './editor-address';
@@ -1892,13 +1890,10 @@ async function variationHost(
   });
 }
 
-// The assistant's theme updates judge code versions by what their code shows, as Project health's do.
-readThemeCodeWith(cachedCodeNames);
-
 /** Whether any AI request was admitted, and which one held the project, as the orchestrator last said (#5169). */
 let aiWasBusy = false;
 let aiHolder: string | null = null;
-const orchestrator = new Orchestrator({
+const projectAssistant = projectChat(() => controller.openingKey, {
   session: () => controller.session,
   // A request works on the project open as it is admitted, and only while that is still the one open: one closing has
   // no opening any more (its requests are stopped as it goes), so nothing more is admitted to it.
@@ -1937,7 +1932,7 @@ const orchestrator = new Orchestrator({
   onBusyChange: (busy) => {
     if (busy !== aiWasBusy) perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');
     aiWasBusy = busy;
-    const holder = orchestrator.editRunId;
+    const holder = projectAssistant.ready.editRunId;
     const released = aiHolder !== null && aiHolder !== holder;
     aiHolder = holder;
     controller.broadcast();
@@ -1951,32 +1946,34 @@ const orchestrator = new Orchestrator({
 // and resolving conflicts as usual.
 // A test's deadline for the assistant stops it from here, whatever the test or the window is doing then.
 aiJournal?.onSpent(() => {
-  orchestrator.stop();
+  projectAssistant.current?.stop();
   fixAbort?.abort();
   imageDescriber.stopAll();
   startupChat.stop();
   for (const test of testAborts) test.abort();
 });
-controller.aiBusy = () => orchestrator.editing;
-controller.aiRunId = () => orchestrator.editRunId;
-controller.admitSave = (runId) => orchestrator.admitSave(runId);
-controller.admitAnswerImage = (runId, questionId) => orchestrator.admitAnswerImage(runId, questionId);
+controller.aiBusy = () => projectAssistant.current?.editing ?? false;
+controller.aiRunId = () => projectAssistant.current?.editRunId ?? null;
+controller.admitSave = (runId) => projectAssistant.current?.admitSave(runId) ?? null;
+controller.admitAnswerImage = (runId, questionId) => projectAssistant.current?.admitAnswerImage(runId, questionId) ?? null;
 controller.onSessionOpened = async (s) => {
-  orchestrator.reset();
+  projectAssistant.current?.reset();
   // Another app took the project over: stop the requests working on it (the session already refuses their writes).
-  s.on('lock-lost', () => orchestrator.stop(s));
+  s.on('lock-lost', () => projectAssistant.current?.stop(s));
   // History put a conversation's design on the site (#5397): the chat shows that conversation, here and in the editor.
   s.on('site-conversation', (id: string | null) => {
     const workspaceKey = controller.openingKey;
-    void orchestrator.followSite(s, id).then(
-      (conversation) => {
-        if (!conversation || !workspaceKey || controller.session !== s || controller.openingKey !== workspaceKey) return;
-        // The one a reload of the editor restores, before the editor has heard of it.
-        controller.saveLocalState({ chatConversation: conversation.id }, workspaceKey);
-        controller.send('ai:followSite', { workspaceKey });
-      },
-      () => undefined
-    );
+    void projectAssistant
+      .run((agent) => agent.followSite(s, id))
+      .then(
+        (conversation) => {
+          if (!conversation || !workspaceKey || controller.session !== s || controller.openingKey !== workspaceKey) return;
+          // The one a reload of the editor restores, before the editor has heard of it.
+          controller.saveLocalState({ chatConversation: conversation.id }, workspaceKey);
+          controller.send('ai:followSite', { workspaceKey });
+        },
+        () => undefined
+      );
   });
 };
 /** A read-only project (newer format, or another app is editing it) refuses anything that writes to it. */
@@ -2010,10 +2007,10 @@ async function sendAi(
     return { ok: false, message: readOnlyReason()! };
   // A test may cap the requests the assistant starts (ai-journal.ts): one past the cap never reaches a model.
   if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };
-  const sent = await orchestrator.send(text, ctx as ChatContext, conversationId, recipient, delegation);
+  const sent = await projectAssistant.ready.send(text, ctx as ChatContext, conversationId, recipient, delegation);
   if (!sent.ok) aiJournal?.giveBack();
   // Admitted just before the deadline, but started after it stopped everything: stopped now.
-  else if (aiJournal?.turns().spent && sent.runId) void orchestrator.stopRun(sent.runId);
+  else if (aiJournal?.turns().spent && sent.runId) void projectAssistant.ready.stopRun(sent.runId);
   return sent;
 }
 
@@ -2022,9 +2019,9 @@ async function sendAi(
 const hostAi = liveHostAi({
   state: () => controller.session?.state ?? null,
   opening: () => controller.openingKey,
-  send: (text, context, delegation) => sendAi(text, context, undefined, undefined, delegation),
-  stop: (runId) => orchestrator.stopRun(runId),
-  answer: (runId, questionId, answer) => orchestrator.answer(runId, questionId, answer)
+  send: (text, context, delegation) => projectAssistant.run(() => sendAi(text, context, undefined, undefined, delegation)),
+  stop: (runId) => projectAssistant.current?.stopRun(runId) ?? Promise.resolve(),
+  answer: (runId, questionId, answer) => projectAssistant.current?.answer(runId, questionId, answer) ?? false
 });
 // Not while AI features are off (#3385): collaborators are told the host's AI isn't open to them, and their grants wait.
 controller.live.ai = hostAi;
@@ -2045,7 +2042,7 @@ controller.onSessionClosing = () => {
   responsiveChecks.cancelAll();
   layoutInspector.dispose();
   componentInspector.dispose();
-  return orchestrator.close();
+  return projectAssistant.current?.close() ?? Promise.resolve();
 };
 
 // ---------------------------------------------------------------------------
@@ -2443,7 +2440,7 @@ function registerIpc() {
       aiOff ||
       (before.local.allowRemote === true && patch.ai?.local && 'allowRemote' in patch.ai.local && patch.ai.local.allowRemote !== true)
     ) {
-      orchestrator.stop();
+      projectAssistant.current?.stop();
       fixAbort?.abort();
       imageDescriber.stopProvider('local');
       startupChat.stopLocal();
@@ -3900,22 +3897,31 @@ function registerIpc() {
       testAborts.delete(abort);
     }
   });
-  handle('ai:conversations', (opts?: { design?: boolean }) => orchestrator.loadConversations({ design: opts?.design === true }));
-  handle('ai:newConversation', () => orchestrator.newConversation());
-  handle('ai:openConversation', (id: string, opts?: { adopt?: boolean; keepSite?: boolean }) => orchestrator.openConversation(id, opts));
+  registerConversations(whenPrepared(handle, projectAssistant.prepare));
+  registerAssistantTools();
+  registerEditorEvents();
+}
+
+/** The project's conversations all need its assistant. Settings and the chat on Welcome can run without it. */
+function registerConversations(handle: ReturnType<typeof whenPrepared>) {
+  handle('ai:conversations', (opts?: { design?: boolean }) => projectAssistant.ready.loadConversations({ design: opts?.design === true }));
+  handle('ai:newConversation', () => projectAssistant.ready.newConversation());
+  handle('ai:openConversation', (id: string, opts?: { adopt?: boolean; keepSite?: boolean }) =>
+    projectAssistant.ready.openConversation(id, opts)
+  );
   // Read only for the opening of the project it was asked about, and answered only while that opening lasts.
   // What main shows once its moves between conversations are done (#5397), for the opening the editor asks about.
   handle('ai:shownConversation', async (key: unknown) => {
     const changed = 'The project changed, so the conversation was not shown.';
     if (typeof key !== 'string' || key !== controller.openingKey) throw new Error(changed);
-    const shown = await orchestrator.shownConversation();
+    const shown = await projectAssistant.ready.shownConversation();
     if (!shown || key !== controller.openingKey) throw new Error(changed);
     return shown;
   });
   handle('ai:readConversation', async (id: unknown, key?: unknown) => {
     const changed = 'The project changed, so the conversation was not read.';
     if (typeof key !== 'string' || key !== controller.openingKey) throw new Error(changed);
-    const read = await orchestrator.readConversation(id).catch((e: unknown) => {
+    const read = await projectAssistant.ready.readConversation(id).catch((e: unknown) => {
       throw key === controller.openingKey ? e : new Error(changed);
     });
     if (key !== controller.openingKey) throw new Error(changed);
@@ -3925,7 +3931,7 @@ function registerIpc() {
   handle('ai:forkPoints', async (id: unknown, key?: unknown) => {
     const changed = 'The project changed, so the conversation was not read.';
     if (typeof key !== 'string' || key !== controller.openingKey) throw new Error(changed);
-    const points = await orchestrator.forkPoints(id).catch((e: unknown) => {
+    const points = await projectAssistant.ready.forkPoints(id).catch((e: unknown) => {
       throw key === controller.openingKey ? e : new Error(changed);
     });
     if (key !== controller.openingKey) throw new Error(changed);
@@ -3937,14 +3943,14 @@ function registerIpc() {
       throw new Error('The project changed, so the conversation was not renamed.');
     const blocked = readOnlyReason();
     if (blocked) throw new Error(blocked);
-    return orchestrator.renameConversation(id, title);
+    return projectAssistant.ready.renameConversation(id, title);
   });
   handle('ai:organizeConversations', (organization: unknown, revision: unknown, key?: string) => {
     if (typeof key !== 'string' || key !== controller.openingKey)
       throw new Error('The project changed, so the conversations were not organized.');
     const blocked = readOnlyReason();
     if (blocked) throw new Error(blocked);
-    return orchestrator.organizeConversations(organization, revision);
+    return projectAssistant.ready.organizeConversations(organization, revision);
   });
   handle('ai:deleteConversation', async (id: string, key?: string, designKept?: boolean) => {
     if (typeof key !== 'string' || key !== controller.openingKey)
@@ -3960,7 +3966,7 @@ function registerIpc() {
     // project closes during the delete. A delete that fails puts it back.
     const restore = controller.forgetConversation(id, key);
     try {
-      return await orchestrator.deleteConversation(id, { designKept });
+      return await projectAssistant.ready.deleteConversation(id, { designKept });
     } catch (e) {
       restore();
       throw e;
@@ -3980,7 +3986,7 @@ function registerIpc() {
     if (key !== controller.openingKey) throw new Error('The project changed, so the conversation was not compacted.');
     const blocked = readOnlyReason();
     if (blocked) throw new Error(blocked);
-    return orchestrator.compactConversation(id);
+    return projectAssistant.ready.compactConversation(id);
   });
   // Forked only in the opening of the project the author asked in (#5166), and answered only while it lasts; a
   // read-only view keeps no conversation. A fork the opening's end overtook is not put in place.
@@ -3988,7 +3994,7 @@ function registerIpc() {
     forkInOpening(key, {
       openingKey: () => controller.openingKey,
       readOnlyReason,
-      fork: (current) => orchestrator.forkConversation(id, options, current)
+      fork: (current) => projectAssistant.ready.forkConversation(id, options, current)
     })
   );
   // Chat history belongs to the app editing the project; a read-only view never clears it.
@@ -3998,7 +4004,7 @@ function registerIpc() {
     // Refused, as a rename or a delete is: an answer would read as cleared, and the editor would let go of its drafts.
     const blocked = readOnlyReason();
     if (blocked) throw new Error(blocked);
-    return orchestrator.clearHistory({ designsTold });
+    return projectAssistant.ready.clearHistory({ designsTold });
   });
   // A question may be asked of a project another app is editing; the orchestrator decides (it writes nothing).
   // Text files to attach to a message (#1925): only those the chooser returned are read.
@@ -4092,7 +4098,7 @@ function registerIpc() {
     if (typeof key !== 'string' || key !== controller.openingKey || !session)
       return { ok: false, message: 'The project changed, so the file was not saved.' };
     return saveGeneratedFile({
-      find: () => orchestrator.generatedFile(conversationId, fileId),
+      find: () => projectAssistant.ready.generatedFile(conversationId, fileId),
       choose: async (options) => {
         const r = await dialog.showSaveDialog(win!, options as SaveDialogOptions);
         return r.canceled || !r.filePath ? null : r.filePath;
@@ -4147,7 +4153,7 @@ function registerIpc() {
       giveBack(admitted);
       return { ok: false, message: AI_TURNS_SPENT };
     }
-    const made = await orchestrator.tryVariations(
+    const made = await projectAssistant.ready.tryVariations(
       text,
       ctx as ChatContext,
       count,
@@ -4157,7 +4163,7 @@ function registerIpc() {
     const started = made.variations?.filter((v) => v.runId) ?? [];
     giveBack(Math.max(0, admitted - started.length));
     // Admitted just before the deadline, but started after it stopped everything: stopped now.
-    if (aiJournal?.turns().spent) for (const v of started) void orchestrator.stopRun(v.runId!);
+    if (aiJournal?.turns().spent) for (const v of started) void projectAssistant.ready.stopRun(v.runId!);
     return made;
   });
   // Design directions (#5179): each branch made now is a request of its own, counted as one; one made before is not.
@@ -4181,10 +4187,10 @@ function registerIpc() {
     }
     let started: string[] = [];
     try {
-      const made = await orchestrator.branchDirections(conversationId, messageId, ids, recipient, current);
+      const made = await projectAssistant.ready.branchDirections(conversationId, messageId, ids, recipient, current);
       started = (made.branches ?? []).flatMap((b) => (b.runId ? [b.runId] : []));
       // Admitted just before the deadline, but started after it stopped everything: stopped now.
-      if (aiJournal?.turns().spent) for (const runId of started) void orchestrator.stopRun(runId);
+      if (aiJournal?.turns().spent) for (const runId of started) void projectAssistant.ready.stopRun(runId);
       return current() ? made : changed;
     } finally {
       // Only the requests that started are counted.
@@ -4192,12 +4198,15 @@ function registerIpc() {
     }
   });
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
-  handle('ai:stop', (runId) => orchestrator.stopRun(runId));
+  handle('ai:stop', (runId) => projectAssistant.ready.stopRun(runId));
   handle('ai:answer', (runId: string, questionId: string, answer: string | { assetId: string }) =>
-    orchestrator.answer(runId, questionId, answer)
+    projectAssistant.ready.answer(runId, questionId, answer)
   );
-  handle('ai:steer', (runId: string, text: string) => orchestrator.steer(runId, text));
-  handle('ai:undoTurn', (runId: string) => learnHistory('chat', () => orchestrator.undoTurn(runId)));
+  handle('ai:steer', (runId: string, text: string) => projectAssistant.ready.steer(runId, text));
+  handle('ai:undoTurn', (runId: string) => learnHistory('chat', () => projectAssistant.ready.undoTurn(runId)));
+}
+
+function registerAssistantTools() {
   handle('ai:fixCode', async (source: string, definitionId?: unknown) => {
     if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };
     // One fix at a time; closing the code editor cancels it (ai:cancelFix). The controller is registered
@@ -4308,6 +4317,9 @@ function registerIpc() {
   handle('ai:startupChatStop', (runId) => startupChat.stop(runId));
   handle('ai:startupChatReset', () => startupChat.reset());
   handle('ai:startupChatState', () => startupChat.state());
+}
+
+function registerEditorEvents() {
   // The preload asks once per editor page, before its first paint: a page reloaded since the window opened gets the
   // Appearance saved since. Answered synchronously from memory, and always, since the page waits for it.
   ipcMain.on('app:appearance', (event) => {

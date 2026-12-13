@@ -339,10 +339,11 @@ describe('the fork’s IPC', () => {
 
   it('is the handler main registers for the channel', () => {
     const src = readFileSync('src/main/index.ts', 'utf8');
+    expect(src).toContain('registerConversations(whenPrepared(handle, projectAssistant.prepare))');
     const start = src.indexOf(`handle('ai:forkConversation'`);
     const body = src.slice(start, src.indexOf('handle(', start + 1));
     expect(body).toContain('forkInOpening(key, {');
     expect(body).toContain('openingKey: () => controller.openingKey');
-    expect(body).toContain('orchestrator.forkConversation(id, options, current)');
+    expect(body).toContain('fork: (current) => projectAssistant.ready.forkConversation(id, options, current)');
   });
 });
