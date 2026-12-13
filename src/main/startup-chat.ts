@@ -119,7 +119,8 @@ export function createStartupChat(deps: StartupChatDeps) {
   let messages: StartupChatMessage[] = [];
   /**
    * When the conversation began: the time its searches work out the Hot order at (#5675), so a search read on across
-   * answers never repeats or skips a design because a theme's lift faded in between. Cleared when it starts again.
+   * answers never repeats or skips a design because a theme's lift faded in between. Taken again by a run with nothing
+   * answered before it (a first run, or one after a reset or after earlier runs that all failed or stopped).
    */
   let began: number | null = null;
   let active: Run | null = null;
@@ -211,7 +212,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       choice,
       share: typeof raw.shareHistory === 'string' ? raw.shareHistory : null,
       started: false,
-      at: (began ??= Date.now()),
+      at: messages.length && began !== null ? began : (began = Date.now()),
       model: null,
       text: '',
       tools: []

@@ -303,6 +303,39 @@ describe('a startup chat run', () => {
     }
   });
 
+  it('takes the time again for a run with nothing answered before it, so a failed first run pins no old time (#5675)', async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const launch = Date.parse('2026-12-01T00:00:00Z');
+    const [base] = INVENTORY.themes;
+    const inventory = {
+      ...INVENTORY,
+      themes: [
+        { ...base, id: 'old', name: 'Old', listed: 0, rating: 9, launched: launch - 400 * DAY },
+        { ...base, id: 'new', name: 'New', listed: 1, rating: 8.75, launched: launch }
+      ]
+    };
+    const search: [string, unknown] = ['search_designs', { query: 'business', limit: 1 }];
+    const refused = [{ type: 'done', stopReason: 'refusal', text: '', toolCalls: [] }] as ModelEvent[];
+    const adapter = new FakeAdapter([calls('', search), refused, calls('', search), said('One.')]);
+    const h = harness({ configured: adapter, inventory });
+    const firstOf = (request: number) => {
+      const result = adapter.requests[request].items.filter((i) => i.kind === 'tool_result').at(-1);
+      return JSON.parse(result?.kind === 'tool_result' ? result.content : '{}').designs[0].themeId;
+    };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(launch + DAY);
+      expect(await h.ended(await started(h.chat, 'A business site'))).toMatchObject({ type: 'failed' });
+      expect(firstOf(1)).toBe('new');
+      // Nothing was answered: weeks later the conversation starts at the time it is asked again, the lift gone.
+      vi.setSystemTime(launch + 40 * DAY);
+      expect(await h.ended(await started(h.chat, 'A business site'))).toMatchObject({ type: 'answer' });
+      expect(firstOf(3)).toBe('old');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('streams text, tool steps and an answer with checked recommendations, with no project open', async () => {
     const adapter = new FakeAdapter([
       calls('Let me look.', ['search_designs', { query: 'business' }]),
