@@ -579,8 +579,10 @@ describe('catalogue covers', () => {
     expect(readdirSync(dir).sort()).toEqual([files[1], files[2]].map((f) => f.sha256).sort());
   });
 
-  it('sizes the cap for 150 site kits of nine pages, every cover at the most the pack build lets one weigh (#5144)', () => {
-    expect(CATALOGUE_IMAGES_SIZED_FOR).toBe(150 * 9 * (256 + 128) * 1024);
+  it('sizes the cap for 150 site kits browsed as cards and 50 of them looked at whole, at the widths a 2× screen fetches (#5652)', () => {
+    const cards = 150 * (4 * 16 + 57);
+    const opened = 50 * 9 * (109 + 412 + 54 + 268);
+    expect(CATALOGUE_IMAGES_SIZED_FOR).toBe((cards + opened) * 1024);
     expect(CATALOGUE_IMAGES_MAX_BYTES).toBeGreaterThanOrEqual(CATALOGUE_IMAGES_SIZED_FOR);
   });
 
