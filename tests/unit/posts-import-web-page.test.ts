@@ -630,6 +630,9 @@ describe('leaving out the badge Framer adds to every page (#5644)', () => {
   const read = async (html: string) =>
     (await readWebPage(html, 'https://sparkly-decisions-965422.framer.app/blog/spring-planting', {})).pages![0];
   const BADGE_WORDS = /Create a free website with Framer/;
+  /** The author's own link to Framer, in every `framerArticle`: never left out for where it goes. */
+  const AUTHOR_LINK = { text: 'Framer', link: { type: 'url', target: 'https://www.framer.com/' } };
+  const framerLinks = (body: RichText) => linksIn(body).filter((l) => /framer\.com/.test(JSON.stringify(l.link)));
 
   it('brings an article page’s own text and links without Framer’s badge', async () => {
     const page = await read(framerArticle(FRAMER_BADGE));
@@ -637,38 +640,37 @@ describe('leaving out the badge Framer adds to every page (#5644)', () => {
     expect(text).toContain('Spring planting at the Hillside garden');
     expect(text).toContain('The last frost came late this year.');
     expect(text).not.toMatch(BADGE_WORDS);
-    // The author's own link to Framer stays: only the badge is left out, never a link for where it goes.
-    expect(linksIn(page.body).filter((l) => /framer\.com/.test(String((l.link as { target?: string }).target)))).toEqual([
-      { text: 'Framer', link: { type: 'url', target: 'https://www.framer.com/' } }
-    ]);
+    expect(framerLinks(page.body)).toEqual([AUTHOR_LINK]);
     // Nothing is said of it: it was never the page's own.
-    expect(page.notes.join(' ')).not.toMatch(/badge|Framer/i);
+    expect(page.notes).toEqual([]);
   });
 
   it('leaves it out wherever it is, whatever shows it, and by its container or its own class', async () => {
+    // The container alone, holding nothing of the link's class; the link alone, in no container.
+    const container = (style = '') =>
+      `<div id="__framer-badge-container"${style}><p>Create a free website with Framer</p><div><div></div></div></div>`;
+    const link = (style = '') => `<a class="__framer-badge" href="https://www.framer.com"${style}>Create a free website with Framer</a>`;
     for (const html of [
-      // Inside the article, and in a page's `<main>`, which is otherwise read whole.
+      // Inside the article.
       framerArticle('', FRAMER_BADGE),
-      `<html><body><main><p>The last frost came late this year.</p>${FRAMER_BADGE}</main></body></html>`,
-      // Shown by its own style, `!important` too.
-      framerArticle(
-        FRAMER_BADGE.replace('<div id="__framer-badge-container">', '<div id="__framer-badge-container" style="display:flex !important">')
-      ),
-      framerArticle(FRAMER_BADGE.replace('style="will-change:transform;', 'style="display:block !important;will-change:transform;')),
-      // The link alone, without its container, and the container with no link of the class in it.
-      framerArticle('<a class="__framer-badge" href="https://www.framer.com" title="Made in Framer">Create a free website with Framer</a>'),
-      framerArticle('<div id="__framer-badge-container"><p>Create a free website with Framer</p><div><div></div></div></div>')
+      // By either mark alone, and shown by its own style, `!important` too.
+      framerArticle(container()),
+      framerArticle(link()),
+      framerArticle(container(' style="display:flex !important"')),
+      framerArticle(link(' style="display:block !important"'))
     ]) {
       const page = await read(html);
       const text = richTextToPlain(page.body);
       expect(text, html).toContain('The last frost came late this year.');
       expect(text, html).not.toMatch(BADGE_WORDS);
-      // Only the author's own link to Framer, where the page has one.
-      expect(
-        linksIn(page.body).filter((l) => l.text !== 'Framer' && /framer\.com/.test(JSON.stringify(l.link))),
-        html
-      ).toEqual([]);
+      expect(framerLinks(page.body), html).toEqual([AUTHOR_LINK]);
     }
+    // In a page's `<main>`, which is read alone and whole.
+    const main = await read(
+      `<html><body><main><p>The last frost came late this year.</p>${FRAMER_BADGE}</main><footer><p>Outside the main.</p></footer></body></html>`
+    );
+    expect(richTextToPlain(main.body)).toBe('The last frost came late this year.');
+    expect(framerLinks(main.body)).toEqual([]);
   });
 
   it('keeps what only looks like it, and what follows it', async () => {
