@@ -672,6 +672,84 @@
   ],
   "replays": [
     {
+      "path": "airtable/blog",
+      "adapter": "airtable",
+      "config": {
+        "baseId": "appHillsideNote01",
+        "table": "Posts",
+        "credentials": {
+          "token": {
+            "$secret": "airtable-token"
+          }
+        }
+      },
+      "mapping": {
+        "slug": "fields.Slug",
+        "publishedAt": "fields.Published",
+        "draft": "fields.Draft",
+        "excerpt": "fields.Excerpt",
+        "author": "fields.Authors.0",
+        "featuredImageUrl": "fields.Featured image",
+        "body": "fields.Body",
+        "bodyFormat": "markdown"
+      },
+      "expect": {
+        "entries": 15,
+        "changed": "reckXERxQHTMRYwuz"
+      },
+      "variants": {
+        "repeat": {
+          "replies": "repeat.json",
+          "expect": {
+            "code": "failed",
+            "refused": "Airtable’s records changed while they were read"
+          }
+        },
+        "empty": {
+          "replies": "empty.json",
+          "expect": {
+            "unpublished": [
+              "rec8Qp54obnCQeXZP",
+              "recBzOBjc7Ug5KxFq",
+              "recESY4GKGW5h6kcS",
+              "recJeD6NOFKqgInQY",
+              "recT2hIB52GBkQAVT",
+              "recY8aZ0UXUsPXU8w",
+              "rechBi3jAbwib63F2",
+              "reckTJF6MUbGHLp9o",
+              "reckXERxQHTMRYwuz",
+              "recmRuUAuo5WUnnFX",
+              "rectDkADg3CATPIWp",
+              "reczcya0wUIVKrUrO"
+            ],
+            "kept": [
+              "recHAzE1AOS9WSKqC",
+              "recSkKovzxLPqfpsa",
+              "reclZCx9QoKz9IHEd"
+            ]
+          }
+        },
+        "field-type": {
+          "replies": "field-type.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "has no title at fields.Name"
+          }
+        },
+        "deleted": {
+          "replies": "deleted.json",
+          "expect": {
+            "updated": [
+              "reckXERxQHTMRYwuz"
+            ],
+            "unpublished": [
+              "rec8Qp54obnCQeXZP"
+            ]
+          }
+        }
+      }
+    },
+    {
       "path": "feed/blog",
       "adapter": "feed",
       "config": {
