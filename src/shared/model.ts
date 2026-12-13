@@ -278,7 +278,7 @@ export function encodeItemId(id: string): string {
 }
 
 /** One item ID from the preview's item path. */
-function decodeItemId(segment: string): string {
+export function decodeItemId(segment: string): string {
   return segment.replace(/%(25|2C)/g, (_, c: string) => (c === '25' ? '%' : ','));
 }
 

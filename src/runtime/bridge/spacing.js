@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { boxSelectorOf, findAll, ownBoxOf, rectOf } from './dom.js';
+import { boxSelectorOf, findAll, ownBoxOf, PARENT, partDesc, partItemOf, partOwner, rectOf } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { childrenOf } from './readability.js';
 import { HOLD } from './token-preview.js';
@@ -65,7 +65,7 @@ function drawnAsLaidOut(el, s = getComputedStyle(el), seen = null) {
   // perspective on it would scale that. A box that keeps its children flat (no preserve-3d) ends that space, drawing
   // what it holds onto itself unscaled.
   let deep = false;
-  for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+  for (let e = el; e && e.nodeType === 1; e = PARENT.call(e)) {
     const es = e === el ? s : getComputedStyle(e);
     if (deep && es.perspective && es.perspective !== 'none') return false;
     if (deep && es.transformStyle !== 'preserve-3d') deep = false;
@@ -117,8 +117,8 @@ const PCT = /^(\d+(\.\d+)?)%$/;
 const isGrid = (display) => /(^|\s|-)grid$/.test(display);
 /** The element that lays a box out, past any laid out as its children. */
 function layoutParent(el) {
-  let p = el.parentElement;
-  while (p && getComputedStyle(p).display === 'contents') p = p.parentElement;
+  let p = PARENT.call(el);
+  while (p && getComputedStyle(p).display === 'contents') p = PARENT.call(p);
   return p;
 }
 /** A box's content width and height: inside its padding, border and scrollbar. */
@@ -276,7 +276,7 @@ function slackOf(copies, shape) {
     const below = [c];
     let checked = 0;
     let loose = false;
-    for (let p = c.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+    for (let p = PARENT.call(c); p && p !== document.documentElement; p = PARENT.call(p)) {
       if (scrolls(getComputedStyle(p))) {
         const at = scrollOf(p);
         if (at.x > 0) {
@@ -699,29 +699,103 @@ export function handlePartsReport(desc, ids) {
   for (const id of ids) {
     // In the copy of the placement selected (a repeated page's row), its first element that shows.
     const el = findAll({ ...desc, part: id, partItem: '' }).find((e) => rectOf(e));
-    if (!el) continue;
-    const box = rectOf(el);
-    const s = getComputedStyle(el);
-    if (!drawnAsLaidOut(el, s, seen)) {
-      out[id] = { box, rtl: s.direction === 'rtl', distorted: true };
-      continue;
+    const part = el ? handlePartOf(el, seen) : null;
+    if (part) out[id] = part;
+  }
+  return out;
+}
+
+/** One element a handle names, measured as handlePartsReport reports it; null where it lays out no box. */
+function handlePartOf(el, seen) {
+  const box = rectOf(el);
+  if (!box) return null;
+  const s = getComputedStyle(el);
+  if (!drawnAsLaidOut(el, s, seen)) return { box, rtl: s.direction === 'rtl', distorted: true };
+  const part = { box, rtl: s.direction === 'rtl' };
+  const grid = isGrid(s.display);
+  if ((grid || /(^|\s|-)flex$/.test(s.display)) && s.contentVisibility !== 'hidden') {
+    const x = box.x + el.clientLeft + pxOf(s.paddingLeft) - el.scrollLeft;
+    const w = contentWidth(el, s);
+    const gap = usedGap(s.columnGap, w);
+    // The row the two parts share and the gap between them, for a split that divides what is left after the gap.
+    part.inner = { x, width: w };
+    if (gap !== null) part.gap = gap;
+    if (grid) {
+      const packed = /^((un)?safe )?(normal|stretch|start|flex-start)$/.test(s.justifyContent);
+      const cols = placeTracks(trackSizes(s.gridTemplateColumns, 24), gap, x, x + w, packed, part.rtl);
+      if (cols) part.cols = cols;
     }
-    const part = { box, rtl: s.direction === 'rtl' };
-    const grid = isGrid(s.display);
-    if ((grid || /(^|\s|-)flex$/.test(s.display)) && s.contentVisibility !== 'hidden') {
-      const x = box.x + el.clientLeft + pxOf(s.paddingLeft) - el.scrollLeft;
-      const w = contentWidth(el, s);
-      const gap = usedGap(s.columnGap, w);
-      // The row the two parts share and the gap between them, for a split that divides what is left after the gap.
-      part.inner = { x, width: w };
-      if (gap !== null) part.gap = gap;
-      if (grid) {
-        const packed = /^((un)?safe )?(normal|stretch|start|flex-start)$/.test(s.justifyContent);
-        const cols = placeTracks(trackSizes(s.gridTemplateColumns, 24), gap, x, x + w, packed, part.rtl);
-        if (cols) part.cols = cols;
-      }
+  }
+  return part;
+}
+
+/**
+ * Whether a repeated part shows in its row: it lays out a box, and is painted (not visibility: hidden). One laid out as
+ * its children (display: contents) has no box of its own to ask, and shows where one of them does.
+ */
+function rowPartShows(el) {
+  if (!rectOf(el)) return false;
+  if (getComputedStyle(el).display === 'contents') return [...CHILDREN.call(el)].some(rowPartShows);
+  return Element.prototype.checkVisibility?.call(el, { visibilityProperty: true }) !== false;
+}
+// The elements' own accessors: a form control named like one ("contains", "children") shadows it on its form.
+const CHILDREN = Object.getOwnPropertyDescriptor(Element.prototype, 'children').get;
+const holds = (p, x) => Node.prototype.contains.call(p, x);
+
+/**
+ * The rows of the selected placement that its splits between two repeated parts stand in (bridge.handleRows), by the
+ * two parts' IDs joined with a comma: for each, the two parts as they show in one item of their list, and the box that
+ * lays both out, measured as handlePartsReport measures a part. The item asked for (`item`, as partDesc names it) when
+ * it is one, else the first item, in the page's order, where both show; none where the item asked for does not show
+ * both. The two are one item's by the item class the page gives each: a list it names no items for (a computed one, worked
+ * out from a collection) has no row to measure. `asked` echoes the item asked for, `item` the one measured, `holderPart` the part
+ * the box laying them out is (and `holderItem` its own item, where it repeats too).
+ */
+export function handleRowsReport(desc, rows) {
+  const out = {};
+  const seen = new Map();
+  // The copy of the placement selected (a repeated page's row), whatever in it is selected.
+  const place = { ctx: desc.ctx, node: desc.node, items: typeof desc.items === 'string' ? desc.items : '' };
+  for (const row of rows) {
+    const [a, b] = row.between;
+    const key = `${a},${b}`;
+    if (Object.hasOwn(out, key)) continue;
+    const all = (part) => findAll({ ...place, part }).filter((e) => partOwner(e));
+    // The second part's copies that show, by placement and the item the page names for each, read once.
+    const seconds = new Map();
+    for (const e of all(b)) {
+      const owner = partOwner(e);
+      const item = partItemOf(e, owner, b);
+      if (!item || !rowPartShows(e)) continue;
+      if (!seconds.has(owner)) seconds.set(owner, new Map());
+      if (!seconds.get(owner).has(item)) seconds.get(owner).set(item, e);
     }
-    out[id] = part;
+    for (const ea of all(a)) {
+      const owner = partOwner(ea);
+      const item = partItemOf(ea, owner, a);
+      if (!item || (row.item && item !== row.item)) continue;
+      const eb = seconds.get(owner)?.get(item);
+      if (!eb || !rowPartShows(ea)) continue;
+      const pa = handlePartOf(ea, seen);
+      const pb = handlePartOf(eb, seen);
+      if (!pa || !pb) continue;
+      // The box laying the two out within the placement: none where they sit in different boxes, or it lays out no box.
+      const holder = layoutParent(ea);
+      const shared = holder && holder === layoutParent(eb) && holds(owner, holder) ? holder : null;
+      const ph = shared ? handlePartOf(shared, seen) : null;
+      // The part it is, where its author marked one: its own styles may lay the row out instead.
+      const marked = ph && partOwner(shared) === owner ? partDesc(shared) : null;
+      out[key] = {
+        a: pa,
+        b: pb,
+        ...(ph ? { holder: ph } : {}),
+        ...(marked?.part ? { holderPart: marked.part } : {}),
+        ...(marked?.part && marked.partItem ? { holderItem: marked.partItem } : {}),
+        ...(item ? { item } : {}),
+        asked: row.item
+      };
+      break;
+    }
   }
   return out;
 }
@@ -821,7 +895,7 @@ export function tryHandleEdge(desc, owner, edge, css, values, weight) {
   // page) still moved is not read at all.
   const boxes = new Set();
   for (const c of [el, ...owners]) {
-    for (let e = c; e; e = e.parentElement) boxes.add(e);
+    for (let e = c; e; e = PARENT.call(e)) boxes.add(e);
     for (const e of c.getElementsByTagName('*')) boxes.add(e);
   }
   const scrolled = [...boxes].filter((e) => e.scrollTop || e.scrollLeft).map((e) => [e, e.scrollTop, e.scrollLeft, e.contains(el)]);

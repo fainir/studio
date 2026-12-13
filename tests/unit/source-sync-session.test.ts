@@ -57,6 +57,7 @@ const { syncedEntryId } = await import('../../src/main/sources/reconcile');
 const { copyProjectSource, exportedSourcesProblem, inProjectSource, writeExportedSources } = await import('../../src/main/export');
 const { isPrivateFileName } = await import('../../src/main/project/private-files');
 const { foreignSyncedEntry } = await import('../../src/engine/collections');
+const { PictureError } = await import('../../src/main/sources/registry');
 import type { SyncHandle, SyncResult, SyncRunner } from '../../src/main/sources/client';
 import { spoolFile, type NormalizedRecord, type SyncReply, type SyncRequest } from '../../src/main/sources/protocol';
 import type { EditOperation } from '@shared/ops';
@@ -84,10 +85,10 @@ const png = (r: number) =>
     .toBuffer();
 
 /**
- * A project with a team collection and a source syncing into it, the secret it names saved for it, and a source
- * whose records are whatever `world.records` holds when it is read.
+ * A project with a team collection (with `fields` besides its role) and a source syncing into it, the secret it names
+ * saved for it, and a source whose records are whatever `world.records` holds when it is read.
  */
-async function setup() {
+async function setup(fields: Record<string, unknown> = {}) {
   const dir = temp('so-sync-');
   env.userData = temp('so-userdata-');
   const s = await ProjectSession.create(dir, createStarterState('business', 'Sync', false));
@@ -102,7 +103,7 @@ async function setup() {
           kind: 'structured',
           pages: { detail: true, archive: false },
           route: '/team/',
-          fields: { role: { type: 'string', label: 'Role', default: '' } }
+          fields: { role: { type: 'string', label: 'Role', default: '' }, ...fields }
         },
         {
           type: 'source.upsert',
@@ -126,7 +127,10 @@ async function setup() {
     records: [] as NormalizedRecord[],
     reads: 0,
     fetched: [] as string[],
+    /** Addresses whose fetch fails in a way no picture's own failure does: a fetcher's error it never says. */
     broken: [] as string[],
+    /** Addresses whose server answers 404 (#5636). */
+    missing: [] as string[],
     gate: null as Promise<void> | null,
     importGate: null as Promise<void> | null,
     imports: 0,
@@ -151,6 +155,7 @@ async function setup() {
           fetchImage: async (url) => {
             world.fetched.push(url);
             if (world.broken.includes(url)) throw new Error('404');
+            if (world.missing.includes(url)) throw new PictureError('image', 'a picture could not be loaded (404)');
             return { bytes: new Uint8Array(pictures[url]), mime: 'image/png' };
           }
         }).then((reply: SyncReply) => e.emit('message', reply)),
@@ -386,7 +391,7 @@ describe('syncing a source into a project', () => {
     expect(spools()).toEqual([]);
   });
 
-  it('imports nothing when a picture will not load, however many came first, nor when its spooled file is not what was fetched (#1045)', async () => {
+  it('imports nothing when a picture fails in a way no picture’s own failure does, however many came first, nor when its spooled file is not what was fetched (#1045)', async () => {
     const { dir, s, world, deps } = await setup();
     const spools = () => (existsSync(deps.spoolRoot) ? readdirSync(deps.spoolRoot) : []);
     const assets = () => (existsSync(join(dir, 'static/assets')) ? readdirSync(join(dir, 'static/assets')).sort() : []);
@@ -486,6 +491,130 @@ describe('syncing a source into a project', () => {
     world.importGate = null;
     await expect(late).resolves.toMatchObject({ ok: false, code: 'stale' });
     expect(spools()).toEqual([]);
+  });
+
+  it('lands every record when a picture will not load, without it, names the records that lost one, and tries it again on the next sync (#5636)', async () => {
+    const { dir, s, world, deps } = await setup({
+      photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } },
+      gallery: {
+        type: 'list',
+        label: 'Gallery',
+        itemLabel: 'Picture',
+        fields: {
+          pic: { type: 'image', label: 'Picture', default: { assetId: null, alt: '' } },
+          caption: { type: 'string', label: 'Caption', default: '' }
+        }
+      },
+      // A row of this one is nothing without its picture.
+      shots: {
+        type: 'list',
+        label: 'Shots',
+        itemLabel: 'Shot',
+        fields: { pic: { type: 'image', label: 'Picture', default: { assetId: null, alt: '' }, required: true } }
+      }
+    });
+    const spools = () => (existsSync(deps.spoolRoot) ? readdirSync(deps.spoolRoot) : []);
+    const ana = { $image: { url: 'https://cdn.example/ana.png', name: 'Ana' } };
+    const entry = (id: string) => s.state.collections.team.entries[syncedEntryId('people', id, () => false)];
+    world.records = [person('1', 'Ana')];
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, created: 1, images: 1 });
+    const anaPicture = entry('1').featuredImage!;
+    const anaFile = entryFile(dir, '1');
+    const old = new Date('2020-01-01T00:00:00Z');
+    utimesSync(anaFile, old, old);
+
+    // Ana's picture now answers 404. Bo shows it as his featured picture, his photo, a gallery cell, a shot and a block
+    // of his text, and is listed before Ben, whose own picture loads: Bo lands without it, Ben with his, Ana as she was.
+    world.missing = ['https://cdn.example/ana.png'];
+    world.fetched = [];
+    const bo = person('2', 'Bo', {
+      featuredImage: { $image: { ...ana.$image, alt: 'Ana in the beds' } },
+      values: {
+        role: 'Grower',
+        photo: ana,
+        gallery: [
+          { id: 'r1', pic: ana, caption: 'The beds' },
+          { id: 'r2', caption: 'No picture' }
+        ],
+        shots: [
+          { id: 's1', pic: ana },
+          { id: 's2', pic: { $image: { url: 'https://cdn.example/ben.png', name: 'Ben' } } }
+        ]
+      },
+      body: [
+        { type: 'p', spans: [{ text: 'Before.' }] },
+        { type: 'image', assetId: '$image:https://cdn.example/ana.png', alt: 'The beds' },
+        { type: 'p', spans: [{ text: 'After.' }] }
+      ] as NormalizedRecord['body']
+    });
+    world.records = [person('1', 'Ana'), bo, person('3', 'Ben')];
+    const partial = await syncSource(deps, 'people');
+    expect(partial).toMatchObject({
+      ok: true,
+      created: 2,
+      updated: 0,
+      unchanged: 1,
+      images: 1,
+      missingPictures: { count: 1, records: 1, titles: ['Bo'] }
+    });
+    // Only the changed records' pictures were asked for, Bo's first.
+    expect(world.fetched).toEqual(['https://cdn.example/ana.png', 'https://cdn.example/ben.png']);
+    expect(entry('1').featuredImage).toBe(anaPicture);
+    expect(statSync(anaFile).mtime.getTime()).toBe(old.getTime());
+    const left = entry('2');
+    expect(left).toMatchObject({ title: 'Bo', values: { role: 'Grower' } });
+    expect(left.featuredImage).toBeUndefined();
+    expect(left.featuredImageAlt).toBeUndefined();
+    // No picture, never the field's default, which could be another.
+    expect(left.values?.photo).toEqual({ assetId: null, alt: '' });
+    expect(left.values?.gallery).toEqual([
+      { id: 'r1', pic: { assetId: null, alt: '' }, caption: 'The beds' },
+      { id: 'r2', pic: { assetId: null, alt: '' }, caption: 'No picture' }
+    ]);
+    const benPicture = entry('3').featuredImage!;
+    expect(left.values?.shots).toEqual([{ id: 's2', pic: { assetId: benPicture, alt: '' } }]);
+    expect(left.body).toEqual([
+      { type: 'p', spans: [{ text: 'Before.' }] },
+      { type: 'p', spans: [{ text: 'After.' }] }
+    ]);
+    expect(left.source?.contentHash).toMatch(/^incomplete:sha256:/);
+    expect(s.state.assets.assets[benPicture].hash).toBe(createHash('sha256').update(pictures['https://cdn.example/ben.png']).digest('hex'));
+    expect(spools()).toEqual([]);
+
+    // Synced again while it still answers 404: Bo is tried again, every picture he shows, and said again; Ana and Ben are
+    // left alone.
+    world.fetched = [];
+    expect(await syncSource(deps, 'people')).toMatchObject({
+      ok: true,
+      created: 0,
+      updated: 1,
+      unchanged: 2,
+      images: 0,
+      missingPictures: { count: 1, records: 1, titles: ['Bo'] }
+    });
+    expect(world.fetched).toEqual(['https://cdn.example/ana.png', 'https://cdn.example/ben.png']);
+
+    // Once it loads, Bo is written whole, his pictures the library's own, and stamped as his record is.
+    world.missing = [];
+    const whole = await syncSource(deps, 'people');
+    expect(whole).toMatchObject({ ok: true, created: 0, updated: 1, unchanged: 2, images: 0 });
+    expect(whole).not.toHaveProperty('missingPictures');
+    const back = entry('2');
+    expect(back).toMatchObject({
+      featuredImage: anaPicture,
+      featuredImageAlt: 'Ana in the beds',
+      values: { photo: { assetId: anaPicture } }
+    });
+    expect((back.values!.gallery as unknown as Array<{ pic: unknown }>)[0].pic).toEqual({ assetId: anaPicture, alt: '' });
+    expect(back.values?.shots).toEqual([
+      { id: 's1', pic: { assetId: anaPicture, alt: '' } },
+      { id: 's2', pic: { assetId: benPicture, alt: '' } }
+    ]);
+    expect(back.body?.[1]).toMatchObject({ type: 'image', assetId: anaPicture, alt: 'The beds' });
+    expect(back.source?.contentHash).toMatch(/^sha256:/);
+    world.fetched = [];
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 0, unchanged: 3, images: 0 });
+    expect(world.fetched).toEqual([]);
   });
 
   it('lands nothing, no library record and no entry, when its records cannot be written', async () => {
@@ -1142,7 +1271,7 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 0, unchanged: 2 });
   });
 
-  it('brings a page’s pictures into the library by their blocks, never again for a new signature, and lands nothing when one has expired (#5369)', async () => {
+  it('brings a page’s pictures into the library by their blocks, never again for a new signature, and leaves out one that has expired (#5369, #5636)', async () => {
     const { createServer } = await import('node:http');
     const { ADAPTERS } = await import('../../src/main/sources/adapters');
     const { fetchSyncImage } = await import('../../src/main/sources/fetch-image');
@@ -1294,12 +1423,6 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     const entry = () => orderedEntries(s.state.collections.team)[0];
     const picture = (caption = 'Our garden') =>
       entry().body?.find((b) => b.type === 'image' && b.caption === caption) as { assetId: string; alt: string; caption?: string };
-    /** Each picture file of the project, by its place, with what it holds. */
-    const pictureFiles = () =>
-      files(dir)
-        .filter((f) => /\.(png|jpe?g|webp|avif|gif)$/i.test(f))
-        .sort()
-        .map((f) => [relative(dir, f), createHash('sha256').update(readFileSync(f)).digest('hex')]);
     /** What a sync left in its spool: nothing, not even a folder. */
     const spooled = () => (existsSync(deps.spoolRoot) ? readdirSync(deps.spoolRoot, { recursive: true }) : []);
     /** The bytes of the library image an entry's picture shows, as the library keeps them. */
@@ -1355,41 +1478,41 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     expect(bytesOf(second.assetId).equals(world.files['file-2'])).toBe(true);
     expect(kept()).not.toMatch(/X-Amz|deadbeef|ws-1111|\$image:/);
 
-    // The page changed, a new picture above loads, and the old one's address has expired by the time it is fetched:
-    // nothing lands, not the text, not the picture that loaded, and nothing is left in the spool.
-    const before = structuredClone(s.state.collections.team.entries);
-    const assets = structuredClone(s.state.assets);
-    const pictures = pictureFiles();
-    const at = s.revision;
-    const files2 = entryFiles();
+    // The page changed, a new picture above loads, and the old one's address has expired by the time it is fetched
+    // (#5636): the text lands with the picture that loaded, the expired one's block is left out and said, and nothing
+    // is left in the spool.
     world.text = 'The beds in summer.';
     world.added = 'file-3';
     world.file = 'file-1';
     world.read = 4;
     world.expired.add(signed('file-1', 4));
     const expired = await syncSource(deps, 'people');
-    expect(expired).toMatchObject({ ok: false, code: 'image' });
-    expect((expired as { message: string }).message).toContain('(403)');
+    expect(expired).toMatchObject({ ok: true, updated: 1, images: 1, missingPictures: { count: 1, records: 1, titles: ['Garden'] } });
     expect(world.fetched.slice(-2)).toEqual([signed('file-3', 4), signed('file-1', 4)]);
-    expect(s.state.collections.team.entries).toEqual(before);
-    expect(s.state.assets).toEqual(assets);
-    expect(pictureFiles()).toEqual(pictures);
+    expect(entry().body?.map((b) => [b.type, (b as { caption?: string }).caption])).toEqual([
+      ['p', undefined],
+      ['image', 'New bed']
+    ]);
+    expect(entry().body?.[0]).toEqual({ type: 'p', spans: [{ text: 'The beds in summer.' }] });
+    const added = picture('New bed').assetId;
+    expect(bytesOf(added).equals(world.files['file-3'])).toBe(true);
+    expect(kept()).not.toMatch(/X-Amz|deadbeef|ws-1111|\$image:/);
     expect(spooled()).toEqual([]);
-    expect(s.revision).toBe(at);
-    expect(entryFiles()).toEqual(files2);
 
-    // Synced again, Notion signs them anew and it all lands.
+    // Synced again, Notion signs them anew: the page is tried again, and it all lands, both pictures already the
+    // library's.
     world.read = 5;
-    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 1, images: 1 });
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 1, images: 0 });
+    expect(world.fetched.slice(-2)).toEqual([signed('file-3', 5), signed('file-1', 5)]);
     expect(entry().body?.[0]).toEqual({ type: 'p', spans: [{ text: 'The beds in summer.' }] });
     expect(picture().assetId).toBe(first.assetId);
-    expect(bytesOf(picture('New bed').assetId).equals(world.files['file-3'])).toBe(true);
+    expect(picture('New bed').assetId).toBe(added);
     expect(spooled()).toEqual([]);
   });
 });
 
 describe('syncing an Airtable table into a project (#5365)', () => {
-  it('brings attachments into the library once, writes nothing for addresses signed anew, and lands nothing when one has expired', async () => {
+  it('brings attachments into the library once, writes nothing for addresses signed anew, and leaves out one that has expired (#5636)', async () => {
     const { createServer } = await import('node:http');
     const { ADAPTERS } = await import('../../src/main/sources/adapters');
     const token = 'patA1b2C3d4E5f6G7h8.0123456789abcdef';
@@ -1488,7 +1611,7 @@ describe('syncing an Airtable table into a project (#5365)', () => {
               world.fetched.push(url);
               const file = /\/(att[A-Za-z0-9]{14})\//.exec(url)?.[1];
               if (world.expired.has(url) || !file || !Object.hasOwn(world.files, file))
-                throw Object.assign(new Error('expired'), { code: 'image' });
+                throw new PictureError('image', 'a picture could not be loaded (410)');
               return { bytes: new Uint8Array(world.files[file]), mime: 'image/png' };
             }
           }).then((reply: SyncReply) => e.emit('message', reply)),
@@ -1554,23 +1677,31 @@ describe('syncing an Airtable table into a project (#5365)', () => {
     expect(s.revision).toBe(revision);
     expect(entryFiles()).toEqual(files1);
 
-    // Ana renamed, and Ben's photo replaced by one whose address has expired by the time it is fetched: nothing lands.
-    const before = structuredClone(s.state.collections.team.entries);
+    // Ana renamed, and Ben's photo replaced by one whose address has expired by the time it is fetched (#5636): Ana's
+    // new name lands, and Ben is written without a picture, which is said.
     const assets = structuredClone(s.state.assets);
     world.read = 3;
     world.names[1] = 'Ana Ruiz';
     world.photos[2] = 3;
     world.expired.add(signed(3, 3));
-    expect(await syncSource(deps, 'people')).toMatchObject({ ok: false, code: 'image' });
+    expect(await syncSource(deps, 'people')).toMatchObject({
+      ok: true,
+      updated: 2,
+      images: 0,
+      missingPictures: { count: 1, records: 1, titles: ['Ben'] }
+    });
     expect(world.fetched.at(-1)).toBe(signed(3, 3));
-    expect(s.state.collections.team.entries).toEqual(before);
+    expect(entries()).toEqual([
+      [rec(1), 'Ana Ruiz', true, anaPicture],
+      [rec(2), 'Ben', false, undefined]
+    ]);
     expect(s.state.assets).toEqual(assets);
-    expect(s.revision).toBe(revision);
-    expect(entryFiles()).toEqual(files1);
+    expect(kept()).not.toMatch(/airtableusercontent|SiGnAtUrE/);
 
-    // Synced again, Airtable signs it anew and it all lands, Ana's picture kept as it was.
+    // Synced again, Airtable signs it anew: Ben alone is tried again and lands whole, Ana's picture kept as it was.
     world.read = 4;
-    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 2, images: 1 });
+    expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 1, unchanged: 1, images: 1 });
+    expect(world.fetched.at(-1)).toBe(signed(3, 4));
     const last = entries();
     expect(last.map(([id, title]) => [id, title])).toEqual([
       [rec(1), 'Ana Ruiz'],

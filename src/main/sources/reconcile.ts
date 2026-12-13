@@ -7,7 +7,8 @@
  */
 import { writtenCredits } from '@shared/authors';
 import { createHash } from 'node:crypto';
-import type { Collection, EntrySource, ProjectState, SourceDoc } from '@shared/types';
+import type { Collection, EntrySource, ProjectState, PropSchema, SourceDoc } from '@shared/types';
+import { isEmptyPropValue } from '@shared/required';
 import type { EditOperation } from '@shared/ops';
 import { findEntry, orderedEntries } from '@shared/collections';
 import { sourceRemoval } from '@shared/sources';
@@ -49,8 +50,14 @@ export interface SyncPlan {
   /** Records unchanged since they were last synced, and entries kept although their records are gone. */
   unchanged: number;
   kept: number;
-  /** The pictures the new and changed records show, by identity. */
+  /** The pictures the new and changed records show, by identity: none of those left out. */
   images: Map<string, SourceImage>;
+  /**
+   * The pictures the new and changed records show that the sync left out (#5636), by identity, and the records written
+   * without one, by external ID: their entries show none of them, and are stamped so the next sync fetches them again.
+   */
+  missing: Set<string>;
+  incomplete: Set<string>;
   /** Where each entry the sync writes came from, by entry ID. */
   provenance: Record<string, EntrySource>;
   /**
@@ -65,6 +72,13 @@ export interface SyncPlan {
    */
   slugStems?: true;
 }
+
+/**
+ * What an entry written without a picture its record shows (#5636) is stamped with in place of its record's hash, which
+ * it can never be (a hash starts `sha256:`): the next sync takes the record for a changed one, fetches its pictures
+ * again and writes it whole once they come, saying meanwhile, each time, which pictures were left out.
+ */
+export const INCOMPLETE = 'incomplete:';
 
 /** Whether `source`'s records give their slugs as stems: a feed read by its own default mapping. */
 const givesSlugStems = (source: SourceDoc) => slugIsStem(source.adapter, source.converter, source.mapping?.slug);
@@ -106,11 +120,17 @@ function syncedIndex(c: Collection, source: SourceDoc): Map<string, string> {
 }
 
 /**
- * What a sync of `source` would do with `records`, the whole of what it has, at `syncedAt` (ISO 8601). Refuses
- * (SyncPlanError) a collection that is not there, is synced from another source, or holds entries the source never
- * wrote: the first sync attaches only an empty collection.
+ * What a sync of `source` would do with `records`, the whole of what it has, at `syncedAt` (ISO 8601), without the
+ * pictures `missing` names (#5636), by identity. Refuses (SyncPlanError) a collection that is not there, is synced from
+ * another source, or holds entries the source never wrote: the first sync attaches only an empty collection.
  */
-export function planSourceSync(state: ProjectState, source: SourceDoc, records: readonly NormalizedRecord[], syncedAt: string): SyncPlan {
+export function planSourceSync(
+  state: ProjectState,
+  source: SourceDoc,
+  records: readonly NormalizedRecord[],
+  syncedAt: string,
+  missing: ReadonlySet<string> = new Set()
+): SyncPlan {
   const c = Object.hasOwn(state.collections ?? {}, source.collectionId) ? state.collections[source.collectionId] : undefined;
   if (!c) throw new SyncPlanError(`“${source.name}” syncs into a collection that does not exist. Add the collection first.`);
   const attached = c.settings.sourceId === source.id;
@@ -143,6 +163,8 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
     unchanged: 0,
     kept: 0,
     images: new Map(),
+    missing: new Set(),
+    incomplete: new Set(),
     provenance: {},
     order: null,
     ...(givesSlugStems(source) ? { slugStems: true as const } : {})
@@ -151,6 +173,20 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
   const seen = new Set<string>();
   const stamp = (entryId: string, externalId: string, hash: string) =>
     (plan.provenance[entryId] = { sourceId: source.id, externalId, syncedAt, contentHash: hash });
+  /** A new or changed record's pictures, each one to bring or one left out; its hash as its entry is stamped with. */
+  const written = (r: NormalizedRecord, hash: string): string => {
+    let lost = false;
+    for (const img of recordImages(r, kinds)) {
+      const key = imageKey(img);
+      if (missing.has(key)) {
+        plan.missing.add(key);
+        lost = true;
+      } else plan.images.set(key, img);
+    }
+    if (!lost) return hash;
+    plan.incomplete.add(r.externalId);
+    return `${INCOMPLETE}${hash}`;
+  };
   // In the same order whatever order the source lists them in, so the same records always plan the same.
   for (const r of [...records].sort((a, b) => (a.externalId < b.externalId ? -1 : a.externalId > b.externalId ? 1 : 0))) {
     if (seen.has(r.externalId)) throw new SyncPlanError(`“${source.name}” sent two records with the same ID.`);
@@ -173,9 +209,9 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
     if (entryId === undefined) {
       const id = syncedEntryId(source.id, r.externalId, (x) => planned.has(x) || !!findEntry(state, x));
       planned.add(id);
-      plan.creates.push({ entryId: id, record: r, hash });
-      stamp(id, r.externalId, hash);
-      for (const img of recordImages(r, kinds)) plan.images.set(imageKey(img), img);
+      const kept = written(r, hash);
+      plan.creates.push({ entryId: id, record: r, hash: kept });
+      stamp(id, r.externalId, kept);
       continue;
     }
     const entry = c.entries[entryId];
@@ -188,9 +224,9 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
       }
       continue;
     }
-    plan.updates.push({ entryId, record: r, hash });
-    stamp(entryId, r.externalId, hash);
-    for (const img of recordImages(r, kinds)) plan.images.set(imageKey(img), img);
+    const kept = written(r, hash);
+    plan.updates.push({ entryId, record: r, hash: kept });
+    stamp(entryId, r.externalId, kept);
   }
   const removal = sourceRemoval(source);
   for (const [externalId, entryId] of [...index].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
@@ -219,38 +255,54 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
 /**
  * The operations that carry out `plan` in the project as it is in `state`, with each picture as the library image
  * `assetIds` gives for its identity. A sync writes a record whole: every detail it leaves out is cleared on its entry,
- * except its address and date, which a new entry is given and an entry keeps. Removals come last, once every surviving
+ * except its address and date, which a new entry is given and an entry keeps. A picture the sync left out (#5636) is
+ * written as no picture: an empty one in its field or cell, never the field's default (which may be another picture),
+ * and refused where a picture is as one brought in would be; its block out of the text, its featured picture none. A
+ * field or cell that must have a picture shows its own default instead, and a list's row whose required picture has
+ * none goes without it, as a gallery's photo does once its picture is gone. Removals come last, once every surviving
  * entry says what it now says.
  */
 export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: ReadonlyMap<string, string>): EditOperation[] {
   const c = state.collections[plan.collectionId];
-  const asset = (img: SourceImage) => {
-    const id = assetIds.get(imageKey(img));
-    if (!id) throw new SyncPlanError('A picture of the source was not brought into the library.');
-    return id;
+  /** The library image a picture brought in, or null for one the sync left out. */
+  const asset = (img: SourceImage): string | null => {
+    const key = imageKey(img);
+    const id = assetIds.get(key);
+    if (id) return id;
+    if (plan.missing.has(key)) return null;
+    throw new SyncPlanError('A picture of the source was not brought into the library.');
   };
   // A picture in text, given the library image its address brought in.
   const text = (blocks: unknown) =>
     Array.isArray(blocks)
-      ? blocks.map((b: { type?: unknown; assetId?: unknown; alt?: unknown }) =>
-          b && b.type === 'image' && typeof b.assetId === 'string' && b.assetId.startsWith(TEXT_IMAGE)
-            ? { ...b, assetId: asset(textImages([b])[0] ?? { url: '' }) }
-            : b
-        )
+      ? blocks.flatMap((b: { type?: unknown; assetId?: unknown; alt?: unknown }) => {
+          if (!b || b.type !== 'image' || typeof b.assetId !== 'string' || !b.assetId.startsWith(TEXT_IMAGE)) return [b];
+          const id = asset(textImages([b])[0] ?? { url: '' });
+          return id ? [{ ...b, assetId: id }] : [];
+        })
       : blocks;
-  // A list's rows, each picture cell given the library image its address brought in, and each cell's text its pictures.
-  const rows = (v: unknown) =>
+  /** A picture's value: the library image it brought in, or none for one the sync left out. */
+  const picture = (ref: { $image: SourceImage }, id: string | null) =>
+    id ? { assetId: id, alt: ref.$image.alt ?? '' } : { assetId: null, alt: '' };
+  // A list's rows, each picture cell given the library image its address brought in. A picture left out of a cell that
+  // must have one is the cell's default, and a row with none to give goes without it.
+  const rows = (v: unknown, cells: Readonly<Record<string, PropSchema>>) =>
     Array.isArray(v)
-      ? v.map((row) =>
-          row && typeof row === 'object' && !Array.isArray(row)
-            ? Object.fromEntries(
-                Object.entries(row as Record<string, unknown>).map(([k, cell]): [string, unknown] => [
-                  k,
-                  isImageRef(cell) ? { assetId: asset(cell.$image), alt: cell.$image.alt ?? '' } : cell
-                ])
-              )
-            : row
-        )
+      ? v.flatMap((row) => {
+          if (!row || typeof row !== 'object' || Array.isArray(row)) return [row];
+          let lost = false;
+          const out = Object.fromEntries(
+            Object.entries(row as Record<string, unknown>).flatMap(([k, cell]): Array<[string, unknown]> => {
+              if (!isImageRef(cell)) return [[k, cell]];
+              const id = asset(cell.$image);
+              const f = Object.hasOwn(cells, k) ? cells[k] : undefined;
+              if (id || f?.type !== 'image' || !f.required) return [[k, picture(cell, id)]];
+              if (isEmptyPropValue(f, f.default)) lost = true;
+              return [];
+            })
+          );
+          return lost ? [] : [out];
+        })
       : v;
   const fields = (r: NormalizedRecord) => {
     // Own keys whatever they are named, so a record's "__proto__" reaches the engine, which refuses it, rather than nothing.
@@ -264,15 +316,15 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
       ...Object.entries(c.settings.fields ?? {})
         .filter(([, f]) => f?.type !== 'list')
         .map(([name]): [string, unknown] => [name, null]),
-      ...Object.entries(r.values ?? {}).map(([name, v]): [string, unknown] => [
-        name,
-        isImageRef(v)
-          ? { assetId: asset(v.$image), alt: v.$image.alt ?? '' }
-          : c.settings.fields?.[name]?.type === 'list'
-            ? rows(v)
-            : text(v)
-      ])
+      ...Object.entries(r.values ?? {}).map(([name, v]): [string, unknown] => {
+        const f = c.settings.fields?.[name];
+        if (!isImageRef(v)) return [name, f?.type === 'list' ? rows(v, f.fields) : text(v)];
+        const id = asset(v.$image);
+        // A field that must have a picture shows its own default for one left out: none would be refused.
+        return [name, !id && f?.type === 'image' && f.required ? null : picture(v, id)];
+      })
     ]);
+    const featured = r.featuredImage ? asset(r.featuredImage.$image) : null;
     return {
       title: r.title,
       ...(r.slug !== undefined ? { slug: r.slug } : {}),
@@ -282,11 +334,11 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
       // The record's author as one name written out (#4327): the source decides its synced entries' bylines.
       authors: writtenCredits(r.author),
       excerpt: r.excerpt ?? null,
-      featuredImage: r.featuredImage ? asset(r.featuredImage.$image) : null,
+      featuredImage: featured,
       // The record's own words for its picture, from the record and never the picture's (two records may show one file
       // and say different things of it); none clears yesterday's, the file unchanged. One line within the limit,
-      // whatever a converter gave.
-      featuredImageAlt: r.featuredImage?.$image.alt?.trim() ? oneLine(r.featuredImage.$image.alt, TEXT_LIMITS.imageAlt) : null,
+      // whatever a converter gave. None for a picture left out.
+      featuredImageAlt: featured && r.featuredImage?.$image.alt?.trim() ? oneLine(r.featuredImage.$image.alt, TEXT_LIMITS.imageAlt) : null,
       terms,
       // Its search settings as the record gives them: one it leaves out goes back to what the entry's page says.
       seoTitle: r.seo?.title ?? '',

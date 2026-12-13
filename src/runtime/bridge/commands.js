@@ -167,6 +167,23 @@ export function installCommands() {
               bridge.selected && Array.isArray(m.payload.handleParts)
                 ? m.payload.handleParts.filter((id) => typeof id === 'string' && /^[A-Za-z_$][\w$-]{0,59}$/.test(id)).slice(0, 24)
                 : [];
+            // Its splits between two parts repeated for each item of a list, each measured in one item's row: two part IDs,
+            // and the item (as the page names it) or '' for the first row showing both.
+            bridge.handleRows =
+              bridge.selected && Array.isArray(m.payload.handleRows)
+                ? m.payload.handleRows
+                    .filter(
+                      (r) =>
+                        r &&
+                        Array.isArray(r.between) &&
+                        r.between.length === 2 &&
+                        [r.between[0], r.between[1]].every((id) => typeof id === 'string' && /^[A-Za-z_$][\w$-]{0,59}$/.test(id)) &&
+                        r.between[0] !== r.between[1] &&
+                        (r.item === undefined || (typeof r.item === 'string' && r.item.length <= 2048))
+                    )
+                    .slice(0, 8)
+                    .map((r) => ({ between: [r.between[0], r.between[1]], item: r.item || '' }))
+                : [];
             // Another selection: the replay of the last one stops, and so does a jump through its rise on its way. A
             // change of hover alone lets them finish.
             if (!sameDesc(was.selected, bridge.selected)) {

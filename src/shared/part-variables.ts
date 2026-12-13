@@ -444,17 +444,45 @@ function splitProblem(def: HandleDef, h: Record<string, unknown>, bound: Map<str
     return `binds ${h.variable as string}, which goes in steps of ${variableStep(v)} from ${v.min} to ${v.max}; a split's shares are whole`;
   if (v.min < 1 || v.max > of - 1) return `binds ${h.variable as string}, from ${v.min} to ${v.max}; a split of ${of} takes 1 to ${of - 1}`;
   const between = h.between;
-  if (!Array.isArray(between) || between.length !== 2 || !between.every((id) => hasPart(def, id)) || between[0] === between[1])
+  if (
+    !Array.isArray(between) ||
+    between.length !== 2 ||
+    !hasPart(def, between[0]) ||
+    !hasPart(def, between[1]) ||
+    between[0] === between[1]
+  )
     return 'needs "between": two different parts of the component';
   for (const id of between as string[]) {
     if (id === 'root') return 'splits the root part, which holds the others';
     const part = def.parts[id];
-    if (part.list !== undefined)
-      return `splits part "${id}", which is repeated for each item of a list; a split is between two parts shown once`;
     const placed = Array.isArray(part.styleControls) ? part.styleControls.find((c) => COLUMN_PLACERS.includes(c)) : undefined;
     if (placed) return `splits part "${id}", which declares ${placed}: the two would fight over its columns`;
   }
-  return null;
+  // Two parts shown once, or two shown for each item of the same list: the divider stands in one item's row, and its
+  // variable, on a part outside the list, gives every row the same proportion.
+  const [a, b] = between as [string, string];
+  const [listA, listB] = [def.parts[a].list, def.parts[b].list];
+  const rule = 'a split is between two parts shown once, or two repeated for each item of the same list';
+  if (listA === listB) {
+    if (listA === undefined) return null;
+    // The list they repeat for is one of the component's list properties, where it declares them.
+    const props = (def as { properties?: unknown }).properties;
+    const prop = plain(props) && typeof listA === 'string' && Object.hasOwn(props, listA) ? props[listA] : undefined;
+    if (typeof listA !== 'string' || (plain(props) && !(plain(prop) && prop.type === 'list')))
+      return `splits parts "${a}" and "${b}", repeated for ${JSON.stringify(listA)?.slice(0, 62)}, which is not one of the component's list properties`;
+    return null;
+  }
+  if (listA === undefined || listB === undefined) {
+    const [repeated, once] = listA === undefined ? [b, a] : [a, b];
+    return `splits part "${repeated}", which is repeated for each item of a list, from part "${once}", which is shown once; ${rule}`;
+  }
+  return `splits parts "${a}" and "${b}", which are repeated for the items of different lists; ${rule}`;
+}
+
+/** The list a split's two parts are each shown once per item of, or undefined for a split of two parts shown once. */
+export function splitList(def: Pick<ComponentDefinition, 'parts'>, h: Pick<SplitHandle, 'between'>): string | undefined {
+  const list = Object.hasOwn(def.parts, h.between[0]) ? def.parts[h.between[0]].list : undefined;
+  return typeof list === 'string' ? list : undefined;
 }
 
 /** The way a drag across each side makes it larger, by the side's axis. */
