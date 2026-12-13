@@ -29,8 +29,6 @@ const css = [layers, ...['styles/tokens', 'styles/reset', 'styles/primitives', '
 
 const LAYOUTS = BASICS.filter((b) => b.layout).map((b) => b.name);
 const ELEMENTS = BASICS.filter((b) => !b.layout).map((b) => b.name);
-/** A function to run in the page on what a locator finds, written as source: this file is compiled without the DOM's types. */
-const inPage = (src: string) => new Function('el', `return (${src})(el);`) as (el: unknown) => unknown;
 
 // The + inside a container: the column layouts (the first `layouts` of them, as a slot that takes only some offers),
 // then the basic elements, as quickItems lists them. With `refuse`, every choice is refused with that reason.
@@ -148,24 +146,28 @@ describe.skipIf(!browserInstalled)('the quick insert list’s column layouts (#5
     for (const key of keys) await search().press(key);
   };
   const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+  /** Runs `fn`, written as source (this file is compiled without the DOM's types), on the first element `selector` finds, or on all of them. */
+  const on = <T>(selector: string, fn: string) =>
+    page.evaluate(`(${fn})(document.querySelector(${JSON.stringify(selector)}))`) as Promise<T>;
+  const onAll = <T>(selector: string, fn: string) =>
+    page.evaluate(`(${fn})([...document.querySelectorAll(${JSON.stringify(selector)})])`) as Promise<T>;
 
   it('draws the column layouts as two rows of five sketches, with the basic elements in view under them', async () => {
     await open();
     expect(LAYOUTS).toHaveLength(10);
     expect(await tiles().count()).toBe(10);
     expect(await page.locator('.qi-tile .layout-sketch').count()).toBe(10);
-    const tops = (await tiles().evaluateAll(inPage('(els) => els.map((el) => Math.round(el.getBoundingClientRect().top))'))) as number[];
+    const tops = await onAll<number[]>('.qi-tile', '(els) => els.map((el) => Math.round(el.getBoundingClientRect().top))');
     expect(new Set(tops.slice(0, 5)).size).toBe(1);
     expect(new Set(tops.slice(5)).size).toBe(1);
     expect(tops[5]).toBeGreaterThan(tops[0]);
     // Every tile is an option named for its layout.
-    expect(await page.getByRole('option').evaluateAll(inPage('(els) => els.slice(0, 10).map((el) => el.textContent)'))).toEqual(LAYOUTS);
+    expect(await onAll('[role="option"]', '(els) => els.slice(0, 10).map((el) => el.textContent)')).toEqual(LAYOUTS);
     // Each tile draws its layout: as many cells as it makes, and the splits mirror each other.
-    const cells = (await tiles().evaluateAll(
-      inPage(
-        `(els) => els.map((el) => [...el.querySelectorAll('.layout-sketch > i:not(.track)')].map((i) => Math.round(i.getBoundingClientRect().width * 10) / 10))`
-      )
-    )) as number[][];
+    const cells = await onAll<number[][]>(
+      '.qi-tile',
+      `(els) => els.map((el) => [...el.querySelectorAll('.layout-sketch > i:not(.track)')].map((i) => Math.round(i.getBoundingClientRect().width * 10) / 10))`
+    );
     expect(cells.map((c) => c.length)).toEqual([2, 3, 4, 2, 2, 2, 1, 4, 3, 4]);
     expect(cells[3][0]).toBeLessThan(cells[3][1]);
     expect(cells[4][0]).toBeGreaterThan(cells[4][1]);
@@ -173,7 +175,7 @@ describe.skipIf(!browserInstalled)('the quick insert list’s column layouts (#5
     expect(await tiles().nth(6).locator('i.track').count()).toBe(12);
     // The first basic elements show without scrolling.
     const list = await box('.qi-list');
-    expect(await page.locator('.qi-list').evaluate(inPage('(el) => el.scrollTop'))).toBe(0);
+    expect(await on('.qi-list', '(el) => el.scrollTop')).toBe(0);
     for (const name of ELEMENTS.slice(0, 4)) {
       const row = (await page.getByRole('option', { name, exact: true }).boundingBox())!;
       expect(row.y + row.height).toBeLessThanOrEqual(list.y + list.height);
@@ -193,10 +195,10 @@ describe.skipIf(!browserInstalled)('the quick insert list’s column layouts (#5
     for (const head of await page.locator('.qi-head-text').all()) expect((await head.boundingBox())!.x).toBeCloseTo(icon.x, 0);
     expect((await box('.qi-search > svg')).x).toBeCloseTo(icon.x, 0);
     const start = '(el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingInlineStart)';
-    const title = (await page.locator('.qi-title').evaluate(inPage(start))) as number;
+    const title = await on<number>('.qi-title', start);
     expect(title).toBeCloseTo(icon.x, 0);
     // What is typed starts where the rows' names do.
-    const words = (await search().evaluate(inPage(start))) as number;
+    const words = await on<number>('[role="combobox"]', start);
     expect(words).toBeCloseTo(name.x, 0);
   });
 
@@ -208,13 +210,10 @@ describe.skipIf(!browserInstalled)('the quick insert list’s column layouts (#5
           `[...document.querySelectorAll('.quick-insert *')].filter((el) => { const s = getComputedStyle(el); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2; }).map((el) => el.getAttribute('role') ?? el.className)`
         );
       const ring = (selector: string) =>
-        page
-          .locator(selector)
-          .evaluate(
-            inPage(
-              '(el) => { const s = getComputedStyle(el); return { width: s.outlineWidth, style: s.outlineStyle, color: s.outlineColor, fill: s.backgroundColor }; }'
-            )
-          ) as Promise<{ width: string; style: string; color: string; fill: string }>;
+        on<{ width: string; style: string; color: string; fill: string }>(
+          selector,
+          '(el) => { const s = getComputedStyle(el); return { width: s.outlineWidth, style: s.outlineStyle, color: s.outlineColor, fill: s.backgroundColor }; }'
+        );
       const accent = await page.evaluate(
         `(() => { const p = document.createElement('i'); p.style.color = 'var(--accent)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`
       );
@@ -228,9 +227,10 @@ describe.skipIf(!browserInstalled)('the quick insert list’s column layouts (#5
       await page.mouse.move(other.x + 5, other.y + 5);
       expect(await highlighted()).toBe(LAYOUTS[9]);
       expect(
-        await page
-          .locator('.qi-tile[aria-selected="false"]')
-          .evaluateAll(inPage(`(els) => els.filter((el) => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)').length`))
+        await onAll(
+          '.qi-tile[aria-selected="false"]',
+          `(els) => els.filter((el) => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)').length`
+        )
       ).toBe(0);
       // Up from the second row's end to the first row's, then along it to its start.
       await press('ArrowUp');
@@ -299,7 +299,7 @@ describe.skipIf(!browserInstalled)('the quick insert list’s column layouts (#5
     expect(await first.locator('.qi-mini .layout-sketch').count()).toBe(1);
     expect(await highlighted()).toBe('5 / 7 split');
     await press('ArrowLeft');
-    expect(await search().evaluate(inPage('(el) => el.selectionStart'))).toBe(2);
+    expect(await on('[role="combobox"]', '(el) => el.selectionStart')).toBe(2);
     await search().fill('');
     expect(await tiles().count()).toBe(10);
     expect(await lit()).toBe('2 columns');
@@ -333,13 +333,10 @@ describe.skipIf(!browserInstalled)('the quick insert list’s column layouts (#5
     await press('ArrowLeft', 'ArrowLeft', 'ArrowLeft');
     expect(await lit()).toBe('5 / 7 split');
     // The 5 is drawn before (left of) the 7, as written.
-    const [five, seven] = (await page
-      .locator('[data-testid="quick-insert-lit"]')
-      .evaluate(
-        inPage(
-          `(el) => ['5', '7'].map((d) => { const t = el.querySelector('bdi').firstChild; const r = document.createRange(); const i = t.textContent.indexOf(d); r.setStart(t, i); r.setEnd(t, i + 1); return r.getBoundingClientRect().left; })`
-        )
-      )) as number[];
+    const [five, seven] = await on<number[]>(
+      '[data-testid="quick-insert-lit"]',
+      `(el) => ['5', '7'].map((d) => { const t = el.querySelector('bdi').firstChild; const r = document.createRange(); const i = t.textContent.indexOf(d); r.setStart(t, i); r.setEnd(t, i + 1); return r.getBoundingClientRect().left; })`
+    );
     expect(five).toBeLessThan(seven);
   });
 
@@ -354,7 +351,7 @@ describe.skipIf(!browserInstalled)('the quick insert list’s column layouts (#5
     expect(described).toBeTruthy();
     expect(described).toBe(await why.getAttribute('id'));
     // Refused, it is drawn unavailable: the neutral fill inside the control edge, not the accent.
-    expect(await tile.evaluate(inPage('(el) => getComputedStyle(el).outlineWidth'))).toBe('1px');
+    expect(await on('.qi-tile[aria-selected="true"]', '(el) => getComputedStyle(el).outlineWidth')).toBe('1px');
     expect(await why.isVisible()).toBe(true);
     await press('Enter');
     expect(await page.evaluate('so.chosen')).toEqual(['e:columns-2']);
