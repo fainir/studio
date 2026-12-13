@@ -114,7 +114,7 @@ async function fill(): Promise<void> {
   const project = option('project');
   if (!project) throw new Error('fill needs --project <id>.');
   const s = checked({ project, dataset: option('dataset', 'production')! });
-  if ((await query<number>(s, 'count(*[!(_type match "sanity.*") && !(_id in path("_.**"))])')) > 0)
+  if ((await query<number>(s, 'count(*[!string::startsWith(_type, "sanity.") && !(_id in path("_.**"))])')) > 0)
     throw new Error(`${s.dataset} holds documents already: fill needs an empty dataset.`);
   save(s);
   const manifest = JSON.parse(readFileSync(join(REF, 'manifest.json'), 'utf8')) as Manifest;
@@ -198,7 +198,8 @@ async function fill(): Promise<void> {
 const titleOf = async (s: State, slug: string): Promise<string> => {
   const [post] = await query<{ title?: unknown }[]>(s, `*[_id == "post-${slug}"]{title}`);
   if (!post) throw new Error(`${slug} isn't published.`);
-  return String(post.title);
+  if (typeof post.title !== 'string') throw new Error(`${slug}'s title isn't text.`);
+  return post.title;
 };
 
 const run: Record<string, () => Promise<void>> = {
@@ -211,12 +212,14 @@ const run: Record<string, () => Promise<void>> = {
   },
   async delete() {
     const s = state();
-    // Unpublished as Studio does it: the published document goes, and a draft of it stays.
+    // Unpublished as Studio does it: the published document goes, and a draft of it stays. `create` refuses the whole
+    // transaction if a draft is there already, so unpublished edits are never written over; the post is kept for
+    // `restore` only once it is gone.
     const [post] = await query<Record<string, unknown>[]>(s, `*[_id == "post-${DELETED}"]`);
     if (!post) throw new Error(`${DELETED} isn't published.`);
-    save({ ...s, deleted: post });
     const { _id, _rev, _updatedAt, ...rest } = post;
-    await mutate(s, [{ createOrReplace: { ...rest, _id: `drafts.${String(_id)}` } }, { delete: { id: _id } }]);
+    await mutate(s, [{ create: { ...rest, _id: `drafts.${String(_id)}` } }, { delete: { id: _id } }]);
+    save({ ...s, deleted: post });
     console.log(`Unpublished ${DELETED}.`);
   },
   async restore() {
@@ -224,7 +227,8 @@ const run: Record<string, () => Promise<void>> = {
     // The unpublished post first, so a missing changed one never keeps it from coming back.
     if (s.deleted) {
       const { _rev, _updatedAt, ...rest } = s.deleted;
-      await mutate(s, [{ createOrReplace: rest }, { delete: { id: `drafts.${String(rest._id)}` } }]);
+      // `create`, so a post published again since (from Studio) is never written over.
+      await mutate(s, [{ create: rest }, { delete: { id: `drafts.${String(rest._id)}` } }]);
       save({ project: s.project, dataset: s.dataset });
     }
     const title = await titleOf(s, CHANGED);

@@ -40,7 +40,7 @@ The reference posts (`../reference/`) in a Sanity dataset, the source the Sanity
 
 - `baseline`, `changed` and `deleted` are what Sanity answered: the 12 published posts with their authors, categories and pictures, and the pictures themselves, each a two-pixel placeholder. Then `compost-heap` retitled, then `harvest-supper` unpublished, which a sync unpublishes too.
 - The SVG logo is a file a sync can't take, and the polytunnel picture is a weak reference to an asset that isn't there, as a deleted one leaves it: the seed makes up its ID, and Sanity's CDN answers it with 404. Each is left out of its post (#5636).
-- `repeat`, `empty` and `field-type` were made by hand from the baseline, in a query reply's shape. Sanity's reply is one list, with no pages and no count:
+- `repeat`, `empty` and `field-type` were made by hand from the baseline, in a query reply's shape. Recording the set again takes `--force`, which replaces the whole folder, so make them again from the new baseline afterwards. Sanity's reply is one list, with no pages and no count:
   - `repeat`: the list with `compost-heap` twice. It's refused as two records with the same ID.
   - `empty`: an empty list. Nothing says how many posts there should be, so every post is unpublished, as a dataset emptied on purpose would be.
   - `field-type`: `compost-heap`'s title as an object. It's refused as having no title.
@@ -53,4 +53,4 @@ The reference posts (`../reference/`) in a Sanity dataset, the source the Sanity
 - **Footnotes:** Portable Text has none, so each is its number in brackets, and the notes are a numbered list at the end.
 - **Pages:** the recording reads posts only, so the dataset holds no pages.
 
-Sanity could hold two more things the seed leaves out, as the Strapi seed's Blocks do: a picture's caption (the spring planting's beds) and a code block's language (its watering timer). Adding them changes the posts, so it waits for a new recording.
+Sanity could hold two more things the seed leaves out: a picture's caption (the spring planting's beds) and a code block's language (its watering timer). Adding them changes the posts, so it waits for a new recording.

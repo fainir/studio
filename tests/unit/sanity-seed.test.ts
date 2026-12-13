@@ -41,7 +41,7 @@ const readBack = (all: PtBlock[], read: LinkRead = { dropped: 0 }) =>
 describe('the Sanity seed', () => {
   it('writes each post’s text as the recording holds it', () => {
     const manifest = JSON.parse(readFileSync(`${REF}/manifest.json`, 'utf8')) as {
-      posts: { file: string; slug: string }[];
+      posts: { file: string; slug: string; status: string }[];
       pictures: { missing: string[] };
     };
     const recorded = (JSON.parse(readFileSync(RECORDING, 'utf8')) as { result: { slug: { current: string }; body?: unknown }[] }).result;
@@ -56,12 +56,11 @@ describe('the Sanity seed', () => {
       if (!ref) throw new Error(`The recording holds no ${name}.`);
       return { _ref: ref };
     };
-    expect(recorded).toHaveLength(12);
-    for (const post of recorded) {
-      const ref = manifest.posts.find((p) => p.slug === post.slug.current);
-      expect(ref, post.slug.current).toBeDefined();
-      expect(toPortableText(body(ref!.file), uploaded), post.slug.current).toEqual(post.body ?? []);
-    }
+    // Every published post once, in the reference's order, which the query's `_createdAt` order keeps.
+    const published = manifest.posts.filter((p) => p.status === 'published');
+    expect(recorded.map((p) => p.slug.current)).toEqual(published.map((p) => p.slug));
+    for (const [i, post] of recorded.entries())
+      expect(toPortableText(body(published[i]!.file), uploaded), post.slug.current).toEqual(post.body);
   });
 
   it('marks emphasis, strikethrough, code and links as Portable Text decorators and annotations', () => {
@@ -79,6 +78,7 @@ describe('the Sanity seed', () => {
   it('numbers footnotes in brackets with the notes a numbered list at the end, since Portable Text has no footnote', () => {
     const all = blocks(convert('posts/compost-heap.md'));
     expect(text(all[0]!)).toMatch(/some patience\.\[1\]$/);
+    expect(text(all[1]!)).toMatch(/with a fork\.\[2\]$/);
     expect(all.slice(-2).map((b) => [b.listItem, b.level])).toEqual([
       ['number', 1],
       ['number', 1]
@@ -98,7 +98,8 @@ describe('the Sanity seed', () => {
     expect(words.filter((b) => b.listItem === 'number')).toHaveLength(3);
     expect(words.filter((b) => b.style === 'blockquote').map(text)).toEqual(['Never trust an April sky. — our neighbour, every year']);
     expect(marksOf(all, 'Crop, Spacing, Rows')).toEqual(['strong']);
-    expect(words.some((b) => text(b) === 'Tomatoes, 60 cm, 2')).toBe(true);
+    const header = words.findIndex((b) => text(b) === 'Crop, Spacing, Rows');
+    expect(words.slice(header + 1, header + 4).map(text)).toEqual(['Tomatoes, 60 cm, 2', 'Squash, 90 cm, 1', 'Beans, 20 cm, 3']);
     expect(all.filter((b) => b._type === 'code')).toEqual([
       { _type: 'code', _key: expect.any(String), code: 'start = 06:00\nevery = 48h  ; skip when rain > 5 mm' }
     ]);
@@ -120,6 +121,9 @@ describe('the Sanity seed', () => {
       }
     ]);
     expect(images('posts/new-logo.md').map((b) => b.asset._ref)).toEqual([`image-${sha1('logo.svg')}-800x600-svg`]);
+    // The HEIC is left out because Sanity refused it, not because the converter skips one.
+    const kept = toPortableText(body('posts/seed-swap.md'), (src) => ({ _ref: `image-${sha1(basename(src))}-800x600-${ext(src)}` }));
+    expect(kept.filter((b) => b._type === 'image').map((b) => b.asset._ref.split('-').at(-1))).toEqual(['jpg', 'webp', 'png', 'heic']);
   });
 
   it('keys every block, span and link once in a post, each link mark naming a link of its own block', () => {
@@ -149,7 +153,7 @@ describe('the Sanity seed', () => {
     expect(planting.filter((b) => b.type === 'ol')).toHaveLength(1);
     expect(planting.map((b) => b.type)).toEqual(expect.arrayContaining(['h2', 'h3', 'blockquote', 'pre', 'image']));
     expect(planting.find((b) => b.type === 'image')).toMatchObject({
-      assetId: expect.stringContaining(`https://cdn.sanity.io/images/hillside/production/${sha1('beds.jpg')}-800x600.jpg`),
+      assetId: `$image:https://cdn.sanity.io/images/hillside/production/${sha1('beds.jpg')}-800x600.jpg`,
       alt: 'Six raised beds after the first round of planting'
     });
 
@@ -162,8 +166,20 @@ describe('the Sanity seed', () => {
     expect(JSON.stringify(readBack(convert('posts/compost-heap.md'), based))).toContain('https://hillside.example/notes/spring-planting/');
     expect(based.dropped).toBe(0);
 
-    const video = JSON.stringify(readBack(convert('posts/planting-day-video.md')));
-    expect(video).toContain('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
-    expect(video).toContain('https://vimeo.com/76979871');
+    // Each video and the map keeps its link, not only its address as words.
+    const read: LinkRead = { dropped: 0 };
+    const linked = readBack(convert('posts/planting-day-video.md'), read)
+      .flatMap((b) => ('spans' in b ? b.spans : []))
+      .filter((sp) => sp.link)
+      .map((sp) => [sp.text, JSON.stringify(sp.link)]);
+    expect(linked.map(([words]) => words)).toEqual([
+      'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+      'https://vimeo.com/76979871',
+      'Map of the garden'
+    ]);
+    expect(linked[0]![1]).toContain('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+    expect(linked[1]![1]).toContain('https://vimeo.com/76979871');
+    expect(linked[2]![1]).toContain('https://www.openstreetmap.org/export/embed.html');
+    expect(read.dropped).toBe(0);
   });
 });

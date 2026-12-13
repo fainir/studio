@@ -18,7 +18,8 @@ const DECORATOR = { bold: 'strong', italic: 'em', strikethrough: 'strike-through
 
 /**
  * `body` as Portable Text. `asset` gives a picture's asset reference by the address the Markdown names: a missing one is
- * a weak reference to an asset that was deleted, and one Sanity refused (a HEIC) is null, and left out.
+ * a weak reference to an asset that isn't there, as a deleted one leaves it, and one Sanity refused (a HEIC) is null, and
+ * left out.
  */
 export function toPortableText(body: string, asset: (src: string) => { _ref: string; _weak?: true } | null): PtBlock[] {
   let n = 0;
