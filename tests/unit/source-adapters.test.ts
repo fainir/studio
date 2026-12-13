@@ -13,6 +13,7 @@ import { syncFailureMessage } from '../../src/main/sources/client';
 import { contentfulRichText, markdownRichText, type LinkRead } from '../../src/main/sources/richtext';
 import { fitRecordText, isImageRef, textImages, type SyncReply, type SyncRequest } from '../../src/main/sources/protocol';
 import { ENTRY_TEXT_LIMITS } from '@shared/text-limits';
+import { mapRecord } from '../../src/main/sources/mapping';
 import { graphqlReadProblem, sourceDocProblem, sourceSecretNames } from '@shared/sources';
 import { pathSteps, readPath } from '@shared/source-paths';
 
@@ -1109,6 +1110,24 @@ describe('a Contentful picture whose asset is not published (#5661)', () => {
       expect(fit.cut).toBeUndefined();
       expect(fit.records[0].body).toHaveLength(ENTRY_TEXT_LIMITS.blocks + 1);
     }
+    // One that says who it is in no way a picture is is no such picture, and is cut as any block past the limit is.
+    const malformed = { type: 'image' as const, assetId: '$image:unavailable:', alt: '' };
+    expect(fitRecordText([{ externalId: 'a', title: 'A', body: [...many, malformed] }]).records[0].body).toHaveLength(
+      ENTRY_TEXT_LIMITS.blocks
+    );
+  });
+
+  it('reads a list of assets, each its own row, as a mapping reads one asset', () => {
+    const r = mapRecord(
+      { id: 'p', title: 'P', shots: [pub, link('draft1')] },
+      { externalId: 'id', title: 'title', values: { shots: { path: 'shots', fields: { pic: 'fields.file.url' } } } },
+      { shots: { type: 'list', cells: { pic: 'image' }, max: 20 } },
+      0
+    );
+    expect((r.values?.shots as Array<{ pic: unknown }>).map((row) => row.pic)).toEqual([
+      { $image: { url: 'https://images.ctfassets.net/s/pub1/seedlings.png' } },
+      { $image: { url: '', id: 'contentful:draft1', unavailable: true } }
+    ]);
   });
 
   it('leaves each out of a sync unfetched, by mapping or converter, and checks no address for it in a sample', async () => {
@@ -1120,6 +1139,7 @@ describe('a Contentful picture whose asset is not published (#5661)', () => {
         cover: link('draft1'),
         photo: link('other'),
         shot: link('pub1'),
+        thumb: link('blank2'),
         body: doc
       }
     };
@@ -1128,7 +1148,7 @@ describe('a Contentful picture whose asset is not published (#5661)', () => {
         total: 1,
         skip: 0,
         items: [entry],
-        includes: { Asset: [pub] },
+        includes: { Asset: [pub, { sys: { id: 'blank2', type: 'Asset' }, fields: { file: { url: '', contentType: 'image/png' } } }] },
         errors: [{ sys: { id: 'notResolvable', type: 'error' }, details: { type: 'Link', linkType: 'Asset', id: 'draft1' } }]
       })
     );
@@ -1136,6 +1156,7 @@ describe('a Contentful picture whose asset is not published (#5661)', () => {
     const published = 'https://images.ctfassets.net/s/pub1/seedlings.png';
     const keys = [
       'unavailable:contentful:blank1',
+      'unavailable:contentful:blank2',
       'unavailable:contentful:draft1',
       'unavailable:contentful:other',
       'unavailable:contentful:upload1'
@@ -1148,8 +1169,12 @@ describe('a Contentful picture whose asset is not published (#5661)', () => {
         {
           adapter: 'contentful',
           config,
-          mapping: { featuredImageUrl, body: 'fields.body', values: { photo: 'fields.photo.fields.file.url', shot: 'fields.shot' } },
-          fields: { photo: 'image', shot: 'image' },
+          mapping: {
+            featuredImageUrl,
+            body: 'fields.body',
+            values: { photo: 'fields.photo.fields.file.url', shot: 'fields.shot', thumb: 'fields.thumb.fields.file.url' }
+          },
+          fields: { photo: 'image', shot: 'image', thumb: 'image' },
           secrets: { c: SECRET }
         },
         { contentful: api.origin }
@@ -1158,7 +1183,7 @@ describe('a Contentful picture whose asset is not published (#5661)', () => {
       if (!reply.ok) return;
       expect(reply.records[0]).toMatchObject({
         featuredImage: gone('draft1'),
-        values: { photo: gone('other'), shot: { $image: { url: published, alt: 'Seedlings' } } }
+        values: { photo: gone('other'), shot: { $image: { url: published, alt: 'Seedlings' } }, thumb: gone('blank2') }
       });
       expect([...(reply.missingImages ?? [])].sort()).toEqual(keys);
       expect(reply.fetched).toEqual([published]);
@@ -1184,6 +1209,17 @@ describe('a Contentful picture whose asset is not published (#5661)', () => {
       'unavailable:contentful:draft1',
       'unavailable:contentful:upload1'
     ]);
+    // An asset given whole whose address is no picture's on the web is refused, as it always was, never cleared.
+    const odd = await run(
+      {
+        adapter: 'contentful',
+        config,
+        converter: `export function convert(items) { return items.map((i) => ({ externalId: i.sys.id, title: i.fields.title, featuredImage: { sys: { type: 'Asset', id: 'hero' }, fields: { file: { url: 'asset:/hero.png' } } } })); }`,
+        secrets: { c: SECRET }
+      },
+      { contentful: api.origin }
+    );
+    expect(odd).toMatchObject({ ok: false, code: 'invalid' });
     // A sample checks every picture's address as a sync would, and there is none to check for these.
     const checked: string[] = [];
     const sample = await runSync(
