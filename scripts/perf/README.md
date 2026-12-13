@@ -2,11 +2,12 @@
 
 How long things take in the built app, how much work they do and how much memory each of its processes holds,
 measured the same way every time, so a change can show a number before and a number after. Nothing here runs in pull request CI and no number fails a build: the results
-are evidence for a pull request. The `optimize` skill (`.claude/skills/optimize/SKILL.md`) is built on these commands.
+are evidence for a pull request. The [optimize skill](../../.agents/skills/optimize/SKILL.md) uses these commands in Codex (`$optimize`) and Claude Code (`/optimize`).
 
 ```sh
 npm run build                                   # every measured tree is built first
-npm run perf:run                                # launch, open and edit on both fixtures, 5 iterations
+npm run perf:run                                # launch, open and edit on both project fixtures, 5 iterations
+npm run perf:run -- --scenario launch --fixture fresh  # first run without a project, theme or warm-up
 npm run perf:run -- --scenario edit --fixture large --iterations 7 --out .tmp/perf/results/edit.json
 npm run perf:run -- --scenario memory           # memory of every process at named points, on both fixtures
 npm run perf:compare -- before.json after.json  # before, after, change and verdict per metric
@@ -19,14 +20,36 @@ npm run perf:render                             # React commits and render time 
 npx tsx --tsconfig tsconfig.node.json scripts/perf/sequence.ts   # native WAAPI against Anime.js v4 on one sequence (below)
 ```
 
-`perf:run` takes `--scenario` (comma-separated; default `launch,open,edit`), `--fixture` (`small`, `large` or both;
-default both), `--iterations` (default 5), `--out` (default `.tmp/perf/results/<time>.json`), `--app <checkout>` (the
+`perf:run` takes `--scenario` (comma-separated; default `launch,open,edit`), `--fixture` (`small`, `large` or both,
+default both, or `fresh` for launch alone), `--iterations` (default 5), `--out` (default `.tmp/perf/results/<time>.json`), `--app <checkout>` (the
 checkout whose `out/` is measured, default this one: build a second worktree to measure another tree with this
 harness), `--settle <ms>` (default 1500, below), `--lead <ms>` (default 0: how long `open` rests the pointer on the
-fixture's card before clicking it, below), `--cold` and `--second` (below). It exits 0 when every case passed, 1 when any failed and 2 when the
+fixture's card before clicking it, below), `--cold`, `--second` and `--against` (below). It exits 0 when every case passed, 1 when any failed and 2 when the
 run itself could not go on.
 
+## Comparing two builds
+
+Build both clean checkouts with `npm run build`. Keep them in place with the same Electron version. To repeat three
+pairs of measurements in alternating order, use `--against` with the baseline checkout and `--out` with a new directory.
+The candidate is the current checkout or `--app`. Pick one duration before measuring.
+
+```sh
+npm run perf:run -- --scenario launch --fixture small --iterations 11 --against .tmp/optimize/base --out .tmp/optimize/warm
+npm run perf:compare -- --target launch.welcomeReady .tmp/optimize/warm --markdown
+```
+
+The runner writes six ordinary JSON results, in order `before-1`, `after-1`, `after-2`, `before-2`, `before-3`, `after-3`.
+It stops on a failed iteration, a dirty or stale tree, a changed build within an arm, or a mismatch in inputs or machine.
+The comparison reports each pair's change and shows the entire pair with the median percentage improvement on the
+target, independently for each fixture. It flags whether all three clear the noise band. Check the same-build drift
+and the other metrics too. A faster launch that slows the first edit needs investigation. A single pair can still be
+inspected with `perf:compare` and two filenames. A change in timing never fails a build.
+
 ## What a run does
+
+For `--scenario launch --fixture fresh` every iteration gets a new home and profile. The app skips the checkout's
+test themes just as on a new install. There is no project, website tools install or warm-up. The automated app stays
+offline. This mode runs alone. The steps below describe project fixtures.
 
 1. **Fixtures.** `small` is a new project from the Business starter; `large` is that starter grown to 50 pages, 500
    published posts, 300 library images and 30 project components (`fixtures.ts`). Both are built deterministically (seeded
@@ -58,8 +81,8 @@ run itself could not go on.
    same as a table per case and warns when the build is not of the checkout's HEAD.
 
 `launch` here is a fresh process on a profile that has opened the project twice before, so Chromium's code cache is warm: the
-everyday launch. `--cold` removes Chromium's caches from the profile before every iteration, so the editor's script is
-compiled afresh, as on the first launch after an update (the OS file cache stays warm either way). `--second` removes
+everyday launch. `--cold` removes Chromium's caches, including Node's main-process compile cache in `Code Cache`,
+from the profile before every iteration, so both scripts compile afresh, as on the first launch after an update (the OS file cache stays warm either way). `--second` removes
 them too, then launches the app once and opens the fixture, untimed, and puts the project back: the iteration is the
 second launch after an update that changed the editor's scripts, the first having opened a project (one that only showed
 Welcome would leave the editor's own chunk never run), and finds only what Chromium kept of the code that launch ran. Cold, second and warm
@@ -71,18 +94,25 @@ Every scenario checks on every iteration that the feature did its job; a check t
 that is missing from the trace, fails the iteration with its stage and reason, and a case with any failed iteration is
 reported as **FAILED**, with no timings at all. A run cannot get faster by doing less.
 
-**`launch`**: start the app to an interactive Welcome screen. Checks: Welcome shows the fixture among its recent projects,
-New project is enabled, no project is open, no window was shown. Times from `launch.processStart` (when the OS created
-the process): `mainLoaded` (every static import of the main entry evaluated), `appReady`, `loadPacks` (span),
+**`launch`** starts the app to an interactive Welcome screen. A recent card must open the fixture's exact folder.
+A missing project can have an enabled card that opens a folder picker. On `fresh`, Welcome must show the first-run
+introduction with no recent cards and no installed or refused themes. New project is visible
+and enabled, no project is open, no window was shown. **`launch.welcomeReady`** runs from process creation to the latest
+of `readyToShow`, `firstInteractive` and `recentsShown` in each iteration. The last of these means the empty list resolved
+on a fresh install. This includes the first frame Electron needs to show the window. It does not wait for unrelated
+catalogue work. The predicate still waits for the catalogue. Other times from `launch.processStart` (when the OS created
+the process) include `mainLoaded` (every static import of the main entry evaluated), `appReady`,
 `windowCreated`, `readyToShow`, `firstRender` (the editor's first React commit), `firstInteractive` (Welcome listening
-for commands), `recentsShown`. The editor's page and script: `pageStart` (its navigation), `pageParsed` (its HTML
+for commands), `recentsShown`. The individual stretches are `importMain` (boot's import of the main module through evaluation),
+`setup` (app ready to the window constructor), `createWindow` (the constructor) and `loadPacks` (verification).
+The editor's page and script: `pageStart` (its navigation), `pageParsed` (its HTML
 parsed), `scriptStart` (the first line of its script running), `scriptEvaluated` (every module the script imports up
 front evaluated), `catalogueReceived` (the theme catalogue registered); `scriptCompile` (`pageParsed` to `scriptStart`: the
 script's load and compile) and `scriptEvaluate` (`scriptStart` to `scriptEvaluated`). From the window being created:
 `windowToFirstRender` and `windowToWelcome` (to an interactive Welcome that lists its recent projects, the later of
 `firstInteractive` and `recentsShown`). Run it warm, `--second` and `--cold` for an everyday, a second and a first
-launch's compile. Counts:
-files read and hashed before the window was created, React commits until recents show; the longest main-process stall.
+launch's compile. The report counts files read and hashed before the window was created, files hashed during
+pack loading and React commits until recents show. It measures the longest main-process stall through `welcomeReady`.
 
 **`open`**: open the fixture from its card on Welcome, to the canvas bridge reporting the home page ready to edit.
 Checks: the project opened writable, from the fixture's folder, with its pages, posts, images, project components and
@@ -1174,12 +1204,12 @@ of a reading only one side took is `new` or `gone`.
 `perf:static` reads `out/` only. Rows: `renderer.script` and `renderer.style` (what the editor page loads before it can
 render: its entry, everything that imports statically, its stylesheet), `renderer.later` (its other files, loaded on
 demand), `main`, `preload` and each `worker.*`, each in raw and gzip bytes (level 9, file by file). Below them, the
-**main entry's static dependency closure**: the installed packages the main entry's static imports reach, followed through
+**main entry's static dependency closure** includes both `boot.mjs` and the `index.js` it awaits. Shared chunks count
+once. The standalone CLIs stay out of this row. The report lists the installed packages these entries reach through
 their own static imports and `require()` calls with one string, resolved from the importing file as Node resolves them,
 with their files and bytes. Imports are read from each file's syntax tree, so one written inside a string (the
 generator's templates of website code) does not count. That is what the main process evaluates before its first line
-runs, so before the window can be created. It is not a runtime trace: an `await import()` made before the window is not
-in it, and a `require()` in a function that never runs is counted. A load that cannot be followed (a package's own
+runs, so before the window can be created. Outside the explicit boot entry, a dynamic import is excluded, and a `require()` in a function that never runs is counted. A load that cannot be followed (a package's own
 `#imports`, a missing file) is listed, so the closure is never taken as whole when it is not.
 
 Each row and package is shown beside `baseline/static.json`, with what changed. After a change that moves them on

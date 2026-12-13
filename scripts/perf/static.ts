@@ -284,7 +284,9 @@ export function analyzeBuild(outDir: string): StaticReport {
   const eager = new Set([...scripts, ...styles]);
   const later = listFiles(join(rendererDir, 'assets')).filter((f) => /\.(js|css)$/.test(f) && !eager.has(f));
   const mainDir = join(outDir, 'main');
-  const mainEntry = localClosure([join(mainDir, 'index.js')], unresolved);
+  // boot.mjs is the package entry. Its awaited import of index.js is part of startup too. Count shared files once
+  // and leave the standalone CLIs and lazy imports out of the window's cost.
+  const mainEntry = localClosure([join(mainDir, 'boot.mjs'), join(mainDir, 'index.js')], unresolved);
   const rows: Record<string, StaticRow> = {
     'renderer.script': row(outDir, scripts),
     'renderer.style': row(outDir, styles),

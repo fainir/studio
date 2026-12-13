@@ -29,6 +29,11 @@ function build() {
   put('out/renderer/assets/chunk-b2.js', 'export const b=(f)=>f;');
   put('out/renderer/assets/lazy-d4.js', 'export default 1;');
   put('out/renderer/assets/index-c3.css', 'body{color:red}');
+  put('out/main/boot.mjs', 'import "./chunks/shared-e5.js"; import "./chunks/boot.js"; await import("./index.js");');
+  put('out/main/chunks/boot.js', 'import "bootonly";');
+  put('out/main/siteorigin.mjs', 'import "lazypkg";');
+  put('node_modules/bootonly/package.json', JSON.stringify({ name: 'bootonly', version: '1.0.0' }));
+  put('node_modules/bootonly/index.js', 'export default 1;');
   put(
     'out/main/index.js',
     'import { shared } from "./chunks/shared-e5.js";\nimport big from "bigpkg";\nimport { readFile } from "node:fs";\nimport electron from "electron";\nconst ai = () => import("lazypkg");\nconst site = `import { onMount } from "templated";`;\nshared(big, ai, readFile, electron, site);\n'
@@ -141,13 +146,13 @@ describe('the static report', () => {
     expect(r.rows['renderer.script'].files).toEqual(['renderer/assets/chunk-b2.js', 'renderer/assets/index-a1.js']);
     expect(r.rows['renderer.style'].files).toEqual(['renderer/assets/index-c3.css']);
     expect(r.rows['renderer.later'].files).toEqual(['renderer/assets/lazy-d4.js']);
-    expect(r.rows.main.files).toEqual(['main/chunks/shared-e5.js', 'main/index.js']);
+    expect(r.rows.main.files).toEqual(['main/boot.mjs', 'main/chunks/boot.js', 'main/chunks/shared-e5.js', 'main/index.js']);
     expect(r.rows['worker.media-worker'].files).toEqual(['main/chunks/shared-e5.js', 'main/media-worker.js']);
     expect(r.rows.preload.files).toEqual(['preload/index.cjs']);
     expect(r.rows.main.gzip).toBeGreaterThan(0);
     // A dynamic import, a package only named inside a string, a worker's own package and the require build an import
     // never loads are not part of startup.
-    expect(Object.keys(r.packages)).toEqual(['bigpkg', 'depdep']);
+    expect(Object.keys(r.packages)).toEqual(['bigpkg', 'bootonly', 'depdep']);
     expect(r.unresolved).toEqual([]);
     // A built chunk the entry imports that is not there is said, not left out quietly.
     appendFileSync(join(root, 'out/main/index.js'), 'import "./chunks/gone-x9.js";\n');

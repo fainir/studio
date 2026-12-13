@@ -365,6 +365,8 @@ if (perf.on) {
     { clock: process.getCreationTime() === null ? 'timeOrigin' : 'creationTime' },
     process.getCreationTime() ?? performance.timeOrigin
   );
+  const importing = performance.getEntriesByName('launch.mainImport')[0];
+  if (importing) perf.mark('launch.mainImport', undefined, performance.timeOrigin + importing.startTime);
   perf.mark('launch.mainLoaded');
   (globalThis as Record<symbol, unknown>)[Symbol.for(PERF_GLOBAL)] = perf;
 }
@@ -4455,6 +4457,7 @@ async function createWindow() {
   // The installer may have been handed the app while the settings were read.
   if (installingUpdate) return;
   appearance = settings.appearance;
+  perf.mark('launch.windowCreating');
   win = new BrowserWindow({
     // The editor opens both side panels at this width and wider (#3765, lib/layout dockWaitsAtOpening).
     width: DEFAULT_WINDOW.width,
