@@ -355,6 +355,10 @@
     font-size: 12px;
     color: var(--text-3);
   }
+  /* In dark --panel-2 is a step above the list, so the footer recedes as a dialog's does (primitives.css .modal-foot). */
+  :where(:root[data-appearance='dark']) .cmdk-foot {
+    background: color-mix(in srgb, var(--panel) 55%, var(--bg));
+  }
   .cmdk-foot > span {
     display: inline-flex;
     align-items: center;

@@ -189,6 +189,10 @@
     .welcome-side .welcome-action.welcome-new-project:not(:disabled, [aria-disabled='true']) {
       box-shadow: inset 0 0 0 1px var(--border-control);
     }
+    /* The lifted face takes the tinted edge, to keep 3:1 against it (primitives.css .btn:hover). */
+    .welcome-side .welcome-action.welcome-new-project:not(:disabled, [aria-disabled='true']):hover {
+      --border-control: var(--border-control-tinted);
+    }
   }
   /* Keep the current destination distinct from the neutral hover on other commands: the selected row's accent tint, its
      ink and its weight, the icon included. No bar at its leading edge, which would bend round the row's corners. */

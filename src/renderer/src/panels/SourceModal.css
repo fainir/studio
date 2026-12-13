@@ -247,7 +247,7 @@
   /* :where() keeps this at the light rule's weight, so .code-frame.readonly still wins in dark. */
   :where(:root[data-appearance='dark']) .code-frame {
     --code-bg: var(--bg);
-    --code-selection: rgb(124 190 255 / 0.08);
+    --code-selection: rgb(134 197 255 / 0.16);
   }
   .code-frame.focused {
     outline: 2px solid var(--focus);

@@ -663,13 +663,15 @@
     .style-select.is-set,
     .style-input.is-set {
       background-color: color-mix(in srgb, var(--accent) 7%, var(--raised));
+      /* The tint darkens what is behind the edge: the tinted edge keeps it 3:1 (tokens.css). */
+      border-color: var(--border-control-tinted);
     }
     .editor.defining .style-select.is-set,
     .editor.defining .style-input.is-set {
       background-color: color-mix(in srgb, var(--plum) 7%, var(--raised));
     }
     .style-select {
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23aeb9ca' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23b7c3d6' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
     }
   }
   /*
@@ -726,6 +728,9 @@
   .style-select.style-pick option:hover {
     background: var(--hover);
     box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  :where(:root[data-appearance='dark']) .style-select.style-pick option:hover {
+    box-shadow: inset 0 0 0 1px var(--border-control-tinted);
   }
   /* The keys' option takes the app's focus ring, drawn inside since the list clips, over the same hover surface. */
   .style-select.style-pick option:focus-visible {
@@ -1265,6 +1270,16 @@
   .style-easing-toggle:hover {
     border-color: var(--border-strong);
   }
+  /* In dark a changed toggle's tint takes the tinted edge (tokens.css), and hover steps the edge up rather than down. */
+  :where(:root[data-appearance='dark']) {
+    .style-easing.is-set > .style-easing-toggle {
+      border-color: var(--border-control-tinted);
+    }
+    .style-easing-toggle:hover,
+    .style-easing.is-set > .style-easing-toggle:hover {
+      border-color: var(--text-3);
+    }
+  }
   .style-easing-name {
     flex: 1;
     min-width: 0;
@@ -1656,6 +1671,15 @@
   }
   .style-clip-toggle:hover {
     border-color: var(--border-strong);
+  }
+  :where(:root[data-appearance='dark']) {
+    .style-clip.is-set > .style-clip-toggle {
+      border-color: var(--border-control-tinted);
+    }
+    .style-clip-toggle:hover,
+    .style-clip.is-set > .style-clip-toggle:hover {
+      border-color: var(--text-3);
+    }
   }
   .style-clip-name {
     flex: 1;
@@ -2167,6 +2191,16 @@
     background: var(--panel-2);
     border-color: var(--border-strong);
   }
+  /* In dark the hairlines are too faint to mark a track as a control: its edge is a control's (tokens.css). */
+  :where(:root[data-appearance='dark']) {
+    .style-track {
+      border-color: var(--border-control);
+    }
+    .style-track:hover,
+    .style-track[aria-expanded='true'] {
+      border-color: var(--border-control-tinted);
+    }
+  }
   .style-tracks-fit {
     display: flex;
     align-items: center;
@@ -2374,6 +2408,7 @@
   :where(:root[data-appearance='dark']) {
     .style-cursor.is-set .option-select-button {
       background-color: color-mix(in srgb, var(--accent) 7%, var(--raised));
+      border-color: var(--border-control-tinted);
     }
     .editor.defining .style-cursor.is-set .option-select-button {
       background-color: color-mix(in srgb, var(--plum) 7%, var(--raised));
@@ -2602,6 +2637,9 @@
   }
   .editor.defining .style-token-chip.is-set {
     background-color: color-mix(in srgb, var(--plum) 10%, var(--raised));
+  }
+  :where(:root[data-appearance='dark']) .style-token-chip.is-set {
+    border-color: var(--border-control-tinted);
   }
   .style-token-chip:hover {
     border-color: var(--text-3);

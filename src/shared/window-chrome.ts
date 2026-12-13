@@ -41,7 +41,7 @@ export const CAPTION_BUTTONS_WIDTH = 138;
 /** The caption buttons' colors: the top bar's --panel behind them and its --text for their symbols (styles/tokens.css). */
 export function titleBarOverlay(scheme: 'light' | 'dark'): { color: string; symbolColor: string; height: number } {
   return scheme === 'dark'
-    ? { color: '#171c25', symbolColor: '#e7ecf4', height: TOP_BAR_HEIGHT }
+    ? { color: '#191f2e', symbolColor: '#e7edf6', height: TOP_BAR_HEIGHT }
     : { color: '#f4f6f9', symbolColor: '#1c2742', height: TOP_BAR_HEIGHT };
 }
 

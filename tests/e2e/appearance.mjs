@@ -11,7 +11,7 @@ let { app, win, errors } = await launch(WORK);
 await win.emulateMedia({ colorScheme: null });
 await createProject(win, { name: 'Harbour Lights', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
 
-const BG = { light: '#ebeff4', dark: '#11151c' };
+const BG = { light: '#ebeff4', dark: '#111621' };
 /** This computer's setting, as the editor's own page sees it with Electron following it. */
 const systemDark = await win.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
 const system = systemDark ? 'dark' : 'light';
@@ -64,7 +64,7 @@ const choose = async (label) => {
 const label = (s) => (s === 'dark' ? 'Dark' : 'Light');
 const toggle = () => win.locator('.welcome-foot').getByRole('switch', { name: 'Dark appearance' });
 // One of the editor's own dark rules, beyond its colors: the Developer mode switch's thumb.
-const THUMB = { light: 'rgb(255, 255, 255)', dark: 'rgb(244, 247, 251)' };
+const THUMB = { light: 'rgb(255, 255, 255)', dark: 'rgb(231, 237, 246)' };
 const thumbIn = (scheme) =>
   eventually(async () =>
     assert.equal(

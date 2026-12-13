@@ -297,6 +297,10 @@
     background: var(--hover);
     border-color: var(--border-control);
   }
+  /* In dark the plain edge falls under 3:1 on the hover: it keeps the warning's warmth on the tinted edge. */
+  :where(:root[data-appearance='dark']) .export-review-toggle:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--amber) 35%, var(--border-control-tinted));
+  }
   .export-review-list[hidden] {
     display: none;
   }
@@ -680,6 +684,11 @@
   }
   .export-choice .export-card:hover:not(:disabled, [aria-disabled='true']) .export-card-end.is-ready {
     background: var(--panel-2);
+  }
+  /* In dark --panel-2 is below the pill's raised face: hover lifts it instead, as a button's does. */
+  :where(:root[data-appearance='dark']) .export-choice .export-card:hover:not(:disabled, [aria-disabled='true']) .export-card-end.is-ready {
+    --border-control: var(--border-control-tinted);
+    background: color-mix(in srgb, var(--text) 6%, var(--raised));
   }
   /* The website is the dialog's one primary action, so only its ready end takes the accent fill: unless a failure has a
      fix to make first, which then holds the accent while the retry waits, neutral. */

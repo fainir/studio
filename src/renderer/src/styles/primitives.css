@@ -22,6 +22,16 @@
   .btn:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--panel-2);
   }
+  /* In dark a hover lifts, as elevation does there: a step above the button's raised face, never into the darker
+     --panel-2 (which sinks it into a dialog's footer). Before the variants, so theirs still win. */
+  :where(:root[data-appearance='dark']) .btn:hover:not(:disabled, [aria-disabled='true']) {
+    background: color-mix(in srgb, var(--text) 6%, var(--raised));
+  }
+  /* The lifted face takes the edge's step up too, so the edge keeps 3:1 against it (the tinted edge holds 3.5:1). */
+  :where(:root[data-appearance='dark'])
+    .btn:not(.btn-primary, .btn-ghost, .btn-danger, .btn-danger-fill):hover:not(:disabled, [aria-disabled='true']) {
+    border-color: var(--border-control-tinted);
+  }
   /* Give a press an immediate response without shifting neighbouring controls or moving the pointer target. */
   .btn:not(.btn-ghost, :disabled, [aria-disabled='true']):active {
     box-shadow:
@@ -83,6 +93,12 @@
   }
   .btn-danger:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--red-soft);
+  }
+  /* In dark the see-through tint darkens the raised face, so a hovered Delete sank into a dialog's footer: an opaque
+     red-mixed lift instead, its edge stepped up to hold 3:1 against it. */
+  :where(:root[data-appearance='dark']) .btn-danger:hover:not(:disabled, [aria-disabled='true']) {
+    background: color-mix(in srgb, var(--red) 12%, var(--raised));
+    border-color: color-mix(in srgb, var(--red) 35%, var(--border-control-tinted));
   }
   .btn-sm {
     height: 26px;
@@ -153,6 +169,16 @@
   }
   :is(.icon-btn, .btn-ghost)[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
     background: color-mix(in srgb, var(--text) 5%, var(--raised));
+  }
+  /* In dark a face lifted over --raised (a hovered pressed toggle, a hovered card choice, an option list's active row)
+     takes the tinted edge, as a tint does (.scope-note), so its 1px ring keeps 3:1 against it. */
+  :where(:root[data-appearance='dark'])
+    :is(
+      :is(.icon-btn, .btn-ghost)[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']),
+      .segmented.cards button:hover:not(:disabled, [aria-disabled='true'], [aria-checked='true']),
+      .option-select-option.is-active
+    ) {
+    --border-control: var(--border-control-tinted);
   }
   .icon-btn svg {
     width: 16px;
@@ -295,10 +321,10 @@
   }
   :where(:root[data-appearance='dark']) {
     .select {
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23aeb9ca' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23b7c3d6' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
     }
     .select:disabled {
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%236b768c' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23707c90' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
     }
   }
   .input::placeholder,
@@ -863,6 +889,10 @@
     font-size: 11px;
     color: var(--text-3);
   }
+  /* In dark --text-3 falls to 4:1 on the selected row's tint: the source steps up, as a highlighted menu item's hint does. */
+  :where(:root[data-appearance='dark']) .field-completions > li[aria-selected='true'] .field-completions-source {
+    color: var(--text-2);
+  }
   .field-completions-detail + .field-completions-source {
     margin-inline-start: 8px;
   }
@@ -1045,6 +1075,10 @@
   /* Light enough that the colours over it keep their contrast. */
   .code-body:has(> .code-paint) .code-input::selection {
     background: color-mix(in srgb, var(--focus) 12%, transparent);
+  }
+  /* Dark matches the Source editor's selection (SourceModal.css --code-selection). */
+  :where(:root[data-appearance='dark']) .code-body:has(> .code-paint) .code-input::selection {
+    background: color-mix(in srgb, var(--focus) 16%, transparent);
   }
   .code-paint[data-composing] {
     visibility: hidden;
@@ -1671,10 +1705,10 @@
   }
   :where(:root[data-appearance='dark']) {
     .switch::after {
-      background: #f4f7fb;
+      background: var(--text);
     }
     .switch[aria-checked='true']::after {
-      background: var(--ink);
+      background: var(--on-accent);
     }
   }
   .switch[aria-checked='true']::after {
@@ -2293,6 +2327,21 @@
   .menu .menu-item:is([data-highlighted], :hover) .kbd {
     color: var(--text-2);
   }
+  /* In dark --text-3 falls to 4:1 on the highlight's tint, so a muted item's name steps up with its hints. */
+  :where(:root[data-appearance='dark'])
+    .menu-item.muted:is([data-highlighted], :hover, .focused):not([data-disabled], [aria-disabled='true'])
+    > .grow {
+    color: var(--text-2);
+  }
+  /* The same in dark for a keyboard-focused item's keys, and a plain badge, whose own tint stacks on the highlight's. */
+  :where(:root[data-appearance='dark']) .menu .menu-item.focused:not([data-disabled], [aria-disabled='true']) .kbd {
+    color: var(--text-2);
+  }
+  :where(:root[data-appearance='dark'])
+    .menu-item:is([data-highlighted], :hover, .focused):not(:disabled, [data-disabled], [aria-disabled='true'])
+    .badge:not(.accent, .plum, .green, .amber, .red) {
+    color: var(--text);
+  }
   .menu-item:is([data-highlighted], .focused) svg,
   .menu-item:hover:not(:disabled, [data-disabled], [aria-disabled='true']) svg {
     color: var(--accent-text);
@@ -2389,6 +2438,11 @@
   .menu .menu-item:is(:disabled, [data-disabled], [aria-disabled='true']),
   .menu .menu-item:is(:disabled, [data-disabled], [aria-disabled='true']) :is(svg, .kbd, .hint) {
     color: var(--disabled-ink);
+  }
+  /* In dark the disabled ink is dim enough that a refusal's reason, which says how to make the item available, is hard
+     to read: the reason keeps quiet readable ink while the item, its glyph and its keys stay disabled. */
+  :where(:root[data-appearance='dark']) .menu .menu-item:is(:disabled, [data-disabled], [aria-disabled='true']) .hint {
+    color: var(--text-3);
   }
   .menu-item svg {
     width: 16px;
@@ -2670,6 +2724,11 @@
     border-top: 1px solid var(--border);
     background: var(--panel-2);
   }
+  /* In dark --panel-2 is a step above the dialog, so the footer would lift; it recedes there too, as in light, and its
+     raised buttons stand up out of it. */
+  :where(:root[data-appearance='dark']) .modal-foot {
+    background: color-mix(in srgb, var(--panel) 55%, var(--bg));
+  }
   /* The safe default in a dialog is visibly focused from the start, even when it was focused by the app. */
   .modal [data-autofocus]:focus {
     outline: 2px solid var(--focus);
@@ -2702,7 +2761,7 @@
      and reads as dark-on-light over a light website on the canvas. Never a pale slab, which glares on dark chrome. */
   :where(:root[data-appearance='dark']) {
     .toasts {
-      --notice-fill: #343d4f;
+      --notice-fill: #353e52;
       --notice-ink: var(--text);
       --notice-error-fill: #6b2522;
       --notice-error-ink: #ffe4e1;
@@ -3090,6 +3149,11 @@
   }
   .overlay-backdrop.light {
     background: color-mix(in srgb, var(--scrim) 55%, transparent);
+  }
+  /* In dark a light website behind the command menu stays the brightest thing on screen at that weight: a firmer
+     scrim, still lighter than a dialog's, so the menu leads. */
+  :where(:root[data-appearance='dark']) .overlay-backdrop.light {
+    background: color-mix(in srgb, var(--scrim) 76%, transparent);
   }
   .modal-foot .spacer {
     flex: 1;

@@ -8,6 +8,10 @@
  * A plain status (Draft, Published, Read-only) is the neutral badge, never a hue: it says what something is, not
  * that anything needs care, and it sits on any ground, the selected row's tint included.
  * The canvas stays neutral so the user's website keeps its own colours.
+ * Dark is the same identity with the lights off: its grounds, panels and raised faces take the brand ink's own hue
+ * (#23304f, OKLCH 266°) at about half its chroma, stepped in even tonal lifts (higher is lighter), so the chrome reads
+ * as ink rather than a generic grey; its hairlines and hover tints are the pale sky at low opacity; and the canvas
+ * surround alone is near-neutral, so a website's colours read true against it.
  *
  * Contrast floors (WCAG 2.2): every text token is at least 4.5:1 on --panel, --panel-2 and --raised in its
  * theme; --border-control and --focus are at least 3:1. Use --text-3 for the quietest readable text;
@@ -44,7 +48,7 @@
  * designs the picture alone is the card's face: it takes --r-md and --picture-ring, and the name and one muted line sit
  * under it on the ground, with no box of their own, so a screen of designs reads as pages rather than a wall of forms. A filter toggle
  * that is on (a kind of site, a conversation filter) takes the accent's tint, edge and ink, with no second ring that
- * could read as focus. A style's colours are separate small squared chips, each edged in the text colour at 28% so
+ * could read as focus. A style's colours are separate small squared chips, each edged in the text colour at 28% (42% in dark) so
  * white and black both keep their shape on either appearance; never overlapping circles or a joined strip, which
  * read as a switch. Nothing that only follows a scroll (a fade at a row's edge, a stuck bar's rule) is an animation:
  * reduced motion turns every animation off (reset.css), so it is a scroll-state container query.
@@ -205,51 +209,53 @@
 
   :root:where([data-appearance='dark']) {
     color-scheme: dark;
-    --selection: rgb(124 190 255 / 0.3);
-    --bg: #11151c;
-    --canvas: #0e1217;
+    --selection: rgb(134 197 255 / 0.3);
+    --bg: #111621;
+    --canvas: #0f1013;
     --canvas-dots: rgb(255 255 255 / 0.05);
     --rail-bg: var(--bg);
     --bar-bg: var(--panel-2);
-    --panel: #171c25;
-    --panel-2: #1d232e;
-    --raised: #242b37;
-    --hover: rgb(231 236 244 / 0.06);
-    --active: rgb(231 236 244 / 0.1);
-    --border: rgb(231 236 244 / 0.09);
-    --border-strong: rgb(231 236 244 / 0.16);
-    --border-control: #717d96;
-    /* 3.08:1 or more on every tint over --raised, the lightest ground one sits on in dark, where --border-control falls to 2.5:1. */
-    --border-control-tinted: #808ca4;
+    --panel: #191f2e;
+    --panel-2: #202737;
+    --raised: #283041;
+    --hover: rgb(205 235 255 / 0.06);
+    --active: rgb(205 235 255 / 0.1);
+    --border: rgb(205 235 255 / 0.09);
+    --border-strong: rgb(205 235 255 / 0.16);
+    --border-control: #6e7d94;
+    /* 3.1:1 or more on every tint over --raised, the lightest ground one sits on in dark, where --border-control falls under 3:1. */
+    --border-control-tinted: #8592aa;
     --checker-a: #9aa2b0;
     --checker-b: #8a93a2;
-    --swatch-edge: color-mix(in srgb, var(--text) 28%, transparent);
-    --text: #e7ecf4;
-    --text-2: #aeb9ca;
-    --text-3: #94a0b3;
-    --accent: #7cbeff;
+    /* Firmer than light's 28%: a near-black colour (a theme's text colour) sits on a dark field here, and its edge is
+       all that shows it. */
+    --swatch-edge: color-mix(in srgb, var(--text) 42%, transparent);
+    --text: #e7edf6;
+    --text-2: #b7c3d6;
+    --text-3: #9aa7bc;
+    --accent: #86c5ff;
     --accent-hover: #a2d1ff;
-    --accent-soft: rgb(124 190 255 / 0.15);
+    --accent-soft: rgb(134 197 255 / 0.14);
     --accent-text: #9fd0ff;
     /* The dark primary is the mark's sky a step deeper, with ink lettering: the tile's own pale sky glares as a whole
        button on dark chrome, so the fill and its hover sit below it. */
     --on-accent: #10203f;
     --accent-fill: #69a6e2;
     --accent-fill-hover: #7ab5ed;
-    --focus: #7cbeff;
+    --focus: #86c5ff;
     --toast-action-fill: var(--text);
     --toast-action-ink: var(--ink);
     --green: #5ccf9c;
     --green-soft: rgb(92 207 156 / 0.13);
     --amber: #f0b45e;
     --amber-soft: rgb(240 180 94 / 0.13);
-    --red: #ff8a82;
-    --red-soft: rgb(255 138 130 / 0.13);
-    --red-ink: #ff8a82;
-    --disabled-ink: #6b768c;
+    --red: #f8948c;
+    --red-soft: rgb(248 148 140 / 0.13);
+    --red-ink: #f8948c;
+    --disabled-ink: #707c90;
     /* An unavailable glyph on a hovered, open or tinted row (no fill of its own behind it): a step lighter, so it still
        holds 3:1 on the row's tint over --raised. Rows set --disabled-ink to it themselves. */
-    --disabled-ink-tinted: #818ca0;
+    --disabled-ink-tinted: #8390a6;
     /* Sunken, like the track: an unavailable control sits back rather than lifting off the panel. */
     --disabled-fill: rgb(0 0 0 / 0.22);
     /* A step off pure white, so the mark does not outshine the rest of a dark bar; its edge and shades stay dark, as
@@ -264,23 +270,23 @@
     --track: rgb(0 0 0 / 0.28);
     /* Sunk further than --track, and a face a step above --raised, so the chosen option stands clear of its tray. */
     --seg-tray: rgb(0 0 0 / 0.4);
-    /* The ring already holds 4.6:1 against the dark tray. */
+    /* The ring already holds 4:1 against the dark tray. */
     --seg-tray-ringed: var(--seg-tray);
-    --seg-face: #353e4e;
-    --plum: #b59bff;
-    --plum-soft: rgb(181 155 255 / 0.14);
+    --seg-face: #434c60;
+    --plum: #bca9f7;
+    --plum-soft: rgb(188 169 247 / 0.14);
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow-md: 0 10px 30px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
     --shadow-lg: 0 30px 70px -16px rgb(0 0 0 / 0.7), 0 6px 18px rgb(0 0 0 / 0.4);
-    --tip-fill: #3a4352;
+    --tip-fill: #3b4357;
     --tip-edge: rgb(255 255 255 / 0.08);
     --tip-ink: #f3f6fa;
     --tip-ink-2: rgb(243 246 250 / 0.74);
     --tip-key-fill: rgb(255 255 255 / 0.08);
     --tip-key-edge: rgb(255 255 255 / 0.22);
     --tip-shadow: 0 8px 20px -6px rgb(0 0 0 / 0.6), 0 2px 4px rgb(0 0 0 / 0.3);
-    --ring: 0 0 0 3px rgb(124 190 255 / 0.22);
-    --scrim: rgb(0 0 0 / 0.5);
+    --ring: 0 0 0 3px rgb(134 197 255 / 0.22);
+    --scrim: rgb(6 9 18 / 0.56);
     --card-ring: 0 0 0 1px var(--border-strong), 0 3px 8px -3px rgb(0 0 0 / 0.32);
     --card-ring-hover: 0 0 0 1px var(--border-control), 0 8px 20px -10px rgb(0 0 0 / 0.65);
     --picture-ring: 0 0 0 1px var(--border-strong), 0 6px 16px -8px rgb(0 0 0 / 0.5);
