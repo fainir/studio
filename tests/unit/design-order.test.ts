@@ -298,7 +298,8 @@ describe('the Hot and Top picks orders of the Themes view (#5675)', () => {
     expect(hasDesignRatings(all, designDiscovery({ ...view, ranked }))).toBe(true);
     expect(hasDesignRatings(all, designDiscovery({ ...view, ranked, revoked }))).toBe(false);
     // Nor does Top picks lead with it while some other theme is rated.
-    const top = sortDesigns(all, 'top', designDiscovery({ ...view, ranked: [...ranked, { id: 'quill', rating: 1 }], revoked }), { now });
+    const quillRated = ranked.map((t) => (t.id === 'quill' ? { ...t, rating: 1 } : t));
+    const top = sortDesigns(all, 'top', designDiscovery({ ...view, ranked: quillRated, revoked }), { now });
     expect(top[0].theme.id).toBe('quill');
     expect(keys(top.slice(-own.length))).toEqual(keys(own));
   });

@@ -278,7 +278,7 @@ describe('a startup chat run', () => {
         { ...base, id: 'new', name: 'New', listed: 1, rating: 8.75, launched: launch }
       ]
     };
-    const search = ['search_designs', { query: 'business', limit: 1 }] as const;
+    const search: [string, unknown] = ['search_designs', { query: 'business', limit: 1 }];
     const adapter = new FakeAdapter([calls('', search), said('One.'), calls('', search), said('Two.'), calls('', search), said('Three.')]);
     const h = harness({ configured: adapter, inventory });
     const firstOf = (request: number) => {
