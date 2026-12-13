@@ -956,3 +956,136 @@ describe('catalogue covers', () => {
     expect(existsSync(join(dir, file.sha256))).toBe(false);
   });
 });
+
+describe('page previews saved for offline use', () => {
+  const theme = 'a'.repeat(64);
+  const another = 'b'.repeat(64);
+  const current = async () => true;
+
+  it('keeps explicit downloads through eviction and restart, checks the current catalog, and never asks for a miss offline', async () => {
+    const { publish, asked, net } = await publisher();
+    const files = [picture(), picture(), picture(), picture()].map((bytes) => {
+      const file = listed(bytes);
+      publish(file, bytes);
+      return file;
+    });
+    const [first, second, old, recent] = files;
+    const dir = tempDir();
+    const opts = { fetch: net.fetch, dir, maxBytes: 1000 };
+    const { service } = images(opts, files);
+    const saved = files.slice(0, 2);
+    const plans = new Map([[theme, saved]]);
+    const progress = vi.fn();
+    await service.get(first.sha256);
+    await service.downloads.save(theme, saved, new AbortController().signal, progress, current);
+    expect(progress.mock.calls).toEqual([
+      [0, 2000],
+      [1000, 2000],
+      [2000, 2000]
+    ]);
+    expect(asked).toHaveLength(2);
+    await service.get(old.sha256);
+    service.dispose();
+    let offline = false;
+    const { service: fresh, offers } = images({ ...opts, offline: () => offline }, files);
+    await fresh.get(recent.sha256);
+    offline = true;
+    expect(await fresh.downloads.status(plans)).toEqual([{ digest: theme, bytes: 2000, complete: true }]);
+    for (const file of [first, second, recent]) expect((await fresh.get(file.sha256)).state).toBe('ready');
+    expect((await fresh.get(old.sha256)).state).toBe('offline');
+    offers.shift();
+    expect((await fresh.get(first.sha256)).state).toBe('failed');
+    expect(asked).toHaveLength(4);
+    await fresh.downloads.remove(theme);
+    expect(await fresh.downloads.status(plans)).toEqual([]);
+    expect(existsSync(join(dir, first.sha256))).toBe(false);
+    expect((await fresh.get(second.sha256)).state).toBe('offline');
+    expect((await fresh.get(recent.sha256)).state).toBe('ready');
+    expect(asked).toHaveLength(4);
+  });
+
+  it('keeps shared pictures until the last installed release goes and reports an incomplete download', async () => {
+    const { publish, net } = await publisher();
+    const bytes = picture();
+    const file = listed(bytes);
+    publish(file, bytes);
+    const dir = tempDir();
+    const { service } = images({ fetch: net.fetch, dir }, [file]);
+    const { downloads } = service;
+    await Promise.all([theme, another].map((id) => downloads.save(id, [file], new AbortController().signal, vi.fn(), current)));
+    await downloads.retain(new Set([another]));
+    const plans = new Map([[another, [file]]]);
+    expect(await downloads.status(plans)).toEqual([{ digest: another, bytes: 1000, complete: true }]);
+    expect((await downloads.status(new Map([[another, [file, listed(picture())]]])))[0].complete).toBe(false);
+    writeFileSync(join(dir, file.sha256), picture(bytes.length));
+    expect(await downloads.status(plans)).toEqual([{ digest: another, bytes: 0, complete: false }]);
+    rmSync(join(dir, file.sha256));
+    expect(await downloads.status(plans)).toEqual([{ digest: another, bytes: 0, complete: false }]);
+    await downloads.save(another, [file], new AbortController().signal, vi.fn(), current);
+    expect((await downloads.status(plans))[0].complete).toBe(true);
+    await downloads.retain(new Set());
+    expect(existsSync(join(dir, file.sha256))).toBe(false);
+    expect(await downloads.status(plans)).toEqual([]);
+  });
+
+  it.each([false, true])('cancels a slow download promptly, preserving a shared gallery request (%s)', async (shared) => {
+    const bytes = picture();
+    const file = listed(bytes);
+    const { net, publish, asked } = await publisher();
+    publish(file, bytes);
+    let release: (() => void) | undefined;
+    let signal: AbortSignal | undefined;
+    const { service } = images(
+      {
+        fetch: async (url, opts) => {
+          signal = opts.signal;
+          await new Promise<void>((go) => {
+            release = go;
+            signal?.addEventListener('abort', () => go(), { once: true });
+          });
+          return net.fetch(url, opts);
+        }
+      },
+      [file]
+    );
+    const stop = new AbortController();
+    const saving = service.downloads.save(theme, [file], stop.signal, vi.fn(), current);
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    const viewing = shared && service.get(file.sha256, 'open');
+    stop.abort();
+    await expect(saving).rejects.toThrow();
+    expect(signal!.aborted).toBe(!shared);
+    release!();
+    if (viewing) {
+      expect((await viewing).state).toBe('ready');
+      expect(asked).toHaveLength(1);
+    }
+    expect(await service.downloads.status(new Map([[theme, [file]]]))).toEqual([]);
+  });
+
+  it('never reports a failed, interrupted or replaced set of pictures as downloaded', async () => {
+    const { publish, net } = await publisher();
+    const bytes = picture();
+    const file = listed(bytes);
+    const { service } = images({ fetch: net.fetch }, [file]);
+    const { downloads } = service;
+    const signal = new AbortController().signal;
+    await expect(downloads.save(theme, [file], signal, vi.fn(), current)).rejects.toThrow();
+    publish(file, bytes);
+    const stop = new AbortController();
+    await expect(
+      downloads.save(
+        theme,
+        [file],
+        stop.signal,
+        (done) => {
+          if (done) stop.abort();
+        },
+        current
+      )
+    ).rejects.toThrow();
+    await expect(downloads.save(theme, [file], signal, vi.fn(), async () => false)).rejects.toThrow(/changed/);
+    expect(await downloads.status(new Map([[theme, [file]]]))).toEqual([]);
+    expect((await downloads.protectedFiles()).size).toBe(0);
+  });
+});

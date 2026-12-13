@@ -12,11 +12,11 @@ import { catalogueKitCovers, installedKitCovers, type KitCoverPage } from '@cata
 import { designKey } from '@catalogue/design-priority';
 import { packRevocation, type CatalogueCounts, type RevokedRelease } from '@catalogue/catalogue-index';
 import { SITE_TYPES, type SiteType } from '@catalogue/content';
-import { installedCounts, type ProjectThemeChoice } from '@catalogue/theme-choices';
+import { installedChoice, installedCounts, type ProjectThemeChoice } from '@catalogue/theme-choices';
 import type { ThemePack } from '@catalogue/pack';
 import { variationFonts, variationSwatches, type StyleFont } from '@catalogue/site-look';
 import { startersFor } from '@catalogue/starter-options';
-import { fold, installedReleaseListed, installedReleaseOffers, searchThemeCatalogue } from '@catalogue/theme-catalogue';
+import { fold, searchThemeCatalogue } from '@catalogue/theme-catalogue';
 
 /** A site kit as the gallery shows it, from an installed release or the catalogue's listing of one. */
 export interface DesignKit {
@@ -212,16 +212,21 @@ function availableTheme(choice: ProjectThemeChoice & { kind: 'available' }): Des
 /**
  * The gallery's themes, in the order the choices come (installed first, then the catalogue's). `refused` names, per
  * installed theme, the kits the engine refuses to make; `last` is a theme put at the end (the open site's own, for a
- * redesign, whose point is another).
+ * redesign, whose point is another). For the local filter, keep the kits of the releases on disk in place of any
+ * updates. The caller still needs the other themes to keep an open preview in place when the connection drops.
  */
 export function designThemes(
   choices: readonly ProjectThemeChoice[],
-  options: { refused?: ReadonlyMap<string, ReadonlySet<string>>; last?: string } = {}
+  options: { refused?: ReadonlyMap<string, ReadonlySet<string>>; last?: string; preferInstalled?: boolean } = {}
 ): DesignTheme[] {
   const none: ReadonlySet<string> = new Set();
-  const themes = choices.map((c) =>
-    c.kind === 'installed' ? installedTheme(c, options.refused?.get(c.theme.id) ?? none) : availableTheme(c)
-  );
+  const themes = choices.map((choice) => {
+    const c =
+      options.preferInstalled && choice.kind === 'available' && choice.installed
+        ? installedChoice({ themes: [choice.theme] }, choice.installed)
+        : choice;
+    return c.kind === 'installed' ? installedTheme(c, options.refused?.get(c.theme.id) ?? none) : availableTheme(c);
+  });
   const { last } = options;
   return last === undefined ? themes : [...themes.filter((t) => t.id !== last), ...themes.filter((t) => t.id === last)];
 }
@@ -254,13 +259,7 @@ export function chosenDesignTheme(
       // read from what is installed, #5340): made from what is installed, pictured as the catalogue lists that release.
       const installed = choice.installed;
       if (packRevocation(revoked, installed)) return null;
-      const offers = installedReleaseOffers({ themes: [choice.theme] }, installed);
-      shown = {
-        kind: 'installed',
-        theme: installed,
-        ...(offers ? { offers } : {}),
-        ...(offers && installedReleaseListed({ themes: [choice.theme] }, installed) ? { exact: true as const } : {})
-      };
+      shown = installedChoice({ themes: [choice.theme] }, installed);
     } else {
       const release = choice.theme.releases.find((r) => r.version === design.release && sameCopy(r, design.digest));
       if (!release) return null;
@@ -415,10 +414,10 @@ export function galleryControls(designs: readonly Design[]): GalleryControls {
 /**
  * The theme a blank site is made from when it is asked for apart from any design: the first installed theme (the
  * default leads the installed ones), else the first the catalogue offers; for a redesign, the first that isn't the open
- * site's own when there is one. Null when there is no theme at all.
+ * site's own when there is one. A saved catalog is still browsable offline, but can't supply a blank site.
  */
-export function blankTheme(themes: readonly DesignTheme[], avoid?: string): DesignTheme | null {
-  const usable = themes.filter((t) => t.blank);
+export function blankTheme(themes: readonly DesignTheme[], avoid?: string, canDownload = true): DesignTheme | null {
+  const usable = themes.filter((t) => t.blank && (canDownload || !t.download));
   const pick = (list: readonly DesignTheme[]) => list.find(designInstalled) ?? list[0] ?? null;
   return pick(usable.filter((t) => t.id !== avoid)) ?? pick(usable);
 }

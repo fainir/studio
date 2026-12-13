@@ -16,6 +16,7 @@ import {
   withFirstScreens,
   type KitCoverPage
 } from '@catalogue/kit-covers';
+import { previewFiles } from '@catalogue/preview-files';
 import { installedReleaseOffers, type ThemeCatalogueEntry, type ThemeCatalogueRelease } from '@catalogue/theme-catalogue';
 
 const cover = (page: string, viewport: 'desktop' | 'phone', variation?: string) => ({
@@ -371,6 +372,40 @@ describe('an installed kit’s own covers (#5301)', () => {
       }))
     )
   };
+
+  it('downloads every width of the extra pages and styles of this release, once per file, skipping the pack’s own covers', () => {
+    const theme = { id: 'shop-theme', digest: 'a'.repeat(64), siteKits: [kit], styleVariations: [{ id: 'mono' }] };
+    const smaller = { width: 320, height: 1000, sha256: 'd'.repeat(64), size: 2, url: 'https://themes.example/small.webp' };
+    const release: ThemeCatalogueRelease = {
+      digest: theme.digest,
+      version: '1.0.0',
+      size: 10,
+      publishedAt: '2026-12-01T00:00:00Z',
+      offers: { ...catalogue, styleVariations: [], fonts: [], renders: catalogue.renders!.map((p) => ({ ...p, sizes: [smaller] })) }
+    };
+    const entry: ThemeCatalogueEntry = {
+      id: theme.id,
+      name: 'Shop theme',
+      author: 'SiteOrigin',
+      description: '',
+      tags: [],
+      license: 'MIT',
+      releases: [release],
+      installed: { state: 'installed', version: release.version, source: 'user' }
+    };
+    const planned = (digest: string) => previewFiles({ ...theme, digest }, { themes: [entry] });
+    const extras = planned(theme.digest);
+    expect(extras.map((f) => f.sha256).sort()).toEqual(
+      [
+        ...catalogue.covers.filter((c) => c.variation === 'mono').map((f) => f.sha256),
+        ...catalogue.renders!.map((f) => f.sha256),
+        smaller.sha256
+      ].sort()
+    );
+    expect(extras.reduce((sum, f) => sum + f.size, 0)).toBe(10);
+    expect(planned('b'.repeat(64))).toEqual([]);
+    expect(previewFiles(theme, null)).toEqual([]);
+  });
 
   it('pictures an installed kit by the covers its release carries, Home first, with no catalogue to ask', () => {
     const pages = installedKitCovers(null, kit, undefined, { pack: 'shop-theme' });

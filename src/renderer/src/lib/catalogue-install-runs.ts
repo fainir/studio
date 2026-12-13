@@ -1,7 +1,6 @@
 /**
  * The installs from the theme catalogue this window asks for (catalogue-installs.ts), one set for every place that
- * offers them: App settings › Themes (#4989) and the Themes view (#5145). Closing either leaves an install running, and
- * the other shows how far it has got, or why it failed.
+ * offers them, including Downloads. Closing a view leaves its installs running in the main process.
  */
 import { api, toast } from '../store';
 import { createCatalogueInstalls, type CatalogueInstalls } from './catalogue-installs';
@@ -26,7 +25,7 @@ export async function installFromCatalogue({ entry, release, update = false }: A
     toast(
       r.already
         ? `${r.name} ${r.version} was installed meanwhile, so nothing was downloaded.`
-        : `${r.name} ${r.version} is ${update ? 'updated' : 'installed'}. Start a project with it from New project, or use its patterns and layouts in this one.`,
+        : `${r.name} ${r.version} is ${update ? 'updated' : 'installed'}. You can use this theme offline.`,
       'info'
     );
 }

@@ -6,9 +6,10 @@
  * since the last check shows before anything is chosen to download, and the app's own first check waits a while after
  * launch. Each later change arrives as `theme-catalog:changed`. `retry` is a surface's Try again.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { api } from '../store';
+import { useOffline } from './connection';
 
 /**
  * The view (null until it has been read), whether a check is under way, and a way to check again. `passive`: only read
@@ -21,6 +22,7 @@ export function useThemeCatalogue({ passive = false }: { passive?: boolean } = {
   retry: () => void;
 } {
   const [view, setView] = useState<ThemeCatalogueView | null>(null);
+  const offline = useOffline();
   // Checks under way: one Try again pressed while another check runs keeps it checking until both have answered. The
   // opening read counts as one until it answers, so a view the catalogue sends before then (an expiry, say) isn't taken
   // for the answer while the opening check is still to come (#5141).
@@ -55,7 +57,7 @@ export function useThemeCatalogue({ passive = false }: { passive?: boolean } = {
         (v) => {
           if (gone || !v) return;
           if (heard.current === asked) setView(v);
-          if (v.canCheck && !passive) check();
+          if (v.canCheck && !passive && navigator.onLine !== false) check();
         },
         (e: unknown) => {
           // The installed themes are offered all the same, with Try again.
@@ -72,5 +74,19 @@ export function useThemeCatalogue({ passive = false }: { passive?: boolean } = {
       off();
     };
   }, [check, passive]);
-  return { view, checking: checks > 0, retry: check };
+  // A lost connection takes effect immediately, even with an index verified a moment ago. Automatic checks in
+  // main back off after failures, so on reconnect ask now. Simultaneous asks join the same check.
+  useEffect(() => {
+    if (!view?.canCheck) return;
+    window.addEventListener('online', check);
+    return () => window.removeEventListener('online', check);
+  }, [view?.canCheck, check]);
+  const shown = useMemo((): ThemeCatalogueView | null => {
+    if (!offline || !view || view.state === 'expired') return view;
+    const reason = 'This computer is offline.';
+    return view.state === 'fresh' || view.state === 'stale'
+      ? { ...view, state: 'stale', reason, unreachable: true, unanswered: undefined }
+      : { ...view, reason, unreachable: true, unanswered: undefined };
+  }, [view, offline]);
+  return { view: shown, checking: checks > 0, retry: check };
 }

@@ -44,9 +44,10 @@ export function useWelcomeDesigns(): WelcomeDesigns {
   return useMemo(() => {
     if (!themes) return { designs: NONE, featured: NO_KEYS, fresh: NO_KEYS, unseen: false, pending: true, blank: null };
     const discovery = designDiscovery(view);
-    const offered = designThemes(themes.choices, { refused });
+    // Leave the saved catalog browsable in Themes, but lead with sites that can actually be made on Welcome.
+    const offered = designThemes(view?.unreachable ? themes.choices.filter((c) => c.kind === 'installed') : themes.choices, { refused });
     const designs = sortDesigns(galleryDesigns(offered), 'featured', discovery);
-    const blankFrom = blankTheme(offered);
+    const blankFrom = blankTheme(offered, undefined, themes.canDownload);
     const now = Date.now();
     return {
       designs,

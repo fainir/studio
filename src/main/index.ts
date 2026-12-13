@@ -88,6 +88,9 @@ import { createThemeCatalogue, type ThemeCatalogue } from './packs/theme-catalog
 import { catalogueCacheFile, fileCatalogueStore, memoryCatalogueStore } from './packs/theme-catalogue-cache';
 import { themeCatalogueSource, type ThemeCatalogueSource } from './packs/theme-catalogue-source';
 import { CATALOGUE_IMAGES_DIR, createCatalogueImages, type CatalogueImages } from './packs/catalogue-images';
+import { createAppDownloads } from './app-downloads';
+import { savedFontsDir } from './saved-fonts';
+import { templateFiles } from './controller/lifecycle';
 import { safeFetch } from './safe-fetch';
 import { usePackThreads } from './packs/loader';
 import { createCloudProviders } from './cloud-providers';
@@ -219,6 +222,7 @@ import { setSiteIconRenderer } from './project/site-icons';
 import { setReopenRecords } from './project/reopen-record';
 import { asRequest } from './project/asked-branch';
 import {
+  downloadStarterTools,
   endToolsSeeds,
   resumeToolsSeeds,
   setSlowStartLog,
@@ -507,6 +511,10 @@ async function registerThemes(): Promise<void> {
   const catalogue = await loadInstalledPacks(themeRoots(), { rescanDev: false });
   if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
   themeCatalogueService().installedChanged();
+  // Release only the preview files exclusive to a theme that was removed or replaced.
+  void catalogueImagesService()
+    .downloads.retain(new Set(catalogue.packs.map((p) => p.digest ?? '')))
+    .catch((e) => console.warn(e));
   // A live session's guests are told again which releases the host's sections come from (#4995): a theme the project
   // mixes sections in from may now be another copy, at the same revision of the project.
   controller.live.editorChanged();
@@ -2246,6 +2254,11 @@ function registerIpc() {
   );
   // A cover or full-length render the catalogue offers, by its digest (#5062, #5139): the editor never fetches one itself.
   handle('app:catalogueImage', (sha256: string, priority?: CatalogueImagePriority) => catalogueImagesService().get(sha256, priority));
+  handle('app:savedPreviews', () => appDownloads.previews());
+  handle('app:savedFonts', () => appDownloads.fonts());
+  handle('app:download', (item) => appDownloads.run(item));
+  handle('app:cancelDownload', (item) => appDownloads.cancel(item));
+  handle('app:removeDownload', (item) => appDownloads.run(item, true));
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.
   handle('app:buildDetails', () => buildDetails(), { anytime: true });
   handle('app:showThemesFolder', async () => {
@@ -3089,7 +3102,7 @@ function registerIpc() {
   // The font library (#1916): the editor names a family; the main process alone decides which files and hosts that means.
   const libraryRef = (r: unknown): LibraryFontRef | null => {
     const ref = r && typeof r === 'object' ? (r as { source?: unknown; id?: unknown }) : null;
-    return ref && (ref.source === 'bundled' || ref.source === 'fontsource') && typeof ref.id === 'string'
+    return ref && (ref.source === 'bundled' || ref.source === 'fontsource' || ref.source === 'saved') && typeof ref.id === 'string'
       ? { source: ref.source, id: ref.id }
       : null;
   };
@@ -5300,12 +5313,26 @@ function catalogueImagesService(): CatalogueImages {
   catalogueImages ??= createCatalogueImages({
     source: launchCatalogueSource(),
     offered: (sha256) => themeCatalogueService().offeredPicture(sha256),
+    offline: () => !net.isOnline(),
     fetch: safeFetch,
     dir: join(app.getPath('userData'), CATALOGUE_IMAGES_DIR),
     log: (message) => (logging ? mainLog.write('warn', message) : console.warn(message))
   });
   return catalogueImages;
 }
+
+const appDownloads = createAppDownloads({
+  fonts: savedFontsDir(app.getPath('userData')),
+  images: catalogueImagesService,
+  themes: () => installedCatalogue().packs,
+  view: () => themeCatalogueService().view(),
+  tools: (signal) => downloadStarterTools(templateFiles(), signal),
+  fetch: automated ? offlineFetch : safeFetch,
+  progress: (p) => {
+    if (win && !win.isDestroyed()) win.webContents.send('app:downloadProgress', p);
+  },
+  quitting: () => controller.quitting
+});
 
 /** A dialog about updating, over the editor window when there is one (macOS may have none). */
 function updateDialog(options: Electron.MessageBoxOptions) {
@@ -5642,7 +5669,12 @@ learning = openLearning({
  * the theme catalogue it just accepted, whose history the next launch is held to (#4985).
  */
 const writesLeft = (): boolean =>
-  !!learning?.busy || credentialWritesBusy() || keptDrafts.busy || !!themeCatalogue?.busy() || catalogueInstalls.size > 0;
+  !!learning?.busy ||
+  credentialWritesBusy() ||
+  keptDrafts.busy ||
+  !!themeCatalogue?.busy() ||
+  catalogueInstalls.size > 0 ||
+  appDownloads.busy();
 /**
  * Those writes finished before the app quits: the records, the theme catalogue and theme downloads in two seconds at most, a credential
  * save however long it takes.
@@ -5654,6 +5686,7 @@ const drainWrites = (): Promise<unknown> =>
     themeCatalogue && Promise.race([themeCatalogue.quiesce(), new Promise((resolve) => setTimeout(resolve, 2000))]),
     // A theme download under way stops, and removes its file (one already going in place finishes).
     catalogueInstalls.size > 0 && Promise.race([stopCatalogueInstalls(), new Promise((resolve) => setTimeout(resolve, 2000))]),
+    appDownloads.busy() && Promise.race([appDownloads.stop(), new Promise((resolve) => setTimeout(resolve, 2000))]),
     credentialWritesSettled(),
     keptDrafts.settled()
   ]);

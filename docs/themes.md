@@ -878,21 +878,17 @@ style and again in each other style variation of the theme (#5133, `renderCovers
 cover drawn in another style names that variation (`variation`, in `covers.json` and the index's alike), so a picker
 shows a kit in the style chosen for it: New project's Style choice, and the variation App settings › Themes names.
 
-**Covers travel beside a release, never in it**, as full-length captures do (below). `renderPreviews` returns them as
+**Catalogue covers travel beside a release**, as full-length captures do (below). `renderPreviews` returns them as
 `covers`, and `writeCovers(dir, covers, { id, version, digest })` writes them into a folder of the build's output:
 `covers/<viewport>.<kit>.<page>.webp` in the kit's own style and `covers/<viewport>-style.<kit>.<page>.<variation>.webp`
 in another (`coverFile`), and `covers.json`, which names the release they show (theme, version and manifest digest) and
 lists each cover with its kit, page, screen, style, size in pixels, alt text, size in bytes and SHA-256, and its smaller
 `sizes` (below). A cover is WebP at quality 80 whatever it weighs: only one heavier than the 4 MB the app fetches for one
 picture (`CATALOGUE_PICTURE_LIMITS`) is encoded at a lower one. The catalogue
-publishes them by digest and lists them in its index (`offers.covers`), and the app shows every kit picture from there,
-**whether the theme is installed or not**. An installed theme is pictured by what the catalogue lists of its release
-(`installedReleaseOffers`, `src/catalogue/theme-catalogue.ts`): the release with its manifest digest, else, since the
-catalogue lists only a theme's current release, the newest one it offers of the theme. A theme the catalogue offers
-nothing of (one installed from a file, or any while no index has been read) has no kit pictures, and its pickers show
-its drawn starters and section thumbnails instead. A kit's `covers` in `pack.json` is what releases built before covers
-left them list (Foundation's committed 0.1.0): the loader still checks them, nothing reads them, and the field goes once
-no committed release has any.
+publishes them by digest and lists them in its index (`offers.covers`). An installed kit uses the first screens
+its pack carries for the chosen style, where present (`installedKitCovers` in `src/catalogue/kit-covers.ts`).
+Otherwise it uses the signed catalogue's pictures of the installed release or a matching kit in the newest listed
+release (`installedReleaseOffers`). Where neither has a picture, the gallery uses drawn starters and section thumbnails.
 
 **Each picture comes in several sizes** (#5652), so a gallery card never downloads, keeps and decodes what the stage
 needs. Beside its full size (2,560 pixels wide for a desktop, 780 for a phone) each cover and each full-length capture is
@@ -919,13 +915,27 @@ address, and only a cover or render, in any of its sizes, that a release the cat
 (`ThemeCatalogue.offeredPicture`); a digest listed at two sizes, as covers, renders or one of each, is served as
 neither. A picture is fetched when first asked for, through `safeFetch` over https, and refused unless its size and
 SHA-256 are the index's; one that isn't is discarded. Accepted pictures are kept by digest in `catalog-images/` in
-`userData`, checked again each time they are read, within 512 MB in all (`CATALOGUE_PICTURE_LIMITS.bytes`, 4 MB, at
+`userData`, checked again each time they are read, within 512 MB for automatic caching (`CATALOGUE_PICTURE_LIMITS.bytes`, 4 MB, at
 most each, which the index holds every render to), and the ones used longest ago are removed first. The cap is sized for
 what a person looks at (`CATALOGUE_IMAGES_SIZED_FOR`): 150 kits browsed as cards and 50 of them looked at whole on a 2×
 display, 388 MB at what pictures weigh on average. The answer is `ready` with the bytes, `offline` when the server couldn't
 be reached and no copy is kept, or `failed` with the reason; `useCatalogueImage`
 (`src/renderer/src/lib/catalogue-image.ts`) adds the loading state and owns the blob URL a picker draws. An automated
 launch reads pictures from its fixture's `images/` folder, each file named by its SHA-256, and fetches and keeps nothing.
+
+### Downloads for offline work
+
+**App settings › Downloads** uses the same installer and queue as the gallery. Installing a theme makes its
+designs available across projects and launches. In the gallery, **On this computer** selects the installed releases
+even when the catalogue lists updates. Builder starts with that filter when disconnected and checks the catalogue
+on reconnect. A design selected locally keeps its release while the author names the site.
+
+**Save previews** downloads the additional pictures the gallery uses for the installed release's digest, including
+each published size. `src/catalogue/preview-files.ts` skips the pack's own first screens and counts shared files once.
+`src/main/packs/preview-downloads.ts` records a complete set in `catalog-images/downloads.json` and keeps it outside
+the automatic cache allowance. Removing the download, replacing the theme or removing it releases the pictures
+that no other download needs. Every request still needs a current listing in the verified index. An expired index
+therefore hides those extra pictures until refreshed. The theme's files and its own covers stay available.
 
 ### Full-length captures
 

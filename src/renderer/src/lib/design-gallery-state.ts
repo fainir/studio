@@ -101,12 +101,19 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   // A fresh install has no theme (#5060): the gallery offers a theme file beside the catalogue's designs.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- read again whenever the catalogue of packs changes
   const noneInstalled = useMemo(() => !listThemes().some((t) => !t.devOnly), [packs]);
-  const themes = useMemo(() => {
+  // Browsing a saved catalog while disconnected doesn't change the filter the author had online, or vice versa.
+  const [onlyInstalled, setOnlyInstalled] = useState(false);
+  const [onlyInstalledOffline, setOnlyInstalledOffline] = useState(true);
+  const canFilter = !noneInstalled && offered?.choices.some((c) => c.kind === 'available');
+  const local = !!canFilter && (view?.unreachable ? onlyInstalledOffline : onlyInstalled);
+  const allThemes = useMemo(() => {
     if (!offered) return [];
-    const all = designThemes(offered.choices, { last, refused });
+    const all = designThemes(offered.choices, { last, refused, preferInstalled: local });
     const chosen = first === undefined ? undefined : all.find((t) => t.id === first);
     return chosen ? [chosen, ...all.filter((t) => t !== chosen)] : all;
-  }, [offered, first, last, refused]);
+  }, [offered, first, last, refused, local]);
+  // Keep an open preview in place if its theme is filtered out while the person is looking at it.
+  const themes = useMemo(() => (local ? allThemes.filter((t) => !t.download) : allThemes), [allThemes, local]);
   const designs = useMemo(() => galleryDesigns(themes), [themes]);
   // The kinds of site that narrow the designs: the gallery's filters.
   const types = useMemo(() => galleryFilterTypes(designs), [designs]);
@@ -132,11 +139,16 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   const type = controls.types && chosenType && types.includes(chosenType) ? chosenType : null;
   const theme = controls.themes && chosenTheme && filterThemes.some((t) => t.id === chosenTheme) ? chosenTheme : null;
   const { t } = useI18n('welcome');
+  const { t: settingsText } = useI18n('settings');
   const found = useMemo(
     () => filterGallery(designs, { type, theme, query, typeLabel: (id) => t(`siteType.${id}`) }),
     [designs, type, theme, query, t]
   );
-  const notice = offered?.notice ?? null;
+  const notice = useMemo(() => {
+    const notice = offered?.notice;
+    if (local && notice?.kind === 'saved') return { ...notice, message: settingsText('downloads.localHint') };
+    return notice ?? null;
+  }, [offered, local, settingsText]);
 
   // The starting point opened or chosen: kept by its theme and ID, so it follows the theme as the themes are loaded
   // again (one the catalogue offered, installed meanwhile, is the same design).
@@ -160,8 +172,12 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   const [pinned, setPinned] = useState(!design && opened?.release !== undefined);
   const setPicked = (pick: DesignPick | null) => {
     const shown = pick && pick.release === undefined ? themes.find((t) => t.id === pick.themeId) : undefined;
-    setPinned(false);
-    setPickedAs(pick && shown ? { ...pick, release: designRelease(shown) } : pick);
+    const installed = shown?.choice.kind === 'installed' ? shown.choice.theme : null;
+    // Reconnecting can bring back an update while naming a site. Keep the local release the person picked.
+    setPinned(!!installed && (local || !offered?.canDownload));
+    setPickedAs(
+      pick && shown ? { ...pick, release: designRelease(shown), ...(installed?.digest ? { digest: installed.digest } : {}) } : pick
+    );
   };
   // A design chosen before the dialog opened (#5141), until the gallery is shown: made from the release that was shown.
   const [arrival, setArrival] = useState<ChosenDesign | null>(design ?? null);
@@ -189,7 +205,7 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     () => (pinned && picked && offered ? chosenDesignTheme(offered.choices, picked, refused, revoked) : null),
     [pinned, picked, offered, refused, revoked]
   );
-  const pickedNow = arrival ? arrived : pinned ? pinnedTheme : picked ? pickedDesignTheme(themes, picked) : null;
+  const pickedNow = arrival ? arrived : pinned ? pinnedTheme : picked ? pickedDesignTheme(allThemes, picked) : null;
   const pickedTheme = picked && starterOk(pickedNow, picked.starter) ? pickedNow : null;
   // Whether it can't be told yet if the design opened at its release is still offered: until the themes are read, and
   // while a check that may bring it back is under way.
@@ -230,7 +246,7 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   };
 
   // The starting points that are no design: a blank site, and in development the showcase of an installed theme.
-  const blankFrom = blankTheme(themes, last);
+  const blankFrom = blankTheme(themes, last, offered?.canDownload);
   const showcaseFrom = dev ? (themes.find((t) => !t.download && t.showcase) ?? null) : null;
 
   const [installing, setInstalling] = useState(false);
@@ -271,6 +287,7 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     types,
     /** The themes the designs come from: the theme filter's choices. */
     filterThemes,
+    localFilter: canFilter ? { active: local, change: view?.unreachable ? setOnlyInstalledOffline : setOnlyInstalled } : undefined,
     controls,
     query,
     setQuery,

@@ -734,9 +734,7 @@ async function checkTools(
 export async function starterTools(dir: string, seed?: AbortSignal): Promise<WebsiteTools> {
   // Already in the store: a project made from it is linked to that install, and nothing is downloaded.
   if (store) {
-    const read = (name: string) => fs.readFile(join(dir, name), 'utf8').catch(() => null);
-    const [pkg, lock] = await Promise.all([read('package.json'), read('package-lock.json')]);
-    const choice = choiceFor(pkg, lock);
+    const choice = await starterChoice(dir);
     if (choice && (await store.lookup(choice.key))) return 'local';
     // Or the tools shipped with the app are its lock's: its entry is set up from them, with nothing downloaded.
     if (choice && (await shippedTools())?.key === choice.key) {
@@ -746,6 +744,19 @@ export async function starterTools(dir: string, seed?: AbortSignal): Promise<Web
   }
   const tools = await checkTools(dir, [userCache()]);
   return !tools ? 'unknown' : tools.offline ? 'local' : 'download';
+}
+
+async function starterChoice(dir: string) {
+  const read = (name: string) => fs.readFile(join(dir, name), 'utf8').catch(() => null);
+  const [pkg, lock] = await Promise.all([read('package.json'), read('package-lock.json')]);
+  return choiceFor(pkg, lock);
+}
+
+/** Set up the starter's exact lock in the shared store, without creating a project or writing into the template. */
+export async function downloadStarterTools(dir: string, signal: AbortSignal): Promise<void> {
+  const choice = await starterChoice(dir);
+  if (!choice || !store) throw new Error('The website tools for new projects couldn’t be identified. Reinstall SiteOrigin Builder.');
+  await acquireTimed(store, choice, () => undefined, signal);
 }
 
 /**

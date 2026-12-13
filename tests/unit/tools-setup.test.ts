@@ -187,6 +187,7 @@ const {
   setToolsStore,
   stageDependencies,
   starterTools,
+  downloadStarterTools,
   stopWarmers,
   sweepToolsStore,
   toolsSeeding,
@@ -2732,6 +2733,31 @@ describe('one store of website tools shared by every project (#3826)', () => {
     setToolsStore(store(), () => open);
   });
   afterEach(() => setToolsStore(null));
+
+  it('can prepare the website tools before creating a project and reuse them across a launch without the npm cache', async () => {
+    rmSync(userCache(), { recursive: true, force: true });
+    expect(await starterTools(starter)).toBe('download');
+    const files = readdirSync(starter);
+    await downloadStarterTools(starter, new AbortController().signal);
+    expect(readdirSync(starter)).toEqual(files);
+    expect(npm.runs).toHaveLength(1);
+    expect(npm.cwds[0].startsWith(join(store(), 'staging'))).toBe(true);
+    setToolsStore(store());
+    expect(await starterTools(starter)).toBe('local');
+    await install();
+    expect(await dependenciesReady(project)).toBe(true);
+    expect(npm.runs).toHaveLength(1);
+  });
+
+  it('stops a website tools download without publishing a partial install', async () => {
+    npm.hold = new Promise(() => undefined);
+    const stop = new AbortController();
+    const downloading = downloadStarterTools(starter, stop.signal);
+    await vi.waitFor(() => expect(npm.runs).toHaveLength(1));
+    stop.abort();
+    await expect(downloading).rejects.toThrow(/canceled/i);
+    expect(entries()).toEqual([]);
+  });
 
   it('installs a lock once, in the store, and links a second project with it to that install without running npm', async () => {
     await install();

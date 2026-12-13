@@ -4,7 +4,7 @@
  * variable build when there is one, else the static one, a file for each weight. Either way a family arrives as files
  * with the licence they come with, ready to import into a project; nothing is written here. Downloads go only to
  * Fontsource and jsDelivr, through safeFetch over HTTPS, without credentials or redirects, and are read no further than
- * their caps.
+ * their caps. A family saved for later is read from the same checked files for preview and import.
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
@@ -23,6 +23,7 @@ import type { FontCategory, FontSource } from '@shared/types';
 import { parseFontFaces } from './packs/build';
 import { sha } from './project/fsutil';
 import { safeFetch, type SafeFetch, type Sniffed } from './safe-fetch';
+import { FAMILY_MAX, FILE_MAX, FONT_LICENSES, MAX_FILES, WOFF2_NAME, savedFamily, savedFontFile } from './saved-fonts';
 
 export const JSDELIVR_NPM = 'https://cdn.jsdelivr.net/npm/';
 const RESOLVE = 'https://data.jsdelivr.com/v1/packages/npm/';
@@ -30,13 +31,8 @@ const CATALOGUE = 'https://api.fontsource.org/v1/fonts';
 /** The only hosts the library asks. */
 const HOSTS = new Set(['cdn.jsdelivr.net', 'data.jsdelivr.com', 'api.fontsource.org']);
 /** Licences that let a site serve the files: the SIL Open Font License and Apache 2.0. */
-const LICENSES = new Set(['OFL-1.1', 'Apache-2.0']);
-
-const FILE_MAX = 8_000_000;
-const FAMILY_MAX = 24_000_000;
+const LICENSES = new Set<string>(FONT_LICENSES);
 const TEXT_MAX = 4_000_000;
-/** Room for a Chinese, Japanese or Korean family, whose characters come in over a hundred files, upright and italic. */
-const MAX_FILES = 256;
 /** Files of a family downloaded at once. */
 const DOWNLOADS = 4;
 const TIMEOUT_MS = 30_000;
@@ -146,8 +142,6 @@ export async function fetchLimited(
 /** A font file is a WOFF2 one by its first bytes, whatever its server says. */
 const FONT_FILE: readonly Sniffed[] = ['woff2'];
 
-const WOFF2_NAME = /^[a-z0-9][a-z0-9-]*\.woff2$/;
-
 /** The subset a Fontsource file is of, from its name: `latin-ext` in `jetbrains-mono-latin-ext-wght-normal.woff2`. */
 export function subsetOf(id: string, file: string): string | null {
   const m = file.match(/^(.*)-(?:wght|\d{3})-(?:normal|italic)\.woff2$/);
@@ -184,8 +178,8 @@ export function facesFromCss(id: string, css: string, subsets?: readonly string[
 export interface FamilyPlan {
   id: string;
   family: string;
-  /** The kind of face Fontsource says it is, when it is one a fallback is chosen by. */
-  category?: FontCategory;
+  /** The kind of face to filter by in the font library, including those with no corresponding CSS fallback. */
+  category?: FontCategory | 'display' | 'handwriting';
   package: string;
   license: string;
   faces: LibraryFace[];
@@ -438,7 +432,14 @@ export async function planFamily(
     faces = fit.faces;
   }
   if (faces.length > MAX_FILES) throw new FontLibraryError(`${meta.family} has more files than the font library adds at once.`);
-  const category = meta.category === 'serif' || meta.category === 'sans-serif' || meta.category === 'monospace' ? meta.category : undefined;
+  const category =
+    meta.category === 'serif' ||
+    meta.category === 'sans-serif' ||
+    meta.category === 'monospace' ||
+    meta.category === 'display' ||
+    meta.category === 'handwriting'
+      ? meta.category
+      : undefined;
   const subsets = Array.isArray(meta.subsets) ? meta.subsets.filter((s): s is string => typeof s === 'string').slice(0, 64) : [];
   return { id, family: meta.family, ...(category ? { category } : {}), package: pkg, license, faces, subsets, ...(note ? { note } : {}) };
 }
@@ -454,7 +455,12 @@ const sourceOf = (plan: { package: string; license: string }, notice: string, fa
  * Download every file of a planned family, a few at a time, and its licence. The files come back in the plan's order;
  * the first that fails stops the rest.
  */
-export async function downloadFamily(plan: FamilyPlan, fetcher: SafeFetch = safeFetch, signal?: AbortSignal): Promise<AcquiredFile[]> {
+export async function downloadFamily(
+  plan: FamilyPlan,
+  fetcher: SafeFetch = safeFetch,
+  signal?: AbortSignal,
+  progress?: (done: number, total: number) => void
+): Promise<AcquiredFile[]> {
   const base = `${JSDELIVR_NPM}${plan.package}/`;
   const notice = (await fetchLimited(`${base}LICENSE`, TEXT_MAX, fetcher, signal)).toString('utf8');
   if (!notice.trim()) throw new FontLibraryError(`${plan.family} comes with no license text.`);
@@ -463,6 +469,7 @@ export async function downloadFamily(plan: FamilyPlan, fetcher: SafeFetch = safe
   const out: AcquiredFile[] = new Array(plan.faces.length);
   let next = 0;
   let total = 0;
+  let done = 0;
   let failure: unknown = null;
   const worker = async () => {
     while (failure === null && next < plan.faces.length) {
@@ -473,6 +480,7 @@ export async function downloadFamily(plan: FamilyPlan, fetcher: SafeFetch = safe
         total += bytes.length;
         if (total > FAMILY_MAX) throw new FontLibraryError(`${plan.family} is larger than the font library adds at once.`);
         out[i] = { name: face.file, bytes, fontSource: sourceOf(plan, notice, face) };
+        progress?.(++done, plan.faces.length);
       } catch (e) {
         // The first failure is the one to report: the downloads it stops fail only because it did.
         if (failure === null) {
@@ -551,25 +559,54 @@ export function untilStopped<T>(p: Promise<T>, signal?: AbortSignal): Promise<T>
  */
 export async function acquireFamily(
   ref: LibraryFontRef,
-  opts: { resources: string; fetch?: SafeFetch; signal?: AbortSignal }
+  opts: { resources: string; fetch?: SafeFetch; signal?: AbortSignal; saved?: string }
 ): Promise<{ family: string; category?: FontCategory; files: AcquiredFile[]; note?: string }> {
   if (opts.signal?.aborted) throw new FontLibraryError('The download was stopped.');
   if (ref.source === 'bundled') return bundledFamily(libraryDir(opts.resources), ref.id);
+  if (ref.source === 'saved') {
+    const entry = await localDownload(opts.saved, ref.id);
+    const notice = (await savedFontFile(entry.dir, ref.id, entry.notice)).toString('utf8');
+    const files = await pooled(entry.faces, DOWNLOADS, async (face) => ({
+      name: face.file,
+      bytes: await savedFontFile(entry.dir, ref.id, face),
+      fontSource: sourceOf(entry, notice, face)
+    }));
+    return acquiredFamily(entry, files);
+  }
   const fetcher = opts.fetch ?? safeFetch;
+  const plan = await familyPlan(ref.id, fetcher, opts.signal);
+  const files = await downloadFamily(plan, fetcher, opts.signal);
+  return acquiredFamily(plan, files);
+}
+
+function acquiredFamily({ family, category, note }: Pick<FamilyPlan, 'family' | 'category' | 'note'>, files: AcquiredFile[]) {
+  const fallback = category === 'display' || category === 'handwriting' ? undefined : category;
+  return { family, ...(fallback ? { category: fallback } : {}), files, ...(note ? { note } : {}) };
+}
+
+async function localDownload(dir: string | undefined, id: string) {
+  if (dir) {
+    const entry = await savedFamily(dir, id).catch(() => null);
+    if (entry) return { ...entry, dir };
+  }
+  throw new FontLibraryError('This font isn’t available on this computer. Download it again in App settings under Downloads.');
+}
+
+/** A cancellable download starts with the exact plan the author previewed, if any. */
+export async function familyPlan(id: string, fetcher: SafeFetch, signal?: AbortSignal) {
   // One that can be stopped plans by itself, unless a preview has planned the family already: stopping it then stops
   // only what it asked for, never a plan a preview waits for. The plan it made is kept as a preview's would be, so the
   // family's next preview or Add reads the same release.
   let plan: FamilyPlan;
-  if (opts.signal && !plans.has(ref.id)) {
-    plan = await planFamily({ id: ref.id }, fetcher, opts.signal);
-    if (!plans.has(ref.id)) {
-      plans.set(ref.id, Promise.resolve(plan));
+  if (signal && !plans.has(id)) {
+    plan = await planFamily({ id }, fetcher, signal);
+    if (!plans.has(id)) {
+      plans.set(id, Promise.resolve(plan));
       if (plans.size > 64) plans.delete(plans.keys().next().value!);
     }
-  } else plan = await untilStopped(cachedPlan(ref.id, fetcher), opts.signal);
-  if (opts.signal?.aborted) throw new FontLibraryError('The download was stopped.');
-  const files = await downloadFamily(plan, fetcher, opts.signal);
-  return { family: plan.family, ...(plan.category ? { category: plan.category } : {}), files, ...(plan.note ? { note: plan.note } : {}) };
+  } else plan = await untilStopped(cachedPlan(id, fetcher), signal);
+  if (signal?.aborted) throw new FontLibraryError('The download was stopped.');
+  return plan;
 }
 
 /** Words in a script, by its Fontsource subset name, when the library has some. */
@@ -674,7 +711,7 @@ const previews = new Map<string, Promise<Buffer>>();
  */
 export async function previewFamily(
   ref: LibraryFontRef,
-  opts: { resources: string; fetch?: SafeFetch; text?: string }
+  opts: { resources: string; fetch?: SafeFetch; text?: string; saved?: string }
 ): Promise<{
   files: PreviewFile[];
   sample: string;
@@ -684,10 +721,11 @@ export async function previewFamily(
 }> {
   const own = (opts.text ?? '').slice(0, 200);
   const range = (f: LibraryFace) => ({ weight: f.weight, ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) });
-  if (ref.source === 'bundled') {
-    const family = libraryFamily(ref.id);
+  if (ref.source === 'bundled' || ref.source === 'saved') {
+    const saved = ref.source === 'saved' ? await localDownload(opts.saved, ref.id) : null;
+    const family = saved ? { name: saved.family, subsets: saved.subsets } : libraryFamily(ref.id);
     const dir = libraryDir(opts.resources);
-    const entry = family && (await readBundledLibrary(dir).catch(() => null))?.[ref.id];
+    const entry = saved ?? (family && (await readBundledLibrary(dir).catch(() => null))?.[ref.id]);
     if (!family || !entry) throw new FontLibraryError('That font is not in the font library.');
     const sample = previewSample(family.subsets, family.name);
     const faces = previewFaces(entry.faces, ref.id, own || sample);
@@ -696,7 +734,9 @@ export async function previewFamily(
     const files: PreviewFile[] = [];
     for (const face of faces) {
       // Checked as an Add checks it: a damaged file is never sent to be drawn.
-      const bytes = await fs.readFile(join(dir, ref.id, face.file)).catch(() => null);
+      const bytes = saved
+        ? await savedFontFile(saved.dir, ref.id, face)
+        : await fs.readFile(join(dir, ref.id, face.file)).catch(() => null);
       if (!bytes || sha(bytes) !== face.sha256)
         throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
       files.push({ file: face.file, bytes, ...range(face) });

@@ -328,8 +328,8 @@ export function familyScript(subsets: readonly string[], family: string, known: 
   return !wide && others.length === 1 ? others[0] : undefined;
 }
 
-/** A family to add from the library: one it ships, or any family on Fontsource, by Fontsource ID. */
-export type LibraryFontRef = { source: 'bundled' | 'fontsource'; id: string };
+/** A saved family is read exclusively from this computer, including when the online release has changed. */
+export type LibraryFontRef = { source: 'bundled' | 'saved' | 'fontsource'; id: string };
 
 /** A family Fontsource lists, as the library's search shows it. */
 export interface FontsourceListing {

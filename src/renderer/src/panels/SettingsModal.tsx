@@ -1,10 +1,11 @@
 import './SettingsModal.css';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   TriangleAlert,
   Check,
   CircleAlert,
   Cloud,
+  Download,
   ExternalLink,
   Eye,
   History,
@@ -67,6 +68,8 @@ import { useDescriberChoice } from '../components/AltWriter';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
 import { ltrText, useI18n } from '../lib/i18n';
 import { EDITOR_LOCALES, isEditorLanguage } from '@shared/i18n/locales';
+
+const Downloads = lazy(() => import('./Downloads').then(({ Downloads }) => ({ default: Downloads })));
 
 /** A connection test's outcome, shown only while what it tested is still what is on screen. */
 type TestResult = ProviderTestResult & { signature: string; provider: ProviderId; edits: number; draft: boolean };
@@ -2004,7 +2007,7 @@ export function SettingsModal() {
       busy={!!connecting}
       footer={
         <>
-          <span className="settings-foot-note">{t('foot.note')}</span>
+          <span className="settings-foot-note">{tab === 'downloads' ? t('foot.downloads') : t('foot.note')}</span>
           <span className="spacer" />
           <Tooltip state={connecting ? t('foot.closeWaits') : undefined}>
             <button className="btn" aria-disabled={!!connecting || undefined} onClick={connecting ? undefined : () => close()}>
@@ -2135,6 +2138,21 @@ export function SettingsModal() {
               label: t('tabs.themes'),
               icon: <Palette aria-hidden="true" />,
               panel: () => <MyThemes onBrowse={() => close({ themesOpen: true, themesOpener: openedBy.current ?? undefined })} />
+            },
+            {
+              value: 'downloads',
+              label: t('tabs.downloads'),
+              icon: <Download aria-hidden="true" />,
+              panel: () => (
+                <Suspense fallback={<Spinner decorative />}>
+                  <Downloads
+                    onManage={() => {
+                      setTab('themes');
+                      focusById('settings-tab-themes');
+                    }}
+                  />
+                </Suspense>
+              )
             },
             {
               value: 'ai',

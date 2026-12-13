@@ -12,6 +12,7 @@ import {
 } from '@shared/stock-photos';
 import { api } from '../store';
 import { Facts, Modal, Spinner } from '../components/ui';
+import { useOffline } from '../lib/connection';
 import { plural } from '../lib/storage';
 import './StockPhotoDialog.css';
 
@@ -53,6 +54,7 @@ export function StockPhotoDialog({
   onDownloaded: (path: string, release: () => void) => void;
   /** The add button's words: what is done with the photo (“Use photo” in an image field). */ addLabel?: string;
 }) {
+  const offline = useOffline();
   const [text, setText] = useState('');
   const [shape, setShape] = useState<StockOrientation>('any');
   const [sent, setSent] = useState<Sent | null>(null);
@@ -113,7 +115,7 @@ export function StockPhotoDialog({
   };
 
   const search = async (query: Sent, page: number) => {
-    if (searching === 'new' && page > 1) return;
+    if (offline || (searching === 'new' && page > 1)) return;
     const gen = page === 1 ? ++generation.current : generation.current;
     if (page === 1) {
       // What the last search still had coming is called off: its thumbnails are no longer shown.
@@ -168,7 +170,7 @@ export function StockPhotoDialog({
   const photo = photos.find((p) => p.id === chosen) ?? null;
 
   const add = async (target = photo) => {
-    if (!target || downloading) return;
+    if (!target || downloading || offline) return;
     const id = newId('download');
     batch.current = id;
     setDownloading(true);
@@ -208,7 +210,7 @@ export function StockPhotoDialog({
       type="button"
       className="btn btn-sm stock-more"
       onClick={() => sent && void search(sent, paging.page + 1)}
-      disabled={!!searching || downloading}
+      disabled={!!searching || downloading || offline}
     >
       {searching === 'more' ? 'Loading…' : 'Show more photos'}
     </button>
@@ -248,7 +250,12 @@ export function StockPhotoDialog({
               Cancel
             </button>
           )}
-          <button className="btn btn-primary" onClick={() => void add()} disabled={!photo || downloading} data-testid="stock-add">
+          <button
+            className="btn btn-primary"
+            onClick={() => void add()}
+            disabled={!photo || downloading || offline}
+            data-testid="stock-add"
+          >
             {addLabel}
           </button>
         </>
@@ -293,12 +300,20 @@ export function StockPhotoDialog({
               </option>
             ))}
           </select>
-          <button type="submit" className="btn" disabled={!text.trim() || downloading}>
+          <button type="submit" className="btn" disabled={!text.trim() || downloading || offline}>
             <Search aria-hidden="true" /> Search
           </button>
         </form>
 
-        {failure ? (
+        {offline ? (
+          <div className="stock-note stock-failed" role="status">
+            <WifiOff aria-hidden="true" />
+            <div>
+              <p>Connect to search Openverse or download a photo.</p>
+              <p className="faint">You can still use pictures in Assets or import files from this computer.</p>
+            </div>
+          </div>
+        ) : failure ? (
           <div className="stock-note stock-failed" data-testid="stock-failure">
             {failure.offline ? <WifiOff aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
             <div>
@@ -313,7 +328,7 @@ export function StockPhotoDialog({
           </div>
         ) : null}
 
-        {!sent && !failure && (
+        {!sent && !failure && !offline && (
           <p className="stock-note faint stock-intro">
             Search by what the photo should show. Every photo here is in the public domain (CC0 or the Public Domain Mark), so it can go on
             any site without asking or giving credit.

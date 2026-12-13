@@ -1,0 +1,103 @@
+/** Optional downloads belong to the app. Only adding a saved font to a project changes the project. */
+import { previewFiles } from '@catalogue/preview-files';
+import type { ThemePack } from '@catalogue/pack';
+import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import { downloadKey, type AppDownload, type DownloadProgress, type DownloadResult } from '@shared/downloads';
+import type { CatalogueImages } from './packs/catalogue-images';
+import { downloadFamily, familyPlan, FontLibraryError } from './font-library';
+import { fontInfoInWorker } from './project/assets';
+import { listSavedFonts, removeSavedFont, saveFont, validFontId } from './saved-fonts';
+import type { SafeFetch } from './safe-fetch';
+
+interface Options {
+  fonts: string;
+  fetch: SafeFetch;
+  images: () => CatalogueImages;
+  themes: () => readonly ThemePack[];
+  view: () => Promise<ThemeCatalogueView>;
+  tools: (signal: AbortSignal) => Promise<void>;
+  progress: (p: DownloadProgress) => void;
+  quitting: () => boolean;
+}
+
+export function createAppDownloads(options: Options) {
+  const jobs = new Map<string, { stop: AbortController; done: Promise<DownloadResult> }>();
+  const filesFor = async (digest: string) => {
+    const view = await options.view();
+    const theme = options.themes().find((t) => t.digest === digest && !t.devOnly);
+    return theme ? previewFiles(theme, view) : [];
+  };
+
+  async function perform(item: AppDownload, signal: AbortSignal, remove: boolean) {
+    const progress = (done: number, total: number) => options.progress({ item, done, total });
+    switch (item.kind) {
+      case 'tools':
+        if (remove) throw new Error('The website tools are shared by your projects.');
+        return options.tools(signal);
+      case 'font': {
+        if (!validFontId(item.id)) throw new FontLibraryError('That is not a Fontsource font.');
+        if (remove) return removeSavedFont(options.fonts, item.id);
+        const plan = await familyPlan(item.id, options.fetch, signal);
+        const files = await downloadFamily(plan, options.fetch, signal, progress);
+        // As for Add to project, a WOFF2 header alone doesn't tell us whether the site can use the font.
+        for (const f of files) {
+          signal.throwIfAborted();
+          const read = await fontInfoInWorker(f.bytes);
+          if (!read.ok) throw new FontLibraryError(`A file of ${plan.family} couldn’t be read as a font. Try again later.`);
+        }
+        return saveFont(options.fonts, plan, files, signal);
+      }
+      case 'previews': {
+        const { downloads } = options.images();
+        if (remove) return downloads.remove(item.digest);
+        const files = await filesFor(item.digest);
+        return downloads.save(item.digest, files, signal, progress, async () => {
+          const current = await filesFor(item.digest);
+          return current.length === files.length && current.every((f, i) => f.sha256 === files[i].sha256 && f.size === files[i].size);
+        });
+      }
+    }
+  }
+
+  return {
+    fonts: () => listSavedFonts(options.fonts),
+    async previews() {
+      const view = await options.view();
+      const plans = new Map(
+        options.themes().flatMap((theme) => (theme.digest ? [[theme.digest, previewFiles(theme, view)] as const] : []))
+      );
+      return options.images().downloads.status(plans);
+    },
+    async run(item: AppDownload, remove = false): Promise<DownloadResult> {
+      const key = downloadKey(item);
+      if (options.quitting()) return { ok: false, message: 'SiteOrigin Builder is quitting.' };
+      if (jobs.has(key)) return { ok: false, message: 'This download is already in progress.' };
+      const stop = new AbortController();
+      const done = perform(item, stop.signal, remove)
+        .then(
+          () => ({ ok: true as const }),
+          (error: unknown): DownloadResult => {
+            if (stop.signal.aborted) return { ok: false, canceled: true, message: 'Canceled.' };
+            if (remove)
+              return { ok: false, message: 'The download couldn’t be removed. Check that you can write to the folder and try again.' };
+            const message = error instanceof Error ? error.message : '';
+            if (error instanceof FontLibraryError || (item.kind === 'previews' && message && !(error as NodeJS.ErrnoException).code))
+              return { ok: false, message };
+            return { ok: false, message: 'The download couldn’t finish. Check your connection and available disk space, then try again.' };
+          }
+        )
+        .finally(() => jobs.delete(key));
+      jobs.set(key, { stop, done });
+      return done;
+    },
+    cancel: (item: AppDownload) => jobs.get(downloadKey(item))?.stop.abort(),
+    busy: () => jobs.size > 0,
+    stop: () =>
+      Promise.all(
+        [...jobs.values()].map(({ stop, done }) => {
+          stop.abort();
+          return done;
+        })
+      )
+  };
+}
