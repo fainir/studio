@@ -61,6 +61,14 @@ Choose **New project**, pick a starter (**Business**, **Studio**, **Journal** or
 
 Found a bug or have an idea? [Open an issue](https://github.com/siteorigin/builder/issues/new).
 
+### Working offline
+
+Before a trip, open **App settings › Downloads**. Check the website tools and download the themes you want. Each installation includes the designs you need to start a site. **Save previews** also keeps the extra page pictures for browsing while the signed catalogue lists them. **Choose fonts** saves additional font families with their licences.
+
+Open existing projects and let each preview load, especially after changing packages. Keep cloud folders downloaded, import any stock photos and sync linked data before leaving.
+
+When the connection drops, Builder shows installed designs first. On a slow connection, choose **On this computer** in the gallery. Find your saved fonts in **Assets › Fonts › Font library › Downloaded**. You can keep editing, previewing and exporting files locally. Reconnect to get more downloads, publish to a web host or join a live session.
+
 ## A tour
 
 [Design](#design-on-the-canvas) · [Publish](#publish-anywhere) · [WordPress](#bring-your-wordpress-site) · [Content](#posts-collections-and-outside-data) · [AI](#an-ai-assistant-that-works-like-you-do) · [SEO and health](#seo-and-project-health) · [Live sessions](#live-sessions-with-clients) · [Also included](#also-included)

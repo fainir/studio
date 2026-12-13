@@ -1481,3 +1481,136 @@ describe('a library font in the project record', () => {
     }
   });
 });
+
+describe('fonts downloaded for offline use', () => {
+  const ref = { source: 'saved', id: 'test-mono' } as const;
+  const item = { kind: 'font', id: ref.id } as const;
+
+  async function downloads(fetch: SafeFetch, tools: (signal: AbortSignal) => Promise<void> = vi.fn()) {
+    const { createAppDownloads } = await import('../../src/main/app-downloads');
+    const { savedFontsDir } = await import('../../src/main/saved-fonts');
+    const progress = vi.fn();
+    const fonts = savedFontsDir(env.userData);
+    const app = createAppDownloads({
+      fonts,
+      fetch,
+      progress,
+      tools,
+      images: () => {
+        throw new Error('No pictures');
+      },
+      themes: () => [],
+      view: async () => {
+        throw new Error('No catalog');
+      },
+      quitting: () => false
+    });
+    return { app, fonts, progress };
+  }
+
+  it('previews and adds the saved release without a network, leaving every file and its license in the site after removal', async () => {
+    const { faces, fetcher } = testMono();
+    const { app, progress } = await downloads(fetcher);
+    expect(await app.fonts()).toEqual([]);
+    expect(await app.run(item)).toEqual({ ok: true });
+    expect(progress).toHaveBeenLastCalledWith({ item, done: faces.length, total: faces.length });
+    lib.resetFontLibraryCaches();
+    const offline = vi.fn<SafeFetch>();
+    network.fetch = offline;
+    const { app: reopened } = await downloads(offline);
+    expect(await reopened.fonts()).toEqual([
+      expect.objectContaining({
+        id: item.id,
+        family: 'Test Mono',
+        category: 'monospace',
+        bytes: expect.any(Number)
+      })
+    ]);
+    const { c, dir, key } = await openProject();
+    const preview = await c.fontLibraryPreview(ref);
+    expect(preview).toMatchObject({ ok: true, facts: { license: 'OFL-1.1' } });
+    expect(preview.ok && preview.files.length).toBeGreaterThan(0);
+    const result = await c.addLibraryFont(ref, key);
+    expect(result).toMatchObject({ ok: true, family: 'Test Mono' });
+    expect(result.assetIds).toHaveLength(faces.length);
+    expect(await reopened.run(item, true)).toEqual({ ok: true });
+    expect(await reopened.fonts()).toEqual([]);
+    for (const id of result.assetIds!) {
+      const asset = c.session!.state.assets.assets[id];
+      expect(existsSync(join(dir, asset.file))).toBe(true);
+      expect(asset.fontSource).toMatchObject({
+        package: '@fontsource-variable/test-mono@1.2.3',
+        notice: expect.stringContaining('Copyright Test Mono Authors')
+      });
+    }
+    expect(await c.fontLibraryPreview(ref)).toMatchObject({ ok: false });
+    expect(offline).not.toHaveBeenCalled();
+  });
+
+  it('keeps the display filter available after a download without using it as a CSS fallback', async () => {
+    const { base } = testMono();
+    const { fetcher } = testMono({
+      [`${base}metadata.json`]: JSON.stringify({
+        family: 'Test Mono',
+        category: 'display',
+        styles: ['normal'],
+        license: { type: 'OFL-1.1' }
+      })
+    });
+    const { app, fonts } = await downloads(fetcher);
+    expect(await app.run(item)).toEqual({ ok: true });
+    expect(await app.fonts()).toMatchObject([{ category: 'display' }]);
+    expect((await lib.acquireFamily(ref, { resources: process.cwd(), saved: fonts })).category).toBeUndefined();
+  });
+
+  it('rejects changed bytes and missing files without trying to go online or changing a project', async () => {
+    const { app, fonts } = await downloads(testMono().fetcher);
+    expect(await app.run(item)).toEqual({ ok: true });
+    const { c, key } = await openProject();
+    const revision = c.session!.revision;
+    const file = join(fonts, 'font-test-mono', 'test-mono-latin-wght-normal.woff2');
+    const bytes = readFileSync(file);
+    bytes[bytes.length - 1] ^= 1;
+    writeFileSync(file, bytes);
+    expect(await c.fontLibraryPreview(ref)).toMatchObject({ ok: false });
+    expect(await c.addLibraryFont(ref, key)).toMatchObject({ ok: false, message: expect.stringContaining('incomplete') });
+    expect(c.session!.revision).toBe(revision);
+    rmSync(file);
+    expect(await app.fonts()).toEqual([expect.objectContaining({ id: item.id, damaged: true })]);
+    expect(await app.run(item, true)).toEqual({ ok: true });
+    expect(await app.fonts()).toEqual([]);
+  });
+
+  it('publishes no part of an unreadable family or one with a missing license', async () => {
+    const { base } = testMono();
+    const broken = testMono({ [base + 'files/test-mono-latin-wght-normal.woff2']: Buffer.from('wOF2 but not really a font') });
+    const { app } = await downloads(broken.fetcher);
+    expect(await app.run(item)).toMatchObject({ ok: false, message: expect.stringContaining('as a font') });
+    expect(await app.fonts()).toEqual([]);
+    const missing = await downloads(testMono({ [base + 'LICENSE']: 404 }).fetcher);
+    expect(await missing.app.run(item)).toMatchObject({ ok: false });
+    expect(await missing.app.fonts()).toEqual([]);
+  });
+
+  it('stops downloads on request or quit, refuses duplicates, and lets a canceled family be downloaded again', async () => {
+    const mono = testMono();
+    const { app } = await downloads(
+      mono.fetcher,
+      (signal) =>
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('Stopped')));
+        })
+    );
+    const first = app.run(item);
+    expect(app.busy()).toBe(true);
+    expect(await app.run(item)).toMatchObject({ ok: false, message: expect.stringContaining('in progress') });
+    app.cancel(item);
+    expect(await first).toMatchObject({ ok: false, canceled: true });
+    expect(await app.fonts()).toEqual([]);
+    const tools = app.run({ kind: 'tools' });
+    await app.stop();
+    expect(await tools).toMatchObject({ ok: false, canceled: true });
+    expect(app.busy()).toBe(false);
+    expect(await app.run(item)).toEqual({ ok: true });
+  });
+});

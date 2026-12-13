@@ -4,6 +4,7 @@ import { MAX_URL_IMAGES, type UrlImage } from '@shared/api';
 import { newId } from '@shared/ids';
 import { api } from '../store';
 import { Field, Modal, Spinner } from '../components/ui';
+import { useOffline } from '../lib/connection';
 import { plural } from '../lib/storage';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import './UrlImportDialog.css';
@@ -51,6 +52,7 @@ export function UrlImportDialog({
   onDownloaded: (paths: string[], draft: UrlImportDraft, release: () => void) => void;
 }) {
   const [text, setText] = useState(draft.text);
+  const offline = useOffline();
   const [problems, setProblems] = useState(draft.problems);
   const [added] = useState(draft.added ?? 0);
   // Past the limit, the addresses not sent with the last go.
@@ -110,7 +112,7 @@ export function UrlImportDialog({
   };
 
   const run = async () => {
-    if (busy) return;
+    if (busy || offline) return;
     // Lines written without a scheme are given one in the field too, and a line repeated is kept once, so each problem
     // names the one line it belongs to.
     const seen = new Set<string>();
@@ -237,7 +239,7 @@ export function UrlImportDialog({
             </span>
           ) : (
             <span className="url-import-foot">
-              {urls.length > 0 && `${shortcutLabel('⌘↩', api.platform)} to ${retry ? 'try again' : 'import'}`}
+              {!offline && urls.length > 0 && `${shortcutLabel('⌘↩', api.platform)} to ${retry ? 'try again' : 'import'}`}
             </span>
           )}
           {busy ? (
@@ -250,13 +252,19 @@ export function UrlImportDialog({
               {added > 0 ? 'Close' : 'Cancel'}
             </button>
           )}
-          <button className="btn btn-primary" onClick={() => void run()} disabled={busy || !urls.length}>
+          <button className="btn btn-primary" onClick={() => void run()} disabled={offline || busy || !urls.length}>
             {label}
           </button>
         </>
       }
     >
       <div className="url-import">
+        {offline && !busy && (
+          <p className="url-import-added" role="status">
+            <Info aria-hidden="true" />
+            You’re offline. You can paste addresses now and import the images when you reconnect.
+          </p>
+        )}
         {(added > 0 || waiting > 0) && (
           <p className="url-import-added" data-testid="url-import-added">
             {added > 0 ? <Check aria-hidden="true" /> : <Info aria-hidden="true" />}

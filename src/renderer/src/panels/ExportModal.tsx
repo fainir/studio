@@ -49,6 +49,7 @@ import {
   type PublishTab,
   type State
 } from '../store';
+import { useOffline } from '../lib/connection';
 import { contentMode } from '../lib/content-mode';
 import { Facts, Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, ignoreHeldKey, openSection } from '../components/ui';
 import { Disclosure, DisclosureMark } from '../components/Disclosure';
@@ -1405,6 +1406,7 @@ export function ExportModal() {
   // What an earlier export's notes are read against: every form visitors can't send, a check turned off in Project health
   // since (#4553) included, so a note is said fixed only when its form is.
   const receiptForms = useMemo(() => (state ? websiteFormNotes(state) : NO_NOTES), [state]);
+  const offline = useOffline();
   const [busy, setBusy] = useState<ExportKind | null>(null);
   // The website export under way (#1891): its ID, whether the main process has been asked for it yet (its edits are
   // saved first), and whether the author called it off. The stage it last said it reached, and that it is being called off.
@@ -3501,6 +3503,15 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
+                  {offline && !locked && (
+                    <div className="scope-note info" role="status">
+                      <Info aria-hidden="true" />
+                      <span className="grow">You’re offline. Publishing to a web host needs a connection.</span>
+                      <button type="button" className="btn btn-sm" onClick={() => chooseTab('files')}>
+                        Export files
+                      </button>
+                    </div>
+                  )}
                   {sincePublish && !locked && (
                     <PublishedChangesList
                       changes={sincePublish}

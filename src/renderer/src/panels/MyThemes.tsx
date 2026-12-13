@@ -3,7 +3,7 @@
  * development folder named at launch, or the releases committed to its repository), none at all on a fresh install
  * (#5060), with what each brings and where it came from, the update the theme catalog offers for each and whether it
  * withdrew the release installed (#4997). Installing from a file, removing themes and reloading development themes are
- * here too. Finding and installing the themes the catalog offers is the Themes view's (#5148), one button away.
+ * here too. The Themes view and Downloads both offer new themes from the catalog.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Download, LayoutTemplate, RefreshCw, Wrench } from 'lucide-react';
@@ -14,6 +14,7 @@ import { usePackPreview } from '../components/PackPreview';
 import { defaultKitCovers, installedVariation, KitCoverCard, KitCoverDialog } from '../components/KitCoverPreview';
 import { Spinner } from '../components/ui';
 import { formatBytes } from '../lib/storage';
+import { useOffline } from '../lib/connection';
 import { useThemeCatalogue } from '../lib/theme-catalogue-view';
 import { catalogueInstalls } from '../lib/catalogue-install-runs';
 import { installedReleaseOffers, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
@@ -105,6 +106,7 @@ function ThemeRow({
   const updating = run?.update ? run : undefined;
   const failure = installs.failed.get(theme.id);
   const failed = failure?.update ? failure : undefined;
+  const offline = useOffline();
   const update = news?.update ?? null;
   const thumb = <KitThumb theme={theme} file={kit?.preview} />;
   // The earlier releases kept for the projects made with them (#5350), which Remove takes too.
@@ -207,7 +209,7 @@ function ThemeRow({
             aria-label={`${failed ? 'Try again to update' : 'Update'} ${theme.name} to ${update.release.version}, a ${formatBytes(update.release.size)} download`}
             aria-describedby={held ? heldId : undefined}
             // An install of it from the Themes view holds the theme's one place in the queue.
-            disabled={!!held || !!run}
+            disabled={offline || !!held || !!run}
             onClick={() => void updateFromCatalogue(theme, update, !!news?.revoked)}
           >
             <Download aria-hidden="true" />
@@ -335,6 +337,7 @@ async function updateFromCatalogue(theme: ThemePack, { entry, release }: Availab
  * are shown, while an expired or unavailable catalog says no update can be checked for. Nothing while it is read.
  */
 function UpdatesNotice({ view, checking, retry }: { view: ThemeCatalogueView | null; checking: boolean; retry: () => void }) {
+  const offline = useOffline();
   const notice = catalogueNotice(view);
   if (!notice || notice.kind === 'reading') return null;
   return (
@@ -347,7 +350,7 @@ function UpdatesNotice({ view, checking, retry }: { view: ThemeCatalogueView | n
       <span className="grow">
         {notice.message} {notice.reason && <span className="muted">{notice.reason}</span>} Your installed themes work as usual.
       </span>
-      {notice.canRetry && (
+      {notice.canRetry && !offline && (
         <button type="button" className="btn btn-sm" onClick={retry} disabled={checking}>
           <RefreshCw aria-hidden="true" />
           {checking ? 'Checking…' : 'Try again'}

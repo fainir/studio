@@ -364,9 +364,11 @@ describe('checking the catalogue', () => {
     const before = await service.view();
     expect(before).toMatchObject({ state: 'stale', index: { sequence: 5 } });
     expect(before.themes.map((t) => t.id)).toEqual(['aurora']);
+    expect(before.unreachable).toBeUndefined();
     await service.check();
     const after = await service.view();
     expect(after).toMatchObject({ state: 'stale', checkedAt: saved.copy!.checkedAt });
+    expect(after.unreachable).toBe(true);
     expect(after.state === 'stale' && after.reason).toMatch(/could not be checked.*could not be reached/);
     expect(after.themes.map((t) => t.id)).toEqual(['aurora']);
     expect(store.record).toEqual(saved);
@@ -408,6 +410,7 @@ describe('checking the catalogue', () => {
     const view = await service.view();
     expect(view).toMatchObject({ state: 'stale', index: { sequence: 5 } });
     expect(view.state === 'stale' && view.reason).toMatch(/does not match its signature/);
+    expect(view.unreachable).toBeUndefined();
     expect(store.record).toEqual(record);
   });
 

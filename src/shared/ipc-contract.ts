@@ -449,6 +449,9 @@ const settingsPatch = shape({
   )
 });
 
+const removableDownload = either(shape({ kind: oneOf('font'), id: str }), shape({ kind: oneOf('previews'), digest: str }));
+const appDownload = either(shape({ kind: oneOf('tools') }), removableDownload);
+
 /** Every channel the main process answers with `ipcMain.handle`, by its name on the wire. */
 export const IPC = {
   'app:endPreviewFrame': ch('app.endPreviewFrame', str, nullable(str)),
@@ -459,6 +462,11 @@ export const IPC = {
   'app:checkThemeCatalogue': ch('app.checkThemeCatalogue'),
   'app:welcomeShown': ch('app.welcomeShown'),
   'app:catalogueImage': ch('app.catalogueImage', str, opt(oneOf('open', 'gallery'))),
+  'app:savedPreviews': ch('app.savedPreviews'),
+  'app:savedFonts': ch('app.savedFonts'),
+  'app:download': ch('app.download', appDownload),
+  'app:cancelDownload': ch('app.cancelDownload', appDownload),
+  'app:removeDownload': ch('app.removeDownload', removableDownload),
   'packs:preview': ch('app.packPreview', str, str, opt(str)),
   'packs:installFile': ch('app.installTheme'),
   'app:catalogueThemeRelease': ch('app.catalogueThemeRelease', shape({ theme: str, version: str, digest: str })),

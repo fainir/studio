@@ -83,6 +83,17 @@ function updateOf(view: ThemeCatalogueView, theme: ThemePack): ThemeCatalogueEnt
   return entry?.installed.state === 'update-available' && entry.installed.version === theme.version && entry.releases[0] ? entry : null;
 }
 
+/** Keep the installed version's kits and styles, even if a newer version is available to download. */
+export function installedChoice(view: Pick<ThemeCatalogueView, 'themes'> | null, theme: ThemePack): ProjectThemeChoice {
+  const offers = installedReleaseOffers(view, theme);
+  return {
+    kind: 'installed',
+    theme,
+    ...(offers ? { offers } : {}),
+    ...(offers && installedReleaseListed(view, theme) ? { exact: true as const } : {})
+  };
+}
+
 /**
  * The themes a project can be made from now. A project is made from a theme's newest release: an installed theme the
  * fresh catalogue has a newer release of is offered as that release, which updates it first (`installed`). Otherwise an
@@ -105,15 +116,7 @@ export function projectThemeChoices(
   const choices: ProjectThemeChoice[] = own.map((theme) => {
     const update = updateOf(view, theme);
     if (update && !held.has(theme.id)) return { kind: 'available', theme: update, release: update.releases[0]!, installed: theme };
-    const offers = installedReleaseOffers(view, theme);
-    const exact = !!offers && installedReleaseListed(view, theme);
-    return {
-      kind: 'installed',
-      theme,
-      ...(offers ? { offers } : {}),
-      ...(exact ? { exact: true as const } : {}),
-      ...(update ? { newer: update.releases[0]!.version } : {})
-    };
+    return { ...installedChoice(view, theme), ...(update ? { newer: update.releases[0]!.version } : {}) };
   });
   const listed = view.state === 'fresh' || view.state === 'stale';
   if (listed) {

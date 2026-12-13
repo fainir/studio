@@ -138,6 +138,11 @@ describe('the IPC contract', () => {
     expect(checkIpcArgs('project:reviewPackageChange', [{ update: ['zod@4.2.0', 'marked@16.0.0'] }, 'w1', 'p1'])).toHaveLength(3);
     expect(checkIpcArgs('project:setPackageAdvisoryConsent', ['w1', true])).toEqual(['w1', true]);
     // A catalogue picture's priority (#5144): left out, or the open design's or a gallery card's.
+    for (const item of [{ kind: 'tools' }, { kind: 'font', id: 'test-sans' }, { kind: 'previews', digest: 'd'.repeat(64) }]) {
+      expect(checkIpcArgs('app:download', [item])).toEqual([item]);
+      expect(checkIpcArgs('app:cancelDownload', [item])).toEqual([item]);
+      if (item.kind !== 'tools') expect(checkIpcArgs('app:removeDownload', [item])).toEqual([item]);
+    }
     expect(checkIpcArgs('app:catalogueImage', ['a'.repeat(64)])).toEqual(['a'.repeat(64)]);
     expect(checkIpcArgs('app:catalogueImage', ['a'.repeat(64), 'open'])).toEqual(['a'.repeat(64), 'open']);
     expect(checkIpcArgs('app:catalogueImage', ['a'.repeat(64), 'gallery'])).toEqual(['a'.repeat(64), 'gallery']);
@@ -245,6 +250,9 @@ describe('the IPC contract', () => {
     expect(`${leaked.message} ${JSON.stringify(leaked.issues)}`).not.toContain('sk-live-secret');
     expect(String(refusal('ai:connect', ['openai', { key: 'sk-live-secret' }]))).not.toContain('sk-live-secret');
     expect(refusal('projects:removeRecent', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
+    expect(refusal('app:download', [{ kind: 'font', url: 'https://example.com' }])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('app:download', [{ kind: 'previews' }])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('app:removeDownload', [{ kind: 'tools' }])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('app:catalogueImage', ['a'.repeat(64), 'first'])).toMatchObject({ issues: [{ index: 1 }] });
     // A fork names the opening it was asked in, and its options are text.
     expect(refusal('ai:conversations', [{ design: 'yes' }])).toMatchObject({ issues: [{ index: 0 }] });

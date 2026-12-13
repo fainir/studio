@@ -16,6 +16,7 @@ import {
   chosenDesignTheme,
   designDownloadsFirst,
   designInstalled,
+  designRelease,
   pickedDesignTheme,
   designThemes,
   filterGallery,
@@ -128,6 +129,26 @@ describe('New project gallery', () => {
     // Its own variation chosen by name is its own style: the same covers (#5133).
     expect(cafe.coversIn('night')).toEqual(cafe.coversIn());
     expect(offered.variations).toEqual([{ id: 'night', name: 'Night', swatches: ['#000', '#fff'] }]);
+  });
+
+  it('keeps the installed designs on a slow connection and the chosen release when an update is offered again', () => {
+    const copy = { ...foundation, digest: 'c'.repeat(64) };
+    const newest = { ...harbor.releases[0], version: '99.0.0' };
+    const update: ProjectThemeChoice = {
+      kind: 'available',
+      theme: { ...harbor, id: copy.id, releases: [newest] },
+      release: newest,
+      installed: copy
+    };
+    const choices = [update, available];
+    const local = designThemes(choices, { preferInstalled: true }).filter((t) => !t.download);
+    expect(local).toHaveLength(1);
+    expect(local[0].choice).toMatchObject({ kind: 'installed', theme: { digest: copy.digest } });
+    expect(local[0].kits.map((k) => k.id)).toEqual(designThemes([installed])[0].kits.map((k) => k.id));
+    const picked = { themeId: copy.id, release: designRelease(local[0]), digest: copy.digest };
+    expect(designRelease(designThemes(choices)[0])).toBe(newest.version);
+    expect(chosenDesignTheme(choices, picked)?.download).toBe(false);
+    expect(chosenDesignTheme([{ ...update, installed: { ...copy, digest: 'e'.repeat(64) } }], picked)).toBeNull();
   });
 
   it('shows an installed theme the catalogue’s newer release updates as that release, with its full-length renders, still installed', () => {
@@ -330,6 +351,8 @@ describe('New project gallery', () => {
     expect(blankTheme(both)?.id).toBe('foundation');
     expect(blankTheme(both, 'foundation')?.id).toBe('harbor');
     expect(blankTheme(designThemes([available]))?.id).toBe('harbor');
+    expect(blankTheme(designThemes([available]), undefined, false)).toBeNull();
+    expect(blankTheme(both, 'foundation', false)?.id).toBe('foundation');
     expect(blankTheme(designThemes([installed]), 'foundation')?.id).toBe('foundation');
     expect(blankTheme([])).toBeNull();
   });

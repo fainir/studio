@@ -1,5 +1,9 @@
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Library, Search, SearchX, X } from 'lucide-react';
+import { Download, Library, Search, SearchX, X } from 'lucide-react';
+import './AssetsPanel.css';
+import { downloadKey, type SavedFont } from '@shared/downloads';
+import { cancelDownload, startDownload, useDownloads, useSavedFonts } from '../lib/app-downloads';
+import { useOffline } from '../lib/connection';
 import {
   familyScript,
   FONT_LIBRARY,
@@ -51,6 +55,7 @@ const CATEGORY: Record<string, string> = {
   handwriting: 'Handwriting'
 };
 const categoryLabel = (c: string) => CATEGORY[c] ?? c;
+const OFFLINE_LISTING = { status: 'failed', message: 'You’re offline. Fonts on this computer are still available.' } as const;
 /** The kinds of face the list can be narrowed to, `all` first. */
 const CATEGORY_FILTERS = ['all', 'sans-serif', 'serif', 'display', 'handwriting', 'monospace'] as const;
 type CategoryFilter = (typeof CATEGORY_FILTERS)[number];
@@ -102,6 +107,18 @@ const bundledRows: Row[] = FONT_LIBRARY.map((f) => ({
   scripts: scriptLabels(f.subsets).join(' '),
   rank: 0
 })).sort((a, b) => KIND_ORDER.indexOf(a.category) - KIND_ORDER.indexOf(b.category));
+
+function savedRow(font: SavedFont): Row {
+  return {
+    ref: { source: 'saved', id: font.id },
+    name: font.family,
+    category: font.category,
+    detail: [categoryLabel(font.category), 'downloaded', ownScript(font.subsets, font.family)].filter(Boolean).join(', '),
+    subsets: font.subsets,
+    scripts: scriptLabels(font.subsets).join(' '),
+    rank: popularity.get(font.id) ?? Infinity
+  };
+}
 /**
  * A Fontsource family the app ships is added offline from the app's own files when they lose nothing: they have every
  * script Fontsource lists for it, or they come from another package than its variable one (Noto Sans JP, shipped as
@@ -323,41 +340,49 @@ export function FontLibraryDialog({
   onClose,
   onAdded,
   purpose,
+  downloads = false,
   exclude
 }: {
   onClose: () => void;
   onAdded?: (font: AddedLibraryFont) => void;
   /** What choosing a family does, for the Add button ("Use for Heading font"). */
   purpose?: string;
+  /** Opened by App settings to download families for any project, including before making the first one. */
+  downloads?: boolean;
   /** A family left out, by its name or the family a theme font of that name declares (one being removed). */
   exclude?: string;
 }) {
-  const state = useStore((s) => s.snapshot?.state);
+  const state = useStore((s) => (downloads ? undefined : s.snapshot?.state));
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const [openedIn] = useState(opening);
-  const [source, setSource] = useState<Source>('bundled');
+  const offline = useOffline();
+  const { fonts } = useSavedFonts();
+  const [source, setSource] = useState<Source>(downloads && !offline ? 'fontsource' : 'bundled');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<CategoryFilter>('all');
   /** Fontsource's families most used first, or by name. */
   const [order, setOrder] = useState<'popular' | 'name'>('popular');
   /** The author's own words to preview in, in place of each family's sample. */
   const [sampleText, setSampleText] = useState('');
-  const [selected, setSelected] = useState<LibraryFontRef>(bundledRows[0].ref);
+  const [selected, setSelected] = useState<LibraryFontRef>(downloads ? { source, id: '' } : bundledRows[0].ref);
   const [shownCount, setShownCount] = useState(PAGE);
-  const [listing, setListing] = useState<
+  const [onlineListing, setListing] = useState<
     { status: 'idle' | 'loading' } | { status: 'ready'; families: FontsourceListing[] } | { status: 'failed'; message: string }
   >({ status: 'idle' });
+  // Keep the search and its results across a lost connection. Don’t start online previews for visible rows
+  // while disconnected, and use the local copy of any family the author already downloaded.
+  const listing = offline ? OFFLINE_LISTING : onlineListing;
   /** The family being added, which stays what the dialog shows until its answer arrives. */
   const [adding, setAdding] = useState<Row | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { drawn, load } = usePreviews();
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    []
-  );
+    };
+  }, []);
   // Another project opened: nothing here is about it.
   useEffect(() => {
     if (opening !== openedIn) onClose();
@@ -374,10 +399,24 @@ export function FontLibraryDialog({
       );
   };
   useEffect(() => {
-    if (source === 'fontsource' && listing.status === 'idle') fetchListing();
-  }, [source]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (source !== 'fontsource' || listing.status !== 'idle') return;
+    fetchListing();
+  }, [source, listing.status]);
+  useEffect(() => {
+    if (source !== 'fontsource' || onlineListing.status !== 'failed') return;
+    window.addEventListener('online', fetchListing);
+    return () => window.removeEventListener('online', fetchListing);
+  }, [source, onlineListing.status]);
 
-  const fontsourceRows = useMemo(() => (listing.status === 'ready' ? listing.families.map(fontsourceRow) : []), [listing]);
+  const saved = useMemo(() => new Map(fonts.filter((f) => !f.damaged).map((f) => [f.id, savedRow(f)])), [fonts]);
+  const families = useMemo(() => {
+    if (source === 'bundled') return bundledRows;
+    if (source === 'saved') return [...saved.values()];
+    if (listing.status !== 'ready') return [];
+    // Even in an online search, a family already downloaded stays on its local release.
+    const offered = listing.families.map((f) => saved.get(f.id) ?? fontsourceRow(f));
+    return order === 'popular' ? offered.sort((a, b) => a.rank - b.rank) : offered;
+  }, [source, listing, saved, order]);
   // The family left out, under its own name or a theme font's that declares it ("Inter" for "Inter Variable").
   const excluded = useMemo(() => {
     const out = exclude?.toLowerCase();
@@ -391,9 +430,7 @@ export function FontLibraryDialog({
   }, [exclude, state]);
   const rows = useMemo(() => {
     const q = searchText(query);
-    const all =
-      source === 'bundled' ? bundledRows : order === 'popular' ? [...fontsourceRows].sort((a, b) => a.rank - b.rank) : fontsourceRows;
-    const found = all.filter((r) => (category === 'all' || r.category === category) && rowMatches(r, q) && !excluded(r.name));
+    const found = families.filter((r) => (category === 'all' || r.category === category) && rowMatches(r, q) && !excluded(r.name));
     // A search lists the family named first, then those whose names start with it, each in the order above.
     return q
       ? found
@@ -401,16 +438,15 @@ export function FontLibraryDialog({
           .sort((a, b) => a[1] - b[1] || a[2] - b[2])
           .map(([r]) => r)
       : found;
-  }, [source, query, category, order, fontsourceRows, excluded]);
+  }, [query, category, families, excluded]);
   const shown = rows.slice(0, shownCount);
   /** With a kind chosen and nothing found, how many families of other kinds the search finds. */
   const elsewhere = useMemo(() => {
     const q = searchText(query);
     if (rows.length || category === 'all' || !q) return 0;
-    const all = source === 'bundled' ? bundledRows : fontsourceRows;
-    return all.filter((r) => rowMatches(r, q) && !excluded(r.name)).length;
-  }, [rows.length, category, query, source, fontsourceRows, excluded]);
-  const current = adding ?? shown.find((r) => sameRef(r.ref, selected)) ?? shown[0];
+    return families.filter((r) => rowMatches(r, q) && !excluded(r.name)).length;
+  }, [rows.length, category, query, families, excluded]);
+  const current = adding ?? shown.find((r) => r.ref.id === selected.id) ?? shown[0];
   useEffect(() => {
     if (current) load(current.ref, 'sample');
   }, [current?.ref.source, current?.ref.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -441,8 +477,15 @@ export function FontLibraryDialog({
   const inProject = current ? own.get(current.name.toLowerCase()) : undefined;
   const p = current ? drawn(current.ref) : undefined;
   const busy = !!adding;
+  const download = current?.ref.source === 'fontsource' ? { kind: 'font' as const, id: current.ref.id } : null;
+  const job = useDownloads((s) => (download ? s.jobs.get(downloadKey(download)) : undefined));
+  const running = !!job && job.state !== 'failed';
+  const save = () => {
+    if (download && !running && !busy) void startDownload(download, current.name);
+  };
 
   const add = async () => {
+    if (downloads) return save();
     if (!current || busy || !openedIn) return;
     if (themeFont) {
       if (!onAdded) return;
@@ -537,7 +580,7 @@ export function FontLibraryDialog({
       io.disconnect();
       for (const t of timers.values()) clearTimeout(t);
     };
-  }, [shown.length, source, query, category, order, listing.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shown.length, source, query, category, order, listing.status, saved]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const switchSource = (v: Source) => {
     setSource(v);
@@ -594,7 +637,7 @@ export function FontLibraryDialog({
 
   const q = query.trim();
   const kind = category === 'all' ? '' : categoryLabel(category).toLowerCase();
-  const listReady = source === 'bundled' || listing.status === 'ready';
+  const listReady = source !== 'fontsource' || listing.status === 'ready';
   const status =
     source === 'fontsource' && listing.status === 'loading'
       ? 'Loading Fontsource’s families'
@@ -649,9 +692,14 @@ export function FontLibraryDialog({
         <SearchX aria-hidden="true" />
         <strong>Fontsource’s families could not be loaded</strong>
         <span>{listing.message}</span>
-        <button className="btn btn-sm" onClick={() => (fetchListing(), searchBox.current?.focus())}>
-          Try again
+        <button className="btn btn-sm" onClick={() => switchSource(saved.size ? 'saved' : 'bundled')}>
+          {saved.size ? 'Show downloaded fonts' : 'Show included fonts'}
         </button>
+        {!offline && (
+          <button className="btn btn-sm" onClick={() => (fetchListing(), searchBox.current?.focus())}>
+            Try again
+          </button>
+        )}
       </div>
     );
   else if (!shown.length)
@@ -684,7 +732,7 @@ export function FontLibraryDialog({
               {q && kind ? 'Clear search and filter' : q ? 'Clear search' : 'Show all kinds'}
             </button>
           )}
-          {source === 'bundled' && (q || !elsewhere) && (
+          {source !== 'fontsource' && !offline && (q || !elsewhere) && (
             // The one searched for, or the kind asked for, is most likely on Fontsource.
             <button
               className="btn btn-sm"
@@ -871,17 +919,25 @@ export function FontLibraryDialog({
               </p>
             )}
             <p className="font-library-note" id={noteId}>
-              {themeFont
-                ? onAdded
-                  ? 'Comes with your site’s theme, so your site already serves it: choosing it adds no files.'
-                  : 'Comes with your site’s theme, so your site already serves it. Choose it for headings or body text in Site styles.'
-                : inProject
-                  ? onAdded && purpose
-                    ? 'Already in your fonts: this uses your copy as it is.'
-                    : 'Already in your fonts, so this adds only the files your copy is missing.'
-                  : current.ref.source === 'bundled'
-                    ? 'Comes with SiteOrigin Builder and works offline. Adding it copies its files and license into your project, so your site serves them itself.'
-                    : 'Downloaded from Fontsource with its license when you add it. Your site then serves the files itself, with no requests to other sites.'}
+              {downloads
+                ? current.ref.source === 'bundled'
+                  ? 'Included with SiteOrigin Builder. You can use this font offline in any project.'
+                  : current.ref.source === 'saved'
+                    ? 'Downloaded with its license. You can now use this font offline in any project.'
+                    : 'Download this family and its license to use it offline in any project. Your project files stay as they are.'
+                : themeFont
+                  ? onAdded
+                    ? 'Comes with your site’s theme, so your site already serves it: choosing it adds no files.'
+                    : 'Comes with your site’s theme, so your site already serves it. Choose it for headings or body text in Site styles.'
+                  : inProject
+                    ? onAdded && purpose
+                      ? 'Already in your fonts: this uses your copy as it is.'
+                      : 'Already in your fonts, so this adds only the files your copy is missing.'
+                    : current.ref.source === 'bundled'
+                      ? 'Comes with SiteOrigin Builder and works offline. Adding it copies its files and license into your project, so your site serves them itself.'
+                      : current.ref.source === 'saved'
+                        ? 'Available offline. Adding this font copies the downloaded files and license into your project.'
+                        : 'Downloaded from Fontsource with its license when you add it. Your site then serves the files itself, with no requests to other sites.'}
             </p>
           </div>
         )}
@@ -890,7 +946,7 @@ export function FontLibraryDialog({
 
   return (
     <Modal
-      title="Font library"
+      title={downloads && !offline ? 'Download fonts' : 'Font library'}
       icon={<Library aria-hidden="true" />}
       onClose={onClose}
       busy={busy}
@@ -898,25 +954,43 @@ export function FontLibraryDialog({
       footer={
         <>
           <button className="btn" onClick={onClose} disabled={busy}>
-            Cancel
+            {downloads ? 'Done' : 'Cancel'}
           </button>
-          <button
-            ref={addButton}
-            className="btn btn-primary font-library-add"
-            data-testid="font-library-add"
-            aria-describedby={current ? noteId : undefined}
-            disabled={!current || busy}
-            aria-disabled={!!themeFont && !onAdded ? true : undefined}
-            onClick={() => void add()}
-          >
-            {busy ? (
-              <>
-                <Spinner decorative /> {adding?.ref.source === 'fontsource' ? 'Downloading…' : 'Adding…'}
-              </>
+          {download &&
+            (running ? (
+              <button type="button" className="btn" disabled={job.state !== 'running'} onClick={() => void cancelDownload(download)}>
+                {job.state === 'canceling' ? 'Canceling…' : 'Cancel download'}
+              </button>
             ) : (
-              addLabel
-            )}
-          </button>
+              <button type="button" className={downloads ? 'btn btn-primary' : 'btn'} disabled={busy} onClick={save}>
+                <Download aria-hidden="true" />
+                {job ? 'Try download again' : downloads ? 'Download font' : 'Save for offline use'}
+              </button>
+            ))}
+          {downloads && current?.ref.source === 'saved' && (
+            <span role="status" className="muted">
+              Downloaded
+            </span>
+          )}
+          {!downloads && (
+            <button
+              ref={addButton}
+              className="btn btn-primary font-library-add"
+              data-testid="font-library-add"
+              aria-describedby={current ? noteId : undefined}
+              disabled={!current || busy || running}
+              aria-disabled={!!themeFont && !onAdded ? true : undefined}
+              onClick={() => void add()}
+            >
+              {busy ? (
+                <>
+                  <Spinner decorative /> {adding?.ref.source === 'fontsource' ? 'Downloading…' : 'Adding…'}
+                </>
+              ) : (
+                addLabel
+              )}
+            </button>
+          )}
         </>
       }
     >
@@ -929,7 +1003,8 @@ export function FontLibraryDialog({
             label="Where fonts come from"
             options={[
               { value: 'bundled', label: 'Included', disabled: busy },
-              { value: 'fontsource', label: 'All of Fontsource', disabled: busy }
+              ...(saved.size ? [{ value: 'saved' as const, label: 'Downloaded', disabled: busy }] : []),
+              { value: 'fontsource', label: 'All of Fontsource', disabled: busy || offline }
             ]}
           />
           <div className={`search font-library-search${query ? ' has-query' : ''}`}>
@@ -938,7 +1013,9 @@ export function FontLibraryDialog({
               className="input"
               type="search"
               ref={searchBox}
-              placeholder={source === 'bundled' ? 'Search included fonts' : 'Search Fontsource'}
+              placeholder={
+                source === 'bundled' ? 'Search included fonts' : source === 'saved' ? 'Search downloaded fonts' : 'Search Fontsource'
+              }
               aria-label="Search fonts"
               aria-controls={listId}
               value={query}
@@ -955,7 +1032,7 @@ export function FontLibraryDialog({
                 // Enter adds the family shown, as the Add button would.
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  if (e.repeat || !current || busy) return;
+                  if (e.repeat || !current || busy || running) return;
                   if (themeFont && !onAdded) setSpoken(`${current.name} comes with your site’s theme, so there is nothing to add.`);
                   else void add();
                   return;
@@ -1002,6 +1079,11 @@ export function FontLibraryDialog({
             </select>
           )}
         </div>
+        {job && (
+          <p className={job.message ? 'field-error font-library-error' : 'field-hint'} role="status">
+            {job.message ?? `Downloading ${job.name}${job.total ? `, ${job.done} of ${job.total} files` : ''}…`}
+          </p>
+        )}
         {error && (
           <p className="field-error font-library-error" role="alert">
             {error}

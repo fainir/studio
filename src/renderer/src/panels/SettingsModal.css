@@ -28,6 +28,13 @@
     flex: none;
     margin: 0;
     padding: 0 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .settings-body .tab {
+    flex: none;
+    padding-inline: 7px;
+    white-space: nowrap;
   }
   .settings-body .tab:focus-visible {
     outline-offset: -7px;
@@ -209,6 +216,9 @@
     gap: 3px;
     flex: 1;
     min-width: min(200px, 45%);
+  }
+  .download-row .settings-row-text {
+    overflow-wrap: anywhere;
   }
   .settings-row-head {
     display: flex;

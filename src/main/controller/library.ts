@@ -49,6 +49,7 @@ import type { FigmaImages } from '@shared/figma-import';
 import { atomicWrite, sha } from '../project/fsutil';
 import { projectFontStack } from '@shared/fonts';
 import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily, untilStopped } from '../font-library';
+import { savedFontsDir } from '../saved-fonts';
 import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
 import type { ComponentThumb } from '@shared/component-thumbs';
 import { loadSettings } from '../settings';
@@ -163,7 +164,7 @@ export class LibraryCoordinator {
     const held = () => (run ? (run.signal.aborted || this.context.aiRunId() !== run.id ? { ok: false, message: 'Canceled' } : null) : null);
     if (held()) return held()!;
     if (
-      (ref.source !== 'bundled' && ref.source !== 'fontsource') ||
+      (ref.source !== 'bundled' && ref.source !== 'fontsource' && ref.source !== 'saved') ||
       typeof ref.id !== 'string' ||
       !FONTSOURCE_ID_RE.test(ref.id) ||
       (ref.source === 'bundled' && !libraryFamily(ref.id))
@@ -172,7 +173,11 @@ export class LibraryCoordinator {
     let got: Awaited<ReturnType<typeof acquireFamily>>;
     try {
       // A run stopped meanwhile stops its download (#5569).
-      got = await acquireFamily(ref, { resources: resourcesDir(), ...(run ? { signal: run.signal } : {}) });
+      got = await acquireFamily(ref, {
+        resources: resourcesDir(),
+        saved: savedFontsDir(app.getPath('userData')),
+        ...(run ? { signal: run.signal } : {})
+      });
     } catch (e) {
       return (
         held() ?? { ok: false, message: e instanceof FontLibraryError ? e.message : `The font could not be added: ${(e as Error).message}` }
@@ -652,10 +657,18 @@ export class LibraryCoordinator {
       }
     | { ok: false; message: string }
   > {
-    if ((ref.source !== 'bundled' && ref.source !== 'fontsource') || typeof ref.id !== 'string' || !FONTSOURCE_ID_RE.test(ref.id))
+    if (
+      (ref.source !== 'bundled' && ref.source !== 'fontsource' && ref.source !== 'saved') ||
+      typeof ref.id !== 'string' ||
+      !FONTSOURCE_ID_RE.test(ref.id)
+    )
       return { ok: false, message: 'That font is not in the font library.' };
     try {
-      const { files, sample, facts, missing, partial } = await previewFamily(ref, { resources: resourcesDir(), text });
+      const { files, sample, facts, missing, partial } = await previewFamily(ref, {
+        resources: resourcesDir(),
+        saved: savedFontsDir(app.getPath('userData')),
+        text
+      });
       return {
         ok: true,
         files: files.map((f) => ({

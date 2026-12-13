@@ -26,6 +26,7 @@ import type { CatalogueImage, CatalogueImagePriority } from '@catalogue/theme-ca
 import { atomicWrite } from '../project/fsutil';
 import { sniff, type SafeFetch, type SafeFetchErrorCode, type Sniffed } from '../safe-fetch';
 import { FIXTURE_IMAGES_DIR, type ThemeCatalogueSource } from './theme-catalogue-source';
+import { createPreviewDownloads } from './preview-downloads';
 
 /** The folder in `userData` the pictures are kept in. */
 export const CATALOGUE_IMAGES_DIR = 'catalog-images';
@@ -77,6 +78,8 @@ export interface CatalogueImagesOptions {
   /** The picture the catalogue offers now with this digest, as its index lists it (ThemeCatalogue.offeredPicture). */
   offered: (sha256: string) => Promise<CatalogueFile | null>;
   fetch: SafeFetch;
+  /** Still serve verified local files when the computer has no network connection. */
+  offline?: () => boolean;
   /** The folder a remote catalogue's pictures are kept in. */
   dir: string;
   maxBytes?: number;
@@ -87,6 +90,7 @@ export interface CatalogueImagesOptions {
 }
 
 export interface CatalogueImages {
+  downloads: ReturnType<typeof createPreviewDownloads>;
   /**
    * The picture with SHA-256 `sha256`: kept, fetched or read from the fixture, checked against the index. One the open
    * design shows (`open`) is fetched ahead of the gallery's (the default), and an ask that joins one still waiting for
@@ -126,10 +130,10 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
   const log = options.log ?? (() => undefined);
 
   /** One answer per digest under way: a second ask for it joins the first. */
-  const pending = new Map<string, Promise<CatalogueImage>>();
+  type Request = { done: Promise<CatalogueImage>; readers: number; stop: AbortController };
+  const pending = new Map<string, Request>();
   /** The digests under way that the open design asked for, whose fetch goes ahead of the gallery's. */
   const opened = new Set<string>();
-  const fetches = new Set<AbortController>();
   /** Fetches under way, at most CATALOGUE_IMAGE_FETCHES. */
   let active = 0;
   /** The fetches waiting for a turn: the open design's, then the gallery's, each in the order it came to wait. */
@@ -281,13 +285,17 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
    * Let go of the pictures used longest ago, never `keepIt`, until the rest fit the cap. It walks from the one used
    * longest ago and stops once they fit, so a save that needs no room looks at none.
    */
-  async function evict(keepIt: string) {
-    if (!used) return;
+  async function evict(keepIt = '') {
+    if (!used || usedBytes <= maxBytes) return;
+    // User downloads have their own lifetime and don't consume the automatic cache's allowance.
+    const saved = await downloads.protectedFiles();
+    let allowance = maxBytes;
+    for (const name of saved) allowance += used.get(name) ?? 0;
     // Each tried once: one that can't be removed and is read meanwhile comes round again at the end of the line.
     const tried = new Set([keepIt]);
     for (const name of used.keys()) {
-      if (usedBytes <= maxBytes) break;
-      if (tried.has(name)) continue;
+      if (usedBytes <= allowance) break;
+      if (tried.has(name) || saved.has(name)) continue;
       tried.add(name);
       try {
         await rm(join(dir, name), { force: true });
@@ -338,23 +346,23 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     waiting.open.push(waiter);
   }
 
-  async function fetchRemote(asked: CatalogueFile): Promise<CatalogueImage> {
+  async function fetchRemote(asked: CatalogueFile, signal: AbortSignal): Promise<CatalogueImage> {
+    if (signal.aborted) return failed('Canceled.');
     const done = await turn(asked.sha256);
     let r: Awaited<ReturnType<SafeFetch>>;
     let file = asked;
-    const controller = new AbortController();
     try {
-      if (disposed) return failed('Canceled.');
+      if (signal.aborted) return failed('Canceled.');
       // The index may have changed while this waited: fetch only what it lists now, from where it lists it now.
       const current = await offered(asked.sha256);
       if (!current || current.size !== asked.size) return NOT_OFFERED;
-      if (disposed) return failed('Canceled.');
+      if (signal.aborted) return failed('Canceled.');
+      if (options.offline?.()) return { state: 'offline', reason: 'This preview hasn’t been downloaded.' };
       file = current;
-      fetches.add(controller);
       r = await options.fetch(file.url, {
         maxBytes: file.size,
         timeoutMs: CATALOGUE_IMAGE_TIMEOUT_MS,
-        signal: controller.signal,
+        signal,
         httpsOnly: true,
         // At the address the signed index lists only: a redirect would send the request, and who is asking, to a
         // server the index never named, even though what came back would still be checked.
@@ -363,9 +371,9 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
         accept: 'image/avif,image/webp,image/png,image/jpeg'
       });
     } finally {
-      fetches.delete(controller);
       done();
     }
+    if (signal.aborted) return failed('Canceled.');
     if (!r.ok) {
       if (OFFLINE.has(r.code)) return { state: 'offline', reason: `The theme catalog could not be reached. ${r.message}` };
       return failed(`The picture could not be fetched. ${r.message}`);
@@ -374,7 +382,6 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     const image = checked(r.bytes, file);
     // Never kept: the next ask fetches it again.
     if (!image) return failed('The picture the theme catalog sent is not the one its index lists, so it was discarded.');
-    if (disposed) return failed('Canceled.');
     // Withdrawn while it was fetched (a newer index revoked its release): not kept.
     const still = await offered(file.sha256);
     if (!still || still.size !== file.size) return NOT_OFFERED;
@@ -384,7 +391,7 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
       // Shown all the same: only the next launch has to fetch it again.
       log(`A theme catalog picture could not be kept: ${(e as Error).message}`);
     }
-    return disposed ? failed('Canceled.') : image;
+    return signal.aborted ? failed('Canceled.') : image;
   }
 
   async function readFixture(fixtureDir: string, file: CatalogueFile): Promise<CatalogueImage> {
@@ -397,14 +404,14 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     }
   }
 
-  async function answer(sha256: string): Promise<CatalogueImage> {
+  async function answer(sha256: string, signal: AbortSignal): Promise<CatalogueImage> {
     const file = await offered(sha256);
     if (!file) return NOT_OFFERED;
     if (file.size > maxImageBytes)
       return failed(`The picture is larger than ${Math.round(maxImageBytes / 1024 / 1024)} MB, so it was not fetched.`);
     if (source.kind === 'fixture') return readFixture(source.dir, file);
     if (source.kind !== 'remote') return NOT_OFFERED;
-    const image = (await readKept(file)) ?? (disposed ? failed('Canceled.') : await fetchRemote(file));
+    const image = (await readKept(file)) ?? (await fetchRemote(file, signal));
     if (image.state !== 'ready') return image;
     // Withdrawn while it was read or fetched (a newer index revoked its release): not shown. A copy kept meanwhile is
     // never served again, since every ask is checked against the index first.
@@ -412,39 +419,79 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     return still && still.size === file.size ? image : NOT_OFFERED;
   }
 
-  return {
-    async get(sha256, priority = 'gallery') {
-      if (typeof sha256 !== 'string' || !SHA256.test(sha256)) return failed('That is not a picture’s digest.');
-      if (disposed) return failed('Canceled.');
-      if (source.kind === 'off') return failed(source.reason);
-      const open = priority === 'open';
-      const under = pending.get(sha256);
-      if (under) {
-        if (open && !opened.has(sha256)) {
-          opened.add(sha256);
-          moveUp(sha256);
+  /** A canceled download gives up its own place. A gallery or another release can still need the same picture. */
+  function waitFor(sha256: string, request: Request, signal?: AbortSignal): Promise<CatalogueImage> {
+    request.readers++;
+    if (!signal) return request.done;
+    return new Promise<CatalogueImage>((resolve) => {
+      const cancel = () => {
+        if (--request.readers === 0 && pending.get(sha256) === request) {
+          pending.delete(sha256);
+          const waiter = waiters.get(sha256);
+          if (waiter) {
+            const line = waiting[waiter.open ? 'open' : 'gallery'];
+            line.splice(line.indexOf(waiter), 1);
+            waiters.delete(sha256);
+            waiter.go();
+          }
+          request.stop.abort();
         }
-        return under;
-      }
-      if (open) opened.add(sha256);
-      const run = answer(sha256)
-        .catch((e: unknown) => {
-          log(`A theme catalog picture could not be read: ${(e as Error).message}`);
-          return failed('The picture could not be read.');
-        })
-        .finally(() => {
+        resolve(failed('Canceled.'));
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      void request.done.then((result) => {
+        signal.removeEventListener('abort', cancel);
+        resolve(result);
+      });
+    });
+  }
+
+  async function get(sha256: string, priority: CatalogueImagePriority = 'gallery', signal?: AbortSignal): Promise<CatalogueImage> {
+    if (typeof sha256 !== 'string' || !SHA256.test(sha256)) return failed('That is not a picture’s digest.');
+    if (disposed || signal?.aborted) return failed('Canceled.');
+    if (source.kind === 'off') return failed(source.reason);
+    if (priority === 'open' && !opened.has(sha256)) {
+      opened.add(sha256);
+      moveUp(sha256);
+    }
+    const under = pending.get(sha256);
+    if (under) return waitFor(sha256, under, signal);
+    const stop = new AbortController();
+    const done = answer(sha256, stop.signal)
+      .catch((e: unknown) => {
+        log(`A theme catalog picture could not be read: ${(e as Error).message}`);
+        return failed('The picture could not be read.');
+      })
+      .finally(() => {
+        if (pending.get(sha256)?.stop === stop) {
           pending.delete(sha256);
           opened.delete(sha256);
-        });
-      pending.set(sha256, run);
-      return run;
-    },
+        }
+      });
+    const request = { done, stop, readers: 0 };
+    pending.set(sha256, request);
+    return waitFor(sha256, request, signal);
+  }
+
+  const downloads = createPreviewDownloads({
+    dir,
+    serially,
+    log,
+    trim: evict,
+    get: (sha256, signal) => get(sha256, 'gallery', signal),
+    remove: async (sha256) => {
+      await rm(kept(sha256), { force: true });
+      forget(sha256);
+    }
+  });
+  return {
+    downloads,
+    get,
     dispose() {
       disposed = true;
       waiters.clear();
       for (const waiter of [...waiting.open.splice(0), ...waiting.gallery.splice(0)]) waiter.go();
-      for (const controller of fetches) controller.abort();
-      fetches.clear();
+      for (const request of pending.values()) request.stop.abort();
     }
   };
 }

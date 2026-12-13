@@ -44,6 +44,7 @@ import type { SiteType } from '@catalogue/content';
 import { stageDeviceFor, type KitCoverPage, type StageDevice } from '@catalogue/kit-covers';
 import type { StarterId } from '@catalogue/starter-options';
 import type { ProjectThemeNotice } from '@catalogue/theme-choices';
+import { useOffline } from '../lib/connection';
 import { downloadBlockedText } from '../lib/catalogue-project';
 import {
   designInstalled,
@@ -478,7 +479,8 @@ function GalleryNotice({
  */
 /** Try again, for a catalogue out of reach; `large` where it is the gallery's one way on (no design to show). */
 function RetryButton({ notice, onRetry, large }: { notice: ProjectThemeNotice; onRetry: () => void; large?: boolean }) {
-  if (notice.kind === 'online' || !notice.canRetry) return null;
+  const offline = useOffline();
+  if (offline || notice.kind === 'online' || !notice.canRetry) return null;
   const checking = notice.checking;
   return (
     <button
@@ -499,7 +501,7 @@ function RetryButton({ notice, onRetry, large }: { notice: ProjectThemeNotice; o
  * dialog's own status line reads it out as it appears (it may appear under the cursor, as a check answers).
  */
 export function DownloadBlocked({ theme, notice, onRetry }: { theme: string; notice: ProjectThemeNotice; onRetry: () => void }) {
-  const canRetry = notice.kind !== 'online' && notice.canRetry;
+  const canRetry = useOffline() || (notice.kind !== 'online' && notice.canRetry);
   return (
     <div className="scope-note info np-offline np-download-blocked" data-blocked="">
       <span className="np-offline-text">
@@ -583,6 +585,7 @@ export function DesignGallery({
   themes,
   theme,
   onTheme,
+  localFilter,
   controls,
   query,
   onQuery,
@@ -609,6 +612,7 @@ export function DesignGallery({
   themes: readonly DesignTheme[];
   theme: string | null;
   onTheme: (theme: string | null) => void;
+  localFilter?: { active: boolean; change: (active: boolean) => void };
   /** How the designs are laid out, and which controls have something to narrow (galleryControls). */
   controls: GalleryControls;
   query: string;
@@ -633,6 +637,7 @@ export function DesignGallery({
   kindsRow?: boolean;
 }) {
   const { t } = useI18n('welcome');
+  const localLabel = useI18n('settings').t('downloads.localOnly');
   const uid = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const filtered = !!type || !!theme || !!query.trim();
@@ -673,7 +678,7 @@ export function DesignGallery({
   // The second line: the theme, the order, the count and the starting points that are no design. Without a theme or an
   // order to choose, there is no second line: the count and the other ways to start end the first line instead, so a
   // small catalogue never has a line holding only a button.
-  const filterRow = controls.themes || sorting;
+  const filterRow = controls.themes || sorting || !!localFilter;
   const otherStarts = others && (
     <div className="np-other-starts">
       {onBlank && (
@@ -798,6 +803,18 @@ export function DesignGallery({
         {kinds && !kindsRow && kinds}
         {filterRow && (
           <div className="np-gallery-filters">
+            {localFilter && (
+              <button
+                type="button"
+                className="np-type"
+                data-label={localLabel}
+                aria-pressed={localFilter.active}
+                aria-controls={`${uid}-designs`}
+                onClick={() => localFilter.change(!localFilter.active)}
+              >
+                {localLabel}
+              </button>
+            )}
             {controls.themes && (
               <select
                 className="select np-theme-filter"

@@ -147,6 +147,52 @@ assert.ok((await installedCard.count()) === 1, 'an installed design is listed');
 assert.ok((await catalogueCard.count()) === 1, 'a design from the catalogue is listed');
 await win.screenshot({ path: join(SHOTS, 'themes-view-gallery.png') });
 
+step('Downloads lists installed themes and those to save, and the gallery follows the connection');
+// The Installed badges are intentionally hidden once every visible design is installed.
+const keys = (rows) => rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-design')).sort());
+const installedKeys = await keys(cards.filter({ has: win.locator('.badge', { hasText: 'Installed' }) }));
+const downloads = themes.getByRole('button', { name: 'Downloads', exact: true });
+await downloads.click();
+const settings = win.getByRole('dialog', { name: 'App settings' });
+await settings.getByRole('tab', { name: 'Downloads', selected: true }).waitFor();
+await settings.getByText('Installed on this computer.', { exact: false }).first().waitFor();
+await settings.getByRole('button', { name: 'Download Atlas' }).waitFor();
+// The packaged app carries the tools. A build from source can prepare them here before the first project.
+if ((await win.evaluate(() => window.builder.projects.websiteTools())) !== 'local')
+  await settings.getByRole('button', { name: 'Download Website tools', exact: true }).click();
+await settings.getByText('Ready to start a site offline').waitFor({ timeout: 150000 });
+const search = settings.getByRole('searchbox', { name: 'Search themes to download' });
+await search.fill('Conference');
+assert.equal(await settings.getByRole('button', { name: 'Download Atlas' }).count(), 1, 'a design finds its theme');
+assert.equal(await settings.getByRole('button', { name: 'Download Harbor' }).count(), 0);
+await search.clear();
+await settings.getByRole('button', { name: 'Download Harbor' }).waitFor();
+const fonts = settings.getByRole('button', { name: 'Choose fonts…' });
+assert.equal(await fonts.isEnabled(), true);
+await win.context().setOffline(true);
+await settings.getByText(/You’re offline/).waitFor();
+assert.equal(await fonts.count(), 0, 'new online fonts wait for the internet');
+await settings.getByRole('button', { name: 'Browse fonts…' }).click();
+const library = win.getByRole('dialog', { name: 'Font library' });
+await library.getByRole('radio', { name: 'Included', checked: true }).waitFor();
+assert.equal(await library.getByRole('radio', { name: 'All of Fontsource' }).isDisabled(), true);
+await library.getByRole('button', { name: 'Done' }).click();
+await library.waitFor({ state: 'detached' });
+assert.equal(await settings.getByRole('button', { name: 'Download Atlas' }).count(), 0);
+await settings.getByRole('button', { name: 'Manage themes' }).click();
+await settings.getByRole('tab', { name: 'Themes', selected: true }).waitFor();
+await settings.getByRole('button', { name: 'Close', exact: true }).last().click();
+await settings.waitFor({ state: 'detached' });
+const local = themes.getByRole('button', { name: 'On this computer' });
+await eventually(async () => assert.equal(await local.getAttribute('aria-pressed'), 'true'));
+assert.deepEqual(await keys(cards), installedKeys, 'offline browsing starts with all and only installed designs');
+await win.context().setOffline(false);
+await eventually(async () => assert.equal(await catalogueCard.count(), 1, 'online designs return without reopening the gallery'));
+await local.click();
+await eventually(async () => assert.deepEqual(await keys(cards), installedKeys, 'the local filter also works on a slow connection'));
+await local.click();
+await eventually(async () => assert.equal(await catalogueCard.count(), 1));
+
 step('a design from the catalogue opens its preview, and Back returns to its card');
 const catalogueKey = await catalogueCard.getAttribute('data-design');
 const catalogueName = await catalogueCard.locator('strong').innerText();
@@ -241,6 +287,12 @@ await newProject.locator('.np-summary-name', { hasText: installedName }).waitFor
 await newProject.getByRole('button', { name: 'Back', exact: true }).click();
 await newProject.waitFor({ state: 'detached' });
 await themes.getByRole('heading', { name: installedName, level: 3 }).waitFor();
+step('losing the connection in an installed preview leaves the prepared design ready to create');
+// Keep loopback working for the local preview server. setOffline(true) also cuts Chromium off from localhost.
+const connection = await win.context().newCDPSession(win);
+await connection.send('Network.enable');
+await connection.send('Network.overrideNetworkState', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+await eventually(async () => assert.equal(await win.evaluate(() => navigator.onLine), false));
 await themes.getByRole('button', { name: `Start with ${installedName}` }).click();
 await newProject.waitFor();
 await newProject.getByLabel('Site name').fill('Harbour Rooms');
@@ -248,6 +300,8 @@ await newProject.getByRole('button', { name: 'Create project' }).click();
 await win.waitForSelector('.editor', { timeout: 180000 });
 await themes.waitFor({ state: 'detached', timeout: 60000 });
 assert.equal(await win.getByRole('dialog').count(), 0, 'the view went with New project');
+await connection.send('Network.overrideNetworkState', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+await connection.detach();
 
 step('File → Browse Themes opens it over the open project, and closing it leaves the project as it was');
 // The window's title names the open project.

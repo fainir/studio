@@ -1,4 +1,5 @@
 import type { BackupStatus } from './backup';
+import type { AppDownload, DownloadProgress, DownloadResult, SavedFont, SavedPreviews } from './downloads';
 import type { HostingDestinationChange, HostingDestinationsResult } from './hosting-destinations';
 import type { HostingDestinationPublishRequest } from './hosting';
 import type { EditorLanguage, EditorLocale } from './i18n/locales';
@@ -4455,6 +4456,12 @@ export interface BuilderApi {
      * still waiting for a turn (#5144).
      */
     catalogueImage(sha256: string, priority?: CatalogueImagePriority): Promise<CatalogueImage>;
+    /** App-wide copies for offline work. Installing and removing actual themes uses the normal theme installer. */
+    savedPreviews(): Promise<SavedPreviews[]>;
+    savedFonts(): Promise<SavedFont[]>;
+    download(item: AppDownload): Promise<DownloadResult>;
+    cancelDownload(item: AppDownload): Promise<void>;
+    removeDownload(item: Exclude<AppDownload, { kind: 'tools' }>): Promise<DownloadResult>;
     /**
      * A pack's preview image as a data URL, or null when it has none. `release` is the digest of the release the asker
      * has loaded: another one loaded since answers null.
@@ -6284,6 +6291,7 @@ export interface BuilderApi {
   on(channel: 'packs:changed', cb: (catalogue: PackCatalogue) => void): () => void;
   /** The theme catalogue changed (#4985): a check ended, the installed themes changed, or the index shown expired. */
   on(channel: 'theme-catalog:changed', cb: (view: ThemeCatalogueView) => void): () => void;
+  on(channel: 'app:downloadProgress', cb: (progress: DownloadProgress) => void): () => void;
   /** An install from the theme catalogue moved on (BuilderApi.app.installCatalogueTheme, #4987). */
   on(channel: 'packs:installProgress', cb: (progress: ThemeInstallProgress) => void): () => void;
   on(channel: 'create:progress', cb: (p: ProgressEvent) => void): () => void;

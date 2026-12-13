@@ -1904,6 +1904,7 @@ function NewProjectForm({
             themes={gallery.filterThemes}
             theme={gallery.theme}
             onTheme={gallery.setTheme}
+            localFilter={gallery.localFilter}
             controls={gallery.controls}
             query={gallery.query}
             onQuery={gallery.setQuery}

@@ -9,9 +9,9 @@
  * catalogue offers, the release that was shown (#5141). Back from there comes back to the preview; a project made from
  * it closes the view. A preview fills the window (#5147): the design's page as large as it fits, under a bar of its own
  * with Back to designs, the design's name, the page and device it is shown on, and Start with this design. Themes with
- * no site kit make no card, so they are listed under the gallery, each installed or installable from here. Finding and
- * installing the catalogue's themes is this view's alone (#5148): App settings › Themes manages the installed ones and
- * opens this view to find more. So a theme the catalogue offers can be installed from its preview too, without starting
+ * no site kit make no card, so they are listed under the gallery, each installed or installable from here. App settings
+ * manages installed themes and shares this view's install queue with Downloads. A theme the catalogue offers can
+ * be installed from its preview too, without starting
  * a site, and every install under way or failed that no row in sight shows is listed above the gallery, with its
  * progress and Cancel, or why it failed (catalogue-install-runs.ts).
  *
@@ -28,6 +28,8 @@ import { ArrowLeft, Download, Info, X } from 'lucide-react';
 import { findTheme } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
 import { setState, useStore } from '../store';
+import { useOffline } from '../lib/connection';
+import { useI18n } from '../lib/i18n';
 import { admittedRemote } from '../lib/remote-session';
 import { catalogueInstalls, installFromCatalogue } from '../lib/catalogue-install-runs';
 import type { CatalogueInstallsState } from '../lib/catalogue-installs';
@@ -129,6 +131,7 @@ export function ThemesView({
   galleryRequest?: number;
 }) {
   const ready = useStore((s) => s.packs.ready);
+  const { t } = useI18n('settings');
   const refused = useRefusedStarters();
   const gallery = useDesignGallery({ refused, opened: design ?? undefined });
   const {
@@ -316,7 +319,7 @@ export function ThemesView({
   // Tools already stuck at the top stay there, the first results under them, so the control just used doesn't move
   // out from under the pointer: results too few to fill the window keep the gallery a window tall (held) until the
   // person scrolls back up past its start. Tools not yet stuck have the first results under them already.
-  const filters = `${gallery.query}\n${gallery.type ?? ''}\n${gallery.theme ?? ''}\n${sort}`;
+  const filters = `${gallery.query}\n${gallery.type ?? ''}\n${gallery.theme ?? ''}\n${sort}\n${gallery.localFilter?.active}`;
   const lastFilters = useRef(filters);
   // Where the gallery was scrolled before this render: the browser has already pulled a shortened list's scroll back by
   // the time the effect below runs.
@@ -416,6 +419,7 @@ export function ThemesView({
   const plain = themes.filter(kitless).filter((t) => ownInstall(installs, t.id) || (!gallery.type && !gallery.theme && searched.has(t)));
   // The theme the preview on show downloads, when the catalogue offers it: it can be installed alone (#5148), its
   // progress, Cancel and failure shown beside the actions, and a site waits to start from it until that is done.
+  const offline = useOffline();
   const offer = shown?.theme.choice.kind === 'available' ? shown.theme.choice : null;
   const offerRun = offer ? installs.running.get(offer.theme.id) : undefined;
   const offerFailure = offer ? installs.failed.get(offer.theme.id) : undefined;
@@ -513,6 +517,7 @@ export function ThemesView({
                     // Named first by the words it shows, so it can be asked for by them, then what it installs.
                     aria-label={`${offerFailed ? 'Try again' : offerUpdates ? 'Update theme only' : 'Install theme only'}: ${offer.theme.name} ${offer.release.version} without starting a site, a ${formatBytes(offer.release.size)} download`}
                     aria-describedby={offerFailed ? offerStatusId : undefined}
+                    disabled={offline}
                     onKeyDown={oncePerPress}
                     onClick={() => void installFromCatalogue({ entry: offer.theme, release: offer.release, update: offerUpdates })}
                   >
@@ -589,20 +594,29 @@ export function ThemesView({
             </h2>
             {/* The other ways to start, beside the title rather than among the filters: they start something, they
                 narrow nothing. */}
-            {(blankFrom || showcaseFrom) && (
-              <div className="themes-other-starts">
-                {blankFrom && (
-                  <button type="button" className="btn btn-sm" data-gallery-blank onClick={() => openStarter(blankFrom, 'blank')}>
-                    Start from a blank site
-                  </button>
-                )}
-                {showcaseFrom && (
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => openStarter(showcaseFrom, 'showcase')}>
-                    Component showcase
-                  </button>
-                )}
-              </div>
-            )}
+            <div className="themes-other-starts">
+              {blankFrom && (
+                <button type="button" className="btn btn-sm" data-gallery-blank onClick={() => openStarter(blankFrom, 'blank')}>
+                  Start from a blank site
+                </button>
+              )}
+              {showcaseFrom && (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => openStarter(showcaseFrom, 'showcase')}>
+                  Component showcase
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  if (!embedded) onClose();
+                  setState({ modal: { kind: 'settings', tab: 'downloads' } });
+                }}
+              >
+                <Download aria-hidden="true" />
+                {t('tabs.downloads')}
+              </button>
+            </div>
           </div>
           {designs.length > 0 && <p className="themes-lede">{galleryLede(designs)}</p>}
         </header>
@@ -622,6 +636,7 @@ export function ThemesView({
           themes={gallery.filterThemes}
           theme={gallery.theme}
           onTheme={gallery.setTheme}
+          localFilter={gallery.localFilter}
           controls={controls}
           query={gallery.query}
           onQuery={gallery.setQuery}
@@ -818,6 +833,7 @@ function KitlessThemes({ themes }: { themes: readonly DesignTheme[] }) {
 }
 
 function KitlessRow({ theme }: { theme: DesignTheme }) {
+  const offline = useOffline();
   const store = catalogueInstalls();
   const now = useSyncExternalStore(store.subscribe, store.get);
   // An update of it is App settings' to show, on its installed row.
@@ -871,6 +887,7 @@ function KitlessRow({ theme }: { theme: DesignTheme }) {
           type="button"
           className="btn btn-sm"
           aria-label={`${failed ? 'Try again to install' : 'Install'} ${theme.name} ${choice.release.version}, a ${formatBytes(choice.release.size)} download`}
+          disabled={offline}
           onClick={() => void installFromCatalogue({ entry: choice.theme, release: choice.release })}
         >
           <Download aria-hidden="true" />

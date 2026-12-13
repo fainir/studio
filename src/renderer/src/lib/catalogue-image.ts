@@ -17,7 +17,7 @@
  * a wider one, when its place or the display needs it, and stays drawn until that one has come and decoded; one that
  * can't be had leaves it as it is.
  */
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { pickWidth, type PictureWidth } from '@catalogue/kit-covers';
 import type { CatalogueImagePriority } from '@catalogue/theme-catalogue';
 import { api } from '../store';
@@ -182,5 +182,10 @@ export function useCatalogueImage(
   }, []);
   // Not laid out or asked for yet (off screen), or let go of: nothing to draw, and nothing that was drawn is kept on screen.
   const shown: CatalogueImageState = picture && !drawn ? { state: 'loading' } : catalogueImageShown(held, picture, attempt);
+  useEffect(() => {
+    if (shown.state !== 'offline') return;
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [shown.state, retry]);
   return { ...shown, retry };
 }

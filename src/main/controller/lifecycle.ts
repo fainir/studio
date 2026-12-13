@@ -493,7 +493,7 @@ function sampleCache(): SampleCache | null {
 }
 
 /** The files every new project starts from. */
-function templateFiles(): string {
+export function templateFiles(): string {
   return join(resourcesDir(), 'templates', 'sveltekit-brochure', 'files');
 }
 

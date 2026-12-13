@@ -211,7 +211,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   /** The index or history in memory has not reached the store yet: the next check saves it first. */
   let unsaved = false;
   /** How this launch's last check ended; null before it has made one. */
-  let lastCheck: { ok: true } | { ok: false; reason: string } | null = null;
+  let lastCheck: { ok: true } | { ok: false; reason: string; unreachable: boolean } | null = null;
   /** Why there is no catalogue at all this launch: none named, or its fixture was refused. */
   let unavailable: string | null = source.kind === 'off' ? source.reason : null;
   let loading: Promise<void> | null = null;
@@ -245,6 +245,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   const compute = (at: Date): ThemeCatalogueView => ({
     ...shownAt(at),
     canCheck,
+    ...(lastCheck && !lastCheck.ok && lastCheck.unreachable ? { unreachable: true } : {}),
     ...(canCheck && lastCheck === null ? { unanswered: true } : {})
   });
 
@@ -382,8 +383,8 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     return loading;
   }
 
-  const fail = (reason: string) => {
-    lastCheck = { ok: false, reason };
+  const fail = (reason: string, unreachable = false) => {
+    lastCheck = { ok: false, reason, unreachable };
     log(reason);
   };
 
@@ -422,7 +423,8 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     }
     if (disposed) return;
     const at = now();
-    if (!r.ok) fail(`The theme catalog could not be checked. ${r.message}`);
+    if (!r.ok)
+      fail(`The theme catalog could not be checked. ${r.message}`, ['network', 'timeout', 'not-found', 'unverifiable'].includes(r.code));
     else if (r.status === 304) {
       // A 304 carries the ETag its 200 would have (RFC 9110): one that names no version, or another, confirms nothing.
       if (!asked || !shown)
