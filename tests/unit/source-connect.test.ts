@@ -270,6 +270,88 @@ describe('connecting a collection to an external source', () => {
     expect(fetched).toHaveLength(1);
   });
 
+  it('leaves out a picture whose Contentful asset is not published, names the post, and brings it once it is (#5661)', async () => {
+    // Ana's photo is in draft: the Delivery API leaves her links to it as they are, and lists it as not resolvable.
+    // Her text embeds it between two paragraphs. Ben's photo is published.
+    const para = (value: string) => ({ nodeType: 'paragraph', content: [{ nodeType: 'text', value, marks: [] }] });
+    const draftLink = { sys: { type: 'Link', linkType: 'Asset', id: 'draft1' } };
+    const draft = {
+      sys: { id: 'draft1', type: 'Asset' },
+      fields: { title: 'The polytunnel', file: { url: '//images.ctfassets.net/s/d1/tunnel.png' } }
+    };
+    let published = false;
+    const space = () => ({
+      total: 2,
+      skip: 0,
+      items: [
+        {
+          sys: { id: 'ana', createdAt: '2026-03-04T10:00:00Z' },
+          fields: {
+            title: 'Ana Ruiz',
+            slug: 'ana-ruiz',
+            role: 'Architect',
+            photo: draftLink,
+            body: {
+              nodeType: 'document',
+              content: [para('Before.'), { nodeType: 'embedded-asset-block', data: { target: draftLink }, content: [] }, para('After.')]
+            }
+          }
+        },
+        cda.items[1]
+      ],
+      includes: { Asset: [...cda.includes.Asset, ...(published ? [draft] : [])] },
+      ...(published
+        ? {}
+        : {
+            errors: [
+              { sys: { id: 'notResolvable', type: 'error' }, details: { type: 'Link', linkType: 'Asset', id: 'draft1' } },
+              { sys: { id: 'notResolvable', type: 'error' }, details: { type: 'Link', linkType: 'Asset', id: 'draft1' } }
+            ]
+          })
+    });
+    const api = await server(() => ({ json: space() }));
+    const { dir, s, deps, fetched, test, save } = await setup({ contentful: api.origin });
+    const draftSettings = { ...contentful(), mapping: { ...contentful().mapping, body: 'fields.body' } };
+    // A Test says what a sync would write, fetching nothing and checking no address for the picture it cannot have.
+    const sample = await test(draftSettings);
+    expect(sample).toMatchObject({ ok: true, total: 2, created: 2 });
+    expect(fetched).toEqual([]);
+
+    expect((await save(draftSettings)).error?.message).toBeUndefined();
+    const synced = await syncSource(deps, 'team-cms');
+    // Ana lands without the picture, said by her name, as one that will not load is (#5636); Ben with his.
+    expect(synced).toMatchObject({ ok: true, created: 2, images: 1, missingPictures: { count: 1, records: 1, titles: ['Ana Ruiz'] } });
+    expect(fetched).toEqual(['https://images.ctfassets.net/s/p1/team.png']);
+    const entry = () => Object.values(s.state.collections.team.entries).find((e) => e.title === 'Ana Ruiz')!;
+    expect(entry().featuredImage ?? null).toBeNull();
+    expect(entry().body).toEqual([
+      { type: 'p', spans: [{ text: 'Before.' }] },
+      { type: 'p', spans: [{ text: 'After.' }] }
+    ]);
+    expect(entry().source?.contentHash).toMatch(/^incomplete:/);
+    // Nothing of the picture it could not have is kept in the project, nor on the page.
+    const file = readFileSync(join(dir, `siteorigin/collections/team/entries/${entry().id}.json`), 'utf8');
+    expect(file).not.toContain('unavailable');
+    expect(file).not.toContain('draft1');
+    expect(generateEntry(s.state, 'team', entry().id)).not.toContain('draft1');
+
+    // Still in draft: said again, and nothing written.
+    const still = await syncSource(deps, 'team-cms');
+    expect(still).toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 2, missingPictures: { titles: ['Ana Ruiz'] } });
+    expect(fetched).toHaveLength(1);
+
+    // Published: the picture comes, in her text and as her featured picture, and nothing is said.
+    published = true;
+    const back = await syncSource(deps, 'team-cms');
+    expect(back).toMatchObject({ ok: true, updated: 1, unchanged: 1, images: 1 });
+    expect(back).not.toHaveProperty('missingPictures');
+    expect(fetched).toEqual(['https://images.ctfassets.net/s/p1/team.png', 'https://images.ctfassets.net/s/d1/tunnel.png']);
+    expect(entry()).toMatchObject({ featuredImageAlt: 'The polytunnel' });
+    expect(entry().featuredImage).toBeTruthy();
+    expect(entry().body?.[1]).toMatchObject({ type: 'image', assetId: entry().featuredImage, alt: 'The polytunnel' });
+    expect(entry().source?.contentHash).toMatch(/^sha256:/);
+  });
+
   it('converts a custom REST API with the project’s converter.mjs, kept beside the source’s settings', async () => {
     const people = [
       { uid: 'u1', profile: { name: 'Cara Lee', job: 'Gardener', avatar: 'https://cdn.example/cara.png' } },

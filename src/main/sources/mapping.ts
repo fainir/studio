@@ -22,6 +22,7 @@ import {
   plainRichText,
   portableText,
   strapiBlocks,
+  unavailableContentfulAsset,
   type LinkRead
 } from './richtext';
 import { withoutArticleForms } from '@shared/richtext';
@@ -41,6 +42,7 @@ import {
   signedImageId,
   textWithoutSignatures,
   pathSigned,
+  unavailableImage,
   unsignedText,
   unsignedUrl,
   type SourceImageRef,
@@ -261,6 +263,7 @@ function imageName(v: unknown): string | undefined {
  * it is (stableImageId). A reference an adapter already made is kept as it is, its identity the adapter's.
  */
 export function imageRef(v: unknown, alt?: string): SourceImageRef | undefined {
+  if (isImageRef(v) && v.$image.unavailable) return unavailableImage(v.$image.id!);
   if (isImageRef(v)) {
     const { url, name, alt: own } = v.$image;
     // One given no ID is known by its address, as a mapped one is.
@@ -274,11 +277,29 @@ export function imageRef(v: unknown, alt?: string): SourceImageRef | undefined {
   const attachments = airtableAttachments(v);
   if (attachments) v = airtablePicture(attachments);
   const url = imageUrl(v);
-  if (!url) return undefined;
+  if (!url) {
+    // A Contentful asset named but given no file (#5661): a picture the sync leaves out, and says so.
+    const gone = unavailableContentfulAsset(v);
+    return gone ? unavailableImage(gone) : undefined;
+  }
   const given = alt ?? imageAlt(v);
   const id = stableImageId(v, url);
   const name = imageName(v);
   return { $image: { url, ...(id ? { id } : {}), ...(name ? { name } : {}), ...(given ? { alt: given } : {}) } };
+}
+
+/** The end of a path to a Contentful asset's file address, read from the asset. */
+const CONTENTFUL_FILE_URL = '.fields.file.url';
+
+/**
+ * A picture Contentful names but gives no file for (#5661), when `path` reads a Contentful asset's file address
+ * (`fields.photo.fields.file.url`) and finds none: the asset at the start of the path, a link Contentful could not
+ * resolve or an asset with no file. Undefined for anything else, so a path that finds nothing stays nothing.
+ */
+function unavailableAt(item: unknown, path: string | undefined): SourceImageRef | undefined {
+  if (!path?.endsWith(CONTENTFUL_FILE_URL) || path.length === CONTENTFUL_FILE_URL.length) return undefined;
+  const gone = unavailableContentfulAsset(readPath(item, path.slice(0, -CONTENTFUL_FILE_URL.length)));
+  return gone ? unavailableImage(gone) : undefined;
 }
 
 /**
@@ -694,7 +715,7 @@ export function mapRecord(
   if (author?.trim()) r.author = oneLine(author, 80);
   const excerpt = text(at('excerpt'));
   if (excerpt?.trim()) r.excerpt = oneLine(excerpt, 320);
-  const image = at('featuredImageUrl');
+  const image = at('featuredImageUrl') ?? unavailableAt(item, mapping.featuredImageUrl);
   if (image !== undefined && image !== null && image !== '') {
     const alt = text(at('featuredImageAlt'));
     const ref = imageRef(image, alt?.trim() ? oneLine(alt, TEXT_LIMITS.imageAlt) : undefined);
@@ -766,7 +787,7 @@ export function mapRecord(
       continue;
     }
     const kind = kindOf(fields[field]);
-    const raw = readPath(item, m);
+    const raw = readPath(item, m) ?? (kind === 'image' ? unavailableAt(item, m) : undefined);
     // A source that leaves out a checkbox not ticked (omitsFalse) says false by leaving one of its fields out, never "the
     // field's default". A path into a field's value (fields.Photo[0].x) says nothing of a checkbox.
     const steps = omitsFalse && kind === 'boolean' && raw === undefined ? pathSteps(m) : null;

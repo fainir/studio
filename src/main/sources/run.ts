@@ -520,6 +520,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     const seen = new Set<string>();
     for (const r of records)
       for (const img of recordImages(r, fields)) {
+        // One the source names but gives no file for (#5661) has no address to check: a sync leaves it out.
+        if (img.unavailable) continue;
         // By identity: an address known as no web address in one place may be a picture to fetch in another.
         if (seen.has(imageKey(img))) continue;
         seen.add(imageKey(img));
@@ -559,6 +561,12 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   let answered = false;
   let total = 0;
   for (const [key, img] of wanted) {
+    // A picture the source names but gives no file for (#5661, a Contentful asset not published) is left out as one
+    // that will not load is, never fetched: it has no address, and says nothing of whether any host answers.
+    if (img.unavailable) {
+      missing.push(key);
+      continue;
+    }
     const refused = refusal(img);
     if (refused) return failed('image', refused);
     if (sent !== null && !(texts ??= textsOf(sent)).has(img.url))

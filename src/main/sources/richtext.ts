@@ -8,7 +8,14 @@ import type { LinkValue, RichBlock, RichImageBlock, RichListBlock, RichSpan, Ric
 import { cleanBlocks, cleanSpans, isTelephone, MAX_LIST_DEPTH } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
-import { derivedImageId, TEXT_IMAGE, textImageAsset, unreadableImageId, unsignedText } from './protocol';
+import {
+  derivedImageId,
+  TEXT_IMAGE,
+  textImageAsset,
+  unavailableTextImage,
+  unreadableImageId,
+  unsignedText
+} from './protocol';
 
 type CfNode = { nodeType?: unknown; value?: unknown; marks?: unknown; data?: unknown; content?: unknown };
 
@@ -144,6 +151,25 @@ function cfListItems(list: CfNode, depth: number, read: LinkRead): RichSpan[][] 
 }
 
 /**
+ * Who a Contentful asset is, as a picture (`contentful:` and its ID), when it is one Contentful names but gives no file
+ * for (#5661): a link the Delivery API could not resolve (an asset in draft, or unpublished, while entries still use
+ * it), or an asset whose file has no address (an upload never finished). Undefined for anything else, an asset with a
+ * file included, and one that says it is no picture.
+ */
+export function unavailableContentfulAsset(v: unknown): string | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const { sys, fields } = v as { sys?: { type?: unknown; linkType?: unknown; id?: unknown }; fields?: unknown };
+  if (!sys || typeof sys !== 'object' || typeof sys.id !== 'string' || !sys.id || sys.id.length > 256) return undefined;
+  if (sys.type === 'Link') return sys.linkType === 'Asset' ? `contentful:${sys.id}` : undefined;
+  if (sys.type !== 'Asset') return undefined;
+  const file = fields && typeof fields === 'object' ? (fields as { file?: unknown }).file : undefined;
+  const f = file && typeof file === 'object' && !Array.isArray(file) ? (file as { url?: unknown; contentType?: unknown }) : {};
+  if (typeof f.url === 'string' && f.url.trim()) return undefined;
+  if (typeof f.contentType === 'string' && !f.contentType.startsWith('image/')) return undefined;
+  return `contentful:${sys.id}`;
+}
+
+/**
  * A Contentful Rich Text document as an entry's text. Anything that is no document (a plain string a field holds
  * instead) is read as paragraphs of plain text.
  */
@@ -176,6 +202,11 @@ export function contentfulRichText(doc: unknown, read: LinkRead = { dropped: 0 }
         const isImage = asset?.fields?.file?.contentType === undefined || String(asset.fields.file.contentType).startsWith('image/');
         const alt = [asset?.fields?.description, asset?.fields?.title].find((t): t is string => typeof t === 'string' && !!t.trim()) ?? '';
         if (/^https?:\/\//i.test(url) && isImage) blocks.push({ type: 'image', assetId: `${TEXT_IMAGE}${url}`, alt });
+        else {
+          // One Contentful names but gives no file for (#5661) keeps its place, so the sync leaves it out and says so.
+          const gone = url ? undefined : unavailableContentfulAsset(asset);
+          if (gone) blocks.push({ type: 'image', assetId: unavailableTextImage(gone), alt: '' });
+        }
       } else if (type === 'embedded-entry-block' || type === 'hr') continue;
       else walk(n.content, depth + 1);
     }
