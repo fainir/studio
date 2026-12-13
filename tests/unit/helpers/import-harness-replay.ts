@@ -33,9 +33,12 @@ import { EngineError } from '@engine/tree';
 import { sourceSyncRefusal } from '@engine/sources';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { createSyncRunner, syncFailureMessage, type SyncRunner } from '../../../src/main/sources/client';
+import type { ImageFetcher } from '../../../src/main/sources/run';
 import { createFetchImage, SYNC_PICTURES } from '../../../src/main/sources/fetch-image';
+import { imageKey, recordImages } from '../../../src/main/sources/protocol';
+import { INCOMPLETE } from '../../../src/main/sources/reconcile';
 import type { SecretStore } from '../../../src/main/sources/secrets';
-import { readSecretNames, syncSource, type SyncDeps, type SyncSession } from '../../../src/main/sources/sync';
+import { fieldKinds, readSecretNames, syncSource, type SyncDeps, type SyncSession } from '../../../src/main/sources/sync';
 import { COLLECTION, importImage, inProcessWorker, NAME, SOURCE } from '../../../scripts/import-corpus/sync-rig';
 import { CORPUS, type CorpusReplay, type ReplayOutcome, type ReplayVariant } from './import-corpus';
 import { crashed, HarnessFailure, READ_LIMIT_MS } from './import-harness';
@@ -196,10 +199,16 @@ export async function replayChecker(entry: CorpusReplay, dir = join(CORPUS, entr
     throw e;
   }
   // As the worker fetches a sync's pictures (worker.ts), on the replay's network.
+  const fetchPicture = createFetchImage(replay.safeFetch, { expect: SYNC_PICTURES });
+  /** The address of each picture the last sync's worker fetched, as it asked for it, before any redirect. */
+  const picturesFetched: string[] = [];
   const worker = inProcessWorker({
     fetch: replay.fetch,
     safeFetch: replay.safeFetch,
-    fetchImage: createFetchImage(replay.safeFetch, { expect: SYNC_PICTURES })
+    fetchImage: (...args: Parameters<ImageFetcher>) => {
+      picturesFetched.push(args[0]);
+      return fetchPicture(...args);
+    }
   });
   const runner = createSyncRunner(worker.spawn);
   /** Every runner a case made, so a case that ran past its test's time is stopped before the next starts. */
@@ -238,6 +247,7 @@ export async function replayChecker(entry: CorpusReplay, dir = join(CORPUS, entr
   /** Sync `c` from capture `capture` of the set, with `fault` on its exchange at `at`. */
   const sync = async (c: Case, capture: string, fault?: { kind: ReplayFault; at: number; afterMs?: number }) => {
     replay.play(capture, fault);
+    picturesFetched.length = 0;
     const before = {
       state: c.session.state,
       revision: c.session.revision,
@@ -287,17 +297,40 @@ export async function replayChecker(entry: CorpusReplay, dir = join(CORPUS, entr
   };
   type Synced = Awaited<ReturnType<typeof sync>>;
 
-  /** Every exchange of `capture` was asked for, but those of `pictures`, which none was. */
-  const everyExchangeAsked = (capture: string, what: string, pictures = new Set<number>()) => {
+  /**
+   * Every exchange of `capture` was asked for, but those of `pictures`, which none was: none but `again`, the pictures of
+   * the records an earlier sync left a picture out of (#5636), which the worker fetches again, each once, by the
+   * address the record shows it at (where it goes from there, a redirect, is the replay's to answer).
+   */
+  const everyExchangeAsked = (capture: string, what: string, pictures = new Set<number>(), again?: readonly string[]) => {
     const asked = new Set(replay.asked.map((a) => a.matched));
     const missed = replay
       .capture(capture)
       .flatMap((x, i) => (asked.has(i) || pictures.has(i) ? [] : [`${x.request.method} ${x.request.path}`]));
     expect(missed, `exchanges of ${capture} ${what} never asked for`).toEqual([]);
-    expect(
-      replay.asked.filter((a) => a.matched !== null && pictures.has(a.matched)).map((a) => a.url),
-      `pictures ${what} fetched again`
-    ).toEqual([]);
+    if (!again) return;
+    expect([...picturesFetched].sort(), `pictures ${what} fetched again`).toEqual([...again].sort());
+    if (!again.length)
+      expect(
+        replay.asked.filter((a) => a.matched !== null && pictures.has(a.matched)).map((a) => a.url),
+        `pictures ${what} asked for again`
+      ).toEqual([]);
+  };
+
+  /**
+   * The pictures shown by the records whose entries in `state` were written without one (#5636), by their addresses:
+   * each picture once, at the first address it is shown at, read with the collection's fields as the worker reads them.
+   */
+  const incompletePictures = (state: ProjectState): string[] => {
+    const reply = worker.replies.at(-1);
+    if (!reply?.ok) return [];
+    const entries = entriesOf(state);
+    const kinds = fieldKinds(state, COLLECTION);
+    const urls = new Map<string, string>();
+    for (const r of reply.records)
+      if (entries.get(r.externalId)?.source?.contentHash?.startsWith(INCOMPLETE))
+        for (const img of recordImages(r, kinds)) if (img.url && !urls.has(imageKey(img))) urls.set(imageKey(img), img.url);
+    return [...urls.values()];
   };
 
   /** A new project, synced from the baseline: check 1, and how many entries it made. */
@@ -378,10 +411,11 @@ export async function replayChecker(entry: CorpusReplay, dir = join(CORPUS, entr
    * comes after every other page was read.
    */
   const lastChanged = () => {
-    const at = replay.capture('changed.json').findLastIndex((x) => {
-      const type = Object.entries(x.response.headers ?? {}).find(([h]) => h.toLowerCase() === 'content-type')?.[1] ?? '';
-      return x.response.status >= 200 && x.response.status < 300 && !/^image\//i.test(type);
-    });
+    // A page of records is kept as JSON or XML, and a picture as a placeholder of its kind or, refused for what it is,
+    // with no body at all (recorder.ts), whatever type it was sent as.
+    const at = replay
+      .capture('changed.json')
+      .findLastIndex((x) => x.response.status >= 200 && x.response.status < 300 && /\.(json|xml)$/.test(x.response.body ?? ''));
     if (at < 0) throw new HarnessFailure(`${label}’s changed.json has no page of records to add a fault to.`);
     return at;
   };
@@ -392,9 +426,10 @@ export async function replayChecker(entry: CorpusReplay, dir = join(CORPUS, entr
       // Check 4: the same replies again, asked again with what the project saved of them.
       const synced = c.session.state;
       const saved = Object.fromEntries([...entriesOf(synced)].map(([id, e]) => [id, e.source!.contentHash]));
+      const again = incompletePictures(synced);
       const same = await sync(c, 'baseline.json');
       if (!same.result.ok) throw new Error(`${same.what} again failed: ${same.result.message}`);
-      everyExchangeAsked('baseline.json', 'a second sync', c.pictures);
+      everyExchangeAsked('baseline.json', 'a second sync', c.pictures, again);
       expect(worker.requests.at(-1)?.known, `the hashes ${same.what} again was sent`).toEqual(saved);
       expect(same.result, `what syncing ${label} again changed`).toMatchObject({
         created: 0,

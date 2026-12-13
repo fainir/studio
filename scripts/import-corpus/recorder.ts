@@ -129,11 +129,25 @@ function recordingNetwork(net: { fetch: Fetch; safeFetch: SafeFetch }) {
     /** Each address the fetch went to, the first and every redirect's, as safe-fetch checks it before it asks. */
     const hops: string[] = [];
     const checkHop = options.checkHop;
+    const checkType = options.checkType;
+    /**
+     * The type of the reply that passed the status check (safe-fetch's core asks the caller about it there): a reply that
+     * came, though one then refused for its type or its first bytes (`checkType`, `expect`) is given no status.
+     */
+    let answeredType: string | undefined;
+    /** Whether `checkType` itself refused that type, which the replay's same type is refused for again. */
+    let typeRefused = false;
     const got = await net.safeFetch(url, {
       ...options,
       checkHop: (to, from) => {
         const refused = checkHop ? checkHop(to, from) : null;
         if (refused === null) hops.push(withoutFragment(to.href));
+        return refused;
+      },
+      checkType: (type: string) => {
+        answeredType = type;
+        const refused = checkType ? checkType(type) : null;
+        typeRefused = !!refused;
         return refused;
       },
       ...(sink
@@ -160,6 +174,18 @@ function recordingNetwork(net: { fetch: Fetch; safeFetch: SafeFetch }) {
       }));
     };
     if (!got.ok) {
+      // A reply refused for what it is (an SVG or a HEIC where a sync takes neither) passed the status check first, so it
+      // was a success. The replay answers it with its type and no body, which is refused again, for its type or, where
+      // the caller takes no empty file (a picture), for its first bytes; none of it was used. A caller that takes an
+      // empty file (a CSV) would read the stand-in as one, so its refused reply is kept as no reply at all.
+      if (
+        got.code === 'unsupported-content' &&
+        answeredType !== undefined &&
+        (typeRefused || (options.expect !== undefined && !options.expect.includes('empty')))
+      ) {
+        log[at] = chain({ status: 200, responseHeaders: { 'content-type': answeredType }, bytes: Buffer.alloc(0) });
+        return got;
+      }
       // A reply that came, as it came; a fetch that got none (a name not found, a connection refused) has none to keep.
       if (got.status !== undefined)
         log[at] = chain({

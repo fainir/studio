@@ -197,6 +197,68 @@ describe('recording a connected source’s replies', () => {
     }
   });
 
+  it('keeps a picture refused for its type as the reply it was, so the set replays the sync that left it out', async () => {
+    // A local Ghost's SVG logo, and a HEIC on GitHub, which sends it untyped: each refused by its first bytes, which a
+    // sync takes neither of, and given no status by safe-fetch.
+    const posts = [
+      { image: '/content/images/logo.svg', type: 'image/svg+xml', bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
+      { image: '/pictures/packet-bean.heic', type: 'application/octet-stream', bytes: Buffer.from('000000186674797068656963', 'hex') }
+    ];
+    const server = createServer((req: IncomingMessage, res) => {
+      const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const url = new URL(String(req.headers[ASKED] ?? `${origin}${req.url}`));
+      if (url.pathname === '/ghost/api/content/posts/') {
+        if (url.searchParams.get('key') !== KEY) return void res.writeHead(401).end();
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        return void res.end(
+          JSON.stringify({
+            posts: posts.map((p, i) => ({
+              id: `6750a0c1e4b0a1b2c3d4e61${i}`,
+              title: `Post ${i}`,
+              slug: `post-${i}`,
+              html: '<p>Hello.</p>',
+              feature_image: `${origin}${p.image}`,
+              visibility: 'public',
+              published_at: '2026-12-01T08:00:00.000Z',
+              updated_at: '2026-12-01T08:00:00.000Z',
+              tags: [],
+              authors: []
+            })),
+            meta: { pagination: { page: 1, limit: 100, pages: 1, total: posts.length } }
+          })
+        );
+      }
+      const p = posts.find((x) => x.image === url.pathname);
+      if (p) return void res.writeHead(200, { 'content-type': p.type }).end(p.bytes);
+      res.writeHead(404).end();
+    });
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+    const settings = ghostSettings(`http://127.0.0.1:${port}`);
+    const recorded = await recordSource({
+      ...settings,
+      secrets: { 'ghost-key': KEY },
+      captures: ['baseline'],
+      fetch: globalThis.fetch as unknown as Fetch,
+      safeFetch: testNetwork({ port }).fetch
+    });
+    expect(recorded[0].result).toMatchObject({ ok: true, created: 2 });
+    const scrub = scrubber({ secrets: { 'ghost-key': KEY }, replace: [[`http://127.0.0.1:${port}`, STAND_IN]] });
+    const dir = tempDir('refused-pictures-');
+    for (const [file, bytes] of await replySetFiles(recorded, scrub)) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), bytes);
+    }
+    // Each asked once and answered with its type and no body, since none of it was used.
+    const pictures = capture(dir, 'baseline.json').exchanges.filter((x) => String(x.request.path) !== '/ghost/api/content/posts/');
+    expect(pictures.map((x) => [x.request.path, x.response])).toEqual(
+      posts.map((p) => [p.image, { status: 200, headers: { 'content-type': p.type } }])
+    );
+    const draft = manifestDraft('ghost/refused', settings, recorded, scrub);
+    expect((await replayProblems(dir, draft, recorded)).problems).toEqual([]);
+  });
+
   it('writes a relative redirect to a signed address whole and unsigned, the request it leads to the same', async () => {
     const heard: Heard[] = [
       {

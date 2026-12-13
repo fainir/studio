@@ -1,0 +1,30 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/ghost/api/content/posts/",
+        "query": {
+          "include": "tags,authors",
+          "formats": "html",
+          "filter": "visibility:public",
+          "limit": "100",
+          "page": "1",
+          "key": "${secret:ghost-key}"
+        },
+        "headers": {
+          "accept-version": "v5.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"c018-aiEho7biznWCuvbAqaoVKB5hyIc\""
+        },
+        "body": "bodies/empty-1.json"
+      }
+    }
+  ]
+}

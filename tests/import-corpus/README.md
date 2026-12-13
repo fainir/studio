@@ -125,7 +125,7 @@ Where no published suite covers a platform, its seed is made by hand from the re
 Each platform's seed is in a folder of its own, with a README on how it was made and what the platform couldn't hold:
 
 - `framer/`: six pages of the site built in Framer, saved with their pictures from its `framer.app` address and read by that address.
-- `ghost/`: how to make the local Ghost that its replies are recorded from, with `scripts/import-corpus/ghost-seed.ts`.
+- `ghost/`: how to make the local Ghost that its replies are recorded from, with `scripts/import-corpus/ghost-seed.ts`, and `ghost/reference/`, the recording.
 - `notion/`: Notion's Markdown & CSV export of a database of the posts, its view's file and its `_all` file, each read with the `webflow-csv` reader, the records check that maps a CSV's columns the way Import's review suggests.
 - `squarespace/`: Squarespace's WordPress export.
 - `strapi/`: how to make the local Strapi 5 the Strapi seed's replies are recorded from (`scripts/import-corpus/strapi-seed.ts`).
