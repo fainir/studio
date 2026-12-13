@@ -329,6 +329,30 @@
       }
     },
     {
+      "path": "tests/import-corpus/notion/Posts 434e45048dd081c3ae46f7b80f92585b.csv",
+      "reader": "webflow-csv",
+      "expect": {
+        "webflow": false,
+        "entries": 12,
+        "published": 12,
+        "drafts": 0,
+        "richText": 0,
+        "pictures": 0
+      }
+    },
+    {
+      "path": "tests/import-corpus/notion/Posts 434e45048dd081c3ae46f7b80f92585b_all.csv",
+      "reader": "webflow-csv",
+      "expect": {
+        "webflow": false,
+        "entries": 15,
+        "published": 12,
+        "drafts": 3,
+        "richText": 0,
+        "pictures": 0
+      }
+    },
+    {
       "path": "tests/import-corpus/webflow/Hillside Notes - Authors - 6b1da73083f5f438210f237c.csv",
       "reader": "webflow-csv",
       "expect": {
