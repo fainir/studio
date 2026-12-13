@@ -114,7 +114,7 @@ describe('the sign-in loopback listener', () => {
     // drawn in the page, its fills referring only to its own definitions (`url(#…)`).
     expect(ok.body).not.toMatch(/<script|<link|<img|src=|url\((?!#)/i);
     expect(ok.body).toMatch(/<p class="brand"><svg class="mark"[^>]*aria-hidden="true"/);
-    expect(ok.body).toContain('<title>Cloudflare sign-in received · SiteOrigin Builder</title>');
+    expect(ok.body).toContain('<title>Cloudflare sign-in received · SiteOrigin Studio</title>');
     expect(ok.headers['content-security-policy']).toMatch(/default-src 'none'/);
     expect(ok.headers['cache-control']).toBe('no-store');
     expect(ok.headers['referrer-policy']).toBe('no-referrer');
