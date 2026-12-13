@@ -112,11 +112,11 @@ describe('column layouts in Insert (#514)', () => {
     expect(BASICS.filter((b) => b.layout).map((b) => b.name)).toEqual([
       '2 columns',
       '3 columns',
-      'Twelve-column grid',
+      '4 columns',
       '5 / 7 split',
       '7 / 5 split',
       '4 / 8 sidebar',
-      '4 columns',
+      'Twelve-column grid',
       'Bento grid',
       'Row',
       'Grid'

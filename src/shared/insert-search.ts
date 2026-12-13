@@ -81,11 +81,15 @@ export interface Basic {
   tags: string;
 }
 
+/** The group a + lists the column layouts under (Basic.layout), drawn as a grid of their sketches while nothing is searched (#5670). */
+export const COLUMN_LAYOUTS = 'Column layouts';
+
 /**
  * Basic elements. A list is rich text that starts as a list, so its items are edited like any prose. The column
- * layouts lead: a Grid that starts with two or three empty columns, the twelve-track starters (a full-width cell, the
- * 5 / 7 and 7 / 5 splits, a sidebar beside the main column, four columns), a bento grid, then the Row and Grid to
- * arrange content by hand. A Card groups a heading, its text and a button in one padded box.
+ * layouts lead, even columns before uneven ones (#5670): a Grid that starts with two, three or four empty columns, the
+ * 5 / 7 and 7 / 5 splits and a sidebar beside the main column (twelve-track starters), a full-width cell on twelve
+ * tracks, a bento grid, then the Row and Grid to arrange content by hand. A Card groups a heading, its text and a
+ * button in one padded box.
  */
 export const BASICS: Basic[] = [
   {
@@ -107,12 +111,12 @@ export const BASICS: Basic[] = [
     layout: true
   },
   {
-    id: 'grid-12',
+    id: 'columns-4',
     primitive: 'grid',
-    starter: 'grid-12',
-    name: 'Twelve-column grid',
-    icon: 'grid-3x3',
-    tags: '12 twelve column 12-column twelve-column grid tracks layout spans',
+    starter: 'columns-4',
+    name: '4 columns',
+    icon: 'columns-4',
+    tags: 'four columns 4-column four-column 4 col quarters twelve layout grid side by side',
     layout: true
   },
   {
@@ -143,12 +147,12 @@ export const BASICS: Basic[] = [
     layout: true
   },
   {
-    id: 'columns-4',
+    id: 'grid-12',
     primitive: 'grid',
-    starter: 'columns-4',
-    name: '4 columns',
-    icon: 'columns-4',
-    tags: 'four columns 4-column four-column 4 col quarters twelve layout grid side by side',
+    starter: 'grid-12',
+    name: 'Twelve-column grid',
+    icon: 'grid-3x3',
+    tags: '12 twelve column 12-column twelve-column grid tracks layout spans',
     layout: true
   },
   {
