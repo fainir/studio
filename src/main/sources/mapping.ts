@@ -302,8 +302,10 @@ function unavailableAt(
   path: string | undefined,
   read: (v: unknown, path: string) => unknown = readPath
 ): SourceImageRef | undefined {
-  if (!path?.endsWith(CONTENTFUL_FILE_URL) || path.length === CONTENTFUL_FILE_URL.length) return undefined;
-  const gone = unavailableContentfulAsset(read(item, path.slice(0, -CONTENTFUL_FILE_URL.length)));
+  // A list's row that is itself the asset reads its file at `fields.file.url`.
+  const own = CONTENTFUL_FILE_URL.slice(1);
+  if (path !== own && (!path?.endsWith(CONTENTFUL_FILE_URL) || path.length === CONTENTFUL_FILE_URL.length)) return undefined;
+  const gone = unavailableContentfulAsset(path === own ? item : read(item, path.slice(0, -CONTENTFUL_FILE_URL.length)));
   return gone ? unavailableImage(gone) : undefined;
 }
 
@@ -827,14 +829,16 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
   if (typeof o.externalId === 'number') o.externalId = String(o.externalId);
   // A Contentful asset given whole (#5661) is its picture, or, unpublished, one the sync leaves out and names.
   const pictureOf = (v: unknown) => typeof v === 'string' || isImageRef(v) || isContentfulAsset(v);
-  if (pictureOf(o.featuredImage)) o.featuredImage = imageRef(o.featuredImage);
+  // An asset whose address is no picture's on the web is kept as it was given, and refused as it always was.
+  const picture = (v: unknown) => (isContentfulAsset(v) ? (imageRef(v) ?? v) : imageRef(v));
+  if (pictureOf(o.featuredImage)) o.featuredImage = picture(o.featuredImage);
   if (o.values && typeof o.values === 'object' && !Array.isArray(o.values)) {
     const values = { ...(o.values as Record<string, unknown>) };
     for (const [k, v] of Object.entries(values)) {
       if (!Object.hasOwn(fields, k)) continue;
       const kind = fields[k];
       // A picture given by its address, or as a reference with no ID, is known as a mapped one is (#5364).
-      if (kind === 'image' && pictureOf(v)) values[k] = imageRef(v);
+      if (kind === 'image' && pictureOf(v)) values[k] = picture(v);
       // A rich text field holds words only, as a mapping reads it: a section heading steps down, and pictures, code,
       // tables and rules are left as words or out.
       else if (kind === 'richtext' && Array.isArray(v)) values[k] = withoutArticleForms(v as RichText);
@@ -848,7 +852,7 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
               if (!Object.hasOwn(kind.cells, cell)) continue;
               // A cell the record has nothing for is left out, so the row gives it its default.
               if (cv === null) delete r[cell];
-              else if (kind.cells[cell] === 'image' && pictureOf(cv)) r[cell] = imageRef(cv);
+              else if (kind.cells[cell] === 'image' && pictureOf(cv)) r[cell] = picture(cv);
               else if (kind.cells[cell] === 'richtext' && Array.isArray(cv)) r[cell] = withoutArticleForms(cv as RichText);
             }
             return r;
