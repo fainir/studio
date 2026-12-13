@@ -44,8 +44,7 @@ type Manifest = {
   posts: RefPost[];
   pictures: { present: string[]; missing: string[] };
 };
-// `retitling` is the title a retitle saved and hasn't published yet, so a rerun after a failed publish can finish it.
-type Keys = { space: string; locale: string; apiKeyId?: string; delivery?: string; retitling?: string };
+type Keys = { space: string; locale: string; apiKeyId?: string; delivery?: string };
 /** What the Management API answers, as far as the script reads it. */
 type Entity = {
   sys: { id: string; version: number; publishedVersion?: number };
@@ -317,38 +316,25 @@ async function postBySlug(slug: string): Promise<Entity> {
 }
 
 async function retitle(updated: boolean): Promise<void> {
-  const k = keys();
-  const { space, locale } = k;
-  const titleOf = (post: Entity) => {
-    const title = post.fields.title?.[locale];
-    if (typeof title !== 'string') throw new Error(`${CHANGED} has no title in ${locale}.`);
-    return title;
-  };
-  let post = await postBySlug(CHANGED);
-  if (post.sys.publishedVersion === undefined) throw new Error(`${CHANGED} isn't published.`);
-  // Publishing the retitle publishes the whole entry, so edits waiting on it are left for a person, unless they are
-  // this script's own retitle, saved by a run whose publish failed: that is published to finish it.
-  if (post.sys.version !== post.sys.publishedVersion + 1) {
-    if (!k.retitling || titleOf(post) !== k.retitling)
-      throw new Error(`${CHANGED} has changes that aren't published: publish or discard them first.`);
-    await publish(space, 'entries', post.sys.id, post.sys.version);
-    post = await postBySlug(CHANGED);
-  }
-  const current = titleOf(post);
-  const title = current.replace(/ \(updated\)$/, '');
+  const { space, locale } = keys();
+  const post = await postBySlug(CHANGED);
+  // Publishing the retitle publishes the whole entry, and the script can't tell edits of its own waiting on it (a
+  // publish that failed) from anyone else's, so an entry with any is left for a person.
+  if (post.sys.publishedVersion === undefined || post.sys.version !== post.sys.publishedVersion + 1)
+    throw new Error(`${CHANGED} isn't published as it stands: publish or discard its changes in Contentful, then run this again.`);
+  const titles = post.fields.title;
+  if (typeof titles?.[locale] !== 'string') throw new Error(`${CHANGED} has no title in ${locale}.`);
+  const title = titles[locale].replace(/ \(updated\)$/, '');
   const wanted = updated ? `${title} (updated)` : title;
-  if (current !== wanted) {
-    post.fields.title![locale] = wanted;
-    saveKeys({ ...k, retitling: wanted });
-    // The entry is replaced whole, so its metadata (tags) goes back with its fields.
-    const saved = await call(`${env(space)}/entries/${post.sys.id}`, {
-      method: 'PUT',
-      version: post.sys.version,
-      json: { fields: post.fields, ...(post.metadata ? { metadata: post.metadata } : {}) }
-    });
-    await publish(space, 'entries', post.sys.id, saved.sys.version);
-  }
-  saveKeys({ ...k, retitling: undefined });
+  if (titles[locale] === wanted) return;
+  titles[locale] = wanted;
+  // The entry is replaced whole, so its metadata (tags) goes back with its fields.
+  const saved = await call(`${env(space)}/entries/${post.sys.id}`, {
+    method: 'PUT',
+    version: post.sys.version,
+    json: { fields: post.fields, ...(post.metadata ? { metadata: post.metadata } : {}) }
+  });
+  await publish(space, 'entries', post.sys.id, saved.sys.version);
 }
 
 const run: Record<string, () => Promise<void>> = {
