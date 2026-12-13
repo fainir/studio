@@ -605,6 +605,52 @@ describe('search_designs and the catalogue’s ratings (#5566)', () => {
   });
 });
 
+describe('search_designs in the Hot order (#5675)', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  /**
+   * A fresh inventory rated as `ratings` says, its `ranked` carrying each theme's launch date as the main process sends
+   * it (catalogueRanks): Meadow launched 6 days before NOW. Foundation, installed, is listed by the index first, rated,
+   * and launched long ago.
+   */
+  const hotInventory = (ratings: Record<string, number>) => {
+    const view = catalogueView('fresh');
+    view.themes = view.themes.map((t) => (t.id in ratings ? { ...t, rating: ratings[t.id] } : t));
+    view.ranked = [
+      { id: 'foundation', rating: ratings.foundation, firstPublishedAt: new Date(NOW.getTime() - 400 * DAY).toISOString() },
+      ...view.themes.map((t) => ({
+        id: t.id,
+        ...(t.rating !== undefined ? { rating: t.rating } : {}),
+        ...(t.firstPublishedAt !== undefined ? { firstPublishedAt: t.firstPublishedAt } : {})
+      }))
+    ];
+    return designInventory(view, [foundation, foundationAlt]);
+  };
+  const at = (inventory: DesignInventory, now: number, args: Record<string, unknown>) =>
+    ok(runStartupDesignTool('search_designs', JSON.stringify(args), inventory, now));
+
+  it('lifts a theme launched days ago over a better rated one among equal matches, until its lift fades', () => {
+    const inventory = hotInventory({ meadow: 8.75, foundation: 9 });
+    expect(inventory.themes.find((t) => t.id === 'meadow')?.launched).toBe(NOW.getTime() - 6 * DAY);
+    const now = NOW.getTime();
+    expect(keys(at(inventory, now, { query: 'journal' }).designs)).toEqual(['meadow/journal', 'foundation/journal']);
+    expect(keys(at(inventory, now + 30 * DAY, { query: 'journal' }).designs)).toEqual(['foundation/journal', 'meadow/journal']);
+    // The pages of one search, worked out at one time, agree.
+    const first = at(inventory, now, { query: 'journal', limit: 1 });
+    const second = at(inventory, now, { query: 'journal', limit: 1, offset: first.nextOffset });
+    expect([...keys(first.designs), ...keys(second.designs)]).toEqual(['meadow/journal', 'foundation/journal']);
+  });
+
+  it('never tells the model a launch date or a heat', () => {
+    const hot = hotInventory({ meadow: 8.75, foundation: 9 });
+    const now = NOW.getTime();
+    const told = JSON.stringify([
+      at(hot, now, { theme: 'meadow', limit: 12 }),
+      ok(runStartupDesignTool('read_design', JSON.stringify({ themeId: 'meadow', kitId: 'journal' }), hot, now))
+    ]);
+    expect(told).not.toMatch(/launched|firstPublishedAt|rating|heat/i);
+  });
+});
+
 describe('the catalogue out of reach', () => {
   it('searches a saved copy’s designs beside the installed ones, which can’t be downloaded until the catalogue is reached', () => {
     const stale = inventoryOf('stale');

@@ -1,5 +1,5 @@
 /**
- * The Themes view's order and New marks (#5149, renderer/src/lib/design-order.ts): Featured (the catalogue's featured
+ * The Themes view's order and New marks (#5149, renderer/src/lib/design-order.ts): Hot (the catalogue's featured
  * designs, then its index order, installed or not), Newest (when a design first appeared) and Name; a design New since
  * the view was last opened, or recently, and never the whole catalogue on a first run. And the record of what the view
  * has shown (design-seen.ts).
@@ -26,6 +26,7 @@ import {
   designDebut,
   designDiscovery,
   hasDesignDates,
+  hasDesignRatings,
   hasUnseenDesigns,
   listedDesignKeys,
   NEW_DESIGN_DAYS,
@@ -56,12 +57,12 @@ describe('the order of the Themes view (#5149)', () => {
   const { view, designs, discovery } = catalogue();
   const foundationKits = designs.filter((d) => d.theme.id === 'foundation');
 
-  it('leads Featured with the catalogue’s featured designs, passing over one it doesn’t show, then its index order', () => {
+  it('leads Hot with the catalogue’s featured designs, passing over one it doesn’t show, then its index order', () => {
     // In whatever order the themes come, the catalogue's order wins; each theme's kits keep their own.
     const themeIds = [...new Set(designs.map((d) => d.theme.id))].reverse();
     const shuffled = themeIds.flatMap((id) => designs.filter((d) => d.theme.id === id));
-    const sorted = sortDesigns(shuffled, 'featured', discovery);
-    expect(keys(sorted)).toEqual(keys(sortDesigns(designs, 'featured', discovery)));
+    const sorted = sortDesigns(shuffled, 'hot', discovery);
+    expect(keys(sorted)).toEqual(keys(sortDesigns(designs, 'hot', discovery)));
     expect(sorted).toHaveLength(designs.length);
     // Harbor's Gallery is featured but retired: no card, so it is passed over.
     expect(keys(sorted.slice(0, 6))).toEqual([
@@ -82,7 +83,7 @@ describe('the order of the Themes view (#5149)', () => {
   });
 
   it('never pins an installed theme above the catalogue: one it doesn’t list follows, one it does takes its place', () => {
-    const sorted = sortDesigns(designs, 'featured', discovery);
+    const sorted = sortDesigns(designs, 'hot', discovery);
     // Installed Foundation comes first in the gallery's own order, and last here: the catalogue doesn't list it.
     expect(designs[0].theme.id).toBe('foundation');
     expect(keys(sorted.slice(-foundationKits.length))).toEqual(keys(foundationKits));
@@ -96,14 +97,14 @@ describe('the order of the Themes view (#5149)', () => {
       themes: [...view.themes, listed],
       featured: [...view.featured.slice(0, 2), { theme: 'foundation', kit }, ...view.featured.slice(2)]
     });
-    expect(keys(sortDesigns(designs, 'featured', withFoundation).slice(0, 3))).toEqual([
+    expect(keys(sortDesigns(designs, 'hot', withFoundation).slice(0, 3))).toEqual([
       'atlas/conference',
       'harbor/restaurant',
       `foundation/${kit}`
     ]);
   });
 
-  it('sorts Newest by when each design first appeared, its kit’s date else its theme’s, the undated last in Featured order', () => {
+  it('sorts Newest by when each design first appeared, its kit’s date else its theme’s, the undated last in Hot order', () => {
     const sorted = sortDesigns(designs, 'newest', discovery);
     const dates = sorted.map((d) => designDebut(d, discovery));
     const dated = dates.filter((d): d is number => d !== undefined);
@@ -117,9 +118,9 @@ describe('the order of the Themes view (#5149)', () => {
     expect(designDebut(tattoo, discovery)).toBeUndefined();
     const boutique = designs.find((d) => d.key === designKey('lumen', 'boutique'))!;
     expect(designDebut(boutique, discovery)).toBe(NOW.getTime() - 30 * DAY);
-    // The undated (Juniper, Quill, Tidal and Foundation) keep the Featured order among themselves.
+    // The undated (Juniper, Quill, Tidal and Foundation) keep the Hot order among themselves.
     const undated = sorted.slice(dated.length);
-    expect(keys(undated)).toEqual(keys(sortDesigns(undated, 'featured', discovery)));
+    expect(keys(undated)).toEqual(keys(sortDesigns(undated, 'hot', discovery)));
     expect(undated.map((d) => d.key)).toContain(designKey('juniper', 'architect'));
   });
 
@@ -141,13 +142,13 @@ describe('the order of the Themes view (#5149)', () => {
   it('sorts a catalogue without discovery details sensibly: the index’s order, its installed themes after', () => {
     const plain = designDiscovery({ themes: view.themes.map(({ firstPublishedAt: _, kitDebuts: __, ...t }) => t), featured: [] });
     expect(hasDesignDates(designs, plain)).toBe(false);
-    const featured = sortDesigns(designs, 'featured', plain);
+    const featured = sortDesigns(designs, 'hot', plain);
     expect(keys(featured)).toEqual(keys([...designs.filter((d) => d.theme.id !== 'foundation'), ...foundationKits]));
-    // With no date to go by, Newest is the Featured order; Name still sorts.
+    // With no date to go by, Newest is the Hot order; Name still sorts.
     expect(keys(sortDesigns(designs, 'newest', plain))).toEqual(keys(featured));
     expect(sortDesigns(designs, 'name', plain)[0].kit.name).toBe('Accountant');
     // No catalogue at all: the designs keep the order they come in.
-    expect(keys(sortDesigns(designs, 'featured', designDiscovery(null)))).toEqual(keys(designs));
+    expect(keys(sortDesigns(designs, 'hot', designDiscovery(null)))).toEqual(keys(designs));
   });
 
   it('never dates a kit only an installed release has, whatever its theme’s date', () => {
@@ -187,8 +188,8 @@ describe('the order of the Themes view by the catalogue’s ratings (#5566)', ()
     );
 
   it('keeps the featured designs first, then puts the higher rated themes before the unrated, each in the index order on a tie', () => {
-    const plain = sortDesigns(designs, 'featured', discovery);
-    const sorted = sortDesigns(designs, 'featured', rated(ratings));
+    const plain = sortDesigns(designs, 'hot', discovery);
+    const sorted = sortDesigns(designs, 'hot', rated(ratings));
     expect(keys(sorted.slice(0, 6))).toEqual(keys(plain.slice(0, 6)));
     // 8.92 before 8.91; Lumen and Juniper rated alike keep the index's order; 0 is a rating; then the unrated in the
     // index's order, and Foundation, which the catalogue doesn't list, last: every design still there.
@@ -204,10 +205,10 @@ describe('the order of the Themes view by the catalogue’s ratings (#5566)', ()
     const own = galleryDesigns(designThemes([{ kind: 'installed', theme: pack }]));
     const all = [...designs.filter((d) => d.theme.id !== 'foundation'), ...own];
     const ranked = [{ id: 'foundation', rating: 9.9 }, ...view.themes.map((t) => ({ id: t.id }))];
-    const kept = sortDesigns(all, 'featured', designDiscovery({ ...view, ranked }));
+    const kept = sortDesigns(all, 'hot', designDiscovery({ ...view, ranked }));
     expect(kept[6].theme.id).toBe('foundation');
     const revoked = [{ theme: 'foundation', version: pack.version, digest: pack.digest, reason: 'It broke forms.' }];
-    const withdrawn = sortDesigns(all, 'featured', designDiscovery({ ...view, ranked, revoked }));
+    const withdrawn = sortDesigns(all, 'hot', designDiscovery({ ...view, ranked, revoked }));
     expect(keys(withdrawn.slice(-own.length))).toEqual(keys(own));
   });
 
@@ -217,8 +218,8 @@ describe('the order of the Themes view by the catalogue’s ratings (#5566)', ()
   });
 
   it('follows a catalogue that changes only its ratings', () => {
-    const first = byTheme(sortDesigns(designs, 'featured', rated({ tidal: 8.92, lumen: 8.91 })).slice(6));
-    const then = byTheme(sortDesigns(designs, 'featured', rated({ tidal: 8.91, lumen: 8.92 })).slice(6));
+    const first = byTheme(sortDesigns(designs, 'hot', rated({ tidal: 8.92, lumen: 8.91 })).slice(6));
+    const then = byTheme(sortDesigns(designs, 'hot', rated({ tidal: 8.91, lumen: 8.92 })).slice(6));
     expect(first.slice(0, 2)).toEqual(['tidal', 'lumen']);
     expect(then.slice(0, 2)).toEqual(['lumen', 'tidal']);
   });
@@ -228,16 +229,16 @@ describe('the order of the Themes view by the catalogue’s ratings (#5566)', ()
     const matches = await matching('publication');
     const found = filterGallery(designs, { matches });
     const d = rated({ tidal: 9 });
-    expect(keys(rankGallery(sortDesigns(found, 'featured', d, { search: true }), matches))[0]).toBe('tidal/travel-blog');
+    expect(keys(rankGallery(sortDesigns(found, 'hot', d, { search: true }), matches))[0]).toBe('tidal/travel-blog');
     // Browsing, the featured design leads.
-    expect(keys(sortDesigns(found, 'featured', d))[0]).toBe('quill/magazine');
+    expect(keys(sortDesigns(found, 'hot', d))[0]).toBe('quill/magazine');
   });
 
   it('ranks a search by how well each design matches, the higher rated first only among equal matches', async () => {
-    // As the gallery's Featured order searches (design-gallery-sort.ts): sorted as a search, then ranked.
+    // As the gallery's Hot order searches (design-gallery-sort.ts): sorted as a search, then ranked.
     const search = async (query: string, d: ReturnType<typeof rated>) => {
       const matches = await matching(query);
-      return keys(rankGallery(sortDesigns(filterGallery(designs, { matches }), 'featured', d, { search: true }), matches));
+      return keys(rankGallery(sortDesigns(filterGallery(designs, { matches }), 'hot', d, { search: true }), matches));
     };
     // Named for it: Cinder's Workshop and Lumen's Bookshop. Lumen rated above Cinder leads; Harbor, rated highest, has
     // only a Bakery for shops, which a kind of site finds and its name doesn't, so it never passes either.
@@ -246,6 +247,81 @@ describe('the order of the Themes view by the catalogue’s ratings (#5566)', ()
     expect(found.indexOf('harbor/bakery')).toBeGreaterThan(1);
     // Unrated, the index's order settles it: Cinder first.
     expect((await search('shop', discovery)).slice(0, 2)).toEqual(['cinder/workshop', 'lumen/bookshop']);
+  });
+});
+
+describe('the Hot and Top picks orders of the Themes view (#5675)', () => {
+  const { view, designs, discovery } = catalogue();
+  const now = NOW.getTime();
+  /** The catalogue as signed (Meadow launched 6 days before NOW, Harbor 400), its themes rated as `ratings` says. */
+  const rated = (ratings: Record<string, number>) =>
+    designDiscovery({ ...view, themes: view.themes.map((t) => (t.id in ratings ? { ...t, rating: ratings[t.id] } : t)) });
+  const featuredCount = 6;
+  const byTheme = (list: readonly Design[]) => [...new Set(list.map((d) => d.theme.id))];
+
+  it('lifts a theme launched days ago over a better rated established one, after the featured designs, until it fades', () => {
+    const d = rated({ harbor: 9, meadow: 8.75 });
+    const hot = sortDesigns(designs, 'hot', d, { now });
+    expect(keys(hot.slice(0, featuredCount))).toEqual(keys(sortDesigns(designs, 'hot', discovery, { now }).slice(0, featuredCount)));
+    expect(byTheme(hot.slice(featuredCount)).slice(0, 2)).toEqual(['meadow', 'harbor']);
+    // Meadow's kits keep their own order, its featured Wedding already placed.
+    const meadow = designs.filter((x) => x.theme.id === 'meadow' && x.kit.id !== 'wedding');
+    expect(keys(hot.slice(featuredCount).filter((x) => x.theme.id === 'meadow'))).toEqual(keys(meadow));
+    // Weeks later, the same catalogue is back in rating order.
+    expect(byTheme(sortDesigns(designs, 'hot', d, { now: now + 30 * DAY }).slice(featuredCount)).slice(0, 2)).toEqual(['harbor', 'meadow']);
+  });
+
+  it('orders Top picks by rating alone, with no featured designs leading and no lift for a new theme', () => {
+    const d = rated({ harbor: 9, meadow: 8.75, quill: 0 });
+    const top = sortDesigns(designs, 'top', d, { now });
+    expect(byTheme(top)).toEqual(['harbor', 'meadow', 'quill', 'atlas', 'cinder', 'lumen', 'juniper', 'tidal', 'foundation']);
+    // A theme's kits keep their own order, its featured one among them.
+    expect(keys(top.filter((x) => x.theme.id === 'harbor'))).toEqual(keys(designs.filter((x) => x.theme.id === 'harbor')));
+    expect(top).toHaveLength(designs.length);
+  });
+
+  it('offers Top picks only while some theme has a rating, a withdrawn installed release’s aside', () => {
+    expect(hasDesignRatings(designs, discovery)).toBe(false);
+    expect(hasDesignRatings(designs, rated({ quill: 0 }))).toBe(true);
+    expect(
+      hasDesignRatings(
+        designs.filter((x) => x.theme.id !== 'quill'),
+        rated({ quill: 0 })
+      )
+    ).toBe(false);
+    // Foundation installed, rated by the index; withdrawn, its release takes no rating, so it offers no Top picks.
+    const pack = { ...getTheme('foundation'), source: 'user' as const, digest: 'f'.repeat(64) };
+    const own = galleryDesigns(designThemes([{ kind: 'installed', theme: pack }]));
+    const all = [...designs.filter((x) => x.theme.id !== 'foundation'), ...own];
+    const ranked = [{ id: 'foundation', rating: 9.9 }, ...view.themes.map((t) => ({ id: t.id }))];
+    const revoked = [{ theme: 'foundation', version: pack.version, digest: pack.digest, reason: 'It broke forms.' }];
+    expect(hasDesignRatings(all, designDiscovery({ ...view, ranked }))).toBe(true);
+    expect(hasDesignRatings(all, designDiscovery({ ...view, ranked, revoked }))).toBe(false);
+    // Nor does Top picks lead with it while some other theme is rated.
+    const quillRated = ranked.map((t) => (t.id === 'quill' ? { ...t, rating: 1 } : t));
+    const top = sortDesigns(all, 'top', designDiscovery({ ...view, ranked: quillRated, revoked }), { now });
+    expect(top[0].theme.id).toBe('quill');
+    expect(keys(top.slice(-own.length))).toEqual(keys(own));
+  });
+
+  it('ranks a Top picks search by how well each design matches, the higher rated first only among equal matches', async () => {
+    // As the gallery searches in Top picks (design-gallery-sort.ts): sorted as a search, then ranked.
+    const labels = SITE_TYPES.map((t) => t.charAt(0).toUpperCase() + t.slice(1));
+    const matches = galleryMatches(
+      await searchDesigns(
+        galleryThemes(designs).map((t) => t.choice),
+        'shop',
+        labels
+      )
+    );
+    const search = (d: ReturnType<typeof rated>) =>
+      keys(rankGallery(sortDesigns(filterGallery(designs, { matches }), 'top', d, { search: true, now }), matches));
+    // Named for it, Cinder's Workshop and then Lumen's Bookshop, by rating; Harbor's Bakery, rated highest but found
+    // only by its kind of site, after both.
+    const found = search(rated({ harbor: 9.9, cinder: 8.91, lumen: 2 }));
+    expect(found.slice(0, 2)).toEqual(['cinder/workshop', 'lumen/bookshop']);
+    expect(found.indexOf('harbor/bakery')).toBeGreaterThan(1);
+    expect(search(rated({ lumen: 9 })).slice(0, 2)).toEqual(['lumen/bookshop', 'cinder/workshop']);
   });
 });
 

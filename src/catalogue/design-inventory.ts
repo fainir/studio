@@ -78,12 +78,13 @@ export interface InventoryTheme {
   /** The catalogue's tags for it, when the catalogue lists it. */
   tags: string[];
   /**
-   * Its place in the catalogue's index order, and its rating there (#5566), when the catalogue lists it: an installed
-   * theme's too, by its ID, whichever release is installed. What orders it among designs found as closely as each other
-   * (inventoryRanks); never said to the model or the author.
+   * Its place in the catalogue's index order, its rating there (#5566) and when it launched there, in milliseconds
+   * (#5675), when the catalogue lists it: an installed theme's too, by its ID, whichever release is installed. What
+   * orders it among designs found as closely as each other (inventoryRanks); never said to the model or the author.
    */
   listed?: number;
   rating?: number;
+  launched?: number;
   availability: DesignAvailability;
   /** The release a site would be made from: the one installed, else the newest the catalogue offers. */
   version: string;
@@ -217,11 +218,19 @@ function installedTheme(
   };
 }
 
-/** Where the catalogue lists a theme, and its rating there, by its ID (designRanks): nothing when it doesn't list it. */
-function catalogued(ranks: DesignRanks, id: string): Pick<InventoryTheme, 'listed' | 'rating'> {
+/**
+ * Where the catalogue lists a theme, its rating and when it launched there, by its ID (designRanks): nothing when it
+ * doesn't list it.
+ */
+function catalogued(ranks: DesignRanks, id: string): Pick<InventoryTheme, 'listed' | 'rating' | 'launched'> {
   const listed = ranks.themes.get(id);
   const rating = ranks.ratings.get(id);
-  return { ...(listed !== undefined ? { listed } : {}), ...(rating !== undefined ? { rating } : {}) };
+  const launched = ranks.launches.get(id);
+  return {
+    ...(listed !== undefined ? { listed } : {}),
+    ...(rating !== undefined ? { rating } : {}),
+    ...(launched !== undefined ? { launched } : {})
+  };
 }
 
 /** A theme the catalogue offers, from what the release a site would be made from lists. */
@@ -344,7 +353,7 @@ export function designInventory(
 
 /**
  * The shared order's ranks (catalogue/design-priority.ts) of an inventory's designs: its featured designs, and its
- * themes' places in the catalogue and ratings there, for an installed theme as for one the catalogue offers.
+ * themes' places in the catalogue, ratings and launches there, for an installed theme as for one the catalogue offers.
  */
 export function inventoryRanks(inventory: Pick<DesignInventory, 'themes' | 'featured'>): DesignRanks {
   const featured = new Map<string, number>();
@@ -354,11 +363,13 @@ export function inventoryRanks(inventory: Pick<DesignInventory, 'themes' | 'feat
   });
   const themes = new Map<string, number>();
   const ratings = new Map<string, number>();
+  const launches = new Map<string, number>();
   for (const t of inventory.themes) {
     if (t.listed !== undefined && !themes.has(t.id)) themes.set(t.id, t.listed);
     if (t.rating !== undefined && !ratings.has(t.id)) ratings.set(t.id, t.rating);
+    if (t.launched !== undefined && !launches.has(t.id)) launches.set(t.id, t.launched);
   }
-  return { featured, themes, ratings };
+  return { featured, themes, ratings, launches };
 }
 
 /**

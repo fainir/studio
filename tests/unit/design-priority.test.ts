@@ -89,7 +89,15 @@ describe('the shared order of designs (#5566)', () => {
       'low/three'
     ]);
     // An order chosen by hand leaves ratings out: its ties keep the featured and index order.
-    expect(sorted(all, ranks, { rated: false })).toEqual(['low/two', 'mid/one', 'low/one', 'low/three', 'high/one', 'high/two', 'mid/two']);
+    expect(sorted(all, ranks, { order: 'settled' })).toEqual([
+      'low/two',
+      'mid/one',
+      'low/one',
+      'low/three',
+      'high/one',
+      'high/two',
+      'mid/two'
+    ]);
   });
 
   it('reads nothing into a catalogue it doesn’t have, or a rating that isn’t a number', () => {
@@ -104,6 +112,16 @@ describe('the shared order of designs (#5566)', () => {
     });
     expect([...odd.ratings]).toEqual([['b', 3]]);
     expect(designKey('a', 'one')).toBe('a\none');
+  });
+
+  it('reads each theme’s launch date from the index’s full list when it has one, passing over a date that isn’t one (#5675)', () => {
+    const ranks = designRanks({
+      themes: [{ id: 'a', firstPublishedAt: '2026-01-01T00:00:00Z' }],
+      ranked: [{ id: 'b', rating: 7, firstPublishedAt: '2026-12-01T00:00:00Z' }, { id: 'a', firstPublishedAt: 'not a date' }, { id: 'c' }],
+      featured: []
+    });
+    expect([...ranks.launches]).toEqual([['b', Date.parse('2026-12-01T00:00:00Z')]]);
+    expect(designRanks(null).launches.size).toBe(0);
   });
 
   it('follows a catalogue that only changes its ratings', () => {

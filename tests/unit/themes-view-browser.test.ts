@@ -542,7 +542,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await expect.poll(focused).toBe('Search theme designs');
     expect(await page.getByRole('group', { name: 'Kind of site' }).count()).toBe(0);
     expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
-    // A showcase of a few is read at a glance in the order it is offered (#5149): no sort, the installed theme's Featured.
+    // A showcase of a few is read at a glance in the order it is offered (#5149): no sort, the installed theme's own order.
     expect(await page.getByRole('combobox', { name: 'Sort designs' }).count()).toBe(0);
     expect(await cards()).toEqual(kitNames);
     // Its lede says how many designs, from which theme.
@@ -832,21 +832,28 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     expect(first!.y + first!.height).toBeLessThan(800);
   });
 
-  it('sorts Featured, Newest and Name, marks the New designs, and records the ones it has shown (#5149)', async () => {
+  it('sorts Hot, Newest, Top picks and Name, marks the New designs, and records the ones it has shown (#5149, #5675)', async () => {
     // The signed catalogue as of now, so its recent designs are recent for the page's clock too.
     const now = new Date();
     const signed = galleryCatalogue(now).index;
     const app = { version: '0.1.0', format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION };
-    const current = catalogueEntries(signed, app, now, { packs: [], committed: new Set() });
+    // Tidal, rated and undated, is the catalogue's top pick.
+    const current = catalogueEntries(signed, app, now, { packs: [], committed: new Set() }).map((t) =>
+      t.id === 'tidal' ? { ...t, rating: 9 } : t
+    );
     await open({ installed: [foundation], catalogue: view(current, { featured: signed.featured ?? [] }) });
     const sort = page.getByRole('combobox', { name: 'Sort designs' });
-    expect(await sort.locator('option').allInnerTexts()).toEqual(['Featured', 'Newest', 'Name']);
-    expect(await sort.inputValue()).toBe('featured');
-    // Featured: the catalogue's featured designs in its order, the installed theme's after the catalogue's.
+    expect(await sort.locator('option').allInnerTexts()).toEqual(['Hot', 'Newest', 'Top picks', 'Name']);
+    expect(await sort.inputValue()).toBe('hot');
+    // Hot: the catalogue's featured designs in its order, then the hottest theme, the installed theme's after the
+    // catalogue's.
     await expect
-      .poll(async () => (await cards()).slice(0, 6))
-      .toEqual(['Conference', 'Restaurant', 'Magazine', 'Wedding', 'Photographer', 'Architect']);
+      .poll(async () => (await cards()).slice(0, 7))
+      .toEqual(['Conference', 'Restaurant', 'Magazine', 'Wedding', 'Photographer', 'Architect', 'Tours']);
     expect((await cards()).slice(-kitNames.length)).toEqual(kitNames);
+    // Top picks: by rating alone, with no featured designs leading.
+    await sort.selectOption({ label: 'Top picks' });
+    await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Tours', 'Surf school']);
     await sort.selectOption({ label: 'Newest' });
     await expect.poll(async () => (await cards()).slice(0, 4)).toEqual(['Studio', 'Wedding', 'Bakery', 'Conference']);
     await sort.selectOption({ label: 'Name' });
@@ -893,14 +900,14 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await page.locator('#opener').click();
     await themes().waitFor();
     await expect.poll(async () => (await fresh()).sort()).toEqual([...recent, 'Quay'].sort());
-    // The sort chosen before is let go of with the view: Featured again.
-    expect(await page.getByRole('combobox', { name: 'Sort designs' }).inputValue()).toBe('featured');
+    // The sort chosen before is let go of with the view: Hot again.
+    expect(await page.getByRole('combobox', { name: 'Sort designs' }).inputValue()).toBe('hot');
   });
 
   it('offers no Newest order for a catalogue without dates, and keeps the index’s order (#5149)', async () => {
     await open({ catalogue: view([HARBOR, PLAIN, ...MANY.map(({ firstPublishedAt: _, kitDebuts: __, ...t }) => t)]) });
     const sort = page.getByRole('combobox', { name: 'Sort designs' });
-    expect(await sort.locator('option').allInnerTexts()).toEqual(['Featured', 'Name']);
+    expect(await sort.locator('option').allInnerTexts()).toEqual(['Hot', 'Name']);
     // No featured designs: the catalogue's themes in its order, then the installed theme's.
     await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Café', 'Gallery']);
     expect((await cards()).slice(-kitNames.length)).toEqual(kitNames);

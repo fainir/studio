@@ -86,7 +86,7 @@ describe('the designs Welcome shows', () => {
         themes: entries.map((t) => (t.id in ratings ? { ...t, rating: ratings[t.id] } : t)),
         featured: index.featured ?? []
       });
-      const sorted = sortDesigns(designs, 'featured', discovery);
+      const sorted = sortDesigns(designs, 'hot', discovery);
       const keysOf = new Set(sorted.filter((d) => discovery.featured.has(d.key)).map((d) => d.key));
       expect(keys(acrossThemes(sorted, 8, keysOf)).slice(0, 6)).toEqual(featured);
     }

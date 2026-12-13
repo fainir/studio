@@ -772,15 +772,21 @@ The editor's catalogue view carries them as the index gives them (`ThemeCatalogu
 `firstPublishedAt`, `kitDebuts` and `rating`, each release's `offers` as listed, and the view's `featured`, which is empty when
 the index has none or may not be used now; it can name designs the view doesn't offer, which a picker passes over.
 Pickers reach it through `useProjectThemes`, whose `view` is the catalogue as it was read. The Themes view sorts by it
-(#5149, `src/renderer/src/lib/design-order.ts`): Featured (the featured designs, then the rated themes, the highest
-first, then the index's order, installed or not), Newest (a kit's `kitDebuts` date; when the theme dates none of its kits, its `firstPublishedAt`; undated designs last) and Name, with
-Newest offered only while some design has a date. Featured is the order every surface that offers designs shares
+(#5149, #5675, `src/renderer/src/lib/design-order.ts`): Hot, the default (the featured designs, then the rated themes,
+the hottest first, then the index's order, installed or not), Newest (a kit's `kitDebuts` date; when the theme dates none of its kits, its `firstPublishedAt`; undated designs last), Top picks (the
+rated themes by rating alone, the highest first, then the index's order, with no featured designs leading and no lift
+for a new theme) and Name, with Newest offered only while some design has a date and Top picks only while some theme
+has a rating. A theme's heat (`src/catalogue/design-hot.ts`, a pure function of its rating, its `firstPublishedAt` and
+the clock, which builder-themes' web gallery can import) is its rating plus a lift of 1.5 on the day it launches,
+easing to nothing over 28 days: a new theme rated a little below the established ones leads them for its first weeks,
+then settles where its rating puts it. A launch date ahead of the clock counts as launching now; a theme with no date
+takes no lift. Hot is the order every surface that offers designs shares
 (`src/catalogue/design-priority.ts`): New project, Welcome (which shows the featured designs first, then a range of
 kinds of site from as many themes as fit) and the startup finder's `search_designs`. The view's `ranked` lists every
-theme the index does, in its order with its rating, also one with no release this app can use, so an installed
+theme the index does, in its order with its rating and `firstPublishedAt`, also one with no release this app can use, so an installed
 release of it keeps its place; the finder's inventory reads it as the gallery does. A search ranks by how well each
 design matches first (named for it, then the rest of its kit, then only its theme's words), and only among designs
-that match as well as each other by rating, then the index's order; in the finder a filter asks for something too, so
+that match as well as each other by heat (or under Top picks, rating), then the index's order; in the finder a filter asks for something too, so
 only browsing everything leads with the featured designs. A theme with no rating follows the rated ones in the index's
 order and stays on offer. Name and Newest leave ratings out. A design is marked New when it appeared within the last 14 days (or up to a day ahead of the clock), or
 when it wasn't among the catalogue's designs the Themes view showed the last time it was open (kept on this computer,

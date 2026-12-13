@@ -1,15 +1,15 @@
 /**
- * The order a gallery of designs is in (#5149), the same wherever the gallery is shown, so the Themes view and New
- * project's first step list the same designs in the same order under the same Sort control: Featured until another is
- * chosen, once there are two designs to order, and Newest offered while some design has a date. One that goes (the
- * designs changed) is Featured again once no check is under way, so a check that brings it back finds it as it was. A
- * search in the Featured order puts the designs it finds the closest first (rankGallery), and among those that match as
- * well as each other the higher rated theme first (#5566); an order chosen by hand (by name, newest first) is kept as
- * chosen.
+ * The order a gallery of designs is in (#5149, #5675), the same wherever the gallery is shown, so the Themes view and New
+ * project's first step list the same designs in the same order under the same Sort control: Hot until another is
+ * chosen, once there are two designs to order, Newest offered while some design has a date and Top picks while some
+ * theme has a rating. One that goes (the designs changed) is Hot again once no check is under way, so a check that brings
+ * it back finds it as it was. A search in the Hot or Top picks order puts the designs it finds the closest first
+ * (rankGallery), and among those that match as well as each other the hotter or higher rated theme first (#5566); an
+ * order by name or newest first is kept as chosen.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { rankGallery, type Design, type GalleryMatches } from './design-gallery';
-import { DESIGN_SORTS, hasDesignDates, sortDesigns, type DesignDiscovery, type DesignSort } from './design-order';
+import { DESIGN_SORTS, hasDesignDates, hasDesignRatings, sortDesigns, type DesignDiscovery, type DesignSort } from './design-order';
 
 export function useGallerySort({
   designs,
@@ -24,19 +24,25 @@ export function useGallerySort({
   checking: boolean;
   matches: GalleryMatches | null;
 }) {
-  const [chosen, setSort] = useState<DesignSort>('featured');
+  const [chosen, setSort] = useState<DesignSort>('hot');
   const options = useMemo<readonly DesignSort[]>(
-    () => (designs.length > 1 ? DESIGN_SORTS.filter((s) => s !== 'newest' || hasDesignDates(designs, discovery)) : ['featured']),
+    () =>
+      designs.length > 1
+        ? DESIGN_SORTS.filter(
+            (s) => (s !== 'newest' || hasDesignDates(designs, discovery)) && (s !== 'top' || hasDesignRatings(designs, discovery))
+          )
+        : ['hot'],
     [designs, discovery]
   );
   const gone = !options.includes(chosen);
   useEffect(() => {
-    if (!checking && gone) setSort('featured');
+    if (!checking && gone) setSort('hot');
   }, [checking, gone]);
-  const sort = gone ? 'featured' : chosen;
+  const sort = gone ? 'hot' : chosen;
   const ordered = useMemo(() => {
-    const sorted = sortDesigns(found, sort, discovery, { search: !!matches });
-    return sort === 'featured' && matches ? rankGallery(sorted, matches) : sorted;
+    // Hot is worked out at the time the order is: a new theme's lift fades over weeks, never while the gallery is open.
+    const sorted = sortDesigns(found, sort, discovery, { search: !!matches, now: Date.now() });
+    return (sort === 'hot' || sort === 'top') && matches ? rankGallery(sorted, matches) : sorted;
   }, [found, sort, discovery, matches]);
   return { sort, options, setSort, ordered };
 }

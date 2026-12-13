@@ -327,7 +327,7 @@ describe('checking the catalogue', () => {
     expect((await service.view()).ranked).toEqual([{ id: 'aurora' }]);
   });
 
-  it('ranks every theme the index lists, one this app can’t install too, and none once the index may not be used (#5566)', async () => {
+  it('ranks every theme the index lists, one this app can’t install too, with its launch date, and none once the index may not be used (#5566, #5675)', async () => {
     const i = index();
     // Borealis runs only in a later app: none of it is offered, but an installed release of it keeps its place.
     i.themes.push({
@@ -335,6 +335,7 @@ describe('checking the catalogue', () => {
       id: 'borealis',
       name: 'Borealis',
       rating: 9.5,
+      firstPublishedAt: '2026-12-01T00:00:00Z',
       releases: i.themes[0].releases.map((r, n) => ({
         ...r,
         digest: digestOf(n ? 'e' : 'f'),
@@ -349,7 +350,7 @@ describe('checking the catalogue', () => {
     expect(view.themes.map((t) => t.id)).toEqual(['aurora']);
     expect(view.ranked).toEqual([
       { id: 'aurora', rating: 0 },
-      { id: 'borealis', rating: 9.5 }
+      { id: 'borealis', rating: 9.5, firstPublishedAt: '2026-12-01T00:00:00Z' }
     ]);
     clock.now = new Date('2026-12-16T00:00:00Z');
     expect(await service.view()).toMatchObject({ state: 'expired', themes: [], featured: [] });
