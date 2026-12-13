@@ -2587,7 +2587,7 @@ describe('the Posts section and Featured post (#2626)', () => {
     expect(html('blog.featured', { items: one })).toMatch(classed('featured-post--layout-image-left'));
     expect(html('blog.featured', { items: one, variant_layout: 'standard' })).toMatch(classed('featured-post--layout-standard'));
     // Shown half the card's width beside the text, and the whole width above it.
-    expect(html('blog.featured', { items: one })).toContain('sizes="(min-width: 1280px) 584px');
-    expect(html('blog.featured', { items: one, variant_layout: 'standard' })).toContain('sizes="(min-width: 1280px) 1200px');
+    expect(html('blog.featured', { items: one })).toContain('sizes="auto, (min-width: 1280px) 584px');
+    expect(html('blog.featured', { items: one, variant_layout: 'standard' })).toContain('sizes="auto, (min-width: 1280px) 1200px');
   });
 });
