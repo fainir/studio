@@ -52,7 +52,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { createSyncRunner } = await import('../../src/main/sources/client');
 const { runSync } = await import('../../src/main/sources/run');
 const { createSecretStore } = await import('../../src/main/sources/secrets');
-const { syncSource } = await import('../../src/main/sources/sync');
+const { sampleSource, syncSource } = await import('../../src/main/sources/sync');
 const { syncedEntryId } = await import('../../src/main/sources/reconcile');
 const { copyProjectSource, exportedSourcesProblem, inProjectSource, writeExportedSources } = await import('../../src/main/export');
 const { isPrivateFileName } = await import('../../src/main/project/private-files');
@@ -1273,7 +1273,7 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     expect(await syncSource(deps, 'people')).toMatchObject({ ok: true, updated: 0, unchanged: 2 });
   });
 
-  it('brings a page’s pictures into the library by their blocks, never again for a new signature, and leaves out one that has expired (#5369, #5636)', async () => {
+  it('brings a page’s pictures into the library by their blocks, never again for a new signature, and leaves out one that has expired or has no web address (#5369, #5636, #5656)', async () => {
     const { createServer } = await import('node:http');
     const { ADAPTERS } = await import('../../src/main/sources/adapters');
     const { fetchSyncImage } = await import('../../src/main/sources/fetch-image');
@@ -1296,6 +1296,8 @@ describe('syncing a Notion data source into a project (#5367)', () => {
       read: 1,
       /** A picture put on the page above the first, when there is one. */
       added: null as string | null,
+      /** A picture Notion's Markdown import found no file for, at the relative address it writes then, when there is one. */
+      broken: null as string | null,
       /** The addresses whose signature has expired: S3 refuses them. */
       expired: new Set<string>(),
       files: {} as Record<string, Buffer>,
@@ -1348,7 +1350,18 @@ describe('syncing a Notion data source into a project (#5367)', () => {
         const blocks = [
           { object: 'block', id: 'blk-text', type: 'paragraph', has_children: false, paragraph: { rich_text: words(world.text) } },
           ...(world.added ? [image('blk-added', world.added, 'New bed')] : []),
-          image('blk-picture', world.file, 'Our garden')
+          image('blk-picture', world.file, 'Our garden'),
+          ...(world.broken
+            ? [
+                {
+                  object: 'block',
+                  id: 'blk-broken',
+                  type: 'image',
+                  has_children: false,
+                  image: { type: 'external', external: { url: world.broken }, caption: words('Polytunnel') }
+                }
+              ]
+            : [])
         ];
         send(200, { object: 'list', results: blocks, next_cursor: null, has_more: false, type: 'block' });
       });
@@ -1510,6 +1523,35 @@ describe('syncing a Notion data source into a project (#5367)', () => {
     expect(picture().assetId).toBe(first.assetId);
     expect(picture('New bed').assetId).toBe(added);
     expect(spooled()).toEqual([]);
+
+    // A picture whose file Notion's Markdown import could not find, at the relative address it writes then (#5656):
+    // never fetched, its block is left out and its page named, and the rest of the page lands.
+    world.broken = 'pictures/polytunnel.jpg';
+    world.read = 6;
+    const before = world.fetched.length;
+    expect(await syncSource(deps, 'people')).toMatchObject({
+      ok: true,
+      updated: 1,
+      missingPictures: { count: 1, records: 1, titles: ['Garden'] }
+    });
+    expect(world.fetched.slice(before)).toEqual([signed('file-3', 6), signed('file-1', 6)]);
+    expect(entry().body?.map((b) => [b.type, (b as { caption?: string }).caption])).toEqual([
+      ['p', undefined],
+      ['image', 'New bed'],
+      ['image', 'Our garden']
+    ]);
+    expect(kept()).not.toMatch(/polytunnel|\$image:/);
+    // Synced again with it still broken: said again, and the entry is left as it is; a Test predicts no change either.
+    const settled = s.revision;
+    world.read = 7;
+    expect(await syncSource(deps, 'people')).toMatchObject({
+      ok: true,
+      updated: 0,
+      unchanged: 1,
+      missingPictures: { count: 1, records: 1, titles: ['Garden'] }
+    });
+    expect(s.revision).toBe(settled);
+    expect(await sampleSource(deps, s.state, s.state.sources!.people)).toMatchObject({ ok: true, updated: 0, unchanged: 1 });
   });
 });
 

@@ -29,6 +29,9 @@ import {
   DROPPED_LINK_RECORDS,
   imageAddressProblem,
   imageKey,
+  isUnreadableImage,
+  NOT_WEB_ADDRESS,
+  UNREADABLE_ADDRESS,
   loopbackOrigin,
   MAX_DETAIL,
   MAX_IMAGE_BYTES,
@@ -502,15 +505,26 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   // computer or the local network but a source on this computer's own origin.
   const checkAddress = (url: string) =>
     holdsSecretValue(addressViews(url), secrets) ? 'a picture’s address holds a secret' : imageAddressProblem(url, own);
+  /**
+   * Why a picture is refused, or null. One known as having no web address (#5656) is never fetched: that its address
+   * is none, or none on the web, is why it is left out, while every other refusal (a secret, this computer, a sign-in)
+   * stands, whoever named it so.
+   */
+  const refusal = (img: SourceImage) => {
+    const problem = checkAddress(img.url);
+    return isUnreadableImage(img) && (problem === UNREADABLE_ADDRESS || problem === NOT_WEB_ADDRESS) ? null : problem;
+  };
   // A sample fetches no picture: it shows what a sync would write, and writes nothing. Each picture's address is
   // checked as a sync checks it, so settings whose sync could only fail are said at once.
   if (req.mode === 'sample') {
     const seen = new Set<string>();
     for (const r of records)
       for (const img of recordImages(r, fields)) {
-        if (seen.has(img.url)) continue;
-        seen.add(img.url);
-        const refused = checkAddress(img.url) ?? (deps.checkHost && !req.offline ? await deps.checkHost(img.url, own) : null);
+        // By identity: an address known as no web address in one place may be a picture to fetch in another.
+        if (seen.has(imageKey(img))) continue;
+        seen.add(imageKey(img));
+        const refused =
+          refusal(img) ?? (deps.checkHost && !req.offline && !isUnreadableImage(img) ? await deps.checkHost(img.url, own) : null);
         if (refused) return failed('image', refused);
       }
     try {
@@ -545,13 +559,19 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   let answered = false;
   let total = 0;
   for (const [key, img] of wanted) {
-    const refused = checkAddress(img.url);
+    const refused = refusal(img);
     if (refused) return failed('image', refused);
     if (sent !== null && !(texts ??= textsOf(sent)).has(img.url))
       return failed(
         'image',
         'a picture’s address that no record holds, which its converter made: an AI request syncs only pictures the records name, and Sync now in Content syncs the rest'
       );
+    // A broken picture at the source, with no web address to fetch it from (#5656): left out, saying nothing of the
+    // network.
+    if (isUnreadableImage(img)) {
+      missing.push(key);
+      continue;
+    }
     const max = Math.min(MAX_IMAGE_BYTES, MAX_IMAGES_BYTES - total);
     // The pictures before it, kept or left out, brought all one sync brings.
     if (max <= 0) return failed('too-large', 'its pictures are too large to sync');

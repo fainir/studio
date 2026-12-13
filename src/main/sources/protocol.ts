@@ -374,6 +374,10 @@ export const ownLoopbackOrigin = (own: string | null | undefined): string | unde
 /** A host written as an IPv4 address, as URL writes every spelling of one. */
 const IPV4_HOST = /^\d+\.\d+\.\d+\.\d+$/;
 
+/** Why a picture's address is refused that is no address at all, or none on the web (imageAddressProblem). */
+export const UNREADABLE_ADDRESS = 'a picture’s address cannot be read';
+export const NOT_WEB_ADDRESS = 'a picture is not at a web address';
+
 /**
  * Why a picture's address is not one a sync fetches, or null: only the web, never this computer or the local network
  * (a source cannot have the app read the author's router or another service on their machine), by the address as
@@ -386,9 +390,9 @@ export function imageAddressProblem(url: string, own?: string | null): string | 
   try {
     u = new URL(url);
   } catch {
-    return 'a picture’s address cannot be read';
+    return UNREADABLE_ADDRESS;
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'a picture is not at a web address';
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return NOT_WEB_ADDRESS;
   if (u.username || u.password) return 'a picture’s address signs in';
   const allowed = ownLoopbackOrigin(own);
   if (allowed !== undefined && u.origin === allowed) return null;
@@ -633,6 +637,19 @@ export function unsignedUrl(url: string, depth = 0): string | null {
 /** A derived picture ID: a tag and the SHA-256 of what names the picture, so it is one length whatever it is made from. */
 export const derivedImageId = (tag: string, parts: readonly unknown[]) =>
   `${tag}:${createHash('sha256').update(JSON.stringify(parts)).digest('hex')}`;
+
+/**
+ * The tag of the identity a picture is given whose address is no web address a sync could fetch it from (#5656), such
+ * as the relative one Notion's Markdown import writes for a picture it found no file for: a broken picture at the
+ * source. A sync never fetches one: it leaves it out and names its record, as it does a picture that will not load.
+ */
+const UNREADABLE_IMAGE = 'unreadable';
+
+/** The identity of a picture at `address`, which is no web address a sync could fetch it from (UNREADABLE_IMAGE). */
+export const unreadableImageId = (address: string) => derivedImageId(UNREADABLE_IMAGE, [address]);
+
+/** Whether a picture is one whose address is no web address a sync could fetch it from (UNREADABLE_IMAGE). */
+export const isUnreadableImage = (img: Pick<SourceImage, 'id'>) => img.id?.startsWith(`${UNREADABLE_IMAGE}:`) === true;
 
 /**
  * A picture's ID by its address, when the address is signed in its query (unsignedUrl): the file's own address, the

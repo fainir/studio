@@ -8,7 +8,7 @@ import type { LinkValue, RichBlock, RichImageBlock, RichListBlock, RichSpan, Ric
 import { cleanBlocks, cleanSpans, isTelephone, MAX_LIST_DEPTH } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
-import { derivedImageId, TEXT_IMAGE, textImageAsset, unsignedText } from './protocol';
+import { derivedImageId, TEXT_IMAGE, textImageAsset, unreadableImageId, unsignedText } from './protocol';
 
 type CfNode = { nodeType?: unknown; value?: unknown; marks?: unknown; data?: unknown; content?: unknown };
 
@@ -669,30 +669,48 @@ function endingList(out: RichBlock[]): string | undefined {
 const MAX_CAPTION = 300;
 
 /**
- * The web address of the file a Notion picture block shows (`block.image`): a file Notion keeps or one it links to
- * elsewhere. Undefined when it gives none a picture can be fetched from.
+ * The address a Notion picture block (`block.image`) gives for its file, as it gives it: a file Notion keeps or one it
+ * links to elsewhere. Undefined when the block names none (a file attached through Notion's API, as it is written and
+ * never read back, or no address at all), and for one too long to be an address.
  */
-export function notionPictureAddress(own: unknown): string | undefined {
+export function notionPictureGiven(own: unknown): string | undefined {
   if (!own || typeof own !== 'object' || Array.isArray(own)) return undefined;
   const kind = (own as { type?: unknown }).type;
   const at = kind === 'file' || kind === 'external' ? (own as Record<string, unknown>)[kind] : undefined;
-  const url = pictureAddress(at && typeof at === 'object' ? (at as { url?: unknown }).url : undefined);
+  const url = at && typeof at === 'object' ? (at as { url?: unknown }).url : undefined;
+  const given = typeof url === 'string' ? url.trim() : '';
+  return given && given.length <= 4096 ? given : undefined;
+}
+
+/**
+ * The web address of the file a Notion picture block shows (`block.image`). Undefined when it gives none a picture can
+ * be fetched from.
+ */
+export function notionPictureAddress(own: unknown): string | undefined {
+  const url = pictureAddress(notionPictureGiven(own));
   // An address with no host to fetch it from is none.
   return url && URL.canParse(url) && new URL(url).hostname ? url : undefined;
 }
 
 /**
  * A Notion picture (#5369) as an image block of an entry's text, the words of its caption its caption (cut to the
- * longest a caption is), or null when it gives no web address. Notion gives a picture no description of its own. A
+ * longest a caption is), or null when it names no address. One whose address is no web address (a relative one, as
+ * Notion's Markdown import writes a picture it found no file for, #5656) keeps the address it gives, known as one no
+ * sync fetches (unreadableImageId): a sync leaves it out and names its record, as it does a picture that will not load. Notion gives a picture no description of its own. A
  * file Notion keeps is at an address signed for an hour, a new one on every read: it is known by the block it is in and
  * the file's own address (its query is only the signature), so a picture read again is the same one, fetched and
  * written again only when its page changes, and a picture put in its place is another. One Notion links to elsewhere
  * is known by its address, as every source's is.
  */
 function notionImage(b: NotionBlock, own: Record<string, unknown>): RichImageBlock | null {
-  const url = notionPictureAddress(own);
+  const fetchable = notionPictureAddress(own);
+  const url = fetchable ?? notionPictureGiven(own);
   if (!url) return null;
-  const id = own.type === 'file' && typeof b.id === 'string' ? derivedImageId('notion', [b.id, url.replace(/[?#].*$/s, '')]) : undefined;
+  const id = !fetchable
+    ? unreadableImageId(url)
+    : own.type === 'file' && typeof b.id === 'string'
+      ? derivedImageId('notion', [b.id, url.replace(/[?#].*$/s, '')])
+      : undefined;
   const caption = oneLine(codeOf({ rich_text: own.caption }), MAX_CAPTION);
   return { type: 'image', assetId: textImageAsset(url, id), alt: '', ...(caption ? { caption } : {}) };
 }

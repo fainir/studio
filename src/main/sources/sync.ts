@@ -38,7 +38,17 @@ import type { SourceSyncGrant } from '@engine/sources';
 import { SyncError, syncFailureMessage, type SyncResult, type SyncRunner } from './client';
 import type { SecretStore } from './secrets';
 import type { ApprovalStore } from './approvals';
-import { DROPPED_LINK_RECORDS, SAMPLE_SIZE, withoutSignedUrls, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
+import {
+  DROPPED_LINK_RECORDS,
+  imageKey,
+  isUnreadableImage,
+  recordImages,
+  SAMPLE_SIZE,
+  withoutSignedUrls,
+  type FieldKinds,
+  type NormalizedRecord,
+  type TermNames
+} from './protocol';
 import { openSpool, type Spool } from './spool';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
 import { REDACTED, redactSecrets } from './redact';
@@ -481,7 +491,16 @@ async function readSample(
       message: `“${source.name}” could not be tested: what it sent holds one of your secrets, which is never shown or written into the project.`
     };
   const now = (deps.now ?? (() => new Date()))().toISOString();
-  const problem = syncPreflight(state, source, result.records, now, values);
+  // A Test fetches no picture, but one with no web address (#5656) every sync leaves out, and so is it here.
+  const kinds = fieldKinds(state, source.collectionId);
+  const unreadable = new Set(
+    result.records.flatMap((r) =>
+      recordImages(r, kinds)
+        .filter(isUnreadableImage)
+        .map((img) => imageKey(img))
+    )
+  );
+  const problem = syncPreflight(state, source, result.records, now, values, unreadable);
   if (problem === SECRET_IN_RECORDS)
     return { ok: false, code: 'secret', message: `“${source.name}” could not be tested: ${SECRET_IN_RECORDS}.` };
   if (problem)
@@ -493,7 +512,7 @@ async function readSample(
       ...shownTable(result.table, values),
       ...shownFeeds(result.feeds, values)
     };
-  const plan = planSourceSync(state, source, result.records, now);
+  const plan = planSourceSync(state, source, result.records, now, unreadable);
   const c = counts(plan, 0, 0) as Extract<SourceSyncResult, { ok: true }>;
   return {
     ok: true,
