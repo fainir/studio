@@ -286,6 +286,24 @@ const isName = (v: string) => standIn(v, 0).startsWith('Person-');
 
 /** Whether a personal value is a number: written over where a reply holds it as one, or as a whole string, never in text. */
 const isNumber = (v: string) => /^\d+$/.test(v);
+/**
+ * A run of digits as the number JSON reads it, where it can be one: what a reply holding it as a number gives once
+ * parsed, rounded where it is too big to hold exactly. None where a leading zero makes it text only.
+ */
+const asJsonNumber = (v: string) => (isNumber(v) && !/^0\d/.test(v) ? String(Number(v)) : undefined);
+
+/** Each `replace`, and each replaced origin also as an address writes it (`https://x:443` as `https://x`), as a request's origin is read. */
+function withOrigins(pairs: ReadonlyArray<readonly [string, string]>): Array<[string, string]> {
+  return pairs.flatMap(([from, to]): Array<[string, string]> => {
+    const canonical = originOnly(from);
+    return canonical && canonical !== from
+      ? [
+          [from, to],
+          [canonical, originOnly(to) ?? to]
+        ]
+      : [[from, to]];
+  });
+}
 
 export function scrubber(opts: ScrubOptions): Scrubber {
   const personal = new Map<string, string>();
@@ -303,16 +321,7 @@ export function scrubber(opts: ScrubOptions): Scrubber {
       return typeof v === 'string';
     })
     .flatMap(([name, v]) => withLowerEscapes(textForms(v)).map((from) => ({ from, to: `\${secret:${name}}` })));
-  // Each replaced origin also as an address writes it (`https://x:443` as `https://x`), as a request's origin is read.
-  const replacements = (opts.replace ?? []).flatMap(([from, to]): Array<[string, string]> => {
-    const canonical = originOnly(from);
-    return canonical && canonical !== from
-      ? [
-          [from, to],
-          [canonical, originOnly(to) ?? to]
-        ]
-      : [[from, to]];
-  });
+  const replacements = withOrigins(opts.replace ?? []);
   let pairs: Replacer = replacer([]);
   const rebuild = () => {
     const named = [...personal].filter(([v]) => isName(v));
@@ -359,11 +368,11 @@ export function scrubber(opts: ScrubOptions): Scrubber {
   };
   const url = (u: string) => leading(expiring.get(u) ?? unexpiring(u));
   // A `replace` of one number by another, where a reply holds it as a number (Storyblok's space ID in `spaces/me`): text
-  // passes write it over only where it is text.
+  // passes write it over only where it is text. One too big for a number to hold exactly is looked for as JSON rounds it.
   const numbers = new Map(
     (opts.replace ?? [])
-      .filter(([from, to]) => isNumber(from) && isNumber(to) && Number.isSafeInteger(Number(to)))
-      .map(([from, to]) => [from, Number(to)])
+      .filter(([from, to]) => asJsonNumber(from) !== undefined && isNumber(to) && Number.isSafeInteger(Number(to)))
+      .map(([from, to]) => [asJsonNumber(from)!, Number(to)])
   );
   const json = <T>(v: T): T => {
     const walk = (x: unknown): unknown =>
@@ -638,13 +647,18 @@ export function textProblems(label: string, text: string, values: RecordedValues
   // A number is written over only where a reply holds it as one: as text, any number may be it by chance.
   const personal = (values.personal ?? []).filter((v) => !isNumber(v));
   if (personal.some((v) => texts.some((t) => holds(t, v)))) problems.push(`${label} holds a value of the recording account's own`);
-  // What a `replace` writes over, left where a form or a number escaped it. Where its stand-in holds it
-  // (`https://cms.example.com` as `https://cms.example.com.test`), it is looked for in what is left once each stand-in is
-  // set aside.
+  // What a `replace` writes over, each origin also as an address writes it, left where a form or a number escaped it.
+  // Where its stand-in holds it (`https://cms.example.com` as `https://cms.example.com.test`), it is looked for in what
+  // is left once each stand-in is set aside. A number is one only where no digit runs on from it (`2024` isn't in
+  // `20241231`), and is also looked for as a number, as JSON reads it.
   const numbers = parsed === undefined ? [] : numbersOf(parsed);
-  const replaced = (values.replaced ?? []).filter(([from]) => from.length >= MIN_SECRET_LENGTH);
-  const leftover = (t: string, from: string, to: string) => (to.includes(from) ? t.split(to).join('\0') : t).includes(from);
-  if (replaced.some(([from, to]) => texts.some((t) => leftover(t, from, to)) || (isNumber(from) && numbers.includes(from))))
+  const replaced = withOrigins(values.replaced ?? []).filter(([from]) => from.length >= MIN_SECRET_LENGTH);
+  const leftover = (t: string, from: string, to: string) => {
+    const rest = to.includes(from) ? t.split(to).join('\0') : t;
+    return isNumber(from) ? new RegExp(`(?<!\\d)${from}(?!\\d)`).test(rest) : rest.includes(from);
+  };
+  const asNumber = (from: string) => asJsonNumber(from) !== undefined && numbers.includes(asJsonNumber(from)!);
+  if (replaced.some(([from, to]) => texts.some((t) => leftover(t, from, to)) || asNumber(from)))
     problems.push(`${label} holds a value it was told to write over`);
   // A link's credential (`?access_token=…`), whether or not the sync asks it: a placeholder, or nothing.
   const carried = new Set(

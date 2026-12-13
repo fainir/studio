@@ -553,6 +553,62 @@ describe('Storyblok rich text', () => {
     expect(storyblokRichText({ type: 'doc', content: [] })).toEqual([]);
   });
 
+  it('keeps a list under an item with no words, and a picture inside a quote where it stands', () => {
+    const p = (...content: unknown[]) => ({ type: 'paragraph', content });
+    const item = (...content: unknown[]) => ({ type: 'list_item', content });
+    const out = storyblokRichText({
+      type: 'doc',
+      content: [
+        {
+          type: 'bullet_list',
+          content: [item(p(text('First'))), item(p(), { type: 'ordered_list', content: [item(p(text('Child')))] }), item(p(text('Third')))]
+        },
+        {
+          type: 'blockquote',
+          content: [p(text('Before'), { type: 'image', attrs: { src: 'https://a.storyblok.com/f/1/q.jpg', alt: 'Q' } }, text('after'))]
+        }
+      ]
+    });
+    expect(out).toEqual([
+      { type: 'ul', items: [[{ text: 'First' }], []] },
+      { type: 'ol', items: [[{ text: 'Child' }]], depth: 1 },
+      { type: 'ul', items: [[{ text: 'Third' }]] },
+      { type: 'blockquote', spans: [{ text: 'Before' }] },
+      { type: 'image', assetId: '$image:https://a.storyblok.com/f/1/q.jpg', alt: 'Q' },
+      { type: 'blockquote', spans: [{ text: 'after' }] }
+    ]);
+  });
+
+  it('reads a Tiptap document’s own names as Storyblok’s, and a link’s odd attributes without stopping', () => {
+    const read: LinkRead = { dropped: 0 };
+    let deep: unknown = 'x';
+    for (let i = 0; i < 20000; i++) deep = [deep];
+    const out = storyblokRichText(
+      {
+        type: 'doc',
+        content: [
+          { type: 'codeBlock', attrs: { class: 'language-ts' }, content: [text('a'), { type: 'hardBreak' }, text('b')] },
+          { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [text('One')] }] }] },
+          {
+            type: 'paragraph',
+            content: [
+              text('Odd', [link('home', 'story', { uuid: deep })]),
+              text(' guide', [link(' https://example.com/guide ', 'url', { anchor: 'top' })])
+            ]
+          },
+          { type: 'horizontalRule', content: [text('never')] }
+        ]
+      },
+      read
+    );
+    expect(read.dropped).toBe(1);
+    expect(out).toEqual([
+      { type: 'pre', spans: [{ text: 'a\nb' }], lang: 'ts' },
+      { type: 'ul', items: [[{ text: 'One' }]] },
+      { type: 'p', spans: [{ text: 'Odd ' }, { text: 'guide', link: { type: 'url', target: 'https://example.com/guide#top' } }] }
+    ]);
+  });
+
   it('is what a mapped body reads a Storyblok document as, never refused as no text (#5597)', () => {
     expect(isStoryblokRichText(STORYBLOK)).toBe(true);
     expect(isStoryblokRichText({ type: 'doc' })).toBe(false);

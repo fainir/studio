@@ -123,7 +123,13 @@ async function upload(s: State, name: string, bytes: Buffer): Promise<{ id: numb
   const put = await fetch(signed.post_url, { method: 'POST', body: form });
   if (!put.ok) throw new Error(`Uploading ${name}: ${put.status} ${(await put.text()).slice(0, 300)}`);
   await call(s, 'GET', `/assets/${signed.id}/finish_upload`);
-  const back = await call<{ id: number; filename: string }>(s, 'GET', `/assets/${signed.id}`);
+  // The asset as the reply holds it, whether at its top or under `asset`.
+  const reply = await call<{ id: number; filename: string } | { asset: { id: number; filename: string } }>(
+    s,
+    'GET',
+    `/assets/${signed.id}`
+  );
+  const back = 'asset' in reply ? reply.asset : reply;
   return { id: back.id, filename: back.filename.replace(/^https:\/\/s3\.amazonaws\.com\/a\.storyblok\.com/, 'https://a.storyblok.com') };
 }
 
@@ -133,6 +139,9 @@ async function fill(): Promise<void> {
   const space = option('space');
   if (!space) throw new Error('fill needs --space <id>.');
   const s = checked({ space });
+  // A public token still tracked would be forgotten with the space it was made for, and left live.
+  if (existsSync(stateFile) && (JSON.parse(readFileSync(stateFile, 'utf8')) as State).key)
+    throw new Error('A public token is saved already: run unkey before fill.');
   const { stories } = await call<{ stories: { full_slug: string }[] }>(s, 'GET', '/stories?per_page=100');
   if (stories.some((x) => /^(blog|authors|categories)(\/|$)/.test(x.full_slug)))
     throw new Error('The space holds blog, authors or categories stories already: fill needs a space without them.');
