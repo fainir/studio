@@ -204,13 +204,13 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
   const answer = (page: Page, v: ThemeCatalogueView) => page.evaluate(`window.__answer(${json(v)})`);
   const emit = (page: Page, v: ThemeCatalogueView) => page.evaluate(`window.__emit(${json(v)})`);
 
-  it('opens a first run on the catalogue’s designs in their Featured order, filling in under Browse themes', async () => {
+  it('opens a first run on the catalogue’s designs in their Featured order, filling in under its heading', async () => {
     const { page, errors, close } = await open([]);
     try {
       const hero = page.locator('.welcome-hero');
       await hero.waitFor();
-      // The catalogue not read yet: Browse themes is there and has focus, and the designs' places are kept.
-      await expect.poll(() => page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('Browse themes');
+      // The catalogue not read yet: the heading has focus, and the designs' places are kept.
+      await expect.poll(() => page.evaluate(`document.activeElement?.id`)).toBe('welcome-hero-title');
       expect(await hero.locator('.welcome-design-place').count()).toBeGreaterThan(0);
       expect(await hero.locator('svg.sketch-pic').count()).toBe(0);
       await answer(page, view());
@@ -222,14 +222,18 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       const total = (await cardKeys(page)).length + Number((await hero.locator('.welcome-designs-more').innerText()).match(/\d+/)?.[0]);
       expect(await hero.locator('.welcome-designs-more').innerText()).toMatch(/^View \d+ more designs?$/);
       expect(await hero.locator('.hero-copy p').first().innerText()).toContain(`any of ${total} designs`);
-      // Their arrival leaves focus where it was, the button now saying there are more designs than those shown.
-      expect(await page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('Browse all themes');
+      // Their arrival leaves focus where it was, and the counted foot is the one way to the rest: no button over them.
+      expect(await page.evaluate(`document.activeElement?.id`)).toBe('welcome-hero-title');
+      expect(await hero.getByRole('button', { name: 'Browse all themes' }).count()).toBe(0);
+      // Tab goes from the heading to the first design.
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(`document.activeElement?.closest('.welcome-design')?.getAttribute('data-design')`)).toBe(FEATURED[0]);
+      await page.keyboard.press('Shift+Tab');
       // A window too short for a second row keeps one, with the foot still in sight.
       await page.setViewportSize({ width: 1280, height: 600 });
       await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
       const foot = await hero.locator('.welcome-designs-more').boundingBox();
       expect(foot && foot.y + foot.height).toBeLessThanOrEqual(600);
-      expect(await page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('Browse all themes');
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -276,8 +280,24 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
     }
   });
 
+  it('shows two rows of designs under a lone project in a laptop’s height, and one row under more or in a shorter window', async () => {
+    const { page, close } = await open([project(1)]);
+    try {
+      await answer(page, view());
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
+      // The way to a blank site is still in the window under the second row.
+      const blank = await page.locator('.recent-designs + .welcome-blank').boundingBox();
+      expect(blank && blank.y + blank.height).toBeLessThanOrEqual(860);
+      await page.setViewportSize({ width: 1280, height: 820 });
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
+    } finally {
+      await close();
+    }
+  });
+
   it('gives focus to the rail’s Home when the card a preview was opened from went while it was open', async () => {
-    const { page, errors, close } = await open([project(1)]);
+    // Two projects, so one row of designs: the card is replaced by one the catalogue still features.
+    const { page, errors, close } = await open([project(1), project(2)]);
     try {
       await answer(page, view());
       await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
@@ -308,7 +328,7 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
     }
   });
 
-  it('carries on from the designs Home showed when its counted foot is chosen; Browse all themes starts at the search', async () => {
+  it('carries on from the designs Home showed when its counted foot is chosen', async () => {
     const { page, errors, close } = await open([]);
     try {
       await answer(page, view());
@@ -331,12 +351,6 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       })()`);
       expect(inSight).toBe(true);
       expect(await page.getByRole('searchbox', { name: 'Search theme designs' }).inputValue()).toBe('');
-      // Home again: Browse all themes opens the same gallery at its search.
-      await page.locator('.welcome-side').getByRole('button', { name: 'Home', exact: true }).click();
-      await page.locator('.welcome-hero').waitFor();
-      await page.locator('.welcome-hero').getByRole('button', { name: 'Browse all themes' }).click();
-      await page.locator('.themes-view .design-grid').waitFor();
-      await expect.poll(() => page.evaluate(`document.activeElement?.getAttribute('aria-label')`)).toBe('Search theme designs');
       expect(errors).toEqual([]);
     } finally {
       await close();

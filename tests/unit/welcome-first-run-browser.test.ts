@@ -192,12 +192,13 @@ describe.skipIf(!browserInstalled)('First-run Welcome keyboard', { timeout: 30_0
     }
   });
 
-  it('starts focus on the hero’s one action, Browse themes while the catalogue is read', async () => {
+  it('starts focus on the hero’s heading while the catalogue is read, so Tab goes on to the designs, not the rail', async () => {
     const { page, close } = await open();
     try {
-      expect(await page.evaluate(`document.activeElement?.textContent?.trim()`)).toBe('Browse themes');
-      // The hero's, not the rail's place of the same name.
-      expect(await page.evaluate(`!!document.activeElement?.closest('.welcome-hero')`)).toBe(true);
+      expect(await page.evaluate(`document.activeElement?.id`)).toBe('welcome-hero-title');
+      // A heading, not a control: it draws no ring, and the hero has no button of its own over the designs.
+      expect(await page.evaluate(`getComputedStyle(document.activeElement).outlineStyle`)).toBe('none');
+      expect(await page.locator('.welcome-hero .hero-copy button').count()).toBe(0);
     } finally {
       await close();
     }

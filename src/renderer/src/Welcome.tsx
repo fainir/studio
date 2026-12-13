@@ -7,7 +7,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type DragEvent,
   type FocusEvent,
   type KeyboardEvent,
@@ -71,10 +70,11 @@ import { closeThemes, ThemesView } from './components/ThemesView';
 import { acrossThemes } from './components/welcome-picks';
 import {
   browseDesigns,
-  browseLabel,
   moreLabel,
   useFirstRunLayout,
   useKnownDesigns,
+  useKnownThemes,
+  useTallWelcome,
   useWideWelcome,
   WelcomeDesigns
 } from './components/WelcomeDesigns';
@@ -264,11 +264,15 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // large monitor.
   const wide = useWideWelcome();
   // Under projects, in the projects' column, three a row at any width: four there would be smaller than a laptop's. A
-  // large monitor has the height for a second row, so a returning page fills it as a first run's does.
-  const moreMax = wide ? 6 : 3;
+  // large monitor has the height for a second row, and so does a single project in a window a laptop's height or taller, so a returning page shows the catalogue's range as a first run's
+  // does; a longer list, or a shorter window, keeps one row, whole, with the way to a blank site under it. On a laptop
+  // the second row is a lone project's: each project row more would push the way to a blank site out of the window.
+  const tall = useTallWelcome();
+  const moreRows = (sparse: 'one' | 'few' | 'many' | null) => (wide || (tall && sparse === 'one') ? 6 : 3);
   // How many designs the catalogue has: null while the first answer of a fresh install is still to come.
   const knownDesigns = useKnownDesigns(showcase.designs.length, showcase.pending);
   const designCount = knownDesigns ?? showcase.designs.length;
+  const knownThemes = useKnownThemes(showcase.designs, showcase.pending);
   const themesId = useId();
   const themesEntry = useRef<HTMLButtonElement>(null);
   // The design finder (#5339): a conversation with the AI about the site to build, which suggests designs to start from.
@@ -542,10 +546,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const shownRead = useRef(0);
   // Once, when the first-run button first appears: a later render must not pull focus back from wherever it went.
   const heroFocused = useRef(false);
-  const focusHero = useCallback((el: HTMLButtonElement | null) => {
+  const focusHero = useCallback((el: HTMLElement | null) => {
     if (!el || heroFocused.current) return;
     heroFocused.current = true;
-    // With its ring, as any focus is: someone at the keyboard sees where Enter goes before pressing it.
+    // A button with its ring, as any focus is: someone at the keyboard sees where Enter goes before pressing it. With
+    // designs on show it is the heading, which draws no ring, so nothing outshouts the designs, and Tab goes on to them.
     if ((!document.activeElement || document.activeElement === document.body) && openDialogs.length === 0) el.focus();
   }, []);
   // The reading a Remove or Pin's focus waits for: one started before it (when the window came back, say) shows the old
@@ -655,8 +660,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     focusAfterRemove.current = null;
     // Only once the removed card has taken focus with it: never from wherever the author went meanwhile.
     if (document.activeElement && document.activeElement !== document.body) return;
-    // No card left to move to: the first-run button, or the filter when it has hidden the rest.
-    (cardOf(next) ?? filterInput.current ?? document.querySelector<HTMLElement>('.empty-state .btn'))?.focus();
+    // No card left to move to: where a first run starts, or the filter when it has hidden the rest.
+    (cardOf(next) ?? filterInput.current ?? document.querySelector<HTMLElement>('.empty-state [data-hero-focus]'))?.focus();
   }, [recents]);
   useEffect(() => {
     const moved = focusAfterPin.current;
@@ -859,7 +864,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       focusRead.current = refresh();
     }
     setCleared(false);
-    toast(r.missing ? `${r.name} was removed from this list.` : `${r.name} was removed from this list. Its folder is untouched.`);
+    toast(r.missing ? t('recents.removedMissing', { name: r.name }) : t('recents.removed', { name: r.name }));
   };
   // An entry removed from the dialog about a damaged project (#2151): the list is read again, and focus moves on as it
   // does from the card's own Remove.
@@ -882,11 +887,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     try {
       // A project removed meanwhile is not on the list to pin.
       if (await api.projects.pinRecent(r.dir, pinned))
-        toast(
-          pinned ? `${r.name} is pinned. It stays on this list however many other projects you open.` : `${r.name} is no longer pinned.`
-        );
+        toast(pinned ? t('recents.pinnedToast', { name: r.name }) : t('recents.unpinnedToast', { name: r.name }));
     } catch (e) {
-      toast(`Could not ${pinned ? 'pin' : 'unpin'} ${r.name}: ${errorText(e)}`, 'error');
+      toast(t(pinned ? 'recents.pinFailed' : 'recents.unpinFailed', { name: r.name, error: errorText(e) }), 'error');
     } finally {
       focusRead.current = refresh();
     }
@@ -910,11 +913,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     const when = timeAgo(r.openedAt);
     // An icon file that cannot be drawn (cut short, say) gives way to the initials, never a broken image.
     const icon = r.icon && !r.missing && !brokenIcons.has(r.dir) ? r.icon : undefined;
-    // The picture of the newest project's site, when one is kept and can be drawn.
+    // The picture of the newest project's site, when one is kept and can be drawn. Whatever frame it was kept from (a
+    // desktop's, a tablet's, a phone's), it fills the card's picture place from its top, as the designs' pictures do.
     const shot = isLatest && !r.missing && picture.state === 'shown' && brokenPicture !== picture.url ? picture.url : undefined;
-    // A picture taller than it is wide (a phone's or a tablet's frame) is shown whole, in its own shape.
-    const aspect = shot && picture.state === 'shown' ? picture.aspect : 1.6;
-    const tall = aspect < 1;
+    // Known to have no picture (none kept, or the folder gone): a small tile, kept while the project opens too.
+    const noPicture = !shot && (r.missing || picture.state !== 'pending');
     // The result Enter in the filter opens: the first one shown.
     const enterTarget = !!filtering && filterFocused && !opening && shown?.[0]?.dir === r.dir;
     return (
@@ -939,12 +942,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               // its look as it moves into the lead; a folder that has gone shows as one. The place is kept the same size
               // throughout, and stays empty while the picture is asked for, so nothing moves as it arrives.
               <span
-                // Known to have no picture (none kept, not still being asked for): a smaller place, so a plain page glyph
-                // never outweighs the project's name.
-                className={`recent-thumb recent-preview${shot ? ' shot' : ''}${tall ? ' tall' : ''}${
-                  !shot && !busy && picture.state !== 'pending' ? ' none' : ''
-                }`}
-                style={tall ? ({ '--shot-aspect': aspect } as CSSProperties) : undefined}
+                // Known to have no picture: a small tile, so a plain place never reads as a picture that failed to come.
+                className={`recent-thumb recent-preview${shot ? ' shot' : ''}${noPicture ? ' none' : ''}`}
                 aria-hidden="true"
               >
                 {shot ? (
@@ -1044,22 +1043,31 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 why it leads, and a line of its own never moves with the length of the path. */}
               {isLatest && (
                 <span className={`when${busy && !r.missing ? ' busy' : ''}`}>
-                  {busy && !r.missing ? 'Opening…' : `Last opened ${when}`}
+                  {busy && !r.missing ? t('actions.opening') : t('recents.lastOpenedWhen', { when })}
                 </span>
               )}
               {r.missing && (
                 <span className="recent-status">
                   {busy ? (
-                    <span className="busy">Finding folder…</span>
+                    <span className="busy">{t('recents.findingFolder')}</span>
                   ) : (
                     <>
                       <span className="label">
-                        <CircleAlert aria-hidden="true" /> Folder not found
+                        <CircleAlert aria-hidden="true" /> {t('recents.folderNotFound')}
                       </span>
                       {/* Beside the warning it answers, on the newest project's card as on every row. */}
-                      <span className="find">Find folder…</span>
+                      <span className="find">{t('recents.findFolder')}</span>
                     </>
                   )}
+                </span>
+              )}
+              {/* The whole card opens the project, and says so at rest: Open and an arrow under what the card says, on the name's
+                edge, the way the theme cards say Preview, never a second button. A missing project's card finds its folder
+                instead, which its Find folder… says beside the warning. */}
+              {isLatest && !r.missing && (
+                <span className="recent-go" aria-hidden="true">
+                  <span className="recent-go-label">{t('recents.open')}</span>
+                  <ArrowRight />
                 </span>
               )}
             </span>
@@ -1067,7 +1075,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             {!isLatest && (
               <span className={`when${busy && !r.missing ? ' busy' : ''}`}>
                 {busy && !r.missing ? (
-                  'Opening…'
+                  t('actions.opening')
                 ) : (
                   <>
                     {enterTarget && (
@@ -1075,29 +1083,20 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                         ↵
                       </kbd>
                     )}
-                    <span className="sr-only">Opened </span>
+                    <span className="sr-only">{t('recents.openedPrefix')} </span>
                     {sentence(when)}
                   </>
                 )}
-              </span>
-            )}
-            {/* The whole card opens the project, and says so at rest: Open and an arrow in its bottom corner, the way the theme
-              cards say Preview, never a second button. A missing project's card finds its folder instead, which its Find
-              folder… says beside the warning. */}
-            {isLatest && !busy && !r.missing && (
-              <span className="recent-go" aria-hidden="true">
-                <span className="recent-go-label">{t('recents.open')}</span>
-                <ArrowRight />
               </span>
             )}
           </button>
         </Tooltip>
         <span className="recent-tools">
           {/* Pinned, a project stays listed above the rest however many others are opened after it (#259). */}
-          <Tooltip label={r.pinned ? 'Unpin' : 'Pin'}>
+          <Tooltip label={r.pinned ? t('recents.unpin') : t('recents.pin')}>
             <button
               className="icon-btn pin"
-              aria-label={twin ? `Pin ${r.name} (${where})` : `Pin ${r.name}`}
+              aria-label={twin ? t('recents.pinNameWhere', { name: r.name, where }) : t('recents.pinName', { name: r.name })}
               aria-pressed={r.pinned === true}
               disabled={!!opening}
               onClick={() => void pinProject(r)}
@@ -1105,10 +1104,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               <Pin />
             </button>
           </Tooltip>
-          <Tooltip label="Remove from list" state={r.missing ? undefined : 'The folder is not deleted.'}>
+          <Tooltip label={t('recents.removeFromList')} state={r.missing ? undefined : t('recents.folderKept')}>
             <button
               className="icon-btn remove"
-              aria-label={twin ? `Remove ${r.name} (${where}) from recent projects` : `Remove ${r.name} from recent projects`}
+              aria-label={twin ? t('recents.removeNameWhere', { name: r.name, where }) : t('recents.removeName', { name: r.name })}
               disabled={!!opening}
               onClick={() => void removeProject(r)}
             >
@@ -1479,41 +1478,44 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           // show (offline with no saved catalogue).
           <section className={`empty-state welcome-hero${hasShowcase ? ' has-showcase' : ''}`} aria-labelledby="welcome-hero-title">
             <div className="hero-copy">
-              <h2 id="welcome-hero-title">{t('hero.title')}</h2>
-              {/* How many designs there are, said once the catalogue is read: the few below are a start, not the lot. */}
+              {/* With designs on show, focus starts on the heading (no ring), so Tab goes from it to the first design rather
+                  than walking the sidebar and App settings first, and nothing but the designs leads the eye. */}
+              <h2
+                id="welcome-hero-title"
+                ref={hasShowcase ? focusHero : undefined}
+                tabIndex={hasShowcase ? -1 : undefined}
+                data-hero-focus={hasShowcase || undefined}
+              >
+                {t('hero.title')}
+              </h2>
+              {/* How many designs there are, and from how many themes, said once the catalogue is read: the few below are a
+                  start, not the lot, and "themes" and "designs" are said together once, so neither is a word to puzzle over. */}
               <p className="hero-pitch">
                 {!hasShowcase
                   ? t('hero.pitch')
                   : knownDesigns !== null && designCount > 1
-                    ? t('hero.pitchCount', { count: designCount })
+                    ? knownThemes !== null && knownThemes > 1
+                      ? t('hero.pitchThemes', { count: designCount, themes: knownThemes })
+                      : t('hero.pitchCount', { count: designCount })
                     : t('hero.pitchDesigns')}
               </p>
-              {/* One button either way, so the focus it starts with stays on it if the designs turn out to be none. With
-                  designs on show it is outlined: the cards are the choice to make, and the counted foot under them already
-                  leads to every theme, so a filled button here would outshout both. Alone, it starts a project, filled. */}
-              <button
-                className={hasShowcase ? 'btn btn-lg' : 'btn btn-primary btn-lg'}
-                disabled={!!opening}
-                aria-keyshortcuts={hasShowcase ? undefined : keys.newProject.aria}
-                // First run: focus starts on the primary action, so Tab does not walk the sidebar and App settings first.
-                ref={focusHero}
-                onClick={(e) => {
-                  if (hasShowcase) return browseDesigns(e);
-                  perfMark('newProject.requested', { from: 'welcome' });
-                  openCreating({});
-                }}
-              >
-                {hasShowcase ? (
-                  <>
-                    {browseLabel(t, designCount, firstRunMax)}
-                    <ArrowRight />
-                  </>
-                ) : (
-                  <>
-                    <Plus /> {t('hero.newProject')}
-                  </>
-                )}
-              </button>
+              {/* With designs on show the cards are the choice to make and the counted way to the rest ends them, so the
+                  heading needs no button of its own. Alone, the hero starts a project, filled, with focus on it. */}
+              {!hasShowcase && (
+                <button
+                  className="btn btn-primary btn-lg"
+                  disabled={!!opening}
+                  aria-keyshortcuts={keys.newProject.aria}
+                  ref={focusHero}
+                  data-hero-focus
+                  onClick={() => {
+                    perfMark('newProject.requested', { from: 'welcome' });
+                    openCreating({});
+                  }}
+                >
+                  <Plus /> {t('hero.newProject')}
+                </button>
+              )}
               {/* With a model ready, the site can be described right away: the conversation carries on in the finder. */}
               {aiOn && finderReady && !finderOpen && (
                 <form
@@ -1524,7 +1526,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                   }}
                 >
                   <label className="hero-finder-label" htmlFor={`${finderId}-hero`}>
-                    Or describe your site, and AI suggests a design to start from
+                    {t('hero.finderLabel')}
                   </label>
                   <div className="hero-finder-field">
                     <textarea
@@ -1534,7 +1536,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                       rows={1}
                       value={heroPrompt}
                       maxLength={STARTUP_CHAT_TEXT_MAX}
-                      placeholder="A bakery with online orders and a menu page"
+                      placeholder={t('hero.finderPlaceholder')}
                       disabled={!!opening}
                       onChange={(e) => setHeroPrompt(e.target.value)}
                       onKeyDown={(e) => {
@@ -1545,11 +1547,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                         if (!e.repeat) sendHeroPrompt();
                       }}
                     />
-                    <Tooltip label="Find designs">
+                    <Tooltip label={t('hero.finderSubmit')}>
                       <button
                         type="submit"
                         className="send-btn"
-                        aria-label="Find designs"
+                        aria-label={t('hero.finderSubmit')}
                         aria-disabled={
                           !heroPrompt.trim() || finderChat.sending || !!finderChat.view.active || settingsSaving || !!opening || undefined
                         }
@@ -1561,7 +1563,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                   {/* Where the description goes, as the finder's box says it: changed in the finder. */}
                   {finderTarget && (
                     <p className="hero-finder-model" id={`${finderId}-hero-model`}>
-                      <Cpu aria-hidden="true" /> Uses {startupTargetPhrase(finderTarget, providers)}
+                      <Cpu aria-hidden="true" /> {t('hero.finderUses', { target: startupTargetPhrase(finderTarget, providers) })}
                     </p>
                   )}
                 </form>
@@ -1787,7 +1789,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                     featured={showcase.featured}
                     fresh={showcase.fresh}
                     pending={showcase.pending}
-                    max={moreMax}
+                    max={moreRows(sparse.current)}
                     title={t('designs.more')}
                     disabled={!!opening}
                   />

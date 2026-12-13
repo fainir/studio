@@ -3,7 +3,7 @@
 /** A first run's grid: how many designs a row, and how many rows. */
 export interface FirstRunLayout {
   cols: 2 | 3 | 4;
-  rows: 1 | 2;
+  rows: 1 | 2 | 3;
 }
 
 /** The fewest columns a first run's grid takes at `width`: pictures large enough to judge a design by. */
@@ -14,7 +14,8 @@ export function firstRunCols(width: number): 2 | 3 | 4 {
 /**
  * The grid a first run shows, from the room the pane has: as few columns as its width allows (firstRunCols), more
  * when that is what lets two rows fit above the foot of the designs (the way to the rest and to a blank site), and one
- * row of at least three only when no two rows fit at all. Each candidate is judged by the height its own cards' words
+ * row of at least three only when no two rows fit at all. A grid four a row (a large monitor) takes a third row when it
+ * fits too, so a tall screen shows the catalogue's range rather than an empty band under eight designs. Each candidate is judged by the height its own cards' words
  * would take at its own card width (`caption`), never by the grid on screen, so the choice cannot flip back and forth as
  * a different grid wraps its names differently.
  */
@@ -25,7 +26,9 @@ export function chooseFirstRunLayout(width: number, room: number, caption: (card
   const least = Math.min(firstRunCols(width), fit);
   for (let cols = least; cols <= Math.min(4, fit); cols++) {
     const card = (width - (cols - 1) * gap) / cols;
-    if (2 * (card * (10 / 16) + caption(card)) + gap <= room) return { cols: Math.max(2, cols) as 2 | 3 | 4, rows: 2 };
+    const row = card * (10 / 16) + caption(card);
+    if (cols === 4 && 3 * row + 2 * gap <= room) return { cols: 4, rows: 3 };
+    if (2 * row + gap <= room) return { cols: Math.max(2, cols) as 2 | 3 | 4, rows: 2 };
   }
   return { cols: Math.max(2, Math.min(Math.max(3, least), fit, 4)) as 2 | 3 | 4, rows: 1 };
 }

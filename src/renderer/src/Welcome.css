@@ -345,8 +345,19 @@
     border-top: 1px solid transparent;
     /* The foot keeps clear of the notices' band (--toast-band, measured by Toasts in ui.tsx) while one shows, so a
        notice never covers the last project or the Designs to explore under them once the list is scrolled to its end. */
-    padding: 7px var(--pane-x) max(16px, var(--toast-band, 0px));
-    scroll-padding: 8px 0 max(16px, var(--toast-band, 0px));
+    padding: 7px var(--pane-x) max(24px, var(--toast-band, 0px));
+    scroll-padding: 8px 0 max(24px, var(--toast-band, 0px));
+  }
+  /* A laptop's height: the returning page starts a step higher and its designs a step closer, so a short list, two rows
+     of designs and the way to a blank site fit the window whole, with no scrollbar for a few pixels. */
+  @media (max-height: 940px) {
+    .welcome-main:has(.recent-scroll) {
+      padding-top: 40px;
+    }
+    .welcome-main .recent-designs {
+      margin-top: 24px;
+      padding-top: 20px;
+    }
   }
   .recent-scroll .recent-column > :first-child {
     margin-top: 0;
@@ -772,26 +783,34 @@
   /* The project to come back to: the one card on the pane, first and larger, led by its site as it was last left (a
      picture of its first screen) and its name at a size of its own. Its edge is the shared card ring the rail's cards
      wear, and under the pointer it lifts as they do, card and buttons together; blue stays for focus. The picture is
-     larger when the project is the only one, and gives way to the words as the column narrows. */
+     the card's leading edge, run to its top, bottom and start edges as a design's picture runs to its card's (tokens.css),
+     and as wide as one of the designs under it, so the picture's end lines up with the first design's and the two read
+     as one set of pictures. The card is the size query, so the width is the column's at any window size. */
   .recent-item.latest {
-    --preview-max: 216px;
-    --preview-w: min(var(--preview-max), 34cqi);
-  }
-  .welcome-main.sparse.one .recent-item.latest {
-    --preview-max: 248px;
-  }
-  /* With no picture to show, the place is a small tile beside the words rather than a large empty frame. */
-  .welcome-main.welcome-main .recent-item.latest:has(.recent-preview.none) {
-    --preview-max: 136px;
+    container: latest / inline-size;
   }
   .recent-item.latest .recent-card {
+    --preview-w: calc((100cqi - 2 * 24px) / 3);
     grid-template-columns: var(--preview-w) minmax(0, 1fr);
-    column-gap: 20px;
+    align-items: stretch;
+    column-gap: 24px;
+    min-height: calc(var(--preview-w) * 10 / 16);
     border-radius: var(--r-md);
     background: var(--raised);
-    padding-block: 14px;
-    padding-inline: 14px calc(var(--tools) + 12px);
+    padding: 0;
+    padding-inline-end: calc(var(--tools) + 12px);
     box-shadow: var(--card-ring);
+  }
+  /* With no picture to show, a small tile beside the words, set in from the card's edge as a row's icon is, rather than
+     an empty frame that reads as a picture that failed to come. */
+  /* The tile's top on the name's, as a row's icon sits beside its words. */
+  .recent-item.latest:has(.recent-preview.none) .recent-card {
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: start;
+    column-gap: 16px;
+    min-height: 0;
+    padding-block: 16px;
+    padding-inline-start: 16px;
   }
   .recent-item.latest {
     transition: transform 160ms;
@@ -811,14 +830,14 @@
     .recent-card {
     box-shadow: var(--card-ring-hover);
   }
-  /* The picture's place: a desktop screen's shape, the top of the page, set into the card on a sunken mat with a
-     hairline inside its edge so a white page or a dark one keeps its shape on either appearance. With no picture kept
-     the mat shows a plain page, quiet, never standing in for the site: its icon is beside its name either way. */
+  /* The picture's place: the card's leading edge, its top to its bottom, clipped by the card's corners. The page fills
+     it from its top whatever frame it was kept from (a desktop's, a tablet's, a phone's), so a tall picture is never a
+     strip on a mat. A hairline at its end keeps a white page apart from the card on either appearance. While the
+     picture is asked for the place is a quiet fill, so nothing moves as it arrives. */
   .recent-item.latest .recent-preview {
-    width: var(--preview-w);
+    width: auto;
     height: auto;
-    aspect-ratio: 16 / 10;
-    border-radius: var(--r-sm);
+    border-radius: 0;
     background: var(--panel-2);
     color: var(--text-3);
   }
@@ -826,38 +845,48 @@
     content: '';
     position: absolute;
     inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 0 0 1px var(--border-strong);
+    border-inline-end: 1px solid var(--border);
+    box-shadow: none;
     pointer-events: none;
   }
   .recent-item.latest .recent-preview.shot img {
+    position: absolute;
+    inset: 0;
     object-fit: cover;
     object-position: top center;
   }
-  /* A page pictured on a frame taller than it is wide (a phone's, a tablet's) shows its whole first screen in its own
-     shape, centred on the mat at the mat's height, rather than a sliver of its top. */
-  .recent-item.latest .recent-preview.tall img {
-    width: min(100%, calc(62.5% * var(--shot-aspect, 0.5)));
-    margin-inline: auto;
-    box-shadow: 0 0 0 1px var(--border-strong);
+  /* No picture kept, or the folder gone: the site's icon, or its initials, on a tile the size of a large app icon. */
+  .recent-item.latest .recent-preview.none {
+    width: 64px;
+    height: 64px;
+    margin-top: 2px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+  }
+  .recent-item.latest .recent-preview.none::after {
+    content: none;
   }
   .recent-item.latest .recent-preview .glyph {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     stroke-width: 1.5;
   }
-  /* No picture kept: the site's icon, or its initials, the same mark its row carries when it is not the newest. */
   .recent-item.latest .recent-preview-initials {
-    font-size: 24px;
+    font-size: 22px;
     font-weight: 650;
     line-height: 1;
     color: var(--text-2);
   }
   .recent-item.latest .recent-preview .recent-preview-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: var(--r-sm);
-    box-shadow: 0 0 0 1px var(--border-strong);
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .recent-item.latest.has-icon .recent-preview.none::after {
+    content: '';
+    border: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
   @media (prefers-reduced-motion: no-preference) {
     .recent-item.latest .recent-preview.shot img {
@@ -877,12 +906,14 @@
     place-items: center;
     background: color-mix(in srgb, var(--raised) 62%, transparent);
   }
-  /* A folder that has gone: the mat is hollow, with a folder that is not there. */
+  /* A folder that has gone: the tile is hollow, with a folder that is not there. */
   .recent-item.latest.missing .recent-preview {
     background: transparent;
     box-shadow: none;
   }
   .recent-item.latest.missing .recent-preview::after {
+    content: '';
+    border-radius: inherit;
     box-shadow: none;
     border: 1px dashed var(--border-control);
   }
@@ -904,8 +935,15 @@
     outline: 1px solid var(--border-strong);
     outline-offset: -1px;
   }
+  /* What the card says, in one group in the middle of the card's height beside the picture: the name, its folder, when it
+     was last opened, and Open under them on the name's edge. */
   .recent-item.latest .recent-meta {
     gap: 3px;
+    justify-content: center;
+    padding-block: 18px;
+  }
+  .recent-item.latest:has(.recent-preview.none) .recent-meta {
+    padding-block: 0;
   }
   .recent-item.latest .recent-meta strong {
     font-size: 19px;
@@ -928,24 +966,26 @@
   .recent-item.latest .recent-meta .when.busy {
     color: var(--accent-text);
   }
-  /* Its Pin and Remove sit in its top corner, beside the start of its name rather than across the middle of the card. */
+  /* Its Pin and Remove sit in its top corner, out of the way of the words rather than across the middle of the card. */
   .recent-item.latest .recent-tools {
     top: 12px;
     transform: none;
   }
-  /* Its arrow, under the pointer or the keyboard, in the card's bottom corner below Pin and Remove: it takes no column
-     of its own from the words. */
+  /* Open, under the words on the name's edge, a short step down from when it was last opened: the action reads as part of
+     the project it opens, never stranded in a far corner. */
   .recent-item.latest .recent-go {
-    position: absolute;
-    inset-inline-end: 12px;
-    bottom: 12px;
+    justify-content: start;
+    justify-self: start;
     gap: 4px;
     grid-auto-flow: column;
     width: auto;
-    padding-inline: 6px;
-    font-size: 13px;
+    height: auto;
+    align-self: flex-start;
+    margin-top: 10px;
+    padding: 0;
+    font-size: 14px;
     font-weight: 500;
-    line-height: 18px;
+    line-height: 20px;
     opacity: 1;
   }
   .recent-item.latest .recent-go svg {
@@ -1028,25 +1068,43 @@
       bottom: 9px;
       transform: none;
     }
-    .recent-item.latest .recent-go {
-      display: none;
-    }
   }
   /* A column too narrow for the newest project's picture and its words side by side: the picture goes on a line of its
-     own at the top, beside Pin and Remove and never under them, and the words take the card's full width below it. */
+     own at the card's top corner, beside Pin and Remove and never under them, and the words take the card's full width
+     below it. */
   @container recents (max-width: 559.98px) {
     /* Set on the card, where Pin and Remove's room (--tools) is known. */
     .recent-item.latest .recent-card {
-      --preview-w: min(calc(100% - var(--tools) - 4px), var(--preview-max), 208px);
+      --preview-w: min(calc(100cqi - var(--tools) - 16px), 240px);
       grid-template-columns: minmax(0, 1fr);
       row-gap: 12px;
       align-items: start;
-      padding-block: 14px 16px;
-      padding-inline: 14px 16px;
+      min-height: 0;
+      padding: 0 0 16px;
     }
-    /* Its last line keeps clear of Open in the card's corner. */
-    .recent-item.latest .recent-meta > :last-child {
-      padding-inline-end: 84px;
+    .recent-item.latest .recent-preview:not(.none) {
+      width: var(--preview-w);
+      aspect-ratio: 16 / 10;
+    }
+    .recent-item.latest .recent-meta {
+      padding: 0 16px;
+    }
+    /* Beside its tile still, with the words kept clear of Pin and Remove in the corner. */
+    .recent-item.latest:has(.recent-preview.none) .recent-card {
+      grid-template-columns: 48px minmax(0, 1fr);
+      padding: 16px;
+      padding-inline-end: calc(var(--tools) + 12px);
+    }
+    .recent-item.latest .recent-preview.none {
+      width: 48px;
+      height: 48px;
+    }
+    /* Stacked, the picture's foot meets the words: a hairline there too, as at its end. */
+    .recent-item.latest .recent-preview:not(.none)::after {
+      border-block-end: 1px solid var(--border);
+    }
+    .recent-item.latest:has(.recent-preview.none) .recent-meta {
+      padding: 0;
     }
   }
 
@@ -1059,7 +1117,8 @@
   .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) :is(strong, .desc, .where, .find, .label) {
     color: var(--text-3);
   }
-  .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .recent-go {
+  /* Open keeps its place while it cannot be used, the project opening included, so nothing moves under the pointer. */
+  .recent-card:is(:disabled, [aria-disabled='true'], [aria-busy='true']) .recent-go {
     visibility: hidden;
   }
   .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .find {
@@ -1627,45 +1686,32 @@
       gap: 20px;
     }
   }
+  /* The promise, then the designs: the heading and its words alone at the start edge, with no button of their own, so
+     the cards are the first thing to choose and the counted way to the rest ends them. */
   .welcome-hero.has-showcase .hero-copy {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      'title action'
-      'pitch action';
+      'title'
+      'pitch'
+      'finder';
     justify-items: start;
     align-items: start;
-    gap: 8px 32px;
+    gap: 8px;
   }
   .welcome-hero.has-showcase .hero-copy > h2 {
     grid-area: title;
     font-size: 32px;
   }
+  /* Focus starts here (tabindex -1) so Tab goes on to the designs; a heading is not a control, so it draws no ring. */
+  .welcome-hero.has-showcase .hero-copy > h2:focus {
+    outline: none;
+  }
   .welcome-hero.has-showcase .hero-pitch {
     grid-area: pitch;
-    max-width: 60ch;
+    max-width: 64ch;
     font-size: 16px;
-    text-wrap: balance;
-  }
-  .welcome-hero.has-showcase .hero-copy > .btn {
-    grid-area: action;
-    align-self: center;
-    margin-top: 0;
-  }
-  /* A pane too narrow to set them side by side (a long translation, the finder open on a small window): the action
-     under the words it acts on, at the start edge. */
-  @container first-run (max-width: 600px) {
-    .welcome-hero.has-showcase .hero-copy {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-areas:
-        'title'
-        'pitch'
-        'action';
-    }
-    .welcome-hero.has-showcase .hero-copy > .btn {
-      justify-self: start;
-      margin-top: 8px;
-    }
+    text-wrap: pretty;
   }
   /* Where the designs end: the way to a blank site at the start edge, the counted way to the rest at the end, under the
      last card. Each takes its own line when a translation leaves no room for both. */
@@ -1675,7 +1721,6 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px 24px;
-    margin-top: -8px;
   }
   .hero-designs-foot > .welcome-blank {
     margin: 0;
@@ -1706,7 +1751,7 @@
   /* A plain blank site, said once and quietly under the designs: the designs are the way in. */
   /* Under a returning page's designs, a line apart from their cards as first run sets it. */
   .recent-designs + .welcome-blank {
-    margin-top: 16px;
+    margin-top: 24px;
   }
   .welcome-blank {
     display: flex;
@@ -1731,9 +1776,6 @@
     text-decoration-color: currentColor;
   }
   @media (max-width: 1200px) {
-    .welcome-hero.has-showcase {
-      gap: 24px;
-    }
     .welcome-hero.has-showcase .hero-copy > h2 {
       font-size: 28px;
     }
@@ -1746,7 +1788,7 @@
     .welcome-hero.has-showcase {
       max-width: 1560px;
       gap: 36px;
-      margin-block-start: clamp(16px, calc(24vh - 230px), 160px);
+      margin-block-start: clamp(16px, calc(10vh - 80px), 64px);
     }
     .welcome-hero.has-showcase .hero-copy > h2 {
       font-size: 40px;
@@ -1765,8 +1807,8 @@
   /* Under the projects, at every length of list: a group of its own, set apart by a rule, its heading at a section's
      size with its way to every design beside it, a button like any other the pane offers. */
   .recent-designs {
-    margin-top: 24px;
-    padding-top: 20px;
+    margin-top: 32px;
+    padding-top: 24px;
     border-top: 1px solid var(--border);
   }
   /* The rest of a long list, under the few shown above the designs. */
@@ -2126,21 +2168,6 @@
     gap: 6px;
     width: min(100%, 440px);
     margin-top: 12px;
-  }
-  .welcome-hero.has-showcase .hero-copy:has(> .hero-finder) {
-    grid-template-areas:
-      'title action'
-      'pitch action'
-      'finder finder';
-  }
-  @container first-run (max-width: 600px) {
-    .welcome-hero.has-showcase .hero-copy:has(> .hero-finder) {
-      grid-template-areas:
-        'title'
-        'pitch'
-        'action'
-        'finder';
-    }
   }
   .welcome-hero.has-showcase .hero-finder {
     grid-area: finder;
