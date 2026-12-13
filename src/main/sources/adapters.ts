@@ -634,7 +634,8 @@ const strapi: SourceAdapter = {
       // share its documentId, so its locale is part of who it is.
       for (const item of items) {
         if (typeof item.$key !== 'string') continue;
-        const id = `${item.$key}\u0000${typeof item.locale === 'string' ? item.locale : ''}`;
+        const locale = (item as Record<string, unknown>).locale;
+        const id = `${item.$key}\u0000${typeof locale === 'string' ? locale : ''}`;
         if (seen.has(id)) throw new AdapterError('failed', 'Strapi’s records moved between its pages while they were read. Sync again');
         seen.add(id);
       }
