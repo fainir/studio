@@ -568,24 +568,79 @@ export function handlePartsOf(v: unknown): Record<string, FrameHandlePart> {
   const out: Record<string, FrameHandlePart> = {};
   if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   for (const [id, p] of Object.entries(v).slice(0, 24)) {
-    if (!/^[A-Za-z_$][\w$-]{0,59}$/.test(id) || !p || typeof p !== 'object') continue;
-    const r = p as Record<string, unknown>;
-    if (!isRect(r.box)) continue;
-    const cols = r.cols === undefined ? null : tracksOf(r.cols, MAX_CELL_COLUMNS);
-    const inner = r.inner as Record<string, unknown> | undefined;
-    const fine = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
-    const row = inner && typeof inner === 'object' && fine(inner.x) && fine(inner.width) && inner.width > 0;
-    if (r.distorted === true) {
-      out[id] = { box: { x: r.box.x, y: r.box.y, width: r.box.width, height: r.box.height }, rtl: r.rtl === true, distorted: true };
-      continue;
-    }
-    out[id] = {
-      box: { x: r.box.x, y: r.box.y, width: r.box.width, height: r.box.height },
-      rtl: r.rtl === true,
-      ...(cols ? { cols } : {}),
-      ...(row ? { inner: { x: inner.x as number, width: inner.width as number } } : {}),
-      ...(fine(r.gap) && r.gap >= 0 ? { gap: r.gap } : {})
+    if (!/^[A-Za-z_$][\w$-]{0,59}$/.test(id)) continue;
+    const part = handlePartOf(p);
+    if (part) out[id] = part;
+  }
+  return out;
+}
+
+/**
+ * The row the frame measured a split between two parts repeated for each item of a list in (#5623): the two parts as
+ * they show in one item, the box laying them out there and the part it is (where it is one), and the item (as the page
+ * names it, where it does).
+ */
+export interface FrameHandleRow {
+  a: FrameHandlePart;
+  b: FrameHandlePart;
+  holder?: FrameHandlePart;
+  holderPart?: string;
+  /** The holder's own item, where it is a part repeated for each item of a list too. */
+  holderItem?: string;
+  item?: string;
+  /** The item it was asked for ('' for the first row showing both), so an answer to another ask is never drawn. */
+  asked: string;
+}
+
+const PART_ID = /^[A-Za-z_$][\w$-]{0,59}$/;
+/** The longest item, as the page names it, a row is asked or answered for. */
+const MAX_ITEM = 2048;
+const itemOf = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && v.length <= MAX_ITEM;
+
+/** The rows the frame measured the selection's splits between repeated parts in, by their two part IDs (`a,b`). */
+export function handleRowsOf(v: unknown): Record<string, FrameHandleRow> {
+  const out: Record<string, FrameHandleRow> = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const [key, r] of Object.entries(v).slice(0, 8)) {
+    const ids = key.split(',');
+    if (ids.length !== 2 || !ids.every((id) => PART_ID.test(id)) || ids[0] === ids[1] || !r || typeof r !== 'object') continue;
+    const row = r as Record<string, unknown>;
+    const a = handlePartOf(row.a);
+    const b = handlePartOf(row.b);
+    if (!a || !b) continue;
+    // An answer that does not say what it was asked for is none.
+    if (typeof row.asked !== 'string' || row.asked.length > MAX_ITEM) continue;
+    const holder = row.holder === undefined ? null : handlePartOf(row.holder);
+    out[key] = {
+      a,
+      b,
+      ...(holder ? { holder } : {}),
+      ...(typeof row.holderPart === 'string' && PART_ID.test(row.holderPart) ? { holderPart: row.holderPart } : {}),
+      ...(itemOf(row.holderItem) ? { holderItem: row.holderItem as string } : {}),
+      ...(itemOf(row.item) ? { item: row.item as string } : {}),
+      asked: row.asked
     };
   }
   return out;
+}
+
+/** One part the frame measured for a handle (FrameHandlePart), or null where it is malformed. */
+function handlePartOf(p: unknown): FrameHandlePart | null {
+  if (!p || typeof p !== 'object') return null;
+  const r = p as Record<string, unknown>;
+  if (!isRect(r.box)) return null;
+  const cols = r.cols === undefined ? null : tracksOf(r.cols, MAX_CELL_COLUMNS);
+  const inner = r.inner as Record<string, unknown> | undefined;
+  const fine = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+  const row = inner && typeof inner === 'object' && fine(inner.x) && fine(inner.width) && inner.width > 0;
+  if (r.distorted === true) {
+    return { box: { x: r.box.x, y: r.box.y, width: r.box.width, height: r.box.height }, rtl: r.rtl === true, distorted: true };
+  }
+  return {
+    box: { x: r.box.x, y: r.box.y, width: r.box.width, height: r.box.height },
+    rtl: r.rtl === true,
+    ...(cols ? { cols } : {}),
+    ...(row ? { inner: { x: inner.x as number, width: inner.width as number } } : {}),
+    ...(fine(r.gap) && r.gap >= 0 ? { gap: r.gap } : {})
+  };
 }

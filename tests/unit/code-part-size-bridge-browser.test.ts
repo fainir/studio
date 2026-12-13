@@ -53,6 +53,30 @@ ul{margin:0;padding:0}
 <div style="display: contents" data-so-ctx="page:p" data-so-node="plans" data-so-part-items='{"so-oi-aaa":["card","p,1"],"so-oi-bbb":["card","p_two"]}' data-so-code="true">
   <ul><li id="c1" class="so-part--card so-oi-aaa">One</li><li id="c2" class="so-part--card so-oi-bbb">Two</li></ul>
 </div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="alt" data-so-part-items='{"so-oi-r1c":["rowCopy","r1"],"so-oi-r1p":["rowPicture","r1"],"so-oi-r2c":["rowCopy","r,2"],"so-oi-r2p":["rowPicture","r,2"],"so-oi-r2r":["row","r,2"],"so-oi-r3c":["rowCopy","r3"],"so-oi-r3p":["rowPicture","r3"]}' data-so-code="true">
+  <ul class="so-part--rows">
+    <li class="so-part--row" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px;height:auto"><div id="r1c" class="so-part--rowCopy so-oi-r1c" style="grid-column:span 5;height:20px"></div><figure id="r1p" class="so-part--rowPicture so-oi-r1p" style="display:none;margin:0"></figure></li>
+    <li class="so-part--row so-oi-r2r" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px;height:auto"><div id="r2c" class="so-part--rowCopy so-oi-r2c" style="grid-column:8 / span 5;grid-row:1;height:20px"></div><figure id="r2p" class="so-part--rowPicture so-oi-r2p" style="grid-column:1 / span 7;grid-row:1;margin:0;height:30px"></figure></li>
+    <li class="so-part--row" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px;height:auto"><div style="display:contents"><div id="r3c" class="so-part--rowCopy so-oi-r3c" style="grid-column:span 5;height:20px"></div></div><figure id="r3p" class="so-part--rowPicture so-oi-r3p" style="grid-column:span 7;margin:0;height:30px"></figure></li>
+  </ul>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="vis" data-so-part-items='{"so-oi-v1rowCopy": ["rowCopy", "v1"], "so-oi-v1rowPicture": ["rowPicture", "v1"], "so-oi-v2rowCopy": ["rowCopy", "v2"], "so-oi-v2rowPicture": ["rowPicture", "v2"]}' data-so-code="true">
+  <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy so-oi-v1rowCopy" style="width:100px;height:20px"></div><div class="so-part--rowPicture so-oi-v1rowPicture" style="width:200px;height:20px;visibility:hidden"></div></li><li style="display:flex;width:400px;height:auto"><div id="v2c" class="so-part--rowCopy so-oi-v2rowCopy" style="width:100px;height:20px"></div><div id="v2p" class="so-part--rowPicture so-oi-v2rowPicture" style="width:200px;height:20px"></div></li></ul>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="wrapped" data-so-part-items='{"so-oi-w1rowCopy": ["rowCopy", "w1"], "so-oi-w1rowPicture": ["rowPicture", "w1"], "so-oi-w2rowCopy": ["rowCopy", "w2"], "so-oi-w2rowPicture": ["rowPicture", "w2"]}' data-so-code="true">
+  <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy so-oi-w1rowCopy" style="display:contents;visibility:hidden"><span style="display:block;width:100px;height:20px"></span></div><div class="so-part--rowPicture so-oi-w1rowPicture" style="width:200px;height:20px"></div></li><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy so-oi-w2rowCopy" style="display:contents"><span style="display:block;width:100px;height:20px"></span></div><div id="fo2p" class="so-part--rowPicture so-oi-w2rowPicture" style="width:200px;height:20px"></div></li></ul>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="zero" data-so-part-items='{"so-oi-z1rowCopy": ["rowCopy", "z1"], "so-oi-z1rowPicture": ["rowPicture", "z1"]}' data-so-code="true">
+  <div style="display:grid;grid-template-columns:100px 100px;width:0;height:0;overflow:visible"><div id="z1c" class="so-part--rowCopy so-oi-z1rowCopy" style="height:20px"></div><div id="z1p" class="so-part--rowPicture so-oi-z1rowPicture" style="height:20px"></div></div>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="formed" data-so-part-items='{"so-oi-f1row":["row","f1"],"so-oi-f1rowCopy":["rowCopy","f1"],"so-oi-f1rowPicture":["rowPicture","f1"]}' data-so-code="true">
+  <div><form data-so-part="row" class="so-part--row so-oi-f1row" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px"><input name="parentElement" type="hidden"><input name="classList" type="hidden"><input name="getAttribute" type="hidden"><div id="fm1c" class="so-part--rowCopy so-oi-f1rowCopy" style="grid-column:1 / span 5;grid-row:1;height:20px"></div><div id="fm1p" class="so-part--rowPicture so-oi-f1rowPicture" style="grid-column:6 / span 7;grid-row:1;height:20px"></div></form></div>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="feed" data-so-code="true">
+  <ul>
+    <li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy" style="width:100px;height:20px"></div><div class="so-part--rowPicture" style="width:200px;height:20px"></div></li>
+  </ul>
+</div>
 </div><script type="module" src="/bridge.js"></script></body></html>`;
 
 const HOST = `<!doctype html><title>host</title>
@@ -222,6 +246,76 @@ describe.skipIf(!browserInstalled)('the page’s side of a code component part�
     expect(await gapAt()).toBe(58);
     expect(await heights('copy')).toEqual([before]);
     await send('track', { selected: null, hovered: null });
+  });
+
+  it('measures a split between two repeated parts in one row: the item asked for, else the first showing both (#5623)', async () => {
+    const box = (id: string) =>
+      page.evaluate<{ x: number; width: number }>(
+        `(() => { const r = frames[0].document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.x, width: r.width }; })()`
+      );
+    const rowsFor = async (node: string, handleRows: unknown, extra: Record<string, unknown> = {}) => {
+      await send('track', { selected: { ctx: 'page:p', node, items: '', ...extra }, hovered: null, handleRows });
+      return (await lastReply('rects')).handleRows;
+    };
+    const ask = (item = '') => [{ between: ['rowCopy', 'rowPicture'], item }];
+    // The first row hides its picture: the second, which shows its picture first, is the first showing both.
+    const first = (await rowsFor('alt', ask()))['rowCopy,rowPicture'];
+    expect(first.a.box).toMatchObject(await box('r2c'));
+    expect(first.b.box).toMatchObject(await box('r2p'));
+    expect(first.a.box.x).toBeGreaterThan(first.b.box.x);
+    // Laid out by the row's own box, a part of its own, with its grid's tracks; the item as a part picked in it names it.
+    expect(first.holder.cols).toHaveLength(12);
+    expect(first).toMatchObject({ holderPart: 'row', item: 'r%2C2' });
+    // The selection's own part and item are not the row asked for.
+    expect((await rowsFor('alt', ask(), { part: 'rowCopy', partItem: 'r3' }))['rowCopy,rowPicture'].item).toBe('r%2C2');
+    // The item asked for: its row alone, through a box that lays out nothing of its own; none where it hides one of the two.
+    const third = (await rowsFor('alt', ask('r3')))['rowCopy,rowPicture'];
+    expect(third.a.box).toMatchObject(await box('r3c'));
+    expect(third.b.box).toMatchObject(await box('r3p'));
+    expect(third).toMatchObject({ holderPart: 'row', item: 'r3' });
+    expect(third.holder.cols).toHaveLength(12);
+    expect(await rowsFor('alt', ask('r1'))).toEqual({});
+    expect(await rowsFor('alt', ask('gone'))).toEqual({});
+    // A row laid out by a form whose controls are named like what the page reads of an element (its parent, its
+    // classes, its attributes) is still found, paired and named.
+    const formed = (await rowsFor('formed', ask()))['rowCopy,rowPicture'];
+    expect(formed).toMatchObject({ holderPart: 'row', holderItem: 'f1', item: 'f1' });
+    expect(formed.a.box).toMatchObject(await box('fm1c'));
+    expect(formed.holder.cols).toHaveLength(12);
+    // A list whose rows the page names no items for (one worked out from a collection) has no row to measure.
+    expect(await rowsFor('feed', ask())).toEqual({});
+    // Each answer says what it was asked for.
+    expect(first.asked).toBe('');
+    expect(third.asked).toBe('r3');
+    // A part hidden but kept in the layout (visibility: hidden) does not show: the next row is the first showing both.
+    const vis = (await rowsFor('vis', ask()))['rowCopy,rowPicture'];
+    expect(vis.a.box).toMatchObject(await box('v2c'));
+    expect(vis.b.box).toMatchObject(await box('v2p'));
+    expect(vis.item).toBe('v2');
+    // A box laying them out that has no size of its own is no holder, and the rest of the report still comes.
+    const zero = (await rowsFor('zero', ask()))['rowCopy,rowPicture'];
+    expect(zero.a.box).toMatchObject(await box('z1c'));
+    expect(zero.holder).toBeUndefined();
+    // A part laid out as its children shows where they do: one whose children are hidden does not.
+    const wrapped = (await rowsFor('wrapped', ask()))['rowCopy,rowPicture'];
+    expect(wrapped.item).toBe('w2');
+    expect(wrapped.b.box).toMatchObject(await box('fo2p'));
+    expect(wrapped.a.box.y).toBe(wrapped.b.box.y);
+    expect(wrapped.a.box.width).toBe(100);
+    // Malformed asks are left out; none asked, none reported.
+    const sparse = new Array(2);
+    sparse[1] = 'rowPicture';
+    expect(
+      await rowsFor('alt', [
+        { between: ['rowCopy', 'rowCopy'] },
+        { between: ['<x>', 'rowPicture'] },
+        { between: ['rowCopy'] },
+        { between: sparse },
+        { between: ['rowCopy', 'rowPicture'], item: 7 }
+      ])
+    ).toBeUndefined();
+    await send('track', { selected: { ctx: 'page:p', node: 'alt', items: '' }, hovered: null });
+    expect((await lastReply('rects')).handleRows).toBeUndefined();
   });
 
   it('measures the parts a split names, with the grid’s tracks, and shows a drag of its variable on its part', async () => {

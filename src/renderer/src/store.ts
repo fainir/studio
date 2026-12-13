@@ -48,7 +48,7 @@ import type { LiveNotes } from '@shared/live/notes';
 import type { HostThemeInstall, HostThemes } from './lib/host-themes';
 import type { ChosenDesign } from './lib/design-gallery-state';
 import { NO_COMMENT_PINS, type CommentPinsState } from '@shared/comment-pins';
-import type { FrameEmptyArea, FrameHandlePart, FrameSpacing, SlotBox } from './lib/payload';
+import type { FrameEmptyArea, FrameHandlePart, FrameHandleRow, FrameSpacing, SlotBox } from './lib/payload';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { FirstStepsRecord } from '@shared/first-steps';
@@ -1644,8 +1644,10 @@ export interface OverlayState {
    *  of what it was measured for (stylePartKey), so a report for an earlier selection or part is never drawn. */
   stylePart: { key: string; boxes: Rect[] } | null;
   /** The parts the selected code placement's split handles name (shared/part-variables.ts), as the page measured them
-   *  for the selection it names (`key`, the selection as the page names it), for their dividers. */
-  handleParts: { key: string; parts: Record<string, FrameHandlePart> } | null;
+   *  for the selection it names (`key`, the selection as the page names it), for their dividers, and the rows its splits
+   *  between two parts repeated for each item of a list stand in (`rows`, by their two part IDs; null where none was
+   *  asked for). */
+  handleParts: { key: string; parts: Record<string, FrameHandlePart>; rows: Record<string, FrameHandleRow> | null } | null;
   /** How wide the nearest query container around the selection is on the page (`width` null: there is none), with the
    *  selection it was measured for (queryKey): whether the Style section's container widths reach it here (#4139). */
   queryWidth: { key: string; width: number | null } | null;
