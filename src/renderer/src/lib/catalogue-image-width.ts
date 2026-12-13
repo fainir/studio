@@ -3,32 +3,9 @@
  * or a larger window asks for a sharper one. Imports nothing of the editor's store.
  */
 import { useLayoutEffect, useState, type RefObject } from 'react';
-import { pickWidth, type PictureWidth } from '@catalogue/kit-covers';
+import type { PictureWidth } from '@catalogue/kit-covers';
+import { fillingWidth } from './catalogue-image-shown';
 import { useDevicePixelRatio } from './device-pixel-ratio';
-
-/**
- * The device pixels a picture `shape.width` by `shape.height` fills across a box of `width` by `height` CSS pixels: the
- * box's width, or more where the box is taller than the picture's shape, which is then drawn to the box's height and cut
- * at its sides (`object-fit: cover`). `height` null for a box as tall as the picture.
- */
-export function pixelsAcross(width: number, height: number | null, shape: { width: number; height: number }, dpr: number): number {
-  return Math.round(Math.max(width, height === null ? 0 : (height * shape.width) / shape.height) * dpr);
-}
-
-/**
- * The one of `widths` (narrowest first) that fills a `box` laid out in CSS pixels on a display of `dpr`: both ways for a
- * picture of the shape `fills`, across alone without one. A box is measured in whole pixels, each side rounded on its
- * own, so it counts as a pixel smaller each way: one a fraction past a width never asks for the next. The stage and what
- * it fetches ahead (useWarmCovers) both choose here, so a cover fetched ahead is the one then drawn.
- */
-export function fillingWidth(
-  widths: readonly PictureWidth[],
-  box: { width: number; height: number },
-  dpr: number,
-  fills?: { width: number; height: number }
-): PictureWidth {
-  return pickWidth(widths, pixelsAcross(box.width - 1, fills ? box.height - 1 : null, fills ?? box, dpr));
-}
 
 /**
  * The width of `widths` (narrowest first) that fills the element `ref` holds, as it is laid out now and whenever it is

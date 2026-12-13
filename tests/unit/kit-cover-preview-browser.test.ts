@@ -1111,10 +1111,12 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
         catalogue: inSizes
       });
       const phone = width === 390 ? 'home-phone-390w' : 'home-phone';
-      await expect.poll(() => asksFor('home-phone'), `${height}`).toEqual([phone]);
+      await expect.poll(() => asksFor('home-phone'), { message: `${height}` }).toEqual([phone]);
       await page.evaluate(`window.__stage({ page: 'home' })`);
       await expect
-        .poll(() => named('#stage .kit-stage-layer:not([data-hidden]) .kit-stage-pane[data-viewport="phone"] img'), `${height}`)
+        .poll(() => named('#stage .kit-stage-layer:not([data-hidden]) .kit-stage-pane[data-viewport="phone"] img'), {
+          message: `${height}`
+        })
         .toBe(sha(phone));
       await frames();
       expect(await asksFor('home-phone'), `${height}`).toEqual([phone]);

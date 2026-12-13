@@ -3,8 +3,7 @@
  * the ask it answers, so a retry, or a digest asked for again, never draws a blob URL the hook has revoked.
  */
 import { describe, expect, it } from 'vitest';
-import { fillingWidth } from '../../src/renderer/src/lib/catalogue-image-width';
-import { catalogueImageShown, nextWidth } from '../../src/renderer/src/lib/catalogue-image-shown';
+import { catalogueImageShown, fillingWidth, nextWidth } from '../../src/renderer/src/lib/catalogue-image-shown';
 
 const A = 'a'.repeat(64);
 const B = 'b'.repeat(64);
