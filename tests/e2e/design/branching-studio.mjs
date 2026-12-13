@@ -1,4 +1,4 @@
-// Design capture for branching web design (#5180): design direction cards in a reply, per-reply Fork from here, the
+// Design capture for branching web design (#5180): design direction cards in a reply, per-reply Branch from here, the
 // branch tree switcher, a fork's lineage line, @conversation chips, and Design Variations beside the open chat (its
 // toolbar, the Baseline, On canvas, a branch still being tried, Use this design and Choose changes). Opt-in only, never
 // part of `npm run test:e2e`, and it never calls a provider: a scripted model drives the app's real adapter and
@@ -146,12 +146,10 @@ const DIRECTIONS = [
     emphasis: 'Long-form story sections with pull quotes and a timeline of restorations'
   }
 ];
-const brand = (brandColor, gate) => ({
-  tool: 'update_site_brand',
-  args: { brandColor },
-  status: 'Changing the brand colour',
-  ...(gate ? { gate } : {})
-});
+const brand = (brandColor, gate) => [
+  { tool: 'request_tools', args: { groups: ['brand'] }, status: 'Getting the brand tool' },
+  { tool: 'update_site_brand', args: { brandColor }, status: 'Changing the brand colour', ...(gate ? { gate } : {}) }
+];
 const finish = (message) => ({ tool: 'finish', args: { message } });
 
 try {
@@ -163,13 +161,13 @@ try {
   await wholeSite();
 
   // ---- A first change, then directions to choose between ----
-  await script([brand('#334155'), finish('The brand colour is slate now.')]);
+  await script([...brand('#334155'), finish('The brand colour is slate now.')]);
   const first = await send('Make the brand colour a calm slate');
   assert.equal((await wait(first.runId)).run.status, 'completed');
   const rootId = first.conversationId;
   // A scripted model answers in the constrained format, whose runs are never offered propose_design_directions; the
   // cards are put on its reply as that tool would have, in the conversation's own file, and read back by opening it.
-  await script([finish('Here are three directions for the studio. Branch any of them to try it on a copy of the site.')]);
+  await script([finish('Here are three directions for the studio. Try one or compare them side by side.')]);
   const ask = await send('Give me three visual directions for this architecture studio');
   await wait(ask.runId);
   const file = join(project, '.siteorigin', 'sessions', 'chat', `${rootId}.json`);
@@ -186,10 +184,12 @@ try {
   await page().locator('.chat-switcher').click();
   await page().locator('.branch-switcher [role="treeitem"]', { hasText: 'calm slate' }).first().click();
   await page().locator('.directions .direction').nth(2).waitFor();
+  const cost = page().locator('.direction-compare .direction-requests');
+  assert.equal(await cost.innerText(), 'Sends 3 AI requests');
   await page().locator('.directions').scrollIntoViewIfNeeded();
   await shot('directions', '.directions', { chat: true, sizes: ['compact', 'spacious'] });
 
-  // A reply's foot under the pointer: Fork from here.
+  // A reply's foot under the pointer: Branch from here.
   const lastTurn = page().locator('.turn-fork').last();
   await lastTurn.scrollIntoViewIfNeeded();
   await lastTurn.hover();
@@ -201,17 +201,20 @@ try {
   await shot('directions-focus', '.direction-branch:focus-visible', { chat: true, hover: false, themes: ['light', 'dark'] });
 
   // ---- One direction branched alone, and tried to the end ----
-  await script([brand('#0f766e'), finish('Coastal Calm is on this branch now: sea glass and foam.')]);
+  await script([...brand('#0f766e'), finish('Coastal Calm is on this branch now: sea glass and foam.')]);
   let at = await mark();
   await page().locator('.direction-branch').first().click();
   const coastalRun = (await started(at))[0];
   assert.equal((await wait(coastalRun.runId)).run.status, 'completed');
   await page().locator('.direction-branch[data-branch]').first().waitFor({ timeout: 15000 });
+  await eventually(async () => assert.equal(await cost.innerText(), 'Sends 2 AI requests'));
+  await cost.scrollIntoViewIfNeeded();
+  await shot('directions-remaining', cost, { chat: true });
 
   // ---- Compare all directions: the other two tried at once, held at work ----
   // A family's requests run one at a time (#5169): Bold Concrete's is held at work, Heritage Plum's waits its turn, so
   // their steps are scripted in that order.
-  await script([brand('#e8590c', 'bold'), finish('Bold Concrete is on.'), brand('#7e22ce'), finish('Heritage Plum is on.')]);
+  await script([...brand('#e8590c', 'bold'), finish('Bold Concrete is on.'), ...brand('#7e22ce'), finish('Heritage Plum is on.')]);
   at = await mark();
   await page().locator('.direction-compare').click();
   await started(at, 2);
@@ -231,11 +234,22 @@ try {
   await page().keyboard.press('Escape');
   await release('bold');
   const runs = (await observe({ after: at })).entries.filter((e) => e.type === 'run.started');
-  for (const r of runs) await wait(r.runId);
+  for (const r of runs) assert.equal((await wait(r.runId)).run.status, 'completed');
   await pause(2500);
   await eventually(async () => assert.equal(await stage().locator('.variations-card[data-state="ready"]').count(), 4), 90000);
   // Settled: no card still being made, or updating to what its branch's request made.
   await eventually(async () => assert.equal(await stage().locator('.variations-card[data-run]').count(), 0), 30000);
+  await eventually(async () => assert.equal(await cost.innerText(), 'No new AI requests'));
+  const beforeComparing = await mark();
+  await page().locator('[data-design-variations-toggle]').click();
+  await stage().waitFor({ state: 'detached' });
+  await page().locator('.direction-compare').click();
+  await stage().waitFor();
+  await eventually(async () => assert.equal(await stage().locator('.variations-card[data-state="ready"]').count(), 4), 90000);
+  assert.deepEqual(
+    (await observe({ after: beforeComparing })).entries.filter((e) => e.type === 'run.started'),
+    []
+  );
 
   // ---- The stage, settled ----
   await shot('stage', '[data-testid="design-variations"]', { sizes: ['compact', 'spacious'] });
@@ -293,6 +307,10 @@ try {
     .click();
   const dialog = page().getByRole('dialog', { name: /^Choose changes from/ });
   await dialog.waitFor();
+  assert.ok(
+    await dialog.locator('.modal-subtitle').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    'the whole note about which branch changes must be visible'
+  );
   await shot('choose-changes', dialog);
   await dialog.getByRole('checkbox', { name: 'All colors' }).check();
   await shot('choose-changes-picked', dialog, { themes: ['light'] });

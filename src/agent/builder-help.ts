@@ -29,6 +29,7 @@ export const BUILDER_TOPICS = [
   'reusable_components',
   'responsive_preview',
   'version_history',
+  'chats_and_branches',
   'design_variations'
 ] as const;
 type Topic = (typeof BUILDER_TOPICS)[number];
@@ -165,7 +166,7 @@ export function builderHelp(state: ProjectState, topic: Topic, short = false): s
     case 'header_notice':
       return notice(state) || 'The shared header has no built-in notice with an end date.';
     case 'assistant_scope':
-      return 'Use the Ask or Edit button in the AI message box. Ask answers questions without changing the site. To make a change, switch to Edit. Select the item on the canvas and check the scope beside Edit before sending. For a larger change, choose This page or Whole site where available. A selection stays tied to the item sent with that request. A shared header, a new page or site styles can need Whole site. Declining a wider scope leaves the original limit in place.';
+      return 'Open Chat guide above the conversation or type /guide. Ask answers questions without editing. To make changes, switch the message box to Edit. Select an item on the canvas and check the target beside Edit. Choose the selection, the page or Whole site where available. The selection stays tied to the item sent with that request. Shared headers and footers affect every page that uses them. New pages and site styles need Whole site. Declining a wider scope keeps the original limit. Mentioning a page or another chat with @ gives context without widening the target.';
     case 'ai_models':
       return 'Open the model menu below the AI message box. To keep this chat on the device, pick the loaded model marked “On this computer only”. This choice applies to this chat and pauses if the model unloads. A separate model server can be on another computer. Automatic favors the loaded model for small selections and may send messages to a hosted or frontier model for larger jobs or a retry. Check the recipient before sending. Choose defaults and manage providers in AI settings. Never ask anyone to paste a key into a conversation.';
     case 'page_navigation':
@@ -177,9 +178,11 @@ export function builderHelp(state: ProjectState, topic: Topic, short = false): s
     case 'responsive_preview':
       return 'Choose a device or width in the toolbar. Preview lets you try links and menus as a visitor. Return to Edit to select an element. In the style controls, All sizes changes the shared value. Choose Phone to override just the small-screen style. Reset the override to inherit the broader style again. Previewing at phone width alone does not restrict an edit to phones.';
     case 'version_history':
-      return 'A completed AI edit can offer Undo all and individual changes. Check the result before continuing. Use Version history in the project menu to inspect Changes or Saved versions. Choose Save version and give it a name before trying a larger edit. Review a saved version before restoring it. Saved versions live in the project folder. Keeping a separate backup is still useful.';
+      return 'A completed AI edit can offer Undo all and individual changes. On a copied reply, use Open original chat to review the edit in the design that made it. Switching back to the parent of a branch needs no restore. Use Version history in the project menu to inspect Changes or Saved versions. Choose Save version and give it a name before a larger edit. Review a saved version before restoring it. Saved versions live in the project folder. Keep a separate backup too.';
+    case 'chats_and_branches':
+      return 'New or /new starts an empty chat on the same design. It makes no design copy. To try a separate design, choose Branch under a finished reply. The latest reply includes later manual edits. An earlier reply copies the chat and design through that reply. /branch followed by a name branches from the latest reply. Open the chat title or use /chats to switch or find an unsent Draft. Click the parent name after From to return. Hand off puts a mention in the parent’s draft or a new chat if the parent was deleted. It sends nothing and keeps the designs separate. With design editing locked, switching can show just the messages.';
     case 'design_variations':
-      return 'Use Fork from here on a finished AI reply to branch the conversation at that point. With related branches, use Design Variations or type /compare to view them side by side. You can continue a branch from its preview. Compare at the same width before applying a design. Promote applies the selected design to the original conversation. Press Escape to leave the comparison. Inside a preview, the first Escape can move focus back to the comparison.';
+      return 'New starts a chat on the same design. Branch under a reply makes a separate copy. In Edit, Try variations beside Send makes two or three branches, one AI request each. Compare all directions sends one request per untried card on separate copies of the whole site. Compare designs or /compare opens branches without new requests. Compare these variations reopens a set. Use (Use this design) offers Choose changes for the design on the canvas. In More actions, Promote applies the whole design to the original. Escape leaves comparison. It may first leave the preview. Click the parent name after From to return without applying changes.';
   }
 }
 

@@ -184,6 +184,7 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     // The open menu hides the rest of the panel from assistive tech, so the trigger is read by its label.
     expect(await page.locator('[aria-label="Try variations of this request"]').getAttribute('aria-expanded')).toBe('true');
     await variations.getByRole('menuitem', { name: 'Try 2 variations', exact: true }).waitFor();
+    expect(await variations.innerText()).toContain('Each variation sends a separate AI request in its own branch.');
     await variations.getByRole('menuitem', { name: 'Try 3 variations', exact: true }).click();
     expect(await variations.count()).toBe(0);
     // The message goes as three variations, never as one request.
@@ -191,6 +192,23 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     const [text, , count, conversationId] = (await calls('ai.tryVariations'))[0];
     expect([text, count, conversationId]).toEqual(['Which pages need images?', 3, 'c_m']);
     expect(await calls('ai.send')).toEqual([]);
+  });
+
+  it('shows the two requests before Enter, with a way back to one without sending or losing the draft', async () => {
+    await mount([hosted('openai', true)], 'openai');
+    await page.evaluate("so.mode('edit'); so.arm()");
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    const cancel = page.getByRole('button', { name: 'Cancel variations', exact: true });
+    await cancel.waitFor({ timeout: 3000 });
+    const note = page.locator('.composer .composer-variation-note span');
+    expect(await note.innerText()).toContain('2 AI requests for 2 variations');
+    expect((await box.getAttribute('aria-describedby'))?.split(' ')).toContain(await note.getAttribute('id'));
+    await cancel.click();
+    await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
+    expect(await box.inputValue()).toBe('Which pages need images?');
+    await expect.poll(() => box.and(page.locator(':focus')).count()).toBe(1);
+    expect(await calls('ai.send')).toEqual([]);
+    expect(await calls('ai.tryVariations')).toEqual([]);
   });
 
   it('cancels armed variations from the composer with nothing typed, and never fans a slash command out (#5400)', async () => {

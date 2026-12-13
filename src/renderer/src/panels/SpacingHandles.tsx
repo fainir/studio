@@ -4,21 +4,39 @@ import type { ElementRef, ProjectState, ResponsiveScope, StyleValue, TokenGroup 
 import { isContainerScope } from '@shared/types';
 import { gridTemplateShares, scopeForWidth } from '@shared/styles';
 import { api, commitOps, getState, useStore } from '../store';
+import { overrideWeight } from '@generator/style-rules';
 import type { BridgeDesc } from '@shared/model';
-import type { FrameHandlePart, FrameRect, FrameSpacing } from '../lib/payload';
+import type { FrameHandlePart, FrameHandleRow, FrameRect, FrameSpacing, FrameTrack } from '../lib/payload';
 import {
-  planVariableSplit,
-  selectedSplits,
+  planVariableHandle,
+  selectedHandles,
   splitLine,
   splitMeasured,
+  splitRowMeasured,
+  handleRowsMeasure,
   splitText,
   splitValueAt,
   splitValues,
   splitXFor,
   type SplitLine
 } from '../lib/variable-split';
-import type { SplitHandle } from '@shared/types';
-import { snapVariable } from '@shared/part-variables';
+import type { EdgeHandle, HandleEdge, PartVariable, SplitHandle } from '@shared/types';
+import { snapVariable, splitList } from '@shared/part-variables';
+import {
+  closerTries,
+  edgeMeasured,
+  edgeMoves,
+  edgeSteps,
+  edgeText,
+  edgeValueAt,
+  firstTries,
+  nearestEdgeValue,
+  shownSide,
+  sideAt,
+  spreadTries,
+  stepEdgeValue,
+  type EdgeSamples
+} from '../lib/variable-edge';
 import { trackApply } from '../lib/pending';
 import { CANVAS_KEYS, selectionToolbarStop } from '../lib/selection-focus';
 import { forLabel, partName, refTo } from '../lib/edit-label';
@@ -189,10 +207,68 @@ interface Grip {
   /** A corner whose shape Shift frees. */
   free?: boolean;
   /** A split a code component declares between two of its parts (shared/part-variables.ts): its handle and the line it
-   *  was drawn on. It steps by whole shares, and writes its variable on the part it names (`target`), shown there (`desc`). */
-  share?: { handle: SplitHandle; line: SplitLine };
+   *  was drawn on, and for one between two parts repeated for each item of a list, the row's tracks and the two parts'
+   *  boxes there (a drag keeps the row it began in). It steps by whole shares, and writes its variable on the part it names (`target`), shown there (`desc`). */
+  share?: { handle: SplitHandle; line: SplitLine; row?: { cols: FrameTrack[] | null; boxes: [FrameRect, FrameRect] } };
+  /** An edge a code component declares on one side of a part (shared/part-variables.ts): the side as the page shows it,
+   *  where it stood when the handle was drawn (frame pixels along its axis), and what the page has said of where each
+   *  value tried puts it. It steps by the variable's own steps, and writes it on the part it names (`target`). */
+  edge?: EdgeGrip;
+  /** How strong the placement's saved rule for the part is, to preview as strong (an edge's: see tryHandleEdge). */
+  weight?: { times: number; important: boolean };
   target?: SpacingTarget;
   desc?: BridgeDesc;
+}
+
+/**
+ * An edge let go, closing in on where the pointer left it before it saves (two seconds at most): no other drag begins
+ * meanwhile, on this selection or the next (the canvas may draw new handles first).
+ */
+let edgeSettling = false;
+
+/** The slide along its side an edge's grip may take to keep clear of handles drawn before it. */
+const edgeSlide = (g: Pick<Grip, 'axis' | 'bands'>): { along: 'x' | 'y'; from: number; to: number } => {
+  const [b] = g.bands;
+  return g.axis === 'y' ? { along: 'x', from: b.left, to: b.left + b.width } : { along: 'y', from: b.top, to: b.top + b.height };
+};
+
+/** What the page has said of where a side stands at each value tried, for one edge handle as it is drawn now. */
+interface EdgeTries {
+  /** What it was tried for: the page's revision, its width, the value shown and the selection. */
+  key: string;
+  samples: EdgeSamples;
+  /** Values asked of the page, in order; one ask at a time. Whether the last said anything new. */
+  busy: Promise<boolean> | null;
+  /** The first ask has been answered: until then the handle is not drawn. */
+  ready: boolean;
+  /** First asks the page left unanswered (a transition under way, a frame still loading), and when to ask again. */
+  failed: number;
+  retryAt: number;
+  /** The page shows the side elsewhere than the placement's value puts it, tried as a save would be (a site style the
+   *  save would beat gives the variable another value now): the handle is not drawn, since a drag would start from a
+   *  place the page does not show. */
+  elsewhere: boolean;
+}
+
+interface EdgeGrip {
+  handle: EdgeHandle;
+  spec: PartVariable;
+  side: HandleEdge;
+  /** Where the side stood for the value shown when the handle was drawn, in frame pixels along its axis. */
+  base: number;
+  /** What the page has said, the drag's own once it begins (see fresh). */
+  tries: EdgeTries;
+  /** Ask the page where the side stands at each of `values` (those not yet asked), into `tries` as it is then: whether it
+   *  said anything new. `first`: also read where the page shows the side (EdgeTries.elsewhere). */
+  ask: (values: number[], first?: boolean) => Promise<boolean>;
+  /** As a drag or keyboard session begins: start what the page has said afresh, its first ask posted at once, before
+   *  the session shows anything (a style that pins the side, or a preview that moved it, may have come or gone since).
+   *  Answers to earlier asks go to what they were asked for, never to this. */
+  fresh: () => void;
+  /** Ask a session's first tries again now (let go while they went unanswered). */
+  retry: () => Promise<boolean>;
+  /** A drag's own: whether it has spread its first tries over the whole range. */
+  spread?: boolean;
 }
 
 interface Drag {
@@ -260,7 +336,9 @@ export function SpacingHandles({
   adds = [],
   snapGrid = null,
   handleParts = null,
-  splitsOnly = false,
+  handleRows = null,
+  componentOnly = false,
+  tryEdge,
   view,
   pasteboard
 }: {
@@ -289,11 +367,24 @@ export function SpacingHandles({
   /** The column grid as drawn, in frame pixels, while it is shown with Snap to grid on (#4901): widths and dividers
    *  dragged by the pointer snap to its lines, Alt or Option aside. Null otherwise. */
   snapGrid?: ColumnGridLayout | null;
-  /** The parts the selected placement's split handles name, as the page measured them for this selection. */
+  /** The parts the selected placement's component handles name, as the page measured them for this selection. */
   handleParts?: Record<string, FrameHandlePart> | null;
-  /** The page measured no spacing for the box (a code placement's own, whose wrapper lays out none): only its splits'
-   *  dividers are drawn, and `spacing` stands for nothing. */
-  splitsOnly?: boolean;
+  /** The rows the selected placement's splits between two parts repeated for each item of a list stand in, as the page
+   *  measured them (by the two parts' IDs), for their dividers (#5623). */
+  handleRows?: Record<string, FrameHandleRow> | null;
+  /** The page measured no spacing for the box (a code placement's own, whose wrapper lays out none): only its
+   *  component's handles (dividers, edges) are drawn, and `spacing` stands for nothing. */
+  componentOnly?: boolean;
+  /** Where a side of part `edge` stands at each of `values` of the variable `css` set on part `owner`, tried on the page
+   *  without painting (the bridge's tryHandleEdge); null when it does not answer. Without it, no edge is drawn. */
+  tryEdge?: (
+    desc: BridgeDesc,
+    owner: string,
+    edge: string,
+    css: string,
+    values: number[],
+    weight: { times: number; important: boolean }
+  ) => Promise<Array<FrameRect | null> | null>;
   /** Where a handle can be pressed: what the canvas shows of the page, less a header that stays in view over the
    *  selection (whose outline it hides too). A handle outside it slides along its edge into it, or is not drawn. */
   view?: HandleView;
@@ -352,8 +443,8 @@ export function SpacingHandles({
   useSyncExternalStore(subscribeReach, reachVersion);
   const shown = scopeForWidth(viewport);
   const rtl = spacing.rtl;
-  /** What the box's own handles edit: nothing where only its splits are drawn. */
-  const ownTarget = (st: ProjectState) => (splitsOnly ? null : handlesTarget(st, selection, chosenReach));
+  /** What the box's own handles edit: nothing where only its component's handles are drawn. */
+  const ownTarget = (st: ProjectState) => (componentOnly ? null : handlesTarget(st, selection, chosenReach));
   const target = ownTarget(state);
   const z = zoom;
 
@@ -388,23 +479,42 @@ export function SpacingHandles({
    */
   const splitGrips = (): Grip[] => {
     const st = getState().snapshot?.state;
-    const sel = st && handleParts ? selectedSplits(st, selection) : null;
-    if (!sel || !handleParts) return [];
+    const sel = st && (handleParts || handleRows) ? selectedHandles(st, selection) : null;
+    if (!sel) return [];
     const out: Grip[] = [];
     sel.handles.forEach((h) => {
-      const plan = planVariableSplit(sel.def, sel.inst, selection.owner, h, scope, shown);
-      // The two parts, and the part holding them: its grid's tracks, and the row they share with the gap between them.
-      const measured = plan ? splitMeasured(h, handleParts) : null;
-      if (!plan || !measured) return;
-      const { a, b, holder } = measured;
+      if (h.kind !== 'split') return;
+      // The two parts, and the part holding them: its grid's tracks, and the row they share with the gap between them. A
+      // split between two parts repeated for each item of a list stands in one of their rows, as the page measured it.
+      const everyRow = splitList(sel.def, h) !== undefined;
+      // The row asked for, as the canvas asks the page for it (Canvas's syncTrack).
+      const asked = everyRow
+        ? (handleRowsMeasure(sel.def, [h], selection.instancePath.length ? selection.partId : undefined, desc.partItem)[0]?.item ?? '')
+        : '';
       // Numbered by its place among the component's handles, not among those shown: a layout switch that offers other
       // splits never hands a divider being dragged another's number.
       const id = `split-variable-${sel.def.handles?.indexOf(h) ?? 0}`;
-      const cols = holder?.cols ?? null;
+      // A divider being dragged keeps the line it was drawn on and the grid's tracks there while its own
+      // preview moves the parts; at rest it stands where the component's CSS puts the value it shows (never merely
+      // between the two parts' boxes). A split repeated for each item of a list keeps the row it began in, its tracks and
+      // its two parts, whatever row the page measures meanwhile (a value tried may hide one of that row's parts, and the
+      // first row showing both moves), or none.
+      const heldShare = drag.current?.grip.id === id ? drag.current.grip.share : undefined;
+      const heldRow = everyRow ? heldShare?.row : undefined;
+      const inRow = everyRow ? splitRowMeasured(h, handleRows, asked) : null;
+      const measured = everyRow
+        ? (inRow ??
+          (heldRow ? { a: { box: heldRow.boxes[0], rtl: false }, b: { box: heldRow.boxes[1], rtl: false }, holder: undefined } : null))
+        : handleParts
+          ? splitMeasured(h, handleParts)
+          : null;
+      const plan = measured ? planVariableHandle(sel.def, sel.inst, selection.owner, h, scope, shown, inRow?.row) : null;
+      if (!plan || !measured) return;
+      const { a, b, holder } = measured;
       const row = holder?.inner ? { ...holder.inner, gap: holder.gap } : null;
-      // A divider being dragged keeps the line it was drawn on while its own preview moves the parts; at rest it stands
-      // where the component's CSS puts the value it shows (never merely between the two parts' boxes).
-      const held = drag.current?.grip.id === id ? drag.current.grip.share?.line : undefined;
+      const held = heldShare?.line;
+      const cols = heldRow ? heldRow.cols : (holder?.cols ?? null);
+      const boxes: [FrameRect, FrameRect] = heldRow?.boxes ?? [a.box, b.box];
       const found = held ? null : splitLine(a.box, b.box, row);
       const restX = found ? splitXFor(found, plan.value, h, cols) : null;
       const line = held ?? (found && restX !== null ? { ...found, x: restX } : null);
@@ -418,7 +528,7 @@ export function SpacingHandles({
       const name = (partId: string) => sel.def.parts[partId]?.label.toLowerCase() ?? partId;
       const label = (partId: string) => sel.def.parts[partId]?.label ?? partId;
       const names: [string, string] = [label(h.between[0]), label(h.between[1])];
-      const said = (v: number) => splitText(v, h.of, spec, line.dir, names);
+      const said = (v: number) => splitText(v, h.of, spec, line.dir, names, everyRow);
       out.push({
         id,
         kind: 'split',
@@ -427,7 +537,7 @@ export function SpacingHandles({
         property: plan.key,
         axis: 'x',
         at: { x: x * z, y: (line.top + line.height / 2) * z },
-        bands: [screen(a.box), screen(b.box)],
+        bands: [screen(boxes[0]), screen(boxes[1])],
         scale: null,
         start: 0,
         rest: said(plan.value),
@@ -450,7 +560,7 @@ export function SpacingHandles({
         media: previewMedia(scope),
         unchanged: (v) => v.value === plan.value,
         text: (v) => said(Number(v.value)),
-        share: { handle: h, line },
+        share: { handle: h, line, ...(everyRow ? { row: heldRow ?? { cols, boxes } } : {}) },
         target: plan.target,
         // Shown on the part the variable is set on (never the root: see handlesProblems), wherever the selection is
         // within the placement.
@@ -460,14 +570,249 @@ export function SpacingHandles({
     return out;
   };
 
+  /** What the page has said of each edge handle's side, by handle, kept while it holds (see EdgeTries.key). */
+  const edgeTried = useRef(new Map<string, EdgeTries>());
+  /** The last tries the page answered, by handle: what decides whether it is drawn while newer ones wait their answer,
+   *  so a handle (and the keyboard focus on it) never goes away only to be asked about again. */
+  const edgeSettled = useRef(new Map<string, EdgeTries>());
+  const [, retried] = useState(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  /** Re-solve the edge being dragged once the page has said more of where its side goes: that drag's own edge only. */
+  const edgeAnswered = useRef<(grip: EdgeGrip) => void>(() => undefined);
+  // The state the Inspector shows on the page (Canvas's syncForcedState), a hover that may pin a side among them.
+  const forced = useStore((s) =>
+    s.styleState && s.mode === 'edit' && s.dockOpen && s.rightTab === 'inspect' ? `${s.styleState}|${s.styleStatePart ?? ''}` : ''
+  );
+
+  /**
+   * The edges of the selected placement (shared/part-variables.ts): a grip on one side of a part, a third of the way
+   * along it, clear of the middle and the corners where the part's own handles sit. Each sets its variable on the part
+   * it names, by the variable's own steps, and is drawn only once the page has shown that some value it takes moves the
+   * side: where the placement's own styles (or the component's) pin it, nothing a drag reached would show.
+   */
+  const edgeGrips = (): Grip[] => {
+    const st = getState().snapshot?.state;
+    const sel = st && handleParts && tryEdge ? selectedHandles(st, selection) : null;
+    if (!sel || !handleParts || !tryEdge) return [];
+    const out: Grip[] = [];
+    sel.handles.forEach((h) => {
+      if (h.kind !== 'edge') return;
+      const plan = planVariableHandle(sel.def, sel.inst, selection.owner, h, scope, shown);
+      const part = plan ? edgeMeasured(h, handleParts) : null;
+      if (!plan || !part) return;
+      // By its place among all the component declares, so a layout showing another edge never takes this one's tries.
+      const id = `edge-variable-${sel.def.handles?.indexOf(h) ?? 0}`;
+      const { spec } = plan;
+      // A variable whose steps are too many to count takes none a handle can reach.
+      if (edgeSteps(spec) === 0) return;
+      const { side, axis, grows } = shownSide(h, part.rtl);
+      const held = drag.current?.grip.id === id ? drag.current.grip.edge : undefined;
+      // Tried again for each revision the page shows, each width and each value shown, on this selection, and for a
+      // state the Inspector shows on it (a hover may pin the side).
+      // And wherever the part is drawn: a state of the page's own (a disclosure opened) may move the side, or put it back.
+      const drawn = [part.box.x, part.box.y, part.box.width, part.box.height].map(Math.round).join();
+      const key = `${applied}|${viewport}|${plan.value}|${JSON.stringify(desc)}|${forced}|${drawn}`;
+      let tries = held?.tries ?? edgeTried.current.get(id);
+      if (!tries || (!held && tries.key !== key)) {
+        // First asked a moment after the key changes, once the Inspector's state for it is on the page (Canvas posts it
+        // after this draws).
+        const fresh: EdgeTries = {
+          key,
+          samples: new Map(),
+          busy: null,
+          ready: false,
+          failed: 0,
+          retryAt: Date.now() + 150,
+          elsewhere: false
+        };
+        tries = fresh;
+        edgeTried.current.set(id, fresh);
+        setTimeout(() => mounted.current && edgeTried.current.get(id) === fresh && retried((n) => n + 1), 150);
+      }
+      const t = tries;
+      // Each value tried as strong as the placement's saved rule, so where a stronger style holds the variable (one
+      // marked important) the side stays put, as it would for a save, and a drag shows that rather than a value lost.
+      const weight = overrideWeight(st!, sel.def, h.part);
+      // Each value as far from where the value shown puts the side, read within one task, so a page scrolled since
+      // reads them the same. One ask at a time, the first posted at once.
+      const askInto = (tt: EdgeTries, values: number[], first: boolean): Promise<boolean> => {
+        const run = async (): Promise<boolean> => {
+          const want = values.filter((v) => !tt.samples.has(v) && v !== plan.value).slice(0, 63);
+          if (!want.length && tt.samples.has(plan.value) && !first) return false;
+          const asked = [plan.value, ...want];
+          const reply = await tryEdge({ ...desc, partItem: '' }, h.part, h.edgePart ?? h.part, spec.css, asked, weight);
+          // The side as the page showed it, then at each value asked.
+          const [now, ...rects] = reply ?? [];
+          const at = rects[0] ? sideAt(rects[0], side) : null;
+          // Unanswered: nothing learned, so nothing is asked again on the strength of it.
+          if (!reply || at === null) return false;
+          // Read before a session shows its own value there.
+          if (first && now) tt.elsewhere = Math.abs(at - sideAt(now, side)) > 0.5;
+          tt.samples.set(plan.value, 0);
+          want.forEach((v, n) => tt.samples.set(v, rects[n + 1] ? sideAt(rects[n + 1]!, side) - at : null));
+          return true;
+        };
+        const next = tt.busy ? tt.busy.then(run, run) : run();
+        tt.busy = next;
+        void next.then(() => {
+          if (tt.busy === next) tt.busy = null;
+        });
+        return next;
+      };
+      // The first ask of some tries: ready once answered; asked again half a second later while the page leaves it
+      // unanswered (a transition under way, a frame still loading), for a few seconds at most.
+      // `shown`: also read where the page shows the side, which only an ask made before a session shows its own value can.
+      const firstAsk = (tt: EdgeTries, shown = true): Promise<boolean> =>
+        askInto(tt, firstTries(spec, plan.value), shown).then((learned) => {
+          const again = () => mounted.current && edgeTried.current.get(id) === tt && retried((n) => n + 1);
+          if (learned) {
+            tt.ready = true;
+            if (edgeTried.current.get(id) === tt) edgeSettled.current.set(id, tt);
+            again();
+          } else {
+            tt.retryAt = Date.now() + 500;
+            if (++tt.failed < 10) setTimeout(again, 500);
+          }
+          return learned;
+        });
+      // Held, a session asks for itself (fresh, then as it goes).
+      if (!held && !t.ready && !t.busy && t.failed < 10 && Date.now() >= t.retryAt) void firstAsk(t);
+      // Not drawn until the page has shown its side moves, unless held.
+      // Only while the newer tries wait their first answer: once the page refuses them, what it said before no longer holds.
+      const settled = t.ready ? t : t.failed === 0 ? edgeSettled.current.get(id) : undefined;
+      if (!held && (!settled || !settled.ready || settled.elsewhere || !edgeMoves(settled.samples))) return;
+      const live = sideAt(part.box, side);
+      const base = held?.base ?? live;
+      // Held, it stands where the page says the value it shows puts the side; else where the page measures it now.
+      const shownValue = held && typeof drag.current?.value?.value === 'number' ? drag.current.value.value : null;
+      const tried = shownValue === null ? undefined : t.samples.get(shownValue);
+      const pos = typeof tried === 'number' ? base + tried : live;
+      const { box } = part;
+      const across = axis === 'y' ? box.x + box.width / 3 : box.y + box.height / 3;
+      // Held, it keeps its place along the side where it was pressed.
+      const along = drag.current?.grip.id === id ? (axis === 'y' ? drag.current.grip.at.x : drag.current.grip.at.y) : across * z;
+      const line =
+        axis === 'y'
+          ? { left: box.x * z, top: pos * z, width: box.width * z, height: 0 }
+          : { left: pos * z, top: box.y * z, width: 0, height: box.height * z };
+      const name = sel.def.parts[h.edgePart ?? h.part]?.label.toLowerCase() ?? h.edgePart ?? h.part;
+      const most = edgeValueAt(spec, edgeSteps(spec));
+      const grip: EdgeGrip = held ?? {
+        handle: h,
+        spec,
+        side,
+        base,
+        tries: t,
+        ask: (values, first = false) => askInto(grip.tries, values, first),
+        fresh: () => {
+          const tt: EdgeTries = { key: t.key, samples: new Map(), busy: null, ready: false, failed: 0, retryAt: 0, elsewhere: false };
+          grip.tries = tt;
+          edgeTried.current.set(id, tt);
+          void firstAsk(tt).then(answered);
+        },
+        retry: () => firstAsk(grip.tries)
+      };
+      const answered = (learned: boolean) => learned && edgeAnswered.current(grip);
+      // What the page has said for this grip now: a session's own once it begins.
+      const said = () => grip.tries;
+      out.push({
+        id,
+        kind: 'edge',
+        label: h.label,
+        where: `the ${side} edge of ${name}`,
+        property: plan.key,
+        axis,
+        at: axis === 'y' ? { x: along, y: pos * z } : { x: pos * z, y: along },
+        bands: [line],
+        scale: null,
+        start: 0,
+        rest: edgeText(plan.value, spec),
+        dir: grows,
+        now: plan.value,
+        least: spec.min,
+        most,
+        amount: plan.value,
+        stopsAt: () => [],
+        travelFor: (v) => (said().samples.get(v) ?? 0) * z,
+        // The pointer goes to the value tried whose side stands nearest it, and asks the page about the values between
+        // as it closes in; the keyboard steps by value (see step).
+        reach: (travel, zm) => {
+          const tt = said();
+          // Its first ask unanswered (a transition under way), it asks again as the pointer moves, every half second:
+          // still before it shows anything, so where the page shows the side is read too.
+          if (!tt.ready) {
+            if (!tt.busy && Date.now() >= tt.retryAt) void firstAsk(tt).then(answered);
+            return null;
+          }
+          // The page shows the side elsewhere than the value shown puts it (since the handle was drawn): a drag could
+          // not say where it goes.
+          if (tt.elsewhere) return null;
+          const target = travel / (zm > 0 ? zm : 1);
+          if (!grip.spread) {
+            grip.spread = true;
+            void grip.ask(spreadTries(spec)).then(answered);
+          }
+          // Of values that put the side as near, the one it started on, then the nearest to it: a drag past a bound the
+          // side stops at keeps the value where it stopped.
+          const v = nearestEdgeValue(tt.samples, target, plan.value);
+          if (v === null) return null;
+          const more = tt.busy ? [] : closerTries(spec, tt.samples, v, target, 8, plan.value);
+          if (more.length) void grip.ask(more).then(answered);
+          return { value: v, px: v };
+        },
+        // Shown under the CSS name the part's stylesheet reads.
+        decls: (v) => [[spec.css, String(v.value)]],
+        media: previewMedia(scope),
+        unchanged: (v) => v.value === plan.value,
+        text: (v) => edgeText(Number(v.value), spec),
+        edge: grip,
+        weight,
+        target: plan.target,
+        // Shown on the part the variable is set on (never the root: see handlesProblems), wherever the selection is.
+        desc: { ...desc, part: h.part, partItem: '', items: '' }
+      });
+    });
+    return out;
+  };
+
   /** Every handle this selection has now: its splits' dividers, then what its own box takes (none without a target). */
   const allGrips = (t: SpacingTarget | null): Grip[] => {
     const splits = splitGrips();
-    return t ? gripsFor(t, splits) : splits;
+    const edges = edgeGrips();
+    return t ? gripsFor(t, splits, edges) : clearOf(splits, edges);
+  };
+
+  /**
+   * `taken` and then each of a component's `edges` where those drawn before leave it room along its side (one held stays
+   * where it is): one with no room is not drawn.
+   */
+  const clearOf = (taken: Grip[], edges: Grip[]): Grip[] => {
+    const spots: Spot[] = taken.map((g) => ({ ...g.at, axis: g.axis, kind: g.kind }));
+    const held = (g: Grip) => drag.current?.grip.id === g.id;
+    const placed = new Map<string, Spot>();
+    for (const g of [...edges.filter(held), ...edges.filter((g) => !held(g))]) {
+      const want: Spot = { ...g.at, axis: g.axis, kind: g.kind };
+      const at = held(g) ? want : freeSpot(spots, want, edgeSlide(g));
+      if (!at) continue;
+      spots.push(at);
+      placed.set(g.id, at);
+    }
+    // In their own order, so Tab goes from one to the next whichever is held.
+    return [
+      ...taken,
+      ...edges.flatMap((g) => (placed.has(g.id) ? [{ ...g, at: { x: placed.get(g.id)!.x, y: placed.get(g.id)!.y } }] : []))
+    ];
   };
 
   /** The handles this selection has now, with where each sits on screen, after `lead` (which the rest keep clear of). */
-  const gripsFor = (t: SpacingTarget, lead: Grip[] = []): Grip[] => {
+  /** `trail`: a component's edges, placed after every other layout handle, each along its side where there is room. */
+  const gripsFor = (t: SpacingTarget, lead: Grip[] = [], trail: Grip[] = []): Grip[] => {
     const out: Grip[] = [...lead];
     // `start` is the size the handle's own side showed; it stands for the edit only when every side the edit sets showed it.
     const stored = (property: string, start: number, alike: boolean) => (v: DragValue) =>
@@ -627,7 +972,7 @@ export function SpacingHandles({
     const layout = spacing.layout;
     if (!layout) {
       placeSpacing(heldLayout(null));
-      return out;
+      return clearOf(out, trail);
     }
     // The page's boxes on screen: frame pixels from the selected box's corner, at the zoom.
     const sx = (x: number) => box.left + (x - layout.box.x) * z;
@@ -1144,6 +1489,9 @@ export function SpacingHandles({
         [{ prefer: at, slide: onPage('x', cx - 2 * GRIP_HALF, cx + 2 * GRIP_HALF, GRIP_HALF) }]
       );
     }
+    // A component's edges last, so the part's own handles on the same side keep their places: each slides along its side
+    // (its band) to where it is clear of them, and is not drawn where there is no room.
+    for (const g of trail) put(g, g.at, edgeSlide(g));
     // The handle being dragged goes first, where it is shown: across its drag where it was pressed, along it where its
     // gutter or edge is now (a divider stepped from the keyboard moves along the box's top). Padding and margin keep
     // clear of it, then the rest, in order (dividers, gaps, widths).
@@ -1237,7 +1585,7 @@ export function SpacingHandles({
     const v =
       d.grip.reach2 && !d.keyboard
         ? d.grip.reach2(d.at.x - d.x, d.at.y - d.y, d.zoom, d.at.exact, d.at.free)
-        : d.grip.share && d.at.share !== undefined
+        : (d.grip.share || d.grip.edge) && d.at.share !== undefined
           ? { value: d.at.share, px: d.at.share }
           : d.grip.reach(travel, d.zoom, d.stops ?? [], d.at.exact, d.keyboard ? null : gridNow.current);
     if (!v) {
@@ -1250,7 +1598,9 @@ export function SpacingHandles({
     if ((!d.value || !!d.value.keep !== !!v.keep || !sameWrites(d.value, v)) && getState().mode === 'edit')
       post(
         'spacingPreview',
-        v.keep ? { drag: d.id, clear: true } : { drag: d.id, desc: d.desc, media: d.grip.media, decls: d.grip.decls(v) }
+        v.keep
+          ? { drag: d.id, clear: true }
+          : { drag: d.id, desc: d.desc, media: d.grip.media, decls: d.grip.decls(v), weight: d.grip.weight }
       );
     d.value = v;
     return true;
@@ -1268,6 +1618,10 @@ export function SpacingHandles({
     // Somewhere it cannot go: the HUD says nothing will be saved, as the page shows.
     else if (d.moved && !d.value && (d.stops || d.at.exact)) say('No change');
     else say(d.grip.rest);
+  };
+
+  edgeAnswered.current = (grip: EdgeGrip) => {
+    if (drag.current?.grip.edge === grip && !drag.current.keyboard) update();
   };
 
   /** End the drag: listeners off, the pointer let go. What the page shows is the caller's to keep or put back. */
@@ -1298,6 +1652,42 @@ export function SpacingHandles({
     advance(d);
     if (d.moved && !d.stops && !d.at.exact) await d.measured;
     place(d);
+    // An edge let go while the page is still saying where its side goes finishes closing in on the pointer first, so
+    // what is saved is what the pointer reached: two seconds at most, and no longer than the page says something new.
+    // No other drag begins meanwhile (from there the save is any handle's).
+    const edge = d.grip.edge;
+    if (edge && !d.keyboard && d.moved) {
+      edgeSettling = true;
+      try {
+        // Let go while its first tries went unanswered: asked again at once, not when the pointer next moves.
+        if (!edge.tries.ready && edge.tries.busy === null) void edge.retry();
+        const until = Date.now() + 2000;
+        while (edge.tries.busy !== null && Date.now() < until) {
+          const busy = edge.tries.busy;
+          const learned = await Promise.race([
+            busy,
+            new Promise<boolean>((r) => setTimeout(() => r(false), Math.max(0, until - Date.now())))
+          ]);
+          // Solved again on what has been said, a reply queued behind one that learned nothing included.
+          place(d);
+          if (!learned) break;
+        }
+      } finally {
+        edgeSettling = false;
+      }
+    }
+    // From the keyboard, a step goes by value: once the session's own tries show nothing moves the side (a style that
+    // pins it came since the handle was drawn), there is nothing to save.
+    // No other drag begins meanwhile.
+    if (edge && d.keyboard && d.moved) {
+      edgeSettling = true;
+      try {
+        if (edge.tries.busy !== null) await Promise.race([edge.tries.busy, new Promise((r) => setTimeout(r, 2000))]);
+      } finally {
+        edgeSettling = false;
+      }
+      if (edge.tries.ready && (edge.tries.elsewhere || !edgeMoves(edge.tries.samples))) return clear();
+    }
     const { property } = d.grip;
     const v = d.value;
     // A click, or a drag that ends on what is saved already, changes nothing.
@@ -1329,7 +1719,7 @@ export function SpacingHandles({
   };
 
   const begin = (e: React.PointerEvent<HTMLDivElement>, drawn: Grip) => {
-    if (e.button !== 0 || drag.current) return;
+    if (e.button !== 0 || drag.current || edgeSettling) return;
     e.preventDefault();
     e.stopPropagation();
     const s = getState();
@@ -1426,6 +1816,8 @@ export function SpacingHandles({
       stop
     };
     drag.current = d;
+    // Asked before the drag's preview is posted (at once), so the page answers for itself as it is.
+    grip.edge?.fresh();
     if (grip.scale)
       d.measured = measure(grip.scale).then((stops) => {
         d.stops = stops;
@@ -1442,7 +1834,7 @@ export function SpacingHandles({
    * page back.
    */
   const beginKeys = (el: HTMLElement, drawn: Grip): Drag | null => {
-    if (drag.current) return null;
+    if (drag.current || edgeSettling) return null;
     const s = getState();
     const st = s.snapshot?.state;
     const own = st ? ownTarget(st) : null;
@@ -1477,6 +1869,8 @@ export function SpacingHandles({
       stop: () => undefined
     };
     drag.current = d;
+    // Asked before the first step shows anything.
+    grip.edge?.fresh();
     if (grip.scale)
       d.measured = measure(grip.scale).then((stops) => {
         d.stops = stops;
@@ -1513,7 +1907,7 @@ export function SpacingHandles({
     // Where it can go: a divider keeps each column a share; a max width stays within its container; padding and gaps
     // stop at none; a margin can go below none in exact pixels, as a drag can. Exact steps go past the largest style.
     // A width, and a size, keep within what their container gives them (a height within a tall screen's).
-    const bounded = g.kind === 'width' || g.kind === 'size' || g.kind === 'corner' || !!g.share;
+    const bounded = g.kind === 'width' || g.kind === 'size' || g.kind === 'corner' || !!g.share || !!g.edge;
     const lo = split ? MIN_SPLIT : bounded ? g.least : g.kind === 'margin' && exact ? -Infinity : 0;
     const hi = split ? 1 - MIN_SPLIT : bounded ? g.most : exact ? Infinity : Math.max(g.most, g.amount);
     const ends = times === Infinity;
@@ -1521,15 +1915,27 @@ export function SpacingHandles({
     // decide what is shown and saved, as they do for a drag. An end goes straight there, whichever way the value is
     // now: none, or the largest site style (kept as that style); a divider's ends exactly; a width its container's.
     // A split's divider steps share by share (Home and End to its bounds), by value: its place on the page only shows it.
-    if (g.share) {
+    // An edge steps by its variable's own steps (Home and End to its ends), by value: the page then shows where it puts
+    // the side, which the handle follows.
+    if (g.share || g.edge) {
       const from = typeof d.value?.value === 'number' ? d.value.value : g.now;
-      const to = ends ? (way > 0 ? g.most : g.least) : Math.min(g.most, Math.max(g.least, from + way * times));
+      const to = g.edge
+        ? stepEdgeValue(g.edge.spec, from, way, times)
+        : ends
+          ? way > 0
+            ? g.most
+            : g.least
+          : Math.min(g.most, Math.max(g.least, from + way * times));
       if (to === from) {
         if (!d.moved) release();
         return;
       }
       d.moved = true;
-      d.at = { x: d.x + g.travelFor(to), y: d.y, exact: true, free: false, share: to };
+      const travel = g.travelFor(to);
+      d.at =
+        g.axis === 'y'
+          ? { x: d.x, y: d.y + travel, exact: true, free: false, share: to }
+          : { x: d.x + travel, y: d.y, exact: true, free: false, share: to };
       update();
       return;
     }
@@ -1626,6 +2032,14 @@ export function SpacingHandles({
     if (g.kind === 'split' && (k === 'ArrowLeft' || k === 'ArrowRight'))
       return void step(e.currentTarget, g, (w[0] * (g.share ? g.dir : rtl ? -1 : 1)) as 1 | -1, 1, e.altKey);
     if (g.kind === 'split' && (k === 'ArrowUp' || k === 'ArrowDown')) return;
+    // An edge moves the way the arrow points across its side, the value growing the way its component says; the arrows
+    // along the side do nothing. Page Up and Down, Home and End go by value, as on a slider.
+    if (g.edge && k.startsWith('Arrow')) {
+      const arrows: Record<string, 1 | -1> = g.axis === 'x' ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 };
+      const across = arrows[k];
+      if (across) void step(e.currentTarget, g, (across * g.dir) as 1 | -1, 1, false);
+      return;
+    }
     // A grid item's edge moves the way the arrow points along it, a track at a time; the arrows across it do nothing.
     if (g.kind === 'span' && k.startsWith('Arrow')) {
       const arrows: Record<string, 1 | -1> = g.axis === 'x' ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 };
@@ -1682,6 +2096,17 @@ export function SpacingHandles({
               ? { along: 'y' as const, from: Math.min(...ys.map((r) => r.top)), to: Math.max(...ys.map((r) => r.top + r.height)) }
               : { along: 'x' as const, from: Math.min(...ys.map((r) => r.left)), to: Math.max(...ys.map((r) => r.left + r.width)) };
         const at = reachableClearOf(g.at, hitHalves(g), view, slide, [...addCovers, ...taken]);
+        // An edge with no clear place in sight is left out rather than drawn over another handle's target.
+        // Within half a pixel, as the placement allows.
+        const covers = (r: Rect) =>
+          [...addCovers, ...taken].some(
+            (o) =>
+              r.left + 0.5 < o.left + o.width &&
+              o.left + 0.5 < r.left + r.width &&
+              r.top + 0.5 < o.top + o.height &&
+              o.top + 0.5 < r.top + r.height
+          );
+        if (at && g.kind === 'edge' && g.id !== focusedGrip && covers(targetOf({ ...g, at }))) return [];
         if (at) {
           const shown = at === g.at ? g : { ...g, at };
           taken.push(targetOf(shown));
@@ -1979,10 +2404,12 @@ export function SpacingHandles({
               aria-valuemin={
                 g.kind === 'margin' && keyed && drag.current?.value ? Math.min(g.least, Math.round(drag.current.value.px)) : g.least
               }
-              aria-valuemax={Math.max(g.most, keyed && drag.current?.value ? Math.round(drag.current.value.px) : g.now)}
+              aria-valuemax={g.edge ? g.most : Math.max(g.most, keyed && drag.current?.value ? Math.round(drag.current.value.px) : g.now)}
               aria-valuenow={
                 keyed && drag.current?.value
-                  ? Math.round(g.kind === 'split' && !g.share ? (amountOf(g, drag.current.value) ?? 0) * 100 : drag.current.value.px)
+                  ? g.edge
+                    ? drag.current.value.px
+                    : Math.round(g.kind === 'split' && !g.share ? (amountOf(g, drag.current.value) ?? 0) * 100 : drag.current.value.px)
                   : g.now
               }
               aria-valuetext={keyed ? live!.text : g.rest}
@@ -1991,13 +2418,15 @@ export function SpacingHandles({
                 descId +
                 (g.share
                   ? 'share'
-                  : g.kind === 'split' || g.kind === 'span'
-                    ? g.kind
-                    : g.kind === 'corner'
-                      ? 'corner'
-                      : g.kind === 'size' && !g.scale
-                        ? 'size'
-                        : 'value')
+                  : g.edge
+                    ? 'edge'
+                    : g.kind === 'split' || g.kind === 'span'
+                      ? g.kind
+                      : g.kind === 'corner'
+                        ? 'corner'
+                        : g.kind === 'size' && !g.scale
+                          ? 'size'
+                          : 'value')
               }
               onPointerEnter={() => {
                 stay();
@@ -2028,6 +2457,9 @@ export function SpacingHandles({
         </span>
         <span id={`${descId}share`} hidden>
           Left and right arrow keys move the divider a share. Enter saves, Escape cancels.
+        </span>
+        <span id={`${descId}edge`} hidden>
+          Arrow keys move the edge a step. Enter saves, Escape cancels.
         </span>
         <span id={`${descId}size`} hidden>
           Arrow keys step by {WIDTH_STEP} pixels, {altName} with an arrow by one pixel. Enter saves, Escape cancels.
@@ -2060,7 +2492,7 @@ export function SpacingHandles({
               <span className="val">{live ? live.text : active.rest}</span>
               {moved && <span className="was">was {live!.was}</span>}
             </span>
-            {live && !live.keyboard && !active.share && (
+            {live && !live.keyboard && !active.share && !active.edge && (
               <span className={`hint${live.exact || live.free ? ' on' : ''}`}>
                 {/* A corner whose shape Shift frees says so first. */}
                 {active.free &&
@@ -2089,7 +2521,8 @@ export function SpacingHandles({
             {live?.keyboard && <span className="hint">Enter to save, Esc to cancel</span>}
             {peek === 'focus' && active.kind === 'span' && <span className="hint">Arrow keys move the edge a track</span>}
             {peek === 'focus' && active.share && <span className="hint">Arrow keys move the divider a share</span>}
-            {peek === 'focus' && active.kind !== 'span' && !active.share && (
+            {peek === 'focus' && active.edge && <span className="hint">Arrow keys move the edge a step</span>}
+            {peek === 'focus' && active.kind !== 'span' && !active.share && !active.edge && (
               <span className="hint">
                 Arrow keys, <kbd>{altName}</kbd>+arrow for 1{active.kind === 'split' ? '%' : 'px'}
               </span>

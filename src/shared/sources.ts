@@ -15,7 +15,7 @@ import {
   type SourceRemoval,
   type StoryblokRegion
 } from './types';
-import type { SourceCutText, SourceDroppedLinks } from './api';
+import type { SourceCutText, SourceDroppedLinks, SourceMissingPictures } from './api';
 import { csvLink } from './csv-source';
 import { feedSettingsProblem } from './feed-source';
 import { notionDataSourceId } from './notion-source';
@@ -43,13 +43,28 @@ function quotedTitle(t: string): string {
   return `“${chars.length > 60 ? `${chars.slice(0, 59).join('').trimEnd()}…` : chars.join('')}”`;
 }
 
+/** Records named as a notice names them: the titles given and how many more, or only how many when none is given. */
+function recordsNamed(records: number, given: readonly string[]): string {
+  const titles = given.map(quotedTitle);
+  const more = records - titles.length;
+  const names = !titles.length ? [records === 1 ? 'a record' : `${records} records`] : more > 0 ? [...titles, `${more} more`] : titles;
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+}
+
 /** What a record's text cut to fit is, in words for the author: which records, and that the source holds the rest. */
 export function cutTextText(c: SourceCutText): string {
-  const titles = c.titles.map(quotedTitle);
-  const more = c.records - titles.length;
-  const names = !titles.length ? [c.records === 1 ? 'a record' : `${c.records} records`] : more > 0 ? [...titles, `${more} more`] : titles;
-  const where = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  const where = recordsNamed(c.records, c.titles);
   return `The text of ${where} is longer than an entry holds, so ${c.records === 1 ? 'it ends' : 'each ends'} where the limit is reached. Shorten ${c.records === 1 ? 'it' : 'them'} at the source to keep the rest.`;
+}
+
+/**
+ * What a sync's pictures left out are (#5636), in words for the author: which records' entries were written without
+ * them, that every sync tries them again, and what keeps one out.
+ */
+export function missingPicturesText(m: SourceMissingPictures): string {
+  const one = m.count === 1;
+  const where = recordsNamed(m.records, m.titles);
+  return `${one ? 'A picture' : `${m.count} pictures`} in ${where} could not be brought in, so ${m.records === 1 ? 'its entry was' : 'their entries were'} synced without ${one ? 'it' : 'them'}. Each sync tries again: if ${one ? 'it is' : 'they are'} still left out, check ${one ? 'it loads' : 'they load'} at the source and ${one ? 'is a JPEG, PNG, WebP, GIF or AVIF image' : 'are JPEG, PNG, WebP, GIF or AVIF images'}.`;
 }
 
 /**
@@ -62,10 +77,7 @@ export function droppedLinksText(d: SourceDroppedLinks): string {
   const links = one ? 'a link' : `${d.count} links`;
   if (!d.records)
     return `The converter read ${links} with no address an entry can keep, so any entry given ${one ? 'it keeps only its' : 'them keeps only their'} words. Change ${one ? 'it' : 'them'} at the source or in the converter if ${one ? 'it' : 'they'} should go somewhere.`;
-  const titles = d.titles.map(quotedTitle);
-  const more = d.records - titles.length;
-  const names = !titles.length ? [d.records === 1 ? 'a record' : `${d.records} records`] : more > 0 ? [...titles, `${more} more`] : titles;
-  const where = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  const where = recordsNamed(d.records, d.titles);
   return `${one ? 'A link keeps only its' : `${d.count} links keep only their`} words, with no address an entry can keep (in ${where}). Change ${one ? 'it' : 'them'} at the source if ${one ? 'it' : 'they'} should go somewhere.`;
 }
 

@@ -11,7 +11,7 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import { refKey } from '@shared/types';
 import { isShellPart, showsPart } from '@shared/page-shell';
 import { findParent } from '@engine/tree';
-import { placedSlot, resolveRef, treeFor } from '@shared/model';
+import { refExists, resolveRef, treeFor } from '@shared/model';
 
 export type PagePlaces = Record<string, ElementRef>;
 
@@ -25,12 +25,9 @@ function onPage(state: ProjectState, pageId: string, ref: ElementRef): boolean {
       : ref.owner.kind !== 'shell' || !isShellPart(ref.owner.id) || !showsPart(page, ref.owner.id)
   )
     return false;
-  // A slot must still be one its placement declares.
-  if (ref.slot !== undefined && !placedSlot(state, ref)) return false;
-  const r = resolveRef(state, ref);
-  if (!r.node) return false;
-  // A part named by the reference must still be that node of its component.
-  return !ref.partId || r.def?.parts[ref.partId]?.nodeId === ref.nodeId;
+  // A part belongs to a placement. A code component declares it without a tree node, so use the
+  // same check that keeps a live selection valid as the project changes.
+  return (!ref.partId || !!ref.instancePath.length) && refExists(state, ref);
 }
 
 /**
@@ -138,7 +135,7 @@ export function notePlace(prev: PlaceView, s: PlaceView): PagePlaces {
 const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200;
 
 /** One remembered element, read from the workspace file (which may be old, edited by hand or broken). */
-function readRef(v: unknown): ElementRef | null {
+export function readPageRef(v: unknown): ElementRef | null {
   if (!v || typeof v !== 'object') return null;
   const r = v as Record<string, unknown>;
   const owner = r.owner as Record<string, unknown> | null | undefined;
@@ -161,7 +158,7 @@ export function readPlaces(state: ProjectState, saved: unknown): PagePlaces {
   const out: PagePlaces = {};
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
   for (const [pageId, v] of Object.entries(saved)) {
-    const ref = readRef(v);
+    const ref = readPageRef(v);
     if (ref && onPage(state, pageId, ref)) out[pageId] = ref;
   }
   return out;

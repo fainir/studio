@@ -126,7 +126,7 @@ export function toggleCommandMenu() {
 let aiFocusSeq = 0;
 let aiFocusTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Cancel any deferred AI focus left over from an earlier View > AI Assistant click (e.g. on editor unmount). */
+/** Cancel any deferred AI focus left over from opening the column (e.g. on editor unmount). */
 export function cancelPendingAiFocus() {
   aiFocusSeq++;
   if (aiFocusTimer !== null) {
@@ -149,7 +149,7 @@ function focusAiIfStillCurrent(seq: number, opening: string, beforeFocus: Elemen
     active !== beforeFocus &&
     active !== document.body &&
     !(allowRailFocus && active.closest?.('.rail:not(.rail-right)')) &&
-    !active.closest?.('#editor-ai')
+    !active.closest?.('#editor-ai .ai-column-title')
   )
     return;
   const composer = document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea');
@@ -158,11 +158,11 @@ function focusAiIfStillCurrent(seq: number, opening: string, beforeFocus: Elemen
 }
 
 /**
- * Open the AI assistant from View > AI Assistant: preserves selection, chat mode and scope (as Command Menu's Open AI
+ * Open the AI assistant from the rail or View > AI Assistant: preserves selection, chat mode and scope (as Command Menu's Open AI
  * chat does), jumps to the active question thread when a local edit run is waiting on an answer, and guards guests
  * without an AI view.
  */
-export function openAiFromViewMenu() {
+export function openAiPanel(from: 'menu' | 'rail') {
   const s = getState();
   // AI features off (#3385): View has no AI Assistant, and nothing opens the column.
   if (!aiChatOffered(s) && !aiChatUnavailable(s)) return;
@@ -187,6 +187,9 @@ export function openAiFromViewMenu() {
     });
     return;
   }
+  // The rail is already in the editor. Transfer focus as soon as its click has rendered the column, before
+  // a space in the author's first words can press the toolbar button a second time.
+  if (from === 'rail') return queueMicrotask(() => focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus));
   aiFocusTimer = setTimeout(() => {
     aiFocusTimer = null;
     focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus);
@@ -232,7 +235,7 @@ export function runViewMenuAction(action: ViewMenuAction, target: string): boole
       if (s.aiOpen && !focusWritingShown(s)) {
         cancelPendingAiFocus();
         setState({ aiOpen: false });
-      } else openAiFromViewMenu();
+      } else openAiPanel('menu');
       return true;
     case 'open-in-browser':
       if (canvasCovered(activeWorkspace(s))) return false;

@@ -27,6 +27,7 @@ import {
   cutTextText,
   droppedLinksText,
   freeSourceId,
+  missingPicturesText,
   isListMapping,
   SOURCE_ADAPTERS,
   sourceOfCollection,
@@ -704,10 +705,20 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
 /** The secrets a draft signs in with, by name. */
 export const draftSecretNames = (d: SourceSettingsDraft): string[] => sourceSecretNames({ config: d.config as SourceDoc['config'] });
 
-/** What a sync changed, in a sentence, then the links in what it read that kept only their words. */
+/**
+ * What a sync changed, in a sentence, then the links in what it read that kept only their words, the text cut to fit
+ * and the pictures left out.
+ */
 export function syncSummary(name: string, r: Extract<SourceSyncResult, { ok: true }>): string {
   const changed = syncChanges(name, r);
-  return [changed, r.droppedLinks && droppedLinksText(r.droppedLinks), r.cutText && cutTextText(r.cutText)].filter(Boolean).join(' ');
+  return [
+    changed,
+    r.droppedLinks && droppedLinksText(r.droppedLinks),
+    r.cutText && cutTextText(r.cutText),
+    r.missingPictures && missingPicturesText(r.missingPictures)
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** What a sync changed, as the parts of a sentence ("2 added", "1 made a draft"): none when it changed nothing. */

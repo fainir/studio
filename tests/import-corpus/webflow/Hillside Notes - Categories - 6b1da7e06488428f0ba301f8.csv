@@ -1,0 +1,5 @@
+Name,Slug,Collection ID,Locale ID,Item ID,Archived,Draft,Created On,Updated On,Published On,Parent
+Growing,growing,6b1da7e06488428f0ba301f8,6b1da730ffac4b7ac85a375d,6b1da7fef6f5e0149ee35c3c,false,false,Sat Dec 12 2026 20:01:02 GMT+0000 (Coordinated Universal Time),Sat Dec 12 2026 20:01:02 GMT+0000 (Coordinated Universal Time),,
+Vegetables,vegetables,6b1da7e06488428f0ba301f8,6b1da730ffac4b7ac85a375d,6b1da7fef6f5e0149ee35c3e,false,false,Sat Dec 12 2026 20:01:02 GMT+0000 (Coordinated Universal Time),Sat Dec 12 2026 20:08:29 GMT+0000 (Coordinated Universal Time),,growing
+Events,events,6b1da7e06488428f0ba301f8,6b1da730ffac4b7ac85a375d,6b1da7fef6f5e0149ee35c40,false,false,Sat Dec 12 2026 20:01:02 GMT+0000 (Coordinated Universal Time),Sat Dec 12 2026 20:01:02 GMT+0000 (Coordinated Universal Time),,
+Community,community,6b1da7e06488428f0ba301f8,6b1da730ffac4b7ac85a375d,6b1da7fef6f5e0149ee35c42,false,false,Sat Dec 12 2026 20:01:02 GMT+0000 (Coordinated Universal Time),Sat Dec 12 2026 20:01:02 GMT+0000 (Coordinated Universal Time),,

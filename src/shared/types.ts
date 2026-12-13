@@ -1353,9 +1353,10 @@ export interface PartVariable {
 export type VariantMatch = Record<string, string[]>;
 
 /**
- * A canvas control a code component binds to one of its part variables (`ComponentDefinition.handles`). `split`: the
- * divider between two parts side by side, `between[0]` taking the variable's value of `of` shares and `between[1]`
- * the rest; the variable is set on `part`.
+ * A canvas control a code component binds to one of its part variables (`ComponentDefinition.handles`): a `split` or an
+ * `edge` (below). `split`: the divider between two parts side by side, `between[0]` taking the variable's value of `of`
+ * shares and `between[1]` the rest; the variable is set on `part`, a part shown once. The two are shown once, or both
+ * once per item of the same list, where the divider stands in one row and the value is every row's (#5623).
  */
 export interface SplitHandle {
   kind: 'split';
@@ -1374,7 +1375,27 @@ export interface SplitHandle {
   /** The variant options it belongs to (VariantMatch), beside its variable's own: drawn only where both hold. */
   variants?: VariantMatch;
 }
-export type ComponentHandle = SplitHandle;
+/** A side of a part's box on the page, as a left-to-right page shows it (mirrored on a right-to-left one). */
+export type HandleEdge = 'top' | 'bottom' | 'left' | 'right';
+/**
+ * `edge`: one side of a part's box, dragged along the axis across it to set one variable: how far a panel rises over a
+ * photograph, how deep a stepped picture sits, how wide a rail is. The variable is set on `part`; the side dragged is
+ * `edgePart`'s (`part`'s own when left out), and a drag `grows` way (on the side's own axis) makes the value larger.
+ * The component's CSS may turn the value into the side's place however it likes (a `calc()`, a site style): the handle
+ * follows what the page measures.
+ */
+export type EdgeHandle = {
+  kind: 'edge';
+  label: string;
+  part: string;
+  /** The variable's ID on `part` (not its CSS name). */
+  variable: string;
+  /** The part whose side is dragged, where it is not `part`. */
+  edgePart?: string;
+  /** The variant options it belongs to (VariantMatch), beside its variable's own: drawn only where both hold. */
+  variants?: VariantMatch;
+} & ({ edge: 'top' | 'bottom'; grows: 'up' | 'down' } | { edge: 'left' | 'right'; grows: 'left' | 'right' });
+export type ComponentHandle = SplitHandle | EdgeHandle;
 
 export interface VariantDef {
   label: string;

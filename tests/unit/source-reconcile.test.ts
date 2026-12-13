@@ -10,7 +10,15 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
-import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncedEntryId, syncOperations } from '../../src/main/sources/reconcile';
+import {
+  INCOMPLETE,
+  knownHashes,
+  planIsEmpty,
+  planSourceSync,
+  SyncPlanError,
+  syncedEntryId,
+  syncOperations
+} from '../../src/main/sources/reconcile';
 import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss } from '@engine/sources';
 import { orderedEntries } from '@shared/collections';
 import { collectionsSummary } from '../../src/agent/context';
@@ -147,6 +155,141 @@ describe('planning a sync', () => {
     expect(plan.updates.map((u) => u.record.externalId)).toEqual(['1']);
     expect(changed.collections.team.entries[id1].authors).toEqual([{ credit: 'Ana Ruiz' }]);
     expect(changed.authors).toEqual(directory);
+  });
+
+  it('gives a field or cell that must have a picture its default for one left out, and a row with none goes without it (#5636)', () => {
+    let s = project();
+    s.assets.assets.img_good = {
+      id: 'img_good',
+      name: 'Good',
+      file: 'static/assets/good-1a2b3c4d.png',
+      mime: 'image/png',
+      bytes: 10,
+      width: 8,
+      height: 8,
+      hash: 'good',
+      kind: 'image',
+      createdAt: AT
+    };
+    const good = { assetId: 'img_good', alt: '' };
+    const none = { assetId: null, alt: '' };
+    const list = (pic: object) => ({
+      type: 'list',
+      label: 'Shots',
+      itemLabel: 'Shot',
+      fields: { pic: { type: 'image', label: 'Picture', ...pic }, caption: { type: 'string', label: 'Caption', default: '' } }
+    });
+    s = applyOperations(s, [
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          role: { type: 'string', label: 'Role', default: '' },
+          cover: { type: 'image', label: 'Cover', required: true, default: good },
+          photo: { type: 'image', label: 'Photo', default: good },
+          shots: list({ required: true, default: none }),
+          frames: list({ required: true, default: good }),
+          stills: list({ default: good })
+        }
+      }
+    ] as EditOperation[]).state;
+    const lost = { $image: { url: 'https://cdn.example/lost.png' } };
+    const came = { $image: { url: 'https://cdn.example/good.png' } };
+    const rows = [
+      { id: 'a', pic: lost, caption: 'Lost' },
+      { id: 'b', pic: came, caption: 'Kept' }
+    ];
+    const records = [rec('1', { values: { role: 'Maker', cover: lost, photo: lost, shots: rows, frames: rows, stills: rows } })];
+    const plan = planSourceSync(s, s.sources!.people, records, AT, new Set(['url:https://cdn.example/lost.png']));
+    const next = applyOperations(s, syncOperations(plan, s, new Map([['url:https://cdn.example/good.png', 'img_good']])), {
+      sourceSync: { sourceId: 'people', collectionId: plan.collectionId, provenance: plan.provenance }
+    }).state;
+    const { values } = next.collections.team.entries[syncedEntryId('people', '1', () => false)];
+    // The required cover shows its own default; the optional photo none, never its default.
+    expect(values?.cover).toBeUndefined();
+    expect(values?.photo).toEqual(none);
+    // A shot must have a picture and has none to fall back on: that row goes. A frame takes its default; a still is empty.
+    expect(values?.shots).toEqual([{ id: 'b', pic: good, caption: 'Kept' }]);
+    expect(values?.frames).toEqual([
+      { id: 'a', pic: good, caption: 'Lost' },
+      { id: 'b', pic: good, caption: 'Kept' }
+    ]);
+    expect(values?.stills).toEqual([
+      { id: 'a', pic: none, caption: 'Lost' },
+      { id: 'b', pic: good, caption: 'Kept' }
+    ]);
+  });
+
+  it('writes a record without a picture the sync left out, as it would a record without it, and stamps it to be tried again (#5636)', () => {
+    let s = project();
+    s.assets.assets.img_good = {
+      id: 'img_good',
+      name: 'Good',
+      file: 'static/assets/good-1a2b3c4d.png',
+      mime: 'image/png',
+      bytes: 10,
+      width: 8,
+      height: 8,
+      hash: 'good',
+      kind: 'image',
+      createdAt: AT
+    };
+    const lost = { $image: { url: 'https://cdn.example/lost.png', alt: 'Gone' } };
+    const good = { $image: { url: 'https://cdn.example/good.png' } };
+    const records = [
+      rec('1', {
+        featuredImage: lost,
+        values: { role: 'Maker', photo: lost },
+        body: [
+          { type: 'p', spans: [{ text: 'Before.' }] },
+          { type: 'image', assetId: '$image:https://cdn.example/lost.png', alt: '' },
+          { type: 'image', assetId: '$image:https://cdn.example/good.png', alt: 'Kept' }
+        ] as NormalizedRecord['body']
+      }),
+      rec('2', { featuredImage: good })
+    ];
+    const source = s.sources!.people;
+    const missing = new Set(['url:https://cdn.example/lost.png']);
+    const plan = planSourceSync(s, source, records, AT, missing);
+    expect([...plan.images.keys()]).toEqual(['url:https://cdn.example/good.png']);
+    expect([...plan.missing]).toEqual(['url:https://cdn.example/lost.png']);
+    expect([...plan.incomplete]).toEqual(['1']);
+    const id1 = syncedEntryId('people', '1', () => false);
+    const id2 = syncedEntryId('people', '2', () => false);
+    expect(plan.provenance[id1].contentHash).toBe(`${INCOMPLETE}${recordHash(records[0])}`);
+    expect(plan.provenance[id2].contentHash).toBe(recordHash(records[1]));
+    const assets = new Map([['url:https://cdn.example/good.png', 'img_good']]);
+    s = applyOperations(s, syncOperations(plan, s, assets), {
+      sourceSync: { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance }
+    }).state;
+    const one = s.collections.team.entries[id1];
+    expect(one.featuredImage).toBeUndefined();
+    expect(one.featuredImageAlt).toBeUndefined();
+    // No picture in its field, never the field's default, which could be another picture.
+    expect(one.values).toEqual({ role: 'Maker', photo: { assetId: null, alt: '' } });
+    expect(one.body?.map((b) => [b.type, (b as { assetId?: string }).assetId])).toEqual([
+      ['p', undefined],
+      ['image', 'img_good']
+    ]);
+    expect(s.collections.team.entries[id2].featuredImage).toBe('img_good');
+    // The next sync takes the record for a changed one, so the worker fetches its pictures again.
+    expect(knownHashes(s, s.sources!.people)['1']).toBe(`${INCOMPLETE}${recordHash(records[0])}`);
+    const again = planSourceSync(s, s.sources!.people, records, LATER);
+    expect(again.updates.map((u) => u.record.externalId)).toEqual(['1']);
+    expect(again.unchanged).toBe(1);
+    expect(again.provenance[id1].contentHash).toBe(recordHash(records[0]));
+    // A picture neither brought in nor left out is never written as missing.
+    expect(() => syncOperations(again, s, assets)).toThrow(SyncPlanError);
+    // A picture where the collection takes none is refused whether it came or not: one that did not come hides nothing.
+    const odd = [rec('1'), rec('2', { featuredImage: good }), rec('3', { values: { role: lost } })];
+    const grant = (p: ReturnType<typeof planSourceSync>) => ({
+      sourceSync: { sourceId: source.id, collectionId: p.collectionId, provenance: p.provenance }
+    });
+    const came = planSourceSync(s, source, odd, LATER);
+    const lostKey = new Map([...assets, ['url:https://cdn.example/lost.png', 'img_good']]);
+    expect(() => applyOperations(s, syncOperations(came, s, lostKey), grant(came))).toThrow(/Role/);
+    const left = planSourceSync(s, source, odd, LATER, missing);
+    expect(() => applyOperations(s, syncOperations(left, s, assets), grant(left))).toThrow(/Role/);
   });
 
   it('drafts an entry whose record has gone, keeping its ID and every link to it, and publishes it again when it is back', () => {

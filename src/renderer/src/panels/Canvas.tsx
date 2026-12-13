@@ -6,7 +6,7 @@ import { CommentPinBar, CommentPinLayer } from '../components/CommentPins';
 import { PersonalizeCard } from './PersonalizeCard';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { handlesTarget } from '../lib/spacing-drag';
-import { selectedSplits, splitsMeasure } from '../lib/variable-split';
+import { handleRowsMeasure, handlesMeasure, selectedHandles } from '../lib/variable-split';
 import { chosenReach, reachVersion, subscribeReach } from '../lib/item-reach';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
@@ -75,7 +75,17 @@ import { layerLists } from '../lib/layer-rows';
 import { selectionToolbarStop } from '../lib/selection-focus';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { frameShowsOrigin, newSessionId, postToFrame, type BridgeMessage, type FrameView } from '@shared/bridge';
-import { descOrNull, selectedTextsOf, measuredRects, pinChainOf, pointedAt, spaceSizes, type FrameSpacing } from '../lib/payload';
+import {
+  descOrNull,
+  selectedTextsOf,
+  measuredRects,
+  pinChainOf,
+  pointedAt,
+  spaceSizes,
+  triedRects,
+  type FrameRect,
+  type FrameSpacing
+} from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
 import { insertOps, insertRole, whereText, type InsertAt, type Where } from '@shared/insert-at';
@@ -295,7 +305,7 @@ setShownPageReturn(showEditedPage);
  * The part of the selected code placement its Style → Part edits, for the page to mark apart from the selection's
  * outline (#4179): only while editing with the Inspector showing that selection. Its Content stays where it is.
  */
-/** No spacing at all, for a box whose handles are only its splits' dividers (SpacingHandles' splitsOnly). */
+/** No spacing at all, for a box whose handles are only its component's own (SpacingHandles' componentOnly). */
 function noSpacing(desc: BridgeDesc): FrameSpacing {
   const none = { top: 0, right: 0, bottom: 0, left: 0 };
   return { padding: none, border: none, margin: none, rtl: false, desc, layout: null };
@@ -2570,8 +2580,8 @@ export function Canvas() {
     // With timing marks on, the page times its measuring too (the `canvas` scenario).
     const part = shownStylePart(s);
     const sizing = s.selection ? handlesTarget(st, s.selection, chosenReach) : null;
-    // The splits its code component declares between its parts (shared/part-variables.ts), whose parts are measured.
-    const splits = s.selection && s.mode === 'edit' ? selectedSplits(st, s.selection) : null;
+    // The handles its code component declares on its parts (shared/part-variables.ts), whose parts are measured.
+    const splits = s.selection && s.mode === 'edit' ? selectedHandles(st, s.selection) : null;
     const selected = descFor(s.selection);
     post('track', {
       selected,
@@ -2580,7 +2590,19 @@ export function Canvas() {
       ...(sizing?.everyItem ? { sizeEvery: true } : {}),
       // A code placement's part is measured for its handles only where it declares a size or spacing of its own (#4900).
       ...((sizing || splits) && selected?.part ? { handlesPart: true } : {}),
-      ...(splits ? { handleParts: splitsMeasure(splits.handles) } : {}),
+      ...(splits ? { handleParts: handlesMeasure(splits.def, splits.handles) } : {}),
+      // Its splits between two parts repeated for each item of a list (#5623), each measured in one row: the item selected,
+      // where a part of the same list is, else the first row showing both.
+      ...(splits
+        ? {
+            handleRows: handleRowsMeasure(
+              splits.def,
+              splits.handles,
+              s.selection?.instancePath.length ? s.selection.partId : undefined,
+              selected?.partItem
+            )
+          }
+        : {}),
       hovered: descFor(getOverlay().hover, hoverPlacement.current),
       slots: trackedSlots(),
       // The part whose picture is framed first, so the page's limit on marks only ever leaves out a live one.
@@ -3620,6 +3642,29 @@ export function Canvas() {
       const requestId = Math.random().toString(36).slice(2);
       measureWaiters.current.set(requestId, (raw) => resolve(spaceSizes(raw, vars.length)));
       post('measureSpace', { requestId, vars, desc, basis });
+      setTimeout(() => {
+        measureWaiters.current.delete(requestId);
+        resolve(null);
+      }, 1500);
+    });
+
+  /** Where a side of part `edge` of the placement `desc` finds stands at each of `values` of the variable `css`, set on
+   *  part `owner`: tried on the page without painting (an edge handle's, lib/variable-edge.ts), first where it stands
+   *  now. Null when the page doesn't answer, or is not the one asked. `weight`: how strong the placement's saved rule
+   *  for the part is, to try each value as strong (runtime/bridge/spacing.js tryHandleEdge). */
+  const tryEdge = (
+    desc: BridgeDesc,
+    owner: string,
+    edge: string,
+    css: string,
+    values: number[],
+    weight: { times: number; important: boolean }
+  ) =>
+    new Promise<Array<FrameRect | null> | null>((resolve) => {
+      const requestId = Math.random().toString(36).slice(2);
+      // The side as the page shows it, then at each value.
+      measureWaiters.current.set(requestId, (raw) => resolve(triedRects(raw, values.length + 1)));
+      post('tryEdge', { requestId, desc, owner, edge, css, values, weight });
       setTimeout(() => {
         measureWaiters.current.delete(requestId);
         resolve(null);
@@ -5396,17 +5441,20 @@ export function Canvas() {
     const chipShown = !!firstSel && !!selection;
     // A drag reads and previews the box at the canvas's screen size, so it has no handles while a container width is
     // being edited: that width's value shows wherever the element sits in a container that wide, not where it is dragged.
-    // The parts the selection's split handles name, as measured for it: a report for the one before draws nothing here.
-    const splitParts = handleParts && handleParts.key === JSON.stringify(spaceDesc) ? handleParts.parts : null;
+    // The parts the selection's component handles name, as measured for it: a report for the one before draws nothing here.
+    const splitMeasures = handleParts && handleParts.key === JSON.stringify(spaceDesc) ? handleParts : null;
+    const splitParts = splitMeasures?.parts ?? null;
+    const splitRows = splitMeasures?.rows ?? null;
     // A code placement's own box is measured on its code's root element (the bridge's ownBoxOf); where the page gives no
-    // report for it (its root lays out nothing either), only its dividers are drawn.
-    const splitsOnly = !spaceFor && !!splitParts && Object.keys(splitParts).length > 0;
+    // report for it (its root lays out nothing either), only its component's handles (dividers, edges) are drawn.
+    // Rows asked for count even while the page finds none: a divider being dragged keeps the row it began in (SpacingHandles).
+    const componentOnly = !spaceFor && !!splitMeasures && (Object.keys(splitMeasures.parts).length > 0 || splitMeasures.rows !== null);
     // Where the handles are drawn: the box the page measured for them (a code placement's root element, which its wrapper's
     // outline may be larger than), else the selection's.
     const spaceRect = (spaceFor && spacing?.layout?.box) || rects.selected[0];
     const spaceShown =
       selBoxes.length > 0 &&
-      (spaceFor || splitsOnly) &&
+      (spaceFor || componentOnly) &&
       !!state &&
       !editing &&
       !reorder &&
@@ -5962,11 +6010,12 @@ export function Canvas() {
                   box={toBox(spaceRect)}
                   frame={{ width: viewport * z, height: frameH * z }}
                   adds={placedAdds.map((a) => a.at)}
-                  spacing={splitsOnly ? noSpacing(spaceDesc!) : spacing!}
-                  splitsOnly={splitsOnly}
+                  spacing={componentOnly ? noSpacing(spaceDesc!) : spacing!}
+                  componentOnly={componentOnly}
                   zoom={z}
                   post={post}
                   measureSpace={measureSpace}
+                  tryEdge={tryEdge}
                   onDragging={setDragging}
                   focusCanvas={() => canvasRef.current?.focus({ preventScroll: true })}
                   pageBehind={pageBehind}
@@ -5974,8 +6023,9 @@ export function Canvas() {
                   avoid={placedAdds.filter((a) => a.own).map(({ at }) => ({ x: at.left, y: at.top }))}
                   // Widths and dividers snap to the column grid only while it is drawn and Snap to grid is on (#4901).
                   snapGrid={gridSettings.snap ? gridLayout : null}
-                  // Only as measured for this selection: a report for the one before never draws its dividers here.
+                  // Only as measured for this selection: a report for the one before never draws its handles here.
                   handleParts={splitParts}
+                  handleRows={splitRows}
                   // Where the selection's outline shows: the part of the frame the canvas shows, less a header that stays
                   // in view over it. A handle is pressed only there.
                   view={{

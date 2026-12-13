@@ -1,5 +1,45 @@
 @layer components {
   /* ---------- Chat ---------- */
+  /* Keep the guide steady as its tabs change, sized to the longest one even with larger text. */
+  .chat-guide-topics {
+    display: grid;
+  }
+  .chat-guide-topics > [role='tabpanel'],
+  .chat-guide-read-only {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 18px;
+    border-radius: var(--r-sm);
+  }
+  .chat-guide-topics > [hidden] {
+    visibility: hidden;
+  }
+  .chat-guide-tip {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+  }
+  .chat-guide-tip svg {
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
+  .chat-guide-tip h3 {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    margin: 0;
+  }
+  .chat-guide-tip p {
+    font-size: 13px;
+    color: var(--text-2);
+    line-height: 19px;
+    margin: 3px 0 0;
+    text-wrap: pretty;
+  }
   /* ---------- AI panel ----------
    * One place says what a run is doing: the run strip above the composer (phase, frozen target, Stop).
    * A finished turn leads with its outcome; its steps fold into the result card's header. */
@@ -49,6 +89,16 @@
   }
   .chat-switcher .chat-title {
     flex: 0 1 auto;
+  }
+  .chat-switcher-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  .chat-new.btn {
+    flex: none;
+    padding-inline: 5px;
+    gap: 3px;
   }
   .chat-switcher:hover,
   .chat-switcher[aria-expanded='true'] {
@@ -217,7 +267,7 @@
   /* The transcript's slim scrollbar: a thumb at the 3:1 control edge on no track. */
   .branch-tree {
     flex: 1 1 auto;
-    min-height: 0;
+    min-height: 64px;
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--border-control) transparent;
@@ -460,6 +510,12 @@
     height: 14px;
     color: var(--text-3);
   }
+  .branch-action.described svg {
+    margin-top: 2px;
+  }
+  .branch-action.described[aria-disabled='true'] .menu-desc {
+    color: inherit;
+  }
   .branch-action[aria-disabled='true'],
   .branch-action[aria-disabled='true'] svg {
     color: var(--disabled-ink);
@@ -467,10 +523,32 @@
   .branch-action[aria-disabled='true']:hover {
     background: transparent;
   }
-  /* A settled reply's Fork from here, at the end of its foot (#5173): quiet at rest, without outranking the
-     icon button's own hover and unavailable ink. */
-  :where(.icon-btn.turn-fork) {
+  .turn-foot-end .turn-fork {
+    gap: 4px;
+    padding-inline: 4px;
     color: var(--text-3);
+  }
+  .turn-foot-end .turn-fork svg,
+  .branch-start svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  .turn-foot-end .turn-fork[aria-disabled='true'] {
+    color: var(--disabled-ink);
+  }
+  .branch-start {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    padding-block: 6px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .branch-start button {
+    margin-inline-start: auto;
   }
   /* Find in the conversation (#4541): a row at the top of the transcript, the field taking what the count and its
      buttons leave. Its matches are painted over the log's own words (CSS Custom Highlights), so nothing in the log
@@ -837,6 +915,33 @@
   }
   .result-body > .turn-foot {
     margin-top: -2px;
+  }
+  .turn-check-mark {
+    display: none;
+  }
+  /* Keep a routine all-clear, its steps, Copy and Branch together on a narrow card. The toggle's accessible
+     name always includes "passed". Issues and checks that couldn't run are always said in full. */
+  @container result-body (width < 286px) {
+    .turn-foot {
+      column-gap: 4px;
+    }
+    .turn-foot-end {
+      gap: 2px;
+    }
+    .turn-foot .reply-toggle {
+      padding-inline-end: 3px;
+      gap: 3px;
+    }
+    .turn-check-mark {
+      display: inline;
+      width: 12px;
+      height: 12px;
+      margin-inline-end: 3px;
+      vertical-align: -2px;
+    }
+    .turn-check-word {
+      display: none;
+    }
   }
   .reply-foot .result-usage {
     color: var(--text-3);
@@ -1292,7 +1397,8 @@
     color: var(--text);
     overflow-wrap: anywhere;
   }
-  .direction-rationale {
+  .direction-rationale,
+  .direction-note {
     margin: 0;
     font-size: 12px;
     line-height: 1.45;
@@ -1342,12 +1448,31 @@
     gap: 6px;
   }
   /* Compare all directions acts on the set, so it spans it, under the cards. */
-  .direction-compare {
+  .btn.direction-compare {
     align-self: stretch;
+    flex-direction: column;
+    gap: 1px;
+    padding-block: 5px;
+    height: auto;
     justify-content: center;
   }
+  .direction-compare > span:first-child {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .direction-requests {
+    color: var(--text-2);
+    font-weight: 400;
+    font-size: 11.5px;
+    line-height: 16px;
+  }
   /* Its one action, a step clear of the facts above it. */
-  .direction-branch {
+  .direction-action {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
     margin-top: 4px;
   }
   .direction-branch .spinner {
@@ -1516,7 +1641,7 @@
   .turn-row-head {
     display: flex;
     align-items: flex-start;
-    gap: 6px;
+    gap: 2px;
     border-radius: var(--r-sm);
   }
   .turn-row-head:hover {
@@ -1526,12 +1651,12 @@
     display: flex;
     flex: 1;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 8px;
+    align-items: center;
+    gap: 2px 5px;
     min-width: 0;
     min-height: 28px;
     padding-block: 5px;
-    padding-inline: 22px 0;
+    padding-inline: 20px 0;
     position: relative;
     border: 0;
     border-radius: var(--r-sm);
@@ -1560,6 +1685,12 @@
   }
   .turn-row-kind {
     color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  @container result-body (width < 354px) {
+    .turn-row-name {
+      flex-basis: 100%;
+    }
   }
   .turn-row.undone .turn-row-name {
     color: var(--text-2);
@@ -1569,13 +1700,15 @@
     display: inline-flex;
     flex: none;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     padding-block: 4px;
-    padding-inline: 0 6px;
+    padding-inline: 0 4px;
   }
-  .turn-row-actions .btn svg {
-    width: 13px;
-    height: 13px;
+  .turn-row-actions .btn {
+    padding-inline: 6px;
+  }
+  .turn-row-actions .turn-row-open {
+    color: var(--accent-text);
   }
   .turn-row-diff {
     display: flex;
@@ -2397,6 +2530,32 @@
   .composer-field textarea {
     position: relative;
   }
+  /* The unused second line of an empty message. Keep the placeholder and the middle of the box clickable. */
+  .composer-shortcuts {
+    position: absolute;
+    inset-inline-start: 7px;
+    bottom: 0;
+    display: flex;
+    gap: 5px;
+  }
+  .composer-shortcuts button {
+    border: 0;
+    border-radius: var(--r-sm);
+    padding: 0 5px;
+    font-size: 12px;
+    line-height: 22px;
+    background: transparent;
+    color: var(--text-3);
+  }
+  .composer-shortcuts button:is(:hover, :focus-visible) {
+    background: var(--hover);
+    color: var(--text);
+  }
+  @container composer (width < 246px) {
+    .composer-shortcuts {
+      display: none;
+    }
+  }
   .composer-marks {
     position: absolute;
     inset: 0;
@@ -2490,6 +2649,15 @@
   .composer-keys > span {
     padding-inline-end: 4px;
   }
+  .composer-keys.follow-up {
+    flex: none;
+    justify-content: flex-start;
+    height: auto;
+    padding: 0 12px 4px;
+    font-size: 12px;
+    white-space: normal;
+    color: var(--text-2);
+  }
   /* Answering a question: the reply and its Send on one row, with no empty footer under it. */
   .composer.file-over {
     border-color: var(--accent);
@@ -2529,7 +2697,9 @@
   }
   /* Why the message in the box can only be queued behind the running request: one quiet line under the chips, its
      glyph the Queue button's, so it reads as what Queue and Enter will do rather than as a warning. */
-  .composer-steer-why {
+  .composer-variation-note,
+  .composer-steer-why,
+  .composer-instructions {
     display: flex;
     align-items: flex-start;
     gap: 6px;
@@ -2539,6 +2709,21 @@
     line-height: 16px;
     color: var(--text-2);
   }
+  .composer-instructions {
+    padding: 0 10px 4px;
+  }
+  .composer-variation-note {
+    margin: 4px 6px 0;
+    padding: 5px 6px;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .composer-variation-note button {
+    flex: none;
+    margin-inline-start: auto;
+  }
+  .composer-variation-note > svg,
   .composer-steer-why > svg {
     flex: none;
     width: 12px;
@@ -2948,6 +3133,12 @@
     gap: 2px;
     padding: 0 10px;
   }
+  .chat-empty-head .link-btn {
+    align-self: flex-start;
+    min-height: 22px;
+    font-size: 12px;
+    text-align: start;
+  }
   .chat-empty h3 {
     display: flex;
     align-items: center;
@@ -3097,6 +3288,14 @@
     margin-top: 2px;
     color: var(--text-3);
   }
+  @media (max-height: 760px) {
+    .chat-empty.composing {
+      gap: 10px;
+    }
+    .chat-empty.composing .suggestion {
+      padding-block: 4px;
+    }
+  }
   .suggestion-body {
     display: flex;
     flex-direction: column;
@@ -3166,22 +3365,58 @@
     margin: 8px 12px 0;
     border-radius: var(--r-md);
   }
+  .draft-target-change {
+    background: var(--amber-soft);
+    overflow-wrap: anywhere;
+    max-height: 24vh;
+    overflow-y: auto;
+  }
+  .draft-target-change p {
+    margin: 0;
+  }
+  .draft-target-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 4px;
+  }
   /* A follow-up queued behind the running request: its words, what goes with it, and what can be done with it. */
   .chat > .scope-note.queued-message {
+    display: block;
     background: var(--panel-2);
   }
-  .queued-message > svg {
+  .queued-message summary {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    list-style: none;
+    cursor: pointer;
+    border-radius: var(--r-sm);
+  }
+  .queued-message summary::-webkit-details-marker {
+    display: none;
+  }
+  .queued-message summary > svg {
+    flex: none;
+    align-self: flex-start;
+    width: 14px;
+    height: 14px;
+    margin-top: 3px;
     color: var(--text-2);
   }
-  .queued-message.held > svg {
+  .queued-message:not([open]) summary .caret {
+    transform: rotate(-90deg);
+  }
+  .queued-message.held summary > svg:first-child,
+  .queued-message summary:hover strong {
     color: var(--accent-text);
   }
-  .queued-message > span {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
+  .queued-body {
+    padding-inline-start: 20px;
   }
   .queued-head {
+    flex: 1;
+    min-width: 0;
     color: var(--text-2);
   }
   .queued-head strong {
@@ -3218,7 +3453,7 @@
     padding: 0;
     display: grid;
     gap: 6px;
-    max-height: 30vh;
+    max-height: clamp(88px, calc(40vh - 150px), 30vh);
     overflow-y: auto;
   }
   .queued-item {
@@ -3510,6 +3745,9 @@
     font-size: 12px;
     line-height: 18px;
     color: var(--text-3);
+  }
+  .chat > .chat-byok-note {
+    margin: 0 16px 6px;
   }
   /* What the free tier receives, said under its button before it is chosen (#3865). */
   .chat-free-tier-note {

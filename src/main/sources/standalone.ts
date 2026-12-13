@@ -32,6 +32,7 @@ import {
   cutTextText,
   droppedLinksText,
   editsDrafts,
+  missingPicturesText,
   MIN_SECRET_LENGTH,
   secretEnvName,
   sourceReadSecretNames,
@@ -50,6 +51,7 @@ import {
   cutTextOf,
   droppedLinksOf,
   holdsSecret,
+  missingPicturesOf,
   pictureHoldsSecret,
   pictureName,
   SECRET_IN_RECORDS,
@@ -536,14 +538,19 @@ async function syncSources(
         redactSecrets(e instanceof SyncError ? e.message : `“${source.name}” was not synced: it could not be read.`, values)
       );
     }
-    const refused = syncPreflight(state, source, result.records, now, values);
+    // The pictures left out for a reason of their own (#5636): their records are written without them.
+    const missing = new Set(result.missingImages ?? []);
+    const refused = syncPreflight(state, source, result.records, now, values, missing);
     if (refused) throw say(refused === SECRET_IN_RECORDS ? `${SECRET_IN_RECORDS}.` : refused);
-    const plan = planSourceSync(state, source, result.records, now);
+    const plan = planSourceSync(state, source, result.records, now, missing);
     // Said on every sync until the source's text is put right, whether or not it changed anything.
     const { droppedLinks } = droppedLinksOf(result, values);
     if (droppedLinks) log(`${source.name}: ${droppedLinksText(droppedLinks)}`);
     const { cutText } = cutTextOf(result, values);
     if (cutText) log(`${source.name}: ${cutTextText(cutText)}`);
+    // Said on every sync until the pictures come: each sync tries them again.
+    const { missingPictures } = missingPicturesOf(plan, result.records, values);
+    if (missingPictures) log(`${source.name}: ${missingPicturesText(missingPictures)}`);
     if (planIsEmpty(plan)) {
       log(`${source.name}: up to date (${plan.unchanged} unchanged).`);
       out.push({ sourceId: source.id, created: 0, updated: 0, removed: 0, unpublished: 0, images: 0 });

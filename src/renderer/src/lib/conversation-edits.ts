@@ -6,7 +6,7 @@
 import type { Conversation, ConversationSummary, RunStatus } from '@shared/api';
 import { api, confirmDialog, getState, setState, type ConfirmDetail } from '../store';
 import { withAttachedCopy } from './chatCopiedComponent';
-import { draftFor, imagesFor, screenshotsFor, textFilesFor, withDraft, withImages, withScreenshots, withTextFiles } from './chatDrafts';
+import { hasChatDraft, withDraft, withDraftSettings, withImages, withScreenshots, withTextFiles } from './chatDrafts';
 import { queueFor, withQueue } from './chatQueue';
 import { retargetDrops } from './chat-drop';
 import { activityPhrase, cutFromRequest } from './conversations';
@@ -106,12 +106,7 @@ export async function askDeleteConversation(
   const designKept = !!lost && !lost.includes(c.id);
   const s = getState();
   // Follow-ups queued in it (#1998, #4540) are unsent too.
-  const unsent =
-    !!draftFor(s.chatDrafts, c.id).trim() ||
-    imagesFor(s.chatImages, c.id).length > 0 ||
-    textFilesFor(s.chatTextFiles, c.id).length > 0 ||
-    screenshotsFor(s.chatScreenshots, c.id).length > 0 ||
-    !!queueFor(s.chatQueue, c.id);
+  const unsent = hasChatDraft(s, c.id) || !!queueFor(s.chatQueue, c.id);
   const first = c.prompts[0];
   // Its branches (#5173), every one forked from it or from one of them: each stays, whole, with its own design.
   const kids = branchesOf(list, c.id);
@@ -142,8 +137,8 @@ export async function askDeleteConversation(
               kind: 'keep' as const,
               text:
                 kids.length === 1
-                  ? `Its branch “${kids[0].title}” keeps its messages and its design, and says it was forked from this one.`
-                  : `Its ${kids.length} branches keep their messages and their designs, and say they were forked from this one.`
+                  ? `Its branch “${kids[0].title}” keeps its messages and design. The original conversation will be marked as deleted.`
+                  : `Its ${kids.length} branches keep their messages and designs. Direct branches will show that their parent was deleted.`
             }
           ]
         : []),
@@ -169,8 +164,11 @@ export function forgetConversation(id: string, active: Conversation): void {
   const now = getState();
   const { [id]: _read, ...stillUnread } = now.chatUnread;
   const { [id]: _granted, ...stillGranted } = now.chatSiteGrants;
+  const { [id]: _scope, ...scopes } = now.chatDraftScopes;
   setState({
     chatDrafts: withDraft(now.chatDrafts, id, ''),
+    chatDraftSettings: withDraftSettings(now.chatDraftSettings, id),
+    chatDraftScopes: scopes,
     chatImages: withImages(now.chatImages, id, []),
     chatTextFiles: withTextFiles(now.chatTextFiles, id, []),
     chatScreenshots: withScreenshots(now.chatScreenshots, id, []),

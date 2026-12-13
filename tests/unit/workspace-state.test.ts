@@ -457,6 +457,7 @@ describe('a deleted conversation’s workspace state (#235)', () => {
     c.saveLocalState(
       {
         chatDrafts: { c_gone: 'Ask about the contact form', c_kept: 'Warmer hero' },
+        chatDraftSettings: { c_gone: { mode: 'ask' }, c_kept: { mode: 'edit' } },
         chatImages: { c_gone: ['a_1'], c_kept: ['a_2'] },
         chatSiteGrants: { c_gone: true, c_kept: true },
         chatConversation: 'c_gone',
@@ -472,6 +473,7 @@ describe('a deleted conversation’s workspace state (#235)', () => {
     await c.close();
     expect(own(onDisk(dir))).toEqual({
       chatDrafts: { c_kept: 'Warmer hero' },
+      chatDraftSettings: { c_kept: { mode: 'edit' } },
       chatImages: { c_kept: ['a_2'] },
       chatSiteGrants: { c_kept: true },
       rightTab: 'styles'
@@ -485,6 +487,7 @@ describe('a deleted conversation’s workspace state (#235)', () => {
     c.saveLocalState(
       {
         chatDrafts: { c_gone: 'Ask about the contact form' },
+        chatDraftSettings: { c_gone: { mode: 'ask' } },
         chatImages: { c_gone: ['a_1'] },
         chatSiteGrants: { c_gone: true },
         chatConversation: 'c_gone'
@@ -492,8 +495,10 @@ describe('a deleted conversation’s workspace state (#235)', () => {
       key
     );
     const restore = c.forgetConversation('c_gone', key);
+    expect(c.snapshot()!.localState.chatDraftSettings).toEqual({});
     expect(c.snapshot()!.localState).toMatchObject({ chatDrafts: {}, chatImages: {}, chatSiteGrants: {}, chatConversation: undefined });
     restore();
+    expect(c.snapshot()!.localState.chatDraftSettings).toEqual({ c_gone: { mode: 'ask' } });
     expect(c.snapshot()!.localState).toMatchObject({
       chatDrafts: { c_gone: 'Ask about the contact form' },
       chatImages: { c_gone: ['a_1'] },

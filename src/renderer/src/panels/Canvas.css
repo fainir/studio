@@ -485,10 +485,10 @@
   }
   /* A bar is a grab bar, long for its weight (6:1), so beside the round + it never reads as a minus sign; its target
      runs its length. */
-  .ov-space-handle.y:not(.split, .width, .span, .corner) {
+  .ov-space-handle.y:not(.split, .width, .span, .corner, .edge) {
     width: 32px;
   }
-  .ov-space-handle.x:not(.split, .width, .span, .corner) {
+  .ov-space-handle.x:not(.split, .width, .span, .corner, .edge) {
     height: 32px;
   }
   .ov-space-handle::before {
@@ -568,6 +568,38 @@
   .ov-space-handle.split:hover::before,
   .ov-space-handle.split.active::before,
   .ov-space-handle.split:focus-visible::before {
+    width: 9px;
+    height: 22px;
+  }
+  /* A component's edge (#5624): the divider's ink grip, laid along the side it moves, so it reads as the component's own
+     control rather than the part's padding. */
+  .ov-space-handle.edge::before {
+    width: 20px;
+    height: 8px;
+    border-radius: 3px;
+    background:
+      radial-gradient(circle at 36% 50%, #fff 1.3px, transparent 1.8px), radial-gradient(circle at 64% 50%, #fff 1.3px, transparent 1.8px),
+      #101828;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 0 0 2px #101828;
+  }
+  .ov-space-handle.edge.x::before {
+    width: 8px;
+    height: 20px;
+    background:
+      radial-gradient(circle at 50% 36%, #fff 1.3px, transparent 1.8px), radial-gradient(circle at 50% 64%, #fff 1.3px, transparent 1.8px),
+      #101828;
+  }
+  .ov-space-handle.edge:hover::before,
+  .ov-space-handle.edge.active::before,
+  .ov-space-handle.edge:focus-visible::before {
+    width: 22px;
+    height: 9px;
+  }
+  .ov-space-handle.edge.x:hover::before,
+  .ov-space-handle.edge.x.active::before,
+  .ov-space-handle.edge.x:focus-visible::before {
     width: 9px;
     height: 22px;
   }

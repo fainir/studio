@@ -10,6 +10,7 @@ import {
   CHAT_EDIT_SCOPES,
   type ChatContext,
   type ChatCopiedComponent,
+  type ChatDraftTarget,
   type ChatEditScope,
   type ChatMention,
   type ChatMessage,
@@ -17,7 +18,7 @@ import {
   type ChatTextFile
 } from '@shared/api';
 import { entryNoun, inSentence, postEntryNoun } from '@shared/collections';
-import type { ElementRef, ProjectState } from '@shared/types';
+import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot } from '@shared/model';
 import { NEW_STUDIO, type DefinitionMode } from '@shared/studio';
 import { postAt, type PostRef } from './posts';
@@ -27,6 +28,7 @@ import { keepTemplateValid, type TemplateMode } from '@shared/template-view';
 import type { SeoDocument, SeoViewSubject } from './seo-view';
 import { groupOf, type LayerSet } from './layer-set';
 import { getTree } from '@engine/tree';
+import { placeOn } from './page-place';
 import { isUntouchedStarterSite } from '@catalogue/starter-mark';
 
 export interface ComposerScope {
@@ -136,6 +138,36 @@ function withGroup(
 export const selectedRefs = (
   ctx: Pick<ChatContext, 'selection' | 'additionalSelections'> | Pick<ComposerScope, 'selection' | 'additionalSelections'>
 ): ElementRef[] => (ctx.selection ? [ctx.selection, ...(ctx.additionalSelections ?? [])] : []);
+
+function draftKey(owner: string | undefined, choice: ChatEditScope | 'wide', refs: ElementRef[] = []) {
+  return JSON.stringify([owner, choice, ...refs.map((ref) => [refKey(ref), ref.partId])]);
+}
+
+/** Identify what Edit reaches even if the page is renamed or two different elements have the same label. */
+export function draftTarget(scope: ComposerScope, choice: ChatEditScope | 'wide', chip: string): ChatDraftTarget {
+  const specific = targetKey(scope);
+  const page = !specific && scope.page;
+  const selected = choice === 'selection' ? selectedRefs(scope) : [];
+  const key = draftKey(specific ?? scope.page?.id, choice, selected);
+  let label = chip;
+  if (selected[0]?.owner.kind === 'shell') label = `${chip} across pages`;
+  else if (page && selected.length) label = `${chip} on “${page.title}”`;
+  else if (page && choice === 'site') label = `${chip} from “${page.title}”`;
+  else if (scope.component && selected.length) label = `${chip} in ${scope.component.name}`;
+  // Returning to a single page or element is safe to offer. Never persist a whole-site grant or
+  // replace several layers or a repeated item with just one of their containing elements.
+  if (!page || choice === 'site' || choice === 'wide' || selected.length > 1 || selected[0]?.itemPath?.length) return { key, label };
+  return { key, label, pageId: page.id, ...(selected.length ? { selection: selected[0] } : {}) };
+}
+
+/** A saved reference only gives a way back if this design still shows the same page and element. */
+export function canReturnToDraftTarget(state: ProjectState, target: ChatDraftTarget): boolean {
+  const { pageId, selection } = target;
+  if (!pageId || !Object.hasOwn(state.pages, pageId)) return false;
+  return selection
+    ? target.key === draftKey(pageId, 'selection', [selection]) && !!placeOn(state, { [pageId]: selection }, pageId)
+    : target.key === draftKey(pageId, 'page');
+}
 
 export function composerScope(
   state: ProjectState,

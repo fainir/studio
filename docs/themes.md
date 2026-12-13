@@ -412,8 +412,9 @@ and Project health reports it so it can be cleared.
 
 ## Handles
 
-A section may bind a canvas control to one of its variables, under a top-level `handles` list. A `split` is a divider
-between two parts that sit side by side, which the author drags to share the row between them:
+A section may bind a canvas control to one of its variables, under a top-level `handles` list: a `split` or an `edge`
+(below). A `split` is a divider between two parts that sit side by side, which the author drags to share the row between
+them:
 
 ```json
 "handles": [
@@ -435,20 +436,68 @@ between two parts that sit side by side, which the author drags to share the row
     line's share of `of`.
   - `"space"`: the two share what is left of `part`'s row after the gap between them, `between[0]` taking
     `value / of` of it (`flex: 0 0 calc((100% - gap) * value / of)`, say). The divider stands in the middle of the gap.
-- `between` names two different parts, neither `root`, neither repeated per item of a list (a split is between two parts
-  shown once), and neither declaring `columnSpan` or `columnStart`, which would fight the split over the same columns.
+- `between` names two different parts, neither `root`, both shown once or both repeated for each item of the same list
+  (`list`), and neither declaring `columnSpan` or `columnStart`, which would fight the split over the same columns.
+  For two repeated parts (a picture beside its copy in each row of alternating features), `part` is still shown once,
+  usually the list's own (`rows`), so every row takes the same share; `tracks` and `space` then read the box that lays
+  out each row's two parts (their shared parent, `.alternating__row` say) rather than `part`. Give both parts their item
+  class (`so_oi?.[item.id]?.copy`): the divider pairs them in one row by it. A computed list (one with `feed`, its
+  rows worked out from a collection's entries) gives its rows no item classes, so a split between its repeated parts
+  draws no divider.
 - `label` (up to 60 characters) is required. A variable is bound by one handle at most, and a section has at most 8.
 - `variants` (optional) names the variant options it belongs to, by axis, beside its variable's own (below).
 
 The divider shows while the placement or any part a handle names is selected, wherever the two parts sit side by side on
 the page (overlapping down it and not across it); it can be taken anywhere along the taller part's height, its grip drawn
-at the middle. It is not drawn where the placement's own styles or Custom CSS lay out what the split drives at the size
+at the middle. A split between two repeated parts is offered with the placement, `part`, or any part repeated for that list selected,
+and is drawn in one row: with a part of that list selected, in the row it is in, and otherwise in the first row that
+shows both. Its takeover check reads the two parts and the box laying out the row (where it is a part), not `part`'s own
+columns. A row whose two are stacked, or that hides one, draws none; a row
+whose own styles lay out what the split drives draws none either, while the others still do. Dragging it moves every row
+together, and its readout says so ("Copy 5 and Picture 7, for every row"). It is not drawn where the placement's own styles or Custom CSS lay out what the split drives at the size
 shown (`part`'s columns, a part's place on them, or for `space` a part's own width), nor where another value would win at
 the size shown. A first part shown on the right (a right-to-left page, a layout that puts it second) is read from its own
 side. The page shows each value as it goes, the readout names each part's share in the order they stand on the page
-("Picture 7 · Copy 5") and the preset it is, and letting go saves one edit at the size being edited, as the other handles
+("Picture 7 and Copy 5") and the preset it is, and letting go saves one edit at the size being edited, as the other handles
 do. A gutter a split stands in offers no gap handle of its own. Focused, the arrow keys move it a value, Home and End to
 the lowest and highest it reaches, Enter saves and Escape puts it back.
+
+An `edge` is one side of a part's box, which the author drags across to set a single measure: how far a panel rises
+over a photograph, how deep a stepped picture sits, how far a pasted photo reaches past its sheet, how wide a rail is.
+
+```json
+"handles": [
+  { "kind": "edge", "label": "Panel overlap", "part": "content", "variable": "panelOverlap", "edge": "top", "grows": "up" },
+  { "kind": "edge", "label": "Rail width", "part": "container", "variable": "railWidth", "edgePart": "rail",
+    "edge": "right", "grows": "right" }
+]
+```
+
+- `part`, a named part (not `root`, nor one repeated per item of a list), declares the variable `variable` (its ID). Any
+  variable it declares will do: its own `min`, `max`, `step` and presets are what the handle takes.
+- `edge` is the side dragged (`"top"`, `"bottom"`, `"left"` or `"right"`), of `edgePart` where it names another part
+  (a rail whose width the row's columns set, say), else of `part` itself. `edgePart` follows the same rules as `part`.
+- `grows` says which way across that side a drag makes the value larger: `"up"` or `"down"` for the top or bottom,
+  `"left"` or `"right"` for the left or right. Left and right are as a left-to-right page shows them; on a part whose
+  text runs right to left both are mirrored.
+- `label` (up to 60 characters) is required. A variable is bound by one handle of either kind at most.
+
+The section's CSS may turn the value into the side's place however it likes (`calc(var(--panel-overlap) * -1 *
+var(--so-space-m))`, a `max()`, a `round()`), so the canvas never works out where a value puts the side: the page tries
+values and measures where it lands, without showing them, and the handle follows that. The side must move one way as
+the value grows, never back: a side that stops (a bound in the CSS) is fine, and a drag past it keeps the value where it
+stopped, but one that turns back may leave a drag short of where the pointer is. A side something scales, rotates or
+zooms is not drawn: rotate a picture inside the part, not the part itself. Never set the variable `!important` in the
+section's own CSS: the placement's value would lose to it, so the handle is not drawn.
+
+The handle is drawn on the side while the placement or a part it names is selected, a third of the way along it, or as
+near as leaves the part's own handles (padding at the middle of each side, width and corners) reachable; where the side
+has no room, it is not drawn. Nor is it drawn where another value would win at the size shown, where no value it
+takes moves the side at all (the placement's own styles, Custom CSS or the section's pin it), or where the page shows
+the side elsewhere than the placement's value puts it (Custom CSS gives the variable another value). The page shows each value as it goes, the readout gives the value with its label and
+preset ("Panel overlap 3, Deep"), and letting go saves one edit at the size being edited. Focused, the arrow keys across
+the side step it by the variable's step (Page Up and Page Down by three), Home and End go to its ends, Enter saves and
+Escape puts it back.
 
 ## Variables and handles by layout
 

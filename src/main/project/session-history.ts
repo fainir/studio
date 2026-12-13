@@ -1081,6 +1081,7 @@ export function historyInfo(session: HistoryHost) {
       revision: e.revision,
       applied: i < h.cursor,
       runId: e.runId,
+      ...(e.runId && e.branch ? { branch: e.branch } : {}),
       ...(e.revertsRunId ? { revertsRunId: e.revertsRunId } : {}),
       ...(e.revertsItems ? { revertsItems: { runId: e.revertsItems.runId, keys: [...e.revertsItems.keys] } } : {}),
       ...(e.source === 'ai' && e.kept?.length ? { kept: [...e.kept] } : {}),

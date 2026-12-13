@@ -102,6 +102,8 @@ export interface SwitchNotice {
   earlier: TurnModel[];
   /** Some of them name no model: they ended before reaching one. */
   unknown: boolean;
+  /** The first request started variations. Their replies are in the branches, so only the request is shared here. */
+  variations?: true;
   /**
    * They would go off this computer (a hosted provider, or a local provider's server on another machine), and may have
    * been for a server on this computer or for no model yet.
@@ -137,7 +139,14 @@ export function switchNotice(messages: readonly ChatMessage[], next: NextRecipie
     if (!same && !earlier.some((t) => sameServer(t, turn) && t.id === turn.id)) earlier.push(turn);
   }
   if (!earlier.length && !unknown) return null;
-  return { next, earlier, unknown, leavesComputer: leavesComputer(next) && (unknown || earlier.some((t) => !leavesComputer(t))) };
+  const variations = unknown && mine.length === 2 && mine[0].role === 'user' && mine[1].result?.variationIds?.length;
+  return {
+    next,
+    earlier,
+    unknown,
+    ...(variations ? { variations: true } : {}),
+    leavesComputer: leavesComputer(next) && (unknown || earlier.some((t) => !leavesComputer(t)))
+  };
 }
 
 /**
@@ -179,5 +188,6 @@ export function switchNoticeText(n: SwitchNotice): string {
     return `Automatic routing may send your next message to a hosted model with recent messages from your conversation${n.earlier.length ? ` with ${names(from)}` : ''}. Those messages leave this computer.`;
   const withWhom = n.earlier.length ? ` with ${names(from)}` : '';
   const leaves = n.leavesComputer ? ' Those messages leave this computer.' : '';
+  if (n.variations) return `Your next message shares the request for variations with ${to}.${leaves}`;
   return `Your next message goes to ${to} with recent messages from your conversation${withWhom}.${leaves}`;
 }

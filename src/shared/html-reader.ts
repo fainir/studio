@@ -120,7 +120,14 @@ export interface ReadHtmlOptions {
    * marked `hidden` or styled `display: none`, or one of classes the page's own stylesheet hides at that size, as
    * `display` reads it: a copy of a design made for other screen sizes, such as Framer's (`ssr-variant hidden-…`).
    */
-  published?: { display: (classes: ReadonlySet<string>, id?: string) => Display | null };
+  published?: {
+    display: (classes: ReadonlySet<string>, id?: string) => Display | null;
+    /**
+     * Whether an element is one the site's platform adds to every page it publishes, never its author's (#5644), such
+     * as Framer's badge: left out with all it holds, whatever shows it.
+     */
+    platform?: (classes: ReadonlySet<string>, id?: string) => boolean;
+  };
 }
 
 /** A picture a WordPress export lists: its address, its description, and its caption as plain text. */
@@ -1023,18 +1030,24 @@ export function parseMarkup(
 /**
  * Whether a published page's element (#5395) is never seen on a large screen: marked hidden, styled out of sight, or of
  * classes the page's stylesheet hides there (`hidden`). What is only hidden from screen readers (`aria-hidden`)
- * is seen, and kept.
+ * is seen, and kept. What its platform adds to every page (#5644) is never the page's own, and is read as unseen
+ * whatever shows it.
  */
 function unseen(attrs: Record<string, string>, published: NonNullable<ReadHtmlOptions['published']>): boolean {
-  const inline = displayOf(attrs.style ?? '');
   const classes = attrs.class?.trim() ? attrs.class.trim().split(/\s+/) : [];
-  const sheet = classes.length || attrs.id ? published.display(new Set(classes), attrs.id) : null;
+  const named = classes.length || attrs.id ? new Set(classes) : null;
+  if (named && published.platform?.(named, attrs.id)) return true;
+  const inline = displayOf(attrs.style ?? '');
+  const sheet = named ? published.display(named, attrs.id) : null;
   // Its own style over the stylesheet's, unless only the stylesheet's is `!important`; `hidden` under either.
   const display = inline && (inline.important || !sheet?.important) ? inline : (sheet ?? inline);
   return display ? display.none : Object.hasOwn(attrs, 'hidden');
 }
 
-/** Whether a published page's element is one a browser never shows on a large screen (#5395). */
+/**
+ * Whether a published page's element is one a browser never shows on a large screen (#5395), or one its platform adds
+ * to every page (#5644).
+ */
 export function unseenOnPage(attrs: Record<string, string>, published: NonNullable<ReadHtmlOptions['published']>): boolean {
   return unseen(attrs, published);
 }

@@ -1,12 +1,11 @@
 // Unsent AI messages stay with the conversation and the project they were written in (issue #11): a new
 // conversation starts with an empty composer and its starters, returning to a thread restores its draft, and
 // creating, opening or closing to another project never carries one client's text into another's chat.
-// Conversations are seeded through the project's own chat storage; the API key is a placeholder that is never
-// sent anywhere, because no message is ever sent.
+// Conversations are seeded through the project's own chat storage. Sends are captured in the main process.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { clickPreview, createProject, eventually, launch, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('chat-drafts');
 const sites = join(WORK, 'sites');
@@ -21,6 +20,22 @@ const message = () => win.getByRole('textbox', { name: 'Message' });
 const suggestions = () => win.getByRole('group', { name: 'Choose one to fill the message box' });
 const sendButton = () => win.locator('.send-btn');
 const chatTitle = () => win.locator('.chat-title');
+const newChat = () => win.getByRole('button', { name: 'New conversation', exact: true });
+const modeButton = () => win.getByRole('button', { name: /^What your next message does/ });
+const setMode = async (mode) => {
+  await modeButton().click();
+  await win.getByRole('menuitemradio', { name: new RegExp(`^${mode}`) }).click();
+};
+const modeIs = async (mode) =>
+  assert.equal(
+    await modeButton().getAttribute('aria-label'),
+    `What your next message does: ${mode === 'Ask' ? 'Ask, a read-only question' : 'Edit'}`
+  );
+const scopeChip = () => win.locator('.composer .scope-chip');
+const setScope = async (name) => {
+  await scopeChip().click();
+  await win.getByRole('menuitemradio', { name }).click();
+};
 const openAiTab = async () => {
   if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
     await win.locator('.rail-right [data-rail="ai"]').click();
@@ -82,6 +97,7 @@ await openProject(kloof);
 await eventually(async () => assert.equal(await chatTitle().textContent(), 'Add a photo to the home page'));
 
 step('a new conversation starts empty, with its starters');
+await setScope(/^This page/);
 await type('Add another photo here');
 await win.getByRole('button', { name: 'New conversation', exact: true }).click();
 await eventually(async () => assert.equal(await chatTitle().textContent(), 'New conversation'));
@@ -102,21 +118,49 @@ await pick('Add a photo to the home page');
 await composerIs('Add another photo here');
 await pick('Make the brand colour navy');
 await composerIs('');
+await setScope(/^Whole site/);
 await type('Use navy for the buttons too');
 await pick('Add a photo to the home page');
 await composerIs('Add another photo here');
+assert.doesNotMatch(await scopeChip().getAttribute('aria-label'), /Whole site/, 'a different chat cannot widen a page draft');
 await pick('Make the brand colour navy');
 await composerIs('Use navy for the buttons too');
+assert.match(await scopeChip().getAttribute('aria-label'), /Whole site/, 'the author’s choice stays with the draft on this page');
 
 step('a draft left in a new conversation can be picked up again');
-await win.getByRole('button', { name: 'New conversation', exact: true }).click();
+await newChat().click();
 await composerIs('');
+assert.equal(await newChat().isDisabled(), true, 'a blank chat already has an empty composer');
 await type('Write a calmer About page');
+await setMode('Ask');
+assert.equal(await newChat().isEnabled(), true, 'start a second message without losing the first');
+await newChat().click();
+await composerIs('');
+await eventually(async () => assert.ok(await message().evaluate((el) => el === document.activeElement)));
+await win.getByRole('button', { name: 'Rename conversation', exact: true }).click();
+const name = win.getByRole('textbox', { name: 'Conversation name' });
+await name.fill('Planning');
+await name.press('Enter');
+await eventually(async () => assert.equal(await chatTitle().textContent(), 'Planning'));
+assert.equal(await newChat().isEnabled(), true, 'an explicitly named conversation stays in the list');
+await setMode('Edit');
+await type('My private draft for the header');
+await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+await switcher().getByRole('button', { name: 'New conversation', exact: true }).click();
+await composerIs('');
+await win.getByRole('button', { name: /^Conversations and branches/ }).click();
+const planning = switcher().getByRole('treeitem', { name: /Planning/ });
+await planning.getByText('Draft', { exact: true }).waitFor();
+await planning.click();
+await composerIs('My private draft for the header');
+assert.equal(await chatTitle().textContent(), 'Planning');
+await message().fill('');
 await pick('Add a photo to the home page');
 await composerIs('Add another photo here');
 await pick('Write a calmer About page');
 await eventually(async () => assert.equal(await chatTitle().textContent(), 'New conversation'));
 await composerIs('Write a calmer About page');
+await modeIs('Ask');
 // Picked up, it is the open conversation's draft, no longer one waiting in the list.
 await win.getByRole('button', { name: /^Conversations and branches/ }).click();
 await entries().filter({ hasText: 'Add a photo to the home page' }).waitFor();
@@ -125,6 +169,7 @@ await win.keyboard.press('Escape');
 await switcher().waitFor({ state: 'detached' });
 await pick('Make the brand colour navy');
 await composerIs('Use navy for the buttons too');
+await modeIs('Edit');
 
 step('creating another site starts its chat empty');
 await createProject(win, { name: '灯台', parentDir: sites, starter: 'blank', sampleImages: false });
@@ -174,7 +219,6 @@ await eventually(async () =>
 );
 // A starter about another page widens what the AI may change for its own draft, and clearing the draft gives the
 // page scope back.
-const scopeChip = () => win.locator('.composer .scope-chip');
 const scopeBefore = await scopeChip().getAttribute('aria-label');
 assert.match(scopeBefore, /^What the AI may change: (?!Whole site)/, 'the page scope comes first');
 await suggestions().locator('.suggestion', { hasText: 'On another page' }).click();
@@ -206,17 +250,41 @@ step('a draft in a new conversation survives a restart');
 await win.getByRole('button', { name: 'New conversation', exact: true }).click();
 await composerIs('');
 await type('Rewrite the hero after the restart');
+// Where an unsent message goes matters too. Give it a model different from the default.
+await win.locator('.composer-model').click();
+await win.getByRole('menuitemradio', { name: /^GPT-6 Luna,/ }).click();
+const recipient = () => win.locator('.composer-model').getAttribute('aria-label');
+await eventually(async () => assert.match(await recipient(), /GPT-6 Luna/));
 await app.close();
 allErrors.push(...errors);
 ({ app, win, errors } = await launch(WORK));
 await openProject(kloof);
 await eventually(async () => assert.equal(await chatTitle().textContent(), 'New conversation'));
 await composerIs('Rewrite the hero after the restart');
+await eventually(async () => assert.match(await recipient(), /GPT-6 Luna/));
+// The latest saved conversation is named but has no requests. A fresh draft never takes its name.
+await pick('Planning');
+await composerIs('');
+assert.equal(await chatTitle().textContent(), 'Planning');
+assert.doesNotMatch(await recipient(), /GPT-6 Luna/);
+await pick('Rewrite the hero after the restart');
+await composerIs('Rewrite the hero after the restart');
+assert.match(await recipient(), /GPT-6 Luna/);
+await modeIs('Edit');
+await pick('Write a calmer About page');
+await composerIs('Write a calmer About page');
+await modeIs('Ask');
 // The earlier threads keep theirs.
 await pick('Make the brand colour navy');
 await composerIs('Use navy for the buttons too');
+await modeIs('Edit');
 await pick('Add a photo to the home page');
 await composerIs('Add another photo here');
+assert.doesNotMatch(
+  await scopeChip().getAttribute('aria-label'),
+  /Whole site/,
+  'a page draft stays narrow on reopening an untouched starter'
+);
 
 step('an unfinished request offers Continue, sent with its own context and leaving the draft alone (#88)');
 // Sends are captured in the main process, so nothing reaches a provider.
@@ -226,6 +294,11 @@ await app.evaluate(({ ipcMain }) => {
   ipcMain.handle('ai:send', (_e, text, ctx, conversationId) => {
     globalThis.__sent.push({ text, ctx, conversationId });
     return { ok: true, runId: 'run_captured' };
+  });
+  ipcMain.removeHandler('ai:tryVariations');
+  ipcMain.handle('ai:tryVariations', (_e, text, ctx, count) => {
+    globalThis.__sent.push({ text, ctx, count });
+    return { ok: true };
   });
 });
 const homeId = (await win.evaluate(() => window.builder.project.snapshot())).state.site.homePageId;
@@ -326,6 +399,108 @@ await eventually(async () => {
   const s = await app.evaluate(() => globalThis.__sent);
   assert.equal(s.length, 2, 'the message is sent');
   assert.deepEqual(s[1].ctx.mentions, [{ kind: 'token', tokenId: 'color.accent', label: 'Accent' }]);
+});
+
+step('a heading draft cannot be sent to a shared header selected in another chat');
+await createProject(win, { name: 'Harbour House', parentDir: sites, starter: 'business', sampleImages: false });
+await openAiTab();
+const frame = win.frameLocator('.frame-box iframe');
+const heading = frame.locator('main h1').first();
+await heading.waitFor();
+await win.getByRole('button', { name: 'Rename conversation', exact: true }).click();
+const rename = win.getByRole('textbox', { name: 'Conversation name' });
+await rename.fill('Introduction');
+await rename.press('Enter');
+await eventually(async () => assert.equal(await chatTitle().textContent(), 'Introduction'));
+for (let i = 0; i < 4 && !/heading/i.test(await scopeChip().innerText()); i++) {
+  await clickPreview(win, heading);
+  await win.waitForTimeout(300);
+}
+assert.match(await scopeChip().innerText(), /heading/i);
+const headingDraft = 'Make this heading shorter';
+await type(headingDraft);
+await newChat().click();
+await composerIs('');
+await clickPreview(win, frame.locator('header a:visible').first());
+await eventually(async () => assert.match(await scopeChip().innerText(), /across pages/));
+await pick('Introduction');
+await composerIs(headingDraft);
+const changedTarget = win.getByRole('group', { name: 'Choose where to apply this draft' });
+await changedTarget.waitFor();
+assert.match(await changedTarget.innerText(), /Heading.*Header across pages/);
+const harbour = (await win.evaluate(() => window.builder.project.snapshot())).dir;
+await eventually(async () => {
+  const saved = JSON.parse(workspace(harbour));
+  const kept = saved.chatDraftSettings[saved.chatConversation];
+  assert.equal(kept.target.selection.partId, 'heading', 'the draft still belongs to the original selection');
+});
+assert.equal(await sendButton().isDisabled(), true);
+assert.equal(await win.getByRole('button', { name: 'Try variations of this request' }).isDisabled(), true);
+await message().press('Enter');
+await eventually(async () => assert.equal(await changedTarget.evaluate((el) => el === document.activeElement), true));
+assert.equal(await app.evaluate(() => globalThis.__sent.length), 2);
+await changedTarget.getByRole('button', { name: 'Restore original target' }).click();
+await changedTarget.waitFor({ state: 'detached' });
+await eventually(async () => assert.match(await scopeChip().innerText(), /heading/i));
+await composerIs(headingDraft);
+assert.equal(await sendButton().isDisabled(), false);
+await message().press('Enter');
+await eventually(async () => {
+  const sent = await app.evaluate(() => globalThis.__sent);
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].ctx.scope, 'selection');
+  assert.equal(sent[2].ctx.selection.partId, 'heading');
+  assert.equal(sent[2].ctx.selection.owner.kind, 'page');
+});
+
+step('Try variations in the Inspector cannot send a question as two edits without a choice');
+await composerIs('');
+await setMode('Ask');
+const question = 'Can I change this heading just on the home page?';
+await type(question);
+const inspectVariations = async () => {
+  await win.locator('.rail-right [data-rail="ai"]').click();
+  const inspector = win.getByRole('button', { name: 'Inspector', exact: true });
+  if ((await inspector.getAttribute('aria-pressed')) !== 'true') await inspector.click();
+  await win.getByRole('button', { name: 'Try variations of Heading…', exact: true }).click();
+  await composerIs(question);
+};
+await inspectVariations();
+const review = win.getByRole('group', { name: 'Review this question before editing' });
+await review.waitFor({ timeout: 4000 });
+assert.match(await review.innerText(), /Heading/);
+assert.equal(await sendButton().isDisabled(), true);
+await message().press('Enter');
+await eventually(async () => assert.equal(await review.evaluate((el) => el === document.activeElement), true));
+await review.getByRole('button', { name: 'Keep in Ask' }).click();
+await modeIs('Ask');
+await composerIs(question);
+await inspectVariations();
+await review.getByRole('button', { name: 'Use for edit' }).click();
+await modeIs('Edit');
+await review.waitFor({ state: 'detached' });
+assert.match(await win.locator('.composer').innerText(), /2 AI requests/);
+await win.getByRole('button', { name: 'Cancel variations', exact: true }).click();
+await composerIs(question);
+await win.getByRole('button', { name: 'Send', exact: true }).waitFor();
+assert.equal(await app.evaluate(() => globalThis.__sent.length), 3);
+
+step('Try variations from the canvas names the two requests and uses the chosen heading');
+const variants = 'Make this heading more inviting';
+await type(variants);
+await clickPreview(win, heading, { button: 'right' });
+await win.getByRole('menuitem', { name: 'Try variations…', exact: true }).click();
+await composerIs(variants);
+await win.getByRole('button', { name: 'Try 2 variations', exact: true }).waitFor();
+assert.match(await win.locator('.composer').innerText(), /2 AI requests for 2 variations/);
+await message().press('Enter');
+await eventually(async () => {
+  const sent = await app.evaluate(() => globalThis.__sent);
+  assert.equal(sent.length, 4);
+  assert.equal(sent[3].count, 2);
+  assert.equal(sent[3].text, variants);
+  assert.equal(sent[3].ctx.scope, 'selection');
+  assert.equal(sent[3].ctx.selection.partId, 'heading');
 });
 
 await app.close();

@@ -240,10 +240,6 @@
     margin: -4px 0 8px;
     font-size: 12px;
   }
-  /* A fork with no request of its own yet says so, quieter than a request. */
-  .conversation-no-prompt {
-    color: var(--text-3);
-  }
   /* A branch's design at a glance (#5433): one line under its facts, in their size. */
   .conversation-about .branch-design {
     flex-basis: auto;

@@ -114,6 +114,7 @@ import { pageLinkUses } from '@engine/page-links';
 import { hasLocks } from '@engine/locks';
 import { siteLanguageProblem } from '@shared/languages';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
+import { clipAtWord } from '@shared/clip-text';
 import type { PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
 import { dtcgFontFamily, dtcgThemeTokens, mapImportTokens } from '@shared/dtcg';
 import { resolveFontStack } from '@catalogue/fonts';
@@ -606,7 +607,7 @@ function plannedProfiles(
       out.push({ authorId: was.id, name: was.name, slug: was.slug, imported });
     } else {
       const first = u.posts[0];
-      const name = clip(first.author!.replace(/\s+/g, ' '), TEXT_LIMITS.authorName).text;
+      const name = clipAtWord(first.author!.replace(/\s+/g, ' '), TEXT_LIMITS.authorName).text;
       let authorId = newAuthorId();
       while (Object.hasOwn(taken, authorId)) authorId = newAuthorId();
       // The old archive's slug as WordPress spelled it, read once decoded, when it is one part of an address no one has.
@@ -658,7 +659,7 @@ function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): { 
     }
     if (!name) continue;
     if (c.authorId) unknown.push(name);
-    const clipped = clip(name, TEXT_LIMITS.entryCredit);
+    const clipped = clipAtWord(name, TEXT_LIMITS.entryCredit);
     cut ||= clipped.cut;
     const key = `credit:${creditKey(clipped.text)}`;
     const was = seen.get(key);
@@ -672,7 +673,7 @@ function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): { 
   if (unknown.length)
     notes.push(
       unknown.length === 1
-        ? `“${clip(unknown[0], 80).text}” is credited as written: this site has no author profile the file names for them.`
+        ? `“${clipAtWord(unknown[0], 80).text}” is credited as written: this site has no author profile the file names for them.`
         : `${unknown.length} names are credited as written: this site has no author profiles the file names for them.`
     );
   if (again) notes.push(`Its byline gives ${again === 1 ? 'a name' : `${again} names`} it already gave: each is credited once.`);
@@ -688,22 +689,11 @@ function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): { 
   return { credits: out, altered: again > 0 || merged > 0 || over };
 }
 
-/** Text cut to `max` characters at a word, ending in an ellipsis when it was cut. */
-function clip(text: string, max: number): { text: string; cut: boolean } {
-  const t = text.trim();
-  if (t.length <= max) return { text: t, cut: false };
-  const at = t.lastIndexOf(' ', max - 1);
-  let end = at > max / 2 ? at : max - 1;
-  // Never half of a character written in two code units (an emoji).
-  if (/[\uD800-\uDBFF]/.test(t[end - 1] ?? '')) end--;
-  return { text: `${t.slice(0, end).trimEnd()}…`, cut: true };
-}
-
 /** A post's or page's search settings within the project's limits, each one shortened said in `notes`. */
 function plannedSeo(from: SourceSeo, notes: string[]): SourceSeo {
-  const seoTitle = from.title ? clip(from.title, TEXT_LIMITS.seoTitle) : undefined;
+  const seoTitle = from.title ? clipAtWord(from.title, TEXT_LIMITS.seoTitle) : undefined;
   if (seoTitle?.cut) notes.push(`Its search title was shortened to ${TEXT_LIMITS.seoTitle} characters.`);
-  const description = from.description ? clip(from.description, TEXT_LIMITS.pageDescription) : undefined;
+  const description = from.description ? clipAtWord(from.description, TEXT_LIMITS.pageDescription) : undefined;
   if (description?.cut) notes.push(`Its search description was shortened to ${TEXT_LIMITS.pageDescription} characters.`);
   return {
     ...(seoTitle ? { title: seoTitle.text } : {}),
@@ -1386,7 +1376,12 @@ export function planPostImport(
         // Only one the website would keep again: an address it can have, that the author has not let go of.
         if (owner !== id || taken.has(lower(from)) || from === '/' || validateRoute(from) || isDroppedAddress(state, from, { pageId: id }))
           continue;
-        taken.set(lower(from), { kind: 'redirect', route: from, pageId: id, label: `the old address of “${clip(p.title, 200).text}”` });
+        taken.set(lower(from), {
+          kind: 'redirect',
+          route: from,
+          pageId: id,
+          label: `the old address of “${clipAtWord(p.title, 200).text}”`
+        });
       }
     }
   /** Whether `r` is held by an address an export delivered for page `id`, which that page takes back. */
@@ -1553,7 +1548,7 @@ export function planPostImport(
     [...new Set(linked)].flatMap((key) => {
       const i = sourcePageAt.get(key);
       if (i === undefined) return [];
-      const title = clip(sourcePages[i].title, 200).text;
+      const title = clipAtWord(sourcePages[i].title, 200).text;
       const now = pageDraft(key);
       const updated = pageUpdatedDraft(key);
       if (now && !updated)
@@ -1668,15 +1663,15 @@ export function planPostImport(
       if (!target) continue;
       if (updatePublishes.has(key))
         out.push(
-          `It links to “${clip(target.title, 200).text}”, which is a draft unless the posts already here are updated: publish that post, or change the link, before the website is exported.`
+          `It links to “${clipAtWord(target.title, 200).text}”, which is a draft unless the posts already here are updated: publish that post, or change the link, before the website is exported.`
         );
       else if (arrivesDraft.get(key))
         out.push(
-          `It links to “${clip(target.title, 200).text}”, which ${already.has(key) ? 'is a draft' : 'arrives as a draft'}: publish that post, or change the link, before the website is exported.`
+          `It links to “${clipAtWord(target.title, 200).text}”, which ${already.has(key) ? 'is a draft' : 'arrives as a draft'}: publish that post, or change the link, before the website is exported.`
         );
       else if (updateDrafts.has(key))
         out.push(
-          `It links to “${clip(target.title, 200).text}”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.`
+          `It links to “${clipAtWord(target.title, 200).text}”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.`
         );
     }
     for (const id of entries) {
@@ -1684,7 +1679,7 @@ export function planPostImport(
       const e = findEntry(state, id)?.entry;
       if (e?.draft)
         out.push(
-          `It links to “${clip(e.title, 200).text}”, which is a draft: publish that post, or change the link, before the website is exported.`
+          `It links to “${clipAtWord(e.title, 200).text}”, which is a draft: publish that post, or change the link, before the website is exported.`
         );
     }
     return out;
@@ -1723,7 +1718,7 @@ export function planPostImport(
         const pg = state.pages[id];
         if (pg.draft && id !== state.site.homePageId)
           notes.push(
-            `It links to the page “${clip(pg.title, 200).text}”, which is a draft: publish that page, or change the link, before the website is exported.`
+            `It links to the page “${clipAtWord(pg.title, 200).text}”, which is a draft: publish that page, or change the link, before the website is exported.`
           );
       }
     }
@@ -1735,9 +1730,9 @@ export function planPostImport(
       notes.push(
         `Importing the same file again will add this post again, because ${p.postId ? 'the file doesn’t say which website it is from' : 'the file gives it no ID'}.`
       );
-    const title = clip(p.title || 'Untitled post', 200);
+    const title = clipAtWord(p.title || 'Untitled post', 200);
     if (title.cut) notes.push('Its title was shortened to 200 characters.');
-    const excerpt = p.excerpt ? clip(p.excerpt, 320) : undefined;
+    const excerpt = p.excerpt ? clipAtWord(p.excerpt, 320) : undefined;
     if (excerpt?.cut) notes.push('Its excerpt was shortened to 320 characters.');
     // A WordPress post is credited to the profile of the user who wrote it (#4339), when the import knows them.
     const profile = authorOf.get(p.key);
@@ -1766,7 +1761,7 @@ export function planPostImport(
       if (m?.path) {
         featured = m.key;
         used.add(m.key);
-        const alt = p.featuredAlt ? clip(p.featuredAlt.replace(/\s+/g, ' ').trim(), TEXT_LIMITS.imageAlt) : undefined;
+        const alt = p.featuredAlt ? clipAtWord(p.featuredAlt.replace(/\s+/g, ' ').trim(), TEXT_LIMITS.imageAlt) : undefined;
         if (alt?.cut) notes.push(`Its featured picture’s description was shortened to ${TEXT_LIMITS.imageAlt} characters.`);
         if (alt?.text) featuredAlt = alt.text;
       } else {
@@ -1792,7 +1787,7 @@ export function planPostImport(
       } catch {
         kept = undefined;
       }
-      const said = `Its ${o.label} (“${clip(f.value, 60).text}”) was left out`;
+      const said = `Its ${o.label} (“${clipAtWord(f.value, 60).text}”) was left out`;
       if (v === undefined) notes.push(`${said}: it is not ${FIELD_KINDS[o.type]}.`);
       // Text the field would keep otherwise (run onto one line, say) is never changed on the way in.
       else if (kept === undefined || (typeof v === 'string' && kept !== v))
@@ -1959,7 +1954,7 @@ export function planPostImport(
         source.kind
       );
     const notes = [...p.notes];
-    const title = clip(p.title || 'Untitled page', PAGE_TITLE_MAX);
+    const title = clipAtWord(p.title || 'Untitled page', PAGE_TITLE_MAX);
     if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
     const seo = p.seo ? plannedSeo(p.seo, notes) : undefined;
     const { sections, cut, textCut, sectionsCut } = pageTexts[i];
@@ -1993,7 +1988,7 @@ export function planPostImport(
     const starter = replacing.get(p.key);
     if (starter)
       notes.push(
-        `It takes the place of the starter’s page “${clip(starter.title, 200).text}” at ${starter.route}, whose sections it replaces. Every link to that page leads here.`
+        `It takes the place of the starter’s page “${clipAtWord(starter.title, 200).text}” at ${starter.route}, whose sections it replaces. Every link to that page leads here.`
       );
     if (p === intoHome) {
       const n = homePage!.rootIds.length;
@@ -2686,7 +2681,7 @@ export function planPostImport(
     ...(front
       ? {
           frontPage: {
-            title: clip(front.title || 'Untitled page', PAGE_TITLE_MAX).text,
+            title: clipAtWord(front.title || 'Untitled page', PAGE_TITLE_MAX).text,
             into: !!intoHome,
             sections: homePage!.rootIds.length,
             ...(homeReplaceable ? { replaceable: true as const } : {}),
@@ -2702,7 +2697,7 @@ export function planPostImport(
       ? {
           starterPages: starterOffers.map((o) => ({
             key: o.key,
-            title: clip(o.p.title || 'Untitled page', PAGE_TITLE_MAX).text,
+            title: clipAtWord(o.p.title || 'Untitled page', PAGE_TITLE_MAX).text,
             route: o.starter.route,
             starter: o.starter.title,
             into: replacing.has(o.p.key)
@@ -2834,7 +2829,7 @@ function plannedPageHere(
       notes: ['Its text could not be read this time, so updating leaves the page already here as it is.']
     };
   const notes = [...p.notes];
-  const title = clip(p.title || 'Untitled page', PAGE_TITLE_MAX);
+  const title = clipAtWord(p.title || 'Untitled page', PAGE_TITLE_MAX);
   if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
   const seo = p.seo ? plannedSeo(p.seo, notes) : undefined;
   notes.push(...text.notes);
@@ -3262,10 +3257,10 @@ function planSettings(
     });
   };
   if (settings.name) {
-    text('name', clip(settings.name, TEXT_LIMITS.siteName).text, site.name);
+    text('name', clipAtWord(settings.name, TEXT_LIMITS.siteName).text, site.name);
   }
   if (settings.tagline) {
-    text('tagline', clip(settings.tagline, TEXT_LIMITS.siteDescription).text, site.description ?? '');
+    text('tagline', clipAtWord(settings.tagline, TEXT_LIMITS.siteDescription).text, site.description ?? '');
   }
   if (settings.language) {
     // As the project spells it when it is the same: `en-us` is `en-US`.
@@ -3373,8 +3368,8 @@ function pictureKeeper(
       missing.push(row);
       return null;
     }
-    const caption = b.caption ? clip(b.caption, MAX_CAPTION) : undefined;
-    const alt = clip(b.alt, TEXT_LIMITS.imageAlt);
+    const caption = b.caption ? clipAtWord(b.caption, MAX_CAPTION) : undefined;
+    const alt = clipAtWord(b.alt, TEXT_LIMITS.imageAlt);
     if (caption?.cut || alt.cut) shortened++;
     return { type: 'image', assetId: m.key, alt: alt.text, ...(caption?.text ? { caption: caption.text } : {}) };
   };
@@ -3623,7 +3618,7 @@ function widgetPlacer(
       let props = mapPropValues(section.props, {
         image: (img) => {
           const m = media.get(img.assetId);
-          if (m?.path) return { assetId: m.key, alt: clip(img.alt, TEXT_LIMITS.imageAlt).text };
+          if (m?.path) return { assetId: m.key, alt: clipAtWord(img.alt, TEXT_LIMITS.imageAlt).text };
           // A section's picture is not offered for downloading of itself.
           const { download: _offer, ...row } = missingRow(p, img.assetId, m);
           lost.push(row);
@@ -3729,7 +3724,7 @@ function completeProps(schemas: Record<string, PropSchema>, given: Record<string
   for (const [k, schema] of Object.entries(schemas)) {
     const v = Object.hasOwn(given, k) ? given[k] : emptyProp(schema);
     if (v === undefined) continue;
-    if (schema.type === 'string' && typeof v === 'string') out[k] = clip(v, schema.maxLength ?? DEFAULT_TEXT_MAX).text;
+    if (schema.type === 'string' && typeof v === 'string') out[k] = clipAtWord(v, schema.maxLength ?? DEFAULT_TEXT_MAX).text;
     else if (schema.type === 'list' && Object.hasOwn(given, k)) {
       if (!Array.isArray(v) || (schema.max !== undefined && v.length > schema.max)) return null;
       const items = v.map((item) =>
@@ -4047,7 +4042,7 @@ function planPageText(
       if (!b.caption || b.caption.length <= gallery!.captions) return b;
       captioned++;
       const { caption, ...rest } = b;
-      return gallery!.captions ? { ...rest, caption: clip(caption, gallery!.captions).text } : rest;
+      return gallery!.captions ? { ...rest, caption: clipAtWord(caption, gallery!.captions).text } : rest;
     });
     const { min, max } = gallery!;
     // As few galleries as hold them, the first `pics.length % count` a picture more than the rest, where each then holds
@@ -4092,7 +4087,7 @@ function planPageText(
       placed += fit.length;
       const words =
         r.heading?.length === 1 && 'spans' in r.heading[0]
-          ? clip(
+          ? clipAtWord(
               r.heading[0].spans
                 .map((x) => x.text)
                 .join('')
@@ -4246,7 +4241,7 @@ function headedSections(
         out.push(current);
         outGaps.push(gap);
       }
-      const words = clip(
+      const words = clipAtWord(
         b.spans
           .map((x) => x.text)
           .join('')

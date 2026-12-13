@@ -54,6 +54,38 @@ hero.source = hero.source.replace(
 );
 // Its plain-HTML record names the code it shipped, which this is not.
 delete m.staticHtml?.['hero.split'];
+
+// Alternating features: each row's copy beside its picture, the share every row's copy takes declared on the rows' list
+// (shown once) and split between the two in each row (#5623). A row that shows its picture first is mirrored.
+const alt = m.components.find((c) => c.componentId === 'features.alternating');
+alt.parts.rows.variables = {
+  copyShare: { css: '--alternating-copy', kind: 'number', label: 'Copy width', min: 3, max: 9, step: 1, default: 5 }
+};
+alt.parts.rowCopy = { nodeId: 'rowCopy', label: 'Copy', list: 'items' };
+alt.parts.rowFrame = { nodeId: 'rowFrame', label: 'Picture', list: 'items' };
+alt.handles = [
+  {
+    kind: 'split',
+    label: 'Copy and picture',
+    part: 'rows',
+    variable: 'copyShare',
+    between: ['rowCopy', 'rowFrame'],
+    of: 12,
+    sizing: 'tracks'
+  }
+];
+const altSource = [
+  ['<div class="alternating__copy">', `<div class={['alternating__copy', so_o?.rowCopy, so_oi?.[item.id]?.rowCopy]}>`],
+  ['<figure class="alternating__frame">', `<figure class={['alternating__frame', so_o?.rowFrame, so_oi?.[item.id]?.rowFrame]}>`],
+  ['.alternating__rows {\n', '.alternating__rows {\n\t\t--alternating-copy: 5;\n'],
+  ['--alternating-share: 5;', '--alternating-share: var(--alternating-copy);'],
+  ['--alternating-share: 7;', '--alternating-share: calc(12 - var(--alternating-copy));']
+];
+for (const [from, to] of altSource) {
+  assert.ok(alt.source.includes(from), `Alternating features has ${from}`);
+  alt.source = alt.source.replace(from, to);
+}
+delete m.staticHtml?.['features.alternating'];
 writeFileSync(join(dev, 'foundation', 'pack.json'), JSON.stringify(m, null, '\t'));
 
 const { app, win, errors } = await launch(WORK, { SITEORIGIN_DEV_PACKS: dev, SITEORIGIN_ALLOW_DEV_PACKS: '1' });
@@ -193,6 +225,82 @@ try {
   await field.getByRole('button', { name: 'Even' }).click();
   await landed(preset, (s) => assert.equal(split(s), 6));
   await eventually(async () => assert.equal(await divider.getAttribute('aria-valuetext'), 'Copy 6 and Image container 6, Even'));
+
+  step('alternating features: a divider in the row whose picture is selected, mirrored where the picture comes first');
+  const placed = await win.evaluate(async () => {
+    const s = (await window.builder.project.snapshot()).state;
+    const owner = { kind: 'page', id: s.site.homePageId };
+    const r = await window.builder.project.apply({
+      operations: [{ type: 'node.insert', owner, parentId: null, newNodeId: 'n_alternate', componentId: 'features.alternating' }],
+      label: 'Add alternating features'
+    });
+    return r.ok;
+  });
+  assert.ok(placed, 'Alternating features is placed');
+  const altId = 'n_alternate';
+  const rowShare = (s) => s.state.pages[s.state.site.homePageId].nodes[altId].overrides?.rows?.base?.['var:copyShare'];
+  const altSection = frame.locator(`[data-so-node="${altId}"] section.alternating`).first();
+  await altSection.waitFor({ timeout: 15000 });
+  const rowsOf = altSection.locator('.alternating__row');
+  const rowBox = (i) => rowsOf.nth(i).evaluate((el) => el.getBoundingClientRect().toJSON());
+  const copyWidth = (i) =>
+    rowsOf
+      .nth(i)
+      .locator('.alternating__copy')
+      .evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  const frameBox = await win.locator('.frame-box iframe').boundingBox();
+  // The divider stands within row `i`, between its top and foot, on the canvas.
+  const inRow = async (i) => {
+    const r = await rowBox(i);
+    const d = await divider.boundingBox();
+    const z2 = await zoom();
+    const mid = d.y + d.height / 2 - frameBox.y;
+    return mid > r.top * z2 && mid < r.bottom * z2;
+  };
+  const second = rowsOf.nth(1);
+  await second.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  // The first click selects the section, the second the picture's frame in that row.
+  await second.locator('.alternating__picture').first().click();
+  await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Alternating features/));
+  await second.locator('.alternating__picture').first().click();
+  await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Picture/));
+  await divider.waitFor({ timeout: 15000 });
+  await eventually(async () => assert.equal(await divider.getAttribute('aria-valuetext'), 'Picture 7 and Copy 5, for every row'));
+  await eventually(async () => assert.ok(await inRow(1), 'the divider stands in the selected row'));
+  const copies = [await copyWidth(0), await copyWidth(1)];
+  assert.ok(Math.abs(copies[0] - copies[1]) <= 1, 'every row’s copy takes the same five columns');
+  const altBefore = await snap();
+
+  step('drag it left two columns: the copy grows in every row, the readout says so, and one edit saves it on the rows');
+  const altColumn = (await rowBox(1)).width / 12;
+  const az = await zoom();
+  const db = await divider.boundingBox();
+  const start = { x: db.x + db.width / 2, y: db.y + db.height / 2 };
+  await win.mouse.move(start.x, start.y);
+  await win.mouse.down();
+  await win.mouse.move(start.x - 2 * altColumn * az, start.y, { steps: 8 });
+  await eventually(async () => assert.match(await hud.innerText(), /Copy and picture\s*Picture 5 and Copy 7, for every row/));
+  await eventually(async () => {
+    assert.ok((await copyWidth(0)) > copies[0] + altColumn, 'the first row’s copy is wider');
+    assert.ok((await copyWidth(1)) > copies[1] + altColumn, 'the selected row’s copy is wider');
+  });
+  await win.screenshot({ path: join(OUT, 'split-handle-rows-drag.png') });
+  await win.mouse.up();
+  const altSaved = await landed(altBefore, (s) => assert.equal(rowShare(s), 7));
+  assert.equal(applied(altSaved).length, applied(altBefore).length + 1, 'one history entry');
+  assert.equal(altSaved.state.pages[altSaved.state.site.homePageId].nodes[altId].itemOverrides, undefined, 'no row of its own');
+  await eventually(async () => assert.equal(await previews(), 0, 'the preview is handed over to the saved style'), 15000);
+  await undo();
+  await landed(altSaved, (s) => assert.equal(rowShare(s), undefined));
+  await eventually(async () => assert.equal(await copyWidth(0), copies[0]));
+
+  step('select the section: the divider stands in the first row, the copy on its left');
+  // By its row in Layers: the page's sticky header covers the section's own top.
+  await tree.locator('.list-item', { hasText: 'Alternating features' }).first().click();
+  await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), /Alternating features/));
+  await rowsOf.nth(0).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await eventually(async () => assert.equal(await divider.getAttribute('aria-valuetext'), 'Copy 5 and Picture 7, for every row'));
+  await eventually(async () => assert.ok(await inRow(0), 'the divider stands in the first row'));
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nsplit-handles: ok');

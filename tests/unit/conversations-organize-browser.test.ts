@@ -32,6 +32,7 @@ const ENTRY = [
   `import { getConfirm, useStore } from ${src('renderer/src/store')};`,
   'window.confirming = () => { const c = getConfirm(); return c ? { title: c.title, body: c.body, details: c.details } : null; };',
   'window.answer = (ok) => getConfirm()?.resolve(ok);',
+  "window.readOnly = () => flushSync(() => useStore.setState(s => ({snapshot:{...s.snapshot,readOnly:{reason:'Open in another window.',canUnlock:true}}})));",
   'window.switched = [];',
   'window.compared = [];',
   'window.mount = (listing, unread) => {',
@@ -59,6 +60,7 @@ const BRIDGE = `
     'ai.shownConversation': () => {
       const id = window.mainShows || 'c_a';
       if (id === 'fail') return Promise.reject(new Error('The project is closing.'));
+      if (id === 'defer') return new Promise((_, reject) => (window.failRead = () => reject(new Error('The comparison failed.'))));
       return { id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [], lineage: id === 'c_a' ? undefined : { rootId: 'c_a' } };
     },
     // Thread a's own design is off the canvas, and no other conversation keeps it (#5429).
@@ -189,6 +191,16 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await expect.poll(async () => (await saves()).at(-1)?.[0]).toEqual({ ...EMPTY, pinned: ['c_c'] });
   });
 
+  it('explains read-only branch access before opening another conversation from the manager', async () => {
+    const lineage = { rootId: 'c_a', parentId: 'c_a', parentTitle: 'Thread a', throughMessageId: 'm_a', turnNumber: 1, ancestorIds: [] };
+    await open(EMPTY, {}, [LIST[0], { ...LIST[1], lineage }]);
+    const note = page.getByTestId('conversation-canvas-note');
+    expect(await note.innerText()).toContain('puts its design on the canvas');
+    await page.evaluate('window.readOnly()');
+    expect(await note.innerText()).toContain('leaves the canvas unchanged');
+    expect(await row('c_b').locator('[data-col="open"]').isEnabled()).toBe(true);
+  });
+
   it('names where each branch came from, and says a parent’s branches stay before it is deleted (#5173)', async () => {
     const lineage = (parentId: string, parentTitle: string, turnNumber: number, ancestorIds: string[] = []) => ({
       rootId: 'c_a',
@@ -214,10 +226,10 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await expect(row('c_d').getAttribute('data-depth')).resolves.toBeNull();
     await expect(row('c_a').getByTestId('conversation-branches').textContent()).resolves.toBe('2 branches');
     await expect(row('c_b').getByTestId('conversation-branches').textContent()).resolves.toBe('1 branch');
-    await expect(row('c_b').getByTestId('conversation-lineage').textContent()).resolves.toBe('Forked from “Thread a” at reply 2');
-    await expect(row('c_c').getByTestId('conversation-lineage').textContent()).resolves.toBe('Forked from “Thread b” at reply 1');
+    await expect(row('c_b').getByTestId('conversation-lineage').textContent()).resolves.toBe('Branched from “Thread a” at reply 2');
+    await expect(row('c_c').getByTestId('conversation-lineage').textContent()).resolves.toBe('Branched from “Thread b” at reply 1');
     await expect(row('c_d').getByTestId('conversation-lineage').textContent()).resolves.toBe(
-      'Forked from “Old plan” at reply 3, since deleted'
+      'Branched from “Old plan” at reply 3, since deleted'
     );
     expect(await row('c_a').getByTestId('conversation-lineage').count()).toBe(0);
     // Deleting the parent says first that its branches stay.
@@ -227,7 +239,7 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     expect(asked.body).toBe('Only this conversation is deleted. Its 2 branches and your other conversations stay.');
     expect(asked.details).toContainEqual({
       kind: 'keep',
-      text: 'Its 2 branches keep their messages and their designs, and say they were forked from this one.'
+      text: 'Its 2 branches keep their messages and designs. Direct branches will show that their parent was deleted.'
     });
     // Its own design, off the canvas, goes with it, though its branches keep theirs (#5429).
     expect(asked.details).toContainEqual({
@@ -253,7 +265,7 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await open({ ...EMPTY, pinned: ['c_d'] }, { c_b: true });
     await expect(row('c_b').getByTestId('conversation-unread').textContent()).resolves.toBe('Unread');
     await expect(row('c_a').getAttribute('draggable')).resolves.toBe('true');
-    await page.getByRole('button', { name: 'Unread' }).click();
+    await page.getByRole('button', { name: 'Unread', exact: true }).click();
     await expect.poll(listed).toEqual([{ head: null, rows: ['c_b'] }]);
     await expect(page.locator('.conversation-moves-off').textContent()).resolves.toBe(
       'Clear the search and filters to move conversations.'
@@ -264,7 +276,7 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await page.keyboard.press('Alt+ArrowDown');
     await expect(page.getByRole('status').filter({ hasText: 'Clear the search and filters' }).count()).resolves.toBe(1);
     expect(await saves()).toEqual([]);
-    await page.getByRole('button', { name: 'Unread' }).click();
+    await page.getByRole('button', { name: 'Unread', exact: true }).click();
     await page.getByRole('button', { name: 'Pinned' }).click();
     await expect.poll(listed).toEqual([{ head: null, rows: ['c_d'] }]);
     await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('zebra');
@@ -390,10 +402,10 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     // Each branch shows the first request it was asked after it was forked, never the one it took from its parent.
     await expect(row('c_b').getByTestId('conversation-own-prompt').textContent()).resolves.toBe('Try a coastal palette');
     await expect(row('c_c').getByTestId('conversation-own-prompt').textContent()).resolves.toBe('Go darker');
-    // A fork with nothing asked in it yet says so, and counts only its own requests.
-    await expect(row('c_e').getByTestId('conversation-own-prompt').textContent()).resolves.toBe('No requests since it was forked');
-    await expect(row('c_e').locator('.conversation-meta').textContent()).resolves.toContain('0 requests since the fork');
-    await expect(row('c_c').locator('.conversation-meta').textContent()).resolves.toContain('2 requests since the fork');
+    // An empty branch says so once in the count. Neither the parent’s prompt nor a second empty state goes above it.
+    expect(await row('c_e').locator('.conversation-prompt').count()).toBe(0);
+    await expect(row('c_e').locator('.conversation-meta').textContent()).resolves.toContain('No requests in this branch yet, last active');
+    await expect(row('c_c').locator('.conversation-meta').textContent()).resolves.toContain('2 requests in this branch, last active');
     // A conversation never forked shows its first request and every request, as before.
     await expect(row('c_a').locator('.conversation-prompt').textContent()).resolves.toBe('Make a bakery site');
     await expect(row('c_s').locator('.conversation-meta').textContent()).resolves.toContain('1 request,');
@@ -447,6 +459,17 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await expect(page.getByText('“Bakery” couldn’t be compared. The project is closing.').waitFor()).resolves.toBeUndefined();
     await expect(compared()).resolves.toEqual(['c_e']);
     await expect(opened()).resolves.toEqual([]);
+    // Opening a comparison can take a moment. Typing a new search meanwhile keeps the keyboard in the field
+    // even when the failure would ordinarily restore focus to Compare.
+    await page.evaluate("window.mainShows = 'defer'");
+    await row('c_b').locator('[data-col="compare"]').click();
+    await page.waitForFunction('!!window.failRead');
+    const search = page.getByRole('searchbox', { name: 'Find a conversation' });
+    await search.focus();
+    await page.evaluate('window.failRead()');
+    await page.getByText('“Bakery” couldn’t be compared. The comparison failed.').waitFor();
+    await page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    expect(await page.evaluate("document.activeElement === document.querySelector('.conversation-search input')")).toBe(true);
     await page.evaluate("window.mainShows = ''");
     // Another family's conversation is opened first, as Open would, then compared.
     await page.getByRole('searchbox', { name: 'Find a conversation' }).fill('');
