@@ -140,6 +140,7 @@ function entry(id: string, name: string, kits: Array<{ id: string; name: string 
                   viewport,
                   width: viewport === 'desktop' ? 1440 : 390,
                   height: viewport === 'desktop' ? 900 : 844,
+                  sizes: [],
                   alt: `${kits[0].name} ${page} on a ${viewport}`,
                   url: `https://example.test/${id}/${page}-${viewport}.webp`,
                   sha256: HASH(n * 10 + p * 2 + v + 1),
@@ -157,6 +158,7 @@ function entry(id: string, name: string, kits: Array<{ id: string; name: string 
                   // Twice the desktop's CSS width, as a capture is drawn (#5211).
                   width: 2560,
                   height: 12000,
+                  sizes: [],
                   alt: `All of ${kits[0].name} home on a desktop`,
                   url: `https://example.test/${id}/home-desktop-full.webp`,
                   sha256: HASH(n * 10 + 9),

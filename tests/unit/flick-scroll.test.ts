@@ -7,12 +7,15 @@ const page: KitCoverPage = {
   title: 'Home',
   desktop: { source: { pack: 'theme', file: 'home.webp' }, width: 1280, height: 800, alt: '' }
 };
-const render = { source: { sha256: 'a'.repeat(64) }, width: 2560, height: 8000, alt: '' };
+const render = { source: { sha256: 'a'.repeat(64), sizes: [{ sha256: 'b'.repeat(64), width: 640 }] }, width: 2560, height: 8000, alt: '' };
 const percent = (transform: string) => Number(/^translateY\(([-.\d]+)%\)$/.exec(transform)?.[1]);
 
 describe('a design card’s flick preview', () => {
   it('uses the matching full desktop render even when the installed cover was drawn at another density', () => {
-    expect(flickPicture({ ...page, full: { desktop: render } })).toEqual({ sha256: render.source.sha256, screens: 5 });
+    expect(flickPicture({ ...page, full: { desktop: render } })).toEqual({
+      widths: [...render.source.sizes, { sha256: render.source.sha256, width: 2560 }],
+      screens: 5
+    });
   });
 
   it('leaves the cover alone without a full desktop picture or with barely a screen to show', () => {

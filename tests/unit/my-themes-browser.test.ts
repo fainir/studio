@@ -154,6 +154,7 @@ function offered(id: string, name: string, tags: string[], size: number): ThemeC
               viewport: 'desktop',
               width: 1280,
               height: 800,
+              sizes: [],
               alt: `${name}’s Home page.`,
               url: `https://themes.example/${id}.webp`,
               size: 100,

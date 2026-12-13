@@ -10,6 +10,8 @@ import {
   catalogueKitCovers,
   installedKitCovers,
   leadCover,
+  pickWidth,
+  pictureWidths,
   stageDeviceFor,
   withFirstScreens,
   type KitCoverPage
@@ -74,6 +76,7 @@ describe('a catalogue kit’s covers', () => {
     kit: kitId,
     url: `https://themes.example/${kitId}.${page}.${viewport}.webp`,
     size: 1000,
+    sizes: [],
     sha256: `${kitId}-${page}-${viewport}`.padEnd(64, '0')
   });
   const offers: Pick<CatalogueOffers, 'siteKits' | 'covers'> = {
@@ -119,9 +122,14 @@ describe('a catalogue kit’s covers', () => {
   it('lists Home first, then the kit’s other pages in its order, only those with a cover, each by its SHA-256', () => {
     const pages = catalogueKitCovers(offers, 'shop');
     expect(pages.map((p) => [p.key, p.title, p.desktop?.source, p.phone?.source])).toEqual([
-      ['start', 'Start', { sha256: listed('shop', 'start', 'desktop').sha256 }, { sha256: listed('shop', 'start', 'phone').sha256 }],
-      ['products', 'Products', { sha256: listed('shop', 'products', 'desktop').sha256 }, undefined],
-      ['about', 'About', { sha256: listed('shop', 'about', 'desktop').sha256 }, undefined]
+      [
+        'start',
+        'Start',
+        { sha256: listed('shop', 'start', 'desktop').sha256, sizes: [] },
+        { sha256: listed('shop', 'start', 'phone').sha256, sizes: [] }
+      ],
+      ['products', 'Products', { sha256: listed('shop', 'products', 'desktop').sha256, sizes: [] }, undefined],
+      ['about', 'About', { sha256: listed('shop', 'about', 'desktop').sha256, sizes: [] }, undefined]
     ]);
     expect(leadCover(pages)?.page.key).toBe('start');
   });
@@ -177,26 +185,26 @@ describe('a catalogue kit’s covers', () => {
     expect(pages.map((p) => p.key)).toEqual(['start', 'products', 'about', 'faq']);
     expect(pages[0].full).toEqual({
       desktop: {
-        source: { sha256: render('shop', 'start', 'desktop').sha256 },
+        source: { sha256: render('shop', 'start', 'desktop').sha256, sizes: [] },
         width: 2560,
         height: 4200,
         alt: 'All of start on desktop'
       },
       phone: {
-        source: { sha256: render('shop', 'start', 'phone').sha256 },
+        source: { sha256: render('shop', 'start', 'phone').sha256, sizes: [] },
         width: 780,
         height: 4200,
         alt: 'All of start on phone'
       }
     });
-    expect(pages[0].desktop?.source).toEqual({ sha256: listed('shop', 'start', 'desktop').sha256 });
+    expect(pages[0].desktop?.source).toEqual({ sha256: listed('shop', 'start', 'desktop').sha256, sizes: [] });
     expect(pages[1].full).toBeUndefined();
     expect(pages[3]).toEqual({
       key: 'faq',
       title: 'FAQ',
       full: {
         phone: {
-          source: { sha256: render('shop', 'faq', 'phone').sha256 },
+          source: { sha256: render('shop', 'faq', 'phone').sha256, sizes: [] },
           width: 780,
           height: 4200,
           alt: 'All of faq on phone'
@@ -207,7 +215,7 @@ describe('a catalogue kit’s covers', () => {
     expect(catalogueKitCovers(rendered, 'shop', 'night')).toEqual(pages);
     expect(catalogueKitCovers(rendered, 'shop', 'dawn')).toEqual([]);
     // A card still leads with a desktop cover, never a render.
-    expect(leadCover(pages)?.shot.source).toEqual({ sha256: listed('shop', 'start', 'desktop').sha256 });
+    expect(leadCover(pages)?.shot.source).toEqual({ sha256: listed('shop', 'start', 'desktop').sha256, sizes: [] });
     expect(leadCover(catalogueKitCovers({ ...rendered, covers: [] }, 'shop'))).toBeUndefined();
   });
 
@@ -230,10 +238,74 @@ describe('a catalogue kit’s covers', () => {
     expect(sources('night')).toEqual(sources());
     expect(sources()).toEqual(catalogueKitCovers(offers, 'shop').map((p) => [p.key, p.desktop?.source, p.phone?.source]));
     expect(sources('dawn')).toEqual([
-      ['start', { sha256: styled('shop', 'start', 'desktop', 'dawn').sha256 }, { sha256: styled('shop', 'start', 'phone', 'dawn').sha256 }],
-      ['about', { sha256: styled('shop', 'about', 'desktop', 'dawn').sha256 }, undefined]
+      [
+        'start',
+        { sha256: styled('shop', 'start', 'desktop', 'dawn').sha256, sizes: [] },
+        { sha256: styled('shop', 'start', 'phone', 'dawn').sha256, sizes: [] }
+      ],
+      ['about', { sha256: styled('shop', 'about', 'desktop', 'dawn').sha256, sizes: [] }, undefined]
     ]);
     expect(catalogueKitCovers(made, 'shop', 'dusk')).toEqual([]);
+  });
+});
+
+describe('the widths a picture is published in (#5652)', () => {
+  const sha = (c: string) => c.repeat(64);
+  const widths = [
+    { sha256: sha('a'), width: 640 },
+    { sha256: sha('b'), width: 1280 },
+    { sha256: sha('c'), width: 2560 }
+  ];
+  const pick = (need: number, ...held: string[]) => pickWidth(widths, need, (s) => held.map(sha).includes(s)).width;
+
+  it('are listed narrowest first with the full size last, and a release’s own cover has none to choose from', () => {
+    const offers = {
+      siteKits: [
+        {
+          id: 'shop',
+          name: 'Shop',
+          description: '',
+          siteTypes: [],
+          tags: [],
+          pages: [{ key: 'start', title: 'Start' }],
+          home: 'start',
+          samplePictures: false
+        }
+      ],
+      covers: [
+        {
+          ...cover('start', 'desktop'),
+          width: 2560,
+          height: 1600,
+          kit: 'shop',
+          url: 'https://themes.example/full.webp',
+          size: 9,
+          sha256: sha('c'),
+          sizes: [
+            { url: 'https://themes.example/640.webp', size: 1, sha256: sha('a'), width: 640, height: 400 },
+            { url: 'https://themes.example/1280.webp', size: 4, sha256: sha('b'), width: 1280, height: 800 }
+          ]
+        }
+      ]
+    };
+    const shot = catalogueKitCovers(offers, 'shop')[0].desktop!;
+    expect(shot.source).toEqual({ sha256: sha('c'), sizes: widths.slice(0, 2) });
+    expect(pictureWidths(shot)).toEqual(widths);
+    expect(pictureWidths({ source: { pack: 'shop-theme', file: 'covers/desktop.shop.start.webp' }, width: 2560 })).toBeNull();
+  });
+
+  it('are picked by what a place fills: the narrowest that is never enlarged, else the widest there is', () => {
+    expect([1, 300, 640].map((n) => pick(n))).toEqual([640, 640, 640]);
+    expect([641, 1280].map((n) => pick(n))).toEqual([1280, 1280]);
+    expect([1281, 2560, 5000].map((n) => pick(n))).toEqual([2560, 2560, 2560]);
+  });
+
+  it('give way to one already held that is wide enough, the narrowest of those, and never to one too narrow', () => {
+    expect(pick(300, 'c')).toBe(2560);
+    expect(pick(300, 'b', 'c')).toBe(1280);
+    expect(pick(300, 'a', 'c')).toBe(640);
+    expect(pick(900, 'a')).toBe(1280);
+    expect(pick(5000, 'a', 'b')).toBe(2560);
   });
 });
 
@@ -279,6 +351,7 @@ describe('an installed kit’s own covers (#5301)', () => {
           kit: 'shop',
           url: `https://themes.example/${page}.webp`,
           size: 1,
+          sizes: [],
           sha256: sha(page, viewport, variation)
         }))
       )
@@ -290,6 +363,7 @@ describe('an installed kit’s own covers (#5301)', () => {
         kit: 'shop',
         url: 'https://themes.example/full.webp',
         size: 1,
+        sizes: [],
         sha256: sha(page, `full-${viewport}`)
       }))
     )
@@ -326,8 +400,14 @@ describe('an installed kit’s own covers (#5301)', () => {
       ]
     ]);
     expect(pages.map((p) => [p.full?.desktop?.source, p.full?.phone?.source])).toEqual([
-      [{ sha256: sha('start', 'full-desktop') }, { sha256: sha('start', 'full-phone') }],
-      [{ sha256: sha('about', 'full-desktop') }, { sha256: sha('about', 'full-phone') }]
+      [
+        { sha256: sha('start', 'full-desktop'), sizes: [] },
+        { sha256: sha('start', 'full-phone'), sizes: [] }
+      ],
+      [
+        { sha256: sha('about', 'full-desktop'), sizes: [] },
+        { sha256: sha('about', 'full-phone'), sizes: [] }
+      ]
     ]);
     // A newer release's renders, when the catalogue no longer lists the one installed, would show another release's
     // page under the installed one's first screen: the release's own covers stand alone.
@@ -335,8 +415,8 @@ describe('an installed kit’s own covers (#5301)', () => {
     expect(newer.map((p) => p.desktop?.source)).toEqual(pages.map((p) => p.desktop?.source));
     expect(newer.some((p) => p.full)).toBe(false);
     expect(installedKitCovers(catalogue, kit, 'mono', { pack: 'shop-theme', exact: true }).map((p) => p.desktop?.source)).toEqual([
-      { sha256: sha('start', 'desktop', 'mono') },
-      { sha256: sha('about', 'desktop', 'mono') }
+      { sha256: sha('start', 'desktop', 'mono'), sizes: [] },
+      { sha256: sha('about', 'desktop', 'mono'), sizes: [] }
     ]);
     // The catalogue listing the kit in another style than the installed one still leaves the release's own covers.
     const restyled = { ...catalogue, siteKits: [{ ...catalogue.siteKits[0], variation: 'mono' }] };
@@ -355,7 +435,7 @@ describe('an installed kit’s own covers (#5301)', () => {
 });
 
 describe('the device a design’s stage shows a page on (#5147)', () => {
-  const shot = { source: { sha256: 'a'.repeat(64) }, width: 1280, height: 800, alt: '' };
+  const shot = { source: { sha256: 'a'.repeat(64), sizes: [] }, width: 1280, height: 800, alt: '' };
   const page = (key: string, on: { desktop?: boolean; phone?: boolean; full?: 'desktop' | 'phone' }): KitCoverPage => ({
     key,
     title: key,

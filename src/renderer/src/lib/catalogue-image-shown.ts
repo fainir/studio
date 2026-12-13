@@ -3,10 +3,33 @@
  * (catalogue-image.ts), so it imports nothing of the editor's store.
  */
 
-export type CatalogueImageState =
-  { state: 'loading' } | { state: 'ready'; url: string } | { state: 'offline'; reason: string } | { state: 'failed'; reason: string };
+import { pickWidth, type PictureWidth } from '@catalogue/kit-covers';
 
-/** An answer, held with the ask it answers: the digest and which attempt at it. */
+/**
+ * A picture as a picker draws it. `first` is the URL it was first drawn from: a sharper copy of it (#5652) takes its
+ * place under a `url` of its own, already decoded, and is the same picture still.
+ */
+export type CatalogueImageState =
+  | { state: 'loading' }
+  | { state: 'ready'; url: string; first: string }
+  | { state: 'offline'; reason: string }
+  | { state: 'failed'; reason: string };
+
+/**
+ * The width to draw where `need` pixels are to be filled, when `current` is the one drawn or on its way (null for none):
+ * that one while it is wide enough, so a place that shrinks never asks for a smaller copy of what it has; else the one
+ * pickWidth gives, which takes a wider one `held` already over fetching.
+ */
+export function nextWidth(
+  widths: readonly PictureWidth[],
+  need: number,
+  current: PictureWidth | null,
+  held: (sha256: string) => boolean
+): PictureWidth {
+  return current && current.width >= need ? current : pickWidth(widths, need, held);
+}
+
+/** An answer, held with the ask it answers: the picture, by its full size's digest, and which attempt at it. */
 export interface HeldCatalogueImage {
   sha256: string;
   attempt: number;

@@ -1,14 +1,15 @@
 import { CAPTURE_VIEWPORTS } from '@catalogue/content';
-import type { KitCoverPage } from '@catalogue/kit-covers';
+import { pictureWidths, type KitCoverPage } from '@catalogue/kit-covers';
 
-/** The full desktop render of the page on the card. Skip pages with barely anything below the fold. */
+/** The full desktop render of the page on the card, in each width it is published in. Skip pages with barely anything below the fold. */
 export function flickPicture(page: KitCoverPage) {
   const full = page.full?.desktop;
-  if (!full || !('sha256' in full.source)) return null;
+  const widths = full && pictureWidths(full);
+  if (!widths) return null;
   // The card is a 16:10 desktop screen, even if its cover was captured at a different density.
   const { width, height } = CAPTURE_VIEWPORTS.desktop;
   const screens = (full.height * width) / (full.width * height);
-  return screens > 1.06 ? { sha256: full.source.sha256, screens } : null;
+  return screens > 1.06 ? { widths, screens } : null;
 }
 
 /**
