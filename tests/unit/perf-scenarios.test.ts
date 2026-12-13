@@ -3530,12 +3530,13 @@ describe('memory', () => {
       ...before,
       processes: new Map([
         ['2@10', 35],
-        ['3@30', 40],
+        ['3@30', 47],
         ['1@30', 12],
         ['4@90', 50]
       ])
     };
-    expect(cpuDelta(before, after)).toEqual({ main: 2, editor: 15, total: 67 });
+    expect(cpuDelta(before, after)).toEqual({ main: 2, editor: 15, total: 74 });
+    expect(() => cpuDelta(before, { ...after, main: '4@90' })).toThrow('changed processes');
     expect(() => cpuDelta(before, { ...after, editor: '4@90' })).toThrow('changed processes');
     after.processes.set('3@30', 39);
     expect(() => cpuDelta(before, after)).toThrow('counter went backwards');
@@ -3588,6 +3589,13 @@ describe('memory', () => {
     expect(run(records.filter((x) => x.name !== 'canvas.revisionApplied' || x.attrs?.revision !== 7)).missing).toContain(
       'canvas revision 7'
     );
+    // Reopening the right page with the right revision still misses the hot update we are timing.
+    const reload = records.map((x) =>
+      x.name === 'canvas.revisionApplied' && x.attrs?.revision === 7
+        ? r('canvas.ready', x.t, { attrs: { revision: 7, mode: 'edit', studio: false, path: facts.homeRoute } })
+        : x
+    );
+    expect(run(reload).missing).toContain('canvas revision 7');
     expect(run(records.map((x) => (x.name === 'editingResources.idle' ? { ...x, attrs } : x))).missing).toContain(
       'editingResources.idle.main (a finite time)'
     );

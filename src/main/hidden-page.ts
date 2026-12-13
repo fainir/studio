@@ -69,6 +69,11 @@ export type HiddenPageOutcome<T> =
 /** How long a window held between jobs (HiddenPageHolder) is kept after its last one. */
 export const HELD_IDLE_MS = 30_000;
 
+/** Give the next picture time to take the window before asking Chromium to collect the pages it has left behind. */
+const COLLECT_AFTER_MS = 5000;
+/** Amortize the cost of a collection and warming the next page over a run of successful loads. */
+const COLLECT_AFTER_LOADS = 4;
+
 /**
  * One hidden window kept between jobs of one kind, run one at a time, so a run of them (a picture after each pause in
  * editing) makes one window and one renderer rather than one each. Only a window whose job went as it should is held,
@@ -79,13 +84,17 @@ export const HELD_IDLE_MS = 30_000;
 export class HiddenPageHolder {
   private w: BrowserWindow | null = null;
   private idle: ReturnType<typeof setTimeout> | null = null;
+  private readonly loads = new WeakMap<BrowserWindow, number>();
+  private stopCollection?: () => void;
 
-  constructor(private readonly idleMs = HELD_IDLE_MS) {}
+  constructor(private readonly options: { idleMs?: number; collectAfterBurst?: boolean } = {}) {}
 
   /** The window held, for the next job: null when none is, or its renderer has gone meanwhile (it is destroyed then). */
   take(): BrowserWindow | null {
     if (this.idle) clearTimeout(this.idle);
     this.idle = null;
+    this.stopCollection?.();
+    this.stopCollection = undefined;
     const w = this.w;
     this.w = null;
     if (!w || w.isDestroyed()) return null;
@@ -100,17 +109,56 @@ export class HiddenPageHolder {
   hold(w: BrowserWindow) {
     this.dispose();
     this.w = w;
-    this.idle = setTimeout(() => this.dispose(), this.idleMs);
+    this.idle = setTimeout(() => this.dispose(), this.options.idleMs ?? HELD_IDLE_MS);
     this.idle.unref?.();
+    if (!this.options.collectAfterBurst) return;
+    // Leave short runs alone. Each reuse starts the quiet period over.
+    const loads = (this.loads.get(w) ?? 0) + 1;
+    this.loads.set(w, loads);
+    if (loads >= COLLECT_AFTER_LOADS) this.stopCollection = this.collectAfterPause(w);
+  }
+
+  /**
+   * A series of loads can leave whole documents in the blank renderer until its next collection. Give it one quiet
+   * chance to reclaim them. Taking the window back ends this session immediately, even if the command has yet to
+   * answer. A late answer must never detach the next job's session.
+   */
+  private collectAfterPause(w: BrowserWindow): () => void {
+    let attached = false;
+    const stop = () => {
+      clearTimeout(timer);
+      if (!attached) return;
+      attached = false;
+      if (w.isDestroyed()) return;
+      try {
+        if (w.webContents.debugger.isAttached()) w.webContents.debugger.detach();
+      } catch {
+        // A window whose session could not be ended cannot go to the next job.
+        if (!w.isDestroyed()) w.destroy();
+      }
+    };
+    const timer = setTimeout(() => {
+      if (w.isDestroyed()) return;
+      try {
+        const wc = w.webContents;
+        if (wc.isCrashed() || wc.getURL() !== 'about:blank' || wc.debugger.isAttached()) return;
+        wc.debugger.attach('1.3');
+        attached = true;
+        wc.debugger.once('detach', () => (attached = false));
+        this.loads.delete(w);
+        void wc.debugger.sendCommand('HeapProfiler.collectGarbage').then(stop, stop);
+      } catch {
+        // A collection is optional. The next job still checks the renderer before taking it.
+        stop();
+      }
+    }, COLLECT_AFTER_MS);
+    timer.unref?.();
+    return stop;
   }
 
   /** Destroy the window held, if any. */
   dispose() {
-    if (this.idle) clearTimeout(this.idle);
-    this.idle = null;
-    const w = this.w;
-    this.w = null;
-    if (w && !w.isDestroyed()) w.destroy();
+    this.take()?.destroy();
   }
 }
 

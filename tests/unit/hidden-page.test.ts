@@ -11,6 +11,7 @@ class FakeWindow {
   readonly webContents: EventEmitter & Record<string, unknown>;
   readonly loads: string[] = [];
   readonly dbg: EventEmitter & { attached: boolean; attaches: number; sent: string[] };
+  collect: Promise<void> | null = null;
   crashed = false;
   historyCleared = 0;
   constructor(opts: { width: number; height: number }) {
@@ -21,6 +22,7 @@ class FakeWindow {
     Object.assign(wc, {
       setAudioMuted: () => undefined,
       setWindowOpenHandler: () => undefined,
+      getURL: () => this.loads.at(-1),
       loadURL: async (url: string) => {
         this.loads.push(url);
         // A page held up going (FakeWindow.stall) leaves only once let go, or fails with its window.
@@ -34,6 +36,7 @@ class FakeWindow {
       navigationHistory: { clear: () => void this.historyCleared++ },
       debugger: Object.assign(dbg, {
         attach: () => {
+          if (dbg.attached) throw new Error('Already attached');
           dbg.attached = true;
           dbg.attaches++;
         },
@@ -42,7 +45,10 @@ class FakeWindow {
           dbg.emit('detach');
         },
         isAttached: () => dbg.attached,
-        sendCommand: async (method: string) => void dbg.sent.push(method)
+        sendCommand: async (method: string) => {
+          dbg.sent.push(method);
+          if (method === 'HeapProfiler.collectGarbage') await this.collect;
+        }
       })
     });
     this.webContents = wc;
@@ -90,7 +96,7 @@ describe('a hidden window held between jobs', () => {
     expect(FakeWindow.made).toHaveLength(1);
     const [w] = FakeWindow.made;
     expect(w.destroyed).toBe(false);
-    // Opened blank, and left blank after each job, with its history cleared; never attached between jobs.
+    // Opened blank, and left blank after each job, with its history cleared; each job detached on return.
     expect(w.loads).toEqual(['about:blank', 'about:blank', 'about:blank', 'about:blank']);
     expect(w.historyCleared).toBe(3);
     expect(w.dbg.attaches).toBe(3);
@@ -118,9 +124,97 @@ describe('a hidden window held between jobs', () => {
     holder.dispose();
   });
 
+  it('leaves the default holder ready for another job without collecting between loads', async () => {
+    vi.useFakeTimers();
+    const holder = new HiddenPageHolder();
+    for (let i = 0; i < 4; i++) await inHiddenPage(opts(), ok, keepIf(holder));
+    await vi.advanceTimersByTimeAsync(5000);
+    await inHiddenPage(opts(), ok, keepIf(holder));
+    expect(FakeWindow.made).toHaveLength(1);
+    expect(FakeWindow.made[0].dbg.attaches).toBe(5);
+    expect(FakeWindow.made[0].dbg.sent).toEqual([]);
+    holder.dispose();
+  });
+
+  it('collects the old documents once after a pause, keeping the blank window ready for reuse', async () => {
+    vi.useFakeTimers();
+    const holder = new HiddenPageHolder({ collectAfterBurst: true });
+    for (let i = 0; i < 3; i++) await inHiddenPage(opts(), ok, keepIf(holder));
+    const [w] = FakeWindow.made;
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(w.dbg.sent).toEqual([]);
+    await inHiddenPage(opts(), ok, keepIf(holder));
+    await vi.advanceTimersByTimeAsync(4000);
+    await inHiddenPage(opts(), ok, keepIf(holder));
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(w.dbg.sent).toEqual([]);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(w.dbg.sent).toEqual(['HeapProfiler.collectGarbage']);
+    expect(w.dbg.attached).toBe(false);
+    await inHiddenPage(opts(), ok, keepIf(holder));
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(w.dbg.sent).toEqual(['HeapProfiler.collectGarbage']);
+    expect(FakeWindow.made).toEqual([w]);
+    holder.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('gives the next job its own session even if a collection has not answered', async () => {
+    vi.useFakeTimers();
+    const holder = new HiddenPageHolder({ collectAfterBurst: true });
+    for (let i = 0; i < 3; i++) await inHiddenPage(opts(), ok, keepIf(holder));
+    const [w] = FakeWindow.made;
+    let finish!: () => void;
+    await inHiddenPage(opts(), ok, keepIf(holder));
+    w.collect = new Promise<void>((resolve) => (finish = resolve));
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(w.dbg.attached).toBe(true);
+    const result = await inHiddenPage(
+      opts(),
+      async () => {
+        finish();
+        await vi.advanceTimersByTimeAsync(100);
+        return w.dbg.attached;
+      },
+      { holder, reuse: () => true }
+    );
+    expect(result).toEqual({ ok: true, value: true, lost: false });
+    expect(FakeWindow.made).toEqual([w]);
+    holder.dispose();
+  });
+
+  it('leaves a busy session alone and keeps the original expiry after a collection attempt', async () => {
+    vi.useFakeTimers();
+    const holder = new HiddenPageHolder({ collectAfterBurst: true });
+    for (let i = 0; i < 4; i++) await inHiddenPage(opts(), ok, keepIf(holder));
+    const [w] = FakeWindow.made;
+    w.dbg.attached = true;
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(w.dbg.sent).toEqual([]);
+    expect(w.dbg.attached).toBe(true);
+    expect(w.destroyed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(w.destroyed).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not extend the window’s lifetime when a collection succeeds', async () => {
+    vi.useFakeTimers();
+    const holder = new HiddenPageHolder({ collectAfterBurst: true });
+    for (let i = 0; i < 4; i++) await inHiddenPage(opts(), ok, keepIf(holder));
+    const [w] = FakeWindow.made;
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(w.dbg.sent).toEqual(['HeapProfiler.collectGarbage']);
+    expect(w.dbg.attached).toBe(false);
+    expect(w.destroyed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(w.destroyed).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('gives a job a new window when the one held has crashed, and lets the one held go once it has waited long enough', async () => {
     vi.useFakeTimers();
-    const holder = new HiddenPageHolder(1000);
+    const holder = new HiddenPageHolder({ idleMs: 1000 });
     await inHiddenPage(opts(), ok, keepIf(holder));
     FakeWindow.made[0].crashed = true;
     await inHiddenPage(opts(), ok, keepIf(holder));

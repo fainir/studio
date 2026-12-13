@@ -1,7 +1,6 @@
 import './PersonalizeCard.css';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Sparkles, X } from 'lucide-react';
-import { isUntouchedStarterSite } from '@catalogue/starter-mark';
 import { newId } from '@shared/ids';
 import {
   PERSONALIZE_ANSWER_MAX,
@@ -21,6 +20,7 @@ import { api, commitOps, getState, saveLocal, setState, toast, trackHistory, use
 import { checkEmail, checkTelephone } from '@shared/site-identity';
 import { setMode } from '../lib/actions';
 import { aiFeaturesOn } from '../lib/ai-features';
+import { untouchedSite } from '../lib/chatTarget';
 import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { Spinner } from '../components/ui';
@@ -152,7 +152,6 @@ function phaseSaid(phase: Phase, ready: boolean, progress: PersonalizeProgress |
 export function PersonalizeCard() {
   const local = useStore((s) => !isRemoteShell(s));
   const offered = useStore(writable);
-  const state = useStore((s) => s.snapshot?.state);
   const snapshot = useStore((s) => s.snapshot);
   const opening = snapshot?.workspaceKey;
   const record = useStore((s) => s.personalize);
@@ -221,16 +220,16 @@ export function PersonalizeCard() {
     ...(address ? { address } : {})
   });
 
+  // Look for something to draft only when the card can show. Once taken up it stays until it is done with.
+  const engaged = phase.kind !== 'offer';
+  const state = offered && onHome && !record?.closed && (engaged || ready || seen) ? snapshot?.state : undefined;
   const target = state ? personalizeTarget(state) : undefined;
   // A starter whose parts are marked can have the whole site drafted (#5507), whatever its home page opens with.
   const siteDraftable = !!state?.manifest.starterParts && Object.keys(state.manifest.starterParts).length > 0;
-  const fresh = !!state && !!state.manifest.starterKit && isUntouchedStarterSite(state);
   // Answers kept from an earlier opening, never drafted with: the brief is offered again, to finish.
   const resumable = !!record && !record.drafted && !!(record.doing?.trim() || record.next?.trim());
-  // Offered on a new starter's home page while the model is ready; once taken up, it stays until it is done with.
-  const engaged = phase.kind !== 'offer';
-  const eligible = offered && !record?.closed && (!!target || siteDraftable) && (engaged || ((fresh || resumable) && (ready || seen)));
-  const shown = eligible && onHome;
+  // Only a new offer needs the whole site's fingerprint. Share the composer's check of this same project state.
+  const shown = (!!target || siteDraftable) && (engaged || resumable || (!!state?.manifest.starterKit && untouchedSite(state)));
   useEffect(() => {
     if (shown && !seen) setSeen(true);
   }, [shown, seen]);

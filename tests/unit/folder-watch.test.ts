@@ -6,7 +6,7 @@
  */
 import fs, { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { watchTree, type FolderWatch } from '../../src/main/folder-watch';
 
@@ -192,7 +192,8 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
   it('reports changes in nested folders by their path within the watched folder', async () => {
     const dir = temp();
     mkdirSync(join(dir, 'a', 'b'), { recursive: true });
-    const { events, errors } = start(dir);
+    const { events, errors, ready } = start(dir);
+    await ready;
     await untilWatching(dir, events);
     // What was there when it started is not reported as new (macOS also tells of changes made just before a watch began).
     if (process.platform === 'linux') expect(events.filter((e) => !e?.startsWith('probe-'))).toEqual([]);
@@ -643,6 +644,135 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     release();
     await ready;
     expect(most).toBe(32);
+    expect(errors).toEqual([]);
+  });
+
+  it.each([0, 15])('polls up to 32 paths together and reports in order when sibling %i is slow', async (slow) => {
+    const dir = temp();
+    for (let i = 0; i < 24; i++) {
+      const d = join(dir, 'page-' + i);
+      mkdirSync(d);
+      for (const name of ['a.txt', 'b.txt']) writeFileSync(join(d, name), '');
+    }
+    const made = silentWatches();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
+    const pages = [...made.keys()].filter((d) => d !== dir);
+    for (const d of pages) writeFileSync(join(d, 'a.txt'), 'new content');
+    events.length = 0;
+
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let finish!: () => void;
+    const held = new Promise<void>((r) => (finish = r));
+    let open = 0;
+    let most = 0;
+    const lstat = fs.promises.lstat;
+    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+      if (String(path).startsWith(dir + sep) && String(path).endsWith('.txt')) {
+        most = Math.max(most, ++open);
+        await gate;
+        if (String(path) === join(pages[slow], 'a.txt')) await held;
+        open--;
+      }
+      return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
+    }) as typeof fs.promises.lstat);
+    const changes = pages.map((d) => relative(dir, join(d, 'a.txt')));
+    vi.advanceTimersByTime(2000);
+    try {
+      await until(() => open >= 32);
+      await pass(50);
+      expect(most).toBe(32);
+      // Earlier changes are reported at once. Later ones wait their turn.
+      release();
+      await until(() => open === 1);
+      await until(() => events.length === slow);
+      await pass(50);
+      expect(events).toEqual(changes.slice(0, slow));
+    } finally {
+      release();
+      finish();
+    }
+    await until(() => vi.getTimerCount() === 1);
+    expect(events).toEqual(changes);
+    expect(errors).toEqual([]);
+  });
+
+  it('checks a path failure while the folder is gone, even when a sibling is slow', async () => {
+    const dir = temp();
+    for (const name of ['a', 'b']) {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, 'page.txt'), 'old');
+    }
+    const made = silentWatches();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
+    events.length = 0;
+    const [first, last] = [...made.keys()].filter((d) => d !== dir);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let away = false;
+    let swapped = false;
+    const lstat = fs.promises.lstat;
+    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+      if (path === join(last, 'page.txt')) await gate;
+      if (!swapped && path === join(first, 'page.txt')) {
+        // The first folder was replaced with a link to an unsearchable folder between the two stats.
+        swapped = true;
+        away = true;
+        throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+      }
+      if (away && path === first) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
+    }) as typeof fs.promises.lstat);
+    vi.advanceTimersByTime(2000);
+    try {
+      await until(() => made.get(first)![0].close.mock.calls.length > 0);
+      expect(made.get(last)![0].close).not.toHaveBeenCalled();
+    } finally {
+      away = false;
+      release();
+    }
+    await until(() => vi.getTimerCount() === 1);
+    writeFileSync(join(last, 'page.txt'), 'later edit');
+    vi.advanceTimersByTime(2000);
+    await until(() => vi.getTimerCount() === 1);
+    expect(errors).toEqual([]);
+    expect(events).toContain(relative(dir, join(last, 'page.txt')));
+  });
+
+  it('checks other siblings when a folder is replaced, without following the old paths', async () => {
+    const dir = temp();
+    for (const name of ['a', 'b', 'c']) {
+      mkdirSync(join(dir, name));
+      writeFileSync(join(dir, name, 'old.txt'), 'old');
+    }
+    mkdirSync(join(dir, 'b', 'child'));
+    writeFileSync(join(dir, 'b', 'child', 'old.txt'), 'old');
+    const made = silentWatches();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
+    expect(made.has(join(dir, 'b', 'child'))).toBe(true);
+    events.length = 0;
+    // Both the parent and a sibling need rescans. The old folder's file must never be reached through its replacement.
+    rmSync(join(dir, 'b'), { recursive: true });
+    if (process.platform === 'win32') writeFileSync(join(dir, 'b'), 'a file now');
+    else symlinkSync(temp(), join(dir, 'b'), 'dir');
+    writeFileSync(join(dir, 'a', 'new.txt'), 'new');
+    writeFileSync(join(dir, 'c', 'old.txt'), 'edited');
+    fs.utimesSync(dir, 0, 0);
+    fs.utimesSync(join(dir, 'a'), 0, 0);
+    const looks = vi.spyOn(fs.promises, 'lstat');
+    vi.advanceTimersByTime(2000);
+    await until(() => vi.getTimerCount() === 1);
+    expect(looks.mock.calls.map(([path]) => path).filter((path) => String(path).startsWith(join(dir, 'b') + sep))).toEqual([]);
+    expect(made.get(join(dir, 'b', 'child'))![0].close).toHaveBeenCalled();
+    expect(events).toContain('b');
+    expect(events).toContain(join('a', 'new.txt'));
+    expect(events).toContain(join('c', 'old.txt'));
     expect(errors).toEqual([]);
   });
 
