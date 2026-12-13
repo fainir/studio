@@ -453,6 +453,9 @@ describe('recording a connected source’s replies', () => {
     expect(scrub.url('http://localhost/hillside-seed?rest_route=/')).toBe(`${STAND_IN}?rest_route=/`);
     // Only where it starts the address, and only as a whole: another folder, or one that starts the same, is left.
     expect(scrub.url('http://localhost/hillside-seedling/a.png')).toBe('http://localhost/hillside-seedling/a.png');
+    // A replaced address given with its trailing slash is written over the same way.
+    const slashed = scrubber({ secrets: {}, replace: [['http://localhost/hillside-seed/', `${STAND_IN}/`]] });
+    expect(slashed.url('http://localhost/hillside-seed/wp-json/wp/v2/posts')).toBe(`${STAND_IN}/wp-json/wp/v2/posts`);
     expect(scrub.url('https://cdn.example.com/?from=http://localhost/hillside-seed/')).toBe(
       'https://cdn.example.com/?from=http://localhost/hillside-seed/'
     );

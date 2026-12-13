@@ -280,7 +280,9 @@ export function scrubber(opts: ScrubOptions): Scrubber {
    */
   const leading = (u: string) => {
     for (const [from, to] of opts.replace ?? [])
-      if (u === from || (u.startsWith(from) && '/?#'.includes(u.charAt(from.length)))) return `${to}${u.slice(from.length)}`;
+      // A whole path segment only: the address ends there, goes on below it, or `from` itself ends with a slash.
+      if (u.startsWith(from) && (u.length === from.length || from.endsWith('/') || '/?#'.includes(u.charAt(from.length))))
+        return `${to}${u.slice(from.length)}`;
     return u;
   };
   const url = (u: string) => leading(expiring.get(u) ?? unexpiring(u));

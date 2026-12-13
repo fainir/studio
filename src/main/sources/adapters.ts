@@ -894,9 +894,9 @@ const wordpress: SourceAdapter = {
       if (!items.length && page < pages) throw new AdapterError('failed', 'the site stopped before its last page of posts');
       // A page with no posts where the site counts more than were read (a cache or a plugin answering for it) is a read
       // that came back empty, never every post deleted.
-      const total = Number(r.headers.get('x-wp-total')?.trim() || NaN);
-      if (!items.length && Number.isInteger(total) && total > out.length)
-        throw new AdapterError('failed', `the site sent no posts where it says it has ${total}. Sync again`);
+      const counted = r.headers.get('x-wp-total')?.trim() ?? '';
+      if (!items.length && /^\d+$/.test(counted) && Number(counted) > out.length)
+        throw new AdapterError('failed', `the site sent no posts where it says it has ${Number(counted)}. Sync again`);
       gather(out, items);
       if (!items.length || page >= pages) return out;
     }

@@ -1690,6 +1690,9 @@ describe('Sanity, Strapi and WordPress sources', () => {
       code: 'failed',
       detail: 'the site sent no posts where it says it has 12. Sync again'
     });
+    // A count that is not a plain number says nothing about the posts.
+    const odd = await server((_req, res) => send(res, [], { 'x-wp-total': '0x10', 'x-wp-totalpages': '0' }));
+    expect(await run({ adapter: 'wordpress', config: { url: odd.origin } })).toMatchObject({ ok: true, records: [] });
     // A site that has no posts says so, and is read as having none.
     const none = await server((_req, res) => send(res, [], { 'x-wp-total': '0', 'x-wp-totalpages': '0' }));
     expect(await run({ adapter: 'wordpress', config: { url: none.origin } })).toMatchObject({ ok: true, records: [] });
