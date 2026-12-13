@@ -521,13 +521,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   it('lists every kit of the installed themes and the catalogue’s, opens on its search, and never offers the showcase', async () => {
     await open();
     const first = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
-    // In the Featured order, as the Themes view sorts them (#5149): the catalogue's themes in its order, its default
+    // In the Hot order, as the Themes view sorts them (#5149, #5675): the catalogue's themes in its order, its default
     // first, then the installed theme it doesn't list, its default first.
     await expect.poll(cards).toEqual(['Café', 'Gallery', first.name, ...kitNames.filter((n) => n !== first.name)]);
-    // Under the same Sort as the Themes view's, at Featured; Newest isn't offered while no design has a date.
+    // Under the same Sort as the Themes view's, at Hot; Newest isn't offered while no design has a date, nor Top picks
+    // while no theme has a rating.
     const sort = page.getByRole('combobox', { name: 'Sort designs' });
-    expect(await sort.inputValue()).toBe('featured');
-    expect(await sort.locator('option').allInnerTexts()).toEqual(['Featured', 'Name']);
+    expect(await sort.inputValue()).toBe('hot');
+    expect(await sort.locator('option').allInnerTexts()).toEqual(['Hot', 'Name']);
     // A search at any number of designs (#5146): focus starts in it, over the catalogue's default first.
     await expect.poll(focused).toBe('Search theme designs');
     expect(await page.getByRole('searchbox', { name: 'Search theme designs' }).count()).toBe(1);

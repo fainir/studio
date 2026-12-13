@@ -43,7 +43,7 @@ const assertFlicking = (card) =>
 
 step('Welcome leads with the catalogue’s designs, and one opens its preview in place, Back going Home (#5151)');
 const showcase = win.locator('.welcome-hero .welcome-design');
-// In the catalogue's Featured order, passing over the featured design no release on offer has (Harbor's Gallery): as
+// In the catalogue's Hot order, featured designs first, passing over the featured design no release on offer has (Harbor's Gallery): as
 // many of them as the pane has rows for.
 const featured = [
   'atlas\nconference',
