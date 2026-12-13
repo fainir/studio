@@ -821,10 +821,10 @@ async function syncWithSpool(
     if (e instanceof SyncPlanError) return { ok: false, message: e.message };
     throw e;
   }
-  // Said on every sync until the source's text is put right, whether or not it changed anything.
-  if (planIsEmpty(plan)) return { ...counts(plan, revision, 0, links), ...nextCache(state) };
   // The records written without a picture they show (#5636): said on every sync until it comes.
   const said = { ...links, ...missingPicturesOf(plan, result.records, values) };
+  // Said on every sync until the source's text is put right, or the picture comes, whether or not it changed anything.
+  if (planIsEmpty(plan)) return { ...counts(plan, revision, 0, said), ...nextCache(state) };
   // Checked as written before any picture is brought into the library: a record its collection cannot hold stops the
   // sync with nothing imported.
   const refused = syncPreflight(state, source, result.records, now.toISOString(), values, missing);

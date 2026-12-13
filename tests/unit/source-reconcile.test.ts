@@ -4,6 +4,7 @@
  * it is; an entry whose record has gone is drafted, deleted or kept, as the source says. Only a sync's own grant
  * writes a synced collection, and only that one.
  */
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { ProjectState, SourceDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -256,7 +257,9 @@ describe('planning a sync', () => {
     expect([...plan.incomplete]).toEqual(['1']);
     const id1 = syncedEntryId('people', '1', () => false);
     const id2 = syncedEntryId('people', '2', () => false);
-    expect(plan.provenance[id1].contentHash).toBe(`${INCOMPLETE}${recordHash(records[0])}`);
+    // Stamped with the pictures left out and its record's hash, which no record's hash can be.
+    const stamped = `${INCOMPLETE}${createHash('sha256').update('url:https://cdn.example/lost.png').digest('hex').slice(0, 16)}:${recordHash(records[0])}`;
+    expect(plan.provenance[id1].contentHash).toBe(stamped);
     expect(plan.provenance[id2].contentHash).toBe(recordHash(records[1]));
     const assets = new Map([['url:https://cdn.example/good.png', 'img_good']]);
     s = applyOperations(s, syncOperations(plan, s, assets), {
@@ -273,7 +276,14 @@ describe('planning a sync', () => {
     ]);
     expect(s.collections.team.entries[id2].featuredImage).toBe('img_good');
     // The next sync takes the record for a changed one, so the worker fetches its pictures again.
-    expect(knownHashes(s, s.sources!.people)['1']).toBe(`${INCOMPLETE}${recordHash(records[0])}`);
+    expect(knownHashes(s, s.sources!.people)['1']).toBe(stamped);
+    // Still left out of the same record: said again, but its entry is as the sync would write it, so it is left as it is.
+    const still = planSourceSync(s, s.sources!.people, records, LATER, missing);
+    expect(still.updates).toEqual([]);
+    expect(still.unchanged).toBe(2);
+    expect([...still.missing]).toEqual(['url:https://cdn.example/lost.png']);
+    expect([...still.incomplete]).toEqual(['1']);
+    expect(planIsEmpty(still)).toBe(true);
     const again = planSourceSync(s, s.sources!.people, records, LATER);
     expect(again.updates.map((u) => u.record.externalId)).toEqual(['1']);
     expect(again.unchanged).toBe(1);

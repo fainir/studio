@@ -577,22 +577,24 @@ describe('syncing a source into a project', () => {
       { type: 'p', spans: [{ text: 'Before.' }] },
       { type: 'p', spans: [{ text: 'After.' }] }
     ]);
-    expect(left.source?.contentHash).toMatch(/^incomplete:sha256:/);
+    expect(left.source?.contentHash).toMatch(/^incomplete:[0-9a-f]{16}:sha256:/);
     expect(s.state.assets.assets[benPicture].hash).toBe(createHash('sha256').update(pictures['https://cdn.example/ben.png']).digest('hex'));
     expect(spools()).toEqual([]);
 
-    // Synced again while it still answers 404: Bo is tried again, every picture he shows, and said again; Ana and Ben are
-    // left alone.
+    // Synced again while it still answers 404: Bo is tried again, every picture he shows, and said again, but his entry
+    // is as the sync would write it, so nothing is written; Ana and Ben are left alone.
     world.fetched = [];
+    const unwritten = s.revision;
     expect(await syncSource(deps, 'people')).toMatchObject({
       ok: true,
       created: 0,
-      updated: 1,
-      unchanged: 2,
+      updated: 0,
+      unchanged: 3,
       images: 0,
       missingPictures: { count: 1, records: 1, titles: ['Bo'] }
     });
     expect(world.fetched).toEqual(['https://cdn.example/ana.png', 'https://cdn.example/ben.png']);
+    expect(s.revision).toBe(unwritten);
 
     // Once it loads, Bo is written whole, his pictures the library's own, and stamped as his record is.
     world.missing = [];

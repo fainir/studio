@@ -75,8 +75,9 @@ export interface SyncPlan {
 
 /**
  * What an entry written without a picture its record shows (#5636) is stamped with in place of its record's hash, which
- * it can never be (a hash starts `sha256:`): the next sync takes the record for a changed one, fetches its pictures
- * again and writes it whole once they come, saying meanwhile, each time, which pictures were left out.
+ * it can never be (a hash starts `sha256:`), with the pictures left out: the next sync fetches its pictures again,
+ * writes it whole once they come, and says meanwhile, each time, which pictures were left out. While the same ones are
+ * left out of the same record, its entry is left as it is.
  */
 export const INCOMPLETE = 'incomplete:';
 
@@ -173,19 +174,30 @@ export function planSourceSync(
   const seen = new Set<string>();
   const stamp = (entryId: string, externalId: string, hash: string) =>
     (plan.provenance[entryId] = { sourceId: source.id, externalId, syncedAt, contentHash: hash });
+  /**
+   * What a record's entry is stamped with: its hash, or, written without a picture, the pictures left out and its hash,
+   * so a sync that finds the same pictures still left out of the same record leaves its entry as it is.
+   */
+  const stampOf = (r: NormalizedRecord, hash: string): string => {
+    const lost = [...new Set(recordImages(r, kinds).map(imageKey))].filter((k) => missing.has(k)).sort();
+    if (!lost.length) return hash;
+    return `${INCOMPLETE}${createHash('sha256').update(lost.join('\n')).digest('hex').slice(0, 16)}:${hash}`;
+  };
+  /** The pictures a record shows that this sync left out, said again however its entry is planned. */
+  const noteLost = (r: NormalizedRecord) => {
+    let lost = false;
+    for (const img of recordImages(r, kinds))
+      if (missing.has(imageKey(img))) {
+        plan.missing.add(imageKey(img));
+        lost = true;
+      }
+    if (lost) plan.incomplete.add(r.externalId);
+  };
   /** A new or changed record's pictures, each one to bring or one left out; its hash as its entry is stamped with. */
   const written = (r: NormalizedRecord, hash: string): string => {
-    let lost = false;
-    for (const img of recordImages(r, kinds)) {
-      const key = imageKey(img);
-      if (missing.has(key)) {
-        plan.missing.add(key);
-        lost = true;
-      } else plan.images.set(key, img);
-    }
-    if (!lost) return hash;
-    plan.incomplete.add(r.externalId);
-    return `${INCOMPLETE}${hash}`;
+    noteLost(r);
+    for (const img of recordImages(r, kinds)) if (!missing.has(imageKey(img))) plan.images.set(imageKey(img), img);
+    return stampOf(r, hash);
   };
   // In the same order whatever order the source lists them in, so the same records always plan the same.
   for (const r of [...records].sort((a, b) => (a.externalId < b.externalId ? -1 : a.externalId > b.externalId ? 1 : 0))) {
@@ -222,6 +234,14 @@ export function planSourceSync(
         plan.republish.push({ entryId, record: r, hash });
         stamp(entryId, r.externalId, hash);
       }
+      continue;
+    }
+    // Written without a picture last time, and the same pictures still left out of the same record: tried again and
+    // said again, but its entry is as this sync would write it, so it is left as it is.
+    const again = stampOf(r, hash);
+    if (again !== hash && entry.source!.contentHash === again && entry.draft === (r.draft === true)) {
+      noteLost(r);
+      plan.unchanged++;
       continue;
     }
     const kept = written(r, hash);

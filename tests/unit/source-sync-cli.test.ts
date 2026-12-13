@@ -370,15 +370,15 @@ describe('syncing a project without the app', () => {
     expect(lines).toEqual([said, 'Crew API: 2 added, 0 updated, 0 made drafts, 0 removed, 0 unchanged, 1 new pictures.']);
     const ben = async () => Object.values((await readState(dir)).collections.team.entries).find((e) => e.title === 'Ben Okafor')!;
     expect((await ben()).featuredImage).toBeUndefined();
-    expect((await ben()).source?.contentHash).toMatch(/^incomplete:sha256:/);
-    // Still not there: Ben alone is tried again, and it is said again.
+    expect((await ben()).source?.contentHash).toMatch(/^incomplete:[0-9a-f]{16}:sha256:/);
+    // Still not there: Ben alone is tried again, and it is said again, but nothing is written.
     lines.length = 0;
     fetched.length = 0;
     expect(await syncProject(dir, { env, runner, now, log: (l) => lines.push(l) })).toEqual([
-      { sourceId: 'crew', created: 0, updated: 1, removed: 0, unpublished: 0, images: 0 }
+      { sourceId: 'crew', created: 0, updated: 0, removed: 0, unpublished: 0, images: 0 }
     ]);
     expect(fetched).toEqual(['https://cdn.example.test/gone.png']);
-    expect(lines).toEqual([said, 'Crew API: 0 added, 1 updated, 0 made drafts, 0 removed, 1 unchanged, 0 new pictures.']);
+    expect(lines).toEqual([said, 'Crew API: up to date (2 unchanged).']);
     // Back at the source: Ben is written whole, the picture the library's already, and said no more.
     lost.length = 0;
     lines.length = 0;
