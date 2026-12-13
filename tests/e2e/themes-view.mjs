@@ -63,22 +63,26 @@ await eventually(async () => {
 await win.screenshot({ path: join(SHOTS, 'welcome-showcase.png') });
 const welcomeKey = await showcase.nth(1).getAttribute('data-design');
 const welcomeName = await showcase.nth(1).locator('strong').innerText();
-step('hovering the caption on Home browses just this design, then a click uses the same download');
+step('hovering the caption on Home browses just this design, and what it and the stage fetched is drawn again without fetching');
 await win.emulateMedia({ reducedMotion: 'no-preference' });
 assert.equal(await win.locator('.kit-flick').count(), 0);
 await showcase.nth(1).locator('.design-copy').hover();
 await assertFlicking(showcase.nth(1));
 assert.equal(await win.locator('.kit-flick').count(), 1);
-// The fixture serves each request from disk. Removing this picture means the stage can only draw it from cache.
+await showcase.nth(1).click();
+await themes.getByRole('heading', { name: welcomeName, level: 3 }).waitFor();
+const stageWhole = themes.locator('.kit-stage-full:not([aria-hidden])');
+await stageWhole.waitFor();
+// A card is filled by a smaller copy than the stage (#5652), so each fetched its own.
+// The fixture serves each request from disk. Removing this picture in every size it comes in means that from here on
+// the card and the stage can only draw it from what the editor holds.
 const home = await win.evaluate(async () => {
   const catalogue = await window.builder.app.themeCatalogue();
   const offers = catalogue.themes.find((t) => t.id === 'harbor').releases[0].offers;
-  return offers.renders.find((r) => r.kit === 'restaurant' && r.page === 'home' && r.viewport === 'desktop').sha256;
+  const render = offers.renders.find((r) => r.kit === 'restaurant' && r.page === 'home' && r.viewport === 'desktop');
+  return [render, ...render.sizes].map((s) => s.sha256);
 });
-unlinkSync(join(fixture, 'images', home));
-await showcase.nth(1).click();
-await themes.getByRole('heading', { name: welcomeName, level: 3 }).waitFor();
-await themes.locator('.kit-stage-full').waitFor();
+for (const sha256 of home) unlinkSync(join(fixture, 'images', sha256));
 assert.equal(await themes.getAttribute('data-step'), 'preview', 'it opens on the design’s preview');
 assert.equal(await win.locator('.welcome-side').isVisible(), true, 'beside the rail, which stays');
 assert.equal(await themes.getByRole('button', { name: 'Back to Home' }).count(), 1, 'Back says it goes Home');
@@ -105,6 +109,19 @@ await eventually(async () =>
     'focus is back on the design on Welcome'
   )
 );
+// Browsed and opened again, with none of its files left to fetch.
+const gone = await win.evaluate((all) => Promise.all(all.map((sha256) => window.builder.app.catalogueImage(sha256))), home);
+assert.ok(
+  gone.every((g) => g.state !== 'ready'),
+  'no size of the page can be fetched any more'
+);
+await showcase.nth(1).locator('.design-copy').hover();
+await assertFlicking(showcase.nth(1));
+await showcase.nth(1).click();
+await stageWhole.waitFor();
+await win.mouse.move(10, 200);
+await win.keyboard.press('Escape');
+await themes.waitFor({ state: 'detached' });
 
 step('Welcome’s rail opens Browse themes in the pane, the rail kept beside it');
 const browse = win.locator('.welcome-side').getByRole('button', { name: 'Browse themes', exact: true });
