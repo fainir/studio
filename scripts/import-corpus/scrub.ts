@@ -11,14 +11,21 @@
  *   loses its signature, one a reply says expires (Notion's `expiry_time`) loses its whole query, and one Airtable signs
  *   in its path becomes a stable stand-in: in the replies that name it and in the request that fetched it alike, so the
  *   replay answers the address the set names with the bytes saved for it.
+ * - **Only what a review can read.** A set holds UTF-8 JSON, a feed's UTF-8 XML, and pictures that are placeholders
+ *   (small, with no metadata) in place of the ones the source sent (recorder.ts). Anything else is refused.
+ *
+ * None of this is the guarantee: a test account with made-up content, a key revoked once the set is recorded, and a
+ * person reading every file before the first push are (tests/import-corpus/README.md). These checks catch accidents.
  */
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { decodeEntities } from '@shared/html-entities';
 import { isSensitiveName, MIN_SECRET_LENGTH, secretForms } from '@shared/sources';
 import { pathSigned, unsignedText, unsignedUrl } from '../../src/main/sources/protocol';
-import { pngTextValues } from '../../src/main/project/photo-metadata';
+import { cleanPhoto } from '../../src/main/project/photo-metadata';
 import { sniff } from '../../src/main/safe-fetch/body';
+import { SYNC_PICTURES } from '../../src/main/sources/fetch-image';
 
 /** Where an address Airtable signs in its path is written: a stable stand-in on a host of its own, never Airtable's. */
 const PATH_SIGNED_HOST = 'https://signed-files.example.com';
@@ -59,9 +66,13 @@ function formPairs(pairs: ReadonlyArray<readonly [string, string]>): Array<[stri
     if (!out.has(slashed(from))) out.set(slashed(from), slashed(to));
     const plus = (s: string) => encodeURIComponent(s).replace(/%20/g, '+');
     if (!out.has(plus(from))) out.set(plus(from), plus(to));
-    // And as a page writes it, its ampersands escaped (`&amp;`): an address in a post's HTML.
-    const html = (s: string) => s.replace(/&/g, '&amp;');
-    if (from.includes('&') && !out.has(html(from))) out.set(html(from), html(to));
+    // And as a page writes it, its ampersands escaped (`&amp;`, or by number as WordPress and feeds write them): an
+    // address in a post's HTML.
+    if (from.includes('&'))
+      for (const amp of ['&amp;', '&#38;', '&#038;', '&#x26;']) {
+        const html = (s: string) => s.replace(/&/g, amp);
+        if (!out.has(html(from))) out.set(html(from), html(to));
+      }
   }
   return [...out].filter(([f]) => f.length > 0).sort(([a], [b]) => b.length - a.length);
 }
@@ -177,8 +188,10 @@ export interface Scrubber {
   json<T>(v: T): T;
   /** An address as a request asked it, before it is split into its parts: one a reply said expires as it was written there. */
   url(u: string): string;
-  /** The recording account's own values it found and was given, to check what it never writes over (a picture). */
+  /** The recording account's own values it found and was given, to check that none is left in a form it missed. */
   personal(): string[];
+  /** The addresses replies said expire, as they were sent, to check that no copy is left in a form it missed. */
+  expiring(): string[];
 }
 
 /** The `n`th stand-in for a value of `value`'s shape: an email for an email, a UUID for a UUID, and so on. */
@@ -310,38 +323,42 @@ export function scrubber(opts: ScrubOptions): Scrubber {
     };
     walk(body);
   };
-  return { discover, discoverText, text, json, url, personal: () => [...personal.keys()] };
+  return { discover, discoverText, text, json, url, personal: () => [...personal.keys()], expiring: () => [...expiring.keys()] };
 }
 
-/**
- * A body's bytes as text, and how text is written back as such bytes: UTF-16 by its byte order mark (as a sheet may be
- * sent), UTF-8 when the bytes are, and otherwise Latin-1, each byte one character, which keeps every byte.
- */
-export function textOf(bytes: Buffer): { text: string; utf8: boolean; encode(t: string): Buffer } {
-  const le = Buffer.from([0xff, 0xfe]);
-  const be = Buffer.from([0xfe, 0xff]);
-  if (bytes.length % 2 === 0 && bytes.subarray(0, 2).equals(le))
-    return { text: bytes.subarray(2).toString('utf16le'), utf8: false, encode: (t) => Buffer.concat([le, Buffer.from(t, 'utf16le')]) };
-  if (bytes.length % 2 === 0 && bytes.subarray(0, 2).equals(be))
-    return {
-      text: Buffer.from(bytes.subarray(2)).swap16().toString('utf16le'),
-      utf8: false,
-      encode: (t) => Buffer.concat([be, Buffer.from(t, 'utf16le').swap16()])
-    };
-  const utf8 = bytes.toString('utf8');
-  if (Buffer.from(utf8, 'utf8').equals(bytes)) return { text: utf8, utf8: true, encode: (t) => Buffer.from(t, 'utf8') };
-  return { text: bytes.toString('latin1'), utf8: false, encode: (t) => Buffer.from(t, 'latin1') };
+/** A body's bytes as UTF-8 text, read strictly: undefined when they are not UTF-8, or start with a byte order mark. */
+export function utf8Text(bytes: Buffer): string | undefined {
+  try {
+    const t = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    return t.startsWith('\uFEFF') ? undefined : t;
+  } catch {
+    return undefined;
+  }
 }
 
-/** What a picture is by its first bytes. */
+/** What a picture is by its first bytes, any kind: those are no text. */
 const PICTURES = new Set(['jpeg', 'png', 'gif', 'webp', 'avif', 'heic']);
 
-/** Whether bytes are a picture's, whatever they were labelled or are named: those are no text. */
+/** Whether bytes are a picture's, whatever they were labelled or are named. */
 export const isPicture = (bytes: Buffer) => PICTURES.has(sniff(bytes));
 
-/** Whether a content type names text, which a reply's body is scrubbed as; a picture's bytes are kept as they are. */
-export const isTextType = (type: string) =>
-  /^text\/|[/+](?:json|xml|javascript|x-www-form-urlencoded|csv)\b|^application\/(?:rss|atom|feed)/i.test(type);
+/** The most a placeholder picture of a set may weigh: the recorder's are under 300 bytes, too few for a real picture. */
+const PLACEHOLDER_MAX_BYTES = 1024;
+
+/** Why a picture's bytes are no placeholder a set may hold (empty when they are one): a sync's kind, small, no metadata. */
+export function pictureProblems(bytes: Buffer): string[] {
+  const kind = sniff(bytes);
+  if (!(SYNC_PICTURES as readonly string[]).includes(kind)) return [`is a ${kind} picture, which a sync never takes`];
+  const out: string[] = [];
+  if (bytes.length > PLACEHOLDER_MAX_BYTES)
+    out.push(
+      `is a picture of ${bytes.length} bytes, bigger than a placeholder (${PLACEHOLDER_MAX_BYTES}): pictures are kept as placeholders`
+    );
+  const clean = cleanPhoto(bytes, { embedded: false });
+  if (!clean) out.push('is a picture that cannot be read to check');
+  else if (clean.changed || Object.keys(clean.credits).length) out.push('is a picture that holds metadata');
+  return out;
+}
 
 /** Names of request parameters and headers that carry a credential: in a committed set, only ever a placeholder. */
 /**
@@ -369,34 +386,35 @@ function readEscapes(run: string): string {
   }
 }
 
-/** HTML's character references as they read (`&#97;` as `a`, `&amp;` as `&`): a link in a page as a reader follows it. */
-const readReferences = (text: string) =>
-  text.replace(/&(?:#(\d{1,7})|#x([0-9A-Fa-f]{1,6})|(amp|quot|apos|lt|gt));/gi, (m, dec?: string, hex?: string, name?: string) => {
-    if (name) return { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }[name.toLowerCase()] ?? m;
-    const code = dec ? Number(dec) : parseInt(hex!, 16);
-    return code <= 0x10ffff ? String.fromCodePoint(code) : m;
-  });
+const ESCAPES = /(?:%[0-9A-Fa-f]{2})+/g;
+
+/** The most forms of one text decodedForms reads: enough for each order of three layers of encoding. */
+const MAX_FORMS = 64;
 
 /**
- * Text and each form it reads as with its escapes and character references read (`%2F` as `/`, `&#97;` as `a`), once
- * and again, until reading them changes nothing: an address in a link in a link (`?to=https%3A%2F%2F…%253Ffile%253D…`)
- * as written out.
+ * Text and each form it reads as, its encodings undone in every order they may have been done in: its character
+ * references read (`&#97;` and `&eacute;` too), its escapes read (`%2F` as `/`), and read as a form (a space as `+`,
+ * then its escapes), one after another until reading changes nothing. A key in a form in a page in a feed
+ * (`Ab&amp;#43;C`) is read as written; so is an address in a link in a link (`?to=https%3A%2F%2F…%253Ffile%253D…`).
  */
 function decodedForms(text: string): string[] {
-  const read = (t: string) => {
-    const out = [t];
-    for (let i = 0; i < 8; i++) {
-      const last = out.at(-1)!;
-      const next = readReferences(last).replace(/(?:%[0-9A-Fa-f]{2})+/g, readEscapes);
-      if (next === last) break;
-      out.push(next);
-    }
-    return out;
-  };
-  // And as a form writes it, a space as `+` (`Ab%2bC+D` is `Ab+C D`), its character references read first
-  // (`Ab%2BC&#43;D` is a form's `Ab%2BC+D`).
-  const referenced = readReferences(text);
-  return referenced.includes('+') ? [...read(text), ...read(referenced.replace(/\+/g, ' '))] : read(text);
+  const seen = new Set([text]);
+  let level = [text];
+  for (let depth = 0; depth < 8 && level.length; depth++) {
+    const next: string[] = [];
+    for (const t of level)
+      for (const read of [
+        decodeEntities(t),
+        t.replace(ESCAPES, readEscapes),
+        t.includes('+') ? t.replace(/\+/g, ' ').replace(ESCAPES, readEscapes) : t
+      ])
+        if (!seen.has(read) && seen.size < MAX_FORMS) {
+          seen.add(read);
+          next.push(read);
+        }
+    level = next;
+  }
+  return [...seen];
 }
 
 const PLACEHOLDER = /^(?:(?:Bearer|Basic|Token) )?\$\{secret:[^}]+\}$/;
@@ -458,67 +476,108 @@ interface CheckedRequest {
   headers?: Record<string, string>;
 }
 
+/** What a recording is checked for beyond what any committed set is: the values it was recorded with and found. */
+export interface RecordedValues {
+  /** The secrets it was recorded with. */
+  secrets?: readonly string[];
+  /** The recording account's own values the scrubber was given and found (Scrubber.personal). */
+  personal?: readonly string[];
+  /** The addresses replies said expire, as they were sent (Scrubber.expiring). */
+  expiring?: readonly string[];
+}
+
 /**
- * Why the set of replies in `dir` is not safe to commit: any of `secrets` (the values it was recorded with) it still
- * holds in any form, as bytes or in a JSON string however escaped; any address in it that expires, in a reply or in the
- * address a capture asks; any email address that is no stand-in; and any credential a request sends that is not a
- * placeholder. Empty when it is.
+ * Credentials by their shape, found with no recording's values to look for: what the check of a committed set can see.
+ * A platform whose keys have no shape of their own (Ghost's) relies on the recording's own check and its review.
  */
-export function replySetProblems(dir: string, secrets: readonly string[] = [], personal: readonly string[] = []): string[] {
+const CREDENTIAL_SHAPES: ReadonlyArray<readonly [string, RegExp]> = [
+  ['Notion token', /\b(?:secret|ntn)_[A-Za-z0-9]{40,}/],
+  ['Airtable token', /\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b/],
+  ['Contentful token', /\bCFPAT-[A-Za-z0-9_-]{40,}/],
+  ['GitHub token', /\bgh[pousr]_[A-Za-z0-9]{36,}/],
+  ['AWS access key', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/],
+  ['JSON web token', /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/]
+];
+
+/** Whether text holds `v`: a name as a word of its own (`Li` is no part of `Lightroom`), anything else wherever it is. */
+const holds = (t: string, v: string) =>
+  isName(v) ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(v)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(t) : t.includes(v);
+
+/**
+ * Why `text` (a file of a set, or what the recorder prints, called `label`) is not safe to commit: a secret it was
+ * recorded with, or a credential by its shape; an address that expires; an email address that is no stand-in; a value
+ * of the recording account's own; an identity left as it was; a link's credential that is no placeholder. Each is read
+ * in every form the text decodes to (decodedForms), so an escape or a character reference hides none.
+ */
+export function textProblems(label: string, text: string, values: RecordedValues = {}): string[] {
   const problems: string[] = [];
-  const values = secrets.filter((s) => s.length >= MIN_SECRET_LENGTH);
-  const secretTexts = withLowerEscapes(values.flatMap(textForms));
+  const secretTexts = withLowerEscapes((values.secrets ?? []).filter((s) => s.length >= MIN_SECRET_LENGTH).flatMap(textForms));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    parsed = undefined;
+  }
+  const strings = parsed === undefined ? [] : stringsOf(parsed);
+  // Every text the file holds, each JSON string as a reader reads it, and each in every form it decodes to: the checks
+  // below look at what a link holds however deep it is written.
+  const texts = [...new Set([text, unescapeSlashes(text), ...strings])].flatMap(decodedForms);
+  if (texts.some((t) => secretTexts.some((s) => t.includes(s)))) problems.push(`${label} holds the key it was recorded with`);
+  for (const [name, shape] of CREDENTIAL_SHAPES)
+    if (texts.some((t) => shape.test(t))) problems.push(`${label} holds what looks like a ${name}`);
+  const expiring = values.expiring ?? [];
+  if (texts.some((t) => holdsExpiringAddress(t) || expiring.some((u) => t.includes(u))) || saysExpiring(parsed))
+    problems.push(`${label} holds an address that expires`);
+  for (const f of new Set(identityLeftovers(parsed))) problems.push(`${label} holds a user's ${f} that is no stand-in`);
+  // A number is written over only where a reply holds it as one: as text, any number may be it by chance.
+  const personal = (values.personal ?? []).filter((v) => !isNumber(v));
+  if (personal.some((v) => texts.some((t) => holds(t, v)))) problems.push(`${label} holds a value of the recording account's own`);
+  // A link's credential (`?access_token=…`), whether or not the sync asks it: a placeholder, or nothing.
+  const carried = new Set(
+    texts.flatMap((t) =>
+      [...t.matchAll(PARAMETER)]
+        .filter(([, k, v]) => isCredentialName(k) && valuesOf(v).some((x) => x && !PLACEHOLDER.test(x)))
+        .map(([, k]) => k)
+    )
+  );
+  for (const k of carried) problems.push(`${label} holds an address that carries ${k} as something other than a secret’s placeholder`);
+  for (const m of new Set(texts.flatMap((t) => [...t.matchAll(EMAIL)].map((x) => x[0]))))
+    if (!STAND_IN_EMAIL.test(m)) problems.push(`${label} holds the email address ${m}`);
+  return problems;
+}
+
+/**
+ * Why the set of replies in `dir` is not safe to commit (empty when it is): a file that is neither UTF-8 text nor a
+ * placeholder picture; anything textProblems finds in a text, or a secret in a picture's bytes; and any request that
+ * asks an address that expires or sends a credential that is no placeholder. `values` are the recording's, which only
+ * the recorder has: a committed set is checked without them.
+ */
+export function replySetProblems(dir: string, values: RecordedValues = {}): string[] {
+  const problems: string[] = [];
+  const secretTexts = withLowerEscapes((values.secrets ?? []).filter((s) => s.length >= MIN_SECRET_LENGTH).flatMap(textForms));
   for (const file of filesOf(dir)) {
     const bytes = readFileSync(join(dir, file));
-    const raw = bytes.toString('latin1');
-    // Text however it is encoded (UTF-8, UTF-16 by its mark, any other read byte by byte), whatever the file is named,
-    // and a picture's bytes none.
-    const isText = !isPicture(bytes);
-    const utf8 = isText ? textOf(bytes).text : bytes.toString('utf8');
-    let parsed: unknown;
-    try {
-      // Any file, a picture's too: a reply labelled a picture may be JSON all the same, and a reader take it as such.
-      parsed = JSON.parse((isText ? utf8 : bytes.toString('utf8')).replace(/^\uFEFF/, '')) as unknown;
-    } catch {
-      parsed = undefined;
-    }
-    const strings = parsed === undefined ? [] : stringsOf(parsed);
-    // Every text the file holds, each JSON string as a reader reads it, and each as it reads with its escapes read, as
-    // many times as they are escaped: the checks below look at what a link holds however deep it is written.
-    // A PNG's metadata as text, decompressed (the app's own reader); metadata too long or damaged to read is refused.
-    const metadata = isText ? [] : pngTextValues(bytes);
-    if (metadata === null) {
-      problems.push(`${file} holds picture metadata that cannot be read to check`);
+    if (isPicture(bytes)) {
+      for (const p of pictureProblems(bytes)) problems.push(`${file} ${p}`);
+      const raw = bytes.toString('latin1');
+      if (secretTexts.some((s) => raw.includes(s))) problems.push(`${file} holds the key it was recorded with`);
       continue;
     }
-    const texts = [raw, ...(isText ? [unescapeSlashes(utf8)] : [bytes.toString('utf8')]), ...strings, ...metadata].flatMap(decodedForms);
-    if (texts.some((t) => secretTexts.some((s) => t.includes(s)))) problems.push(`${file} holds the key it was recorded with`);
-    // A picture's too, which is kept as it was sent: an address in its metadata is read like one in a page.
-    if (texts.some(holdsExpiringAddress) || saysExpiring(parsed)) problems.push(`${file} holds an address that expires`);
-    for (const f of new Set(identityLeftovers(parsed))) problems.push(`${file} holds a user's ${f} that is no stand-in`);
-    // A link's credential (`?access_token=…`), whether or not the sync asks it: a placeholder, or nothing.
-    const carried = new Set(
-      texts.flatMap((t) =>
-        [...t.matchAll(PARAMETER)]
-          .filter(([, k, v]) => isCredentialName(k) && valuesOf(v).some((x) => x && !PLACEHOLDER.test(x)))
-          .map(([, k]) => k)
-      )
-    );
-    for (const k of carried) problems.push(`${file} holds an address that carries ${k} as something other than a secret’s placeholder`);
-    // A picture's bytes are read for an email address only in its metadata.
-    // A picture's metadata, and its bytes as they are (a JPEG's comment), are read for email addresses; its metadata for
-    // the account's own values the scrubber found, which it never writes over in a picture.
-    const readable = isText ? texts : [raw, ...metadata.flatMap(decodedForms)];
-    // In a picture's metadata only: a short name is in any picture's bytes by chance.
-    const described = metadata.flatMap(decodedForms);
-    // A name as a word of its own (`Li` is no part of `Lightroom`), anything else wherever it is.
-    const holds = (t: string, v: string) =>
-      isName(v) ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(v)}(?![\\p{L}\\p{M}\\p{N}])`, 'u').test(t) : t.includes(v);
-    if (personal.some((v) => described.some((t) => holds(t, v))))
-      problems.push(`${file} holds a value of the recording account's own in its metadata`);
-    for (const m of new Set(readable.flatMap((t) => [...t.matchAll(EMAIL)].map((x) => x[0]))))
-      if (!STAND_IN_EMAIL.test(m)) problems.push(`${file} holds the email address ${m}`);
-    if (!isText) continue;
+    const text = utf8Text(bytes);
+    if (text === undefined) {
+      problems.push(`${file} is not UTF-8 text with no byte order mark, which is all a set holds besides placeholder pictures`);
+      // Read byte by byte all the same, for the key.
+      if (decodedForms(bytes.toString('latin1')).some((t) => secretTexts.some((s) => t.includes(s))))
+        problems.push(`${file} holds the key it was recorded with`);
+      continue;
+    }
+    problems.push(...textProblems(file, text, values));
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text) as unknown;
+    } catch {
+      continue;
+    }
     const exchanges =
       isPlain(parsed) && Array.isArray(parsed.exchanges)
         ? (parsed.exchanges as Array<{ request?: CheckedRequest; response?: { headers?: Record<string, string> } }>)

@@ -3,8 +3,10 @@
  * install: `npx tsx --tsconfig tsconfig.node.json scripts/import-corpus/record.ts <options>`. It syncs the source the way the app does (recorder.ts), once for each
  * capture, asking before each after the baseline for the source to be changed to show it; scrubs what it heard
  * (scrub.ts); writes the set to a private folder under `.tmp/`; refuses it if it still holds a secret, an address that
- * expires or an email address, or if it does not replay as the live source synced (verify.ts); and only then puts it
- * in `tests/import-corpus/<adapter>/<set>/` and prints a draft of its manifest entry. No test suite runs this script.
+ * expires or an email address, or a reply that is not JSON, XML or a picture (each picture kept as a placeholder), or
+ * if it does not replay as the live source synced (verify.ts); and only then puts it in
+ * `tests/import-corpus/<adapter>/<set>/` and prints a draft of its manifest entry, with what to do before committing
+ * it. No test suite runs this script.
  *
  *   --adapter ghost --set blog
  *   --config '{"url":"http://127.0.0.1:2368","credentials":{"token":{"$secret":"ghost-key"}}}'
@@ -28,10 +30,18 @@ import { safeFetch } from '../../src/main/safe-fetch';
 import { checkHost } from '../../src/main/sources/fetch-image';
 import type { Fetch } from '../../src/main/sources/transport';
 import { manifestDraft, recordSource, replySetFiles } from './recorder';
-import { replySetProblems, scrubber } from './scrub';
+import { replySetProblems, scrubber, textProblems } from './scrub';
 import { replayProblems } from './verify';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** What makes a recording safe to commit, which no check can (tests/import-corpus/README.md). */
+const BEFORE = `Record only a test account made for this: made-up content, a role address (no one's own), and a key you will revoke.
+The checks catch accidents. They are not the guarantee.`;
+const AFTER = `Before committing it:
+- Revoke the key it was recorded with, or delete the test account.
+- Read every file of the set, its bodies and pictures included, and the manifest entry.
+- Commit and push only then: a pushed branch is public.`;
 
 const pair = (s: string, flag: string): [string, string] => {
   const at = s.indexOf('=');
@@ -94,6 +104,8 @@ async function main() {
   const dest = join(ROOT, 'tests', 'import-corpus', path);
   if (existsSync(dest) && !a.force) throw new Error(`${dest} is already there: pass --force to record it again.`);
 
+  // The guarantee is the account and the review, not the checks: said before anything is recorded.
+  console.log(BEFORE);
   const stage = mkdtempSync(join(ROOT, '.tmp', 'import-record-'));
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   // Input that ends while the script waits (no terminal, or Ctrl-D) ends the recording, never leaves it waiting.
@@ -119,7 +131,7 @@ async function main() {
         `${c.name}: ${c.heard.length} requests, ${c.result.ok ? `created ${c.result.created}, updated ${c.result.updated}` : `failed: ${c.result.message}`}`
       );
     const scrub = scrubber({ secrets, replace: a.replace.map((s) => pair(s, '--replace')), personal: a.personal });
-    for (const [file, bytes] of replySetFiles(recorded, scrub)) {
+    for (const [file, bytes] of await replySetFiles(recorded, scrub)) {
       mkdirSync(dirname(join(stage, file)), { recursive: true });
       writeFileSync(join(stage, file), bytes);
     }
@@ -130,13 +142,17 @@ async function main() {
       ...(settings.mapping ? { mapping: scrub.json(settings.mapping) } : {})
     };
     const replay = await replayProblems(stage, replaySettings, recorded);
-    const problems = [...replySetProblems(stage, Object.values(secrets), scrub.personal()), ...replay.problems];
+    const values = { secrets: Object.values(secrets), personal: scrub.personal(), expiring: scrub.expiring() };
+    // What the set does as it replays: an ID made from text written over is the replay's. Checked as the set is, since
+    // it is committed beside it.
+    const draft = JSON.stringify(manifestDraft(path, settings, replay.replayed, scrub, { replayed: true }), null, 2);
+    const problems = [...replySetProblems(stage, values), ...textProblems('The manifest draft', draft, values), ...replay.problems];
     if (problems.length) throw new Error(`The recording is not safe to keep, so nothing was written:\n- ${problems.join('\n- ')}`);
     // Two underscores, which no adapter's or set's name holds: `ghost/blog` is never taken for `ghost/blog-fr`.
     publish(stage, dest, a.force, `${a.adapter}__${a.set}`);
     console.log(`Wrote ${dest}. Add its entry to tests/import-corpus/manifest.json's replays, checking each variant's outcome:`);
-    // What the set does as it replays: an ID made from text written over is the replay's.
-    console.log(JSON.stringify(manifestDraft(path, settings, replay.replayed, scrub, { replayed: true }), null, 2));
+    console.log(draft);
+    console.log(AFTER);
   } finally {
     rl.close();
     rmSync(stage, { recursive: true, force: true });

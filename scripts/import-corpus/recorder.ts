@@ -9,7 +9,12 @@
  * for `changed`, a record deleted for `deleted`, and so on). Every request is kept as the sync made it: through the
  * transport (a JSON API, each redirect a request of its own) and through safe-fetch (a feed, a sheet, a picture, its
  * redirects ending at the address it was read from), in the order they were asked.
+ *
+ * What is written is only what a person can read before it is committed: UTF-8 JSON, a feed's UTF-8 XML, and each
+ * picture as a placeholder of its kind, small and with no metadata, one for each picture the source sent. A recording
+ * that holds any other reply is refused, with the reason, and a kind is added here when a set needs it.
  */
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,7 +26,8 @@ import type { RunDeps } from '../../src/main/sources/run';
 import { readSecretNames, syncSource, type SyncDeps } from '../../src/main/sources/sync';
 import type { Fetch } from '../../src/main/sources/transport';
 import type { SafeFetch } from '../../src/main/safe-fetch';
-import { isPicture, isTextType, textOf, type Scrubber } from './scrub';
+import { sniff } from '../../src/main/safe-fetch/body';
+import { isPicture, utf8Text, type Scrubber } from './scrub';
 import {
   COLLECTION,
   importImage,
@@ -276,25 +282,6 @@ interface CaptureFile {
   }>;
 }
 
-/** The extension a body's file is given by its content type. */
-function extensionOf(type: string): string {
-  const t = type.toLowerCase();
-  if (/json/.test(t)) return 'json';
-  if (/(?:rss|atom|xml)/.test(t)) return 'xml';
-  if (/html/.test(t)) return 'html';
-  if (/csv/.test(t)) return 'csv';
-  for (const [k, ext] of [
-    ['png', 'png'],
-    ['jpeg', 'jpg'],
-    ['gif', 'gif'],
-    ['webp', 'webp'],
-    ['avif', 'avif'],
-    ['svg', 'svg']
-  ])
-    if (t.includes(k)) return ext;
-  return /^text\//.test(t) ? 'txt' : 'bin';
-}
-
 const parseJson = (text: string): { ok: true; value: unknown } | { ok: false } => {
   try {
     return { ok: true, value: JSON.parse(text) as unknown };
@@ -303,47 +290,122 @@ const parseJson = (text: string): { ok: true; value: unknown } | { ok: false } =
   }
 };
 
+/** A content type that names XML: a feed's (RSS, Atom, RDF), or XML's own. */
+const XML_TYPE = /^(?:application\/(?:(?:rss|atom|rdf)\+)?xml|text\/xml)\s*(?:;|$)/i;
+
+/** A feed by what it is, whatever it is labelled (the feed reader reads one sent as `text/html`): its root element. */
+const FEED_ROOT = /^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<(?:rss|feed|rdf:RDF)[\s>]/;
+
+/** A reply's body as the set may hold it, or why it may not hold it. */
+type Body =
+  { kind: 'json'; value: unknown } | { kind: 'xml'; text: string } | { kind: 'picture'; bytes: Buffer } | { kind: 'refused'; why: string };
+
 /**
- * Whether a body is text, scrubbed as such: by its type, or, sent as something else that is no picture (a sheet as
- * `application/octet-stream`), by its bytes: UTF-8 with no NUL, or UTF-16 by its byte order mark.
+ * What a reply's body is, by its bytes and its type: a picture by its bytes, whatever it is labelled; JSON that parses
+ * (as the transport reads any reply, whatever its type); XML labelled as such. Text must be UTF-8 with no byte order
+ * mark, and say no other charset. Anything else is refused.
  */
-function textual(type: string, bytes: Buffer): boolean {
-  if (isTextType(type)) return true;
-  // A picture by its bytes, whatever it is labelled: a reply labelled one that is text is scrubbed as text.
-  if (isPicture(bytes)) return false;
-  if (bytes.subarray(0, 2).equals(Buffer.from([0xff, 0xfe])) || bytes.subarray(0, 2).equals(Buffer.from([0xfe, 0xff]))) return true;
-  const utf8 = bytes.toString('utf8');
-  return Buffer.from(utf8, 'utf8').equals(bytes) && !utf8.includes('\u0000');
+function bodyOf(type: string, bytes: Buffer): Body {
+  if (isPicture(bytes)) {
+    const kind = sniff(bytes);
+    return (SYNC_PICTURES as readonly string[]).includes(kind)
+      ? { kind: 'picture', bytes }
+      : { kind: 'refused', why: `a ${kind} picture, which a sync never takes` };
+  }
+  const charset = /;\s*charset="?([^";\s]+)/i.exec(type)?.[1];
+  if (charset && !/^utf-?8$/i.test(charset)) return { kind: 'refused', why: `text in ${charset}, where the recorder keeps UTF-8 alone` };
+  const text = utf8Text(bytes);
+  if (text === undefined) return { kind: 'refused', why: 'a body that is not UTF-8 text with no byte order mark' };
+  const json = parseJson(text);
+  if (json.ok) return { kind: 'json', value: json.value };
+  if ((XML_TYPE.test(type) && /^\s*</.test(text)) || FEED_ROOT.test(text)) {
+    const declared = /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']/i.exec(text)?.[1];
+    if (declared && !/^utf-?8$/i.test(declared))
+      return { kind: 'refused', why: `XML that declares ${declared}, where the recorder keeps UTF-8 alone` };
+    return { kind: 'xml', text };
+  }
+  return {
+    kind: 'refused',
+    why: `${type ? `a ${type.split(';')[0]}` : 'an untyped'} reply, where the recorder keeps JSON, XML and pictures`
+  };
 }
 
-/** An origin as an address writes it (a default port left out), as the replay compares it; as given when it is none. */
-const originOf = (o: string) => (URL.canParse(o) ? new URL(o).origin : o);
+/**
+ * Whether a reply's body is one a reader reads: a success's, or a JSON error's (transport.ts reads a 400's, its bytes
+ * read as UTF-8 however they are written, so one that is not UTF-8 is kept here to be refused, never dropped unseen).
+ */
+const bodyIsRead = (status: number, bytes: Buffer) => (status >= 200 && status < 300) || parseJson(bytes.toString('utf8')).ok;
 
-/** Whether a text body is JSON: by its type, or, sent as plain text, by what it holds. */
-const looksJson = (type: string, text: string) => /json/i.test(type) || /^\s*[[{]/.test(text);
+/** The most a reply may weigh as the transport reads it (transport.ts): a body pretty-printed past it is written compact. */
+const MAX_REPLY_BYTES = 16 * 1024 * 1024;
+
+/** A JSON body as written to the set: indented to be read, unless that makes it more than a reader takes. */
+function jsonBody(v: unknown): Buffer {
+  const pretty = Buffer.from(`${JSON.stringify(v, null, 2)}\n`, 'utf8');
+  return pretty.length <= MAX_REPLY_BYTES ? pretty : Buffer.from(JSON.stringify(v), 'utf8');
+}
+
+/** The most pictures a set holds: each placeholder is told apart from the others by its colour. */
+const MAX_PICTURES = 250;
+
+/**
+ * The `n`th placeholder (from 1) for a picture of `kind`: two pixels square, one colour that tells it from every other,
+ * with no metadata. The same `n` is the same bytes, so a picture sent in two captures is one picture in each.
+ */
+async function placeholder(kind: string, n: number): Promise<Buffer> {
+  const { default: sharp } = await import('sharp');
+  const background = { r: (n * 67) % 256, g: (n * 151 + 40) % 256, b: (n * 29 + 90) % 256 };
+  return sharp({ create: { width: 2, height: 2, channels: 3, background } })
+    .toFormat(kind as 'png' | 'jpeg' | 'webp' | 'gif' | 'avif')
+    .toBuffer();
+}
 
 /**
  * The files of a set of replies for `captures` (each by its path in the set: `<capture>.json`, and its bodies under
- * `bodies/`), with every secret, personal value and address that expires written over by `scrub`. Every reply is read
- * for what to write over before any is written, so a value is the same stand-in in each.
+ * `bodies/`), with every secret, personal value and address that expires written over by `scrub`, and each picture a
+ * placeholder. Every reply is read for what to write over before any is written, so a value is the same stand-in in
+ * each. Throws, with each reason, when a reply is one the set may not hold (bodyOf).
  */
-export function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrubber): Map<string, Buffer> {
+export async function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrubber): Promise<Map<string, Buffer>> {
   const typeOf = (h: Heard) => h.responseHeaders['content-type'] ?? '';
+  const refused: string[] = [];
+  /** Each kept body, by its capture and place. */
+  const bodies = new Map<Heard, Exclude<Body, { kind: 'refused' }>>();
   for (const c of captures)
-    for (const h of c.heard) {
-      if (!h.bytes.length || !textual(typeOf(h), h.bytes)) continue;
-      const { text } = textOf(h.bytes);
-      const json = looksJson(typeOf(h), text) ? parseJson(text) : { ok: false as const };
-      if (json.ok) scrub.discover(json.value);
-      else scrub.discoverText(text);
+    c.heard.forEach((h, i) => {
+      const where = `${c.name}’s request ${i + 1} (${h.method} ${scrub.text(new URL(scrub.url(h.url)).pathname)})`;
+      if (h.method === 'POST' && h.body !== undefined && !parseJson(h.body).ok) refused.push(`${where} posts a body that is not JSON`);
+      // A body no reader reads (a redirect's, an error page) is left out, as the replay needs none.
+      if (!h.bytes.length || !bodyIsRead(h.status, h.bytes)) return;
+      const body = bodyOf(typeOf(h), h.bytes);
+      if (body.kind === 'refused') refused.push(`${where} is answered with ${body.why}`);
+      else bodies.set(h, body);
+      if (body.kind === 'json') scrub.discover(body.value);
+      else if (body.kind === 'xml') scrub.discoverText(body.text);
+    });
+  if (refused.length)
+    throw new Error(`The recording holds replies a set does not keep, so nothing was written:\n- ${refused.join('\n- ')}`);
+
+  /** Each picture's placeholder, by the hash of the picture the source sent. */
+  const pictures = new Map<string, Buffer>();
+  const pictureOf = async (bytes: Buffer) => {
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    let out = pictures.get(hash);
+    if (!out) {
+      if (pictures.size >= MAX_PICTURES)
+        throw new Error(`The recording holds more than ${MAX_PICTURES} pictures: record a smaller source.`);
+      out = await placeholder(sniff(bytes), pictures.size + 1);
+      pictures.set(hash, out);
     }
+    return out;
+  };
 
   const files = new Map<string, Buffer>();
   /** Each body's file by its bytes, so the same reply in two captures is one file. */
   const byContent = new Map<string, string>();
   for (const c of captures) {
     const exchanges: CaptureFile['exchanges'] = [];
-    c.heard.forEach((h, i) => {
+    for (const [i, h] of c.heard.entries()) {
       const asked = new URL(scrub.url(h.url));
       const pairs = [...asked.searchParams].map(([k, v]): [string, string] => [scrub.text(k), scrub.text(v)]);
       const query: Record<string, string | string[]> = {};
@@ -357,11 +419,7 @@ export function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrub
         // The API version it reads as, and a credential, as its placeholder: what decides its reply.
         if (VERSION_HEADER.test(k) || said.includes('${secret:')) headers[k] = said;
       }
-      let body: unknown;
-      if (h.method === 'POST' && h.body !== undefined) {
-        const json = parseJson(h.body);
-        body = json.ok ? scrub.json(json.value) : scrub.text(h.body);
-      }
+      const body = h.method === 'POST' && h.body !== undefined ? scrub.json(JSON.parse(h.body) as unknown) : undefined;
       const response: CaptureFile['exchanges'][number]['response'] = { status: h.status };
       const kept: Record<string, string> = {};
       for (const [k, v] of Object.entries(h.responseHeaders)) {
@@ -370,22 +428,17 @@ export function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrub
         kept[k] = k === 'location' && URL.canParse(v, h.url) ? scrub.text(scrub.url(new URL(v, h.url).href)) : scrub.text(v);
       }
       if (Object.keys(kept).length) response.headers = kept;
-      if (h.bytes.length) {
-        const type = typeOf(h);
-        let bytes = h.bytes;
-        const isText = textual(type, h.bytes);
-        if (isText) {
-          const { text, utf8, encode } = textOf(h.bytes);
-          // Written back as JSON only from UTF-8, as a reader reads it: UTF-16 stays UTF-16, whatever it holds.
-          const json = utf8 && looksJson(type, text) ? parseJson(text) : { ok: false as const };
-          bytes = json.ok ? Buffer.from(`${JSON.stringify(scrub.json(json.value), null, 2)}\n`, 'utf8') : encode(scrub.text(text));
-        }
+      const reply = bodies.get(h);
+      if (reply) {
+        let bytes: Buffer;
+        let ext: string;
+        if (reply.kind === 'json') [bytes, ext] = [jsonBody(scrub.json(reply.value)), 'json'];
+        else if (reply.kind === 'xml') [bytes, ext] = [Buffer.from(scrub.text(reply.text), 'utf8'), 'xml'];
+        else [bytes, ext] = [await pictureOf(reply.bytes), sniff(reply.bytes).replace('jpeg', 'jpg')];
         const key = bytes.toString('base64');
         let file = byContent.get(key);
         if (!file) {
-          const ext = extensionOf(type);
-          // Text is named as text, whatever it was labelled: never a picture's name on bytes that are none.
-          file = `bodies/${c.name}-${i + 1}.${isText && !isTextType(type) ? 'txt' : ext}`;
+          file = `bodies/${c.name}-${i + 1}.${ext}`;
           byContent.set(key, file);
           files.set(file, bytes);
         }
@@ -402,11 +455,14 @@ export function replySetFiles(captures: readonly RecordedCapture[], scrub: Scrub
         },
         response
       });
-    });
+    }
     files.set(`${c.name}.json`, Buffer.from(`${JSON.stringify({ exchanges }, null, 2)}\n`, 'utf8'));
   }
   return files;
 }
+
+/** An origin as an address writes it (a default port left out), as the replay compares it; as given when it is none. */
+const originOf = (o: string) => (URL.canParse(o) ? new URL(o).origin : o);
 
 /** The records a capture changed from the baseline's project, by how, each by its external ID. */
 function changesFrom(base: ProjectState, after: ProjectState) {
@@ -467,7 +523,7 @@ export function manifestDraft(
     config: scrub.json(opts.config),
     ...(opts.mapping ? { mapping: scrub.json(opts.mapping) } : {}),
     ...(opts.removal ? { removal: opts.removal } : {}),
-    ...(opts.fields ? { fields: opts.fields } : {}),
+    ...(opts.fields ? { fields: scrub.json(opts.fields) } : {}),
     expect: {
       entries: entriesOf(base.state).size,
       changed: !changed
