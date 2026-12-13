@@ -374,6 +374,10 @@ export const ownLoopbackOrigin = (own: string | null | undefined): string | unde
 /** A host written as an IPv4 address, as URL writes every spelling of one. */
 const IPV4_HOST = /^\d+\.\d+\.\d+\.\d+$/;
 
+/** Why a picture's address is refused that is no address at all, or none on the web (imageAddressProblem). */
+export const UNREADABLE_ADDRESS = 'a picture’s address cannot be read';
+export const NOT_WEB_ADDRESS = 'a picture is not at a web address';
+
 /**
  * Why a picture's address is not one a sync fetches, or null: only the web, never this computer or the local network
  * (a source cannot have the app read the author's router or another service on their machine), by the address as
@@ -386,9 +390,9 @@ export function imageAddressProblem(url: string, own?: string | null): string | 
   try {
     u = new URL(url);
   } catch {
-    return 'a picture’s address cannot be read';
+    return UNREADABLE_ADDRESS;
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'a picture is not at a web address';
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return NOT_WEB_ADDRESS;
   if (u.username || u.password) return 'a picture’s address signs in';
   const allowed = ownLoopbackOrigin(own);
   if (allowed !== undefined && u.origin === allowed) return null;

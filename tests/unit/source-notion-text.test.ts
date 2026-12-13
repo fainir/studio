@@ -6,7 +6,8 @@
  * load, so no entry is written over with part of it. A fake Notion answers here, on a fake clock: the pace costs nothing.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runSync } from '../../src/main/sources/run';
+import { runSync, type RunDeps } from '../../src/main/sources/run';
+import { PictureError } from '../../src/main/sources/registry';
 import { ADAPTERS } from '../../src/main/sources/adapters';
 import { MAX_TEXT_DEPTH, MAX_TEXT_REQUESTS, readsPageText } from '../../src/main/sources/notion';
 import { fieldValue, richTextOf } from '../../src/main/sources/mapping';
@@ -567,16 +568,17 @@ const request = (more: Partial<SyncRequest> = {}): SyncRequest => ({
 async function sync(
   fetch: Fetch,
   more: Partial<SyncRequest> = {},
-  fetchImage: (url: string) => Promise<{ bytes: Uint8Array; mime: string }> = async () => {
-    throw new Error('no picture is fetched here');
-  }
+  deps: Pick<RunDeps, 'checkHost'> & { fetchImage?: (url: string) => Promise<{ bytes: Uint8Array; mime: string }> } = {}
 ): Promise<SyncReply> {
   let done = false;
   const p = runSync(request(more), {
     adapters: ADAPTERS,
     env: { endpoints: { notion: ORIGIN } },
     fetch,
-    fetchImage
+    fetchImage: async () => {
+      throw new Error('no picture is fetched here');
+    },
+    ...deps
   }).finally(() => (done = true));
   while (!done) await vi.advanceTimersByTimeAsync(500);
   return p;
@@ -713,18 +715,21 @@ describe('a Notion source’s pages’ text', () => {
   });
 
   it('leaves out a picture whose address is no web address, as Notion’s Markdown import writes one it found no file for, and syncs the rest (#5656)', async () => {
-    const broken = [
-      { type: 'external', external: { url: 'pictures/polytunnel.jpg' } },
+    const broken: Array<['file' | 'external', string]> = [
+      ['external', 'pictures/polytunnel.jpg'],
+      ['file', 'pictures/shed.jpg'],
       // Spelled as a picture in text that says who it is, and as a web address WHATWG would read: still only an address.
-      { type: 'external', external: { url: 'id:other:https://images.example/bed.jpg' } },
-      { type: 'external', external: { url: 'https:images.example/bed.jpg' } },
-      { type: 'external', external: { url: 'notion://nowhere' } },
-      { type: 'external', external: { url: 'https://' } },
-      { type: 'external', external: { url: 'https://?size=2' } }
+      ['external', 'id:other:https://images.example/bed.jpg'],
+      ['external', 'https:images.example/bed.jpg'],
+      ['external', 'notion://nowhere'],
+      ['external', 'https://'],
+      ['external', 'https://?size=2']
     ];
+    const pictures = (urls: Array<['file' | 'external', string]>): Spec[] =>
+      urls.map(([kind, url]): Spec => ['image', { type: kind, [kind]: { url } }]);
     const children = tree({}, pageId(1), [
       ['paragraph', [t('Beds')]],
-      ...broken.map((image): Spec => ['image', image]),
+      ...pictures(broken),
       ['image', { type: 'external', external: { url: 'https://images.example/bed.jpg' } }]
     ]);
     tree(children, pageId(2), [['paragraph', [t('Second')]]]);
@@ -733,27 +738,61 @@ describe('a Notion source’s pages’ text', () => {
       asked.push(url);
       return { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' };
     };
-    const reply = await sync(fakeNotion({ pages: [page(1), page(2)], children }).fetch, {}, fetchImage);
+    // A host this computer's network will not vouch for is refused, as the app's own check refuses it.
+    const hosts: string[] = [];
+    const checkHost = async (url: string) => (hosts.push(url), url.startsWith('https://images.example/') ? null : 'a host refused');
+    const reply = await sync(fakeNotion({ pages: [page(1), page(2)], children }).fetch, {}, { fetchImage });
     const out = records(reply);
     expect(out.map((r) => r.title)).toEqual(['Post 1', 'Post 2']);
     // The broken pictures stay in the page's text, where the sync names its post as one written without them.
-    expect(textImages(out[0].body).map((i) => i.url)).toEqual([
-      'pictures/polytunnel.jpg',
-      'id:other:https://images.example/bed.jpg',
-      'https:images.example/bed.jpg',
-      'notion://nowhere',
-      'https://',
-      'https://?size=2',
-      'https://images.example/bed.jpg'
-    ]);
+    expect(textImages(out[0].body).map((i) => i.url)).toEqual([...broken.map(([, url]) => url), 'https://images.example/bed.jpg']);
     // Each known as a picture no sync fetches, by its address.
-    expect(reply.ok && reply.missingImages).toEqual(textImages(out[0].body).slice(0, broken.length).map(imageKey));
-    expect(textImages(out[0].body).map((i) => i.id)).toEqual([...broken.map((image) => unreadableImageId(image.external.url)), undefined]);
+    expect(textImages(out[0].body).map((i) => i.id)).toEqual([...broken.map(([, url]) => unreadableImageId(url)), undefined]);
+    expect(reply.ok && reply.missingImages).toEqual(broken.map(([, url]) => `id:${unreadableImageId(url)}`));
+    expect(reply.ok && reply.missingImages && reply.missingImages[0]).toMatch(/^id:unreadable:[0-9a-f]{64}$/);
     expect(reply.ok && reply.images.map((i) => i.key)).toEqual(['url:https://images.example/bed.jpg']);
     // Never fetched: only the picture at a web address is.
     expect(asked).toEqual(['https://images.example/bed.jpg']);
-    // A Test says nothing of them either: a sync would not fail over them.
-    expect(records(await sync(fakeNotion({ pages: [page(1)], children }).fetch, { mode: 'sample' }))[0].title).toBe('Post 1');
+    // A Test says nothing of them either, nor asks after their hosts: a sync would not fail over them.
+    const tested = await sync(fakeNotion({ pages: [page(1)], children }).fetch, { mode: 'sample' }, { checkHost });
+    expect(records(tested)[0].title).toBe('Post 1');
+    expect(hosts).toEqual(['https://images.example/bed.jpg']);
+
+    // One that holds a secret is refused whole, in a Test as in a sync, though it would never be fetched.
+    tree(
+      children,
+      pageId(1),
+      pictures([['external', `pictures/${SECRET.slice(0, 6)}%${SECRET.charCodeAt(6).toString(16)}${SECRET.slice(7)}.jpg`]])
+    );
+    for (const mode of ['sample', 'sync'] as const)
+      expect(await sync(fakeNotion({ pages: [page(1)], children }).fetch, { mode }, { fetchImage, checkHost })).toMatchObject({
+        ok: false,
+        code: 'image',
+        detail: 'a picture’s address holds a secret'
+      });
+
+    // Nor does one say the network is up: with no picture's host answering, the sync fails as the network being down.
+    tree(children, pageId(1), [
+      ...pictures([['external', 'pictures/polytunnel.jpg']]),
+      ['image', { type: 'external', external: { url: 'https://images.example/bed.jpg' } }]
+    ]);
+    const down = await sync(
+      fakeNotion({ pages: [page(1)], children }).fetch,
+      {},
+      {
+        fetchImage: async () => {
+          throw new PictureError('network', 'a picture’s host could not be reached', true);
+        }
+      }
+    );
+    expect(down).toMatchObject({ ok: false, code: 'network' });
+    // With only pictures that have no web address, the page lands without them.
+    tree(children, pageId(1), pictures([['external', 'pictures/polytunnel.jpg']]));
+    expect(await sync(fakeNotion({ pages: [page(1)], children }).fetch, {}, { fetchImage })).toMatchObject({
+      ok: true,
+      images: [],
+      missingImages: [`id:${unreadableImageId('pictures/polytunnel.jpg')}`]
+    });
   });
 
   it(`reads blocks ${MAX_TEXT_DEPTH} levels deep, and fails a page whose blocks go deeper, never asking for them`, async () => {

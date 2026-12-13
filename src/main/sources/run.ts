@@ -30,6 +30,8 @@ import {
   imageAddressProblem,
   imageKey,
   isUnreadableImage,
+  NOT_WEB_ADDRESS,
+  UNREADABLE_ADDRESS,
   loopbackOrigin,
   MAX_DETAIL,
   MAX_IMAGE_BYTES,
@@ -501,18 +503,26 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   if (size > MAX_RECORDS_BYTES) return failed('too-large', 'its records are too large to sync');
   // Never an address that carries a secret (an image host is not the source, and need not see it), nor one on this
   // computer or the local network but a source on this computer's own origin.
-  const secretAddress = (url: string) => (holdsSecretValue(addressViews(url), secrets) ? 'a picture’s address holds a secret' : null);
-  const checkAddress = (url: string) => secretAddress(url) ?? imageAddressProblem(url, own);
-  // A picture whose address is no web address (#5656) is never fetched, so only a secret in it is refused.
-  const refusal = (img: SourceImage) => (isUnreadableImage(img) ? secretAddress(img.url) : checkAddress(img.url));
+  const checkAddress = (url: string) =>
+    holdsSecretValue(addressViews(url), secrets) ? 'a picture’s address holds a secret' : imageAddressProblem(url, own);
+  /**
+   * Why a picture is refused, or null. One known as having no web address (#5656) is never fetched: that its address
+   * is none, or none on the web, is why it is left out, while every other refusal (a secret, this computer, a sign-in)
+   * stands, whoever named it so.
+   */
+  const refusal = (img: SourceImage) => {
+    const problem = checkAddress(img.url);
+    return isUnreadableImage(img) && (problem === UNREADABLE_ADDRESS || problem === NOT_WEB_ADDRESS) ? null : problem;
+  };
   // A sample fetches no picture: it shows what a sync would write, and writes nothing. Each picture's address is
   // checked as a sync checks it, so settings whose sync could only fail are said at once.
   if (req.mode === 'sample') {
     const seen = new Set<string>();
     for (const r of records)
       for (const img of recordImages(r, fields)) {
-        if (seen.has(img.url)) continue;
-        seen.add(img.url);
+        // By identity: an address known as no web address in one place may be a picture to fetch in another.
+        if (seen.has(imageKey(img))) continue;
+        seen.add(imageKey(img));
         const refused =
           refusal(img) ?? (deps.checkHost && !req.offline && !isUnreadableImage(img) ? await deps.checkHost(img.url, own) : null);
         if (refused) return failed('image', refused);

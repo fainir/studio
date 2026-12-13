@@ -1541,7 +1541,7 @@ describe('syncing a Notion data source into a project (#5367)', () => {
       ['image', 'Our garden']
     ]);
     expect(kept()).not.toMatch(/polytunnel|\$image:/);
-    // Synced or tested again with it still broken: said again, and the entry is left as it is.
+    // Synced again with it still broken: said again, and the entry is left as it is; a Test predicts no change either.
     const settled = s.revision;
     world.read = 7;
     expect(await syncSource(deps, 'people')).toMatchObject({
