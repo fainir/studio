@@ -148,18 +148,18 @@ const ROLES = {
   viewer: { label: 'Viewer', panel: 'You’re watching as a viewer.', live: '' },
   'copy-editor': {
     label: 'Copy editor',
-    panel: 'You’re a copy editor: you can change the words and pictures on this site’s pages in SiteOrigin Builder.',
+    panel: 'You’re a copy editor: you can change the words and pictures on this site’s pages in SiteOrigin Studio.',
     live: ' as a copy editor, and can change its words and pictures',
     handoff:
-      'In SiteOrigin Builder on your computer, choose Join live session and paste this invite link to change the words and pictures on the site’s pages. This page only shows the preview. The host lets you in again there, and makes you a copy editor.',
+      'In SiteOrigin Studio on your computer, choose Join live session and paste this invite link to change the words and pictures on the site’s pages. This page only shows the preview. The host lets you in again there, and makes you a copy editor.',
     gained: 'You can now change the words and pictures on this site’s pages. How to edit says how.'
   },
   collaborator: {
     label: 'Collaborator',
-    panel: 'You’re a collaborator: you can edit this site with the host in SiteOrigin Builder.',
+    panel: 'You’re a collaborator: you can edit this site with the host in SiteOrigin Studio.',
     live: ' as a collaborator, and can edit it with the host',
     handoff:
-      'In SiteOrigin Builder on your computer, choose Join live session and paste this invite link to edit the site with the host. This page only shows the preview. The host lets you in again there, and makes you a collaborator.',
+      'In SiteOrigin Studio on your computer, choose Join live session and paste this invite link to edit the site with the host. This page only shows the preview. The host lets you in again there, and makes you a collaborator.',
     gained: 'You can now edit this site with the host. How to edit says how.'
   }
 };
@@ -1429,7 +1429,7 @@ function renderTitle() {
       : phase === 'name' || phase === 'connecting'
         ? 'Live session'
         : ui.screenTitle.textContent || 'Live session';
-  document.title = `${word} · SiteOrigin Builder`;
+  document.title = `${word} · SiteOrigin Studio`;
 }
 
 /**

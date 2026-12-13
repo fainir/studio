@@ -1,5 +1,5 @@
 /**
- * The small pages SiteOrigin Builder itself answers a browser with when there is nothing else to show: the live
+ * The small pages SiteOrigin Studio itself answers a browser with when there is nothing else to show: the live
  * session relay turning a guest away (relay/src/pages.ts), the exported website's local preview when its folder has
  * gone or a page is missing (src/main/static-preview.ts), and the browser's end of a sign-in to a host: the app's
  * loopback listener (src/main/hosting/loopback.ts) and the sign-in Worker's callback (signin/src/index.ts). Each is
@@ -78,7 +78,7 @@ const markHtml = (mark: string) =>
 export function statusPage(page: StatusPage): string {
   const brand =
     page.brand && !page.framed
-      ? `<p class="brand">${page.brand.mark ? markHtml(page.brand.mark) : ''}<span>SiteOrigin Builder${page.brand.label ? ` <span class="brand-sep" aria-hidden="true">·</span> <span class="brand-label">${escapeHtml(page.brand.label)}</span>` : ''}</span></p>`
+      ? `<p class="brand">${page.brand.mark ? markHtml(page.brand.mark) : ''}<span>SiteOrigin Studio${page.brand.label ? ` <span class="brand-sep" aria-hidden="true">·</span> <span class="brand-label">${escapeHtml(page.brand.label)}</span>` : ''}</span></p>`
       : '';
   const heading = page.framed ? 'h2' : 'h1';
   const card = [
@@ -98,7 +98,7 @@ export function statusPage(page: StatusPage): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
-<title>${escapeHtml(page.title)} · SiteOrigin Builder</title>
+<title>${escapeHtml(page.title)} · SiteOrigin Studio</title>
 ${page.head ?? ''}<style>${STYLE}</style>
 </head>
 <body>${body}</body>

@@ -1,7 +1,7 @@
 /*
  * The guest's viewer for a live session (viewer.js).
  *
- * It is SiteOrigin Builder's own page, so it wears the app's design system: the tokens below are copies, under the
+ * It is SiteOrigin Studio's own page, so it wears the app's design system: the tokens below are copies, under the
  * same names and with the same values, of the ones it uses from src/renderer/src/styles/tokens.css, and its controls
  * follow primitives.css (.btn, .segmented, .switch, .badge). The page is served as it is, with no build, so it cannot
  * import them; change a value there and here together. Desktop keeps the app's 30px controls and 13px text; at phone

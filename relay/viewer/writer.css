@@ -1,7 +1,7 @@
 /*
  * The browser writer (relay/writer/, served at w.<relay host>/m/<mailbox ID>).
  *
- * It is SiteOrigin Builder's own page, so it wears the app's design system: the tokens below are copies, under the
+ * It is SiteOrigin Studio's own page, so it wears the app's design system: the tokens below are copies, under the
  * same names and with the same values, of the ones in src/renderer/src/styles/tokens.css (as relay/viewer/viewer.css
  * copies them); change a value there and here together. The writer is a quiet, single-column page for reading a brief
  * and writing; at phone widths every control is at least 44px tall, because writers use it on phones.

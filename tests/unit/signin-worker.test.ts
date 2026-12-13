@@ -418,10 +418,10 @@ describe('the callback', () => {
     const expired = await signIn.callback(`/callback/netlify?code=${code}&state=${state}`);
     const html = await expired.text();
     expect(expired.status).toBe(400);
-    expect(html).toContain('<title>Netlify sign-in ended · SiteOrigin Builder</title>');
+    expect(html).toContain('<title>Netlify sign-in ended · SiteOrigin Studio</title>');
     expect(html).toContain('<h1>This Netlify sign-in link isn’t active</h1>');
     expect(html).toContain('nothing was connected');
-    expect(html).toContain('You can close this tab, then start signing in to Netlify again from SiteOrigin Builder.');
+    expect(html).toContain('You can close this tab, then start signing in to Netlify again from SiteOrigin Studio.');
     expect(html).not.toContain(code);
     expect(html).not.toContain(state);
 
@@ -431,13 +431,13 @@ describe('the callback', () => {
     const used = await again.text();
     expect(again.status).toBe(400);
     expect(used).toContain('<h1>This Netlify sign-in link was already used</h1>');
-    expect(used).toContain('Check your Netlify connection in SiteOrigin Builder.');
+    expect(used).toContain('Check your Netlify connection in SiteOrigin Studio.');
 
     // Anything but GET at the callback is refused as the page, saying what it allows.
     const posted = await signIn.worker.fetch('http://signin.localhost/callback/netlify', { method: 'POST' });
     expect(posted.status).toBe(405);
     expect(posted.headers.get('allow')).toBe('GET');
-    expect(await posted.text()).toContain('<title>Netlify sign-in request refused · SiteOrigin Builder</title>');
+    expect(await posted.text()).toContain('<title>Netlify sign-in request refused · SiteOrigin Studio</title>');
   });
 
   it('refuses a callback at another provider’s path and keeps the attempt for its own', async () => {

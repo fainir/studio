@@ -1,5 +1,5 @@
 /**
- * Design captures of the pages a browser is shown while signing in to a host from SiteOrigin Builder: the app's own
+ * Design captures of the pages a browser is shown while signing in to a host from SiteOrigin Studio: the app's own
  * loopback listener answering the host's redirect (src/main/hosting/loopback.ts), and the sign-in Worker's callback
  * when it can't send the browser on (signin/src/index.ts). Opt-in: it runs only with DESIGN_CAPTURE_DIR set, and
  * writes one PNG per state, width and theme there (`<state>--<width>--<theme>.png`). It never runs in CI.

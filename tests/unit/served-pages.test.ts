@@ -34,7 +34,7 @@ describe('the status page', () => {
     expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
     expect(html).toContain('<meta name="color-scheme" content="light dark">');
     expect(html).toContain('@media (prefers-color-scheme:dark)');
-    expect(html).toContain('<title>Page &#60;not&#62; found · SiteOrigin Builder</title>');
+    expect(html).toContain('<title>Page &#60;not&#62; found · SiteOrigin Studio</title>');
     expect(html).toContain('<code>/&#60;script&#62;alert(1)&#60;/script&#62;</code>');
     expect(html).toContain('href="/base/&#34;&#62;&#60;script&#62;"');
     expect(html).not.toMatch(/<script/);
@@ -51,12 +51,12 @@ describe('the status page', () => {
       icon: 'done',
       brand: { mark: 'inline' }
     });
-    expect(html).toContain('<span>SiteOrigin Builder</span>');
+    expect(html).toContain('<span>SiteOrigin Studio</span>');
     expect(html).not.toContain('class="brand-sep"');
     expect(html).not.toContain('class="brand-label"');
     expect(html).not.toContain('·</span>');
     const home = homePageHtml('https://relay.test', 'https://relay.test/_viewer/mark.svg');
-    expect(home).toContain('<span>SiteOrigin Builder</span></header>');
+    expect(home).toContain('<span>SiteOrigin Studio</span></header>');
     expect(home).not.toContain('class="brand-sep"');
     expect(home).not.toContain('class="brand-label"');
     expect(home).not.toContain('Live sessions</span>');

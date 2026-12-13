@@ -43,6 +43,8 @@ describe('the invite link’s page', () => {
     expect(html).toContain(`data-name-max="${DISPLAY_NAME_MAX}"`);
     expect(html).toContain(`data-protocol-version="${LIVE_PROTOCOL_VERSION}"`);
     expect(html).toContain('<form id="join"');
+    expect(html).toContain('<title>Live session · SiteOrigin Studio</title>');
+    expect(html).toContain('alt="" width="32" height="32">SiteOrigin Studio</p>');
     // Nothing of the site is in the page until the guest is let in: the frame is made by the script only then.
     expect(html).not.toContain('<iframe');
     const csp = page.headers.get('content-security-policy')!;
@@ -72,6 +74,15 @@ describe('the invite link’s page', () => {
     expect(await page.text()).toContain('relay.localhost');
     // A host of one label has no subdomains of the same site either.
     expect((await relay.fetch(`http://relay/s/${ROOM}`)).status).toBe(503);
+  });
+});
+
+describe('the relay’s home page', () => {
+  it('names the app whose live sessions it runs', async () => {
+    const html = await (await relay.fetch('/')).text();
+    expect(html).toContain('<title>relay.test · SiteOrigin Studio live sessions</title>');
+    expect(html).toContain('A designer working on a website in SiteOrigin Studio goes live.');
+    expect(html).not.toContain('SiteOrigin Builder');
   });
 });
 
