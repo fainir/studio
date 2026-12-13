@@ -71,7 +71,7 @@ export const NODE_ENV_EXAMPLE_FILE = '.env.example';
  */
 export function nodeServerEnvExample(envNames: readonly string[]): string {
   return `# The environment variables this site's API endpoints read. Set each on the host where the server runs.
-# The values used for local testing in SiteOrigin Builder are never exported.
+# The values used for local testing in SiteOrigin Studio are never exported.
 ${envNames.map((n) => `${n}=\n`).join('')}`;
 }
 

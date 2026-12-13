@@ -186,7 +186,7 @@ export function generateHostRedirects(state: ProjectState): string | null {
   if (!rules.length) return null;
   const header = [
     `# Old addresses of this website, each sent on to where it is now with ${redirectKinds(rules)}.`,
-    '# Written for Cloudflare Pages and Netlify by SiteOrigin Builder from siteorigin/site.json. Netlify follows the',
+    '# Written for Cloudflare Pages and Netlify by SiteOrigin Studio from siteorigin/site.json. Netlify follows the',
     '# first rule that matches, a forced one (301!) ahead of any page there; Cloudflare Pages skips those and reads',
     '# the plain ones after them.'
   ];
@@ -305,7 +305,7 @@ export function generateHtaccess(state: ProjectState): string | null {
   if (runsOnNode(state.site)) return null;
   const mount = siteMount(state.site);
   const lines = [
-    '# Written for Apache and LiteSpeed (the usual cPanel hosting) by SiteOrigin Builder from siteorigin/site.json.',
+    '# Written for Apache and LiteSpeed (the usual cPanel hosting) by SiteOrigin Studio from siteorigin/site.json.',
     '',
     '# Each folder opens at its index.html, ahead of an index.php left there by an earlier site.',
     'DirectoryIndex index.html index.php',
@@ -317,7 +317,7 @@ export function generateHtaccess(state: ProjectState): string | null {
     '<IfModule mod_rewrite.c>',
     '  RewriteEngine On',
     '',
-    "  # Builder's record of the files it uploaded here, and the temporary files an upload leaves while it runs, answer as addresses the website does not have.",
+    "  # SiteOrigin Studio's record of the files it uploaded here, and the temporary files an upload leaves while it runs, answer as addresses the website does not have.",
     `  RewriteRule ${UPLOAD_RECORD_PATTERN} - [NC,R=404,L]`,
     `  RewriteRule ${UPLOAD_TEMP_PATTERN} - [NC,R=404,L]`,
     '</IfModule>',
@@ -356,7 +356,7 @@ export function generateHostHeaders(state: ProjectState): string {
   return (
     [
       '# Files the build names by their contents, which browsers and the host may keep for a year without asking again.',
-      '# Written for Cloudflare Pages and Netlify by SiteOrigin Builder.',
+      '# Written for Cloudflare Pages and Netlify by SiteOrigin Studio.',
       `${siteMount(state.site)}${IMMUTABLE_DIR}*`,
       `  Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`,
       '',
@@ -381,7 +381,7 @@ export function generateServerHeaders(state: ProjectState): string {
       siteNoindex(state.site)
         ? '# Baseline browser security and privacy headers for every file the host serves, and the site hidden from search engines.'
         : '# Baseline browser security and privacy headers for every file the host serves.',
-      "# Written for Cloudflare Workers and Netlify by SiteOrigin Builder; the site's server hook sends the same with every page it makes.",
+      "# Written for Cloudflare Workers and Netlify by SiteOrigin Studio; the site's server hook sends the same with every page it makes.",
       `${siteMount(state.site)}/*`,
       ...routeHeaders(state.site).map(([key, value]) => `  ${key}: ${value}`)
     ].join('\n') + '\n'

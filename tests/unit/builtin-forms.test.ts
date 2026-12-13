@@ -754,7 +754,7 @@ describe('the worker a static website runs on Cloudflare Pages (#5509)', () => {
     ])
       expect([other, isPagesFormRoutes(other)]).toEqual([other, false]);
     // The password check is no form worker.
-    expect(isPagesFormWorker(`// Written by SiteOrigin Builder: Password protected is on\n${text}`)).toBe(false);
+    expect(isPagesFormWorker(`// Written by SiteOrigin Studio: Password protected is on\n${text}`)).toBe(false);
   });
 
   it('takes a message at its address, and sends every other request to the files', async () => {

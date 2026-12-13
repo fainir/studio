@@ -45,9 +45,9 @@ export const LOCK_HEADERS: Readonly<Record<string, string>> = {
   ...Object.fromEntries(BASELINE_SECURITY_HEADERS)
 };
 
-const GATE_NOTE = '// Written by SiteOrigin Builder: Password protected is on, so every address asks for the password first.\n';
+const GATE_NOTE = '// Written by SiteOrigin Studio: Password protected is on, so every address asks for the password first.\n';
 const ROUTE_GATE_NOTE =
-  '// Written by SiteOrigin Builder: some pages are password protected, so their addresses ask for the password first.\n';
+  '// Written by SiteOrigin Studio: some pages are password protected, so their addresses ask for the password first.\n';
 /** What the lock page holds where the gate writes the address the visitor asked for, and where it shows a wrong password. */
 export const NEXT_MARK = 'name="next" value="__SITEORIGIN_NEXT__"';
 export const ERROR_MARK = 'data-so-lock-error hidden';

@@ -34,9 +34,9 @@ export const PRIVATE_TOKEN_VARIABLE = 'SHOPIFY_STOREFRONT_PRIVATE_TOKEN';
 /** The pages of the visitor's text the storefront says, dropped from a site without one. */
 export const STOREFRONT_TEXT_PREFIX = 'store';
 
-const NOTE = '// Written by SiteOrigin Builder for the site’s Shopify storefront. Edits are replaced the next time the site is saved.\n';
+const NOTE = '// Written by SiteOrigin Studio for the site’s Shopify storefront. Edits are replaced the next time the site is saved.\n';
 const PAGE_NOTE =
-  '<!-- Written by SiteOrigin Builder for the site’s Shopify storefront. Edits are replaced the next time the site is saved. -->\n';
+  '<!-- Written by SiteOrigin Studio for the site’s Shopify storefront. Edits are replaced the next time the site is saved. -->\n';
 const js = (v: string) => JSON.stringify(v);
 
 /** Whether the website lists its storefront for search engines: it has a public address and is not hidden from them. */

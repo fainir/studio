@@ -45,7 +45,7 @@ describe('.htaccess for Apache and LiteSpeed', () => {
     const s = site();
     expect(generateHtaccess(s)).toBe(
       [
-        '# Written for Apache and LiteSpeed (the usual cPanel hosting) by SiteOrigin Builder from siteorigin/site.json.',
+        '# Written for Apache and LiteSpeed (the usual cPanel hosting) by SiteOrigin Studio from siteorigin/site.json.',
         '',
         '# Each folder opens at its index.html, ahead of an index.php left there by an earlier site.',
         'DirectoryIndex index.html index.php',
@@ -57,7 +57,7 @@ describe('.htaccess for Apache and LiteSpeed', () => {
         '<IfModule mod_rewrite.c>',
         '  RewriteEngine On',
         '',
-        "  # Builder's record of the files it uploaded here, and the temporary files an upload leaves while it runs, answer as addresses the website does not have.",
+        "  # SiteOrigin Studio's record of the files it uploaded here, and the temporary files an upload leaves while it runs, answer as addresses the website does not have.",
         '  RewriteRule ^\\.siteorigin-publish\\.json(\\.(part|old))?(/|$) - [NC,R=404,L]',
         '  RewriteRule (^|/)\\.[^/]+\\.[0-9a-f]{16}\\.so-(part|old)(/|$) - [NC,R=404,L]',
         '</IfModule>',

@@ -41,7 +41,7 @@ export const maintenanceHeaders = (noindex: boolean): Readonly<Record<string, st
 /** What the adapter's own module is kept as, beside the one that takes its place. */
 export const NODE_SITE_MODULE = 'adapter-node-site.js';
 
-const MAINTENANCE_NOTE = '// Written by SiteOrigin Builder: Maintenance is on, so every address answers HTTP 503 with the holding page.\n';
+const MAINTENANCE_NOTE = '// Written by SiteOrigin Studio: Maintenance is on, so every address answers HTTP 503 with the holding page.\n';
 
 /** Whether the holding page is in `html`: an element with its class among its classes. */
 export const isHoldingHtml = (html: string | null | undefined): boolean =>

@@ -128,7 +128,7 @@ describe('the _headers of a site with a server', () => {
     expect(files.get(SERVER_HEADERS_FILE)).toBe(
       [
         '# Baseline browser security and privacy headers for every file the host serves.',
-        "# Written for Cloudflare Workers and Netlify by SiteOrigin Builder; the site's server hook sends the same with every page it makes.",
+        "# Written for Cloudflare Workers and Netlify by SiteOrigin Studio; the site's server hook sends the same with every page it makes.",
         '/*',
         ...BASELINE_SECURITY_HEADERS.map(([name, value]) => `  ${name}: ${value}`)
       ].join('\n') + '\n'

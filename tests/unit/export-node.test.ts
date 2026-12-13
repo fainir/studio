@@ -515,7 +515,7 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     // Its preview never serves the check, which Pages never serves either: it holds the key sessions are signed with.
     for (const path of ['_worker.js', '_WORKER.JS', '/_worker.js', '%2F_worker.js', 'x/../_worker.js', 'x/%2E%2E/_worker.js']) {
       const res = await fetch(`${r.previewUrl}${path}`);
-      expect([path, (await res.text()).includes('Written by SiteOrigin Builder')]).toEqual([path, false]);
+      expect([path, (await res.text()).includes('Written by SiteOrigin Studio')]).toEqual([path, false]);
     }
     expect((await fetch(`${r.previewUrl}_worker.js`)).status).toBe(404);
     expect((await fetch(r.previewUrl!)).status).toBe(200);
@@ -707,7 +707,7 @@ describe('a static website with built-in forms exported for Cloudflare Pages (#5
     // The author's own, and one that claims to be the handler: neither goes out in its place.
     for (const own of [
       'export default { fetch: () => new Response("mine") };\n',
-      "// Written by SiteOrigin Builder: the site's built-in forms send to this worker on Cloudflare Pages.\n"
+      "// Written by SiteOrigin Studio: the site's built-in forms send to this worker on Cloudflare Pages.\n"
     ]) {
       writeFileSync(join(dir, 'static/_worker.js'), own);
       const dest = join(temp('out'), 'site');
