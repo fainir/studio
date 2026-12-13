@@ -1,0 +1,59 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "origin": "https://api.notion.com",
+        "path": "/v1/data_sources/434e4504-8dd0-8118-974c-000b21e71fad/query",
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        },
+        "body": {
+          "page_size": 100,
+          "sorts": [
+            {
+              "timestamp": "created_time",
+              "direction": "ascending"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "bodies/repeat-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "origin": "https://api.notion.com",
+        "path": "/v1/data_sources/434e4504-8dd0-8118-974c-000b21e71fad/query",
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        },
+        "body": {
+          "page_size": 100,
+          "sorts": [
+            {
+              "timestamp": "created_time",
+              "direction": "ascending"
+            }
+          ],
+          "start_cursor": "434e4504-8dd0-81c4-a7ac-d20e55f150f6"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "bodies/repeat-1.json"
+      }
+    }
+  ]
+}

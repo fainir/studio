@@ -1,0 +1,54 @@
+{
+  "object": "list",
+  "results": [
+    {
+      "object": "block",
+      "id": "434e4504-8dd0-80d7-919a-d1d4ed2416cb",
+      "parent": {
+        "type": "page_id",
+        "page_id": "434e4504-8dd0-814f-8df9-f2cde705b2f6"
+      },
+      "created_time": "2026-12-12T22:33:00.000Z",
+      "last_edited_time": "2026-12-12T22:33:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "has_children": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "A slug with spaces, accents and capitals: each platform makes its own address from it.",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "A slug with spaces, accents and capitals: each platform makes its own address from it.",
+            "href": null
+          }
+        ],
+        "icon": null,
+        "color": "default"
+      }
+    }
+  ],
+  "next_cursor": null,
+  "has_more": false,
+  "type": "block",
+  "block": {},
+  "request_id": "a527e01e-d001-4907-aae1-019353e314bd"
+}
