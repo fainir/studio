@@ -38,7 +38,7 @@ The reference posts (`../reference/`) in a Contentful space, the source the Cont
 
    When it asks for the `changed` capture, run `contentful-seed.ts change`, which adds "(updated)" to `compost-heap`'s title. When it asks for the `deleted` capture, run `contentful-seed.ts delete`, which unpublishes `harvest-supper`. Afterwards, `contentful-seed.ts restore` puts both back.
 
-   `change` and `restore` publish `compost-heap` only when it has no changes waiting, since publishing it publishes all of them. If one stops because a publish failed, publish or discard `compost-heap`'s changes in Contentful's web app and run it again.
+   `change` and `restore` publish `compost-heap` only when it has no changes waiting, since publishing it publishes all of them. If one stops because a publish failed, set `compost-heap`'s title as it should be in Contentful's web app, publish it, and run the command again.
 
    `blog/` is there already, so the recorder refuses it. A trial recording takes a new `--set` name. Recording `blog` again takes `--force`, which replaces the whole folder, so `repeat`, `empty` and `field-type` (below) are made again by hand afterwards. A new space has new entry IDs, so the `contentful/blog` entry in `../manifest.json` takes the new IDs of `compost-heap` and `harvest-supper` from the manifest draft the recorder prints.
 

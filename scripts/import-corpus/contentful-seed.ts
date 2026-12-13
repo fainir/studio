@@ -321,7 +321,9 @@ async function retitle(updated: boolean): Promise<void> {
   // Publishing the retitle publishes the whole entry, and the script can't tell edits of its own waiting on it (a
   // publish that failed) from anyone else's, so an entry with any is left for a person.
   if (post.sys.publishedVersion === undefined || post.sys.version !== post.sys.publishedVersion + 1)
-    throw new Error(`${CHANGED} isn't published as it stands: publish or discard its changes in Contentful, then run this again.`);
+    throw new Error(
+      `${CHANGED} isn't published as it stands: set its title as it should be and publish it in Contentful, then run this again.`
+    );
   const titles = post.fields.title;
   if (typeof titles?.[locale] !== 'string') throw new Error(`${CHANGED} has no title in ${locale}.`);
   const title = titles[locale].replace(/ \(updated\)$/, '');
