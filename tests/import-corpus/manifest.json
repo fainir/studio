@@ -1065,6 +1065,57 @@
           }
         }
       }
+    },
+    {
+      "path": "strapi/blog",
+      "adapter": "strapi",
+      "config": {
+        "url": "https://cms.example.com",
+        "resource": "posts",
+        "credentials": {
+          "token": {
+            "$secret": "strapi-token"
+          }
+        }
+      },
+      "expect": {
+        "entries": 12,
+        "changed": "nftgvqjacrqxxdon8v62zohc"
+      },
+      "variants": {
+        "repeat": {
+          "replies": "repeat.json",
+          "expect": {
+            "code": "failed",
+            "refused": "moved between its pages"
+          }
+        },
+        "empty": {
+          "replies": "empty.json",
+          "expect": {
+            "code": "failed",
+            "refused": "another number of records than it says it has"
+          }
+        },
+        "field-type": {
+          "replies": "field-type.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "has no title at title"
+          }
+        },
+        "deleted": {
+          "replies": "deleted.json",
+          "expect": {
+            "updated": [
+              "nftgvqjacrqxxdon8v62zohc"
+            ],
+            "unpublished": [
+              "nc1wmpqdk1h5a6f771ipqfgx"
+            ]
+          }
+        }
+      }
     }
   ]
 }

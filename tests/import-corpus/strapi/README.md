@@ -63,6 +63,12 @@ To start again, stop Strapi, delete the project's `.tmp/data.db` and `public/upl
 
 The post by two authors, the categories with a parent, tags, covers, the gallery's pictures, captions, nested lists, headings, quotes, code, inline formatting, the links and the page parents (About, The team under it, Volunteers under that) all come through.
 
-## Recording it today
+## The recording
 
-With the recorder from #5629 and no mapping, `baseline`, `changed` and `deleted` all passed its checks: 12 entries, the `changed` capture updated `compost-heap`, and the `deleted` capture unpublished `harvest-supper`. Each capture made one request and fetched no picture, so the SVG, HEIC and missing pictures in the bodies didn't stop it the way they stop a Ghost recording (#5636).
+`blog/` is the recording, made as step 5 says from a fresh fill, with no mapping. Its manifest entry is `strapi/blog` in `../manifest.json`'s replays.
+
+- `baseline`, `changed` and `deleted` are what Strapi answered: 12 entries, then `compost-heap` with its new title, then 11 entries with `harvest-supper` gone, which a sync unpublishes. Each capture is one request, and no picture is fetched, since a sync without a mapping takes none.
+- `repeat`, `empty` and `field-type` are made by hand from the baseline, in Strapi's own reply shape: a second page that sends the first again, a page with no entries that still counts 12, and `compost-heap` with its title as Blocks rather than text. Each is refused, and the manifest says why.
+- **Order.** Strapi lists entries by row unless asked, and Strapi 5 gives a document a new row each time it is published, so an edited post came back last and the sync moved its entry to the end. The adapter now asks for the order the records were made in (`sort[0]=createdAt:asc`, then `id:asc`), unless the Site address sorts its own way, and the recording was made with it.
+- **Count.** The `empty` variant first synced as if every post had been deleted, since the adapter didn't check the reply against its own `meta.pagination.total`. It now refuses a read that doesn't add up to that count, and a record sent on two pages, as the Ghost adapter does.
+- The read-only key it was recorded with was revoked by deleting the local Strapi's database before the set was committed.

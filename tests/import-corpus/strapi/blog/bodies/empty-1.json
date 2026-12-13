@@ -1,0 +1,11 @@
+{
+  "data": [],
+  "meta": {
+    "pagination": {
+      "page": 1,
+      "pageSize": 100,
+      "pageCount": 1,
+      "total": 12
+    }
+  }
+}

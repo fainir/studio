@@ -1,0 +1,29 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cms.example.com",
+        "path": "/api/posts",
+        "query": {
+          "pagination[page]": "1",
+          "pagination[pageSize]": "100",
+          "pagination[withCount]": "true",
+          "populate": "*",
+          "sort[0]": "createdAt:asc",
+          "sort[1]": "id:asc"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:strapi-token}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "bodies/deleted-1.json"
+      }
+    }
+  ]
+}
