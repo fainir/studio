@@ -507,8 +507,11 @@
   /* Beside the rail and the finder the gallery is narrow: its cards come down to Home's size, three across rather than
      two oversized ones, so a screen shows as many designs as Home's row does. Wider, a card is never under a fifth of
      the row (its four 24px gaps aside), so the gallery only ever gains a column as it widens, up to five. */
+  /* A card is never narrower than 252px (#5669): just over the 248px where its name line gives up its badge's icon and
+     its Preview label (DesignGallery.css), so a cover and its name always read. Every laptop window keeps three across
+     beside the finder (the gallery is 824px at 1440, 987px on a 16-inch MacBook Pro), and four with the finder hidden. */
   .themes-view.embedded .themes-content {
-    --design-card-min: max(228px, (100% - 96px) / 5);
+    --design-card-min: max(252px, (100% - 96px) / 5);
   }
 
   .themes-view.embedded .themes-title {
