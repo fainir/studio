@@ -673,6 +673,36 @@ describe('leaving out the badge Framer adds to every page (#5644)', () => {
     expect(framerLinks(main.body)).toEqual([]);
   });
 
+  it('never takes a `<main>` the badge holds for the page’s, nor one hidden with what holds it', async () => {
+    const text = async (html: string) => {
+      const page = await read(html);
+      expect(framerLinks(page.body), html).toEqual([]);
+      return richTextToPlain(page.body);
+    };
+    // The page's text is then its body, the badge and its `<main>` left out of it.
+    expect(
+      await text(
+        '<body><article><p>Author text</p></article><div id="__framer-badge-container"><main><a href="https://www.framer.com">Made in Framer</a></main></div></body>'
+      )
+    ).toBe('Author text');
+    expect(
+      await text(
+        '<body><article><p>Author text</p></article><div class="badge-wrap"><a class="__framer-badge" href="https://www.framer.com"><div><main>Made in Framer</main></div></a></div></body>'
+      )
+    ).toBe('Author text');
+    // So is one a hidden element holds, as a large screen never shows it.
+    expect(await text('<body><p>Author text</p><div hidden><div><main>The phone menu</main></div></div><p>More</p></body>')).toBe(
+      'Author text\n\nMore'
+    );
+    // One beside them, after a hidden paragraph a `<main>` ends, or after hidden elements that hold nothing, is still
+    // the page's text alone.
+    expect(await text(`<body><nav>Menu</nav><main><p>Author text</p></main>${FRAMER_BADGE}</body>`)).toBe('Author text');
+    expect(await text('<body><nav>Menu</nav><p hidden>Note<main><p>Author text</p></main></body>')).toBe('Author text');
+    expect(await text('<body><nav>Menu</nav><img hidden src="x.png"><br hidden><main><p>Author text</p></main></body>')).toBe(
+      'Author text'
+    );
+  });
+
   it('keeps what only looks like it, and what follows it', async () => {
     const page = await read(
       framerArticle(

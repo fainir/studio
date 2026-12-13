@@ -220,6 +220,26 @@ function inside(html: string, tag: string, last = false): string | null {
   return close < 0 ? html.slice(from) : html.slice(from, close);
 }
 
+/** Elements that never hold anything: their start tag is the whole of them. */
+const VOID_TAGS: ReadonlySet<string> = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+  'keygen',
+  'frame'
+]);
+
 /** Elements that are never a page's own text. */
 const HIDDEN: ReadonlySet<string> = new Set(['script', 'style', 'noscript']);
 
@@ -319,8 +339,8 @@ function ownMarkup(html: string): string {
 
 /**
  * What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. With
- * `shown` (a published page's, #5395), its text is its `<main>` only when it has the one and `shown` takes it for one a
- * browser shows; otherwise its whole body, navigation and all, where which parts a screen shows is told apart as
+ * `shown` (a published page's, #5395), its text is its `<main>` only when it has the one and `shown` takes it, and no
+ * element around it, for one a browser shows (#5644); otherwise its whole body, navigation and all, where which parts a screen shows is told apart as
  * everything else in it is.
  */
 export function pageParts(
@@ -347,11 +367,33 @@ export function pageParts(
   let main = inside(text, 'main');
   if (main !== null && shown) {
     let mains = 0;
-    for (const tag of tagsOf(text))
-      if (tag.name === 'main' && !tag.close && (++mains > 1 || !shown(attributes(tag.text)))) {
-        main = null;
-        break;
+    // An element `shown` leaves out, while inside it (its name's depth): a `<main>` it holds, as a platform's badge might
+    // (#5644), goes with it, so the page's text is its body, read as everything else in it is. Only one closed counts:
+    // a `<p>` a `<main>` would end, and one left open, may not hold it.
+    let out: { name: string; depth: number; holdsMain: boolean } | null = null;
+    for (const tag of tagsOf(text)) {
+      if (tag.close) {
+        if (out && tag.name === out.name && --out.depth === 0) {
+          if (out.holdsMain) {
+            main = null;
+            break;
+          }
+          out = null;
+        }
+        continue;
       }
+      if (tag.name === 'main') {
+        if (++mains > 1 || !shown(attributes(tag.text))) {
+          main = null;
+          break;
+        }
+        if (out) out.holdsMain = true;
+      }
+      if (out) {
+        if (tag.name === out.name) out.depth++;
+      } else if (!VOID_TAGS.has(tag.name) && tag.name !== 'p' && tag.name !== 'main' && !shown(attributes(tag.text)))
+        out = { name: tag.name, depth: 1, holdsMain: false };
+    }
     if (main === null)
       return {
         title,
