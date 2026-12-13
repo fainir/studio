@@ -523,7 +523,6 @@ function filesOf(dir: string): string[] {
     .sort();
 }
 
-/** Every string in a JSON value, its keys included. */
 /** Every number a JSON value holds, as its digits. */
 function numbersOf(v: unknown, out: string[] = []): string[] {
   if (typeof v === 'number') out.push(String(v));
@@ -532,6 +531,7 @@ function numbersOf(v: unknown, out: string[] = []): string[] {
   return out;
 }
 
+/** Every string in a JSON value, its keys included. */
 function stringsOf(v: unknown, out: string[] = []): string[] {
   if (typeof v === 'string') out.push(v);
   else if (Array.isArray(v)) for (const x of v) stringsOf(x, out);
