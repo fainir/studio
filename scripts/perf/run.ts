@@ -8,20 +8,7 @@
  * iterations and, when all of them passed, the median and spread of every metric; and it exits 1 when any case failed.
  * A chain with a memory scenario (`--scenario memory`) gets a memory probe (memory.ts); no other launch reads memory.
  */
-import {
-  constants,
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { arch, cpus, platform, release, totalmem } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -46,8 +33,8 @@ import {
 } from './scenarios';
 import { ARMS, checkArm, type Arm } from './pairs';
 import { writeThemeFixture } from './themes';
+import { copy, isolatedPerfDir, restore, restoreChanged, restoreProfile } from './restore';
 
-const PERF_DIR = join(ROOT, '.tmp', 'perf');
 type EditorPage = { builder: BuilderApi; __siteoriginPerf?: { mark(name: string, attrs?: PerfAttrs): void } };
 /** The longest a warm-up open (an install included the first time) and one scenario of an iteration may take. */
 const WARMUP_MS = 15 * 60_000;
@@ -64,6 +51,7 @@ function options() {
       out: { type: 'string' },
       app: { type: 'string', default: ROOT },
       against: { type: 'string' },
+      isolated: { type: 'string' },
       settle: { type: 'string', default: '1500' },
       lead: { type: 'string', default: '0' },
       cold: { type: 'boolean', default: false },
@@ -95,6 +83,7 @@ function options() {
     out: values.out ? resolve(values.out) : null,
     app: resolve(values.app),
     against: values.against ? resolve(values.against) : null,
+    isolated: values.isolated,
     settleMs,
     leadMs,
     cold: values.cold,
@@ -110,53 +99,6 @@ type Options = ReturnType<typeof options>;
 const BROWSER_CACHES = ['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Shared Dictionary', 'blob_storage'];
 /** What the preview's tools write inside node_modules (src/main/runtime/stage.ts): put back with the project each time. */
 const TOOL_CACHES = ['.vite', '.vite-temp'];
-
-const copy = (from: string, to: string) => cpSync(from, to, { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true });
-
-/**
- * Chromium's profile lock links: they name the launch that holds the profile and go as its last processes end, which
- * can be while the profile is copied. They are never part of what a profile keeps from one launch to the next.
- */
-const PROFILE_LOCKS = new Set(['SingletonLock', 'SingletonCookie', 'SingletonSocket']);
-
-/** Put `from` in place of `to`'s contents, leaving the entries named in `keep` as they are; copies share blocks where the disk can. */
-function restore(from: string, to: string, keep: string[] = []) {
-  mkdirSync(to, { recursive: true });
-  for (const name of readdirSync(to)) if (!keep.includes(name)) rmSync(join(to, name), { recursive: true, force: true });
-  for (const name of readdirSync(from)) if (!keep.includes(name) && !PROFILE_LOCKS.has(name)) copyPresent(join(from, name), join(to, name));
-}
-
-/** Copy `from` to `to`, unless it is gone since its folder was read. */
-function copyPresent(from: string, to: string) {
-  try {
-    copy(from, to);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || lstatSync(from, { throwIfNoEntry: false })) throw e;
-  }
-}
-
-/**
- * As restore, but a file already as it should be (the same bytes) is left in place, with its stat: the page kept from
- * the project's last opening (#1766) is checked against its files by their stats, and a project copied afresh each
- * iteration would never show it. Only what the last iteration changed is copied back.
- */
-function restoreChanged(from: string, to: string, keep: string[] = []) {
-  mkdirSync(to, { recursive: true });
-  const names = new Set(readdirSync(from).filter((n) => !keep.includes(n)));
-  for (const name of readdirSync(to))
-    if (!keep.includes(name) && !names.has(name)) rmSync(join(to, name), { recursive: true, force: true });
-  for (const name of names) {
-    const [a, b] = [join(from, name), join(to, name)];
-    const [sa, sb] = [lstatSync(a), lstatSync(b, { throwIfNoEntry: false })];
-    if (sa.isDirectory() && sb?.isDirectory()) {
-      restoreChanged(a, b);
-      continue;
-    }
-    if (sa.isFile() && sb?.isFile() && sa.size === sb.size && sa.mode === sb.mode && readFileSync(a).equals(readFileSync(b))) continue;
-    rmSync(b, { recursive: true, force: true });
-    copy(a, b);
-  }
-}
 
 /** How long a warm-up open waits for the app to keep the page it shows for the project's next opening (#1766). */
 const KEPT_WAIT_MS = 30_000;
@@ -310,6 +252,7 @@ async function openUntimed(
  */
 async function preparedFixture(
   appDir: string,
+  perfDir: string,
   name: FixtureName
 ): Promise<{ dir: string; hash: string; tools: string; facts: FixtureFacts }> {
   const spec = FIXTURES[name];
@@ -317,7 +260,7 @@ async function preparedFixture(
   const hash = fixtureHash(state, files);
   // The installed tools follow the template's lock and this machine, not only the documents.
   const tools = templateHash();
-  const home = join(PERF_DIR, 'fixtures', `${name}-${hash}-${tools}-${platform()}-${arch()}`);
+  const home = join(perfDir, 'fixtures', `${name}-${hash}-${tools}-${platform()}-${arch()}`);
   const dir = join(home, 'project');
   const facts = fixtureFacts(spec, state);
   if (existsSync(join(home, 'ready.json'))) return { dir, hash, tools, facts };
@@ -326,7 +269,7 @@ async function preparedFixture(
   await writeFixture(dir, spec);
   console.log(`perf: installing the ${name} fixture's website tools through the app (once per fixture and template)`);
   // One profile for every preparation, so its npm cache serves the second fixture.
-  await openUntimed(appDir, join(home, 'launch'), join(PERF_DIR, 'fixtures', 'profile'), dir);
+  await openUntimed(appDir, join(home, 'launch'), join(perfDir, 'fixtures', 'profile'), dir);
   rmSync(join(home, 'launch'), { recursive: true, force: true });
   writeFileSync(join(home, 'ready.json'), JSON.stringify({ hash, tools, at: new Date().toISOString() }) + '\n');
   return { dir, hash, tools, facts };
@@ -401,6 +344,7 @@ function electronVersion(dir: string): string | null {
 }
 
 async function measure(opts: Options) {
+  const perfDir = opts.isolated === undefined ? join(ROOT, '.tmp', 'perf') : isolatedPerfDir(opts.isolated);
   const build = await buildIdentity(opts.app);
   // The app's code runs on the Electron this checkout's Playwright launches: a checkout on another Electron would be
   // measured on the wrong one.
@@ -413,9 +357,9 @@ async function measure(opts: Options) {
   const fresh = opts.fixtures.includes('fresh');
   if (!fresh) await loadBundledPacks(ROOT);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const runDir = join(PERF_DIR, 'runs', stamp);
+  const runDir = join(perfDir, 'runs', stamp);
   mkdirSync(runDir, { recursive: true });
-  const out = opts.out ?? join(PERF_DIR, 'results', `${stamp}.json`);
+  const out = opts.out ?? join(perfDir, 'results', `${stamp}.json`);
   console.log(
     `perf: ${opts.chain.map((s) => s.name).join(' → ')} on ${opts.fixtures.join(', ')}, ${opts.iterations} iterations, ${fresh ? 'fresh' : opts.cold ? 'cold' : opts.second ? 'second-launch' : 'warm'} profile${opts.leadMs ? `, resting ${opts.leadMs} ms on the card before opening it` : ''}, app ${relative(ROOT, opts.app) || '.'} (${build.git?.head.slice(0, 10) ?? 'no git'}${build.git?.dirty ? ', dirty' : ''})`
   );
@@ -458,7 +402,7 @@ async function measure(opts: Options) {
       fx = { dir: project, hash: 'empty-profile', tools: '', facts: FIRST_RUN };
     } else {
       try {
-        fx = await preparedFixture(opts.app, name);
+        fx = await preparedFixture(opts.app, perfDir, name);
         const designs = opts.chain.find((s) => s.themeCount)?.themeCount;
         if (designs) fx.hash += '-' + writeThemeFixture(join(dir, 'catalogue'), designs);
         // The warm-up: the fixture copied into place and opened in a fresh profile, which trusts it and lists it in Recent
@@ -468,7 +412,7 @@ async function measure(opts: Options) {
         // is keyed by address.) What it leaves is what every iteration starts from.
         console.log(`perf: ${name}: warm-up`);
         if (creates) {
-          const cache = join(PERF_DIR, 'fixtures', 'profile', 'npm-cache');
+          const cache = join(perfDir, 'fixtures', 'profile', 'npm-cache');
           if (!existsSync(cache))
             throw new Error(
               `There is no npm cache in ${relative(ROOT, dirname(cache))} to make projects from: remove .tmp/perf/fixtures and run again.`
@@ -521,7 +465,7 @@ async function measure(opts: Options) {
           restore(join(dir, 'other-start'), other, ['node_modules']);
           toolCaches(other, join(dir, 'other-tools-start'), true);
         }
-        restore(join(dir, 'profile-start'), profile);
+        restoreProfile(join(dir, 'profile-start'), profile);
       }
       if (opts.cold || opts.second) for (const cache of BROWSER_CACHES) rmSync(join(profile, cache), { recursive: true, force: true });
       if (opts.second) {
@@ -620,6 +564,8 @@ async function measure(opts: Options) {
       scenarios: reported.map((s) => s.name),
       fixtures: opts.fixtures,
       settleMs: opts.settleMs,
+      toolsInPlace: true,
+      ...(opts.isolated !== undefined ? { isolated: true } : {}),
       cold: opts.cold,
       ...(opts.second ? { second: true } : {}),
       ...(opts.leadMs ? { leadMs: opts.leadMs } : {}),

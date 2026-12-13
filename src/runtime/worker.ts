@@ -14,6 +14,7 @@ import { bundlePackages } from './bundle-packages';
 import { createTimer, formatMs, formatParts } from './create-timing';
 import { routeDebugOutput } from './debug-output';
 import { devPlugin } from './dev-plugin';
+import { previewCompiler } from './preview-compile';
 import { firstPagePlugin } from './first-page';
 import { guardProjectFolder } from './folder-guard';
 import { viteNativeBinaries } from './native-binaries';
@@ -45,7 +46,7 @@ import type { ToolsRun } from '../main/runtime/project-tools';
 
 type Msg =
   /** `tools`: the website tools the editor named for the project (project-tools.ts). */
-  | { type: 'start'; dir: string; tools: ToolsRun; port?: number; packaged?: boolean; perf?: boolean }
+  | { type: 'start'; compileCache?: string; dir: string; tools: ToolsRun; port?: number; packaged?: boolean; perf?: boolean }
   /** `ticket`: the editor's number for this notification, given back with the revision's publication. */
   | { type: 'revision'; revision: number; ticket?: number }
   | { type: 'hold'; id: string }
@@ -261,7 +262,7 @@ function useRealProjectDir(dir: string): string {
   return real;
 }
 
-async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = true) {
+async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = true, compileCache?: string) {
   // Once the folder is moved, renamed or deleted, nothing this server runs makes it again at its old address (#1454).
   guardProjectFolder(dir);
   const root = toolsRoot(tools);
@@ -299,7 +300,9 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
   try {
     // Resolved first, then created from what was resolved, as createServer does: so the config's resolution, which
     // ends with its configResolved hooks all waited for at once, is timed apart from the server's setup.
-    const resolved = await vite.resolveConfig(
+    const compiler =
+      compileCache && external ? previewCompiler(dir, root, compileCache, marks ? () => count('compileHits') : undefined) : undefined;
+    const resolving = vite.resolveConfig(
       {
         root: dir,
         configFile: join(dir, 'vite.config.js'),
@@ -309,17 +312,20 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
         clearScreen: false,
         plugins: [
           ...timer.plugins,
-          devPlugin(
-            dir,
-            marks ? count : undefined,
-            marks
-              ? {
-                  pageAsked: () => mark('runtime.previewPageAsked'),
-                  pageAnswered: () => mark('runtime.previewPageAnswered'),
-                  moduleLoaded: () => mark('runtime.previewModuleLoaded')
-                }
-              : undefined
-          ),
+          {
+            ...devPlugin(
+              dir,
+              marks ? count : undefined,
+              marks
+                ? {
+                    pageAsked: () => mark('runtime.previewPageAsked'),
+                    pageAnswered: () => mark('runtime.previewPageAnswered'),
+                    moduleLoaded: () => mark('runtime.previewModuleLoaded')
+                  }
+                : undefined
+            ),
+            configResolved: compiler?.configResolved
+          },
           clientManifestPlugin(dir),
           framePolicyPlugin(frameAncestorsCsp(packaged)),
           liveGuestPlugin(),
@@ -355,6 +361,7 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
       } as never,
       'serve'
     );
+    const resolved = await resolving.finally(() => compiler?.stop());
     timer.resolved();
     const s = await vite.createServer(resolved);
     mark('runtime.serverCreated');
@@ -397,6 +404,8 @@ async function start(dir: string, tools: ToolsRun, wantedPort = 0, packaged = tr
     // The canvas loads the home page next, module by module, one import deep at a time: what it will ask for is
     // transformed from now, ahead of it, while the browser fetches and runs what it already has.
     warmHomeClient(s, dir, home.route, quiet);
+    // Limit the cache to startup. Late imports and edits still compile normally.
+    if (compiler) setTimeout(compiler.finish, 1200).unref();
   } catch (e) {
     timer.done();
     // Closed only once the failure has been said (#3264): the editor stops this process when it hears it, and the stop
@@ -495,7 +504,7 @@ port.on(
           marks = m.perf === true;
           mark('runtime.started');
           try {
-            await start(useRealProjectDir(m.dir), m.tools, m.port, m.packaged !== false);
+            await start(useRealProjectDir(m.dir), m.tools, m.port, m.packaged !== false, m.compileCache);
           } catch (e) {
             // The start itself failed, unlike an error reported while it goes on (reportUncaught), which it may survive.
             // Read as the serializer reads it: whatever was thrown, even nothing, is the start's failure.

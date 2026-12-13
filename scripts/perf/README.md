@@ -27,6 +27,11 @@ harness), `--settle <ms>` (default 1500, below), `--lead <ms>` (default 0: how l
 fixture's card before clicking it, below), `--cold`, `--second` and `--against` (below). It exits 0 when every case passed, 1 when any failed and 2 when the
 run itself could not go on.
 
+When timing a preview, use `--isolated <folder>` with an empty folder outside any checkout (for example, make one
+with `mktemp -d` and use it for both arms). This puts `.tmp/perf/` there, including the website tools and profiles,
+so SvelteKit cannot pick up Builder’s TypeScript and generate route types the project would never generate on its
+own. An explicit `--out` still goes where requested. The comparison refuses a mix of isolated and in-tree runs.
+
 ## Comparing two builds
 
 Build both clean checkouts with `npm run build`. Keep them in place with the same Electron version. To repeat three
@@ -101,6 +106,9 @@ offline. This mode runs alone. The steps below describe project fixtures.
    reuses it, as a person's do (the preview's server takes a new port each launch, so its scripts are not cached by
    address). What the warm-up leaves (the project, the preview tools' caches in its
    `node_modules`, and the profile) is put back before every iteration, so each iteration starts from the same files.
+   The profile's shared website tools and native binaries are restored like the project. Files whose bytes and modes
+   still match stay in place, including hard links. Copying a native binary gives it a new identity and makes macOS
+   check it again on the next launch. Results record this as `toolsInPlace` and cannot be compared across protocols.
    A fixture whose preparation or warm-up fails has its cases reported as failed, and the other fixtures are still
    measured. Each launch ends with a sweep of every process it started, checked against the identity read at launch.
    A launch that will not start, or a process that will not end, stops the run: the result is still written, with
@@ -195,6 +203,13 @@ recent project starts its preview, and the open takes that server over. Everythi
 `warmTaken` (1 or 0) says whether the server the canvas loaded its page from was forked before the click. Without a lead
 the card is clicked straight away, as the Open dialog or Enter pressed at once opens a project: no preview starts before
 the click. Results with different leads are never compared with each other.
+
+**`openPage`** repeats the same click and checks as `open` through to the editor accepting picks on the live home
+page, whether the saved picture was available or the editor showed an outline. Run it alone or with `launch`.
+It reports the same `open.*` metrics except that in place of requiring `keptPageShown`, it counts openings without
+the picture (`withoutPicture`, 0 or 1 per iteration), times the first view of the page (`firstPageShown`, the picture
+when available, otherwise the live page) and requires `pageReady` after `canvasReady` for that same home page in
+Edit mode. The picture must be gone. Use `open` to require the picture on every iteration.
 
 **`edit`**: change the home hero's Heading in the Inspector, to the preview showing it. Checks: the project moved exactly
 one revision, the page's document on disk holds the new heading, the preview shows it. Times from `edit.requested` (the

@@ -74,6 +74,10 @@ export interface RunResult {
     cold?: boolean;
     second?: boolean;
     leadMs?: number;
+    /** Unchanged website tools kept in place across launches, including macOS's check of their native binaries. */
+    toolsInPlace?: boolean;
+    /** Project and tools kept away from the checkout’s own packages. */
+    isolated?: boolean;
     memoryProtocol?: number;
     memorySource?: string;
   };
@@ -401,6 +405,10 @@ export function protocolDifference(before: RunResult, after: RunResult): string 
     return `one measured the second launch after its caches were cleared and the other did not`;
   if (before.config.settleMs !== after.config.settleMs)
     return `they waited ${before.config.settleMs} and ${after.config.settleMs} ms after each scenario`;
+  if (!!before.config.toolsInPlace !== !!after.config.toolsInPlace)
+    return 'one kept installed website tools in place and the other copied them afresh before every launch';
+  if (!!before.config.isolated !== !!after.config.isolated)
+    return 'one isolated the website tools from the checkout’s packages and the other did not';
   const [lead, later] = [before.config.leadMs ?? 0, after.config.leadMs ?? 0];
   if (lead !== later) return `they rested on the card for ${lead} and ${later} ms before opening it`;
   const [a, b] = [before.build.counters ?? null, after.build.counters ?? null];
@@ -546,7 +554,7 @@ export function changeMarkdown(changes: CaseChange[], before: RunResult, after: 
   const footer = (memory: boolean, distances = false) =>
     [
       `Machine: ${m.cpu ?? '?'}, ${m.platform ?? '?'} ${m.osRelease ?? ''}`.trim() +
-        ` · ${before.config.iterations} → ${after.config.iterations} iterations, ${profile(after)} · median · ${memory ? `noise band ${MEMORY_NOISE_RULE} for memory, process counts exact` : `noise band ${NOISE_RULE}${distances ? ', 1 px for distances' : ''}`}`,
+        ` · ${before.config.iterations} → ${after.config.iterations} iterations, ${profile(after)}${after.config.isolated ? ', isolated' : ''} · median · ${memory ? `noise band ${MEMORY_NOISE_RULE} for memory, process counts exact` : `noise band ${NOISE_RULE}${distances ? ', 1 px for distances' : ''}`}`,
       `Trees: ${before.build.commit ?? before.build.head ?? '?'} → ${after.build.commit ?? after.build.head ?? '?'}, both built with \`npm run build\``,
       ...(machineDifference(before, after)
         ? [`${memory ? 'Memory figures' : 'Durations'} are not comparable: ${machineDifference(before, after)}.`]

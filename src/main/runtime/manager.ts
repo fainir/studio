@@ -43,6 +43,7 @@ import {
   type ToolsAvailability
 } from './availability';
 import { perf } from '../perf';
+import { mainCodeBuild, mainCodeCacheDir } from '../code-cache';
 import { cloudFiles, makeLocalFolder, markMadeFolder } from './cloud-files';
 import { nativeStore, shareNatives } from './native-store';
 import {
@@ -2590,6 +2591,9 @@ export class DevServer {
         type: 'start',
         dir: this.dir,
         tools: toolsRun(this.dir),
+        ...(toolsLocation(this.dir).placement === 'external'
+          ? { compileCache: mainCodeCacheDir(app.getPath('userData'), mainCodeBuild(app.getVersion())) }
+          : {}),
         packaged: app.isPackaged,
         ...(perf.on ? { perf: true } : {})
       });
