@@ -1,0 +1,115 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cdn.contentful.com",
+        "path": "/spaces/hillsidenote/environments/master/entries",
+        "query": {
+          "content_type": "post",
+          "limit": "100",
+          "skip": "0",
+          "include": "2",
+          "order": "sys.createdAt"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:contentful-token}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/vnd.contentful.delivery.v1+json",
+          "etag": "W/\"17258290120208604731\""
+        },
+        "body": "bodies/changed-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://images.ctfassets.net",
+        "path": "/hillsidenote/6Dt5Tjq1412pFISP6uGgiN/1d8695563bf598ccf97f9d9b443ebb1e/compost-layers.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "etag": "\"34e8e2a34efdc27d6574e4e4a6f729a0\""
+        },
+        "body": "bodies/baseline-2.png"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://images.ctfassets.net",
+        "path": "/hillsidenote/242fiJLZXynF7JekSclBVn/fb40fa73ad2ca6a802005c11a4b1927f/logo.svg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/svg+xml"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://images.ctfassets.net",
+        "path": "/hillsidenote/4yeDOGE0fnweOKfKk38du2/48f132cc8b28964b3d81e4755a546d2d/packet-tomato.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/jpeg",
+          "etag": "\"03ac79793d20cfbbea3684c9800de9ab\""
+        },
+        "body": "bodies/baseline-4.jpg"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://images.ctfassets.net",
+        "path": "/hillsidenote/3V7t4PqMQNesAw0MDzerB2/9ae8b08754caba1664e0b5a5a4757754/packet-pea.webp"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/webp",
+          "etag": "\"93b0df33d8b1278deb9f29e8840d1c97\""
+        },
+        "body": "bodies/baseline-5.webp"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://images.ctfassets.net",
+        "path": "/hillsidenote/2EmiK5KmFzukPrY1ZF1vMJ/2cebbe47463bc3f2e2dd0f612aef69ad/packet-squash.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "etag": "\"048db06990f21a02eb71d5372d00dbce\""
+        },
+        "body": "bodies/baseline-6.png"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://assets.ctfassets.net",
+        "path": "/hillsidenote/7JxuIgNVFVbNbbhAceVzAy/9d6e68e4c96c359cc4dde262651b5125/packet-bean.heic"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/heic"
+        }
+      }
+    }
+  ]
+}

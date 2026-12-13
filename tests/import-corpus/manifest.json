@@ -876,6 +876,64 @@
           }
         }
       }
+    },
+    {
+      "path": "contentful/blog",
+      "adapter": "contentful",
+      "config": {
+        "spaceId": "hillsidenote",
+        "contentType": "post",
+        "credentials": {
+          "token": {
+            "$secret": "contentful-token"
+          }
+        }
+      },
+      "mapping": {
+        "excerpt": "fields.excerpt",
+        "publishedAt": "fields.publishedDate",
+        "author": "fields.authors.0.fields.name",
+        "featuredImageUrl": "fields.featuredImage.fields.file.url",
+        "featuredImageAlt": "fields.featuredImage.fields.title"
+      },
+      "expect": {
+        "entries": 12,
+        "changed": "YWRk0dlly5B9EcF66xgZG"
+      },
+      "variants": {
+        "repeat": {
+          "replies": "repeat.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "two records have the same ID"
+          }
+        },
+        "empty": {
+          "replies": "empty.json",
+          "expect": {
+            "code": "failed",
+            "refused": "Contentful stopped before its last entry"
+          }
+        },
+        "field-type": {
+          "replies": "field-type.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "has no title at fields.title"
+          }
+        },
+        "deleted": {
+          "replies": "deleted.json",
+          "expect": {
+            "updated": [
+              "YWRk0dlly5B9EcF66xgZG"
+            ],
+            "unpublished": [
+              "qNcLUJssFKd66LkHFSsaY"
+            ]
+          }
+        }
+      }
     }
   ]
 }
