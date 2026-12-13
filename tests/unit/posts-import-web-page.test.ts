@@ -673,13 +673,14 @@ describe('leaving out the badge Framer adds to every page (#5644)', () => {
     expect(framerLinks(main.body)).toEqual([]);
   });
 
-  it('never takes a `<main>` the badge holds for the page’s, nor one hidden with what holds it', async () => {
+  it('never takes a `<main>` the badge holds for the page’s', async () => {
     const text = async (html: string) => {
       const page = await read(html);
       expect(framerLinks(page.body), html).toEqual([]);
       return richTextToPlain(page.body);
     };
-    // The page's text is then its body, the badge and its `<main>` left out of it.
+    // The page's text is then its body, the badge and its `<main>` left out of it, however deep in it, past an element
+    // of its own name closed before it.
     expect(
       await text(
         '<body><article><p>Author text</p></article><div id="__framer-badge-container"><main><a href="https://www.framer.com">Made in Framer</a></main></div></body>'
@@ -687,20 +688,32 @@ describe('leaving out the badge Framer adds to every page (#5644)', () => {
     ).toBe('Author text');
     expect(
       await text(
+        '<body><article><p>Author text</p></article><div id="__framer-badge-container"><div></div><main>Made in Framer</main></div></body>'
+      )
+    ).toBe('Author text');
+    expect(
+      await text(
         '<body><article><p>Author text</p></article><div class="badge-wrap"><a class="__framer-badge" href="https://www.framer.com"><div><main>Made in Framer</main></div></a></div></body>'
       )
     ).toBe('Author text');
-    // So is one a hidden element holds, as a large screen never shows it.
-    expect(await text('<body><p>Author text</p><div hidden><div><main>The phone menu</main></div></div><p>More</p></body>')).toBe(
-      'Author text\n\nMore'
-    );
-    // One beside them, after a hidden paragraph a `<main>` ends, or after hidden elements that hold nothing, is still
+    // A mark on a picture, which holds nothing, hides no badge after it.
+    expect(
+      await text(
+        '<body><img class="__framer-badge" src="x.png"><article><p>Author text</p></article><div id="__framer-badge-container"><main>Made in Framer</main></div></body>'
+      )
+    ).toBe('Author text');
+    // One beside it, or after a marked paragraph, which a `<main>` ends (its end tag after is one of its own), is still
     // the page's text alone.
     expect(await text(`<body><nav>Menu</nav><main><p>Author text</p></main>${FRAMER_BADGE}</body>`)).toBe('Author text');
-    expect(await text('<body><nav>Menu</nav><p hidden>Note<main><p>Author text</p></main></body>')).toBe('Author text');
-    expect(await text('<body><nav>Menu</nav><img hidden src="x.png"><br hidden><main><p>Author text</p></main></body>')).toBe(
-      'Author text'
-    );
+    expect(await text('<body><nav>Menu</nav><p class="__framer-badge"><main><p>Author text</p></main></p></body>')).toBe('Author text');
+    // A hidden element is no platform's: which `<main>` is the page's is told as before (#5395), whatever ends it.
+    for (const html of [
+      '<body><nav>Menu</nav><div hidden><main><p>Author text</p></main></div><p>More</p></body>',
+      '<body><ul><li><ul><li hidden>Mobile</ul><main>Author text</main></li></ul><footer>Footer</footer></body>',
+      '<body><table hidden><main>Author text</main></table><footer>Footer</footer></body>',
+      '<body><svg><g><g style="display:none"/><foreignObject><main>Author text</main></foreignObject></g></svg><footer>Footer</footer></body>'
+    ])
+      expect(await text(html), html).toBe('Author text');
   });
 
   it('keeps what only looks like it, and what follows it', async () => {

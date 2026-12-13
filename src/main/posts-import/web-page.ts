@@ -439,7 +439,11 @@ export async function readWebPage(
   const base = pageBase(html, page.href);
   // What a browser shows on a large screen: its stylesheets' copies of the design for it, less what its platform adds.
   const published = { display: displayBy(displayRules(html, base, styles)), platform: platformAdded };
-  const parts = pageParts(html, (attrs) => !unseenOnPage(attrs, published));
+  const parts = pageParts(
+    html,
+    (attrs) => !unseenOnPage(attrs, published),
+    (attrs) => platformAdded(new Set(attrs.class?.trim().split(/\s+/)), attrs.id)
+  );
   const media = new MediaTable(pageLookup, undefined, true);
   const notes: string[] = [];
   const skipped: string[] = [];
