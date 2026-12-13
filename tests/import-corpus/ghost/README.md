@@ -35,6 +35,18 @@ To start again, stop Ghost, delete its `content/data/ghost-local.db` and `conten
 
 Scheduled and draft posts, the post by two authors, footnotes, the gallery, captions, nested lists, and the YouTube and Vimeo embeds all come through.
 
-## Recording it today
+## The recording
 
-A sync that can't fetch one picture fails as a whole (`src/main/sources/fetch-image.ts`). Three reference posts each have a picture a sync can't take: the missing polytunnel picture, the SVG logo, and the HEIC in the seed-swap gallery. So a baseline of this site fails until a sync can leave a bad picture out (#5636). With those three posts as drafts, the recorder's baseline passes its checks with 9 entries.
+`reference/` is the recording of the whole site, made as step 3 says from a fresh fill. Its manifest entry is `ghost/reference` in `../manifest.json`'s replays. `blog/` is the smaller set made by hand when replays were added (#5606).
+
+- `baseline`, `changed` and `deleted` are what Ghost answered: 12 posts and the pictures they show, then `compost-heap` with its new title, then 11 posts with `harvest-supper` gone, which a sync unpublishes. Each picture is a two-pixel placeholder of its kind.
+- Three posts show a picture a sync can't take: the missing polytunnel picture (404), the SVG logo, and the HEIC in the seed-swap gallery. Each lands without it (#5636), and each later sync fetches those posts' pictures again.
+- `repeat`, `empty` and `field-type` are made by hand from the baseline, in Ghost's own reply shape: a second page that sends the first again, a page with no posts that still counts 12, and `compost-heap` with an object for its title. Each is refused, and the manifest says why.
+
+Recording it found three things, fixed with it:
+
+- **The recorder dropped a refused picture's reply.** Safe-fetch gives a reply refused for what it is (an SVG, or the HEIC that GitHub sends untyped) no status, so the recorder kept nothing for it, and the replay had no answer for the request. It now keeps the reply's status and type with no body, which the replay's sync refuses the same way.
+- **Every sync rewrote a post whose picture was still left out.** It counted as updated and landed a change each time, though nothing in it changed. An entry written without a picture is now stamped with the pictures left out as well as its record's hash, so a sync that finds the same ones still left out of the same record tries them again and says so, but leaves the entry as it is. When one comes back, the entry is written whole, as before.
+- **The replay check let no picture be fetched twice.** A second sync now fetches the pictures of the records left incomplete, and only those, again.
+
+The content key it was recorded with was revoked by deleting the local Ghost's database before the set was committed.

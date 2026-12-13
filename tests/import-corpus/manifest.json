@@ -760,6 +760,56 @@
           }
         }
       }
+    },
+    {
+      "path": "ghost/reference",
+      "adapter": "ghost",
+      "config": {
+        "url": "https://blog.example.com",
+        "credentials": {
+          "token": {
+            "$secret": "ghost-key"
+          }
+        }
+      },
+      "expect": {
+        "entries": 12,
+        "changed": "6b1e5c428c56a96f6f32ef78"
+      },
+      "variants": {
+        "repeat": {
+          "replies": "repeat.json",
+          "expect": {
+            "code": "failed",
+            "refused": "moved between its pages"
+          }
+        },
+        "empty": {
+          "replies": "empty.json",
+          "expect": {
+            "code": "failed",
+            "refused": "another number of records than it says it has"
+          }
+        },
+        "field-type": {
+          "replies": "field-type.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "has no title at title"
+          }
+        },
+        "deleted": {
+          "replies": "deleted.json",
+          "expect": {
+            "updated": [
+              "6b1e5c428c56a96f6f32ef78"
+            ],
+            "unpublished": [
+              "6b1e5c428c56a96f6f32ef7c"
+            ]
+          }
+        }
+      }
     }
   ]
 }

@@ -1,0 +1,126 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/ghost/api/content/posts/",
+        "query": {
+          "include": "tags,authors",
+          "formats": "html",
+          "filter": "visibility:public",
+          "limit": "100",
+          "page": "1",
+          "key": "${secret:ghost-key}"
+        },
+        "headers": {
+          "accept-version": "v5.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"c022-wXp4P5lf9mnfcK04v8zyraT3G6Q\""
+        },
+        "body": "bodies/changed-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/content/images/missing/polytunnel.jpg"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/content/images/2026/12/compost-layers.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "etag": "W/\"2c18-1a26e9862bd\""
+        },
+        "body": "bodies/baseline-5.png"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/content/images/2026/12/packet-tomato.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/jpeg",
+          "etag": "W/\"26a1-1a26e9862fd\""
+        },
+        "body": "bodies/baseline-6.jpg"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/content/images/2026/12/packet-pea.webp"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/webp",
+          "etag": "W/\"cdc-1a26e9862e2\""
+        },
+        "body": "bodies/baseline-7.webp"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/content/images/2026/12/packet-squash.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "etag": "W/\"1975-1a26e9862ea\""
+        },
+        "body": "bodies/baseline-8.png"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://raw.githubusercontent.com",
+        "path": "/siteorigin/builder/develop/tests/import-corpus/reference/posts/pictures/packet-bean.heic"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/heic"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/content/images/2026/12/logo.svg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/svg+xml"
+        }
+      }
+    }
+  ]
+}
