@@ -205,7 +205,7 @@ export interface SiteKit extends ContentCard {
    * installed kit is pictured by first (installedKitCovers, #5301), with no catalogue needed. The pack build writes a
    * release's covers beside it (writeCovers), and the catalogue publishes them for every theme it lists.
    */
-  covers?: Omit<KitCover, 'kit'>[];
+  covers?: Omit<KitCover, 'kit' | 'sizes'>[];
   /**
    * The collections and products the shop components show while the new site has no store (#5045), its pictures the
    * theme's (`@media:<id>`): the site's `shopSamples`.
@@ -245,6 +245,32 @@ export function coverPixels(viewport: CoverViewport, scale: number = COVER_SCALE
 }
 
 /**
+ * The widths in pixels a kit page's pictures, its cover and its full-length capture, are made at beside their full size
+ * (#5652), narrowest first, so a place that shows one small never fetches it whole. All are made from the one drawing:
+ * - a desktop's at 640 pixels: a gallery card (228 to about 320 CSS pixels wide) and its hover swipe, on a 1× screen or
+ *   a 2× one, and everything smaller (the strip of styles);
+ * - a desktop's at 1,280: a page at its own width on a 1× screen, and a large showcase card on a 2× one;
+ * - a phone's at 390: a page at its own width on a 1× screen.
+ * The full size (2,560 and 780) fills a page at its own width on a 2× screen.
+ */
+export const PICTURE_WIDTHS: Readonly<Record<CoverViewport, readonly number[]>> = { desktop: [640, 1280], phone: [390] };
+
+/** How tall a picture of `main`'s pixel size is `width` pixels wide: in proportion, to the nearest pixel, showing all it shows. */
+export const heightAtWidth = (main: { width: number; height: number }, width: number) => Math.round((main.height * width) / main.width);
+
+/** The smaller sizes a picture on `viewport` is made at (PICTURE_WIDTHS): each narrower than `main`, narrowest first. */
+export function smallerSizes(viewport: CoverViewport, main: { width: number; height: number }): { width: number; height: number }[] {
+  return PICTURE_WIDTHS[viewport].filter((width) => width < main.width).map((width) => ({ width, height: heightAtWidth(main, width) }));
+}
+
+/** One of the smaller sizes of a kit page's picture (PICTURE_WIDTHS): its file, beside the full size's, and its size in pixels. */
+export interface KitPictureSize {
+  file: string;
+  width: number;
+  height: number;
+}
+
+/**
  * One of a site kit's covers: a page of the kit on one of COVER_VIEWPORTS, in the style the kit is made in or in another
  * of the theme's style variations (#5133), as a WebP file. Covers travel beside a release, never inside it, as captures
  * do (writeCovers): the catalogue publishes them, and the app shows them from there, installed theme or not.
@@ -264,6 +290,8 @@ export interface KitCover {
   file: string;
   width: number;
   height: number;
+  /** The same picture smaller, narrowest first (smallerSizes). */
+  sizes: KitPictureSize[];
   alt: string;
 }
 
@@ -273,9 +301,10 @@ export interface KitCover {
  * at `deviceScaleFactor` pixels to a CSS pixel (#5211), so a stage showing the page at its own CSS width on a 2× screen
  * has a pixel of the picture for every pixel of the screen. `width`, `height` and `maxHeight` are CSS pixels; the
  * picture is `deviceScaleFactor` times that each way. A page taller than `maxHeight` is cut, at the end of a section
- * where one ends close enough above the cap, and a capture is never heavier than `maxBytes`. Both stay within what a
- * WebP picture can be (16,383 pixels on a side, CATALOGUE_PICTURE_LIMITS `renderHeight`), which caps a phone's page
- * at 8,191 CSS pixels, and what the picture fetcher reads (catalogue-images.ts, 4 MB).
+ * where one ends close enough above the cap, and a capture is never heavier than `maxBytes`, the most the app fetches
+ * for one picture (CATALOGUE_PICTURE_LIMITS `bytes`, 4 MB), so like a cover it is drawn at full quality whatever it
+ * weighs within that (#5652). `maxHeight` stays within what a WebP picture can be (16,383 pixels on a side,
+ * CATALOGUE_PICTURE_LIMITS `renderHeight`), which caps a phone's page at 8,191 CSS pixels.
  *
  * Captures travel beside a release's signed archive, never inside it: only a person browsing themes before installing
  * one needs them, and they would weigh several times the release they show.
@@ -286,14 +315,14 @@ export const CAPTURE_VIEWPORTS = {
     height: COVER_VIEWPORTS.desktop.height,
     deviceScaleFactor: 2,
     maxHeight: 8000,
-    maxBytes: 1536 * 1024
+    maxBytes: 4 * 1024 * 1024
   },
   phone: {
     width: COVER_VIEWPORTS.phone.width,
     height: COVER_VIEWPORTS.phone.height,
     deviceScaleFactor: 2,
     maxHeight: 8191,
-    maxBytes: 768 * 1024
+    maxBytes: 4 * 1024 * 1024
   }
 } as const;
 
@@ -314,6 +343,8 @@ export interface KitCapture {
   /** The picture's size in pixels: its screen's `deviceScaleFactor` times the CSS pixels it shows (CAPTURE_VIEWPORTS). */
   width: number;
   height: number;
+  /** The same picture smaller, narrowest first (smallerSizes), each showing as much of the page. */
+  sizes: KitPictureSize[];
   /** Whether the page goes on below what it shows: it was taller than its screen's capture may be. */
   cut: boolean;
   alt: string;
@@ -362,29 +393,31 @@ export function contentPreviewFile(kind: ContentKind, id: string): string {
  * `covers/<viewport>-style.<kit>.<page>.<variation>.webp` in another of the theme's style variations (#5133). No two
  * covers share one, since a kit's ID, a page's key and a variation's ID hold no dots and the two kinds start apart, and
  * none starts with a name a computer reserves (a kit named `con`). IDs too long for a file name are shortened,
- * and told apart by a hash of the whole of them.
+ * and told apart by a hash of the whole of them. One of its smaller sizes (PICTURE_WIDTHS) has its `width` before the
+ * extension: `covers/desktop.<kit>.<page>.640w.webp`.
  */
-export function coverFile(kitId: string, pageKey: string, viewport: CoverViewport, variation?: string): string {
-  return `covers/${kitPictureName(kitId, pageKey, viewport, variation)}`;
+export function coverFile(kitId: string, pageKey: string, viewport: CoverViewport, variation?: string, width?: number): string {
+  return `covers/${kitPictureName(kitId, pageKey, viewport, variation, width)}`;
 }
 
 /**
  * The file of a kit page's full-length capture, in the kit's own style or another of the theme's style variations
- * (#5283): `captures/…`, named as coverFile names its cover.
+ * (#5283): `captures/…`, named as coverFile names its cover, its smaller sizes too.
  */
-export function captureFile(kitId: string, pageKey: string, viewport: CoverViewport, variation?: string): string {
-  return `captures/${kitPictureName(kitId, pageKey, viewport, variation)}`;
+export function captureFile(kitId: string, pageKey: string, viewport: CoverViewport, variation?: string, width?: number): string {
+  return `captures/${kitPictureName(kitId, pageKey, viewport, variation, width)}`;
 }
 
 /** A kit page's picture's name in its folder (coverFile). */
-function kitPictureName(kitId: string, pageKey: string, viewport: CoverViewport, variation?: string): string {
+function kitPictureName(kitId: string, pageKey: string, viewport: CoverViewport, variation?: string, width?: number): string {
+  const end = width === undefined ? '.webp' : `.${width}w.webp`;
   if (variation === undefined) {
     const stem = `${kitId}.${pageKey}`;
-    return `${viewport}.${stem.length <= 96 ? stem : `${kitId.slice(0, 40)}.${pageKey.slice(0, 40)}.${sha256Hex(stem).slice(0, 24)}`}.webp`;
+    return `${viewport}.${stem.length <= 96 ? stem : `${kitId.slice(0, 40)}.${pageKey.slice(0, 40)}.${sha256Hex(stem).slice(0, 24)}`}${end}`;
   }
   const stem = `${kitId}.${pageKey}.${variation}`;
   const short = `${kitId.slice(0, 28)}.${pageKey.slice(0, 28)}.${variation.slice(0, 16)}.${sha256Hex(stem).slice(0, 24)}`;
-  return `${viewport}-style.${stem.length <= 96 ? stem : short}.webp`;
+  return `${viewport}-style.${stem.length <= 96 ? stem : short}${end}`;
 }
 
 /** The release file of a sample picture. */

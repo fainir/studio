@@ -90,6 +90,15 @@ function release(version: string, digest: string, over: Partial<CatalogueRelease
           sha256: digestOf('f'),
           width: 1280,
           height: 800,
+          sizes: [
+            {
+              url: `https://themes.example.com/aurora/${version}/home-640.webp`,
+              size: 9000,
+              sha256: digestOf('0'),
+              width: 640,
+              height: 400
+            }
+          ],
           alt: 'The Business kit home page'
         }
       ]
@@ -635,6 +644,12 @@ describe('checking the catalogue', () => {
       size: 40960,
       sha256: digestOf('f')
     });
+    // Each smaller size of a picture is one of its own (#5652): the newest release's address first, as its full size's.
+    expect(covers.get(digestOf('0'))).toEqual({
+      url: 'https://themes.example.com/aurora/1.2.0/home-640.webp',
+      size: 9000,
+      sha256: digestOf('0')
+    });
     // Listed with two sizes: none to check against. Archived: not offered.
     expect(covers.get(digestOf('9'))).toBeNull();
     expect(covers.has(digestOf('7'))).toBe(false);
@@ -681,6 +696,7 @@ describe('checking the catalogue', () => {
     newest.renders = [
       {
         ...newest.covers[0],
+        sizes: [{ ...newest.covers[0].sizes[0], sha256: digestOf('5'), height: 1600 }],
         url: 'https://themes.example.com/aurora/1.1.0/home-full.webp',
         sha256: digestOf('9'),
         size: 900_000,
@@ -736,6 +752,16 @@ describe('checking the catalogue', () => {
       offers.renders = [
         {
           ...offers.covers[0],
+          // The smaller size of the render alone, at an address of its own (#5652).
+          sizes: [
+            {
+              url: 'https://themes.example.com/aurora/1.1.0/home-full-640.webp',
+              size: 70_000,
+              sha256: digestOf('5'),
+              width: 640,
+              height: 1600
+            }
+          ],
           url: 'https://themes.example.com/aurora/1.1.0/home-full.webp',
           sha256: digestOf('9'),
           size: 900_000,
@@ -755,6 +781,8 @@ describe('checking the catalogue', () => {
       sha256: digestOf('9')
     });
     expect(await service.offeredPicture(digestOf('f'))).toMatchObject({ size: 40960 });
+    expect(await service.offeredPicture(digestOf('5'))).toMatchObject({ size: 70_000 });
+    expect(await service.offeredPicture(digestOf('0'))).toMatchObject({ size: 9000 });
 
     // Withdrawn with its release.
     published.file = signed(

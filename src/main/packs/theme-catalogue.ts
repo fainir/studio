@@ -114,7 +114,7 @@ export interface ThemeCatalogue {
   checkIfDue(options?: { early?: boolean }): Promise<void>;
   /**
    * The picture with SHA-256 `sha256` among the releases the catalogue offers now, a cover (#5062) or a full-length
-   * render (#5139), as the index lists it, or null: none offered lists it, or two list it with different sizes. Never
+   * render (#5139) in any of its sizes (#5652), as the index lists it, or null: none offered lists it, or two list it with different sizes. Never
    * waits for the network.
    */
   offeredPicture(sha256: string): Promise<CatalogueFile | null>;
@@ -163,7 +163,8 @@ const iso = (at: Date) => (Number.isFinite(at.getTime()) ? at.toISOString() : ne
 const minute = (stamp: string) => `${stamp.slice(0, 16).replace('T', ' ')} UTC`;
 
 /**
- * The pictures (covers #5062 and full-length renders #5139) of the releases `index` offers an app like `app`, by digest, as the index lists them: the newest release's
+ * The pictures (covers #5062 and full-length renders #5139, each in every size it is published in, #5652) of the
+ * releases `index` offers an app like `app`, by digest, as the index lists them: the newest release's
  * address for one listed more than once, and null for one listed with two sizes. Made once per index, so asking for a
  * picture never walks the catalogue. Whether the index may be used at all is the caller's (discoveryProblem).
  */
@@ -171,7 +172,7 @@ export function offeredPictures(index: CatalogueIndex, app: AppCompatibility): R
   const found = new Map<string, CatalogueFile | null>();
   for (const { releases } of listedReleases(index, app))
     for (const release of releases)
-      for (const picture of [...release.offers.covers, ...(release.offers.renders ?? [])]) {
+      for (const picture of [...release.offers.covers, ...(release.offers.renders ?? [])].flatMap((p) => [p, ...p.sizes])) {
         if (!found.has(picture.sha256)) found.set(picture.sha256, { url: picture.url, size: picture.size, sha256: picture.sha256 });
         // One picture is one size: an index that says otherwise says nothing it can be checked against.
         else if (found.get(picture.sha256)?.size !== picture.size) found.set(picture.sha256, null);
