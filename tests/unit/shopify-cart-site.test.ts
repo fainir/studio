@@ -87,6 +87,7 @@ describe('the files a site that sells has', () => {
     expect(l).toContain('cartPage: resolve("/cart/")');
     expect(l).toContain('startCartButton(shopifyCart');
     expect(files.get('src/lib/siteorigin/styles/site.css')).toContain('.so-cart-drawer');
+    expect(files.get('src/lib/siteorigin/styles/site.css')).toContain(':where(.so-cart-drawer)::backdrop');
     for (const key of CART_TEXT_KEYS) expect(visitorText(files), key).toContain(`"${key}"`);
     // The public token may be in the website's pages; nothing else of the store is.
     expect(l).toContain(LIVE.publicToken);
