@@ -1596,6 +1596,22 @@
       0 1px 0 var(--border),
       0 6px 8px -6px color-mix(in srgb, var(--text) 22%, transparent);
   }
+  /* In dark the text colour is pale, so the shade would glow: a dark shade under a firmer hairline (Dialogs.css
+     .history-pinned). */
+  :where(:root[data-appearance='dark']) :is(.insp-image-pop-head.lifted, .insp-icon-head.lifted) {
+    box-shadow:
+      0 1px 0 var(--border-strong),
+      0 6px 8px -6px rgb(0 0 0 / 0.6);
+  }
+  :where(:root[data-appearance='dark']) .insp-icon-foot.lifted {
+    box-shadow:
+      0 -1px 0 var(--border-strong),
+      0 -6px 8px -6px rgb(0 0 0 / 0.6);
+  }
+  /* The pickers' thin scrollbars take the control edge in dark, where the hairline thumb is too faint to find. */
+  :where(:root[data-appearance='dark']) :is(.insp-page-list, .insp-pick-grid, .insp-icon-list) {
+    scrollbar-color: var(--border-control) transparent;
+  }
   .insp-image-pop .insp-pick-tile {
     position: relative;
     padding: 4px 4px 5px;

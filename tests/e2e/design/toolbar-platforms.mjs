@@ -132,8 +132,8 @@ for (const platform of PLATFORMS) {
       document.getElementById('design-caption-buttons')?.remove();
       const box = document.createElement('div');
       box.id = 'design-caption-buttons';
-      const ink = dark ? '#e7ecf4' : '#1c2742';
-      box.style.cssText = `position:fixed;right:0;top:0;z-index:2147483647;display:flex;pointer-events:none;background:${dark ? '#171c25' : '#f4f6f9'};color:${ink}`;
+      const ink = dark ? '#e7edf6' : '#1c2742';
+      box.style.cssText = `position:fixed;right:0;top:0;z-index:2147483647;display:flex;pointer-events:none;background:${dark ? '#191f2e' : '#f4f6f9'};color:${ink}`;
       const glyphs = [
         '<path d="M5 10.5h10" />',
         '<rect x="5.5" y="5.5" width="9" height="9" rx="1" />',

@@ -21,7 +21,7 @@ describe('editor appearance', () => {
     expect(editorScheme('system', true)).toBe('dark');
     expect(editorScheme('system', false)).toBe('light');
     expect(editorScheme(undefined, true)).toBe('dark');
-    expect(editorBackground('dark')).toBe('#11151c');
+    expect(editorBackground('dark')).toBe('#111621');
     expect(editorBackground('light')).toBe('#ebeff4');
   });
 

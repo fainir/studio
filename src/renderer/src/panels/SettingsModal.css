@@ -614,6 +614,16 @@
       inset 0 0 0 1px var(--border-control),
       var(--shadow-sm);
   }
+  /* In dark a segmented choice stands on --seg-face, a step above --raised (tokens.css). */
+  :where(:root[data-appearance='dark']) .settings-presets-track button[aria-pressed='true'] {
+    background: var(--seg-face);
+    box-shadow: var(--shadow-sm);
+  }
+  /* A tint darkens what is behind a box's controls: in dark their edge steps with it to keep 3:1 (primitives.css
+     .scope-note). */
+  :where(:root[data-appearance='dark']) :is(.settings-status.problem, .settings-key-problem, .dictation-slow) {
+    --border-control: var(--border-control-tinted);
+  }
   .settings-host {
     display: inline-block;
     max-width: 100%;
