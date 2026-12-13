@@ -167,7 +167,8 @@
   .np-facet .option-select-button {
     min-height: 30px;
     height: 30px;
-    padding: 0 8px 0 10px;
+    padding-block: 0;
+    padding-inline: 10px 8px;
     gap: 6px;
   }
   /* The finder's choices carry no mark: the empty slot for one would push the words off the button's start. */

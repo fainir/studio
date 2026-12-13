@@ -249,10 +249,13 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:Themes › Back to themes',
       'dialog:Themes › Start with <design>',
       'dialog:Themes › Install',
+      'dialog:Themes › Manage themes',
+      'item:ThemesView:Install theme from file…',
+      'item:ThemesView:*…',
       'dialog:Themes › Escape'
     ],
     outcome:
-      'On Welcome the Themes view is a place in the pane, the rail and the AI finder kept beside it, and a design opened from Home previews in place with Back going Home; over a project it is a dialog filling the window, the project staying as it was; a design opens its preview and Back returns to its card; Start with <design> opens New project on naming the site with that design and style, and the project made from it opens with the view gone; a theme with no designs is listed and installs from the view',
+      'On Welcome the Themes view is a place in the pane, the rail and the AI finder kept beside it, and a design opened from Home previews in place with Back going Home; over a project it is a dialog filling the window, the project staying as it was; a design opens its preview and Back returns to its card; Start with <design> opens New project on naming the site with that design and style, and the project made from it opens with the view gone; a theme with no designs is listed and installs from the view; Manage themes installs a theme from a file and opens App settings on Downloads',
     scenario: 'gallery catalogue fixture · none',
     proof: [
       { test: 'tests/e2e/themes-view.mjs', kind: 'e2e', step: 'Welcome’s rail opens Browse themes in the pane, the rail kept beside it' },
