@@ -183,7 +183,9 @@ function recordingNetwork(net: { fetch: Fetch; safeFetch: SafeFetch }) {
         answeredType !== undefined &&
         (typeRefused || (options.expect !== undefined && !options.expect.includes('empty')))
       ) {
-        log[at] = chain({ status: 200, responseHeaders: { 'content-type': answeredType }, bytes: Buffer.alloc(0) });
+        // A server that names no type for it (Apache for a HEIC) sent no header, and none is written.
+        const responseHeaders: Record<string, string> = answeredType ? { 'content-type': answeredType } : {};
+        log[at] = chain({ status: 200, responseHeaders, bytes: Buffer.alloc(0) });
         return got;
       }
       // A reply that came, as it came; a fetch that got none (a name not found, a connection refused) has none to keep.

@@ -1,0 +1,48 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/wp-json/wp/v2/posts",
+        "query": {
+          "per_page": "100",
+          "page": "1",
+          "_embed": "1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=UTF-8",
+          "link": "<https://blog.example.com/wp-json/>; rel=\"https://api.w.org/\"",
+          "x-wp-total": "24",
+          "x-wp-totalpages": "2"
+        },
+        "body": "bodies/repeat-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/wp-json/wp/v2/posts",
+        "query": {
+          "per_page": "100",
+          "page": "2",
+          "_embed": "1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=UTF-8",
+          "link": "<https://blog.example.com/wp-json/>; rel=\"https://api.w.org/\"",
+          "x-wp-total": "24",
+          "x-wp-totalpages": "2"
+        },
+        "body": "bodies/repeat-1.json"
+      }
+    }
+  ]
+}

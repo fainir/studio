@@ -1020,6 +1020,51 @@
           }
         }
       }
+    },
+    {
+      "path": "wordpress/blog",
+      "adapter": "wordpress",
+      "config": {
+        "url": "https://blog.example.com"
+      },
+      "expect": {
+        "entries": 12,
+        "changed": "12"
+      },
+      "variants": {
+        "repeat": {
+          "replies": "repeat.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "two records have the same ID"
+          }
+        },
+        "empty": {
+          "replies": "empty.json",
+          "expect": {
+            "code": "failed",
+            "refused": "the site sent no posts where it says it has 12"
+          }
+        },
+        "field-type": {
+          "replies": "field-type.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "has no title at title"
+          }
+        },
+        "deleted": {
+          "replies": "deleted.json",
+          "expect": {
+            "updated": [
+              "12"
+            ],
+            "unpublished": [
+              "16"
+            ]
+          }
+        }
+      }
     }
   ]
 }

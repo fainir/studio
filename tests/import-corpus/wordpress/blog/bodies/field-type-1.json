@@ -1,0 +1,3383 @@
+[
+  {
+    "id": 19,
+    "date": "2026-10-05T09:00:00",
+    "date_gmt": "2026-10-05T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/polytunnel/"
+    },
+    "modified": "2026-10-05T09:00:00",
+    "modified_gmt": "2026-10-05T09:00:00",
+    "slug": "polytunnel",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/polytunnel/",
+    "title": {
+      "rendered": "The polytunnel is up"
+    },
+    "content": {
+      "rendered": "\n<p class=\"wp-block-paragraph\">This post names a picture that isn&#8217;t there, so every import should say it&#8217;s missing:</p>\n\n\n\n<figure class=\"wp-block-image size-full\"><img decoding=\"async\" src=\"https://blog.example.com/wp-content/uploads/2026/12/polytunnel.jpg\" alt=\"The new polytunnel\"/></figure>\n",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "<p>This post names a picture that isn&#8217;t there, so every import should say it&#8217;s missing:</p>\n",
+      "protected": false
+    },
+    "author": 4,
+    "featured_media": 0,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": ""
+    },
+    "categories": [
+      2
+    ],
+    "tags": [
+      13
+    ],
+    "class_list": [
+      "post-19",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "hentry",
+      "category-growing",
+      "tag-polytunnel"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/19",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/4"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=19"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 0,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/19/revisions"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=19"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=19"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=19"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 4,
+          "name": "Kenji Watanabe",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/kenji-watanabe/",
+          "slug": "kenji-watanabe",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/4",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 2,
+            "link": "https://blog.example.com/notes/category/growing/",
+            "name": "Growing",
+            "slug": "growing",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/2",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=2"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        [
+          {
+            "id": 13,
+            "link": "https://blog.example.com/notes/tag/polytunnel/",
+            "name": "polytunnel",
+            "slug": "polytunnel",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/13",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=13"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    }
+  },
+  {
+    "id": 14,
+    "date": "2026-07-14T09:00:00",
+    "date_gmt": "2026-07-14T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/ete-en-fete-2026/"
+    },
+    "modified": "2026-07-14T09:00:00",
+    "modified_gmt": "2026-07-14T09:00:00",
+    "slug": "ete-en-fete-2026",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/ete-en-fete-2026/",
+    "title": {
+      "rendered": "Été en Fête"
+    },
+    "content": {
+      "rendered": "\n<p class=\"wp-block-paragraph\">A slug with spaces, accents and capitals: each platform makes its own address from it.</p>\n",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "<p>A slug with spaces, accents and capitals: each platform makes its own address from it.</p>\n",
+      "protected": false
+    },
+    "author": 2,
+    "featured_media": 0,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": ""
+    },
+    "categories": [
+      4
+    ],
+    "tags": [
+      9,
+      8
+    ],
+    "class_list": [
+      "post-14",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "hentry",
+      "category-events",
+      "tag-fete",
+      "tag-summer"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/14",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/2"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=14"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 0,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/14/revisions"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=14"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=14"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=14"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 2,
+          "name": "Ana Ruiz",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/ana-ruiz/",
+          "slug": "ana-ruiz",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/2",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 4,
+            "link": "https://blog.example.com/notes/category/events/",
+            "name": "Events",
+            "slug": "events",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/4",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=4"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        [
+          {
+            "id": 9,
+            "link": "https://blog.example.com/notes/tag/fete/",
+            "name": "Fête",
+            "slug": "fete",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/9",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=9"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          },
+          {
+            "id": 8,
+            "link": "https://blog.example.com/notes/tag/summer/",
+            "name": "summer",
+            "slug": "summer",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/8",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=8"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    }
+  },
+  {
+    "id": 15,
+    "date": "2026-06-02T09:00:00",
+    "date_gmt": "2026-06-02T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/garden-notes-arabic/"
+    },
+    "modified": "2026-06-02T09:00:00",
+    "modified_gmt": "2026-06-02T09:00:00",
+    "slug": "garden-notes-arabic",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/garden-notes-arabic/",
+    "title": {
+      "rendered": "ملاحظات من الحديقة"
+    },
+    "content": {
+      "rendered": "\n<p class=\"wp-block-paragraph\">زرعنا الطماطم والخيار في الأحواض الستة هذا الربيع. شكراً لكل المتطوعين الذين ساعدوا يوم السبت.</p>\n\n\n\n<p class=\"wp-block-paragraph\">תודה לכל המתנדבים שעזרו בשבת.</p>\n\n\n\n<p class=\"wp-block-paragraph\">The beds are numbered 1 to 6: الحوض 3 هو الأكبر، and bed 6 gets the most sun.</p>\n",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "<p>زرعنا الطماطم والخيار في الأحواض الستة هذا الربيع.</p>\n",
+      "protected": false
+    },
+    "author": 2,
+    "featured_media": 0,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": ""
+    },
+    "categories": [
+      5
+    ],
+    "tags": [
+      10
+    ],
+    "class_list": [
+      "post-15",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "hentry",
+      "category-community",
+      "tag-languages"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/15",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/2"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=15"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 0,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/15/revisions"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=15"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=15"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=15"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 2,
+          "name": "Ana Ruiz",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/ana-ruiz/",
+          "slug": "ana-ruiz",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/2",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 5,
+            "link": "https://blog.example.com/notes/category/community/",
+            "name": "Community",
+            "slug": "community",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/5",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=5"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        [
+          {
+            "id": 10,
+            "link": "https://blog.example.com/notes/tag/languages/",
+            "name": "languages",
+            "slug": "languages",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/10",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=10"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    }
+  },
+  {
+    "id": 21,
+    "date": "2026-05-20T09:00:00",
+    "date_gmt": "2026-05-20T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/planting-day-video/"
+    },
+    "modified": "2026-05-20T09:00:00",
+    "modified_gmt": "2026-05-20T09:00:00",
+    "slug": "planting-day-video",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/planting-day-video/",
+    "title": {
+      "rendered": "Planting day on video"
+    },
+    "content": {
+      "rendered": "\n<p class=\"wp-block-paragraph\">Kenji filmed the whole of planting day. Here is the short version:</p>\n\n\n\n<figure class=\"wp-block-embed is-type-video is-provider-youtube wp-block-embed-youtube wp-embed-aspect-16-9 wp-has-aspect-ratio\"><div class=\"wp-block-embed__wrapper\">\n<iframe loading=\"lazy\" title=\"Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film\" width=\"500\" height=\"281\" src=\"https://www.youtube.com/embed/aqz-KE-bpKQ?feature=oembed\" frameborder=\"0\" allow=\"accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share\" referrerpolicy=\"strict-origin-when-cross-origin\" allowfullscreen></iframe>\n</div></figure>\n\n\n\n<p class=\"wp-block-paragraph\">And the time-lapse of the beds filling up:</p>\n\n\n\n<figure class=\"wp-block-embed is-type-video is-provider-vimeo wp-block-embed-vimeo wp-embed-aspect-16-9 wp-has-aspect-ratio\"><div class=\"wp-block-embed__wrapper\">\n<iframe loading=\"lazy\" title=\"The New Vimeo Player (You Know, For Videos)\" src=\"https://player.vimeo.com/video/76979871?dnt=1&amp;app_id=122963\" width=\"500\" height=\"281\" frameborder=\"0\" allow=\"autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share\" referrerpolicy=\"strict-origin-when-cross-origin\"></iframe>\n</div></figure>\n\n\n\n<p class=\"wp-block-paragraph\">The garden is at the end of Hill Lane, past the allotments:</p>\n\n\n\n<iframe loading=\"lazy\" src=\"https://www.openstreetmap.org/export/embed.html?bbox=-0.1300%2C51.5000%2C-0.1200%2C51.5050&amp;layer=mapnik\" title=\"Map of the garden\" width=\"600\" height=\"400\"></iframe>\n",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "<p>Kenji filmed the whole of planting day. Here is the short version: And the time-lapse of the beds filling up: The garden is at the end of Hill Lane, past the allotments:</p>\n",
+      "protected": false
+    },
+    "author": 4,
+    "featured_media": 0,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": ""
+    },
+    "categories": [
+      4
+    ],
+    "tags": [
+      15
+    ],
+    "class_list": [
+      "post-21",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "hentry",
+      "category-events",
+      "tag-video"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/21",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/4"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=21"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 0,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/21/revisions"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=21"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=21"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=21"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 4,
+          "name": "Kenji Watanabe",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/kenji-watanabe/",
+          "slug": "kenji-watanabe",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/4",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 4,
+            "link": "https://blog.example.com/notes/category/events/",
+            "name": "Events",
+            "slug": "events",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/4",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=4"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        [
+          {
+            "id": 15,
+            "link": "https://blog.example.com/notes/tag/video/",
+            "name": "video",
+            "slug": "video",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/15",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=15"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    }
+  },
+  {
+    "id": 24,
+    "date": "2026-04-12T09:00:00",
+    "date_gmt": "2026-04-12T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/spring-planting/"
+    },
+    "modified": "2026-04-12T09:00:00",
+    "modified_gmt": "2026-04-12T09:00:00",
+    "slug": "spring-planting",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/spring-planting/",
+    "title": {
+      "rendered": "Spring planting at the Hillside garden"
+    },
+    "content": {
+      "rendered": "\n<p class=\"wp-block-paragraph\">The last frost came late this year, so we planted in <strong>two rounds</strong>: hardy crops in April, tender ones in May.</p>\n\n\n\n<figure class=\"wp-block-image size-full\"><img loading=\"lazy\" decoding=\"async\" width=\"1280\" height=\"720\" src=\"https://blog.example.com/wp-content/uploads/2026/12/beds.jpg\" alt=\"Six raised beds after the first round of planting\" class=\"wp-image-5\" srcset=\"https://blog.example.com/wp-content/uploads/2026/12/beds.jpg 1280w, https://blog.example.com/wp-content/uploads/2026/12/beds-300x169.jpg 300w, https://blog.example.com/wp-content/uploads/2026/12/beds-1024x576.jpg 1024w, https://blog.example.com/wp-content/uploads/2026/12/beds-768x432.jpg 768w\" sizes=\"auto, (max-width: 1280px) 100vw, 1280px\" /><figcaption class=\"wp-element-caption\">The beds after the first round</figcaption></figure>\n\n\n\n<h2 class=\"wp-block-heading\">What went in first</h2>\n\n\n\n<ul class=\"wp-block-list\">\n<li>Peas and broad beans, straight into the ground</li>\n\n\n\n<li>Onion sets, 10 cm apart\n\n<ul class=\"wp-block-list\">\n<li>red onions in bed 2</li>\n\n\n\n<li>white onions in bed 4</li>\n</ul>\n\n</li>\n\n\n\n<li>Lettuce under fleece</li>\n</ul>\n\n\n\n<h2 class=\"wp-block-heading\">The second round</h2>\n\n\n\n<p class=\"wp-block-paragraph\">Tomatoes and squash waited in the greenhouse at 18 °C until the middle of May.</p>\n\n\n\n<ol class=\"wp-block-list\">\n<li>Harden them off for a week.</li>\n\n\n\n<li>Plant deep, up to the first leaves.</li>\n\n\n\n<li>Water in well, then leave them for two days.</li>\n</ol>\n\n\n\n<figure class=\"wp-block-image size-full\"><img loading=\"lazy\" decoding=\"async\" width=\"1600\" height=\"900\" src=\"https://blog.example.com/wp-content/uploads/2026/12/greenhouse.webp\" alt=\"Seedlings on the greenhouse bench\" class=\"wp-image-7\" srcset=\"https://blog.example.com/wp-content/uploads/2026/12/greenhouse.webp 1600w, https://blog.example.com/wp-content/uploads/2026/12/greenhouse-300x169.webp 300w, https://blog.example.com/wp-content/uploads/2026/12/greenhouse-1024x576.webp 1024w, https://blog.example.com/wp-content/uploads/2026/12/greenhouse-768x432.webp 768w, https://blog.example.com/wp-content/uploads/2026/12/greenhouse-1536x864.webp 1536w\" sizes=\"auto, (max-width: 1600px) 100vw, 1600px\" /></figure>\n\n\n\n<h3 class=\"wp-block-heading\">Spacing</h3>\n\n\n\n<figure class=\"wp-block-table\"><table class=\"has-fixed-layout\"><thead><tr><th>Crop</th><th class=\"has-text-align-right\" data-align=\"right\">Spacing</th><th class=\"has-text-align-center\" data-align=\"center\">Rows</th></tr></thead><tbody><tr><td>Tomatoes</td><td class=\"has-text-align-right\" data-align=\"right\">60 cm</td><td class=\"has-text-align-center\" data-align=\"center\">2</td></tr><tr><td>Squash</td><td class=\"has-text-align-right\" data-align=\"right\">90 cm</td><td class=\"has-text-align-center\" data-align=\"center\">1</td></tr><tr><td>Beans</td><td class=\"has-text-align-right\" data-align=\"right\">20 cm</td><td class=\"has-text-align-center\" data-align=\"center\">3</td></tr></tbody></table></figure>\n\n\n\n<blockquote class=\"wp-block-quote is-layout-flow wp-block-quote-is-layout-flow\">\n<p class=\"wp-block-paragraph\">Never trust an April sky.</p>\n\n\n\n<p class=\"wp-block-paragraph\">— our neighbour, every year</p>\n</blockquote>\n\n\n\n<p class=\"wp-block-paragraph\">For the watering timer we used this setting:</p>\n\n\n\n<pre class=\"wp-block-code\"><code>start = 06:00\nevery = 48h  ; skip when rain &gt; 5 mm</code></pre>\n\n\n\n<p class=\"wp-block-paragraph\">Everything we dug out went on the heap: see <a href=\"/notes/compost-heap/\">Starting a compost heap</a>.</p>\n",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "<p>The last frost came late this year, so we planted in two rounds.</p>\n",
+      "protected": false
+    },
+    "author": 2,
+    "featured_media": 5,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": ""
+    },
+    "categories": [
+      2,
+      3
+    ],
+    "tags": [
+      19,
+      20,
+      17
+    ],
+    "class_list": [
+      "post-24",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "has-post-thumbnail",
+      "hentry",
+      "category-growing",
+      "category-vegetables",
+      "tag-spring",
+      "tag-tomatoes",
+      "tag-volunteers"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/24",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/2"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=24"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 0,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/24/revisions"
+        }
+      ],
+      "wp:featuredmedia": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/media/5"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=24"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=24"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=24"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 2,
+          "name": "Ana Ruiz",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/ana-ruiz/",
+          "slug": "ana-ruiz",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/2",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:featuredmedia": [
+        {
+          "id": 5,
+          "date": "2026-12-12T14:43:13",
+          "slug": "beds",
+          "type": "attachment",
+          "link": "https://blog.example.com/beds/",
+          "title": {
+            "rendered": "beds"
+          },
+          "author": 0,
+          "featured_media": 0,
+          "caption": {
+            "rendered": ""
+          },
+          "alt_text": "Six raised beds after the first round of planting",
+          "media_type": "image",
+          "mime_type": "image/jpeg",
+          "media_details": {
+            "width": 1280,
+            "height": 720,
+            "file": "2026/12/beds.jpg",
+            "filesize": 11433,
+            "sizes": {
+              "medium": {
+                "file": "beds-300x169.jpg",
+                "width": 300,
+                "height": 169,
+                "filesize": 3755,
+                "mime_type": "image/jpeg",
+                "source_url": "https://blog.example.com/wp-content/uploads/2026/12/beds-300x169.jpg"
+              },
+              "large": {
+                "file": "beds-1024x576.jpg",
+                "width": 1024,
+                "height": 576,
+                "filesize": 16912,
+                "mime_type": "image/jpeg",
+                "source_url": "https://blog.example.com/wp-content/uploads/2026/12/beds-1024x576.jpg"
+              },
+              "thumbnail": {
+                "file": "beds-150x150.jpg",
+                "width": 150,
+                "height": 150,
+                "filesize": 2117,
+                "mime_type": "image/jpeg",
+                "source_url": "https://blog.example.com/wp-content/uploads/2026/12/beds-150x150.jpg"
+              },
+              "medium_large": {
+                "file": "beds-768x432.jpg",
+                "width": 768,
+                "height": 432,
+                "filesize": 12842,
+                "mime_type": "image/jpeg",
+                "source_url": "https://blog.example.com/wp-content/uploads/2026/12/beds-768x432.jpg"
+              },
+              "full": {
+                "file": "beds.jpg",
+                "width": 1280,
+                "height": 720,
+                "mime_type": "image/jpeg",
+                "source_url": "https://blog.example.com/wp-content/uploads/2026/12/beds.jpg"
+              }
+            },
+            "image_meta": {
+              "aperture": "0",
+              "credit": "",
+              "camera": "",
+              "caption": "",
+              "created_timestamp": "0",
+              "copyright": "",
+              "focal_length": "0",
+              "iso": "0",
+              "shutter_speed": "0",
+              "title": "",
+              "orientation": "0",
+              "keywords": [],
+              "alt": ""
+            }
+          },
+          "source_url": "https://blog.example.com/wp-content/uploads/2026/12/beds.jpg",
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/media/5",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/media"
+              }
+            ],
+            "about": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/types/attachment"
+              }
+            ],
+            "replies": [
+              {
+                "embeddable": true,
+                "href": "https://blog.example.com/wp-json/wp/v2/comments?post=5"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 2,
+            "link": "https://blog.example.com/notes/category/growing/",
+            "name": "Growing",
+            "slug": "growing",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/2",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=2"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          },
+          {
+            "id": 3,
+            "link": "https://blog.example.com/notes/category/growing/vegetables/",
+            "name": "Vegetables",
+            "slug": "vegetables",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/3",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "up": [
+                {
+                  "embeddable": true,
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/2"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=3"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        [
+          {
+            "id": 19,
+            "link": "https://blog.example.com/notes/tag/spring/",
+            "name": "spring",
+            "slug": "spring",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/19",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=19"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          },
+          {
+            "id": 20,
+            "link": "https://blog.example.com/notes/tag/tomatoes/",
+            "name": "tomatoes",
+            "slug": "tomatoes",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/20",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=20"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          },
+          {
+            "id": 17,
+            "link": "https://blog.example.com/notes/tag/volunteers/",
+            "name": "volunteers",
+            "slug": "volunteers",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/17",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=17"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    }
+  },
+  {
+    "id": 25,
+    "date": "2026-03-28T09:00:00",
+    "date_gmt": "2026-03-28T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/spring-sowing-japanese/"
+    },
+    "modified": "2026-03-28T09:00:00",
+    "modified_gmt": "2026-03-28T09:00:00",
+    "slug": "spring-sowing-japanese",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/spring-sowing-japanese/",
+    "title": {
+      "rendered": "春の種まき"
+    },
+    "content": {
+      "rendered": "\n<p class=\"wp-block-paragraph\">今年は三月の終わりに種をまきました。トマト、きゅうり、なすを育てています。</p>\n\n\n\n<p class=\"wp-block-paragraph\">The same words in the other languages our volunteers speak:</p>\n\n\n\n<ul class=\"wp-block-list\">\n<li>Ντομάτες και αγγούρια.</li>\n\n\n\n<li>Помидоры и огурцы.</li>\n\n\n\n<li>番茄和黄瓜。</li>\n\n\n\n<li>토마토와 오이.</li>\n</ul>\n",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "<p>今年は三月の終わりに種をまきました。トマト、きゅうり、なすを育てています。 The same words in the other languages our volunteers speak: Ντομάτες και αγγούρια. Помидоры и огурцы. 番茄和黄瓜。 토마토와 오이.</p>\n",
+      "protected": false
+    },
+    "author": 4,
+    "featured_media": 0,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": ""
+    },
+    "categories": [
+      2
+    ],
+    "tags": [
+      10,
+      19
+    ],
+    "class_list": [
+      "post-25",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "hentry",
+      "category-growing",
+      "tag-languages",
+      "tag-spring"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/25",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/4"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=25"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 0,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/25/revisions"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=25"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=25"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=25"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 4,
+          "name": "Kenji Watanabe",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/kenji-watanabe/",
+          "slug": "kenji-watanabe",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/4",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 2,
+            "link": "https://blog.example.com/notes/category/growing/",
+            "name": "Growing",
+            "slug": "growing",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/2",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=2"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        [
+          {
+            "id": 10,
+            "link": "https://blog.example.com/notes/tag/languages/",
+            "name": "languages",
+            "slug": "languages",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/10",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=10"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          },
+          {
+            "id": 19,
+            "link": "https://blog.example.com/notes/tag/spring/",
+            "name": "spring",
+            "slug": "spring",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/19",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=19"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    }
+  },
+  {
+    "id": 12,
+    "date": "2026-03-03T09:00:00",
+    "date_gmt": "2026-03-03T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/compost-heap/"
+    },
+    "modified": "2026-12-13T09:24:58",
+    "modified_gmt": "2026-12-13T09:24:58",
+    "slug": "compost-heap",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/compost-heap/",
+    "title": {
+      "text": "Starting a compost heap"
+    },
+    "content": {
+      "rendered": "\n<p class=\"wp-block-paragraph\">A heap needs three things: <em>greens</em>, <em>browns</em> and <s>a lot of</s> some patience.<sup data-fn=\"f656d6b8-57e4-40d2-b130-a63a10ef0b41\" class=\"fn\"><a href=\"#f656d6b8-57e4-40d2-b130-a63a10ef0b41\" id=\"f656d6b8-57e4-40d2-b130-a63a10ef0b41-link\">1</a></sup></p>\n\n\n\n<figure class=\"wp-block-image size-full\"><img loading=\"lazy\" decoding=\"async\" width=\"800\" height=\"600\" src=\"https://blog.example.com/wp-content/uploads/2026/12/compost-layers.png\" alt=\"How a heap is layered: greens on top, browns below, compost at the bottom\" class=\"wp-image-6\" srcset=\"https://blog.example.com/wp-content/uploads/2026/12/compost-layers.png 800w, https://blog.example.com/wp-content/uploads/2026/12/compost-layers-300x225.png 300w, https://blog.example.com/wp-content/uploads/2026/12/compost-layers-768x576.png 768w\" sizes=\"auto, (max-width: 800px) 100vw, 800px\" /></figure>\n\n\n\n<p class=\"wp-block-paragraph\">Greens are wet and rich in nitrogen: grass cuttings, peelings, coffee grounds. Browns are dry: cardboard, straw, fallen leaves. Keep them about half and half, and turn the heap every few weeks with a fork.<sup data-fn=\"ebb6195d-0a96-4b5f-b4bd-083beca974c2\" class=\"fn\"><a href=\"#ebb6195d-0a96-4b5f-b4bd-083beca974c2\" id=\"ebb6195d-0a96-4b5f-b4bd-083beca974c2-link\">2</a></sup></p>\n\n\n\n<p class=\"wp-block-paragraph\">Run <code>heap --turn</code> in your head every Sunday, and the compost is ready by the time we start <a href=\"/notes/spring-planting/\">the spring planting</a>.</p>\n\n\n<ol class=\"wp-block-footnotes\"><li id=\"f656d6b8-57e4-40d2-b130-a63a10ef0b41\">Six months in summer, closer to a year over winter. <a href=\"#f656d6b8-57e4-40d2-b130-a63a10ef0b41-link\" aria-label=\"Jump to footnote reference 1\">↩︎</a></li><li id=\"ebb6195d-0a96-4b5f-b4bd-083beca974c2\">A garden fork, not a pitchfork: the tines are shorter and stronger. <a href=\"#ebb6195d-0a96-4b5f-b4bd-083beca974c2-link\" aria-label=\"Jump to footnote reference 2\">↩︎</a></li></ol>",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "<p>Greens, browns and patience.</p>\n",
+      "protected": false
+    },
+    "author": 3,
+    "featured_media": 0,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": "[{\"id\":\"f656d6b8-57e4-40d2-b130-a63a10ef0b41\",\"content\":\"Six months in summer, closer to a year over winter.\"},{\"id\":\"ebb6195d-0a96-4b5f-b4bd-083beca974c2\",\"content\":\"A garden fork, not a pitchfork: the tines are shorter and stronger.\"}]"
+    },
+    "categories": [
+      2
+    ],
+    "tags": [
+      6,
+      7
+    ],
+    "class_list": [
+      "post-12",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "hentry",
+      "category-growing",
+      "tag-compost",
+      "tag-how-to"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/12",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/3"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=12"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 2,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/12/revisions"
+        }
+      ],
+      "predecessor-version": [
+        {
+          "id": 34,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/12/revisions/34"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=12"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=12"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=12"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 3,
+          "name": "Sam Lee",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/sam-lee/",
+          "slug": "sam-lee",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/1f6bcfd519d8bc48ceff482dc25a471bfc01156f0f7ad5832027b987b3438cc8?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/1f6bcfd519d8bc48ceff482dc25a471bfc01156f0f7ad5832027b987b3438cc8?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/1f6bcfd519d8bc48ceff482dc25a471bfc01156f0f7ad5832027b987b3438cc8?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/3",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 2,
+            "link": "https://blog.example.com/notes/category/growing/",
+            "name": "Growing",
+            "slug": "growing",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/2",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=2"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        [
+          {
+            "id": 6,
+            "link": "https://blog.example.com/notes/tag/compost/",
+            "name": "compost",
+            "slug": "compost",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/6",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=6"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          },
+          {
+            "id": 7,
+            "link": "https://blog.example.com/notes/tag/how-to/",
+            "name": "how-to",
+            "slug": "how-to",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/7",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=7"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    }
+  },
+  {
+    "id": 13,
+    "date": "2026-02-01T09:00:00",
+    "date_gmt": "2026-02-01T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/nothing-to-say-yet/"
+    },
+    "modified": "2026-02-01T09:00:00",
+    "modified_gmt": "2026-02-01T09:00:00",
+    "slug": "nothing-to-say-yet",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/nothing-to-say-yet/",
+    "title": {
+      "rendered": "Nothing to say yet"
+    },
+    "content": {
+      "rendered": "",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "",
+      "protected": false
+    },
+    "author": 3,
+    "featured_media": 0,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": ""
+    },
+    "categories": [
+      5
+    ],
+    "tags": [],
+    "class_list": [
+      "post-13",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "hentry",
+      "category-community"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/13",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/3"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=13"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 0,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/13/revisions"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=13"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=13"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=13"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 3,
+          "name": "Sam Lee",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/sam-lee/",
+          "slug": "sam-lee",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/1f6bcfd519d8bc48ceff482dc25a471bfc01156f0f7ad5832027b987b3438cc8?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/1f6bcfd519d8bc48ceff482dc25a471bfc01156f0f7ad5832027b987b3438cc8?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/1f6bcfd519d8bc48ceff482dc25a471bfc01156f0f7ad5832027b987b3438cc8?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/3",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 5,
+            "link": "https://blog.example.com/notes/category/community/",
+            "name": "Community",
+            "slug": "community",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/5",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=5"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        []
+      ]
+    }
+  },
+  {
+    "id": 17,
+    "date": "2026-01-18T09:00:00",
+    "date_gmt": "2026-01-18T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/a-year-in-the-shed-notebook/"
+    },
+    "modified": "2026-01-18T09:00:00",
+    "modified_gmt": "2026-01-18T09:00:00",
+    "slug": "a-year-in-the-shed-notebook",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/a-year-in-the-shed-notebook/",
+    "title": {
+      "rendered": "What we learned from a whole year of keeping a notebook in the shed, writing down every sowing, every frost, every slug and every harvest, and then reading it back on a wet January afternoon with a pot of tea and far too many biscuits"
+    },
+    "content": {
+      "rendered": "\n<p class=\"wp-block-paragraph\">A title this long tests how each platform cuts, wraps or refuses one. The post itself is short: keep a notebook.</p>\n",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "<p>A title this long tests how each platform cuts, wraps or refuses one. The post itself is short: keep a notebook.</p>\n",
+      "protected": false
+    },
+    "author": 2,
+    "featured_media": 0,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": ""
+    },
+    "categories": [
+      2
+    ],
+    "tags": [
+      12
+    ],
+    "class_list": [
+      "post-17",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "hentry",
+      "category-growing",
+      "tag-notebook"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/17",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/2"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=17"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 0,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/17/revisions"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=17"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=17"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=17"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 2,
+          "name": "Ana Ruiz",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/ana-ruiz/",
+          "slug": "ana-ruiz",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/2",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 2,
+            "link": "https://blog.example.com/notes/category/growing/",
+            "name": "Growing",
+            "slug": "growing",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/2",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=2"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        [
+          {
+            "id": 12,
+            "link": "https://blog.example.com/notes/tag/notebook/",
+            "name": "notebook",
+            "slug": "notebook",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/12",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=12"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    }
+  },
+  {
+    "id": 22,
+    "date": "2025-11-15T09:00:00",
+    "date_gmt": "2025-11-15T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/seed-swap/"
+    },
+    "modified": "2025-11-15T09:00:00",
+    "modified_gmt": "2025-11-15T09:00:00",
+    "slug": "seed-swap",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/seed-swap/",
+    "title": {
+      "rendered": "Thank you for the seed swap"
+    },
+    "content": {
+      "rendered": "\n<p class=\"wp-block-paragraph\">Forty people came to the seed swap and took home more than two hundred packets. These four went fastest:</p>\n\n\n\n<figure class=\"wp-block-gallery has-nested-images columns-default is-cropped wp-block-gallery-1 is-layout-flex wp-block-gallery-is-layout-flex\">\n<figure class=\"wp-block-image size-full\"><img loading=\"lazy\" decoding=\"async\" width=\"600\" height=\"800\" data-id=\"11\" src=\"https://blog.example.com/wp-content/uploads/2026/12/packet-tomato.jpg\" alt=\"Tomato seeds\" class=\"wp-image-11\" srcset=\"https://blog.example.com/wp-content/uploads/2026/12/packet-tomato.jpg 600w, https://blog.example.com/wp-content/uploads/2026/12/packet-tomato-225x300.jpg 225w\" sizes=\"auto, (max-width: 600px) 100vw, 600px\" /></figure>\n\n\n\n<figure class=\"wp-block-image size-full\"><img loading=\"lazy\" decoding=\"async\" width=\"600\" height=\"800\" data-id=\"9\" src=\"https://blog.example.com/wp-content/uploads/2026/12/packet-pea.webp\" alt=\"Pea seeds\" class=\"wp-image-9\" srcset=\"https://blog.example.com/wp-content/uploads/2026/12/packet-pea.webp 600w, https://blog.example.com/wp-content/uploads/2026/12/packet-pea-225x300.webp 225w\" sizes=\"auto, (max-width: 600px) 100vw, 600px\" /></figure>\n\n\n\n<figure class=\"wp-block-image size-full\"><img loading=\"lazy\" decoding=\"async\" width=\"600\" height=\"800\" data-id=\"10\" src=\"https://blog.example.com/wp-content/uploads/2026/12/packet-squash.png\" alt=\"Squash seeds\" class=\"wp-image-10\" srcset=\"https://blog.example.com/wp-content/uploads/2026/12/packet-squash.png 600w, https://blog.example.com/wp-content/uploads/2026/12/packet-squash-225x300.png 225w\" sizes=\"auto, (max-width: 600px) 100vw, 600px\" /></figure>\n\n\n\n<figure class=\"wp-block-image size-full\"><img decoding=\"async\" data-id=\"8\" src=\"https://blog.example.com/wp-content/uploads/2026/12/packet-bean.heic\" alt=\"Bean seeds\" class=\"wp-image-8\"/></figure>\n</figure>\n\n\n\n<p class=\"wp-block-paragraph\">Bring your saved seeds to the next one in March.</p>\n",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "<p>Forty people, two hundred packets and one very full table.</p>\n",
+      "protected": false
+    },
+    "author": 2,
+    "featured_media": 11,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": ""
+    },
+    "categories": [
+      5,
+      4
+    ],
+    "tags": [
+      16,
+      17
+    ],
+    "class_list": [
+      "post-22",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "has-post-thumbnail",
+      "hentry",
+      "category-community",
+      "category-events",
+      "tag-seeds",
+      "tag-volunteers"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/22",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/2"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=22"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 0,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/22/revisions"
+        }
+      ],
+      "wp:featuredmedia": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/media/11"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=22"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=22"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=22"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 2,
+          "name": "Ana Ruiz",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/ana-ruiz/",
+          "slug": "ana-ruiz",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/4d4244344db74ef64bce72972ef1e106d310d4dcb577d7171cdd4ee8b5ecdece?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/2",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:featuredmedia": [
+        {
+          "id": 11,
+          "date": "2026-12-12T14:43:14",
+          "slug": "packet-tomato",
+          "type": "attachment",
+          "link": "https://blog.example.com/packet-tomato/",
+          "title": {
+            "rendered": "packet-tomato"
+          },
+          "author": 0,
+          "featured_media": 0,
+          "caption": {
+            "rendered": ""
+          },
+          "alt_text": "Tomato seeds",
+          "media_type": "image",
+          "mime_type": "image/jpeg",
+          "media_details": {
+            "width": 600,
+            "height": 800,
+            "file": "2026/12/packet-tomato.jpg",
+            "filesize": 9938,
+            "sizes": {
+              "medium": {
+                "file": "packet-tomato-225x300.jpg",
+                "width": 225,
+                "height": 300,
+                "filesize": 5159,
+                "mime_type": "image/jpeg",
+                "source_url": "https://blog.example.com/wp-content/uploads/2026/12/packet-tomato-225x300.jpg"
+              },
+              "thumbnail": {
+                "file": "packet-tomato-150x150.jpg",
+                "width": 150,
+                "height": 150,
+                "filesize": 2636,
+                "mime_type": "image/jpeg",
+                "source_url": "https://blog.example.com/wp-content/uploads/2026/12/packet-tomato-150x150.jpg"
+              },
+              "full": {
+                "file": "packet-tomato.jpg",
+                "width": 600,
+                "height": 800,
+                "mime_type": "image/jpeg",
+                "source_url": "https://blog.example.com/wp-content/uploads/2026/12/packet-tomato.jpg"
+              }
+            },
+            "image_meta": {
+              "aperture": "0",
+              "credit": "",
+              "camera": "",
+              "caption": "",
+              "created_timestamp": "0",
+              "copyright": "",
+              "focal_length": "0",
+              "iso": "0",
+              "shutter_speed": "0",
+              "title": "",
+              "orientation": "0",
+              "keywords": [],
+              "alt": ""
+            }
+          },
+          "source_url": "https://blog.example.com/wp-content/uploads/2026/12/packet-tomato.jpg",
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/media/11",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/media"
+              }
+            ],
+            "about": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/types/attachment"
+              }
+            ],
+            "replies": [
+              {
+                "embeddable": true,
+                "href": "https://blog.example.com/wp-json/wp/v2/comments?post=11"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 5,
+            "link": "https://blog.example.com/notes/category/community/",
+            "name": "Community",
+            "slug": "community",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/5",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=5"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          },
+          {
+            "id": 4,
+            "link": "https://blog.example.com/notes/category/events/",
+            "name": "Events",
+            "slug": "events",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/4",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=4"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        [
+          {
+            "id": 16,
+            "link": "https://blog.example.com/notes/tag/seeds/",
+            "name": "seeds",
+            "slug": "seeds",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/16",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=16"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          },
+          {
+            "id": 17,
+            "link": "https://blog.example.com/notes/tag/volunteers/",
+            "name": "volunteers",
+            "slug": "volunteers",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/17",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=17"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    }
+  },
+  {
+    "id": 20,
+    "date": "2025-10-02T09:00:00",
+    "date_gmt": "2025-10-02T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/new-logo/"
+    },
+    "modified": "2025-10-02T09:00:00",
+    "modified_gmt": "2025-10-02T09:00:00",
+    "slug": "new-logo",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/new-logo/",
+    "title": {
+      "rendered": "We have a logo"
+    },
+    "content": {
+      "rendered": "\n<p class=\"wp-block-paragraph\">Our new logo is drawn as an SVG, so it stays sharp at any size:</p>\n\n\n\n<figure class=\"wp-block-image size-full\"><img decoding=\"async\" src=\"https://blog.example.com/wp-content/uploads/2026/12/logo.svg\" alt=\"The Hillside Notes logo: a hill and a seedling\"/></figure>\n",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "<p>Our new logo is drawn as an SVG, so it stays sharp at any size:</p>\n",
+      "protected": false
+    },
+    "author": 4,
+    "featured_media": 0,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": ""
+    },
+    "categories": [
+      5
+    ],
+    "tags": [
+      14
+    ],
+    "class_list": [
+      "post-20",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "hentry",
+      "category-community",
+      "tag-news"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/20",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/4"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=20"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 0,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/20/revisions"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=20"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=20"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=20"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 4,
+          "name": "Kenji Watanabe",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/kenji-watanabe/",
+          "slug": "kenji-watanabe",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/453823f49d19b84479a866b14f2f61e695d39d1e0c2d451b70a6f706c93ada2b?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/4",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 5,
+            "link": "https://blog.example.com/notes/category/community/",
+            "name": "Community",
+            "slug": "community",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/5",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=5"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        [
+          {
+            "id": 14,
+            "link": "https://blog.example.com/notes/tag/news/",
+            "name": "news",
+            "slug": "news",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/14",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=14"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    }
+  },
+  {
+    "id": 16,
+    "date": "2025-09-27T09:00:00",
+    "date_gmt": "2025-09-27T09:00:00",
+    "guid": {
+      "rendered": "https://blog.example.com/notes/harvest-supper/"
+    },
+    "modified": "2026-12-13T09:24:59",
+    "modified_gmt": "2026-12-13T09:24:59",
+    "slug": "harvest-supper",
+    "status": "publish",
+    "type": "post",
+    "link": "https://blog.example.com/notes/harvest-supper/",
+    "title": {
+      "rendered": "Tomatoes 🍅, crème brûlée and café at the harvest supper"
+    },
+    "content": {
+      "rendered": "\n<p class=\"wp-block-paragraph\">The title spells <em>crème</em>, <em>brûlée</em> and <em>café</em> with combining accents; this line spells them with the accented letters themselves.</p>\n\n\n\n<p class=\"wp-block-paragraph\">The Okafor family 👨‍👩‍👧‍👦 brought four pies 🥧🥧🥧🥧, and our friends from 🇯🇵 and 🇳🇬 brought the rice. 👍🏽</p>\n",
+      "protected": false
+    },
+    "excerpt": {
+      "rendered": "<p>The title spells crème, brûlée and café with combining accents; this line spells them with the accented letters themselves. The Okafor family 👨‍👩‍👧‍👦 brought four pies 🥧🥧🥧🥧, and our friends from 🇯🇵 and 🇳🇬 brought the rice. 👍🏽</p>\n",
+      "protected": false
+    },
+    "author": 3,
+    "featured_media": 0,
+    "comment_status": "open",
+    "ping_status": "open",
+    "sticky": false,
+    "template": "",
+    "format": "standard",
+    "meta": {
+      "footnotes": ""
+    },
+    "categories": [
+      4
+    ],
+    "tags": [
+      11
+    ],
+    "class_list": [
+      "post-16",
+      "post",
+      "type-post",
+      "status-publish",
+      "format-standard",
+      "hentry",
+      "category-events",
+      "tag-food"
+    ],
+    "_links": {
+      "self": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/16",
+          "targetHints": {
+            "allow": [
+              "GET"
+            ]
+          }
+        }
+      ],
+      "collection": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/posts"
+        }
+      ],
+      "about": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/types/post"
+        }
+      ],
+      "author": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/users/3"
+        }
+      ],
+      "replies": [
+        {
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/comments?post=16"
+        }
+      ],
+      "version-history": [
+        {
+          "count": 1,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/16/revisions"
+        }
+      ],
+      "predecessor-version": [
+        {
+          "id": 33,
+          "href": "https://blog.example.com/wp-json/wp/v2/posts/16/revisions/33"
+        }
+      ],
+      "wp:attachment": [
+        {
+          "href": "https://blog.example.com/wp-json/wp/v2/media?parent=16"
+        }
+      ],
+      "wp:term": [
+        {
+          "taxonomy": "category",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/categories?post=16"
+        },
+        {
+          "taxonomy": "post_tag",
+          "embeddable": true,
+          "href": "https://blog.example.com/wp-json/wp/v2/tags?post=16"
+        }
+      ],
+      "curies": [
+        {
+          "name": "wp",
+          "href": "https://api.w.org/{rel}",
+          "templated": true
+        }
+      ]
+    },
+    "_embedded": {
+      "author": [
+        {
+          "id": 3,
+          "name": "Sam Lee",
+          "url": "",
+          "description": "",
+          "link": "https://blog.example.com/notes/author/sam-lee/",
+          "slug": "sam-lee",
+          "avatar_urls": {
+            "24": "https://secure.gravatar.com/avatar/1f6bcfd519d8bc48ceff482dc25a471bfc01156f0f7ad5832027b987b3438cc8?s=24&d=mm&r=g",
+            "48": "https://secure.gravatar.com/avatar/1f6bcfd519d8bc48ceff482dc25a471bfc01156f0f7ad5832027b987b3438cc8?s=48&d=mm&r=g",
+            "96": "https://secure.gravatar.com/avatar/1f6bcfd519d8bc48ceff482dc25a471bfc01156f0f7ad5832027b987b3438cc8?s=96&d=mm&r=g"
+          },
+          "_links": {
+            "self": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users/3",
+                "targetHints": {
+                  "allow": [
+                    "GET"
+                  ]
+                }
+              }
+            ],
+            "collection": [
+              {
+                "href": "https://blog.example.com/wp-json/wp/v2/users"
+              }
+            ]
+          }
+        }
+      ],
+      "wp:term": [
+        [
+          {
+            "id": 4,
+            "link": "https://blog.example.com/notes/category/events/",
+            "name": "Events",
+            "slug": "events",
+            "taxonomy": "category",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories/4",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/categories"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/category"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?categories=4"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ],
+        [
+          {
+            "id": 11,
+            "link": "https://blog.example.com/notes/tag/food/",
+            "name": "food",
+            "slug": "food",
+            "taxonomy": "post_tag",
+            "_links": {
+              "self": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags/11",
+                  "targetHints": {
+                    "allow": [
+                      "GET"
+                    ]
+                  }
+                }
+              ],
+              "collection": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/tags"
+                }
+              ],
+              "about": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/taxonomies/post_tag"
+                }
+              ],
+              "wp:post_type": [
+                {
+                  "href": "https://blog.example.com/wp-json/wp/v2/posts?tags=11"
+                }
+              ],
+              "curies": [
+                {
+                  "name": "wp",
+                  "href": "https://api.w.org/{rel}",
+                  "templated": true
+                }
+              ]
+            }
+          }
+        ]
+      ]
+    }
+  }
+]
