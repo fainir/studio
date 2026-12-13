@@ -1,5 +1,5 @@
 /**
- * Fork from here (#5173): a settled reply's own way to start a branch of the conversation from that point, with the
+ * Branch from here (#5173): a settled reply's own way to start a branch of the conversation from that point, with the
  * site's design as that reply's turn left it, or from the latest reply, with the conversation's design as it is now,
  * edits made to it since included (#5432). The chat says which replies can (main's fork points) and does the forking; each turn's foot offers
  * it through this context, so the turns themselves stay as they were memoized.
@@ -22,16 +22,19 @@ export interface TurnForks {
    */
   latest: string | null;
   fork: (messageId: string) => void;
+  /** A copied turn's own conversation, when it can still be opened. */
+  source?: (id: string) => { title: string; open: () => void } | null;
+  /** The original chat can reopen the variations from a request while at least one is still here. */
+  comparison?: (messageId: string, variations: string[]) => (() => void) | null;
 }
 
 /**
- * What Fork from here makes, on the latest reply and on an earlier one (#5432). The latest starts from the
+ * What Branch from here makes, on the latest reply and on an earlier one (#5432). The latest starts from the
  * conversation's own design as it stands (forkStart): the site's, edits since included, while the conversation holds
  * it; its own branch's beside another's; and, with no design of its own, the one its latest reply left.
  */
-export const FORK_HERE_LATEST =
-  'A new conversation from this reply, starting from this conversation’s design as it is now, including any edits made to it since this reply';
-export const FORK_HERE_EARLIER = 'A new conversation from this reply, starting from the design as this reply left it';
+export const FORK_HERE_LATEST = 'Copy the chat through this reply and try a separate design, including edits made since this reply.';
+export const FORK_HERE_EARLIER = 'Copy the chat and design as they were at this reply. Later changes stay in the original.';
 
 export const TurnForkContext = createContext<TurnForks | null>(null);
 
@@ -40,7 +43,7 @@ export function forkHereRefusal(forks: Pick<TurnForks, 'points' | 'blocked'>, id
   if (forks.blocked) return forks.blocked;
   const point = forks.points?.replies[id];
   if (!point || point.available) return null;
-  return 'The site’s design at this reply is no longer kept, so the conversation can’t be forked from here. You can fork from a later reply.';
+  return 'The site’s design at this reply is no longer kept, so you can’t branch from here. Try a later reply.';
 }
 
 /**
@@ -79,23 +82,24 @@ export function useForkPoints(
   }, [key, known]);
 }
 
-/** A settled reply's Fork from here: offered on every reply, and when it can't be had, saying why on the button. */
+/** A settled reply's Branch from here: offered on every reply, and when it can't be had, saying why on the button. */
 export function ForkFromHere({ m }: { m: ChatMessage }) {
   const forks = useContext(TurnForkContext);
   if (!forks || m.role !== 'assistant' || !m.result || m.guest) return null;
   const why = forkHereRefusal(forks, m.id);
   return (
-    <Tooltip label="Fork from here" state={why ?? (forks.latest === m.id ? FORK_HERE_LATEST : FORK_HERE_EARLIER)}>
+    <Tooltip label="Branch from here" state={why ?? (forks.latest === m.id ? FORK_HERE_LATEST : FORK_HERE_EARLIER)}>
       <button
         type="button"
-        className="icon-btn sm turn-fork"
-        aria-label="Fork from here"
+        className="btn btn-sm btn-ghost turn-fork"
+        aria-label="Branch from here"
         aria-disabled={why ? true : undefined}
         data-fork-from={m.id}
         // A reply that can't be forked says why when pressed too, for a reader who never sees the tooltip.
         onClick={() => (why ? toast(why, 'info') : forks.fork(m.id))}
       >
         <GitBranch aria-hidden="true" />
+        <span>Branch</span>
       </button>
     </Tooltip>
   );

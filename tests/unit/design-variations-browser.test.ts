@@ -616,9 +616,7 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // Where the first forked branch on the stage was forked, named after every branch shown that was forked there with it
     // (#5408): Coastal and Bold were both forked through the same reply of Brand refresh.
     expect((await asked())[9]!.request).toEqual({ source: { conversationId: 'c_coastal', at: 'base' }, page: { pageId: 'p_home' } });
-    expect(await page.locator('.variations-card').first().textContent()).toContain(
-      'Where “Coastal” was forked, at the same reply as “Bold”'
-    );
+    expect(await page.locator('.variations-card').first().textContent()).toContain('Where “Coastal” started, at the same reply as “Bold”');
   });
 
   it('moves the chat to a branch from its artboard, the stage staying open with its ring on that branch', async () => {
@@ -727,16 +725,27 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
     // The first conversation of the family was forked from nothing: it has nothing to hand off to.
     expect(await page.getByRole('button', { name: /Hand “Brand refresh” off/ }).count()).toBe(0);
     await page.evaluate(`window.setState({ chatDrafts: { c_root: 'Bring back' } })`);
-    await page.getByRole('button', { name: 'Hand “Coastal” off to the conversation it was forked from' }).click();
+    await page.getByRole('button', { name: 'Hand “Coastal” off to its parent chat' }).click();
     await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_root']);
     await expect.poll(() => page.evaluate('window.store.getState().conversation.id')).toBe('c_root');
     expect(await draft('c_root')).toBe(`Bring back ${chip('c_coastal', 'Coastal')} `);
   });
 
+  it('names a new chat as the handoff destination when the parent is already gone', async () => {
+    await shown();
+    await page.evaluate("window.__list = window.__list.filter((c) => c.id !== 'c_root'); window.setState({ conversationsEdited: 1 })");
+    const send = card('c_coastal').locator('[data-variations-handoff]');
+    await expect.poll(() => send.getAttribute('aria-label')).toBe('Hand “Coastal” off to a new chat');
+    await send.click();
+    await expect.poll(() => page.evaluate('window.__opened')).toEqual(['new']);
+    await expect.poll(() => draft('c_new')).toBe(`${chip('c_coastal', 'Coastal')} `);
+    expect(await draft('c_root')).toBe('');
+  });
+
   it('starts a new conversation for the handoff when the parent was deleted meanwhile (#5178)', async () => {
     await shown();
     await page.evaluate(`window.__deleted = ['c_root']`);
-    await page.getByRole('button', { name: 'Hand “Bold” off to the conversation it was forked from' }).click();
+    await page.getByRole('button', { name: 'Hand “Bold” off to its parent chat' }).click();
     await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_root', 'new']);
     await expect.poll(() => page.evaluate('window.store.getState().conversation.id')).toBe('c_new');
     expect(await draft('c_new')).toBe(`${chip('c_bold', 'Bold')} `);
@@ -746,7 +755,7 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
   it('starts nothing for a handoff whose parent turned out deleted after another conversation was opened (#5178)', async () => {
     await shown();
     await page.evaluate(`window.__deleted = ['c_root']; window.__gate = new Promise((r) => (window.__letGo = r)); 0`);
-    await page.getByRole('button', { name: 'Hand “Bold” off to the conversation it was forked from' }).click();
+    await page.getByRole('button', { name: 'Hand “Bold” off to its parent chat' }).click();
     await expect.poll(() => page.evaluate('window.__opened')).toEqual(['c_root']);
     // The author opens another meanwhile; the parent's open then fails.
     await page.getByRole('button', { name: 'Open “Coastal” in chat' }).click();
@@ -1587,6 +1596,37 @@ describe.skipIf(!browserInstalled)('Design Variations (#5175)', { timeout: 60_00
       .poll(() => page.evaluate('window.store.getState().toasts.map((t) => t.text)'))
       .toContain('Another conversation is open in the chat now, so nothing was applied.');
     expect(await page.evaluate('window.__adopts.length')).toBe(4);
+  });
+
+  it('keeps both branch names and the destination of chosen changes visible even at the title limit', async () => {
+    await shown();
+    const source = 'Coastal'.padEnd(80, 'a');
+    const into = 'Alternative homepage with a dark header, new pricing and a redesigned footer';
+    await page.evaluate(`
+      window.__review = new Promise(() => {});
+      window.__list = window.__list.map((c) => c.id === 'c_coastal' ? { ...c, title: ${JSON.stringify(source)} }
+        : c.id === 'c_bold' ? { ...c, title: ${JSON.stringify(into)} } : c);
+      window.store.setState((s) => ({ conversation: { ...s.conversation, title: ${JSON.stringify(into)} }, conversationsEdited: s.conversationsEdited + 1 }));
+    `);
+    await page.getByRole('button', { name: `Use “${source}” on the canvas` }).click();
+    await page.getByRole('menuitem', { name: /Choose changes/ }).click();
+    const dialog = page.getByRole('dialog', { name: `Choose changes from “${source}”` });
+    expect(await dialog.locator('.modal-subtitle').innerText()).toBe(
+      `Tick what to apply to “${into}”, the branch open in the chat. “${source}” stays as it is.`
+    );
+    for (const selector of ['.modal-titles h2', '.modal-subtitle']) {
+      const box = await dialog.locator(selector).evaluate((el) => {
+        const { scrollWidth, clientWidth, scrollHeight, clientHeight } = el as unknown as {
+          scrollWidth: number;
+          clientWidth: number;
+          scrollHeight: number;
+          clientHeight: number;
+        };
+        return { scrollWidth, clientWidth, scrollHeight, clientHeight };
+      });
+      expect(box.scrollWidth, selector).toBeLessThanOrEqual(box.clientWidth);
+      expect(box.scrollHeight, selector).toBeLessThanOrEqual(box.clientHeight);
+    }
   });
 
   it('ticks only the branch’s own colours with all colours, marking those changed on the open branch (#5437)', async () => {

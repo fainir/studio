@@ -102,7 +102,7 @@ describe('the question the composer answers', () => {
   });
 
   it('takes `/find` and `/export` the same way, and offers a command only for the start of its name (#4542)', () => {
-    for (const name of ['find', 'export', 'compare'] as const) {
+    for (const name of ['new', 'find', 'guide', 'chats', 'export', 'compare'] as const) {
       expect(slashCommand(` /${name}\n`)).toBe(name);
       expect(slashCommand(`/${name} these notes`)).toBeNull();
       expect(composerAction({ text: `/${name}`, waiting: false, running: false })).toBe('command');
@@ -111,14 +111,37 @@ describe('the question the composer answers', () => {
       expect(composerAction({ text: `/${name}`, waiting: true, running: true })).toBe('command');
       expect(composerAction({ text: `/${name} these notes`, waiting: false, running: false })).toBe('send');
     }
-    expect(slashMatches('/').map((c) => c.name)).toEqual(['clear', 'find', 'export', 'compare', 'fork']);
+    expect(slashMatches('/').map((c) => c.text)).toEqual(['/new', '/find', '/guide', '/chats', '/export', '/compare', '/branch']);
+    expect(slashMatches('/n').map((c) => c.name)).toEqual(['new']);
+    expect(slashMatches('/b').map((c) => c.name)).toEqual(['fork']);
+    expect(slashMatches('/cl').map((c) => c.name)).toEqual(['clear']);
     expect(slashMatches('/ex').map((c) => c.name)).toEqual(['export']);
-    expect(slashMatches('/c').map((c) => c.name)).toEqual(['clear', 'compare']);
+    expect(slashMatches('/c').map((c) => c.name)).toEqual(['clear', 'chats', 'compare']);
     expect(slashMatches('/f').map((c) => c.name)).toEqual(['find', 'fork']);
     for (const draft of ['', ' /', '/help', '/export ', '/find\n', 'a /', '/E', '/fork Coastal']) expect(slashMatches(draft)).toEqual([]);
   });
 
+  it('shows commands that are ready to run in an empty, saved or branched conversation', () => {
+    const empty = { hasMessages: false, canLeave: false, canBranch: false, canCompare: false };
+    expect(slashMatches('/', empty).map((c) => c.text)).toEqual(['/guide', '/chats']);
+    expect(slashMatches('/', { ...empty, canLeave: true }).map((c) => c.text)).toEqual(['/new', '/guide', '/chats']);
+    expect(slashMatches('/', { hasMessages: true, canLeave: true, canBranch: true, canCompare: true }).map((c) => c.text)).toEqual([
+      '/new',
+      '/find',
+      '/guide',
+      '/chats',
+      '/export',
+      '/compare',
+      '/branch'
+    ]);
+    // An explicitly typed command still gets its usual refusal, and never becomes a provider request.
+    expect(slashMatches('/br', empty).map((c) => c.text)).toEqual(['/branch']);
+  });
+
   it('takes `/fork` with an optional name, the one command that reads on past its word (#5173)', () => {
+    expect(slashCommand('/branch')).toBe('fork');
+    expect(slashArgument('/branch  Coastal palette')).toBe('Coastal palette');
+    for (const route of ['/news', '/branching', '/branch/contact', '/new/']) expect(slashCommand(route)).toBeNull();
     expect(slashCommand('/fork')).toBe('fork');
     expect(slashArgument('/fork')).toBe('');
     expect(slashCommand('  /fork  Coastal   palette \n')).toBe('fork');
@@ -135,7 +158,7 @@ describe('the question the composer answers', () => {
   });
 
   it('clears only when the New conversation button would, and with no request running (#1356)', () => {
-    const ready = { loaded: true, configured: true, clearingHistory: false, sending: false, running: false, messages: 2 };
+    const ready = { loaded: true, clearingHistory: false, sending: false, running: false, messages: 2 };
     expect(clearRefusal(ready)).toBeNull();
     expect(clearRefusal({ ...ready, running: true })).toMatch(/once the AI finishes/);
     expect(clearRefusal({ ...ready, running: true, waiting: true })).toMatch(/waiting for your answer/);
@@ -143,7 +166,6 @@ describe('the question the composer answers', () => {
     expect(clearRefusal({ ...ready, sending: true, running: true })).toMatch(/once the AI finishes/);
     expect(clearRefusal({ ...ready, clearingHistory: true })).toMatch(/history is being cleared/);
     expect(clearRefusal({ ...ready, messages: 0 })).toMatch(/already empty/);
-    expect(clearRefusal({ ...ready, configured: false })).toMatch(/App settings/);
     expect(clearRefusal({ ...ready, loaded: false })).toMatch(/still loading/);
   });
 

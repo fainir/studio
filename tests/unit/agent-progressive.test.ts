@@ -376,6 +376,7 @@ describe('Frontier tool disclosure', () => {
       'reusable_components',
       'responsive_preview',
       'version_history',
+      'chats_and_branches',
       'design_variations'
     ] as const;
     expect(topics).toEqual(expect.arrayContaining([...lookup]));
@@ -396,6 +397,39 @@ describe('Frontier tool disclosure', () => {
       expect(first.system).not.toContain(text);
       expect(inlineBuilderHelp(state, false)).not.toContain(text);
     }
+    expect(env.session.revision).toBe(0);
+  });
+
+  it('answers how to try a design with the visible branch controls, without editing or requiring a restore', async () => {
+    const env = await setup(
+      [
+        () => [call('a', 'read_builder_help', { topic: 'chats_and_branches' })],
+        () => [call('b', 'read_builder_help', { topic: 'design_variations' })],
+        () => finish('Choose Branch and then Compare designs. Click the parent name after From to go back.')
+      ],
+      frontier
+    );
+    await env.run('Does New make a copy? How do I try a second design and get back?', { mode: 'ask' });
+    const replies = env.adapter.requests.slice(1).map((request) => {
+      const result = request.items.at(-1);
+      if (result?.kind !== 'tool_result' || result.isError) throw new Error('Expected Builder help');
+      return JSON.parse(result.content).answer as string;
+    });
+    expect(replies).toHaveLength(2);
+    for (const text of replies) {
+      expect(text).toMatch(/New .*same design/);
+      expect(text).toContain('Branch');
+      expect(text).toContain('From');
+      expect(text).not.toContain('Fork from here');
+    }
+    for (const name of ['/new', '/branch', '/chats', 'Draft', 'Hand off']) expect(replies[0]).toContain(name);
+    for (const name of ['/compare', 'Compare designs', 'Choose changes', 'Promote', 'Escape']) expect(replies[1]).toContain(name);
+    expect(replies[1]).toContain('Compare all directions sends one request per untried card');
+    expect(replies[1]).toContain('without new requests');
+    expect(replies[1]).toContain('Choose changes for the design on the canvas');
+    expect(replies[1]).toContain('In More actions, Promote applies the whole design to the original');
+    expect(builderHelp(env.session.state, 'assistant_scope')).toContain('Chat guide');
+    expect(builderHelp(env.session.state, 'version_history')).toContain('Open original chat');
     expect(env.session.revision).toBe(0);
   });
 

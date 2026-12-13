@@ -318,10 +318,11 @@
       "reader": "file",
       "expect": {
         "posts": 0,
-        "pages": 10,
+        "pages": 6,
         "pictures": 2,
         "missingPictures": 0,
         "skipped": [
+          "4 collection templates (detail_authors.html, detail_categories.html, detail_notes.html, detail_tags.html): each shows its collection’s items, which Webflow’s code export leaves out. Import each collection’s CSV export instead.",
           "1 script (js/webflow.js): the pages are made in SiteOrigin Builder, so the old site’s scripts don’t come with them.",
           "4 other files that no page shows or links to (images/beds-p-500.jpeg, images/beds-p-800.jpeg, images/favicon.ico, images/webclip.png): they stay in the ZIP file."
         ]
@@ -352,6 +353,18 @@
       }
     },
     {
+      "path": "tests/import-corpus/webflow/Hillside Notes - Posts - 6b1da8913aa382a3ccfc4d5b.csv",
+      "reader": "webflow-csv",
+      "expect": {
+        "webflow": true,
+        "entries": 15,
+        "published": 0,
+        "drafts": 15,
+        "richText": 14,
+        "pictures": 2
+      }
+    },
+    {
       "path": "tests/import-corpus/webflow/Hillside Notes - Tags - 6b1da79dda8477fbb0a19812.csv",
       "reader": "webflow-csv",
       "expect": {
@@ -367,18 +380,18 @@
       "path": "tests/import-corpus/webflow/designer-visit.json",
       "reader": "webflow-paste",
       "expect": {
-        "elements": 3,
-        "pictures": 0,
-        "skipped": "Left out 1 other element."
+        "elements": 6,
+        "pictures": 1,
+        "skipped": ""
       }
     },
     {
       "path": "tests/import-corpus/webflow/designer-visit.web-custom-data.bin",
       "reader": "webflow-paste",
       "expect": {
-        "elements": 3,
-        "pictures": 0,
-        "skipped": "Left out 1 other element."
+        "elements": 6,
+        "pictures": 1,
+        "skipped": ""
       }
     },
     {

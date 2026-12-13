@@ -6691,12 +6691,16 @@ export class ProjectLifecycle {
    */
   forgetConversation(id: string, key: string): () => void {
     if (!this.context.session || !key || this.workspaceKey !== key) return () => undefined;
-    const { chatDrafts, chatImages, chatTextFiles, chatScreenshots, chatConversation, chatSiteGrants } = this.localState;
+    const { chatDrafts, chatDraftSettings, chatImages, chatTextFiles, chatScreenshots, chatConversation, chatSiteGrants } = this.localState;
     const patch: LocalWorkspaceState = {};
     const back: LocalWorkspaceState = {};
     if (chatDrafts && Object.hasOwn(chatDrafts, id)) {
       patch.chatDrafts = Object.fromEntries(Object.entries(chatDrafts).filter(([k]) => k !== id));
       back.chatDrafts = { [id]: chatDrafts[id] };
+    }
+    if (chatDraftSettings && Object.hasOwn(chatDraftSettings, id)) {
+      patch.chatDraftSettings = Object.fromEntries(Object.entries(chatDraftSettings).filter(([k]) => k !== id));
+      back.chatDraftSettings = { [id]: chatDraftSettings[id] };
     }
     if (chatImages && Object.hasOwn(chatImages, id)) {
       patch.chatImages = Object.fromEntries(Object.entries(chatImages).filter(([k]) => k !== id));
@@ -6724,6 +6728,7 @@ export class ProjectLifecycle {
       this.saveLocalState(
         {
           ...(back.chatDrafts ? { chatDrafts: { ...now.chatDrafts, ...back.chatDrafts } } : {}),
+          ...(back.chatDraftSettings ? { chatDraftSettings: { ...now.chatDraftSettings, ...back.chatDraftSettings } } : {}),
           ...(back.chatImages ? { chatImages: { ...now.chatImages, ...back.chatImages } } : {}),
           ...(back.chatTextFiles ? { chatTextFiles: { ...now.chatTextFiles, ...back.chatTextFiles } } : {}),
           ...(back.chatScreenshots ? { chatScreenshots: { ...now.chatScreenshots, ...back.chatScreenshots } } : {}),

@@ -100,17 +100,20 @@ export function forestOfRows<C extends TreeConversation>(rows: readonly { c: C; 
   return roots;
 }
 
-/** The IDs from the top of `id`'s tree down to `id`'s parent row: the rows to expand so `id` shows. */
-export function pathTo<C extends TreeConversation>(forest: readonly BranchNode<C>[], id: string): string[] {
-  const walk = (nodes: readonly BranchNode<C>[], trail: string[]): string[] | null => {
-    for (const n of nodes) {
-      if (n.c.id === id) return trail;
-      const found = walk(n.children, [...trail, n.c.id]);
-      if (found) return found;
-    }
-    return null;
+/**
+ * The ancestors to expand so the requested conversations are visible. Walk the tree once even when
+ * several drafts or the design on the canvas are in different branches.
+ */
+export function pathsTo<C extends TreeConversation>(forest: readonly BranchNode<C>[], show: (c: C) => boolean): Set<string> {
+  const expanded = new Set<string>();
+  const walk = (node: BranchNode<C>): boolean => {
+    let below = false;
+    for (const child of node.children) if (walk(child)) below = true;
+    if (below) expanded.add(node.c.id);
+    return below || show(node.c);
   };
-  return walk(forest, []) ?? [];
+  forest.forEach(walk);
+  return expanded;
 }
 
 /** The node of `id`, wherever it is in the forest. */
@@ -188,7 +191,9 @@ export function lineageNote(
   const parent = list.find((p) => p.id === l.parentId);
   const at = replyPhrase(l.turnNumber ?? 0);
   return {
-    from: parent ? `Forked from “${parent.title}” at ${at}` : `Forked from “${l.parentTitle ?? 'a conversation'}” at ${at}, since deleted`,
+    from: parent
+      ? `Branched from “${parent.title}” at ${at}`
+      : `Branched from “${l.parentTitle ?? 'a conversation'}” at ${at}, since deleted`,
     branches
   };
 }

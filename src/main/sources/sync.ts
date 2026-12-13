@@ -9,6 +9,7 @@ import { MAX_LIST_FIELD_ROWS, type AssetRecord, type ProjectState, type SourceDo
 import type {
   SourceCutText,
   SourceDroppedLinks,
+  SourceMissingPictures,
   SourceReply,
   SourceSampleResult,
   SourceSettingsDraft,
@@ -27,6 +28,7 @@ import {
   cutTextText,
   droppedLinksText,
   holdsSecretValue,
+  missingPicturesText,
   MIN_SECRET_LENGTH,
   projectWriteSecretNames,
   secretEnvName,
@@ -36,7 +38,7 @@ import type { SourceSyncGrant } from '@engine/sources';
 import { SyncError, syncFailureMessage, type SyncResult, type SyncRunner } from './client';
 import type { SecretStore } from './secrets';
 import type { ApprovalStore } from './approvals';
-import { SAMPLE_SIZE, withoutSignedUrls, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
+import { DROPPED_LINK_RECORDS, SAMPLE_SIZE, withoutSignedUrls, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
 import { openSpool, type Spool } from './spool';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
 import { REDACTED, redactSecrets } from './redact';
@@ -116,11 +118,30 @@ export function cutTextOf(result: Pick<SyncResult, 'records' | 'cutText'>, value
   return { cutText: holdsSecret(cutTextText(named), values) ? { ...named, titles: [] } : named };
 }
 
+/**
+ * The pictures a sync left out (#5636), by the titles of the first few records, in the order the source gave them, whose
+ * entries were written without one: none named when they would spell a secret.
+ */
+export function missingPicturesOf(
+  plan: Pick<SyncPlan, 'missing' | 'incomplete'>,
+  records: readonly NormalizedRecord[],
+  values: readonly string[]
+): { missingPictures?: SourceMissingPictures } {
+  if (!plan.missing.size) return {};
+  const titles: string[] = [];
+  for (const r of records) {
+    if (titles.length === DROPPED_LINK_RECORDS) break;
+    if (plan.incomplete.has(r.externalId) && r.title) titles.push(r.title);
+  }
+  const named: SourceMissingPictures = { count: plan.missing.size, records: plan.incomplete.size, titles };
+  return { missingPictures: holdsSecret(missingPicturesText(named), values) ? { ...named, titles: [] } : named };
+}
+
 const counts = (
   p: SyncPlan,
   revision: number,
   images: number,
-  links: { droppedLinks?: SourceDroppedLinks; cutText?: SourceCutText } = {}
+  links: { droppedLinks?: SourceDroppedLinks; cutText?: SourceCutText; missingPictures?: SourceMissingPictures } = {}
 ): Extract<SourceSyncResult, { ok: true }> => ({
   ok: true,
   revision,
@@ -290,19 +311,21 @@ export function sourceRequest(state: ProjectState, source: SourceDoc) {
 
 /**
  * Why `records` cannot be written into the project as a sync of `source` would write them, or null: planned, given a
- * library image for every picture they show, and applied to a copy of the project with the sync's own grant, then
- * checked as a saved change is. Nothing is fetched or written: what a picture is never stops a sync here.
+ * library image for every picture they show but those `missing` names (#5636), which are left out as the sync leaves
+ * them, and applied to a copy of the project with the sync's own grant, then checked as a saved change is. Nothing is
+ * fetched or written: what a picture is never stops a sync here.
  */
 export function syncPreflight(
   state: ProjectState,
   source: SourceDoc,
   records: readonly NormalizedRecord[],
   syncedAt: string,
-  values: readonly string[] = []
+  values: readonly string[] = [],
+  missing: ReadonlySet<string> = new Set()
 ): string | null {
   let plan: SyncPlan;
   try {
-    plan = planSourceSync(state, source, records, syncedAt);
+    plan = planSourceSync(state, source, records, syncedAt, missing);
   } catch (e) {
     if (e instanceof SyncPlanError) return e.message;
     throw e;
@@ -769,11 +792,15 @@ async function syncWithSpool(
       cache
     };
   }
-  /** What the next sync asks with, for the project as `at` holds it: none when the reply had no validators to keep. */
+  /**
+   * What the next sync asks with, for the project as `at` holds it: none when the reply had no validators to keep, or
+   * when a picture was left out (#5636), so the next sync reads the source whole and tries it again.
+   */
   const records = result.records.length;
   const replied = result.validators;
+  const missing = new Set(result.missingImages ?? []);
   const nextCache = (at: ProjectState): { cache?: SourceSyncCache } =>
-    replied && !holdsSecret(`${replied.etag ?? ''}\n${replied.lastModified ?? ''}`, values)
+    replied && !missing.size && !holdsSecret(`${replied.etag ?? ''}\n${replied.lastModified ?? ''}`, values)
       ? { cache: { ...replied, basis: syncBasis(at, source, secrets), records } }
       : {};
   // A source that sends back one of the user's secrets (a server echoing its token into a record) never has it written
@@ -789,24 +816,26 @@ async function syncWithSpool(
   const now = (deps.now ?? (() => new Date()))();
   let plan: SyncPlan;
   try {
-    plan = planSourceSync(state, source, result.records, now.toISOString());
+    plan = planSourceSync(state, source, result.records, now.toISOString(), missing);
   } catch (e) {
     if (e instanceof SyncPlanError) return { ok: false, message: e.message };
     throw e;
   }
   // Said on every sync until the source's text is put right, whether or not it changed anything.
   if (planIsEmpty(plan)) return { ...counts(plan, revision, 0, links), ...nextCache(state) };
+  // The records written without a picture they show (#5636): said on every sync until it comes.
+  const said = { ...links, ...missingPicturesOf(plan, result.records, values) };
   // Checked as written before any picture is brought into the library: a record its collection cannot hold stops the
   // sync with nothing imported.
-  const refused = syncPreflight(state, source, result.records, now.toISOString(), values);
+  const refused = syncPreflight(state, source, result.records, now.toISOString(), values, missing);
   if (refused === SECRET_IN_RECORDS) return leaked;
   if (refused) return { ok: false, code: 'invalid', message: `“${source.name}” was not synced: ${redactSecrets(refused, values)}` };
   const grant: SourceSyncGrant = { sourceId: source.id, collectionId: plan.collectionId, provenance: plan.provenance };
   const label = `Sync “${source.name}”`;
   // Each picture by its identity, with its place in the spool.
   const fetched = new Map(result.images.map((img, index) => [img.key, { img, index }]));
-  // Every picture the sync brings is there whole before the first is imported: one the worker never fetched, or whose
-  // file is missing or not the size it was fetched at, stops the sync with nothing imported.
+  // Every picture the sync brings is there whole before the first is imported: one the worker never fetched (nor said
+  // it left out), or whose file is missing or not the size it was fetched at, stops the sync with nothing imported.
   for (const key of plan.images.keys()) {
     const at = fetched.get(key);
     if (!at || !(await spool.holds(at.index, at.img.size)))
@@ -881,6 +910,6 @@ async function syncWithSpool(
     }
     // The project as this sync left it, while nothing has changed it since.
     const left = session.revision === r.revision ? nextCache(session.state) : {};
-    return { ...counts(plan, r.revision, added.length, links), ...left };
+    return { ...counts(plan, r.revision, added.length, said), ...left };
   });
 }

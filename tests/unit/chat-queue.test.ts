@@ -9,6 +9,7 @@ import {
   pauseQueuesAfter,
   queuedContext,
   queueFor,
+  queueLabel,
   queuedStep,
   queuedTarget,
   routingFrontier,
@@ -54,6 +55,9 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     // The second joins the first, which keeps the request it waits for.
     expect(queueFor(queue, 'c1')).toEqual({ ...at, items: [a, b] });
     expect(queueFor(queue, 'c2')).toBeNull();
+    expect(queueLabel(queue, 'c2')).toBeNull();
+    expect(queueLabel(queue, 'c1')).toBe('2 queued');
+    expect(queueLabel(pauseQueue(queue, 'c1', 'You switched conversations.'), 'c1')).toBe('Queue paused');
     expect(queueFor(queue, null)).toBeNull();
     // A message no longer queued is not changed by what was meant for it.
     expect(updateQueued(queue, 'c1', 'other', { editing: true })).toBe(queue);
@@ -343,10 +347,34 @@ describe('queued follow-up messages (#1998, #4540)', () => {
       drafts: { c1: 'Now the footer\n(Attach again: 3 images. The queued messages came back as one, which can’t carry them all.)\n\nNext' },
       images: { c1: ['d', 'e'] },
       files: { c1: [file] },
-      shots: {}
+      shots: {},
+      preferences: { c1: { mode: 'edit', pageOnly: true } }
     });
     // With nothing typed since, the box comes back with the queued message alone.
     expect(keptWithQueue({}, {}, {}, queue, 'w1').drafts).toEqual({ c1: 'Now the footer' });
+  });
+
+  it('restores the queued edit target, and requires a new choice if the recovered draft combines different ones', () => {
+    const target = { key: 'home', label: 'Home', pageId: 'pg_home' };
+    const first = queued({ target });
+    const second = queued({ id: 'q2', target: { key: 'about', label: 'About', pageId: 'pg_about' } });
+    const saved = (items: QueuedMessage[]) => keptWithQueue({}, {}, {}, { c1: line({ items }) }, 'w1').preferences.c1;
+    expect(saved([first]).target).toEqual(target);
+    expect(saved([first, second]).target).toEqual({ key: 'mixed', label: 'several different targets' });
+    expect(saved([first, queued({ context: { ...first.context, mode: 'ask' } })])).toEqual({ mode: 'ask', pageOnly: true });
+  });
+
+  it('recovers a combined draft as read-only if it contains a queued or unsent question', () => {
+    const ask = queued({ context: { ...queued().context, mode: 'ask' } });
+    const queue = { c1: line({ items: [queued(), ask] }) };
+    expect(keptWithQueue({}, {}, {}, queue, 'w1').preferences).toEqual({ c1: { mode: 'ask', pageOnly: true } });
+    expect(keptWithQueue({ c1: 'Edit' }, {}, {}, queue, 'w1', {}, { c1: { mode: 'edit' } }).preferences).toEqual({
+      c1: { mode: 'ask', pageOnly: true }
+    });
+    const edits = { c1: line({ items: [queued()] }) };
+    const preferences = { c1: { mode: 'ask', pageOnly: true }, c2: { mode: 'edit' } } as const;
+    expect(keptWithQueue({ c1: 'Question?' }, {}, {}, edits, 'w1', {}, preferences).preferences).toBe(preferences);
+    expect(keptWithQueue({}, {}, {}, queue, 'another opening').preferences).toEqual({});
   });
 
   it('brings every queued message back, oldest first, with the attachments of each that still fits (#4540)', () => {

@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { moveAttachedCopy } from './lib/chatCopiedComponent';
 import {
   api,
   applyAiEvent,
@@ -20,24 +19,14 @@ import {
   showConversation,
   shownUpdate,
   claimNavigation,
+  carryChatDraft,
   toast,
   transport,
   useStore,
   whenThemesReady,
   type PreviewScheme
 } from './store';
-import {
-  cleanDrafts,
-  cleanGrants,
-  cleanImages,
-  cleanScreenshots,
-  cleanTextFiles,
-  moveDraft,
-  moveImages,
-  moveScreenshots,
-  moveTextFiles,
-  restorePlan
-} from './lib/chatDrafts';
+import { cleanDrafts, cleanDraftSettings, cleanGrants, cleanImages, cleanScreenshots, cleanTextFiles, restorePlan } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
 import { readPersonalizeRecord } from '@shared/personalize';
 import { cleanCommentPins, NO_COMMENT_PINS } from '@shared/comment-pins';
@@ -264,6 +253,8 @@ export function App() {
           seoSubject: null,
           conversation: null,
           chatDrafts: {},
+          chatDraftSettings: {},
+          chatDraftScopes: {},
           chatImages: {},
           chatTextFiles: {},
           chatScreenshots: {},
@@ -644,6 +635,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     dockAwaitsPick: dockWaits,
     // Drafts and the open conversation are this project's own; the conversation follows once it is loaded.
     chatDrafts: cleanDrafts(local.chatDrafts),
+    chatDraftSettings: cleanDraftSettings(local.chatDraftSettings),
+    chatDraftScopes: {},
     chatImages: cleanImages(local.chatImages),
     chatTextFiles: cleanTextFiles(local.chatTextFiles),
     chatScreenshots: cleanScreenshots(local.chatScreenshots),
@@ -804,6 +797,8 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
       getState().chatScreenshots
     );
     const plan = planned.kind === 'open' && !picked ? ({ kind: 'active' } as const) : planned;
+    // Never move a loose draft into a named conversation, even one with no messages yet.
+    const needsFresh = plan.kind === 'fresh' && (active.messages.length > 0 || !!active.named);
     let conversation = active;
     if (!current()) return;
     // It takes the site as it is (#5170): the design the project was left with is the one it was last open with.
@@ -818,22 +813,11 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
     // in the active one (a window reloaded mid-request) goes on in its own thread, answered and stopped from there
     // (#1125). One that cannot be started (the history is being cleared) leaves the active thread shown, and the draft
     // stays with the unsent conversations, to be picked up later.
-    else if (plan.kind === 'fresh' && active.messages.length) conversation = await api.ai.newConversation().catch(() => active);
+    else if (needsFresh) conversation = await api.ai.newConversation().catch(() => active);
     if (!current()) return;
     const id = conversation.id;
-    const kept = plan.kind === 'fresh' && conversation === active && active.messages.length > 0;
-    const moved = () => {
-      const s = getState();
-      return plan.kind === 'fresh' && !kept
-        ? {
-            chatDrafts: moveDraft(s.chatDrafts, plan.from, id),
-            chatImages: moveImages(s.chatImages, plan.from, id),
-            chatTextFiles: moveTextFiles(s.chatTextFiles, plan.from, id),
-            chatScreenshots: moveScreenshots(s.chatScreenshots, plan.from, id),
-            chatCopiedComponent: moveAttachedCopy(s.chatCopiedComponent, plan.from, id)
-          }
-        : {};
-    };
+    const kept = needsFresh && conversation === active;
+    const moved = () => (plan.kind === 'fresh' && !kept ? carryChatDraft(plan.from, id) : {});
     const opening = getState().snapshot?.workspaceKey;
     // Shown as main has it by its ID, with the request running in it: a window reloaded mid-run has missed both.
     if (opening) await showConversation(conversation, opening, current, moved);

@@ -26,6 +26,7 @@ import {
   cutTextText,
   droppedLinksText,
   isSourceId,
+  missingPicturesText,
   MAX_CONVERTER,
   sourceFingerprint,
   STORYBLOK_REGIONS,
@@ -874,7 +875,8 @@ function syncCounts(r: Extract<SourceSyncResult, { ok: true }>) {
     kept: r.kept,
     images: r.images,
     ...(r.droppedLinks ? { linksKeptAsWords: droppedLinksText(r.droppedLinks) } : {}),
-    ...(r.cutText ? { textCutToFit: cutTextText(r.cutText) } : {})
+    ...(r.cutText ? { textCutToFit: cutTextText(r.cutText) } : {}),
+    ...(r.missingPictures ? { picturesLeftOut: missingPicturesText(r.missingPictures) } : {})
   };
 }
 

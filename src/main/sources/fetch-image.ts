@@ -7,7 +7,7 @@ import {
   type SafeFetchFailure,
   type Sniffed
 } from '../safe-fetch';
-import { AdapterError } from './registry';
+import { AdapterError, PictureError } from './registry';
 import { ownLoopbackOrigin } from './protocol';
 import type { ImageFetcher } from './run';
 
@@ -18,7 +18,13 @@ export const SYNC_PICTURES: readonly Sniffed[] = ['jpeg', 'png', 'webp', 'gif', 
 
 const LOCAL = 'a picture is on this computer or the local network, which a sync never reads';
 
-/** What a failed fetch is as an adapter's error: its detail in the words the importers read it by (url-images.ts, remote-image.ts). */
+/**
+ * What a failed fetch is as an adapter's error: its detail in the words the importers read it by (url-images.ts,
+ * remote-image.ts). A picture's own failure is a PictureError (#5636), which a sync leaves out: its server's answer, or,
+ * as `network`, its host not reached or not answering in time, which says the network is down only when no picture's
+ * host answered at all. An address a sync never fetches from (this computer, a port, credentials, a host it cannot
+ * check), the sync being stopped, and the app's own downloads being too many stay failures of the whole sync.
+ */
 function adapterError(f: SafeFetchFailure): AdapterError {
   switch (f.code) {
     case 'refused':
@@ -26,17 +32,19 @@ function adapterError(f: SafeFetchFailure): AdapterError {
     case 'blocked-address':
       return new AdapterError('image', LOCAL);
     case 'not-found':
-      return new AdapterError('network', 'a picture’s address could not be found');
+      return new PictureError('network', 'a picture’s address could not be found', true);
     case 'too-many-redirects':
-      return new AdapterError('image', 'a picture’s address redirects too often');
+      return new PictureError('image', 'a picture’s address redirects too often');
     case 'http-status':
-      return new AdapterError('image', `a picture could not be loaded (${f.status})`);
+      return new PictureError('image', `a picture could not be loaded (${f.status})`);
     case 'too-large':
-    case 'compression-ratio':
       return new AdapterError('too-large', 'its pictures are too large to sync');
+    case 'compression-ratio':
+      return new PictureError('too-large', 'a picture is too large to sync');
     case 'unsupported-content':
-      return new AdapterError('image', 'a picture is not a JPEG, PNG, WebP, GIF or AVIF image');
+      return new PictureError('image', 'a picture is not a JPEG, PNG, WebP, GIF or AVIF image');
     case 'invalid-url':
+      return new PictureError('image', 'a picture’s address cannot be read');
     case 'credentials':
       return new AdapterError('image', 'a picture’s address cannot be read');
     case 'blocked-port':
@@ -44,11 +52,19 @@ function adapterError(f: SafeFetchFailure): AdapterError {
     case 'unverifiable':
       return new AdapterError('image', 'a picture’s host could not be checked as public from this network');
     case 'timeout':
-      return new AdapterError('network', 'a picture took too long to arrive');
+      return new PictureError('network', 'a picture took too long to arrive', true);
     case 'headers-too-large':
     case 'unsupported-encoding':
     case 'invalid-compression':
-      return new AdapterError('image', 'a picture could not be loaded');
+      return new PictureError('image', 'a picture could not be loaded');
+    // Its host answered, if not as a picture's should (a certificate it cannot prove, a reply that is no HTTP): the
+    // picture's, though an importer says it as one not reached.
+    case 'tls':
+    case 'invalid-response':
+      return new PictureError('network');
+    // Not reached, or not answered in time: whether that is the host or the network shows only across every picture.
+    case 'network':
+      return new PictureError('network', undefined, true);
     default:
       return new AdapterError('network');
   }
@@ -94,7 +110,7 @@ export const createFetchImage =
       throw adapterError(got);
     }
     // A reply with no content is no picture, whatever its status says.
-    if (got.status === 204 || got.status === 205) throw new AdapterError('image', `a picture could not be loaded (${got.status})`);
+    if (got.status === 204 || got.status === 205) throw new PictureError('image', `a picture could not be loaded (${got.status})`);
     if (sink) return { size: got.size, mime: got.contentType };
     const bytes = got.bytes ?? Buffer.alloc(0);
     return { bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), size: got.size, mime: got.contentType };

@@ -1,9 +1,49 @@
-import { type ChatContext, type ChatMessage, type ChatQuestion } from '@shared/api';
+import { type ChatContext, type ChatEditScope, type ChatMessage, type ChatQuestion } from '@shared/api';
 import { entryLabel, postEntryNoun } from '@shared/collections';
 import { type ElementRef, type ProjectState } from '@shared/types';
 import { refLabel, resolveRef } from '@shared/model';
 import { selectsWholePlacement } from '@shared/part-selection';
-import { layoutName, seoViewName, targetOf } from '../../lib/chatTarget';
+import { type ComposerScope, layoutName, seoViewName, targetOf } from '../../lib/chatTarget';
+
+/** Explain the same choice the composer shows, including the two meanings of 'site' inside Component Studio. */
+export function editPrompt(
+  target: ChatEditScope | 'wide',
+  scope: Pick<ComposerScope, 'component' | 'post' | 'template' | 'additionalSelections'>,
+  {
+    shell,
+    openNoun,
+    contentOnly,
+    partOnly,
+    boundary
+  }: {
+    shell: string | null;
+    openNoun: string;
+    contentOnly: boolean;
+    partOnly: boolean;
+    boundary: string | null;
+  }
+): [string, string] {
+  if (shell) return [`Edit the ${shell}`, 'Changes appear on every page that uses it.'];
+  if (target !== 'wide' && scope.post) return [`Edit this ${openNoun}`, 'Revise the text, title or search description.'];
+  if (contentOnly) return ['Edit content', 'Update text, images or links. Content mode protects the design.'];
+  if (target !== 'wide' && scope.component)
+    return [
+      target === 'selection' ? 'Edit this selection everywhere' : 'Edit this component everywhere',
+      'Changes appear wherever the component is used.'
+    ];
+  if (target !== 'wide' && scope.template)
+    return scope.template.archive
+      ? ['Edit the index layout', 'Change how the collection’s listing page looks.']
+      : ['Edit the entry layout', 'Changes apply to every entry that uses this layout.'];
+  if (target === 'selection') {
+    if (scope.additionalSelections?.length) return ['Edit the selected layers', 'Change these layers together or pick one on the canvas.'];
+    if (partOnly) return ['Edit this part', 'Changes stay within this part of the component.'];
+    if (boundary) return ['Edit this component', 'Changes apply only to this copy on the page.'];
+    return ['Edit the selected element', 'Describe a change or choose a wider scope beside Edit.'];
+  }
+  if (target === 'page') return ['Edit this page', 'Change sections, text or layout. Undo recent edits in History.'];
+  return ['Edit the whole site', 'Change pages, menus or site styles. Undo recent edits in History.'];
+}
 
 /** The entry or collection layout a request was sent with open, as "Whole site, from …" names it. */
 export function openFrom(ctx: ChatContext, state?: ProjectState): string | null {

@@ -1,12 +1,14 @@
 /**
- * A split handle on the canvas (shared/part-variables.ts): the divider a code component declares between two of its
- * parts side by side, bound to a variable of a third (or of one of them) that says how many of `of` shares the first
- * takes. Dragged, it shows each value on the page through the part's own variable and saves one `node.setStyle` of it
- * at the size being edited, as the canvas's other handles do. Plain functions, tested without a renderer: where the
- * divider is drawn, what a pointer position there sets, and how the readout says it.
+ * A code component's canvas handles (shared/part-variables.ts), and the split's own geometry. A `split` is the divider
+ * a code component declares between two of its parts side by side, bound to a variable of a third (or of one of them)
+ * that says how many of `of` shares the first takes; an `edge` (lib/variable-edge.ts) one side of a part's box. Dragged,
+ * either shows each value on the page through the part's own variable and saves one `node.setStyle` of it at the size
+ * being edited, as the canvas's other handles do. Plain functions, tested without a renderer: which handles a selection
+ * draws, what a drag writes, where a divider is drawn, what a pointer position there sets, and how the readout says it.
  */
 import type {
   ComponentDefinition,
+  ComponentHandle,
   ElementRef,
   InstanceNode,
   OwnerRef,
@@ -18,52 +20,63 @@ import type {
 import { CONTAINER_SCOPES, isContainerScope, parseStyleScopeKey, type StyleValue } from '@shared/types';
 import { cssNames } from '@shared/styles';
 import {
-  handlesOn,
+  handleParts,
+  handleShown,
   handlesProblems,
   liveVariables,
   partVariable,
   snapVariable,
+  splitList,
   splitParts,
   variableKey,
   variableStep,
   isVariableStyleKey
 } from '@shared/part-variables';
-import { treeFor } from '@shared/model';
-import type { ScreenSize as Size } from '@shared/responsive-scopes';
-import type { FrameHandlePart, FrameRect, FrameTrack } from './payload';
+import { decodeItemId, treeFor } from '@shared/model';
+import { itemStylesOf } from '@shared/item-styles';
+import { photoVariants } from '@generator/photo-tone';
+import { responsiveScopesAt, scopeAppliesAt, type ScreenSize as Size } from '@shared/responsive-scopes';
+import type { FrameHandlePart, FrameHandleRow, FrameRect, FrameTrack } from './payload';
 import type { SpacingTarget } from './spacing-drag';
 
-/** A split the selection offers now: the handle, its variable, where a drag writes, and the value the page shows. */
-export interface VariableSplitPlan {
-  handle: SplitHandle;
+/** A handle the selection offers now: the handle, its variable, where a drag writes, and the value the page shows. */
+export interface VariableHandlePlan<H extends ComponentHandle = ComponentHandle> {
+  handle: H;
   /** The key its value is stored under (`var:<id>`). */
   key: string;
   spec: PartVariable;
   target: SpacingTarget;
-  /** The value at the size shown: the one set there, else for All sizes, else the component's default. */
+  /** The value at the size shown: the last one set for a size that reaches it, else for All sizes, else the default. */
   value: number;
   /** The value set at the size being edited, if any. */
   stored: number | undefined;
 }
+export type VariableSplitPlan = VariableHandlePlan<SplitHandle>;
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
 /**
- * The splits drawn for a selection of a placement of `def`: all of them on the placement itself (its root), those that
- * name a part when one of the parts is selected.
+ * The handles drawn for a selection of a placement of `def`: all of them on the placement itself (its root), those that
+ * name a part when one of the parts is selected, and with a part repeated for each item of a list selected, the splits
+ * between two parts repeated for the items of that list (#5623): it is in one of their rows.
  */
-export function splitsShownFor(def: Pick<ComponentDefinition, 'handles'>, partId: string | undefined): SplitHandle[] {
-  return !partId || partId === 'root' ? (def.handles ?? []) : handlesOn(def, partId);
+export function handlesShownFor(def: Pick<ComponentDefinition, 'handles' | 'parts'>, partId: string | undefined): ComponentHandle[] {
+  if (!partId || partId === 'root') return def.handles ?? [];
+  const list = Object.hasOwn(def.parts, partId) ? def.parts[partId].list : undefined;
+  return (def.handles ?? []).filter(
+    (h) => handleParts(h).includes(partId) || (list !== undefined && h.kind === 'split' && splitList(def, h) === list)
+  );
 }
 
 /**
- * The placement of a code component a selection is in, and the splits drawn for it: the placement itself, or one of
- * its parts, on a page, a shared header or footer or a collection's layout. Null where it has none.
+ * The placement of a code component a selection is in, and the handles drawn for it: the placement itself, or one of
+ * its parts, on a page, a shared header or footer or a collection's layout, each where the variant options the
+ * placement shows are ones the handle and its variable belong to (handleShown). Null where it has none.
  */
-export function selectedSplits(
+export function selectedHandles(
   state: ProjectState,
   ref: ElementRef
-): { def: ComponentDefinition; inst: InstanceNode; handles: SplitHandle[] } | null {
+): { def: ComponentDefinition; inst: InstanceNode; handles: ComponentHandle[] } | null {
   if (ref.owner.kind === 'component' || ref.slot !== undefined || ref.instancePath.length > 1) return null;
   const tree = treeFor(state, ref.owner);
   const id = ref.instancePath[0] ?? ref.nodeId;
@@ -72,12 +85,47 @@ export function selectedSplits(
   const def = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
   // Only handles this app can draw: one a hand-edited project holds that the loader would refuse draws nothing.
   if (def?.kind !== 'code' || !def.handles?.length || handlesProblems(def).length) return null;
-  const handles = splitsShownFor(def, ref.instancePath.length ? ref.partId : undefined);
+  // The options it renders with: a Centered hero's light tone over a darkened picture is its Dark one.
+  const chosen = photoVariants(state, def, inst);
+  const handles = handlesShownFor(def, ref.instancePath.length ? ref.partId : undefined).filter((h) => handleShown(def, h, chosen));
   return handles.length ? { def, inst, handles } : null;
 }
 
-/** Every part the page measures for the splits drawn for a selection, once each. */
-export const splitsMeasure = (handles: SplitHandle[]): string[] => [...new Set(handles.flatMap(splitParts))];
+/**
+ * Every part the page measures for the handles drawn for a selection, once each: a split between two parts repeated
+ * for each item of a list is measured in one of its rows instead (handleRowsMeasure).
+ */
+export const handlesMeasure = (def: Pick<ComponentDefinition, 'parts'>, handles: ComponentHandle[]): string[] => [
+  ...new Set(handles.filter((h) => h.kind !== 'split' || !splitList(def, h)).flatMap(handleParts))
+];
+
+/** A split between two parts repeated for each item of a list, as the page is asked to measure it in one row. */
+export interface HandleRowAsk {
+  between: [string, string];
+  /** The item whose row it stands in, as the page names it (BridgeDesc.partItem); '' for the first row showing both. */
+  item: string;
+}
+
+/**
+ * The rows the page measures the splits between two repeated parts in: with a part of the same list selected in one of
+ * its items (`partItem`, as the page names it), that item's row; else the first row that shows both.
+ */
+export function handleRowsMeasure(
+  def: Pick<ComponentDefinition, 'parts'>,
+  handles: ComponentHandle[],
+  partId: string | undefined,
+  partItem: string | undefined
+): HandleRowAsk[] {
+  const selectedList = partId && Object.hasOwn(def.parts, partId) ? def.parts[partId].list : undefined;
+  return handles.flatMap((h) => {
+    const list = h.kind === 'split' ? splitList(def, h) : undefined;
+    if (h.kind !== 'split' || list === undefined) return [];
+    return [{ between: [h.between[0], h.between[1]], item: selectedList === list && partItem ? partItem : '' }];
+  });
+}
+
+/** The key the page reports a split's row under: its two parts' IDs. */
+export const handleRowKey = (h: Pick<SplitHandle, 'between'>): string => `${h.between[0]},${h.between[1]}`;
 
 /**
  * The measured parts a split's divider stands between, and the part holding them where it was measured apart from them
@@ -96,6 +144,24 @@ export function splitMeasured(
 }
 
 /**
+ * The parts a split between two parts repeated for each item of a list stands between, in the row the page measured
+ * them in for `asked` (the item asked for, handleRowsMeasure), and the box laying the two out there; null where that row
+ * does not show both, where it was measured for another ask, or where any of them is drawn at another size than its
+ * tracks and gaps.
+ */
+export function splitRowMeasured(
+  h: SplitHandle,
+  rows: Record<string, FrameHandleRow> | null | undefined,
+  asked: string
+): { a: FrameHandlePart; b: FrameHandlePart; holder: FrameHandlePart | undefined; row: FrameHandleRow } | null {
+  const key = handleRowKey(h);
+  const row = rows && Object.hasOwn(rows, key) ? rows[key] : undefined;
+  // Measured for another ask (the selection moved to another row's part): not this one's row.
+  if (!row || row.asked !== asked) return null;
+  return row.a.distorted || row.b.distorted || row.holder?.distorted ? null : { a: row.a, b: row.b, holder: row.holder, row };
+}
+
+/**
  * The CSS that lays out what a split drives, which a placement's own styles (Custom CSS among them) may write instead:
  * on the part holding the two, its columns; on each of the two, its place among them, and for a split of the space
  * after the gap, its own width in the row.
@@ -110,38 +176,62 @@ const DRIVES: Record<SplitHandle['sizing'], { holder: RegExp; parts: RegExp }> =
 
 /**
  * Whether the placement's own styles for the part holding the two, or for either of them, write the layout the split
- * drives at the size shown (All sizes, that size, or a container width): then the divider would not move what it says,
- * so none is drawn.
+ * drives at the size shown (All sizes, a size whose rules reach it, or a container width): then the divider would not
+ * move what it says, so none is drawn. For a split between two parts repeated for each item of a list, the part holding
+ * them is the one the page measured laying out the row (`row.holderPart`), and the row's item's own styles for them
+ * count as well: a row they pin draws none, while a row they leave still sets the value every row shares.
  */
-function takenOver(inst: InstanceNode, handle: SplitHandle, shown: Size): boolean {
+function takenOver(def: ComponentDefinition, inst: InstanceNode, handle: SplitHandle, shown: Size, row?: FrameHandleRow): boolean {
   const drives = DRIVES[handle.sizing];
-  return splitParts(handle).some((partId) => {
-    const rs = inst.overrides && Object.hasOwn(inst.overrides, partId) ? inst.overrides[partId] : undefined;
-    if (!rs || typeof rs !== 'object') return false;
-    const tests = [...(partId === handle.part ? [drives.holder] : []), ...(handle.between.includes(partId) ? [drives.parts] : [])];
-    return Object.entries(rs).some(([key, props]) => {
-      const at = parseStyleScopeKey(key);
-      if (!at || at.state || !(at.scope === 'base' || at.scope === shown || isContainerScope(at.scope))) return false;
-      if (!props || typeof props !== 'object') return false;
-      return Object.entries(props).some(
-        ([prop, v]) => !isVariableStyleKey(prop) && cssNames(prop, v as StyleValue).some((n) => tests.some((t) => t.test(n)))
-      );
-    });
+  const checks: Array<[string, RegExp[]]> = splitList(def, handle)
+    ? [
+        ...handle.between.map((id): [string, RegExp[]] => [id, [drives.parts]]),
+        ...(row?.holderPart && !handle.between.includes(row.holderPart) ? [[row.holderPart, [drives.holder]] as [string, RegExp[]]] : [])
+      ]
+    : splitParts(handle).map((partId) => [
+        partId,
+        [...(partId === handle.part ? [drives.holder] : []), ...(handle.between.includes(partId) ? [drives.parts] : [])]
+      ]);
+  return checks.some(([partId, tests]) => {
+    const shared = inst.overrides && Object.hasOwn(inst.overrides, partId) ? inst.overrides[partId] : undefined;
+    // The row's own item's styles for the part, where it repeats: the holder's item is its own list's.
+    const item = partId === row?.holderPart ? row.holderItem : row?.item;
+    const list = Object.hasOwn(def.parts, partId) ? def.parts[partId].list : undefined;
+    // A list connected to a collection shows its entries, which the page gives no item styles (as the generator writes).
+    const kept = item && list !== undefined && !Object.hasOwn(inst.listSources ?? {}, list);
+    const own = kept ? itemStylesOf(def, inst, partId, decodeItemId(item)) : undefined;
+    return [shared, own].some((rs) => writesLayout(rs, tests, shown));
+  });
+}
+
+/** Whether responsive styles `rs` write, at the size shown, a property one of `tests` matches. */
+function writesLayout(rs: unknown, tests: RegExp[], shown: Size): boolean {
+  if (!rs || typeof rs !== 'object') return false;
+  return Object.entries(rs).some(([key, props]) => {
+    const at = parseStyleScopeKey(key);
+    if (!at || at.state || !(isContainerScope(at.scope) || scopeAppliesAt(at.scope, shown))) return false;
+    if (!props || typeof props !== 'object') return false;
+    return Object.entries(props).some(
+      ([prop, v]) => !isVariableStyleKey(prop) && cssNames(prop, v as StyleValue).some((n) => tests.some((t) => t.test(n)))
+    );
   });
 }
 
 /**
  * What dragging `handle` writes, or null where a drag could not show what it saves: an edit for another size than the
- * canvas shows, or one for All sizes that the shown size's own value (or a container width's) would keep from showing.
+ * canvas shows, or one for All sizes that a size's own value reaching the shown size (or a container width's) would
+ * keep from showing. A split whose layout the placement's own styles write is not drawn either; an edge whose side
+ * nothing moves is found out by trying it on the page (lib/variable-edge.ts).
  */
-export function planVariableSplit(
+export function planVariableHandle<H extends ComponentHandle>(
   def: ComponentDefinition,
   inst: InstanceNode,
   owner: OwnerRef,
-  handle: SplitHandle,
+  handle: H,
   scope: ResponsiveScope,
-  shown: Size
-): VariableSplitPlan | null {
+  shown: Size,
+  row?: FrameHandleRow
+): VariableHandlePlan<H> | null {
   if (scope !== 'base' && scope !== shown) return null;
   const key = variableKey(handle.variable);
   const spec = partVariable(def, handle.part, key);
@@ -151,15 +241,21 @@ export function planVariableSplit(
   const live = styles ? liveVariables(def, handle.part, styles) : undefined;
   // Written under its CSS name there.
   const at = (scopeKey: string) => num((live as Record<string, Record<string, unknown> | undefined> | undefined)?.[scopeKey]?.[spec.css]);
-  if (scope === 'base' && at(shown) !== undefined) return null;
+  // Every scope whose rules reach the size shown, in the order they are written: Desktop's reach Wide (#5384).
+  const reaching = responsiveScopesAt(shown);
+  if (scope === 'base' && reaching.some((s) => s !== 'base' && at(s) !== undefined)) return null;
   if (CONTAINER_SCOPES.some((c) => at(c) !== undefined)) return null;
-  if (takenOver(inst, handle, shown)) return null;
+  if (handle.kind === 'split' && takenOver(def, inst, handle, shown, row)) return null;
+  const value = [...reaching]
+    .reverse()
+    .map(at)
+    .find((v) => v !== undefined);
   return {
     handle,
     key,
     spec,
     target: { owner, nodeId: inst.id, partId: handle.part, styles, offered: [key], everyItem: false },
-    value: at(shown) ?? at('base') ?? spec.default,
+    value: value ?? spec.default,
     stored: at(scope)
   };
 }
@@ -307,9 +403,17 @@ export function splitValues(spec: PartVariable): number[] {
 /**
  * The readout for a value: each part's share, named, in the order they stand on the page, left to right (`dir` -1 where
  * the first is on the right), and the preset it is, if it is one ("Copy 5 and Picture 7, Balanced"). Without names, the
- * shares alone ("5 : 7").
+ * shares alone ("5 : 7"). A split between two parts repeated for each item of a list (`everyRow`) says the value is
+ * every row's ("Copy 5 and Picture 7, Balanced, for every row").
  */
-export function splitText(value: number, of: number, spec: PartVariable, dir: 1 | -1 = 1, names?: [string, string]): string {
+export function splitText(
+  value: number,
+  of: number,
+  spec: PartVariable,
+  dir: 1 | -1 = 1,
+  names?: [string, string],
+  everyRow = false
+): string {
   const preset = spec.presets?.find((p) => Math.abs(p.value - value) < 1e-9);
   const shares: Array<[string | undefined, number]> = [
     [names?.[0], value],
@@ -317,5 +421,5 @@ export function splitText(value: number, of: number, spec: PartVariable, dir: 1 
   ];
   if (dir === -1) shares.reverse();
   const said = names ? shares.map(([n, v]) => `${n} ${v}`).join(' and ') : shares.map(([, v]) => v).join(' : ');
-  return `${said}${preset ? `, ${preset.label}` : ''}`;
+  return `${said}${preset ? `, ${preset.label}` : ''}${everyRow ? ', for every row' : ''}`;
 }

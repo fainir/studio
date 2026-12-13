@@ -112,6 +112,11 @@ try {
       );
   assert.ok(!added.checks.some((c) => c.status === 'unverified'));
   await win.screenshot({ path: join(SHOTS, 'hosted-pages.png') });
+  const open = win.locator('.msg-ai').last().getByRole('button', { name: 'Open Services', exact: true });
+  assert.equal(await open.innerText(), 'Open');
+  await open.click();
+  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Services/));
+  assert.deepEqual(await snapshot(), updated);
   await win.locator('.msg-ai').last().getByRole('button', { name: 'Undo all', exact: true }).click();
   await eventually(async () => assert.deepEqual(await snapshot(), initial));
 

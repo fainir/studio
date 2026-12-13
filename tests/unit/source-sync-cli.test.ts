@@ -38,6 +38,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { createSyncRunner } = await import('../../src/main/sources/client');
 const { runSync } = await import('../../src/main/sources/run');
 const { ADAPTERS } = await import('../../src/main/sources/adapters');
+const { PictureError } = await import('../../src/main/sources/registry');
 const {
   commitWrites,
   finishPending,
@@ -164,25 +165,30 @@ async function project(
   return dir;
 }
 
-/** The sync worker, run in this process, with every picture the same small PNG. */
+/** The sync worker, run in this process, with every picture the same small PNG, but those at `lost`, which answer 404. */
 async function inline() {
   const png = await sharp({ create: { width: 6, height: 4, channels: 3, background: { r: 10, g: 120, b: 200 } } })
     .png()
     .toBuffer();
   const fetched: string[] = [];
+  const lost: string[] = [];
   const spawn = (): SyncHandle => {
     const e = new EventEmitter();
     return {
       postMessage: (m: SyncRequest) =>
         void runSync(m, {
           adapters: ADAPTERS,
-          fetchImage: async (url) => (fetched.push(url), { bytes: new Uint8Array(png), mime: 'image/png' })
+          fetchImage: async (url) => {
+            fetched.push(url);
+            if (lost.includes(url)) throw new PictureError('image', 'a picture could not be loaded (404)');
+            return { bytes: new Uint8Array(png), mime: 'image/png' };
+          }
         }).then((reply: SyncReply) => e.emit('message', reply)),
       on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
       kill: () => true
     } as unknown as SyncHandle;
   };
-  return { runner: createSyncRunner(spawn), fetched };
+  return { runner: createSyncRunner(spawn), fetched, lost };
 }
 
 /** Every file under `root` but the editor's own folder, with when it was last written. */
@@ -345,6 +351,43 @@ describe('syncing a project without the app', () => {
     ]);
     const moved = Object.values((await readState(dir)).collections.team.entries)[0].values.skills as Array<{ id: string }>;
     expect(moved.map((k) => k.id)).toEqual([skills[1].id, skills[0].id]);
+  });
+
+  it('syncs a record whose picture will not load without it, says so, and tries it again on every sync until it does (#5636)', async () => {
+    const server = await api(() => [
+      person('1', 'Ana Ruiz', 'Architect', 'https://images.example.test/ana.png'),
+      person('2', 'Ben Okafor', 'Engineer', 'https://cdn.example.test/gone.png')
+    ]);
+    const dir = await project(server.origin);
+    const { runner, fetched, lost } = await inline();
+    lost.push('https://cdn.example.test/gone.png');
+    const said =
+      'Crew API: A picture in “Ben Okafor” could not be brought in, so its entry was synced without it. Each sync tries again: if it is still left out, check it loads at the source and is a JPEG, PNG, WebP, GIF or AVIF image.';
+    const lines: string[] = [];
+    expect(await syncProject(dir, { env, runner, now, log: (l) => lines.push(l) })).toEqual([
+      { sourceId: 'crew', created: 2, updated: 0, removed: 0, unpublished: 0, images: 1 }
+    ]);
+    expect(lines).toEqual([said, 'Crew API: 2 added, 0 updated, 0 made drafts, 0 removed, 0 unchanged, 1 new pictures.']);
+    const ben = async () => Object.values((await readState(dir)).collections.team.entries).find((e) => e.title === 'Ben Okafor')!;
+    expect((await ben()).featuredImage).toBeUndefined();
+    expect((await ben()).source?.contentHash).toMatch(/^incomplete:sha256:/);
+    // Still not there: Ben alone is tried again, and it is said again.
+    lines.length = 0;
+    fetched.length = 0;
+    expect(await syncProject(dir, { env, runner, now, log: (l) => lines.push(l) })).toEqual([
+      { sourceId: 'crew', created: 0, updated: 1, removed: 0, unpublished: 0, images: 0 }
+    ]);
+    expect(fetched).toEqual(['https://cdn.example.test/gone.png']);
+    expect(lines).toEqual([said, 'Crew API: 0 added, 1 updated, 0 made drafts, 0 removed, 1 unchanged, 0 new pictures.']);
+    // Back at the source: Ben is written whole, the picture the library's already, and said no more.
+    lost.length = 0;
+    lines.length = 0;
+    await syncProject(dir, { env, runner, now, log: (l) => lines.push(l) });
+    expect(lines).toEqual(['Crew API: 0 added, 1 updated, 0 made drafts, 0 removed, 1 unchanged, 0 new pictures.']);
+    const state = await readState(dir);
+    const ana = Object.values(state.collections.team.entries).find((e) => e.title === 'Ana Ruiz')!;
+    expect((await ben()).featuredImage).toBe(ana.featuredImage);
+    expect((await ben()).source?.contentHash).toMatch(/^sha256:/);
   });
 
   it('says which records have links that kept only their words, on every sync until the source puts them right (#1426)', async () => {

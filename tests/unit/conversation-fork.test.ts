@@ -63,7 +63,7 @@ describe('the messages a fork takes', () => {
     fork.messages[1].result!.summary = 'Changed';
     fork.messages[0].text = 'Changed';
     expect(parent).toEqual(before);
-    expect(fork).toMatchObject({ id: 'c_fork', createdAt: at.createdAt, title: 'Fork of Homepage ideas' });
+    expect(fork).toMatchObject({ id: 'c_fork', createdAt: at.createdAt, title: 'Branch of Homepage ideas' });
     expect(fork.named).toBeUndefined();
     expect(fork.lineage).toEqual({
       rootId: 'c_parent',
@@ -142,13 +142,11 @@ describe('the messages a fork takes', () => {
       createdAt: T,
       messages: [ask('m_1', 'Warm hero'), reply('m_2'), ask('m_3', 'More'), running('m_4')]
     };
-    expect(() => forkOf(parent, { ...at, throughMessageId: 'm_1' })).toThrow(
-      /forked from one of the assistant’s replies, not from a request/
-    );
+    expect(() => forkOf(parent, { ...at, throughMessageId: 'm_1' })).toThrow('Choose Branch under a finished reply from the assistant.');
     expect(() => forkOf(parent, { ...at, throughMessageId: 'm_4' })).toThrow(/hasn’t finished yet/);
     expect(() => forkOf(parent, { ...at, throughMessageId: 'm_gone' })).toThrow(/no longer in the conversation/);
     const first: Conversation = { ...parent, messages: [ask('m_1', 'Warm hero'), running('m_2')] };
-    expect(() => forkOf(first, at)).toThrow(/no finished reply in this conversation to fork from yet/);
+    expect(() => forkOf(first, at)).toThrow('There’s no finished reply in this chat yet. Choose Branch after the first reply.');
     expect(() => forkOf({ ...parent, messages: [] }, at)).toThrow(/no finished reply/);
   });
 });
@@ -226,12 +224,12 @@ describe('where a fork came from', () => {
     expect(grandchild.lineage).toEqual({
       rootId: 'c_parent',
       parentId: 'c_child',
-      parentTitle: 'Fork of Homepage ideas',
+      parentTitle: 'Branch of Homepage ideas',
       throughMessageId: 'm_a1',
       turnNumber: 2,
       ancestorIds: ['c_parent']
     });
-    expect(grandchild.title).toBe('Fork of Homepage ideas');
+    expect(grandchild.title).toBe('Branch 2 of Homepage ideas');
     const great = forkOf(grandchild, { ...at, id: 'c_great' });
     expect(great.lineage).toMatchObject({ rootId: 'c_parent', parentId: 'c_grand', ancestorIds: ['c_child', 'c_parent'] });
   });
@@ -253,18 +251,23 @@ describe('where a fork came from', () => {
     const named = forkOf(long(2), { ...at, title: '  Cooler\n  palette ' });
     expect(named).toMatchObject({ title: 'Cooler palette', named: true });
     const blank = forkOf(long(2), { ...at, title: '   ' });
-    expect(blank.title).toBe('Fork of Homepage ideas');
+    expect(blank.title).toBe('Branch of Homepage ideas');
     expect(blank.named).toBeUndefined();
     expect(() => forkOf(long(2), { ...at, title: 'x'.repeat(TITLE_MAX + 1) })).toThrow(/needs some text, up to 80/);
 
-    expect(forkTitle('Fork of Homepage ideas')).toBe('Fork of Homepage ideas');
-    expect(forkTitle('Fork of Fork of Homepage ideas')).toBe('Fork of Homepage ideas');
-    expect(forkTitle('Fork of')).toBe('Fork of');
-    expect(forkTitle('Fork offset ideas')).toBe('Fork of Fork offset ideas');
+    expect(forkTitle('Branch of Homepage ideas')).toBe('Branch 2 of Homepage ideas');
+    expect(forkTitle('Branch of Branch of Homepage ideas')).toBe('Branch of Homepage ideas');
+    expect(forkTitle('Branch of')).toBe('Branch of Branch of');
+    expect(forkTitle('Branch offset ideas')).toBe('Branch of Branch offset ideas');
     const cut = forkTitle(`Plan ${'the gallery '.repeat(7)}`.trim());
     expect(Array.from(cut).length).toBeLessThanOrEqual(TITLE_MAX);
-    expect(cut.startsWith('Fork of Plan the gallery')).toBe(true);
+    expect(cut.startsWith('Branch of Plan the gallery')).toBe(true);
     expect(cut.endsWith('…')).toBe(true);
+    const title = '🌸'.repeat(TITLE_MAX);
+    const first = forkTitle(title);
+    const next = forkTitle(title, new Set([first]));
+    expect(next).toBe('Branch 2 of ' + '🌸'.repeat(TITLE_MAX - 13) + '…');
+    expect(forkTitle('Branch 2 of Homepage ideas', new Set(['Branch of Homepage ideas']))).toBe('Branch 3 of Homepage ideas');
   });
 
   it('reads what the editor asked for, refusing anything that is not text', () => {
@@ -298,9 +301,9 @@ describe('the fork’s IPC', () => {
   it('is answered only in the opening it was asked in, and never in a read-only view, without asking the store', async () => {
     expect(IPC['ai:forkConversation'].api).toBe('ai.forkConversation');
     const m = main();
-    await expect(forkInOpening('w0', m)).rejects.toThrow('The project changed, so the conversation was not forked.');
+    await expect(forkInOpening('w0', m)).rejects.toThrow('The project changed, so no branch was created.');
     m.key = null;
-    await expect(forkInOpening('w1', m)).rejects.toThrow(/not forked/);
+    await expect(forkInOpening('w1', m)).rejects.toThrow('The project changed, so no branch was created.');
     m.key = 'w1';
     m.readOnly = 'Another app is editing this project.';
     await expect(forkInOpening('w1', m)).rejects.toThrow('Another app is editing this project.');
@@ -319,17 +322,17 @@ describe('the fork’s IPC', () => {
       return made;
     });
     // Made as the opening ended: the editor now asking is another opening's, which is not handed it.
-    await expect(forkInOpening('w1', m)).rejects.toThrow('The project changed while the conversation was being forked.');
+    await expect(forkInOpening('w1', m)).rejects.toThrow('The project changed while the branch was being created.');
     expect(seen!()).toBe(false);
     // Refused by the store once the opening ended: an earlier opening's reason is not this one's to hear.
     const failed = main(async () => {
       failed.key = 'w2';
       throw new Error('disk full');
     });
-    await expect(forkInOpening('w1', failed)).rejects.toThrow('The project changed, so the conversation was not forked.');
+    await expect(forkInOpening('w1', failed)).rejects.toThrow('The project changed, so no branch was created.');
     // Refused while the opening lasts: its own reason.
     const refused = main(async () => {
-      throw new Error('That conversation was deleted, so it was not forked.');
+      throw new Error('That conversation was deleted, so no branch was created.');
     });
     await expect(forkInOpening('w1', refused)).rejects.toThrow(/was deleted/);
   });

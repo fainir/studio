@@ -8,22 +8,25 @@ import { validateState } from '@pipeline/validate';
 import { placementCss } from '@generator/style-rules';
 import { generateComponentsCss, generateSiteCss } from '@generator/index';
 import { P } from '@catalogue/dsl';
+import { handlesProblems } from '@shared/part-variables';
 import { foundationDesign } from './fixtures/packs';
 import {
-  planVariableSplit,
-  selectedSplits,
+  planVariableHandle,
+  selectedHandles,
   splitLine,
   splitMeasured,
   splitText,
   splitValueAt,
   splitXFor,
-  splitsMeasure,
+  handlesMeasure,
   tracksFor,
-  splitsShownFor
+  handlesShownFor,
+  handleRowsMeasure,
+  splitRowMeasured
 } from '../../src/renderer/src/lib/variable-split';
 import { stylePreview } from '../../src/renderer/src/lib/style-preview';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
-import { handlePartsOf, type FrameTrack } from '../../src/renderer/src/lib/payload';
+import { handlePartsOf, handleRowsOf, type FrameTrack } from '../../src/renderer/src/lib/payload';
 import { componentDetail, describeSelection } from '@agent/context';
 import { selectionTools } from '@agent/selection';
 import { executeTool } from '@agent/tools';
@@ -248,36 +251,51 @@ describe('the readout', () => {
 describe('the splits a selection draws, and what dragging one writes', () => {
   it('draws every split on the placement, and on a part only those that name it', () => {
     const f = fresh();
-    expect(selectedSplits(f.s, { owner: f.owner, instancePath: [], nodeId: f.inst.id })?.handles).toEqual([HANDLE]);
-    expect(selectedSplits(f.s, partRef(f, 'figure'))?.handles).toEqual([HANDLE]);
-    expect(selectedSplits(f.s, partRef(f, 'container'))?.handles).toEqual([HANDLE]);
-    expect(selectedSplits(f.s, partRef(f, 'heading'))).toBeNull();
-    expect(splitsShownFor(f.def, 'media')).toEqual([]);
-    expect(splitsMeasure([HANDLE])).toEqual(['content', 'figure', 'container']);
+    expect(selectedHandles(f.s, { owner: f.owner, instancePath: [], nodeId: f.inst.id })?.handles).toEqual([HANDLE]);
+    expect(selectedHandles(f.s, partRef(f, 'figure'))?.handles).toEqual([HANDLE]);
+    expect(selectedHandles(f.s, partRef(f, 'container'))?.handles).toEqual([HANDLE]);
+    expect(selectedHandles(f.s, partRef(f, 'heading'))).toBeNull();
+    expect(handlesShownFor(f.def, 'media')).toEqual([]);
+    expect(handlesMeasure(f.def, [HANDLE])).toEqual(['content', 'figure', 'container']);
   });
 
   it('writes the variable on the part it is set on, at the size being edited, unless another value would win where shown', () => {
     const f = fresh();
-    const plan = planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')!;
+    const plan = planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')!;
     expect(plan).toMatchObject({ value: 5, stored: undefined });
     expect(plan).toMatchObject({ key: 'var:copyShare' });
     expect(plan.target).toMatchObject({ nodeId: f.inst.id, partId: 'container', offered: ['var:copyShare'], everyItem: false });
     f.inst.overrides = { container: { base: { 'var:copyShare': 4 } as never } };
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')).toMatchObject({ value: 4, stored: 4 });
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toMatchObject({ value: 4, stored: undefined });
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')).toMatchObject({ value: 4, stored: 4 });
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toMatchObject({ value: 4, stored: undefined });
     // Another size than the canvas shows, a desktop value under All sizes, a container width's.
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'tablet', 'desktop')).toBeNull();
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'tablet', 'desktop')).toBeNull();
     f.inst.overrides = { container: { desktop: { 'var:copyShare': 7 } as never } };
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')).toBeNull();
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toMatchObject({ value: 7, stored: 7 });
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'base', 'desktop')).toBeNull();
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toMatchObject({ value: 7, stored: 7 });
     f.inst.overrides = { container: { 'cq-wide': { 'var:copyShare': 7 } as never } };
-    expect(planVariableSplit(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toBeNull();
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toBeNull();
+  });
+
+  it('reads a Desktop value on a Wide screen, where Desktop’s rules reach (#5384)', () => {
+    const f = fresh();
+    f.inst.overrides = { container: { base: { 'var:copyShare': 4 }, desktop: { 'var:copyShare': 7 } } as never };
+    // All sizes would not show on Wide, where Desktop's value wins; Wide's own starts from Desktop's.
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'base', 'wide')).toBeNull();
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'wide', 'wide')).toMatchObject({ value: 7, stored: undefined });
+    f.inst.overrides = { container: { desktop: { 'var:copyShare': 7 }, wide: { 'var:copyShare': 8 } } as never };
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'wide', 'wide')).toMatchObject({ value: 8, stored: 8 });
+    // Wide's own does not reach Desktop.
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'desktop', 'desktop')).toMatchObject({ value: 7, stored: 7 });
+    // A placement's own columns for Desktop lay the split out on Wide too.
+    f.inst.overrides = { container: { desktop: { customCss: 'grid-template-columns: 1fr 1fr' } } as never };
+    expect(planVariableHandle(f.def, f.inst, f.owner, HANDLE, 'wide', 'wide')).toBeNull();
   });
 
   it('draws no divider where the placement’s own styles lay out what the split drives', () => {
     const f = fresh();
     const plan = (overrides: InstanceNode['overrides'], handle: SplitHandle = HANDLE) =>
-      planVariableSplit(f.def, { ...f.inst, overrides }, f.owner, handle, 'base', 'desktop');
+      planVariableHandle(f.def, { ...f.inst, overrides }, f.owner, handle, 'base', 'desktop');
     expect(plan({})).not.toBeNull();
     // The holder's columns, a part's place on them, or the same in Custom CSS, at All sizes or the size shown.
     expect(plan({ container: { base: { gridTemplate: '1fr 2fr' } } })).toBeNull();
@@ -334,6 +352,312 @@ describe('the splits a selection draws, and what dragging one writes', () => {
     expect(splitMeasured({ ...HANDLE, between: ['content', 'gone'] }, parts)).toBeNull();
     // Held by a part it names itself: no holder apart from them.
     expect(splitMeasured({ ...HANDLE, part: HANDLE.between[0] }, parts)?.holder).toBeUndefined();
+  });
+});
+
+describe('a split between two parts repeated for each item of a list (#5623)', () => {
+  /**
+   * The Split hero given a list of rows, each its copy beside its picture laid out by the row itself, the share every
+   * row's copy takes declared on the container (shown once) and split between the two parts of each row.
+   */
+  const ROWS: SplitHandle = { ...HANDLE, label: 'Row copy and picture', between: ['rowCopy', 'rowPicture'] };
+  const rows = () => {
+    const f = fresh();
+    f.def.properties = {
+      ...f.def.properties,
+      rows: P.list('Rows', 'Row', { title: P.text('Title', 'A row') }, [{ title: 'One' }, { title: 'Two' }])
+    };
+    f.def.parts = {
+      ...f.def.parts,
+      row: { nodeId: 'row', label: 'Row', list: 'rows' },
+      rowCopy: { nodeId: 'rowCopy', label: 'Row copy', list: 'rows' },
+      rowPicture: { nodeId: 'rowPicture', label: 'Row picture', list: 'rows' },
+      tab: { nodeId: 'tab', label: 'Tab', list: 'tabs' }
+    };
+    f.def.handles = [ROWS];
+    return f;
+  };
+  const part = (box: typeof COPY, extra: Record<string, unknown> = {}) => ({ box, rtl: false, ...extra });
+
+  it('is drawn on the placement, on the part its variable is set on, and on any part repeated for the same list', () => {
+    const f = rows();
+    expect(handlesProblems(f.def)).toEqual([]);
+    expect(selectedHandles(f.s, { owner: f.owner, instancePath: [], nodeId: f.inst.id })?.handles).toEqual([ROWS]);
+    // A row's own box, its copy or picture: it is in one of the rows.
+    for (const id of ['row', 'rowCopy', 'rowPicture', 'container'])
+      expect(selectedHandles(f.s, partRef(f, id))?.handles, id).toEqual([ROWS]);
+    // Another list's part, or a part shown once that it does not name.
+    expect(selectedHandles(f.s, partRef(f, 'tab'))).toBeNull();
+    expect(selectedHandles(f.s, partRef(f, 'heading'))).toBeNull();
+  });
+
+  it('is measured in one row: the item a part of the same list is selected in, else the first that shows both', () => {
+    const f = rows();
+    // Its parts are not measured one by one, the others' still are.
+    expect(handlesMeasure(f.def, [ROWS, HANDLE])).toEqual(['content', 'figure', 'container']);
+    expect(handleRowsMeasure(f.def, [ROWS, HANDLE], 'row', 'item-2')).toEqual([{ between: ['rowCopy', 'rowPicture'], item: 'item-2' }]);
+    expect(handleRowsMeasure(f.def, [ROWS], 'rowPicture', 'item-1')).toEqual([{ between: ['rowCopy', 'rowPicture'], item: 'item-1' }]);
+    // The section, the container shown once, another list's part, or a part picked in no one item: the first row.
+    for (const [id, item] of [
+      [undefined, undefined],
+      ['container', undefined],
+      ['tab', 'item-2'],
+      ['row', undefined]
+    ] as const)
+      expect(handleRowsMeasure(f.def, [ROWS], id, item)).toEqual([{ between: ['rowCopy', 'rowPicture'], item: '' }]);
+  });
+
+  it('stands in the row the page measured, between that row’s two parts, laid out by the row’s own box', () => {
+    const measured = handleRowsOf({
+      'rowCopy,rowPicture': {
+        a: part(COPY),
+        b: part(PICTURE),
+        holder: part(PICTURE, { cols: COLS, inner: { x: 100, width: 1290 }, gap: 30 }),
+        holderPart: 'row',
+        item: 'item-2',
+        asked: 'item-2'
+      },
+      // Anything malformed is left out: a bad part ID, a part that is no box, the same part twice, no pair.
+      'rowCopy,bad id!': { a: part(COPY), b: part(PICTURE) },
+      'rowCopy,figure': { a: part(COPY), b: { box: { x: 'a' } } },
+      'rowCopy,rowCopy': { a: part(COPY), b: part(PICTURE), asked: '' },
+      // An answer that does not say what it was asked for.
+      'rowTitle,rowPicture': { a: part(COPY), b: part(PICTURE) },
+      lone: { a: part(COPY), b: part(PICTURE) }
+    });
+    expect(Object.keys(measured)).toEqual(['rowCopy,rowPicture']);
+    const row = measured['rowCopy,rowPicture'];
+    expect(row).toMatchObject({ holderPart: 'row', item: 'item-2', asked: 'item-2' });
+    expect(row.holder?.cols).toEqual(COLS);
+    expect(splitRowMeasured(ROWS, measured, 'item-2')).toEqual({ a: row.a, b: row.b, holder: row.holder, row });
+    // Measured for another ask (the selection has moved to another row's part, or off the list): not drawn for this one.
+    expect(splitRowMeasured(ROWS, measured, '')).toBeNull();
+    expect(splitRowMeasured(ROWS, measured, 'item-1')).toBeNull();
+    const first = (r: Record<string, unknown>) =>
+      handleRowsOf({ 'rowCopy,rowPicture': { a: part(COPY), b: part(PICTURE), asked: '', ...r } });
+    // A mirrored row (the picture first) reads the drag from its own first part.
+    const m = splitRowMeasured(ROWS, first({ a: part({ ...COPY, x: 870 }), b: part({ ...PICTURE, x: 100 }) }), '')!;
+    expect(splitLine(m.a.box, m.b.box)?.dir).toBe(-1);
+    // A stacked row draws none, nor one the page found no row for, nor one drawn at another size.
+    const stacked = splitRowMeasured(ROWS, first({ b: part({ ...PICTURE, y: 500 }) }), '')!;
+    expect(splitLine(stacked.a.box, stacked.b.box)).toBeNull();
+    expect(splitRowMeasured(ROWS, {}, '')).toBeNull();
+    expect(splitRowMeasured(ROWS, null, '')).toBeNull();
+    expect(splitRowMeasured(ROWS, first({ b: part(PICTURE, { distorted: true }) }), '')).toBeNull();
+    expect(splitRowMeasured(ROWS, first({ holder: part(PICTURE, { distorted: true }) }), '')).toBeNull();
+    // Its parts measured one by one are not its row.
+    expect(splitRowMeasured(ROWS, handlePartsOf({ rowCopy: part(COPY), rowPicture: part(PICTURE) }) as never, '')).toBeNull();
+  });
+
+  it('writes the one value every row shares, on the part shown once, and says it is for every row', () => {
+    const f = rows();
+    const row = { a: part(COPY), b: part(PICTURE), item: 'item-2', asked: 'item-2' };
+    const plan = planVariableHandle(f.def, f.inst, f.owner, ROWS, 'base', 'desktop', row)!;
+    expect(plan).toMatchObject({ value: 5, stored: undefined });
+    expect(plan.target).toMatchObject({ nodeId: f.inst.id, partId: 'container', offered: ['var:copyShare'], everyItem: false });
+    expect(plan.target.itemId).toBeUndefined();
+    // The value every row shows is the one stored on the part shown once, and another size's still wins over All sizes.
+    f.inst.overrides = { container: { base: { 'var:copyShare': 7 } } as never };
+    expect(planVariableHandle(f.def, f.inst, f.owner, ROWS, 'base', 'desktop', row)).toMatchObject({ value: 7, stored: 7 });
+    f.inst.overrides = { container: { desktop: { 'var:copyShare': 7 } } as never };
+    expect(planVariableHandle(f.def, f.inst, f.owner, ROWS, 'base', 'desktop', row)).toBeNull();
+    expect(splitText(5, 12, SPLIT, 1, ['Row copy', 'Row picture'], true)).toBe('Row copy 5 and Row picture 7, for every row');
+    expect(splitText(4, 12, SPLIT, -1, ['Row copy', 'Row picture'], true)).toBe(
+      'Row picture 8 and Row copy 4, Wide picture, for every row'
+    );
+  });
+
+  it('draws none in a row whose own styles, or the row’s, lay out what it drives, and still does in another row', () => {
+    const f = rows();
+    const at = (item: string, holderPart?: string, holderItem?: string) => ({
+      a: part(COPY),
+      b: part(PICTURE),
+      item,
+      asked: item,
+      ...(holderPart ? { holderPart } : {}),
+      ...(holderItem ? { holderItem } : {})
+    });
+    const plan = (inst: InstanceNode, row = at('item-1', 'row')) => planVariableHandle(f.def, inst, f.owner, ROWS, 'base', 'desktop', row);
+    expect(plan(f.inst)).not.toBeNull();
+    // Every row's picture placed on the columns, or every row's own columns.
+    expect(plan({ ...f.inst, overrides: { rowPicture: { base: { customCss: 'grid-column: 1 / -1' } } } })).toBeNull();
+    expect(plan({ ...f.inst, overrides: { row: { base: { gridTemplate: '1fr 2fr' } } } })).toBeNull();
+    // The container is not what lays the rows out: its own columns leave the divider.
+    expect(plan({ ...f.inst, overrides: { container: { base: { gridTemplate: '1fr 2fr' } } } })).not.toBeNull();
+    // One row's own picture placed on its columns: that row draws none, the other still does.
+    const pinned: InstanceNode = {
+      ...f.inst,
+      itemOverrides: { rowPicture: { list: 'rows', items: { 'item-1': { base: { customCss: 'grid-column: 1 / -1' } } } } }
+    };
+    expect(plan(pinned, at('item-1'))).toBeNull();
+    expect(plan(pinned, at('item-2'))).not.toBeNull();
+    // A list connected to a collection shows its entries, which take no item styles: one kept for later pins nothing.
+    expect(plan({ ...pinned, listSources: { rows: { collectionId: 'posts' } } as never }, at('item-1'))).not.toBeNull();
+    // An item ID as the page writes it, escaped.
+    const odd: InstanceNode = {
+      ...f.inst,
+      itemOverrides: { rowCopy: { list: 'rows', items: { 'a,b%': { desktop: { customCss: 'grid-column: 2' } } } } }
+    };
+    expect(plan(odd, at('a%2Cb%25'))).toBeNull();
+    // The row's own box repeated for each item too: read by its own item, never the two parts'.
+    const ownRow: InstanceNode = {
+      ...f.inst,
+      itemOverrides: { row: { list: 'rows', items: { 'item-3': { base: { gridTemplate: '1fr 1fr' } } } } }
+    };
+    expect(plan(ownRow, at('item-1', 'row', 'item-3'))).toBeNull();
+    expect(plan(ownRow, at('item-3', 'row', 'item-1'))).not.toBeNull();
+  });
+});
+
+describe('a split and a variable that belong to some layouts (#5625)', () => {
+  /** The fixture with the split and its variable belonging to the Split hero's default layout alone. */
+  const byLayout = () => {
+    const f = fresh();
+    f.def.parts.container.variables = { copyShare: { ...SPLIT, variants: { layout: ['default'] } } };
+    f.def.handles = [{ ...HANDLE, variants: { layout: ['default'] } }];
+    return f;
+  };
+  const switchTo = (s: ProjectState, f: ReturnType<typeof fresh>, layout: string) =>
+    applyOperations(s, [{ type: 'instance.setVariant', owner: f.owner, nodeId: f.inst.id, axis: 'layout', variant: layout } as never])
+      .state;
+  const whole = (f: ReturnType<typeof fresh>) => ({ owner: f.owner, instancePath: [], nodeId: f.inst.id });
+
+  it('draws the divider, and offers the variable, only on a placement showing those options, keeping its value through a switch', () => {
+    const f = byLayout();
+    expect(selectedHandles(f.s, whole(f))?.handles).toEqual([f.def.handles![0]]);
+    const enumOf = (st: ProjectState) =>
+      (
+        selectionTools(st, { owner: f.owner, nodeId: f.inst.id })!.find((t) => t.name === 'style_selected_element')!.parameters
+          .properties as Record<string, { items: { properties: { property: { enum?: string[] } } } }>
+      ).styles.items.properties.property.enum ?? [];
+    expect(enumOf(f.s)).toContain('var:copyShare');
+    let s = setVar(f, 7).state;
+    s = switchTo(s, f, 'media-start');
+    // Not drawn, not offered to the assistant, not told as the placement's: the layout's CSS doesn't read it.
+    expect(selectedHandles(s, whole(f))).toBeNull();
+    expect(selectedHandles(s, partRef(f, 'figure'))).toBeNull();
+    expect((describeSelection(s, whole(f)) as { variables?: unknown }).variables).toBeUndefined();
+    const tool = selectionTools(s, { owner: f.owner, nodeId: f.inst.id })!.find((t) => t.name === 'style_selected_element')!;
+    const offered = (tool.parameters.properties as Record<string, { items: { properties: { property: { enum: string[] } } } }>).styles;
+    expect(offered.items.properties.property.enum ?? []).not.toContain('var:copyShare');
+    // Kept, and reported nowhere: still the placement's, written as ever (the layout's CSS decides whether it reads it).
+    expect(placedAfter(s, f).overrides?.container).toEqual({ base: { 'var:copyShare': 7 } });
+    expect(placementCss(s, placedAfter(s, f))).toMatch(/--hero-split: 7 !important/);
+    expect(validateState(s).filter((d) => d.code.startsWith('STYLE_VARIABLE') || d.code === 'VARIABLE_DECLARATION_INVALID')).toEqual([]);
+    // And there again on switching back.
+    s = switchTo(s, f, 'default');
+    expect(selectedHandles(s, whole(f))?.handles).toHaveLength(1);
+    expect(planVariableHandle(f.def, placedAfter(s, f), f.owner, f.def.handles![0], 'base', 'desktop')?.value).toBe(7);
+    expect((describeSelection(s, whole(f)) as { variables?: unknown }).variables).toEqual({
+      container: { 'var:copyShare': expect.objectContaining({ set: { base: 7 }, variants: { layout: ['default'] } }) }
+    });
+  });
+
+  it('offers a split of other parts on the other layout, each with its own value', () => {
+    const f = byLayout();
+    f.def.parts.figure.variables = { pictureShare: { ...SPLIT, css: '--hero-picture', default: 6, variants: { layout: ['media-start'] } } };
+    const other: SplitHandle = {
+      ...HANDLE,
+      label: 'Picture and copy',
+      part: 'figure',
+      variable: 'pictureShare',
+      between: ['figure', 'content']
+    };
+    f.def.handles = [...f.def.handles!, other];
+    expect(validateState(f.s).filter((d) => d.code.includes('VARIABLE') || d.code.includes('HANDLE'))).toEqual([]);
+    expect(selectedHandles(f.s, whole(f))?.handles.map((h) => h.variable)).toEqual(['copyShare']);
+    let s = setVar(f, 4).state;
+    s = switchTo(s, f, 'media-start');
+    expect(selectedHandles(s, whole(f))?.handles.map((h) => h.variable)).toEqual(['pictureShare']);
+    // The figure selected offers only the split that belongs to the layout shown.
+    expect(selectedHandles(s, partRef(f, 'figure'))?.handles).toEqual([other]);
+    expect(selectedHandles(f.s, partRef(f, 'figure'))?.handles.map((h) => h.variable)).toEqual(['copyShare']);
+    // Each keeps its own value: one set here leaves the other layout's as it was.
+    s = applyOperations(s, [
+      {
+        type: 'node.setStyle',
+        owner: f.owner,
+        nodeId: f.inst.id,
+        partId: 'figure',
+        scope: 'base',
+        property: 'var:pictureShare',
+        value: 8
+      } as never
+    ]).state;
+    expect(planVariableHandle(f.def, placedAfter(s, f), f.owner, other, 'base', 'desktop')?.value).toBe(8);
+    s = switchTo(s, f, 'default');
+    expect(planVariableHandle(f.def, placedAfter(s, f), f.owner, f.def.handles![0], 'base', 'desktop')?.value).toBe(4);
+    expect(placedAfter(s, f).overrides).toMatchObject({
+      container: { base: { 'var:copyShare': 4 } },
+      figure: { base: { 'var:pictureShare': 8 } }
+    });
+  });
+
+  it('draws a split that belongs to fewer options than its variable only on those, the variable offered on the rest', () => {
+    const f = fresh();
+    f.def.handles = [{ ...HANDLE, variants: { layout: ['default'] } }];
+    expect(selectedHandles(f.s, whole(f))?.handles).toHaveLength(1);
+    const s = switchTo(f.s, f, 'media-start');
+    expect(selectedHandles(s, whole(f))).toBeNull();
+    expect((describeSelection(s, whole(f)) as { variables?: Record<string, unknown> }).variables?.container).toBeDefined();
+  });
+
+  it('reports a damaged split in Project health without stopping the check', () => {
+    const f = fresh();
+    (f.def.parts as Record<string, unknown>).figure = null;
+    expect(() => validateState(f.s)).not.toThrow();
+    expect(
+      validateState(f.s)
+        .filter((d) => d.code === 'VARIABLE_DECLARATION_INVALID')
+        .map((d) => d.message)
+        .join(' ')
+    ).toMatch(/needs "between": two different parts/);
+  });
+
+  it('reports a project component whose variable names an option it no longer has, keeping what was saved', () => {
+    const f = byLayout();
+    const s = setVar(f, 7).state;
+    // A hand edit takes the option away (the editor's own removal is refused, below).
+    delete s.components[f.def.id].variantAxes!.layout.options.default;
+    s.components[f.def.id].variantAxes!.layout.default = 'media-start';
+    const found = validateState(s).filter((d) => d.code === 'VARIABLE_DECLARATION_INVALID');
+    // Once for the variable and once for its split, each told by its component.
+    expect(found).toHaveLength(2);
+    expect(found.every((d) => d.owner?.id === f.def.id && d.site === 'variables')).toBe(true);
+    const said = found.map((d) => d.message).join(' ');
+    expect(said).toMatch(/the variable copyShare names the layout "default", which the component does not have/);
+    expect(said).toMatch(/handle 1 \(Copy and picture\) names the layout "default"/);
+    // Offered nowhere, drawn nowhere, still written.
+    expect(selectedHandles(s, whole(f))).toBeNull();
+    expect(placementCss(s, placedAfter(s, f))).toMatch(/--hero-split: 7 !important/);
+  });
+
+  it('can’t lose the option a variable or a split belongs to from a project’s own component', () => {
+    const f = byLayout();
+    f.def.owner = 'project';
+    expect(() =>
+      applyOperations(f.s, [{ type: 'component.removeVariant', definitionId: f.def.id, axis: 'layout', variant: 'default' }])
+    ).toThrow(/the layout "default" can't be removed while one of its variables or handles belongs to it: .*names the layout "default"/);
+    // Another option is free to go.
+    expect(() =>
+      applyOperations(f.s, [{ type: 'component.removeVariant', definitionId: f.def.id, axis: 'layout', variant: 'media-start' }])
+    ).not.toThrow();
+    // An option that is not the default, too.
+    const other = fresh();
+    other.def.owner = 'project';
+    other.def.parts.container.variables = { copyShare: { ...SPLIT, variants: { layout: ['media-start'] } } };
+    expect(() =>
+      applyOperations(other.s, [{ type: 'component.removeVariant', definitionId: other.def.id, axis: 'layout', variant: 'media-start' }])
+    ).toThrow(/names the layout "media-start"/);
+    // A split alone belonging to it holds it as well.
+    const handleOnly = fresh();
+    handleOnly.def.owner = 'project';
+    handleOnly.def.handles = [{ ...HANDLE, variants: { layout: ['default'] } }];
+    expect(() =>
+      applyOperations(handleOnly.s, [
+        { type: 'component.removeVariant', definitionId: handleOnly.def.id, axis: 'layout', variant: 'default' }
+      ])
+    ).toThrow(/handle 1 \(Copy and picture\) names the layout "default"/);
   });
 });
 
@@ -726,5 +1050,25 @@ describe('a component’s own edits keep its variables and splits in step', () =
     ).toThrow(/splits part "figure", which declares columnSpan/);
     const removed = applyOperations(renamed, [{ type: 'component.removePart', definitionId: f.def.id, partId: 'figure' } as never]).state;
     expect(removed.components[f.def.id].handles).toBeUndefined();
+  });
+
+  it('drops an edge whose part or dragged side is removed, keeping the handles that name neither', () => {
+    const f = fresh();
+    const RISE = { ...SPLIT, css: '--hero-rise', label: 'Rise', min: 0, max: 8, default: 0, presets: undefined };
+    const edge = { kind: 'edge', label: 'Rise', part: 'container', variable: 'rise', edgePart: 'content', edge: 'top', grows: 'up' };
+    f.s.components[f.def.id] = {
+      ...f.s.components[f.def.id],
+      owner: 'project',
+      parts: { ...f.def.parts, container: { ...f.def.parts.container, variables: { copyShare: SPLIT, rise: RISE } } },
+      handles: [HANDLE, edge as never]
+    };
+    const remove = (partId: string) =>
+      applyOperations(f.s, [{ type: 'component.removePart', definitionId: f.def.id, partId } as never]).state.components[f.def.id].handles;
+    // The side it drags, and with it the split between that part and the picture.
+    expect(remove('content')).toBeUndefined();
+    // The picture: the split goes, the edge stays.
+    expect(remove('figure')).toEqual([edge]);
+    // The part its variable is set on: both go.
+    expect(remove('container')).toBeUndefined();
   });
 });

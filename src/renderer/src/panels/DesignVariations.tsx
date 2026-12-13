@@ -750,7 +750,7 @@ export function DesignVariations() {
         ? [
             {
               id: 'handoff',
-              label: handoffTarget(m, family)?.kind === 'new' ? 'Hand off to a new conversation' : 'Hand off to parent',
+              label: handoffTarget(m, family)?.kind === 'new' ? 'Hand off to new chat' : 'Hand off to parent',
               onSelect: () => handOff(m)
             }
           ]
@@ -846,7 +846,7 @@ export function DesignVariations() {
           >
             <GitBranch aria-hidden="true" /> {selected.length} of {family.length} branches <ChevronDown aria-hidden="true" />
           </button>
-          <Tooltip label="Baseline" state={base ? baselineTip(base) : 'No branch on the stage was forked'}>
+          <Tooltip label="Baseline" state={base ? baselineTip(base) : 'Choose a branch to see its starting design'}>
             <label className="variations-toggle">
               <input
                 type="checkbox"
@@ -1490,7 +1490,7 @@ function Artboard({
               <button
                 type="button"
                 className="icon-btn sm"
-                aria-label={`Hand “${board.title}” off to the conversation it was forked from`}
+                aria-label={`Hand “${board.title}” off to ${handOffNew ? 'a new chat' : 'its parent chat'}`}
                 data-variations-handoff
                 onClick={onHandOff}
               >
