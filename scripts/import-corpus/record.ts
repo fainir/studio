@@ -142,7 +142,12 @@ async function main() {
       ...(settings.mapping ? { mapping: scrub.json(settings.mapping) } : {})
     };
     const replay = await replayProblems(stage, replaySettings, recorded);
-    const values = { secrets: Object.values(secrets), personal: scrub.personal(), expiring: scrub.expiring() };
+    const values = {
+      secrets: Object.values(secrets),
+      personal: scrub.personal(),
+      expiring: scrub.expiring(),
+      replaced: a.replace.map((s) => pair(s, '--replace'))
+    };
     // What the set does as it replays: an ID made from text written over is the replay's. Checked as the set is, since
     // it is committed beside it.
     const draft = JSON.stringify(manifestDraft(path, settings, replay.replayed, scrub, { replayed: true }), null, 2);

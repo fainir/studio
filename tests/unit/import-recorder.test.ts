@@ -922,6 +922,25 @@ describe('a set of replies safe to commit', () => {
       'page.json holds an address that expires'
     ]);
     expect(replySetProblems(copied)).toEqual([]);
+    // A value a `replace` writes over, left where a reply holds it as a number (Storyblok's space ID), or in text: refused.
+    // One its own stand-in starts with is no leftover.
+    const space = '297214576313515';
+    const replacedSet = tempDir('replaced-');
+    writeFileSync(join(replacedSet, 'space.json'), JSON.stringify({ space: { id: Number(space) } }));
+    writeFileSync(join(replacedSet, 'asset.json'), JSON.stringify({ src: `https://a.storyblok.com/f/${space}/beds.jpg` }));
+    writeFileSync(join(replacedSet, 'stand-in.json'), JSON.stringify({ url: 'https://cms.example.com.test/x', size: 2970 }));
+    const told: Array<[string, string]> = [
+      [space, '100000000000001'],
+      ['https://cms.example.com', 'https://cms.example.com.test']
+    ];
+    expect(replySetProblems(replacedSet, { replaced: told }).sort()).toEqual([
+      'asset.json holds a value it was told to write over',
+      'space.json holds a value it was told to write over'
+    ]);
+    // The scrubber writes such a number over as the number it is told to, and keeps every other number.
+    expect(scrubber({ secrets: {}, replace: told }).json({ space: { id: Number(space), version: 1797172814, slug: space } })).toEqual({
+      space: { id: 100000000000001, version: 1797172814, slug: '100000000000001' }
+    });
     // What a set never holds: text in another encoding, a picture the source sent (too big, or with metadata), a
     // credential by its shape, found with no recorded values to look for.
     const kinds = tempDir('kinds-');

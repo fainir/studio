@@ -358,17 +358,26 @@ export function scrubber(opts: ScrubOptions): Scrubber {
     return u;
   };
   const url = (u: string) => leading(expiring.get(u) ?? unexpiring(u));
+  // A `replace` of one number by another, where a reply holds it as a number (Storyblok's space ID in `spaces/me`): text
+  // passes write it over only where it is text.
+  const numbers = new Map(
+    (opts.replace ?? [])
+      .filter(([from, to]) => isNumber(from) && isNumber(to) && Number.isSafeInteger(Number(to)))
+      .map(([from, to]) => [from, Number(to)])
+  );
   const json = <T>(v: T): T => {
     const walk = (x: unknown): unknown =>
       typeof x === 'string'
         ? text(x)
         : typeof x === 'number' && personal.has(String(x))
           ? Number(personal.get(String(x)))
-          : Array.isArray(x)
-            ? x.map(walk)
-            : isPlain(x)
-              ? Object.fromEntries(Object.entries(x).map(([k, y]) => [text(k), walk(y)]))
-              : x;
+          : typeof x === 'number' && numbers.has(String(x))
+            ? numbers.get(String(x))
+            : Array.isArray(x)
+              ? x.map(walk)
+              : isPlain(x)
+                ? Object.fromEntries(Object.entries(x).map(([k, y]) => [text(k), walk(y)]))
+                : x;
     return walk(v) as T;
   };
   const discoverText = (t: string) => {
@@ -515,6 +524,14 @@ function filesOf(dir: string): string[] {
 }
 
 /** Every string in a JSON value, its keys included. */
+/** Every number a JSON value holds, as its digits. */
+function numbersOf(v: unknown, out: string[] = []): string[] {
+  if (typeof v === 'number') out.push(String(v));
+  else if (Array.isArray(v)) for (const x of v) numbersOf(x, out);
+  else if (isPlain(v)) for (const x of Object.values(v)) numbersOf(x, out);
+  return out;
+}
+
 function stringsOf(v: unknown, out: string[] = []): string[] {
   if (typeof v === 'string') out.push(v);
   else if (Array.isArray(v)) for (const x of v) stringsOf(x, out);
@@ -571,6 +588,8 @@ export interface RecordedValues {
   personal?: readonly string[];
   /** The addresses replies said expire, as they were sent (Scrubber.expiring). */
   expiring?: readonly string[];
+  /** Each `replace` the recording was told to make: none of what it writes over may be left, as text or as a number. */
+  replaced?: ReadonlyArray<readonly [string, string]>;
 }
 
 /**
@@ -619,6 +638,11 @@ export function textProblems(label: string, text: string, values: RecordedValues
   // A number is written over only where a reply holds it as one: as text, any number may be it by chance.
   const personal = (values.personal ?? []).filter((v) => !isNumber(v));
   if (personal.some((v) => texts.some((t) => holds(t, v)))) problems.push(`${label} holds a value of the recording account's own`);
+  // What a `replace` writes over, left where a form or a number escaped it; one its stand-in holds can't be told apart.
+  const numbers = parsed === undefined ? [] : numbersOf(parsed);
+  const replaced = (values.replaced ?? []).filter(([from, to]) => from.length >= MIN_SECRET_LENGTH && !to.includes(from));
+  if (replaced.some(([from]) => texts.some((t) => t.includes(from)) || (isNumber(from) && numbers.includes(from))))
+    problems.push(`${label} holds a value it was told to write over`);
   // A link's credential (`?access_token=…`), whether or not the sync asks it: a placeholder, or nothing.
   const carried = new Set(
     texts.flatMap((t) =>
