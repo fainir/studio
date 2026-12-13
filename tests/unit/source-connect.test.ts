@@ -271,14 +271,22 @@ describe('connecting a collection to an external source', () => {
   });
 
   it('leaves out a picture whose Contentful asset is not published, names the post, and brings it once it is (#5661)', async () => {
-    // Ana's photo is in draft: the Delivery API leaves her links to it as they are, and lists it as not resolvable.
-    // Her text embeds it between two paragraphs. Ben's photo is published.
+    // Ana's photo is in draft, and so is the picture her text embeds between two paragraphs: the Delivery API leaves
+    // her links to them as they are, and lists them as not resolvable. Ben's photo is published.
     const para = (value: string) => ({ nodeType: 'paragraph', content: [{ nodeType: 'text', value, marks: [] }] });
     const draftLink = { sys: { type: 'Link', linkType: 'Asset', id: 'draft1' } };
-    const draft = {
-      sys: { id: 'draft1', type: 'Asset' },
-      fields: { title: 'The polytunnel', file: { url: '//images.ctfassets.net/s/d1/tunnel.png' } }
-    };
+    const bedsLink = { sys: { type: 'Link', linkType: 'Asset', id: 'draft2' } };
+    const drafts = [
+      {
+        sys: { id: 'draft1', type: 'Asset' },
+        fields: { title: 'The polytunnel', file: { url: '//images.ctfassets.net/s/d1/tunnel.png' } }
+      },
+      { sys: { id: 'draft2', type: 'Asset' }, fields: { title: 'The beds', file: { url: '//images.ctfassets.net/s/d2/beds.png' } } }
+    ];
+    const unresolvable = (id: string) => ({
+      sys: { id: 'notResolvable', type: 'error' },
+      details: { type: 'Link', linkType: 'Asset', id }
+    });
     let published = false;
     const space = () => ({
       total: 2,
@@ -293,20 +301,17 @@ describe('connecting a collection to an external source', () => {
             photo: draftLink,
             body: {
               nodeType: 'document',
-              content: [para('Before.'), { nodeType: 'embedded-asset-block', data: { target: draftLink }, content: [] }, para('After.')]
+              content: [para('Before.'), { nodeType: 'embedded-asset-block', data: { target: bedsLink }, content: [] }, para('After.')]
             }
           }
         },
         cda.items[1]
       ],
-      includes: { Asset: [...cda.includes.Asset, ...(published ? [draft] : [])] },
+      includes: { Asset: [...cda.includes.Asset, ...(published ? drafts : [])] },
       ...(published
         ? {}
         : {
-            errors: [
-              { sys: { id: 'notResolvable', type: 'error' }, details: { type: 'Link', linkType: 'Asset', id: 'draft1' } },
-              { sys: { id: 'notResolvable', type: 'error' }, details: { type: 'Link', linkType: 'Asset', id: 'draft1' } }
-            ]
+            errors: [unresolvable('draft1'), unresolvable('draft2'), unresolvable('draft1')]
           })
     });
     const api = await server(() => ({ json: space() }));
@@ -319,8 +324,8 @@ describe('connecting a collection to an external source', () => {
 
     expect((await save(draftSettings)).error?.message).toBeUndefined();
     const synced = await syncSource(deps, 'team-cms');
-    // Ana lands without the picture, said by her name, as one that will not load is (#5636); Ben with his.
-    expect(synced).toMatchObject({ ok: true, created: 2, images: 1, missingPictures: { count: 1, records: 1, titles: ['Ana Ruiz'] } });
+    // Ana lands without the pictures, said by her name, as one that will not load is (#5636); Ben with his.
+    expect(synced).toMatchObject({ ok: true, created: 2, images: 1, missingPictures: { count: 2, records: 1, titles: ['Ana Ruiz'] } });
     expect(fetched).toEqual(['https://images.ctfassets.net/s/p1/team.png']);
     const entry = () => Object.values(s.state.collections.team.entries).find((e) => e.title === 'Ana Ruiz')!;
     expect(entry().featuredImage ?? null).toBeNull();
@@ -332,24 +337,31 @@ describe('connecting a collection to an external source', () => {
     // Nothing of the picture it could not have is kept in the project, nor on the page.
     const file = readFileSync(join(dir, `siteorigin/collections/team/entries/${entry().id}.json`), 'utf8');
     expect(file).not.toContain('unavailable');
-    expect(file).not.toContain('draft1');
-    expect(generateEntry(s.state, 'team', entry().id)).not.toContain('draft1');
+    expect(file).not.toMatch(/draft[12]/);
+    expect(generateEntry(s.state, 'team', entry().id)).not.toMatch(/draft[12]/);
+    // A Test now says what the next sync will: Ana's entry is as it would write it.
+    expect(await test(draftSettings)).toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 2 });
 
     // Still in draft: said again, and nothing written.
     const still = await syncSource(deps, 'team-cms');
     expect(still).toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 2, missingPictures: { titles: ['Ana Ruiz'] } });
     expect(fetched).toHaveLength(1);
 
-    // Published: the picture comes, in her text and as her featured picture, and nothing is said.
+    // Published: the pictures come, in her text and as her featured picture, and nothing is said.
     published = true;
     const back = await syncSource(deps, 'team-cms');
     // The test's pictures are all one file, so it is the library image Ben's photo already brought.
     expect(back).toMatchObject({ ok: true, updated: 1, unchanged: 1 });
     expect(back).not.toHaveProperty('missingPictures');
-    expect(fetched).toEqual(['https://images.ctfassets.net/s/p1/team.png', 'https://images.ctfassets.net/s/d1/tunnel.png']);
+    expect(fetched).toEqual([
+      'https://images.ctfassets.net/s/p1/team.png',
+      'https://images.ctfassets.net/s/d1/tunnel.png',
+      'https://images.ctfassets.net/s/d2/beds.png'
+    ]);
     expect(entry()).toMatchObject({ featuredImageAlt: 'The polytunnel' });
     expect(entry().featuredImage).toBeTruthy();
-    expect(entry().body?.[1]).toMatchObject({ type: 'image', assetId: entry().featuredImage, alt: 'The polytunnel' });
+    expect(entry().body?.[1]).toMatchObject({ type: 'image', alt: 'The beds' });
+    expect((entry().body?.[1] as { assetId?: string }).assetId).toBeTruthy();
     expect(entry().source?.contentHash).toMatch(/^sha256:/);
   });
 

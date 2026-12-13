@@ -22,6 +22,7 @@ import {
   plainRichText,
   portableText,
   strapiBlocks,
+  isContentfulAsset,
   unavailableContentfulAsset,
   type LinkRead
 } from './richtext';
@@ -296,9 +297,13 @@ const CONTENTFUL_FILE_URL = '.fields.file.url';
  * (`fields.photo.fields.file.url`) and finds none: the asset at the start of the path, a link Contentful could not
  * resolve or an asset with no file. Undefined for anything else, so a path that finds nothing stays nothing.
  */
-function unavailableAt(item: unknown, path: string | undefined): SourceImageRef | undefined {
+function unavailableAt(
+  item: unknown,
+  path: string | undefined,
+  read: (v: unknown, path: string) => unknown = readPath
+): SourceImageRef | undefined {
   if (!path?.endsWith(CONTENTFUL_FILE_URL) || path.length === CONTENTFUL_FILE_URL.length) return undefined;
-  const gone = unavailableContentfulAsset(readPath(item, path.slice(0, -CONTENTFUL_FILE_URL.length)));
+  const gone = unavailableContentfulAsset(read(item, path.slice(0, -CONTENTFUL_FILE_URL.length)));
   return gone ? unavailableImage(gone) : undefined;
 }
 
@@ -649,7 +654,8 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
     }
     for (const [cell, path] of Object.entries(m.fields)) {
       const cellKind = kind.cells[cell];
-      const v = readItemPath(x, path);
+      const found = readItemPath(x, path);
+      const v = cellKind === 'image' && absent(found) ? (unavailableAt(x, path, readItemPath) ?? found) : found;
       const value = fieldValue(v, cellKind, read);
       // A picture's address too long to be one is said here, never left for the engine to refuse unnamed.
       if (value !== undefined && (cellKind !== 'image' || isImageRef(value))) row[cell] = value;
@@ -715,7 +721,8 @@ export function mapRecord(
   if (author?.trim()) r.author = oneLine(author, 80);
   const excerpt = text(at('excerpt'));
   if (excerpt?.trim()) r.excerpt = oneLine(excerpt, 320);
-  const image = at('featuredImageUrl') ?? unavailableAt(item, mapping.featuredImageUrl);
+  const found = at('featuredImageUrl');
+  const image = absent(found) ? (unavailableAt(item, mapping.featuredImageUrl) ?? found) : found;
   if (image !== undefined && image !== null && image !== '') {
     const alt = text(at('featuredImageAlt'));
     const ref = imageRef(image, alt?.trim() ? oneLine(alt, TEXT_LIMITS.imageAlt) : undefined);
@@ -787,7 +794,8 @@ export function mapRecord(
       continue;
     }
     const kind = kindOf(fields[field]);
-    const raw = readPath(item, m) ?? (kind === 'image' ? unavailableAt(item, m) : undefined);
+    const read0 = readPath(item, m);
+    const raw = kind === 'image' && absent(read0) ? (unavailableAt(item, m) ?? read0) : read0;
     // A source that leaves out a checkbox not ticked (omitsFalse) says false by leaving one of its fields out, never "the
     // field's default". A path into a field's value (fields.Photo[0].x) says nothing of a checkbox.
     const steps = omitsFalse && kind === 'boolean' && raw === undefined ? pathSteps(m) : null;
@@ -817,14 +825,16 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return r;
   const o = { ...(r as Record<string, unknown>) };
   if (typeof o.externalId === 'number') o.externalId = String(o.externalId);
-  if (typeof o.featuredImage === 'string' || isImageRef(o.featuredImage)) o.featuredImage = imageRef(o.featuredImage);
+  // A Contentful asset given whole (#5661) is its picture, or, unpublished, one the sync leaves out and names.
+  const pictureOf = (v: unknown) => typeof v === 'string' || isImageRef(v) || isContentfulAsset(v);
+  if (pictureOf(o.featuredImage)) o.featuredImage = imageRef(o.featuredImage);
   if (o.values && typeof o.values === 'object' && !Array.isArray(o.values)) {
     const values = { ...(o.values as Record<string, unknown>) };
     for (const [k, v] of Object.entries(values)) {
       if (!Object.hasOwn(fields, k)) continue;
       const kind = fields[k];
       // A picture given by its address, or as a reference with no ID, is known as a mapped one is (#5364).
-      if (kind === 'image' && (typeof v === 'string' || isImageRef(v))) values[k] = imageRef(v);
+      if (kind === 'image' && pictureOf(v)) values[k] = imageRef(v);
       // A rich text field holds words only, as a mapping reads it: a section heading steps down, and pictures, code,
       // tables and rules are left as words or out.
       else if (kind === 'richtext' && Array.isArray(v)) values[k] = withoutArticleForms(v as RichText);
@@ -838,7 +848,7 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
               if (!Object.hasOwn(kind.cells, cell)) continue;
               // A cell the record has nothing for is left out, so the row gives it its default.
               if (cv === null) delete r[cell];
-              else if (kind.cells[cell] === 'image' && (typeof cv === 'string' || isImageRef(cv))) r[cell] = imageRef(cv);
+              else if (kind.cells[cell] === 'image' && pictureOf(cv)) r[cell] = imageRef(cv);
               else if (kind.cells[cell] === 'richtext' && Array.isArray(cv)) r[cell] = withoutArticleForms(cv as RichText);
             }
             return r;

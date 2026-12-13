@@ -150,6 +150,22 @@ function cfListItems(list: CfNode, depth: number, read: LinkRead): RichSpan[][] 
   return items;
 }
 
+/** An ID as Contentful gives its entries and assets. */
+const CONTENTFUL_ID = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** Whether `v` is a Contentful asset, published or not: an asset with its ID, or a link to one. */
+export function isContentfulAsset(v: unknown): boolean {
+  const sys =
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as { sys?: { type?: unknown; linkType?: unknown; id?: unknown } }).sys : undefined;
+  return (
+    !!sys &&
+    typeof sys === 'object' &&
+    typeof sys.id === 'string' &&
+    CONTENTFUL_ID.test(sys.id) &&
+    (sys.type === 'Asset' || (sys.type === 'Link' && sys.linkType === 'Asset'))
+  );
+}
+
 /**
  * Who a Contentful asset is, as a picture (`contentful:` and its ID), when it is one Contentful names but gives no file
  * for (#5661): a link the Delivery API could not resolve (an asset in draft, or unpublished, while entries still use
@@ -159,7 +175,8 @@ function cfListItems(list: CfNode, depth: number, read: LinkRead): RichSpan[][] 
 export function unavailableContentfulAsset(v: unknown): string | undefined {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const { sys, fields } = v as { sys?: { type?: unknown; linkType?: unknown; id?: unknown }; fields?: unknown };
-  if (!sys || typeof sys !== 'object' || typeof sys.id !== 'string' || !sys.id || sys.id.length > 256) return undefined;
+  // Contentful's IDs are letters, digits, dots, dashes and underscores: anything else is no asset of its own.
+  if (!sys || typeof sys !== 'object' || typeof sys.id !== 'string' || !CONTENTFUL_ID.test(sys.id)) return undefined;
   if (sys.type === 'Link') return sys.linkType === 'Asset' ? `contentful:${sys.id}` : undefined;
   if (sys.type !== 'Asset') return undefined;
   const file = fields && typeof fields === 'object' ? (fields as { file?: unknown }).file : undefined;
@@ -204,7 +221,7 @@ export function contentfulRichText(doc: unknown, read: LinkRead = { dropped: 0 }
         if (/^https?:\/\//i.test(url) && isImage) blocks.push({ type: 'image', assetId: `${TEXT_IMAGE}${url}`, alt });
         else {
           // One Contentful names but gives no file for (#5661) keeps its place, so the sync leaves it out and says so.
-          const gone = url ? undefined : unavailableContentfulAsset(asset);
+          const gone = url.trim() ? undefined : unavailableContentfulAsset(asset);
           if (gone) blocks.push({ type: 'image', assetId: unavailableTextImage(gone), alt: '' });
         }
       } else if (type === 'embedded-entry-block' || type === 'hr') continue;

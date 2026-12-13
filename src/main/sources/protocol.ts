@@ -227,7 +227,10 @@ function blockCost(b: unknown): { chars: number; blocks: number } {
   }
   if (typeof b === 'number' || typeof b === 'boolean') return { chars: String(b).length + 1, blocks: 1 };
   if (!b || typeof b !== 'object') return { chars: 0, blocks: 0 };
-  const o = b as { type?: unknown; alt?: unknown; caption?: unknown };
+  const o = b as { type?: unknown; alt?: unknown; caption?: unknown; assetId?: unknown };
+  // A picture the source names but gives no file for (#5661) is left out of the entry, so it costs it nothing.
+  if (o.type === 'image' && typeof o.assetId === 'string' && o.assetId.startsWith(`${TEXT_IMAGE}unavailable:`))
+    return { chars: 0, blocks: 0 };
   if (o.type === 'image') return { chars: String(o.alt ?? '').length + String(o.caption ?? '').length, blocks: 1 };
   // Every string and number in the block, nested lists and tables included.
   let n = 0;
