@@ -770,19 +770,20 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
    */
   describe('the gallery’s columns beside the rail and the finder (#5669)', () => {
     const CARD_MIN = 252;
-    /** The gallery's columns, and its narrowest card (a column's width when the row has no card in it). */
+    /** The gallery's columns, and its narrowest card (a column's width when the row has no card in it). The card is the
+     *  button its name line's container queries measure, not the list item around it. */
     const grid = () =>
       page.evaluate<{ columns: number; narrowest: number }>(`(() => {
         const grid = document.querySelector('.themes-view .design-grid');
         const tracks = getComputedStyle(grid).gridTemplateColumns.split(' ').map(parseFloat);
-        const cards = [...grid.querySelectorAll(':scope > li')].map((li) => li.getBoundingClientRect().width);
+        const cards = [...grid.querySelectorAll(':scope > li .design-card')].map((c) => c.getBoundingClientRect().width);
         return { columns: tracks.length, narrowest: Math.min(...tracks, ...cards) };
       })()`);
     const finderShown = () => page.locator('.welcome.finder-open').count();
     async function browse(viewport: { width: number; height: number }) {
       await open({ viewport });
       await page.getByRole('navigation', { name: 'Welcome' }).getByRole('button', { name: 'Browse themes', exact: true }).click();
-      await page.locator('.themes-view .design-grid > li').first().waitFor();
+      await page.locator('.themes-view .design-grid > li .design-card').first().waitFor();
     }
     async function hideFinder() {
       await finder().getByRole('button', { name: 'Hide the AI panel' }).click();
@@ -800,8 +801,11 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
       const open16 = await grid();
       expect(open16.columns).toBe(3);
       expect(open16.narrowest).toBeGreaterThanOrEqual(CARD_MIN);
-      // A 13-inch MacBook Air's window too.
+      // A 13-inch MacBook Air's window too, and a 13-inch MacBook Pro's, the narrowest the gallery keeps three at.
       expect(await at(1470, 956)).toMatchObject({ columns: 3 });
+      const open13 = await at(1440, 900);
+      expect(open13.columns).toBe(3);
+      expect(open13.narrowest).toBeGreaterThanOrEqual(CARD_MIN);
       await at(1728, 1117);
       await hideFinder();
       const hidden16 = await grid();
