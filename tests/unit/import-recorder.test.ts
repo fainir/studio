@@ -536,6 +536,93 @@ describe('recording a connected source’s replies', () => {
     expect(renewed.text(`${direct}?width=640&height=480`)).toBe(renewed.url(`${direct}?width=640&height=480`));
     // A feed's ampersand written as a number is part of its query.
     expect(renewed.text(`${direct}?width=640&#38;height=480`)).toBe(renewed.url(`${direct}?width=640&height=480`));
+    // One written into a picture proxy's query (#5650): the proxy's own parameters after it are kept, as written.
+    const standIn = renewed.url(direct);
+    expect(renewed.text(`https://proxy.example.com/?url=${direct}&width=640`)).toBe(`https://proxy.example.com/?url=${standIn}&width=640`);
+    expect(renewed.text(`<img src="https://proxy.example.com/?w=2&amp;url=${direct}&amp;width=640#top">`)).toBe(
+      `<img src="https://proxy.example.com/?w=2&amp;url=${standIn}&amp;width=640#top">`
+    );
+    expect(renewed.text(`https://proxy.example.com/?url=${direct}?v=1&width=640`)).toBe(
+      `https://proxy.example.com/?url=${standIn}&width=640`
+    );
+    // Two in one query each stand in by its own path; a feed's ampersand by number ends one as well.
+    const other = 'https://v5.airtableusercontent.com/v3/u/1/8/sig8/photo.png';
+    expect(renewed.text(`//proxy.example.com/?a=${direct}&b=${other}&#38;width=640`)).toBe(
+      `//proxy.example.com/?a=${standIn}&b=${renewed.url(other)}&#38;width=640`
+    );
+    // A secret's placeholder earlier in the proxy's query ends nothing, however long its name.
+    const longName = `proxy_${'k'.repeat(200)}`;
+    const keyed = scrubber({ secrets: { proxy: 'proxy-key-1234', [longName]: 'other-key-5678' } });
+    expect(keyed.text(`https://proxy.example.com/?key=proxy-key-1234&url=${direct}&width=640`)).toBe(
+      `https://proxy.example.com/?key=\${secret:proxy}&url=${standIn}&width=640`
+    );
+    expect(keyed.text(`https://proxy.example.com/?key=other-key-5678&url=${direct}&width=640`)).toBe(
+      `https://proxy.example.com/?key=\${secret:${longName}}&url=${standIn}&width=640`
+    );
+    // The proxy's fragment is its own; an ampersand by number before the value is a separator; a comma in its query
+    // is read through.
+    expect(renewed.text(`https://proxy.example.com/?url=${direct}#top`)).toBe(`https://proxy.example.com/?url=${standIn}#top`);
+    expect(renewed.text(`https://proxy.example.com/?w=2&#38;url=${direct}&width=640`)).toBe(
+      `https://proxy.example.com/?w=2&#38;url=${standIn}&width=640`
+    );
+    expect(renewed.text(`https://proxy.example.com/?w=2&#x26;url=${direct}&amp;width=640`)).toBe(
+      `https://proxy.example.com/?w=2&#x26;url=${standIn}&amp;width=640`
+    );
+    expect(renewed.text(`https://proxy.example.com/?w=2&image_url=${direct}&fit-mode=cover`)).toBe(
+      `https://proxy.example.com/?w=2&image_url=${standIn}&fit-mode=cover`
+    );
+    expect(renewed.text(`https://proxy.example.com/?crop=10,20&url=${direct}&width=640`)).toBe(
+      `https://proxy.example.com/?crop=10,20&url=${standIn}&width=640`
+    );
+    // An attribute that is no address's query takes it whole, its query with it, and so does one after an escaped
+    // quote or space that ends another address before it; an ampersand written by number with a leading zero, as
+    // WordPress writes one, is part of its query.
+    expect(renewed.text(`<img src=${direct}?w=1&h=2>`)).toBe(`<img src=${standIn}>`);
+    expect(renewed.text(`&quot;https://example.com/?q=1&quot;&nbsp;image=${direct}?w=1&grant=opaque`)).toBe(
+      `&quot;https://example.com/?q=1&quot;&nbsp;image=${standIn}`
+    );
+    expect(renewed.text(`<p>https://example.com/?q=1&nbsp;image=${direct}?w=1&grant=opaque</p>`)).toBe(
+      `<p>https://example.com/?q=1&nbsp;image=${standIn}</p>`
+    );
+    expect(renewed.text(`<p>https://example.org/?q=1&emsp;image=${direct}?w=1&grant=opaque</p>`)).toBe(
+      `<p>https://example.org/?q=1&emsp;image=${standIn}</p>`
+    );
+    // Nor after another reference that ends the read back, whatever comes before it.
+    expect(renewed.text(`<p>https://example.org/#s&copy;https://other.example.com/?q=1&nbsp!image=${direct}?w=1&grant=opaque</p>`)).toBe(
+      `<p>https://example.org/#s&copy;https://other.example.com/?q=1&nbsp!image=${standIn}</p>`
+    );
+    // Nor after a reference escaped twice or without its semicolon, nor on an address no parser reads, nor after a
+    // parameter's name.
+    for (const before of [
+      'https://example.org/?q=1&nbsp!image=',
+      'https://example.org/?q=1&amp;nbsp;image=',
+      'https://example.org/#s&#38;quot;https://other.example.com/?image=',
+      'https://example.org:bad/?q=1&image=',
+      'label=https://example.org/?image='
+    ])
+      expect(renewed.text(`<p>${before}${direct}?w=1&grant=opaque</p>`), before).toBe(`<p>${before}${standIn}</p>`);
+    // In a feed's escaped markup, the escaped quote starts the proxy's address; so does an apostrophe's.
+    expect(renewed.text(`&lt;img src=&quot;https://proxy.example.com/?url=${direct}&amp;width=640&quot;&gt;`)).toBe(
+      `&lt;img src=&quot;https://proxy.example.com/?url=${standIn}&amp;width=640&quot;&gt;`
+    );
+    expect(renewed.text(`&lt;img src=&apos;https://proxy.example.com/?w=2&#038;url=${direct}&#038;width=640&apos;&gt;`)).toBe(
+      `&lt;img src=&apos;https://proxy.example.com/?w=2&#038;url=${standIn}&#038;width=640&apos;&gt;`
+    );
+    expect(renewed.text(`${direct}?w=1&#038;h=2`)).toBe(standIn);
+    // Nor is one after a parameter of no address written whole, or after a `?` in another address's fragment.
+    expect(renewed.text(`route=/help?mode=1,image=${direct}?w=1&grant=opaque`)).toBe(`route=/help?mode=1,image=${standIn}`);
+    expect(renewed.text(`https://example.com/path#section?image=${direct}?w=1&grant=opaque`)).toBe(
+      `https://example.com/path#section?image=${standIn}`
+    );
+    // The reply's address asks what the recorded request was asked: the same parameters in order, the stand-in among them.
+    const proxied = `https://proxy.example.com/?url=${direct}&width=640&width=320`;
+    const asked = [...new URL(renewed.url(proxied)).searchParams].map(([k, v]) => [renewed.text(k), renewed.text(v)]);
+    expect([...new URL(renewed.text(proxied)).searchParams]).toEqual(asked);
+    expect(asked).toEqual([
+      ['url', standIn],
+      ['width', '640'],
+      ['width', '320']
+    ]);
     expect(renewed.text(`&lt;img src=&quot;${direct}&quot;&gt;`)).toMatch(
       /^&lt;img src=&quot;https:\/\/signed-files\.example\.com\/[0-9a-f]{16}\/photo\.png&quot;&gt;$/
     );

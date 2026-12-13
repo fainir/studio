@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deflateSync } from 'node:zlib';
-import { addCredits, cleanPhoto, photoMetadata, sniffImageType } from '../../src/main/project/photo-metadata';
+import { addCredits, cleanPhoto, photoMetadata, pngTextValues, sniffImageType } from '../../src/main/project/photo-metadata';
 import { imageInfo } from '../../src/main/project/media';
 import {
   CAMERA_XMP,
@@ -499,6 +499,52 @@ describe('photo metadata in PNG', () => {
 
   it('refuses a PNG with a critical chunk it does not know', () => {
     expect(cleanPhoto(Buffer.concat([PNG_SIG, IHDR, chunk('ZZZZ', Buffer.alloc(2)), IDAT, IEND]))).toBeNull();
+  });
+});
+
+describe('PNG text read for the secret check (#5650)', () => {
+  const text = (type: string, body: string) =>
+    chunk(
+      type,
+      type === 'zTXt'
+        ? Buffer.concat([Buffer.from('Comment\u0000\u0000', 'latin1'), deflateSync(Buffer.from(body, 'latin1'))])
+        : type === 'iTXt'
+          ? Buffer.from(`Comment\u0000\u0000\u0000\u0000\u0000${body}`, 'utf8')
+          : Buffer.from(`Comment\u0000${body}`, 'latin1')
+    );
+
+  it('reads every text chunk of a whole PNG', () => {
+    const png = Buffer.concat([PNG_SIG, IHDR, text('tEXt', 'one'), text('zTXt', 'two'), text('iTXt', 'thrée'), IDAT, IEND]);
+    expect(pngTextValues(png)).toEqual(['Comment\none', 'Comment\ntwo', 'Comment\nthrée']);
+  });
+
+  it('cannot check a text chunk cut short at the end of the file', () => {
+    const before = text('tEXt', 'before');
+    for (const type of ['tEXt', 'zTXt', 'iTXt']) {
+      const last = text(type, 'token-value-that-is-secret');
+      const whole = Buffer.concat([PNG_SIG, IHDR, before, last]);
+      // Cut in its checksum's last byte, inside its checksum, before its checksum, inside its text, one byte into its text, and right after its type.
+      for (const kept of [last.length - 1, last.length - 2, last.length - 3, last.length - 4, last.length - 10, 9, 8])
+        expect(pngTextValues(whole.subarray(0, whole.length - last.length + kept)), `${type} with ${kept} bytes kept`).toBeNull();
+      // With no text before it, too.
+      expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, last]).subarray(0, -1))).toBeNull();
+      expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, last]).subarray(0, -4))).toBeNull();
+      // Whole, it is read, even as the file's last chunk.
+      expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, last]))).toHaveLength(1);
+      // Its type cut short too: no text chunk is named, and what came before is read.
+      expect(pngTextValues(whole.subarray(0, whole.length - last.length + 7))).toEqual(['Comment\nbefore']);
+    }
+  });
+
+  it('reads past a picture chunk cut short at the end, which holds no text', () => {
+    const png = Buffer.concat([PNG_SIG, IHDR, text('tEXt', 'kept'), IDAT]);
+    expect(pngTextValues(png.subarray(0, png.length - 5))).toEqual(['Comment\nkept']);
+    expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, text('tEXt', 'kept'), IEND]).subarray(0, -1))).toEqual(['Comment\nkept']);
+    // A text chunk after the picture's data is read for too, one with no text included.
+    expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, IDAT, text('tEXt', 'late')]).subarray(0, -1))).toBeNull();
+    expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, chunk('tEXt', Buffer.alloc(0))]).subarray(0, 8 + IHDR.length + 8))).toBeNull();
+    // A file that ends inside a chunk's length or type names no text chunk.
+    expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, Buffer.from([0, 0, 0, 9, 0x74])]))).toEqual([]);
   });
 });
 
