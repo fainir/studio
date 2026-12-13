@@ -87,8 +87,9 @@ const state = (seed: Seed): State => {
 };
 /** Writes the state whole or not at all, since it can hold the only copy of a deleted record. */
 const save = (seed: Seed, s: State) => {
-  writeFileSync(`${stateFile(seed)}.tmp`, JSON.stringify(s, null, 2));
-  renameSync(`${stateFile(seed)}.tmp`, stateFile(seed));
+  const tmp = `${stateFile(seed)}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(s, null, 2));
+  renameSync(tmp, stateFile(seed));
 };
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -235,6 +236,9 @@ async function bySlug(seed: Seed, base: string, slug: string): Promise<AirRecord
 const WRITABLE = ['Name', 'Slug', 'Published', 'Status', 'Draft', 'Excerpt', 'Body', 'Authors', 'Categories', 'Tags'];
 const ATTACHMENTS = ['Featured image', 'Gallery'];
 type Attachment = { filename: string; size?: number };
+/** A value one of the seed's own columns holds: text, a date, a checkbox, or the names a select holds. */
+const plain = (v: unknown) =>
+  typeof v === 'string' || typeof v === 'boolean' || (Array.isArray(v) && v.every((x) => typeof x === 'string'));
 
 const run: Record<Command, (seed: Seed, options: Record<string, string>) => Promise<void>> = {
   fill: (seed, options) => fill(seed, options.workspace),
@@ -255,13 +259,17 @@ const run: Record<Command, (seed: Seed, options: Record<string, string>) => Prom
     const present = new Set(manifest().pictures.present);
     const kept: Deleted = { fields: {}, attachments: {} };
     for (const [k, v] of Object.entries(r.fields)) {
-      if (WRITABLE.includes(k)) kept.fields[k] = v;
+      if (WRITABLE.includes(k) && plain(v)) kept.fields[k] = v;
       else if (ATTACHMENTS.includes(k) && Array.isArray(v)) {
         for (const a of v as Attachment[])
-          if (!present.has(a.filename) || (a.size !== undefined && a.size !== statSync(join(PICTURES, a.filename)).size))
+          if (
+            !present.has(a.filename) ||
+            !existsSync(join(PICTURES, a.filename)) ||
+            (a.size !== undefined && a.size !== statSync(join(PICTURES, a.filename)).size)
+          )
             throw new Error(`${DELETED}'s ${k} holds ${a.filename}, which isn't a reference picture, so it couldn't be restored.`);
         kept.attachments[k] = (v as Attachment[]).map((a) => a.filename);
-      } else throw new Error(`${DELETED} has a ${k} field the seed doesn't make, so it couldn't be restored.`);
+      } else throw new Error(`${DELETED}'s ${k} isn't a field the seed makes, so it couldn't be restored.`);
     }
     save(seed, { ...s, deleted: kept });
     await call(seed, 'DELETE', `${records(s.base)}/${r.id}`);
@@ -311,5 +319,6 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)))
+const real = (path: string) => (existsSync(path) ? realpathSync(path) : resolve(path));
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url)))
   void main(process.argv.slice(2)).then((code) => process.exit(code));

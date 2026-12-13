@@ -169,6 +169,7 @@ describe('the Airtable seed’s commands', () => {
       command: 'fill',
       options: { workspace: 'wspA', state: 'b' }
     });
+    expect(parseArgs(['fill', '--workspace=wspA'])).toEqual({ command: 'fill', options: { workspace: 'wspA' } });
     for (const argv of [
       ['delete', '--stat', dir],
       ['delete', '--state'],
@@ -206,8 +207,9 @@ describe('the Airtable seed’s commands', () => {
       // A file of the pictures folder that isn't a picture, and a different picture with a reference picture's name.
       { Gallery: [other({ filename: 'make.mjs' })] },
       { 'Featured image': [other({ size: BEDS.length + 1 })] },
-      // A column the seed doesn't make, such as a lookup of another table's attachments.
-      { 'Photos (from Gardens)': [other({})] }
+      // A column the seed doesn't make, such as a lookup of another table's attachments, or one of its own made into one.
+      { 'Photos (from Gardens)': [other({})] },
+      { Excerpt: [other({ filename: 'holiday.jpg' })] }
     ]) {
       harvest()[0]!.fields = { ...KEPT.fields, ...fields };
       requests = [];
@@ -243,6 +245,7 @@ describe('the Airtable seed’s commands', () => {
   it('makes no second record when the delete failed', async () => {
     failOnce = [`DELETE /v0/${BASE}/Posts/`];
     expect(await main(['delete', '--state', dir])).toBe(1);
+    expect(sent('DELETE', API).map((r) => r.url)).toEqual([`${API}/recHarvest`]);
     expect(harvest().map((r) => r.id)).toEqual(['recHarvest']);
     expect(savedState().deleted).toEqual(KEPT);
 
@@ -284,6 +287,7 @@ describe('the Airtable seed’s commands', () => {
 
   it('fills a base with every post in the manifest’s order, each made two seconds after the last one answered', async () => {
     rows = [];
+    rmSync(join(dir, 'state.json'));
     createTakes = 1500;
     expect(await main(['fill', '--workspace', 'wspTestSpace00001', '--state', dir])).toBe(0);
     expect(savedState()).toEqual({ base: BASE });
