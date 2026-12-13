@@ -15,11 +15,12 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
 import sharp from 'sharp';
 import { adminToken, convert, slugify, type Sizes } from './ghost-html';
 
-const REF = resolve(dirname(new URL(import.meta.url).pathname), '../../tests/import-corpus/reference');
+const REF = resolve(dirname(fileURLToPath(import.meta.url)), '../../tests/import-corpus/reference');
 /** Where a picture Ghost refuses (HEIC) is linked from instead, as the Webflow seed links it. */
 const RAW = 'https://raw.githubusercontent.com/siteorigin/builder/develop/tests/import-corpus/reference/posts/pictures/';
 /** Ghost's own uploads take these; anything else is linked from RAW. */
@@ -38,6 +39,7 @@ type RefPost = {
   authors: string[];
   categories: string[];
   tags: string[];
+  pictures?: string[];
 };
 type RefPage = { file: string; title: string; slug: string; parent?: string; order: number };
 type Manifest = {
@@ -73,19 +75,20 @@ let cookie = '';
 let origin = url;
 
 async function admin(path: string, init: { method?: string; json?: unknown; form?: FormData; token?: string } = {}): Promise<any> {
+  const method = init.method ?? (init.json !== undefined || init.form ? 'POST' : 'GET');
   const headers: Record<string, string> = { origin, 'accept-version': 'v6.0' };
   if (init.token) headers.authorization = `Ghost ${init.token}`;
   else if (cookie) headers.cookie = cookie;
   if (init.json !== undefined) headers['content-type'] = 'application/json';
   const res = await fetch(`${url}/ghost/api/admin/${path}`, {
-    method: init.method ?? (init.json !== undefined || init.form ? 'POST' : 'GET'),
+    method,
     headers,
     body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined)
   });
   const set = res.headers.getSetCookie().find((c) => c.startsWith('ghost-admin-api-session='));
   if (set) cookie = set.split(';')[0]!;
   const text = await res.text();
-  if (!res.ok) throw new Error(`${init.method ?? 'POST'} ${path}: ${res.status} ${text.slice(0, 600)}`);
+  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 600)}`);
   // Some replies are plain words ("Created" for a session).
   return res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : {};
 }
@@ -131,7 +134,7 @@ async function fill(): Promise<void> {
     for (const p of listed) await admin(`${type}/${p.id}/`, { method: 'DELETE' });
   }
   const sizes = new Map<string, { width: number; height: number }>() satisfies Sizes;
-  for (const name of manifest.posts.flatMap((p) => (p as RefPost & { pictures?: string[] }).pictures ?? [])) {
+  for (const name of manifest.posts.flatMap((p) => p.pictures ?? [])) {
     const file = join(REF, 'posts/pictures', name);
     if (!existsSync(file)) continue;
     const m = await sharp(file).metadata();
@@ -144,7 +147,7 @@ async function fill(): Promise<void> {
     const name = basename(src);
     return uploaded.get(name) ?? (existsSync(join(REF, 'posts/pictures', name)) ? RAW + name : `/content/images/missing/${name}`);
   };
-  for (const name of new Set(manifest.posts.flatMap((p) => (p as RefPost & { pictures?: string[] }).pictures ?? []).concat('beds.jpg'))) {
+  for (const name of new Set(manifest.posts.flatMap((p) => p.pictures ?? []).concat('beds.jpg'))) {
     const file = join(REF, 'posts/pictures', name);
     const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
     if (!existsSync(file) || !UPLOADS.has(ext)) continue;
