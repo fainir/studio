@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { LinkValue, RichText, SourceListMapping, SourceMapping } from '@shared/types';
-import { ITEM_PATH, pathSteps, readItemPath, readPath } from '@shared/source-paths';
+import { blockedStep, ITEM_PATH, pathSteps, readItemPath, readPath, type BlockedStep } from '@shared/source-paths';
 import { isListMapping } from '@shared/sources';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isCalendarDate, isDateFieldValue } from '@shared/dates';
@@ -56,6 +56,45 @@ const MAX_ENTRY_TERMS = 50;
 
 /** A mapping problem, by the record's place in the list and the detail. */
 export class MappingError extends Error {}
+
+const BLOCKED_WORDS: Record<BlockedStep['found'], string> = { text: 'text', number: 'a number', true: 'true', list: 'a list' };
+
+/**
+ * The value at a path the author mapped (#5657), read as `readPath` reads it, except that a path that stops at something
+ * with nothing inside to read (text, a number, a list read by name) is said: a source whose field changed type (a Notion
+ * date column made text) leaves the path reading into it, which is no "this record has nothing there". `what` names the
+ * detail by record (and row and cell).
+ */
+function readMapped(value: unknown, path: string, what: string): unknown {
+  if (path === ITEM_PATH) return value;
+  const v = readPath(value, path);
+  if (v !== undefined) return v;
+  const blocked = blockedStep(value, path);
+  if (blocked)
+    throw new MappingError(
+      `${what} at ${path.slice(0, 60)} cannot be read: ${blocked.at.slice(0, 60)} is ${BLOCKED_WORDS[blocked.found]}, not an object`
+    );
+  return undefined;
+}
+
+/** How a record's own details are named when one cannot be read. */
+const DETAIL_WORDS: Record<keyof Omit<SourceMapping, 'values' | 'terms' | 'bodyFormat'>, string> = {
+  externalId: 'ID',
+  title: 'title',
+  slug: 'address',
+  publishedAt: 'published date',
+  updatedAt: 'updated date',
+  draft: 'draft',
+  author: 'author',
+  excerpt: 'excerpt',
+  featuredImageUrl: 'featured image',
+  featuredImageAlt: 'featured image’s alt text',
+  body: 'text',
+  seoTitle: 'search title',
+  description: 'search description',
+  canonical: 'canonical address',
+  noindex: 'noindex'
+};
 
 /** A day, alone or followed by its time (`2026-11-18`, `2026-11-18T13:30:00Z`, `2026-11-18 13:30`). */
 const DAY = /^(\d{4}-\d{2}-\d{2})(?:$|[Tt ]\d{2}:\d{2})/;
@@ -634,7 +673,7 @@ export function withRowIds(field: string, rows: readonly unknown[]): unknown[] {
  */
 function listRows(item: unknown, field: string, m: SourceListMapping, kind: ListKind, where: string, read: LinkRead): unknown[] {
   const at = `${where}’s ${field.slice(0, 60)}`;
-  const raw = readPath(item, m.path);
+  const raw = readMapped(item, m.path, at);
   if (raw === undefined || raw === null || raw === false || raw === '') return [];
   if (!Array.isArray(raw)) throw new MappingError(`${at} at ${m.path.slice(0, 60)} is not a list of rows`);
   if (raw.length > kind.max)
@@ -648,7 +687,7 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
       throw new MappingError(`${rowAt} at ${m.path.slice(0, 60)} is not an object of cells`);
     const row: Record<string, unknown> = {};
     if (m.rowId !== undefined) {
-      const key = text(readItemPath(x, m.rowId))?.trim();
+      const key = text(readMapped(x, m.rowId, `${rowAt}’s key`))?.trim();
       if (!key) throw new MappingError(`${rowAt} has no key at ${m.rowId.slice(0, 60)}`);
       if (keys.has(key)) throw new MappingError(`${at} has two rows with the same key at ${m.rowId.slice(0, 60)}`);
       keys.add(key);
@@ -656,7 +695,7 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
     }
     for (const [cell, path] of Object.entries(m.fields)) {
       const cellKind = kind.cells[cell];
-      const found = readItemPath(x, path);
+      const found = readMapped(x, path, `${rowAt}’s ${cell.slice(0, 60)}`);
       const v = cellKind === 'image' && absent(found) ? (unavailableAt(x, path, readItemPath) ?? found) : found;
       const value = fieldValue(v, cellKind, read);
       // A picture's address too long to be one is said here, never left for the engine to refuse unnamed.
@@ -682,7 +721,9 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
  * said instead of dropped. `read` is where the record's formatted text was shown, for its relative links, and counts
  * the links in it whose address cannot be kept. A title, excerpt and search title and description are plain text as the
  * record holds them (#5563): "Why x <y> matters" keeps its `<y>`. A kind of source whose own are HTML reads them as text
- * in its view (wordpressView), and a feed's reader does so for its own.
+ * in its view (wordpressView), and a feed's reader does so for its own. `own` is the mapping the author gave, over which
+ * `mapping` adds the kind of source's own reading: a path the author mapped that stops at something with nothing inside
+ * to read is said (#5657), where the kind's own path (Sanity's `slug.current` on a slug kept as text) reads as nothing.
  */
 export function mapRecord(
   item: unknown,
@@ -691,11 +732,15 @@ export function mapRecord(
   index: number,
   read: LinkRead = { dropped: 0 },
   taxonomies: TermNames = {},
-  omitsFalse = false
+  omitsFalse = false,
+  own: SourceMapping = mapping
 ): NormalizedRecord {
   const where = `record ${index + 1}`;
-  const at = (k: keyof Omit<SourceMapping, 'values' | 'terms' | 'bodyFormat'>) =>
-    mapping[k] !== undefined ? readPath(item, mapping[k]!) : undefined;
+  const at = (k: keyof typeof DETAIL_WORDS) => {
+    const path = mapping[k];
+    if (path === undefined) return undefined;
+    return own[k] !== undefined ? readMapped(item, path, `${where}’s ${DETAIL_WORDS[k]}`) : readPath(item, path);
+  };
   const id = text(at('externalId'));
   if (!id?.trim()) throw new MappingError(`${where} has no ID at ${mapping.externalId ?? 'the path its ID is read from'}`);
   const title = text(at('title'));
@@ -726,11 +771,14 @@ export function mapRecord(
   const found = at('featuredImageUrl');
   const image = absent(found) ? (unavailableAt(item, mapping.featuredImageUrl) ?? found) : found;
   if (image !== undefined && image !== null && image !== '') {
-    const alt = text(at('featuredImageAlt'));
+    const rawAlt = mapping.featuredImageAlt !== undefined ? readPath(item, mapping.featuredImageAlt) : undefined;
+    const alt = text(rawAlt);
     const ref = imageRef(image, alt?.trim() ? oneLine(alt, TEXT_LIMITS.imageAlt) : undefined);
     // An address there that is not a picture's on the web is said, never cleared from the entry.
     if (!ref && !noAsset(image) && !noAirtablePicture(image))
       throw new MappingError(`${where}’s featured image at ${mapping.featuredImageUrl!.slice(0, 60)} is not a picture’s web address`);
+    // Alt text is read only for a picture there: a picture taken out leaves its alt's path reading into nothing.
+    if (ref && rawAlt === undefined) at('featuredImageAlt');
     if (ref) r.featuredImage = ref;
   }
   const rawBody = at('body');
@@ -765,7 +813,7 @@ export function mapRecord(
   for (const [tax, path] of Object.entries(mapping.terms ?? {})) {
     if (!Object.hasOwn(taxonomies, tax))
       throw new MappingError(`the collection has no grouping “${tax.slice(0, 60)}” for ${where}’s ${path.slice(0, 60)}`);
-    const ids = termReader(taxonomies[tax])(readPath(item, path));
+    const ids = termReader(taxonomies[tax])(readMapped(item, path, `${where}’s ${tax.slice(0, 60)}`));
     if (ids === 'unread')
       throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} are not terms named by their IDs or names`);
     if (typeof ids === 'object' && !Array.isArray(ids))
@@ -796,7 +844,7 @@ export function mapRecord(
       continue;
     }
     const kind = kindOf(fields[field]);
-    const read0 = readPath(item, m);
+    const read0 = readMapped(item, m, `${where}’s ${field.slice(0, 60)}`);
     const raw = kind === 'image' && absent(read0) ? (unavailableAt(item, m) ?? read0) : read0;
     // A source that leaves out a checkbox not ticked (omitsFalse) says false by leaving one of its fields out, never "the
     // field's default". A path into a field's value (fields.Photo[0].x) says nothing of a checkbox.

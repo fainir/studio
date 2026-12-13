@@ -41,24 +41,65 @@ export const isItemPath = (path: unknown): path is string => path === ITEM_PATH 
 /** The value at `path` within a list's item: the item itself at ITEM_PATH. */
 export const readItemPath = (item: unknown, path: string): unknown => (path === ITEM_PATH ? item : readPath(item, path));
 
-/** The value at `path` in `value`, or undefined when any step is not there. */
-export function readPath(value: unknown, path: string): unknown {
+/**
+ * Where a path stopped at a value with nothing inside to read (#5657): the part of the path that reached it, and what
+ * it is. A source whose field changed type (a Notion date column made text) leaves `properties.Date.start` stepping
+ * into a string, which is no "nothing there".
+ */
+export interface BlockedStep {
+  /** The part of the path that reached it, as `properties.Date` or `items[0]`. */
+  at: string;
+  found: 'text' | 'number' | 'true' | 'list';
+}
+
+/** A path's first steps, written as a path. */
+const stepsText = (steps: readonly Step[]): string =>
+  steps.reduce<string>((out, s) => (typeof s === 'number' ? `${out}[${s}]` : out ? `${out}.${s}` : s), '');
+
+/**
+ * What a step meets that has nothing inside it, when that says more than "nothing there": text, a number, `true`, or a
+ * list stepped into by name. Nothing (null, `false`, blank text, an empty list) is nothing: WordPress gives `false` for
+ * a field left empty, and PHP writes an empty set of details as `[]`.
+ */
+function blockedBy(at: unknown, step: Step): BlockedStep['found'] | null {
+  if (typeof at === 'string') return at.trim() ? 'text' : null;
+  if (typeof at === 'number') return 'number';
+  if (at === true) return 'true';
+  return Array.isArray(at) && typeof step !== 'number' && at.length ? 'list' : null;
+}
+
+/** The value at `path` in `value`, and where it stopped short when it met something with nothing inside to read. */
+function walk(value: unknown, path: string): { value: unknown; blocked?: BlockedStep } {
   const steps = pathSteps(path);
-  if (!steps) return undefined;
+  if (!steps) return { value: undefined };
   let at: unknown = value;
-  for (const step of steps) {
-    if (at === null || typeof at !== 'object') return undefined;
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    if (at === null || typeof at !== 'object' || (Array.isArray(at) && typeof step !== 'number')) {
+      // The value itself is not what was walked into: a record or row that is no object is said where it is read.
+      const found = i ? blockedBy(at, step) : null;
+      return found ? { value: undefined, blocked: { at: stepsText(steps.slice(0, i)), found } } : { value: undefined };
+    }
     if (Array.isArray(at)) {
-      if (typeof step !== 'number' || step >= at.length) return undefined;
-      at = at[step];
+      if ((step as number) >= at.length) return { value: undefined };
+      at = at[step as number];
     } else {
       const key = String(step);
-      if (!Object.hasOwn(at, key)) return undefined;
+      if (!Object.hasOwn(at, key)) return { value: undefined };
       at = (at as Record<string, unknown>)[key];
     }
   }
-  return at;
+  return { value: at };
 }
+
+/** The value at `path` in `value`, or undefined when any step is not there. */
+export const readPath = (value: unknown, path: string): unknown => walk(value, path).value;
+
+/**
+ * Where `path` stops short in `value` at something with nothing inside to read (text, a number, `true`, a list read by
+ * name), or null when it reads, or a step is simply not there.
+ */
+export const blockedStep = (value: unknown, path: string): BlockedStep | null => walk(value, path).blocked ?? null;
 
 const SECRET_RE = /\$\{secret:([A-Za-z][A-Za-z0-9_-]{0,63})\}/g;
 

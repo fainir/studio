@@ -433,7 +433,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
               i,
               links,
               req.taxonomies ?? {},
-              adapter.omitsFalse === true
+              adapter.omitsFalse === true,
+              req.mapping ?? {}
             );
             if (links.dropped) {
               dropped.count += links.dropped;
