@@ -1,6 +1,6 @@
 {
-  "name": "siteorigin-builder",
-  "productName": "SiteOrigin Builder",
+  "name": "siteorigin-studio",
+  "productName": "SiteOrigin Studio",
   "version": "0.1.0",
   "description": "A desktop website builder that creates portable SvelteKit projects.",
   "license": "Apache-2.0",

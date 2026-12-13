@@ -3,6 +3,7 @@ import type { MenuItemConstructorOptions } from 'electron';
 import type { UpdateState } from './app-updates';
 import type { MenuCommand } from './menu-commands';
 import { menuKeyCopy } from './history-keys';
+import { APP_NAME } from '@shared/app-name';
 import { REPORT_URL } from '@shared/links';
 import type { GuestRole } from '@shared/live/limits';
 import { CANVAS_SHORTCUTS, DEFAULT_SHORTCUTS, shortcutAccelerator, type CanvasCommand } from '@shared/shortcuts';
@@ -230,9 +231,6 @@ export function recentMenuItems(
 
 /** The Help menu's link. */
 export const WEBSITE_URL = 'https://siteorigin.com';
-
-/** The app's name, as its menus say it. */
-const APP_NAME = 'SiteOrigin Builder';
 
 /**
  * A label for one of Electron's own roles: none in English, where Electron's words stand, and the role's words in the

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { APP_NAME } from '../../src/shared/app-name';
 import { PUBLISH_URL } from '../../scripts/release/feed';
 import { selectArtifacts } from '../../scripts/release/generate-update-metadata';
 
@@ -11,6 +12,8 @@ import { selectArtifacts } from '../../scripts/release/generate-update-metadata'
 const { load } = createRequire(import.meta.url)('js-yaml') as { load(text: string): unknown };
 type Resources = Array<{ from: string; to: string }>;
 const config = load(readFileSync('electron-builder.yml', 'utf8')) as {
+  appId: string;
+  productName: string;
   files: string[];
   extraResources: Resources;
   mac: { category: string; extendInfo?: Record<string, unknown>; target: string[]; extraResources?: Resources; files?: string[] };
@@ -20,6 +23,23 @@ const config = load(readFileSync('electron-builder.yml', 'utf8')) as {
   publish: { provider: string; url: string };
   protocols?: Array<{ name: string; schemes: string[] }>;
 };
+const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { name: string; productName: string };
+
+describe('the app’s identity (#5687)', () => {
+  it('is SiteOrigin Studio, with an app ID and package name of its own', () => {
+    expect(APP_NAME).toBe('SiteOrigin Studio');
+    expect(config.appId).toBe('com.siteorigin.studio');
+    expect(pkg.name).toBe('siteorigin-studio');
+  });
+
+  // The product name names the installed app, its executable and its folder of user data, which the siteorigin CLI
+  // looks in for installed themes (project-cli/themes.ts), and the menus and window title say it: all one name.
+  it('gives the packaged app the name its menus, window title and CLI use', () => {
+    expect(config.productName).toBe(APP_NAME);
+    expect(pkg.productName).toBe(APP_NAME);
+    expect(config.protocols?.[0]?.name).toBe(`${APP_NAME} link`);
+  });
+});
 
 describe('the packaged app’s metadata', () => {
   // Electron's stock Info.plist asks for all of these. The app denies those permissions, and electron-builder
@@ -36,7 +56,7 @@ describe('the packaged app’s metadata', () => {
   it('says why it asks for the microphone, which on-device dictation hears and nothing sends anywhere (#4535)', () => {
     const why = config.mac.extendInfo?.NSMicrophoneUsageDescription;
     expect(why).toEqual(
-      expect.stringMatching(/^SiteOrigin Builder turns what you say into text on this computer\b.*never sent anywhere\.$/)
+      expect.stringMatching(/^SiteOrigin Studio turns what you say into text on this computer\b.*never sent anywhere\.$/)
     );
   });
 
@@ -92,16 +112,16 @@ describe('the installers the release feed lists', () => {
   it('names each installer the way the feed generator picks them out, one per architecture', () => {
     const name = (os: string, arch: string, ext: string) =>
       config.artifactName
-        .replace('${name}', 'siteorigin-builder')
+        .replace('${name}', pkg.name)
         .replace('${version}', '0.1.0')
         .replace('${os}', os)
         .replace('${arch}', arch)
         .replace('${ext}', ext);
     expect(selectArtifacts('mac', [name('mac', 'arm64', 'zip'), name('mac', 'x64', 'zip'), name('mac', 'arm64', 'dmg')])).toEqual([
-      'siteorigin-builder-0.1.0-mac-x64.zip',
-      'siteorigin-builder-0.1.0-mac-arm64.zip'
+      'siteorigin-studio-0.1.0-mac-x64.zip',
+      'siteorigin-studio-0.1.0-mac-arm64.zip'
     ]);
-    expect(selectArtifacts('windows', [name('win', 'x64', 'exe')])).toEqual(['siteorigin-builder-0.1.0-win-x64.exe']);
-    expect(selectArtifacts('linux', [name('linux', 'x86_64', 'AppImage')])).toEqual(['siteorigin-builder-0.1.0-linux-x86_64.AppImage']);
+    expect(selectArtifacts('windows', [name('win', 'x64', 'exe')])).toEqual(['siteorigin-studio-0.1.0-win-x64.exe']);
+    expect(selectArtifacts('linux', [name('linux', 'x86_64', 'AppImage')])).toEqual(['siteorigin-studio-0.1.0-linux-x86_64.AppImage']);
   });
 });

@@ -11,12 +11,10 @@ import { basename, join, resolve } from 'node:path';
 import { registerPacks } from '@catalogue/index';
 import { PACK_MANIFEST, type ThemePack } from '@catalogue/pack';
 import type { PackRefusal } from '@shared/api';
+import { APP_NAME } from '@shared/app-name';
 import { bundledPackRoots } from '../packs/installed';
 import { loadPacks, type PackRoot } from '../packs/loader';
 import { CliError } from './envelope';
-
-/** The app's name, which names its folder of user data (electron-builder.yml productName). */
-const APP_NAME = 'SiteOrigin Builder';
 
 /**
  * Where the app keeps its user data on this computer, as Electron places it for the app: `SITEORIGIN_USER_DATA` when the

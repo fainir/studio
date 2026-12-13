@@ -29,9 +29,9 @@ const WORK = process.env.WORK ?? join(tmpdir(), 'so-packaged');
 rmSync(WORK, { recursive: true, force: true });
 // electron-builder's folder for each build: an Intel Mac's app is in dist/mac, an Apple silicon one's in dist/mac-arm64.
 const defaults = {
-  darwin: `dist/${process.arch === 'arm64' ? 'mac-arm64' : 'mac'}/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder`,
-  win32: 'dist/win-unpacked/SiteOrigin Builder.exe',
-  linux: 'dist/linux-unpacked/siteorigin-builder'
+  darwin: `dist/${process.arch === 'arm64' ? 'mac-arm64' : 'mac'}/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio`,
+  win32: 'dist/win-unpacked/SiteOrigin Studio.exe',
+  linux: 'dist/linux-unpacked/siteorigin-studio'
 };
 const executablePath = resolve(process.env.APP_BIN ?? defaults[process.platform]);
 assert.ok(existsSync(executablePath), `the packaged app is at ${executablePath}`);
