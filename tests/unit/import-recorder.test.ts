@@ -565,6 +565,9 @@ describe('recording a connected source’s replies', () => {
     expect(renewed.text(`https://proxy.example.com/?w=2&#38;url=${direct}&width=640`)).toBe(
       `https://proxy.example.com/?w=2&#38;url=${standIn}&width=640`
     );
+    expect(renewed.text(`https://proxy.example.com/?w=2&#x26;url=${direct}&amp;width=640`)).toBe(
+      `https://proxy.example.com/?w=2&#x26;url=${standIn}&amp;width=640`
+    );
     expect(renewed.text(`https://proxy.example.com/?crop=10,20&url=${direct}&width=640`)).toBe(
       `https://proxy.example.com/?crop=10,20&url=${standIn}&width=640`
     );
@@ -577,6 +580,9 @@ describe('recording a connected source’s replies', () => {
     );
     expect(renewed.text(`<p>https://example.com/?q=1&nbsp;image=${direct}?w=1&grant=opaque</p>`)).toBe(
       `<p>https://example.com/?q=1&nbsp;image=${standIn}</p>`
+    );
+    expect(renewed.text(`<p>https://example.org/?q=1&emsp;image=${direct}?w=1&grant=opaque</p>`)).toBe(
+      `<p>https://example.org/?q=1&emsp;image=${standIn}</p>`
     );
     expect(renewed.text(`${direct}?w=1&#038;h=2`)).toBe(standIn);
     // Nor is one after a parameter of no address written whole, or after a `?` in another address's fragment.

@@ -158,11 +158,11 @@ function unexpiring(url: string): string {
 /** What ends an address in text, read back from an Airtable one: a comma too, which a proxy's parameters may hold. */
 const OUTER_END = /[\s"'<>()[\]{}`\\]/;
 /**
- * A character reference that ends text read back from an Airtable address: one that ends an address, and an escaped
- * space (`&nbsp;`) too. Where it is a proxy's own parameter the address is taken whole and the recording refused, never
- * a standalone address's query cut off and left in it.
+ * A character reference that ends text read back from an Airtable address: any but an ampersand's (`&amp;`, `&#38;`),
+ * whatever it stands for (a quote, a space). Where one is a proxy's own parameter the address is taken whole and the
+ * recording refused, never a standalone address's query cut off and left in it.
  */
-const ENDS_WITH_REFERENCE = new RegExp(`(?:${ENDING_REFERENCE}|&nbsp;)$`, 'i');
+const ENDS_WITH_REFERENCE = /&(?:(?!amp;)[a-z][a-z0-9]*|#(?!0*38;)\d+|#x(?!0*26;)[0-9a-f]+);$/i;
 /** How far back an address's query is looked for: a longer one is not read, and the Airtable address is taken whole. */
 const QUERY_LOOKBACK = 4096;
 
@@ -182,7 +182,7 @@ function inQueryValue(text: string, at: number): boolean {
     .replace(/&#(?:0*38|x0*26);/gi, '&');
   let start = near.length;
   while (start > 0 && !OUTER_END.test(near[start - 1])) {
-    if (near[start - 1] === ';' && ENDS_WITH_REFERENCE.test(near.slice(Math.max(0, start - 12), start))) break;
+    if (near[start - 1] === ';' && ENDS_WITH_REFERENCE.test(near.slice(Math.max(0, start - 40), start))) break;
     start--;
   }
   // From the first address written whole there: its query, not its fragment, holds the value.
