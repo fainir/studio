@@ -161,10 +161,10 @@ const OUTER_END = /[\s"'<>()[\]{}`\\]/;
 const ESCAPED_END = /&(?:quot|apos|lt|gt);$/i;
 /**
  * A character reference other than an ampersand's, once those are read (`&nbsp;`, `&copy;`, a double-escaped `&quot;`),
- * or one written without its semicolon (`&nbsp!`), as a page's text may: what it stands for (a space, a sign) is not
- * read here.
+ * or one written without its semicolon (`&nbsp!`), as a page's text may, where no parameter's name goes on (`image_url`):
+ * what it stands for (a space, a sign) is not read here.
  */
-const OTHER_REFERENCE = /&(?:[a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);|&[a-z][a-z0-9]*(?=[^a-z0-9=&;#])/i;
+const OTHER_REFERENCE = /&(?:[a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);|&[a-z][a-z0-9]*(?=[^a-z0-9=&;#_.[\]-])/i;
 /** How far back an address's query is looked for: a longer one is not read, and the Airtable address is taken whole. */
 const QUERY_LOOKBACK = 4096;
 

@@ -568,6 +568,9 @@ describe('recording a connected source’s replies', () => {
     expect(renewed.text(`https://proxy.example.com/?w=2&#x26;url=${direct}&amp;width=640`)).toBe(
       `https://proxy.example.com/?w=2&#x26;url=${standIn}&amp;width=640`
     );
+    expect(renewed.text(`https://proxy.example.com/?w=2&image_url=${direct}&fit-mode=cover`)).toBe(
+      `https://proxy.example.com/?w=2&image_url=${standIn}&fit-mode=cover`
+    );
     expect(renewed.text(`https://proxy.example.com/?crop=10,20&url=${direct}&width=640`)).toBe(
       `https://proxy.example.com/?crop=10,20&url=${standIn}&width=640`
     );
