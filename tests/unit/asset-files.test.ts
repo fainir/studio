@@ -315,7 +315,7 @@ describe('importing a picture no browser can show', () => {
     // A WebP gets smaller WebP copies, the original serving its full width.
     const big = await importFile('wide.webp', await picture('webp', 2000, 1000));
     expect(big.record).toMatchObject({ width: 2000, height: 1000 });
-    expectCopies(big.record, 'webp', [160, 480, 960, 1440], 2000);
+    expectCopies(big.record, 'webp', [160, 480, 800, 960, 1440], 2000);
     expect(big.record.variants!.map((v) => v.file).filter((f) => f.endsWith('-2000w.webp'))).toEqual([]);
   });
 
@@ -353,7 +353,7 @@ describe('finding image files that left the project folder', () => {
   it('reports a missing original, missing copies, or both, and nothing for files that are there', async () => {
     const { dir, record } = await photoProject();
     // A flat colour picture: its AVIF set is the smaller.
-    expectCopies(record, 'jpg', [160, 480, 960], 1200, true);
+    expectCopies(record, 'jpg', [160, 480, 800, 960], 1200, true);
     const assets = { [record.id]: record };
     expect(await findMissingAssetFiles(dir, assets)).toEqual([]);
     const original = readFileSync(join(dir, record.file));
@@ -506,7 +506,7 @@ describe('bringing missing files back', () => {
     if (r.same) return;
     expect(r.stored).toMatchObject({ mime: 'image/png', width: 1000, height: 500, hash: sha(other), bytes: other.length });
     expect(r.stored.file).toMatch(/^static\/assets\/new-nook-[0-9a-f]{8}\.png$/);
-    expectCopies(r.stored, 'png', [160, 480], 1000);
+    expectCopies(r.stored, 'png', [160, 480, 800], 1000);
     for (const f of [r.stored.file, ...r.stored.variants!.map((v) => v.file)]) expect(existsSync(join(dir, f))).toBe(true);
   });
 
@@ -538,7 +538,7 @@ describe('bringing missing files back', () => {
     const { record } = await importAsset(dir, sourceFile('wide.jpg', photo), []);
     // Imported by an older version, which also made a 960px copy of a 1000px picture.
     const stem = record.file.replace(/\.jpg$/, '');
-    expectCopies(record, 'jpg', [160, 480], 1000);
+    expectCopies(record, 'jpg', [160, 480, 800], 1000);
     const older: AssetRecord = {
       ...record,
       variants: [

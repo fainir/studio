@@ -27,6 +27,7 @@ import {
   browseControls,
   browseIndexFile,
   browseJs,
+  browseParameters,
   buildBrowseIndex,
   buildLayoutBrowseIndex,
   generateBrowseIndex
@@ -467,6 +468,32 @@ describe('the matching code', () => {
   const controls = browseControls(s, 'homes');
   const none = { query: '', choices: {}, yesno: {}, min: {}, max: {}, sort: '' };
   const ids = (h: Helper, c: Partial<typeof none>) => h.browse(entries, controls, { ...none, ...c }, 'en').map((e) => e.id);
+
+  it('hints the index on exactly the index pages and parameter names the controls share', async () => {
+    const h = await helper();
+    const view = {
+      query: 'home',
+      choices: { 'terms.region': ['north'], 'field.status': ['sold'] },
+      yesno: { 'field.garden': 'no' },
+      min: { 'field.price': '0', 'field.bedrooms': '1' },
+      max: { 'field.price': '100', 'field.bedrooms': '3' },
+      sort: 'title:asc'
+    };
+    const search = h.shareSearch(controls, view, '');
+    const params = [...new URLSearchParams(search).keys()];
+    expect(h.sharedCriteria(controls, search)).toEqual(view);
+    expect(browseParameters(controls)).toEqual(params);
+    const paths = (state: ProjectState) => JSON.parse(generateProject(publishedState(state)).get('src/lib/siteorigin/paths.json')!);
+    expect(paths(s).browse).toEqual([
+      {
+        pages: ['/homes/', '/homes/page/2/', '/homes/page/3/'],
+        source: `${RUNTIME_DIR}/${browseIndexFile('homes')}`,
+        params
+      }
+    ]);
+    expect(paths(homes({ search: true })).browse[0].params).toEqual(['browse.q']);
+    expect(paths(homes())).not.toHaveProperty('browse');
+  });
 
   it('searches every word, ignoring case and accents, in the words the index gives', async () => {
     const h = await helper();

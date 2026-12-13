@@ -59,9 +59,9 @@ type Read = {
   height: number;
 };
 const READ = (sel: string) =>
-  `(() => { const el = ${q(sel)}; const cs = getComputedStyle(el); const spans = [...el.querySelectorAll('[data-so-word]')]; return { state: el.getAttribute('data-appear-state'), words: spans.map((s) => s.textContent), split: el.hasAttribute('data-appear-words'), text: el.textContent, opacity: cs.opacity, animation: cs.animationName, delays: spans.map((s) => getComputedStyle(s).animationDelay), height: el.getBoundingClientRect().height }; })()`;
+  `(() => { const el = ${q(sel)}; const cs = getComputedStyle(el); const spans = [...el.querySelectorAll('[data-appear-word]')]; return { state: el.getAttribute('data-appear-state'), words: spans.map((s) => s.textContent), split: el.hasAttribute('data-appear-words'), text: el.textContent, opacity: cs.opacity, animation: cs.animationName, delays: spans.map((s) => getComputedStyle(s).animationDelay), height: el.getBoundingClientRect().height }; })()`;
 const stateOf = (sel: string) => `${q(sel)}.getAttribute('data-appear-state')`;
-const SLOW = '[data-so-word], [data-appear-state="running"] { animation-duration: 20s !important; }';
+const SLOW = '[data-appear-word], [data-appear-state="running"] { animation-duration: 20s !important; }';
 /** A computed animation delay ("0.07s", or "70ms") in milliseconds. */
 const ms = (d: string) => Math.round(parseFloat(d) * (d.endsWith('ms') ? 1 : 1000));
 
@@ -136,13 +136,13 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       expect(delays.at(-1)).toBeLessThanOrEqual(350);
       // Each word sits where it was written (its animation adds only a rise, measured here without it).
       const after = await page.evaluate<Array<{ left: number; top: number }>>(
-        `[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { s.style.animation = 'none'; const b = s.getBoundingClientRect(); s.style.animation = ''; return { left: b.left, top: b.top + window.scrollY }; })`
+        `[...${q('#title')}.querySelectorAll('[data-appear-word]')].map((s) => { s.style.animation = 'none'; const b = s.getBoundingClientRect(); s.style.animation = ''; return { left: b.left, top: b.top + window.scrollY }; })`
       );
       expect(after).toHaveLength(before.length);
       expect(after.every((a, i) => Math.abs(a.left - before[i].left) <= 1 && Math.abs(a.top - before[i].top) < 20)).toBe(true);
       // The first word is on its way up; the last waits out its delay, unseen.
       const looks = await page.evaluate<Array<{ opacity: number; transform: string }>>(
-        `[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: parseFloat(cs.opacity), transform: cs.transform }; })`
+        `[...${q('#title')}.querySelectorAll('[data-appear-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: parseFloat(cs.opacity), transform: cs.transform }; })`
       );
       expect(looks[0].transform).not.toBe('none');
       expect(looks.at(-1)!.opacity).toBeLessThan(0.1);
@@ -179,7 +179,7 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       const now = await read(page, '#rtl');
       expect(now).toMatchObject({ split: true, words: ARABIC.split(' '), text: ARABIC });
       const rights = await page.evaluate<number[]>(
-        `[...${q('#rtl')}.querySelectorAll('[data-so-word]')].map((s) => { s.style.animation = 'none'; return s.getBoundingClientRect().right; })`
+        `[...${q('#rtl')}.querySelectorAll('[data-appear-word]')].map((s) => { s.style.animation = 'none'; return s.getBoundingClientRect().right; })`
       );
       // The first word read is the first to come in, at once, and the rightmost.
       expect(rights.every((r, i) => !i || r < rights[i - 1])).toBe(true);
@@ -209,7 +209,7 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
     try {
       await enter(page, '#dated');
       expect(await read(page, '#dated')).toMatchObject({ split: true, words: ['Fifth', 'of', 'December'] });
-      expect(await page.evaluate<number>(`${q('#dated')}.querySelectorAll('time [data-so-word]').length`)).toBe(3);
+      expect(await page.evaluate<number>(`${q('#dated')}.querySelectorAll('time [data-appear-word]').length`)).toBe(3);
       expect(await page.evaluate<string | null>(`${q('#dated time')}.getAttribute('datetime')`)).toBe('2026-12-05');
     } finally {
       await close();
@@ -313,11 +313,11 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       await page.emulateMedia({ media: 'print' });
       // Printed at once, every word as written, however soon the heading is whole again.
       const printed = await page.evaluate<Array<{ opacity: string; animation: string; display: string }>>(
-        `[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: cs.opacity, animation: cs.animationName, display: cs.display }; })`
+        `[...${q('#title')}.querySelectorAll('[data-appear-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: cs.opacity, animation: cs.animationName, display: cs.display }; })`
       );
       expect(printed.every((w) => w.opacity === '1' && w.animation === 'none' && w.display === 'inline')).toBe(true);
       expect((await read(page, '#title')).opacity).toBe('1');
-      await page.waitForFunction(`!${q('#title')}.querySelector('[data-so-word]')`, undefined, { timeout: 5_000 });
+      await page.waitForFunction(`!${q('#title')}.querySelector('[data-appear-word]')`, undefined, { timeout: 5_000 });
       expect(await read(page, '#title')).toMatchObject({ text: TITLE, opacity: '1', animation: 'none' });
     } finally {
       await close();
@@ -337,7 +337,7 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       expect(
         await page.evaluate<boolean>(`${q('#title')}.firstChild === window.__texts[0] && ${q('#rtl')}.firstChild === window.__texts[1]`)
       ).toBe(true);
-      expect(await page.evaluate<number>(`document.querySelectorAll('[data-so-word], [data-appear-state]').length`)).toBe(0);
+      expect(await page.evaluate<number>(`document.querySelectorAll('[data-appear-word], [data-appear-state]').length`)).toBe(0);
     } finally {
       await close();
     }

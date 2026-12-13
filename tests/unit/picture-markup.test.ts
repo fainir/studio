@@ -12,7 +12,8 @@ import type { Component } from 'svelte';
 import type { AssetRecord, ImageValue, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { sampleAssetId } from '@engine/theme-content';
-import { generateEntry, generateProject, pageFile, pictureSets, resolveImage } from '@generator/index';
+import { entryFile, generateEntry, generateProject, pageFile, pictureSets, resolveImage } from '@generator/index';
+import { siteEntries } from '@shared/collections';
 import { P, item } from '@catalogue/dsl';
 import { makeInstance } from '@engine/install';
 import { projectDesign } from './fixtures/packs';
@@ -245,7 +246,14 @@ describe('the image a page renders', () => {
     s.assets.assets[STUDIO] = { ...picture('studio'), id: STUDIO };
     const lower = (await renderHome(s)).body.match(/<picture\b[^>]*>[\s\S]*?<\/picture>/g)!;
     expect(lower).toHaveLength(2);
-    expect(attrs(lower[1].match(/<img\b[^>]*>/)![0])).toMatchObject({ loading: 'lazy', decoding: 'async' });
+    const lazy = attrs(lower[1].match(/<img\b[^>]*>/)![0]);
+    expect(lazy).toMatchObject({
+      loading: 'lazy',
+      decoding: 'async',
+      sizes: 'auto, (min-width: 1280px) 640px, (min-width: 1024px) 50vw, 100vw'
+    });
+    for (const source of lower[1].matchAll(/<source\b[^>]*>/g)) expect(attrs(source[0]).sizes).toBe(lazy.sizes);
+    expect(img.sizes).not.toContain('auto');
   });
 
   it('sizes the split hero’s picture by how wide it shows', async () => {
@@ -690,6 +698,21 @@ describe('the hero’s preload', () => {
     expect(preloads(head)).toEqual([
       { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }
     ]);
+  });
+
+  it('keeps the Journal reading column fluid on phones in the preload and every picture source', async () => {
+    const s = createStarterState('journal', 'Riverside Studio', true);
+    const post = siteEntries(s).find(({ entry }) => entry.featuredImage)!;
+    const id = post.entry.featuredImage!;
+    s.assets.assets[id] = picture(id);
+    const { head, body } = await renderHome(s, entryFile(post.route));
+    const sizes = 'min(100vw, 720px)';
+    const first = firstSource(body);
+    expect(first.sizes).toBe(sizes);
+    expect(preloads(head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: sizes }
+    ]);
+    expect(body.match(/sizes="min\(100vw, 720px\)"/g)).toHaveLength(3);
   });
 
   it('asks for an entry’s featured picture where its layout shows it first, and nothing for an entry without one', () => {

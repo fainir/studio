@@ -42,9 +42,10 @@ import type { ImageEdit } from '@shared/image-edit';
 
 /**
  * Widths of the smaller copies, each made only when it is meaningfully smaller than the picture. The 160px copy
- * serves small placements (a logo, an avatar) at twice their size on high-density screens.
+ * serves a logo or avatar on high-density screens. The 800px copy covers a phone up to 400 CSS pixels wide at
+ * 2x without fetching the 960px copy or the full picture when the original is just over 960px.
  */
-export const VARIANT_WIDTHS = [160, 480, 960, 1440];
+export const VARIANT_WIDTHS = [160, 480, 800, 960, 1440];
 
 /** One copy to make: its width and format. */
 export interface VariantTarget {

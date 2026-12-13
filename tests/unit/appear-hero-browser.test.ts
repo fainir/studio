@@ -86,8 +86,8 @@ type Read = {
   hero: number[];
 };
 const READ = (i: number) =>
-  `(() => { const el = ${nth(i)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n)); return { state: el.getAttribute('data-appear-state'), words: [...el.querySelectorAll('[data-so-word]')].map((s) => s.textContent), split: el.hasAttribute('data-appear-words'), text: el.textContent, opacity: cs.opacity, animation: cs.animationName, tag: el.localName, nodes: [...el.childNodes].map((n) => n.nodeType === 8 ? '#comment:' + n.nodeValue : n.nodeName), heading: box(el.getBoundingClientRect()), hero: box(el.closest('section').getBoundingClientRect()) }; })()`;
-const SLOW = '[data-so-word], [data-appear-state="running"] { animation-duration: 20s !important; }';
+  `(() => { const el = ${nth(i)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n)); return { state: el.getAttribute('data-appear-state'), words: [...el.querySelectorAll('[data-appear-word]')].map((s) => s.textContent), split: el.hasAttribute('data-appear-words'), text: el.textContent, opacity: cs.opacity, animation: cs.animationName, tag: el.localName, nodes: [...el.childNodes].map((n) => n.nodeType === 8 ? '#comment:' + n.nodeValue : n.nodeName), heading: box(el.getBoundingClientRect()), hero: box(el.closest('section').getBoundingClientRect()) }; })()`;
+const SLOW = '[data-appear-word], [data-appear-state="running"] { animation-duration: 20s !important; }';
 
 describe.each(ENGINES)('hero word reveals in %s', { timeout: 30_000 }, (_name, engine) => {
   let browser: Browser;
@@ -184,7 +184,7 @@ describe.each(ENGINES)('hero word reveals in %s', { timeout: 30_000 }, (_name, e
         const split = await read(page, i);
         expect(split.split, HEROES[i]).toBe(true);
         const delays = await page.evaluate<number[]>(
-          `[...${nth(i)}.querySelectorAll('[data-so-word]')].map((s) => parseFloat(getComputedStyle(s).animationDelay))`
+          `[...${nth(i)}.querySelectorAll('[data-appear-word]')].map((s) => parseFloat(getComputedStyle(s).animationDelay))`
         );
         expect(delays.every((d, k) => !k || d > delays[k - 1])).toBe(true);
         await page.waitForFunction(`${nth(i)}.getAttribute('data-appear-state') === null`, undefined, { timeout: 3_000 });
@@ -214,7 +214,7 @@ describe.each(ENGINES)('hero word reveals in %s', { timeout: 30_000 }, (_name, e
       await page.evaluate(`document.querySelector('#built').scrollIntoView({ block: 'center', behavior: 'instant' })`);
       await page.waitForFunction(`document.querySelector('#built').getAttribute('data-appear-state') === 'running'`);
       expect(await page.evaluate<boolean>(`document.querySelector('#built').hasAttribute('data-appear-words')`)).toBe(false);
-      expect(await page.evaluate<number>(`document.querySelectorAll('#built [data-so-word]').length`)).toBe(0);
+      expect(await page.evaluate<number>(`document.querySelectorAll('#built [data-appear-word]').length`)).toBe(0);
     } finally {
       await close();
     }
@@ -264,7 +264,7 @@ describe.each(ENGINES)('hero word reveals in %s', { timeout: 30_000 }, (_name, e
       await page.emulateMedia({ media: 'print' });
       // Printed at once: every word that is still split shows, or the heading is already whole again.
       const printed = await page.evaluate<Array<{ opacity: string; animation: string }>>(
-        `[...${nth(0)}.querySelectorAll('[data-so-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: cs.opacity, animation: cs.animationName }; })`
+        `[...${nth(0)}.querySelectorAll('[data-appear-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: cs.opacity, animation: cs.animationName }; })`
       );
       expect(printed.every((w) => w.opacity === '1' && w.animation === 'none')).toBe(true);
       expect(await read(page, 0)).toMatchObject({ text: headings[0], opacity: '1' });

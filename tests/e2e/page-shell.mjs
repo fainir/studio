@@ -3,7 +3,7 @@
 // combinations in the canvas, the pages around it keep both, an edit to the shared footer reaches the landing page,
 // and the static export renders each page's own choice.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createProject, eventually, launch, scratch, step, showRightPanel } from './harness.mjs';
 
@@ -73,6 +73,31 @@ assert.equal(
 );
 assert.equal(await checked(headerSwitch()), true);
 assert.equal(await checked(footerSwitch()), true);
+
+step('the landing page automatically drops the client, with the choice in Page settings');
+const performance = win.locator('#dock-panel-inspect .section-head', { hasText: 'Performance' });
+await eventually(async () => assert.match(await performance.innerText(), /Plain HTML/));
+await performance.click();
+const scripts = win.getByRole('combobox', { name: 'Page scripts', exact: true });
+const moduleFile = join(dir, 'src/routes/kitchen/+page.js');
+assert.equal(await scripts.inputValue(), 'auto');
+assert.match(readFileSync(moduleFile, 'utf8'), /export const csr = false/);
+await scripts.selectOption('always');
+await eventually(() => {
+  assert.equal(pageFile(kitchen).preferStaticHtml, false);
+  assert.equal(existsSync(moduleFile), false);
+});
+await eventually(async () => assert.match(await performance.innerText(), /Loads scripts/));
+await scripts.selectOption('plain');
+await eventually(() => {
+  assert.equal(pageFile(kitchen).preferStaticHtml, true);
+  assert.match(readFileSync(moduleFile, 'utf8'), /export const csr = false/);
+});
+await scripts.selectOption('auto');
+await eventually(() => assert.equal(Object.hasOwn(pageFile(kitchen), 'preferStaticHtml'), false));
+await scripts.scrollIntoViewIfNeeded();
+await win.screenshot({ path: join(SHOTS, 'page-performance.png') });
+await performance.click();
 
 step('header off, footer on: the landing page');
 await headerSwitch().click();
@@ -171,6 +196,8 @@ const exportDir = join(WORK, 'export-static');
 const er = await win.evaluate((dest) => window.builderTest.exportStatic(dest), exportDir);
 assert.equal(er.ok, true, `static export succeeds: ${er.message} ${er.warnings?.join(' ')}`);
 const html = (rel) => readFileSync(join(exportDir, rel), 'utf8');
+assert.doesNotMatch(html('kitchen/index.html'), /rel="modulepreload"|import\(["'][^"']*immutable\//);
+assert.match(html('index.html'), /rel="modulepreload" fetchpriority="low"/);
 const parts = (rel) => {
   const h = html(rel);
   // The page's own content renders whatever it shows around it: its heading is inside <main>.

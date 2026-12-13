@@ -167,7 +167,7 @@ function pageFieldValue(state: ProjectState, page: PageDoc, field: PageField): u
     case 'showFooter':
       return showsPart(page, 'footer');
     case 'preferStaticHtml':
-      return page.preferStaticHtml === true;
+      return page.preferStaticHtml;
     case 'socialImage':
       return seo?.socialImage || undefined;
     case 'canonical':
@@ -200,8 +200,8 @@ function applyPageUpdateSnapshot(page: PageDoc, op: Extract<EditOperation, { typ
   if (op.showHeader !== undefined) page.showHeader = op.showHeader;
   if (op.showFooter !== undefined) page.showFooter = op.showFooter;
   if (op.preferStaticHtml !== undefined) {
-    if (op.preferStaticHtml) page.preferStaticHtml = true;
-    else delete page.preferStaticHtml;
+    if (op.preferStaticHtml === 'auto') delete page.preferStaticHtml;
+    else page.preferStaticHtml = op.preferStaticHtml;
   }
   if (op.language !== undefined) {
     const language = op.language.trim();

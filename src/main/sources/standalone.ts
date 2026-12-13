@@ -25,7 +25,7 @@ import { libraryFilesUsed } from '@generator/library-use';
 import { atScheduleMoment, inGenerationDay, scheduleClock } from '@shared/generation-day';
 import { instantMs, todayDate } from '@shared/dates';
 import { DUE_FLAG, SCHEDULED_KEY, scheduledMoment, type ScheduledRecord } from '@shared/scheduled-publish';
-import { STATIC_PAGE_JS } from '@generator/static-pages';
+import { STATIC_PAGE_MODULES } from '@generator/static-pages';
 import { GenerationCache } from '@generator/cache';
 import { SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import {
@@ -842,6 +842,7 @@ async function siteWrites(
   const pending = { ...(manifest.pending ?? {}) };
   let claims = false;
   const listed = (rel: string) => Object.hasOwn(files, rel) || Object.hasOwn(pending, rel);
+  const hasOwnRoute = ownRouteFiles(dir, listed);
   const ours = (rel: string, hash: string) => hash === files[rel] || hash === pending[rel];
   const edited = (rel: string) =>
     new SyncCliError(
@@ -859,7 +860,7 @@ async function siteWrites(
       continue;
     }
     // A page with route files of the project's own runs as they say, as the export leaves it (settlePageModules): no module of the app's beside them.
-    if (text === STATIC_PAGE_JS && ownRouteFiles(dir, rel, listed)) continue;
+    if (STATIC_PAGE_MODULES.includes(text) && hasOwnRoute(rel)) continue;
     // Nor a route module beside the author's own of the same kind in TypeScript, which SvelteKit would refuse as a second.
     const own = /^(src\/routes\/.*\+(?:page|layout)(?:\.server)?)\.js$/.exec(rel)?.[1];
     if (own && !listed(`${own}.ts`) && (await fs.lstat(join(realpathSync(dir), ...`${own}.ts`.split('/'))).catch(() => null))) {

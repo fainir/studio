@@ -492,7 +492,6 @@ describe('upsert_page_with_sections page settings', () => {
       searchHidden: false,
       showHeader: true,
       showFooter: true,
-      preferStaticHtml: false,
       canonical: '',
       structuredData: { type: 'WebPage' as const },
       draft: false,
@@ -716,7 +715,7 @@ describe('upsert_page_with_sections page settings', () => {
     expect(pageAfterClear).toMatchObject({ showHeader: true, showFooter: true });
     expect(pageAfterClear.navLabel).toBeUndefined();
     expect(pageAfterClear.draft).toBeUndefined();
-    expect(pageAfterClear.preferStaticHtml).toBeUndefined();
+    expect(pageAfterClear.preferStaticHtml).toBe(false);
     expect(pageAfterClear.language).toBeUndefined();
     expect(pageAfterClear.translationGroup).toBeUndefined();
     expect(session.state.pages[aboutId].translationGroup).toBeUndefined();

@@ -187,6 +187,12 @@ export function imageSvelte(entrances = false, parallax = false, zoom = false): 
 			})
 			.join(', ');
 	const srcset = $derived(typeof image?.srcset === 'string' && image.srcset ? local(image.srcset) : undefined);
+	// A lazy picture is selected after layout. Use its actual width when a fluid placement falls back to
+	// the viewport, keeping that estimate for older browsers. The eager hero must match its head preload.
+	const pictureSizes = $derived(
+		!eager && srcset && image?.width && image?.height && typeof sizes === 'string'
+			&& /(?:^|,)\\s*100vw\\s*$/i.test(sizes) && !/^\\s*auto\\b/i.test(sizes) ? 'auto, ' + sizes : sizes
+	);
 	const sources = $derived(
 		Array.isArray(image?.sources)
 			? image.sources.filter((s) => typeof s?.type === 'string' && typeof s?.srcset === 'string' && s.srcset).map((s) => ({ type: s.type, srcset: local(s.srcset) }))
@@ -198,7 +204,7 @@ export function imageSvelte(entrances = false, parallax = false, zoom = false): 
 	<img
 		src={url(image.src)}
 		{srcset}
-		sizes={srcset ? sizes : undefined}
+		sizes={srcset ? pictureSizes : undefined}
 		alt={label}
 		width={image.width}
 		height={image.height}
@@ -216,7 +222,7 @@ export function imageSvelte(entrances = false, parallax = false, zoom = false): 
 		<span class={['so-img', 'so-img-frame', ${parallax ? "frame && 'so-px-frame', " : ''}className]} {...frameAttrs}${entrances && parallax ? ' {...(frame ? entrance : {})}' : ''}>
 			<picture class="so-img-mask">
 				{#each sources as source (source.type)}
-					<source type={source.type} srcset={source.srcset} {sizes} />
+					<source type={source.type} srcset={source.srcset} sizes={pictureSizes} />
 				{/each}
 				{@render picture(undefined, imageAttrs)}
 			</picture>
@@ -227,7 +233,7 @@ export function imageSvelte(entrances = false, parallax = false, zoom = false): 
   }
 		<picture>
 			{#each sources as source (source.type)}
-				<source type={source.type} srcset={source.srcset} {sizes} />
+				<source type={source.type} srcset={source.srcset} sizes={pictureSizes} />
 			{/each}
 			{@render picture(${framing ? "['so-img', className], rest" : ''})}
 		</picture>

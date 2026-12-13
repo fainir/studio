@@ -458,7 +458,7 @@ describe('importing a HEIC photo', () => {
       kind: 'image'
     });
     expect(record.file).toMatch(/^static\/assets\/portrait-rotated-[0-9a-f]{8}\.jpg$/);
-    expectCopies(record, 'jpg', [160, 480, 960], 1200);
+    expectCopies(record, 'jpg', [160, 480, 800, 960], 1200);
     const stored = readFileSync(join(project, record.file));
     expect(sha(stored)).toBe(record.hash);
     await expectUpright(stored, 1200, 1600);
@@ -522,7 +522,7 @@ describe('a web-sized copy of a large photo', () => {
       const { record } = await importAsset(project, path, [], undefined, { webCopy: true });
       expect(record).toMatchObject({ name: 'field visit', originalName: 'field-visit.jpg', mime: 'image/jpeg', width: 2560, height: 1920 });
       expect(record.bytes).toBeLessThan(original.length);
-      expectCopies(record, 'jpg', [160, 480, 960, 1440], 2560);
+      expectCopies(record, 'jpg', [160, 480, 800, 960, 1440], 2560);
       const stored = readFileSync(join(project, record.file));
       const credits = cleanPhoto(stored)?.credits.tiff?.toString('latin1');
       expect(credits).toContain('Ana Field');
@@ -997,7 +997,7 @@ describe('making a web-sized copy of a large library image', () => {
         altSuggestion: 'The front room at dusk',
         altSuggestionUnchecked: true
       });
-      expectCopies(copy, 'jpg', [160, 480, 960, 1440], 2560);
+      expectCopies(copy, 'jpg', [160, 480, 800, 960, 1440], 2560);
       expect(existsSync(join(dir, copy.file))).toBe(true);
       const usage = assetUsages(c.session!.state);
       expect(usage[copy.id]).toBe(used);
@@ -1338,7 +1338,7 @@ describe('photos usable before their copies are made (#979)', () => {
       await c.copiesMade();
       const rec = c.session!.state.assets.assets[r!.assetIds[0]];
       expect(rec.copiesPending).toBeUndefined();
-      expectCopies(rec, 'jpg', [160, 480, 960, 1440], 2000);
+      expectCopies(rec, 'jpg', [160, 480, 800, 960, 1440], 2000);
       expect(copiesOnDisk(dir, rec.file)).toEqual(rec.variants!.map((v) => v.file.split('/').pop()).sort());
       // The very copies an import made before they came later: the same set, sizes and bytes.
       const eager = temp('eager');
@@ -1408,7 +1408,7 @@ describe('photos usable before their copies are made (#979)', () => {
       // Opened again while the closed opening's copies may still be in the worker: they are this opening's to make.
       expect((await c.trustAndOpen(dir)).ok).toBe(true);
       await vi.waitFor(() => expect(c.session!.state.assets.assets[id].copiesPending).toBeUndefined(), { timeout: 30_000 });
-      expectCopies(c.session!.state.assets.assets[id], 'jpg', [160, 480, 960], 1200);
+      expectCopies(c.session!.state.assets.assets[id], 'jpg', [160, 480, 800, 960], 1200);
       // Folded into the import's step, which Undo takes back whole.
       expect(c.session!.historyInfo().entries.at(-1)?.label).toBe('Import image');
     },
@@ -1438,7 +1438,7 @@ describe('photos usable before their copies are made (#979)', () => {
       expect((await again.trustAndOpen(dir)).ok).toBe(true);
       await vi.waitFor(() => expect(again.session!.state.assets.assets[id].copiesPending).toBeUndefined(), { timeout: 30_000 });
       const filled = again.session!.state.assets.assets[id];
-      expectCopies(filled, 'jpg', [160, 480, 960], 1200);
+      expectCopies(filled, 'jpg', [160, 480, 800, 960], 1200);
       // The very files written before, left as they were.
       expect(filled.variants!.map((v) => v.file.split('/').pop()).sort()).toEqual(written);
       for (const [f, at] of before) expect(statSync(join(dir, 'static/assets', f)).mtimeMs).toBe(at);

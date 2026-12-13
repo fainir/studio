@@ -282,6 +282,53 @@ function vercelStatic(base, shell = async () => {}) {
 	};
 }
 
+// Files served ahead of SvelteKit never pass through the site's server hook. Cloudflare and Netlify read _headers.
+// Vercel's rules for prerendered pages can finish routing before its filesystem check, so set the same defaults
+// first and continue through the adapter's own rules. Leave caching to the adapter and the individual responses.
+function vercelServer(vercel, settings) {
+	return {
+		...vercel,
+		async adapt(builder) {
+			await vercel.adapt(builder);
+			const file = '.vercel/output/config.json';
+			const config = JSON.parse(readFileSync(file, 'utf8'));
+			const base = publishedBase(settings).replaceAll('.', '\\.');
+			config.routes.unshift({ src: `^${base}(/.*)?$`, headers: Object.fromEntries(settings.headers), continue: true });
+			writeFileSync(file, JSON.stringify(config, null, '  '));
+		}
+	};
+}
+
+// Both public entry points serve files before the server hook. Set defaults on the Node response before the adapter
+// runs. An endpoint's own headers still win, and the adapter still handles compression, ranges and validation.
+function nodeServer(node, settings) {
+	return {
+		...node,
+		async adapt(builder) {
+			await node.adapt(builder);
+			renameSync('build/index.js', 'build/start.js');
+			renameSync('build/handler.js', 'build/serve.js');
+			writeFileSync('build/headers.js', `const headers = ${JSON.stringify(settings.headers)};
+export function defaults(req, res) {
+	for (const [key, value] of headers) if (!res.hasHeader(key)) res.setHeader(key, value);
+}
+`);
+			writeFileSync('build/index.js', `import { server } from './start.js';
+import { defaults } from './headers.js';
+export * from './start.js';
+server.prependListener('request', defaults);
+`);
+			writeFileSync('build/handler.js', `import { handler as serve } from './serve.js';
+import { defaults } from './headers.js';
+export function handler(req, res, next) {
+	defaults(req, res);
+	return serve(req, res, next);
+}
+`);
+		}
+	};
+}
+
 // Netlify's functions, built anywhere but on Netlify (SITEORIGIN_ADAPTER=netlify): adapter-netlify's server code imports
 // SvelteKit and its packages by name and leaves finding them to Netlify's own build, which a function sent as it is
 // never has, so it would fail on every address it answers. Each function's module the adapter wrote keeps its routing
@@ -358,6 +405,116 @@ function workerOfFiles() {
 	writeFileSync('.wrangler/deploy/config.json', JSON.stringify({ configPath: 'wrangler.json' }));
 }
 
+// Only a document without SvelteKit's router navigates by loading another document. Ask supporting browsers to
+// prefetch its links on intent. Limit this to addresses this build actually prerendered, without queries, forms,
+// password checks or third-party URLs. A long index doesn't need a second copy of every link in its head.
+function documentHints(html, route, pages) {
+	if (!html.includes('<body data-sveltekit-preload-data="hover">') ||
+		html.includes('type="speculationrules"') || /<base\b/i.test(html)) return '';
+	const urls = new Set();
+	const from = new URL(route, 'https://site.invalid');
+	for (const [, href] of html.matchAll(/<a\b[^>]*?\shref="([^"]+)"/gi)) {
+		if (!/^(?:\.\.?\/|\/(?!\/))[\w./%-]*$/.test(href)) continue;
+		const to = new URL(href, from);
+		if (to.pathname === from.pathname) continue;
+		try {
+			if (pages.has(decodeURI(to.pathname))) urls.add(href);
+		} catch { /* Ignore an invalid escape in hand-written markup. */ }
+		if (urls.size === 24) break;
+	}
+	if (!urls.size) return '';
+	// WebKit can fetch a list of URLs immediately, even with moderate eagerness. An exact selector also
+	// keeps a tracking or filter query on the same pathname out of the rule. Only the safe hrefs above enter it.
+	const links = [...urls].map((href) => `[href="${href}"]`).join(',');
+	const selector_matches = `a:is(${links}):not([target],[download],[rel~="external"])`;
+	// WebKit only permits HTTPS prefetches. Leave HTTP previews and local servers alone.
+	const where = { and: [{ href_matches: 'https://*:*/*' }, { selector_matches }] };
+	const rules = { prefetch: [{ where, eagerness: 'moderate' }] };
+	// WebKit can recognise speculation rules without supporting link prefetch. In that combination a tap
+	// during the speculative request can leave the destination waiting indefinitely. Require both features.
+	const json = JSON.stringify(JSON.stringify(rules));
+	return `<script>if(HTMLScriptElement.supports?.('speculationrules')&&document.createElement('link').relList.supports?.('prefetch')){const s=document.createElement('script');s.type='speculationrules';s.textContent=${json};document.head.append(s)}</script>`;
+}
+
+// On a shared search or filter, start fetching the collection's index before hydration. An ordinary visit (including
+// tracking parameters) keeps the original lazy import. If Vite inlines the module there's nothing to hint.
+function browseHints(builder, settings) {
+	const hints = new Map();
+	if (!settings.browse?.length) return hints;
+	const manifest = join(builder.getClientDirectory(), '.vite/manifest.json');
+	if (!existsSync(manifest)) return hints;
+	const chunks = JSON.parse(readFileSync(manifest, 'utf8'));
+	const base = publishedBase(settings);
+	for (const { source, pages, params } of settings.browse) {
+		const chunk = chunks[source]?.file;
+		if (!/^_app\/immutable\/chunks\/[\w.-]+\.js$/.test(chunk)) continue;
+		const names = JSON.stringify(params).replaceAll('<', '\\u003c');
+		for (const route of pages) {
+			const page = builder.prerendered.pages.get(base + route);
+			if (!page) continue;
+			const href = relative(dirname(page.file), chunk).replaceAll('\\', '/');
+			hints.set(page.file, `<script>if(location.search){const p=new URLSearchParams(location.search),l=document.createElement('link');if(l.relList.supports?.('modulepreload')&&${names}.some(k=>p.getAll(k).some(v=>v.trim()))){l.rel='modulepreload';l.fetchPriority='low';l.href='${href}';document.head.append(l)}}</script>`);
+		}
+	}
+	return hints;
+}
+
+// Collect only picture files that the page actually names, including responsive candidates. A URL in
+// hand-written markup cannot add a remote, query-driven or server-only address to the static inventory.
+function pagePictures(html, route, pictures, files) {
+	const from = new URL(route, 'https://site.invalid');
+	for (const [, set] of html.matchAll(/\s(?:src|srcset|imagesrcset|poster)="([^"]+)"/gi)) {
+		for (const part of set.split(',')) {
+			const href = part.trim().split(/\s/, 1)[0];
+			if (!href || /[:?#\\]/.test(href) || href.startsWith('//')) continue;
+			try {
+				const path = new URL(href, from).pathname;
+				if (pictures.has(path)) files.add(path);
+			} catch { /* Skip malformed author URLs. */ }
+		}
+	}
+}
+
+// The complete set of prebuilt pages and hashed files is known here, before the host copies or compresses
+// them. Keep the inventory in SvelteKit's private build folder, outside the site's public files.
+function withPageHints(adapter, settings) {
+	return {
+		...adapter,
+		async adapt(builder) {
+			const dir = builder.getBuildDirectory('output/prerendered/pages');
+			const browse = browseHints(builder, settings);
+			const pages = builder.prerendered.pages;
+			const base = publishedBase(settings);
+			const address = ({ path }) => base + '/' + path.split('/').map(encodeURIComponent).join('/');
+			const pictures = new Set();
+			const files = new Set(builder.manifest.immutable.map(address));
+			// Public feeds, sitemaps, Markdown copies, discovery files, styles and icons can live in static/.
+			for (const asset of builder.manifest.assets) {
+				if (/\.(?:xml|md|webmanifest|woff2?|css|js)$|^(?:robots|llms|llms-full)\.txt$|^(?:apple-touch-icon|icon-\d+|favicon)\.(?:ico|svg|png)$/i.test(asset.path)) files.add(address(asset));
+				else if (/\.(?:avif|webp|jpe?g|png|gif|svg)$/i.test(asset.path)) pictures.add(address(asset));
+			}
+			for (const path of builder.prerendered.assets.keys()) files.add(path);
+			const documents = [];
+			for (const [route, { file }] of pages) {
+				const path = join(dir, file);
+				let html = readFileSync(path, 'utf8');
+				const modulePreloads = html.match(/rel="modulepreload"/g)?.length ?? 0;
+				const hint = route.endsWith('/') && (modulePreloads ? browse.get(file) : documentHints(html, route, pages));
+				if (hint) {
+					html = html.replace(/<head>\s*<meta charset="utf-8"\s*\/?>/i, (tag) => tag + hint);
+					writeFileSync(path, html);
+				}
+				documents.push({ path: route, htmlBytes: Buffer.byteLength(html), modulePreloads });
+				if (pictures.size) pagePictures(html, route, pictures, files);
+			}
+			const server = builder.routes.filter((route) => route.prerender !== true).map((route) => route.id).sort();
+			documents.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+			await adapter.adapt(builder);
+			writeFileSync(builder.getBuildDirectory('site-performance.json'), JSON.stringify({ version: builder.config.version.name, base, pages: documents, files: [...files].sort(), server }, null, 2) + '\n');
+		}
+	};
+}
+
 // A static website: every page is prerendered into plain HTML, whatever SITEORIGIN_ADAPTER says, in the build/ folder,
 // or where the host building it looks: .vercel/output/ on Vercel, .svelte-kit/cloudflare/ on Cloudflare Pages (its
 // SvelteKit preset), and build/ served by a Worker on Cloudflare Workers Builds.
@@ -378,14 +535,14 @@ async function adapter(settings, build) {
 		return staticAdapter({ pages: 'build', assets: 'build', fallback: undefined, strict: true });
 	}
 	const target = serverAdapter(host);
-	if (target === 'vercel') return (await hostAdapter('vercel'))();
+	if (target === 'vercel') return vercelServer((await hostAdapter('vercel'))(), settings);
 	if (target === 'netlify') {
 		const netlify = (await hostAdapter('netlify'))();
 		// Netlify's own build packages the functions with their packages; any other build bundles them itself.
 		return host === 'netlify' && process.env.SITEORIGIN_ADAPTER === undefined ? netlify : netlifyBundled(netlify);
 	}
 	if (target === 'cloudflare') return (await hostAdapter('cloudflare'))();
-	return nodeAdapter({ out: 'build' });
+	return nodeServer(nodeAdapter({ out: 'build' }), settings);
 }
 
 // A host's adapter is not among the website's own packages until the site is first built for that host (SiteOrigin
@@ -413,6 +570,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 	const pinned = process.env.SITEORIGIN_BUILD_DAY;
 	const day = pinned && /^\d{4}-\d{2}-\d{2}$/.test(pinned) ? pinned : buildDay();
 	const catalog = command === 'build' ? await storeCatalog(settings) : { products: [], collections: [], market: null, digest: '' };
+	const target = await adapter(settings, command === 'build');
 	return {
 		// Vite's cache is the project's own, beside SvelteKit's generated files, wherever its packages are installed.
 		cacheDir: '.svelte-kit/cache/vite',
@@ -425,9 +583,11 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 				compilerOptions: {
 					runes: ({ filename }) => (filename.split(/[/\\]/).includes('node_modules') ? undefined : true)
 				},
-				adapter: await adapter(settings, command === 'build'),
+				adapter: command === 'build' ? withPageHints(target, settings) : target,
 				paths: { base: publishedBase(settings) },
-				...(command === 'build' ? { version: { name: buildVersion(day, catalog) } } : {}),
+				// Kit counts uncompressed bytes per sheet. This fits Foundation's shared styles (about 10 KB
+				// compressed) in the first response. Keep larger custom sheets cacheable between pages.
+				...(command === 'build' ? { inlineStyleThreshold: 80 * 1024, version: { name: buildVersion(day, catalog) } } : {}),
 				...(command === 'build' && settings.storefront && settings.deployTarget !== 'node' ? { prerender: { handleUnseenRoutes: unseenRoutes, handleHttpError: notAhead(publishedBase(settings)), concurrency: 8 } } : {}),
 				...(testing ? { outDir: '.svelte-kit/vitest' } : {})
 			})

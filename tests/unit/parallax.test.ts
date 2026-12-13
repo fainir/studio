@@ -479,6 +479,7 @@ describe('a page served as plain HTML', () => {
   it('stays plain with a moving picture, which needs no script', () => {
     // A page of its own without the header, as a landing page is, holding the band and the picture.
     let s = studio();
+    const original = staticPageIds(s);
     s = apply(s, [{ type: 'page.create', pageId: 'pg_harbour', title: 'Harbour', route: '/harbour/' }]);
     for (const id of ['n_title', 'n_band', 'n_pic']) {
       s.pages.pg_harbour.nodes[id] = structuredClone(home(s).nodes[id]);
@@ -489,11 +490,11 @@ describe('a page served as plain HTML', () => {
     s = apply(s, [{ type: 'page.update', pageId: 'pg_harbour', showHeader: false, preferStaticHtml: true }]);
     const on = (s: ProjectState, nodeId: string, property: string, value: unknown) =>
       apply(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: 'pg_harbour' }, nodeId, scope: 'base', property, value }]);
-    expect(staticPageIds(s)).toEqual(['pg_harbour']);
+    expect(staticPageIds(s)).toEqual([...original, 'pg_harbour']);
     s = on(s, 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_hero' }] });
     s = on(s, 'n_band', 'parallax', 'subtle');
     s = on(s, 'n_pic', 'parallax', 'standard');
-    expect(staticPageIds(s)).toEqual(['pg_harbour']);
+    expect(staticPageIds(s)).toEqual([...original, 'pg_harbour']);
     const own = generateProject(s).get(pageFile(s.pages.pg_harbour))!;
     expect(own).toContain('so-px-layer');
     expect(own).toMatch(/ frame class=/);

@@ -2013,7 +2013,7 @@ export class Controller {
 
   staticExportEndpoints(
     opening: unknown
-  ): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
+  ): Promise<{ ok: true; routes: string[]; pageModules?: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
     return this.endpoints.staticExportEndpoints(opening);
   }
 

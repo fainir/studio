@@ -111,7 +111,7 @@ import { APPEAR_FILE, appearJs } from './appear';
 import { MOTION_FILE, motionJs, usesMotion } from './motion';
 import { THEME_TOGGLE_FILE, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
 // static-pages imports this module too: only its functions are used here, at generation time, never while loading.
-import { HYDRATED_PAGE_JS, STATIC_PAGE_JS, staticPageIds, staticPageModule } from './static-pages';
+import { HYDRATED_PAGE_JS, staticRouteModules } from './static-pages';
 import { generateWebManifest } from './site-icons';
 import { WEB_MANIFEST } from '@shared/site-icons';
 import { webMcpOn } from '@shared/webmcp';
@@ -553,8 +553,13 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   const splits = !opts.instrument && splitsRouteCss(state);
   const sheets = new Map<string, { css: string; importers: Set<string> }>();
   const sheetOf = new Map<string, string>();
+  const scripts = staticRouteModules(state);
   /** Writes a route's module, made for `owner` (and importing its stylesheet, when it has one), or for none. */
-  const routeModule = (path: string, content: string, owner?: RouteStyleOwner) => {
+  const routeModule = (path: string, content: string, owner?: RouteStyleOwner, plain?: string) => {
+    // A later route taking over the same address also replaces the earlier route's choice of scripts.
+    const module = path.replace(/\+page\.svelte$/, '+page.js');
+    if (plain) files.set(module, opts.instrument ? HYDRATED_PAGE_JS : plain);
+    else if (files.has(path)) files.delete(module);
     files.set(path, content);
     const before = sheetOf.get(path);
     if (before) sheets.get(before)!.importers.delete(path);
@@ -574,25 +579,25 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   for (const id of state.site.pageOrder) {
     const page = state.pages[id];
     if (!page) continue;
-    if (holding) routeModule(pageFile(page), generateHoldingPage(state, 'home'));
+    if (holding) routeModule(pageFile(page), generateHoldingPage(state, 'home'), undefined, scripts.page(id));
     else
       routeModule(
         pageFile(page),
         file(`page:${id}${mode}`, (s) => generatePage(s, s.pages[id], opts)),
-        { kind: 'page', id }
+        { kind: 'page', id },
+        scripts.page(id)
       );
   }
   // Each entry's page reads that entry, its collection's settings (its layout among them), the entries listed beside
   // it and the site's, so one post's change makes its own file and its neighbours' again, and no other.
-  for (const { collection, entry, route } of siteEntries(state)) {
+  for (const item of siteEntries(state)) {
+    const { collection, entry, route } = item;
     const cid = collection.settings.id;
     routeModule(
       entryFile(route),
       file(`entry:${cid}:${entry.id}${mode}`, (s) => generateEntry(s, cid, entry.id, opts)),
-      {
-        kind: 'template',
-        id: cid
-      }
+      { kind: 'template', id: cid },
+      scripts.entry(item)
     );
   }
   // Each old address goes straight to where it leads in the end, past any other old address on the way.
@@ -630,13 +635,15 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   // again only the pages it moves across. Written after everything else: where a draft made before archive pages sits
   // at one's address, the archive page is what the website has there, in the preview too.
   const archived = new Set<string>();
-  for (const { collectionId, route } of archivePages(state)) {
+  for (const archive of archivePages(state)) {
+    const { collectionId, route } = archive;
     archived.add(archiveFile(route));
     const layout = hasArchiveLayout(state.collections[collectionId].settings);
     routeModule(
       archiveFile(route),
       file(`archive:${collectionId}:${route}${layout ? mode : ''}`, (s) => generateArchive(s, collectionId, route, opts)),
-      layout ? { kind: 'archive', id: collectionId } : undefined
+      layout ? { kind: 'archive', id: collectionId } : undefined,
+      scripts.archive(archive)
     );
   }
   // A Node.js server answers each old address with a permanent redirect, from a route module beside its page (see
@@ -662,10 +669,6 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   // The site's built-in form handler, on a site with a server whose forms send with it (./builtin-forms). The editor's
   // preview runs it too: its forms practise their sends, and a live test reaches it.
   if (servesBuiltinForms(state)) files.set(BUILTIN_FORM_ENDPOINT_FILE, file('builtin-forms-endpoint', builtinFormEndpointJs));
-  // A page served as plain HTML says so in a route module beside its file (see ./static-pages): only one whose file
-  // nothing written above took over. The editor's preview runs its scripts. Which pages those are decides only which
-  // files exist, so it is asked of the plain state, as for search; the layout reads the module's data, not the list.
-  for (const id of staticPageIds(state)) files.set(staticPageModule(state.pages[id]), opts.instrument ? HYDRATED_PAGE_JS : STATIC_PAGE_JS);
   // The not-found page and the site's server hook (in the library) that makes it work at any address both read the
   // whole site's sections; the hook also gives each page in another language than the site's its own <html lang>.
   // A holding website shows its holding page at every address it does not have too.

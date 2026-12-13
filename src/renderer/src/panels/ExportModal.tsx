@@ -1,5 +1,5 @@
 import { projectTasks } from '@shared/tasks';
-import { choosesDeployTarget, runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
+import { choosesDeployTarget, needsServerRoutes, runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -1156,12 +1156,13 @@ function builtinFormsNow(): boolean {
   return !!state && publishesBuiltinForms(state);
 }
 
+const serverPaths = (code: ScannedCode | null) =>
+  code?.pageModules?.length ? [...code.routes, ...code.pageModules] : (code?.routes ?? NO_ROUTES);
+
 function useStaticExportEndpoints(opening: string | undefined): {
-  routes: string[];
   code: ScannedCode | null;
-  check: (opts?: { strict?: boolean }) => Promise<string[] | null>;
   scan: (opts?: { strict?: boolean }) => Promise<ScannedCode | null>;
-  show: (routes: string[]) => void;
+  show: (code: ScannedCode) => void;
 } {
   const [found, setFound] = useState<({ opening: string } & ScannedCode) | null>(null);
   // Each scan's number: an answer to one asked before a later scan is dropped, so a slow one never overwrites a newer one.
@@ -1184,6 +1185,7 @@ function useStaticExportEndpoints(opening: string | undefined): {
     // With the project's own server hook, the other server code Publish to web picks a site with a server for (#2798).
     const code: ScannedCode = {
       routes: r.routes.filter((x): x is string => typeof x === 'string'),
+      ...(Array.isArray(r.pageModules) ? { pageModules: r.pageModules.filter((x): x is string => typeof x === 'string') } : {}),
       complete: r.complete === true,
       ...(typeof r.hook === 'string' && r.hook ? { hook: r.hook } : {})
     };
@@ -1195,20 +1197,16 @@ function useStaticExportEndpoints(opening: string | undefined): {
     if (n === asked.current) setFound({ opening: at, ...code });
     return code;
   }, []);
-  const check = useCallback(
-    async (opts: { strict?: boolean } = {}): Promise<string[] | null> => (await scan(opts))?.routes ?? null,
-    [scan]
-  );
-  /** Show `routes` now, as the warning that stopped an export, over any scan still on its way. */
-  const show = useCallback((routes: string[]) => {
+  /** Show the warning that stopped an export, over any scan still on its way. */
+  const show = useCallback((code: ScannedCode) => {
     const at = live.current;
     if (!at) return;
     asked.current++;
-    setFound((was) => ({ opening: at, routes, complete: false, ...(was?.opening === at && was.hook ? { hook: was.hook } : {}) }));
+    setFound({ opening: at, ...code, complete: false });
   }, []);
   useEffect(() => {
     if (!opening) return;
-    const ask = () => void check();
+    const ask = () => void scan();
     ask();
     window.addEventListener('focus', ask);
     return () => {
@@ -1216,15 +1214,9 @@ function useStaticExportEndpoints(opening: string | undefined): {
       asked.current++;
       window.removeEventListener('focus', ask);
     };
-  }, [opening, check]);
+  }, [opening, scan]);
   const now = found && found.opening === opening ? found : null;
-  return {
-    routes: now ? now.routes : [],
-    code: now && { routes: now.routes, complete: now.complete, ...(now.hook ? { hook: now.hook } : {}) },
-    check,
-    scan,
-    show
-  };
+  return { code: now, scan, show };
 }
 
 type CatalogueCounts = { products: CatalogueCount; collections: CatalogueCount };
@@ -1461,18 +1453,13 @@ export function ExportModal() {
     if (wasBusy.current && !hosting.busy && envActive) envRead();
     wasBusy.current = hosting.busy;
   }, [hosting.busy, envActive, envRead]);
-  const {
-    routes: staticRoutes,
-    code: scannedCode,
-    check: checkServerEndpoints,
-    scan: scanServerCode,
-    show: showServerEndpoints
-  } = useStaticExportEndpoints(workspaceKey);
+  const { code: scannedCode, scan: scanServerCode, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey);
   // A form that sends with the site's built-in form handler (#5503) needs a server as the site's own code does: the
   // pick reads it from the project as it is, beside the scan of its code.
   const builtinForms = useMemo(() => !!state && publishesBuiltinForms(state), [state]);
   const serverCode = useMemo(() => withBuiltinForms(scannedCode, builtinForms), [scannedCode, builtinForms]);
   // The export's warning is a static website's alone: a Node.js server answers the endpoints.
+  const staticRoutes = serverPaths(scannedCode);
   const serverEndpoints = node ? NO_ROUTES : staticRoutes;
   // Read for each fix's label: Developer mode turned on since shows the section, and its button says so.
   const developerMode = useStore((s) => !!s.settings?.developerMode);
@@ -1854,12 +1841,12 @@ export function ExportModal() {
           // folder is chosen, the warning now naming it, so the author starts it again knowing.
           // A site set to run as a server exports as one, which answers them.
           // Read again once it answers: set to run as a server meanwhile, it exports as one, which answers them too.
-          const scanned = publishModeOf(getState().snapshot) === 'full' ? [] : await checkServerEndpoints();
-          const now = publishModeOf(getState().snapshot) === 'full' ? [] : scanned;
+          const scanned = publishModeOf(getState().snapshot) === 'full' ? null : await scanServerCode();
+          const now = publishModeOf(getState().snapshot) === 'full' ? null : scanned;
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           // The project, or the dialog, gone while it was checked: nothing is exported.
           if (getState().snapshot?.workspaceKey !== opening || getState().modal !== dialog) return null;
-          if (now?.some((r) => !warned.includes(r))) {
+          if (now && serverPaths(now).some((r) => !warned.includes(r))) {
             // Shown with the warning that stopped it, the receipt before it put away.
             showServerEndpoints(now);
             return { ok: false, cancelled: true, message: '', warnings: [], endpointsWarned: true };
@@ -2111,7 +2098,7 @@ export function ExportModal() {
     try {
       if (next === 'static') {
         const now = withBuiltinForms(await scanServerCode({ strict: true }), builtinFormsNow());
-        if (now === null || now.routes.length) return false;
+        if (now === null || needsServerRoutes(now)) return false;
         // Picked: the site's server code as it is now, a server hook come back meanwhile among it, still picks it.
         const state = getState();
         if (picked && settledDeployTarget(state.snapshot?.state.site ?? {}, now, !!state.settings?.developerMode) !== 'static')
@@ -2145,7 +2132,7 @@ export function ExportModal() {
   const followed = useRef(new Map<string, number>());
   const pickKey =
     wantedMode && serverCode
-      ? `${workspaceKey}\n${wantedMode}\n${serverCode.routes.join('\n')}\n${serverCode.hook ?? ''}\n${serverCode.forms ? 'forms' : ''}`
+      ? `${workspaceKey}\n${wantedMode}\n${staticRoutes.join('\n')}\n${serverCode.hook ?? ''}\n${serverCode.forms ? 'forms' : ''}`
       : '';
   useEffect(() => {
     // Not while a host's controls are at work (a site being made and chosen for the way it goes out now).
@@ -2272,7 +2259,7 @@ export function ExportModal() {
     publishSettle.current = false;
     // The site's server code again: a publish the main process refused for a server hook that came meanwhile (#2798)
     // is followed at once, and the tab says where Publish goes now.
-    void checkServerEndpoints();
+    void scanServerCode();
     // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is
     // unavailable. Stopped to ask for the website's address, or to say its Public URL is another: to what does. Refused
     // the token: to the host's account row, which says so in place of a result (#3073). A result: its first control
@@ -3395,20 +3382,29 @@ export function ExportModal() {
                 <TriangleAlert aria-hidden />
                 <div className="export-note-body">
                   <span className="export-blocker-text" id="export-server-endpoints-summary">
-                    <strong>
-                      {serverEndpoints.length === 1
-                        ? 'An API endpoint may need a server.'
-                        : `${serverEndpoints.length} API endpoints may need a server.`}
-                    </strong>{' '}
-                    <span>
-                      {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so
-                      building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page fetches{' '}
-                      {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Site with server under Deployment, or add{' '}
-                      <code>export const prerender = true</code> to an endpoint that answers the same every time.
-                    </span>
+                    {scannedCode?.pageModules?.length ? (
+                      <>
+                        <strong>Some routes need a server.</strong> Choose Site with server under Deployment to include{' '}
+                        {listEndpointRoutes(serverEndpoints)}. Other pages can still be built ahead of time.
+                      </>
+                    ) : (
+                      <>
+                        <strong>
+                          {serverEndpoints.length === 1
+                            ? 'An API endpoint may need a server.'
+                            : `${serverEndpoints.length} API endpoints may need a server.`}
+                        </strong>{' '}
+                        <span>
+                          {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so
+                          building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page
+                          fetches {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Site with server under Deployment, or add{' '}
+                          <code>export const prerender = true</code> to an endpoint that answers the same every time.
+                        </span>
+                      </>
+                    )}
                   </span>
                   <span className="export-blocker-actions">
-                    {STATIC_ENDPOINT_FIXES.map((d, i) => (
+                    {STATIC_ENDPOINT_FIXES.filter((_, i) => i === 0 || scannedCode?.routes.length).map((d, i) => (
                       <button
                         key={i}
                         type="button"

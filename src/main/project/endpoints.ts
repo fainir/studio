@@ -213,9 +213,16 @@ const upTo = (text: string, at: number): string => (at < 0 ? text : text.slice(0
  */
 async function endpointFiles(
   dir: string,
-  opts: { all?: boolean; kept?: (abs: string) => boolean; asBuilt?: boolean } = {}
+  opts: {
+    all?: boolean;
+    kept?: (abs: string) => boolean;
+    asBuilt?: boolean;
+    pages?: { components: string[]; generatedRoot: boolean; edits: readonly string[] };
+  } = {}
 ): Promise<{ files: string[]; complete: boolean }> {
   const generated = await generatedFiles(dir);
+  // A generated file kept as edited is what SvelteKit will see, even if its old digest still records ownership.
+  for (const path of opts.pages?.edits ?? []) generated.delete(folded(path));
   const files: string[] = [];
   let complete = true;
   const [maxDepth, maxListed] = opts.all ? [MAX_EXPORT_DEPTH, Infinity] : [MAX_DEPTH, MAX_LISTED];
@@ -246,17 +253,95 @@ async function endpointFiles(
       if (opts.kept && !opts.kept(join(dir, path))) continue;
       // `asBuilt`: a hidden folder too (`.well-known`), whose routes the site builds.
       if (e.isDirectory() && (opts.asBuilt || !e.name.startsWith('.'))) await walk(path, depth + 1);
+      // Keep just component paths, including generated pages that inherit the project's own layouts. A site
+      // without any custom modules never needs to start the parser, even for thousands of generated +page.js files.
+      else if (opts.pages && e.isFile() && PAGE_COMPONENT.test(e.name)) opts.pages.components.push(path);
+      else if (opts.pages && e.isFile() && PAGE_OPTIONS.test(e.name)) {
+        if (!generated.has(folded(path))) files.push(path);
+        else if (path === ROOT_LAYOUT + '.js') opts.pages.generatedRoot = true;
+      }
       // `asBuilt`: every endpoint the site builds, one with a path longer than the editor opens too.
       else if (e.isFile() && (isEndpointFile(path) || (opts.asBuilt && /^\+server\.(js|ts)$/.test(e.name))) && !generated.has(folded(path)))
         files.push(path);
       // And a link to an endpoint or to a folder of them, which the build follows and this walk does not.
-      else if (opts.asBuilt && e.isSymbolicLink() && (/^\+server\.(js|ts)$/.test(e.name) || (await unread(join(dir, path)))))
+      else if (
+        opts.asBuilt &&
+        e.isSymbolicLink() &&
+        (/^\+server\.(js|ts)$/.test(e.name) ||
+          (opts.pages && (PAGE_OPTIONS.test(e.name) || PAGE_COMPONENT.test(e.name))) ||
+          (await unread(join(dir, path))))
+      )
         complete = false;
       if (files.length >= maxListed) return;
     }
   };
   await walk('src/routes', 0);
   return { files, complete: complete && files.length < maxListed };
+}
+
+const PAGE_OPTIONS = /^\+(page|layout)(?:\.server)?\.(js|ts)$/;
+const PAGE_COMPONENT = /^(\+page|\+layout)(?:@([^/]*))?\.svelte$/;
+const ROOT_LAYOUT = 'src/routes/+layout';
+
+type PageOption = { file: string; prerender: boolean };
+
+/**
+ * The endpoints and pages that need a server, from one bounded walk of the project's route files. Only parse the
+ * option modules. A generated page counts as a child of a custom layout too, but its generated +page.js never
+ * overrides prerender. Endpoints have to opt in themselves.
+ */
+export async function staticExportEndpoints(
+  dir: string,
+  edits: readonly string[] = []
+): Promise<{ routes: string[]; pageModules?: string[]; complete: boolean }> {
+  const found = { components: [] as string[], generatedRoot: false, edits };
+  const { files, complete } = await endpointFiles(dir, { pages: found, asBuilt: true });
+  if (!files.length) return { routes: [], complete };
+  const routes = new Set<string>();
+  const universal = new Map<string, PageOption>();
+  const server = new Map<string, PageOption>();
+  const pages = new Set<string>();
+  if (found.generatedRoot) universal.set(ROOT_LAYOUT, { file: ROOT_LAYOUT + '.js', prerender: true });
+  let fallback: PageOption | undefined;
+  for (const file of files) {
+    const text = await readEndpointText(dir, file).catch(() => null);
+    const option = text !== null && (await endpointCheck({ kind: 'prerenders', language: endpointLanguage(file), text }));
+    if (!PAGE_OPTIONS.test(posix.basename(file))) {
+      if (option !== true) routes.add(endpointRoute(file));
+      continue;
+    }
+    const key = file.replace(/(\.server)?\.[jt]s$/, '');
+    const modules = /\.server\.[jt]s$/.test(file) ? server : universal;
+    if (key.endsWith('/+page')) pages.add(key);
+    // A project's replacement for the root layout without an option inherits SvelteKit's default (false).
+    if (key === ROOT_LAYOUT && modules === universal) fallback = { file, prerender: false };
+    if (option !== 'inherit') modules.set(key, { file, prerender: option });
+  }
+
+  // SvelteKit's PageNodes takes the closest option, universal before server at each level. A component named
+  // +page@.svelte jumps to the root layout, +layout@(group).svelte to that group's layout, and so on.
+  const optionAt = (key: string) => universal.get(key) ?? server.get(key);
+  const parents = new Map<string, string>();
+  for (const file of found.components) {
+    const [, name, parent] = PAGE_COMPONENT.exec(posix.basename(file))!;
+    const key = posix.join(posix.dirname(file), name);
+    if (parent !== undefined) parents.set(key, parent);
+    if (name === '+page') pages.add(key);
+  }
+  const live = new Set<string>();
+  for (const page of pages) {
+    let option = optionAt(page);
+    let parent = parents.get(page);
+    for (let at = posix.dirname(page); !option && at.startsWith('src/routes'); at = posix.dirname(at)) {
+      if (parent !== undefined && parent !== (at === 'src/routes' ? '' : posix.basename(at))) continue;
+      const layout = at + '/+layout';
+      option = optionAt(layout);
+      parent = parents.get(layout);
+    }
+    option ??= fallback;
+    if (option && !option.prerender) live.add(option.file);
+  }
+  return { routes: [...routes].sort(), ...(live.size ? { pageModules: [...live].sort() } : {}), complete };
 }
 
 /** One of the project's own endpoint files as the website it builds has it (#3052): its path, route and content's digest. */

@@ -141,7 +141,10 @@ describe('the _headers of a site with a server', () => {
 
   it('covers the site’s sub-path, and hides the site from search engines while it is hidden', () => {
     const s = run(withServer(site()), { type: 'site.update', baseUrl: 'https://example.com/studio' });
-    const text = generateProject(hide(s), { instrument: false }).get(SERVER_HEADERS_FILE)!;
+    const files = generateProject(hide(s), { instrument: false });
+    const text = files.get(SERVER_HEADERS_FILE)!;
+    const { headers } = JSON.parse(files.get('src/lib/siteorigin/paths.json')!);
+    expect(headers).toEqual([...BASELINE_SECURITY_HEADERS, ['X-Robots-Tag', 'noindex']]);
     // One rule, for every file under the sub-path, noindex among its headers.
     expect(text.split('\n').filter((line) => line && !line.startsWith('#'))).toEqual([
       '/studio/*',

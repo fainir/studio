@@ -45,6 +45,45 @@ target, independently for each fixture. It flags whether all three clear the noi
 and the other metrics too. A faster launch that slows the first edit needs investigation. A single pair can still be
 inspected with `perf:compare` and two filenames. A change in timing never fails a build.
 
+## Published websites
+
+Run `node scripts/perf/website.mjs --profile desktop https://example.org/ 'https://example.org/news/?browse.q=books' https://example.org/rss.xml`
+on a machine near your visitors. Give it the final public URLs to measure, including the documents embedded in frames.
+Use a test site or exclude the visits from analytics. The command prints the URLs, so keep private data out of them.
+
+Two independent curl GETs show status, content type, time to first byte (TTFB), cache status and the serving region where
+the response identifies it. They can warm the CDN. Each HTML page then gets five headless Chromium visits with fresh
+browser storage, each followed by a repeat visit in that same context. The table gives the median TTFB, first contentful
+paint (FCP), largest contentful paint (LCP), and the main document's same-origin JavaScript file count and transfer size.
+After load the probe waits up to five seconds for requests to settle, then for fonts and another 350 ms of paint time.
+“Still loading” counts pairs where requests never settled in that window. Inspect those samples before relying on their
+LCP or bytes. Measure late updates such as filtered results separately.
+
+Use `--runs 3` for a shorter run, or `--json` to keep every sample. The default profile uses the current network.
+`--profile desktop` adds 60 ms latency at 10 Mbps down, 4 Mbps up. `--profile phone` uses a 390 by 844 viewport at 2×,
+140 ms latency, 2 Mbps down and 0.8 Mbps up. Both profiles affect the browser only. Run from each region of interest
+to measure its edge cache.
+
+### The production build and regional cache
+
+After `npm run build` in an exported project, `.svelte-kit/site-performance.json` lists the prebuilt pages, raw HTML
+bytes, module preload counts, static files and remaining server routes. An `auto` route can have both prebuilt paths
+and a server fallback. Keep the report as a private build artifact. Use only a report from your own build.
+
+To warm a **public** deployment, run the following from a runner near your visitors after deploying that exact build.
+Pass the origin alone, even for a site in a subfolder. The report contains the mount path.
+
+```sh
+node scripts/perf/website.mjs --warm path/to/.svelte-kit/site-performance.json https://example.org
+```
+
+This optional command verifies `_app/version.json`, samples up to five addresses and stops if at least three were sampled
+and every one hit the cache. Otherwise it fetches the rest once with four requests at a time. It follows no redirects,
+sends no cookies, and skips the server route list. The files include prerendered responses, immutable chunks and fonts,
+and local picture candidates from the prebuilt HTML. A large site can use substantial bandwidth. Leave this off on
+password-protected sites. Use the regular probe to check a representative page and asset afterwards. A 200 response
+alone cannot establish a cache hit. Running the command on one machine only exercises its own route to the host.
+
 ## What a run does
 
 For `--scenario launch --fixture fresh` every iteration gets a new home and profile. The app skips the checkout's
@@ -687,7 +726,7 @@ windows read the new favicon).
 **`previewImages`** (after `open`, a memory scenario, on its own; `--fixture small` is enough: the page it measures is
 its own): the memory of the app's processes while frames other than the canvas show a page of photographs (#1037).
 Before the readings (untimed): 20 photographs written into `static/assets/` as an import stores them, each a web-sized
-copy of a 12-megapixel photo (2560 × 1920) with the copies the media worker makes of it (JPEG at 160, 480, 960 and 1440,
+copy of a 12-megapixel photo (2560 × 1920) with the copies the media worker makes of it (JPEG at 160, 480, 800, 960 and 1440,
 WebP and AVIF at those and 2560; `photos.ts` `galleryPhotos`, made once per machine under `.tmp/perf/photos/`), added to
 the library, each shown by a project component of its own (a heading, a line and the photo), placed one to a section
 on a new Gallery page; the scripted model connected in native tool mode (no live provider) and the window reloaded; the

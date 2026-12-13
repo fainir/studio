@@ -120,7 +120,7 @@ const snap = await win.evaluate(() => window.builder.project.snapshot());
 const preview = new URL(await win.locator('.frame-box iframe').getAttribute('src'));
 for (const id of run.result.assetIds) {
   const asset = snap.state.assets.assets[id];
-  assertCopies(asset, asset.mime === 'image/png' ? 'png' : 'jpg', [160, 480, 960, 1440], asset.width, `${id} has its copies`);
+  assertCopies(asset, asset.mime === 'image/png' ? 'png' : 'jpg', [160, 480, 800, 960, 1440], asset.width, `${id} has its copies`);
   for (const v of asset.variants) {
     const res = await fetch(new URL(`/${v.file.replace(/^static\//, '')}`, preview.origin), { signal: AbortSignal.timeout(30000) });
     const data = Buffer.from(await res.arrayBuffer());
@@ -406,13 +406,13 @@ assert.deepEqual(
   ['image/jpeg', 2560, 1707],
   'the large PNG arrives as its web-sized JPEG'
 );
-assertCopies(byName['field scan'], 'jpg', [160, 480, 960, 1440], 2560, 'the web-sized copy has its responsive copies');
+assertCopies(byName['field scan'], 'jpg', [160, 480, 800, 960, 1440], 2560, 'the web-sized copy has its responsive copies');
 assert.equal(byName.plain.mime, 'image/jpeg');
 const first = CONVERTS ? byName['IMG 0042'] : byName['field scan'];
 assert.equal(await win.locator('.asset-detail h4').innerText(), first.name, 'the first picture made opens in Assets');
 if (CONVERTS) {
   assert.deepEqual([first.mime, first.width, first.height], ['image/jpeg', 1200, 1600], 'the HEIC photo arrives as an upright JPEG');
-  assertCopies(first, 'jpg', [160, 480, 960], 1200, 'the converted photo has its responsive copies');
+  assertCopies(first, 'jpg', [160, 480, 800, 960], 1200, 'the converted photo has its responsive copies');
 }
 
 step('Assets: the details name the file a picture came from, unless its display name is that name');
@@ -492,7 +492,7 @@ const copy = Object.values(now.state.assets.assets).find((a) => a.name === 'came
 assert.equal(copy.originalName, undefined, 'a copy made in Assets came from no file on disk');
 assert.equal(await win.locator('[data-testid="asset-original-name"]').count(), 0, 'and its details name none');
 assert.deepEqual([copy.mime, copy.width, copy.height], ['image/jpeg', 2560, 1920], 'the copy is web-sized');
-assertCopies(copy, 'jpg', [160, 480, 960, 1440], 2560, 'the web-sized copy has its responsive copies');
+assertCopies(copy, 'jpg', [160, 480, 800, 960, 1440], 2560, 'the web-sized copy has its responsive copies');
 assert.ok(copy.bytes < original.bytes, 'the copy is lighter than the original');
 assert.ok(now.state.assets.assets[original.id], 'the original stays in Assets');
 

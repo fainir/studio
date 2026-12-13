@@ -131,38 +131,46 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
   );
 }
 
-/**
- * Whether the website serves a page as plain HTML, without SvelteKit's scripts (generator/static-pages.ts): the author's
- * preference, and while it is on, whether the page gets it or the first thing that keeps its scripts. The preference
- * stays as the author set it when something that needs scripts is added, and takes effect again once that is gone.
- */
+/** Prebuilding the page and running SvelteKit in the browser are independent decisions. */
 function PageStaticHtml({ page, state, upd }: { page: PageDoc; state: ProjectState; upd: PageUpd }) {
-  const on = page.preferStaticHtml === true;
-  // The loaded themes say which code is checked to need no scripts (#4980): a theme installed or removed may change it.
+  const mode = page.preferStaticHtml === undefined ? 'auto' : page.preferStaticHtml ? 'plain' : 'always';
+  // A newly installed theme may change which code has been checked.
   const packs = packsGeneration();
-  const verdict = useMemo(() => (on ? staticHtmlVerdict(state, page.id) : null), [on, state, page.id, packs]);
-  // What the project's files on disk decide, which the documents cannot say: its own route files win.
+  const verdict = useMemo(() => (mode === 'always' ? null : staticHtmlVerdict(state, page.id)), [mode, state, page.id, packs]);
   const kept = useStore((s) => !!s.snapshot?.keptPageModules?.includes(staticPageModule(page)));
-  const hint = !verdict ? undefined : verdict.static ? (
-    kept ? (
-      'Still loads SvelteKit’s scripts: the project’s own route files, client hooks or edited generated code decide how this page runs.'
-    ) : (
-      'Served as plain HTML, without SvelteKit’s scripts'
-    )
+  const hint = kept ? (
+    'The project’s own route files, hooks or edited code decide which scripts run.'
+  ) : !verdict ? (
+    'The page loads SvelteKit even when nothing on it needs JavaScript.'
+  ) : verdict.static ? (
+    'The website serves this page without SvelteKit’s scripts.'
   ) : (
     <>
-      Still loads JavaScript. {staticHtmlReason(verdict)}
+      {staticHtmlReason(verdict)}
       {verdict.part && ` Hide the shared ${verdict.part} here to leave it out.`}
     </>
   );
+  const result = kept ? 'Project code' : verdict?.static ? 'Plain HTML' : verdict?.blocker === 'draft' ? 'Draft' : 'Loads scripts';
   return (
-    <SwitchRow
-      checked={on}
-      onChange={(v) => upd({ preferStaticHtml: v }, v ? 'Prefer static HTML for page' : 'Load scripts on page')}
-      label="Prefer static HTML"
-      hint={hint}
-      info="The website serves the page as plain HTML, without SvelteKit’s scripts, while nothing on it needs them: no form, search, tabs, carousel, entrance or submenu. The site’s own head code and integrations still load. The editor’s preview always runs the scripts."
-    />
+    <Section title="Performance" id="page-performance" level={LEVEL} defaultOpen={false} scope={result}>
+      <Field
+        label="Page scripts"
+        hint={hint}
+        info="Builder prebuilds pages by default. Automatic keeps your site’s entrance effects and loads SvelteKit only for features that need it. Prefer plain HTML also skips site-wide entrances when possible. Your own head code and integrations still load. The editor preview always runs scripts."
+      >
+        <select
+          className="select"
+          value={mode}
+          onChange={({ target: { value } }) =>
+            upd({ preferStaticHtml: value === 'auto' ? 'auto' : value === 'plain' }, 'Change page scripts')
+          }
+        >
+          <option value="auto">Automatic</option>
+          <option value="plain">Prefer plain HTML</option>
+          <option value="always">Always load scripts</option>
+        </select>
+      </Field>
+    </Section>
   );
 }
 
@@ -306,8 +314,8 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
             label="Show shared footer"
           />
         </div>
-        <PageStaticHtml page={page} state={state} upd={upd} />
       </Section>
+      <PageStaticHtml page={page} state={state} upd={upd} />
       <Section title="Search & sharing" id="page-seo" level={LEVEL} defaultOpen={false} scope={searchSummary(page)}>
         <PageSearchSettings page={page} state={state} draft={draft} upd={upd} />
       </Section>

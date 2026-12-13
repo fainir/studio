@@ -183,7 +183,10 @@ describe('choosing the shared header and footer per page', () => {
     const after = generateProject(applyOperations(base, [{ type: 'page.update', pageId: about, showHeader: false }]).state);
     expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
     const changed = [...after.keys()].filter((p) => after.get(p) !== before.get(p));
-    expect(changed).toEqual([LAYOUT]);
+    const module = 'src/routes/about/+page.js';
+    expect(changed).toEqual([LAYOUT, module]);
+    expect(before.get(module)).toContain('soStaticHeader: true');
+    expect(after.get(module)).toBe(before.get(module)!.replace(', soStaticHeader: true', ''));
     expect(guarded(after.get(LAYOUT)!)).toMatchObject({ withoutHeader: ['/about'], withoutFooter: [] });
   });
 

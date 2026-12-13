@@ -11,6 +11,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generatePathsJson, generateProject } from '@generator/index';
 import {
+  BASELINE_SECURITY_HEADERS,
   generateHostRedirects,
   generateVercelConfig,
   HOST_HEADERS_FILE,
@@ -50,6 +51,12 @@ describe('the way Publish to web publishes, picked from the site’s server code
   const none = { routes: [] };
   const hook = { routes: [], hook: 'src/hooks.server.ts' };
   const endpoint = { routes: ['/api/contact'] };
+  it('requires a server for a page option even when the site explicitly selects static hosting', () => {
+    const live = { routes: [], pageModules: ['src/routes/live/+page.server.ts'] };
+    expect(pickedDeployTarget(live)).toBe('node');
+    expect(publishDeployTarget({ deployTarget: 'static' }, live, true)).toBe('node');
+    expect(settledDeployTarget({}, { ...live, complete: false }, false)).toBe('node');
+  });
   it('picks a server for an endpoint that needs one or a server hook of the site’s own, and a static site otherwise', () => {
     expect(pickedDeployTarget(none)).toBe('static');
     expect(pickedDeployTarget(hook)).toBe('node');
@@ -106,11 +113,16 @@ describe('the deployment target', () => {
     expect(generatePathsJson(s)).toBe('{\n\t"base": "/studio"\n}\n');
     expect(JSON.parse(generatePathsJson(run(s, { type: 'site.update', deployTarget: 'node' })))).toEqual({
       base: '/studio',
-      deployTarget: 'node'
+      deployTarget: 'node',
+      headers: BASELINE_SECURITY_HEADERS
     });
     // The generated project carries it, and a later change makes the file again.
     const files = generateProject(run(s, { type: 'site.update', deployTarget: 'node' }));
-    expect(JSON.parse(files.get('src/lib/siteorigin/paths.json')!)).toEqual({ base: '/studio', deployTarget: 'node' });
+    expect(JSON.parse(files.get('src/lib/siteorigin/paths.json')!)).toEqual({
+      base: '/studio',
+      deployTarget: 'node',
+      headers: BASELINE_SECURITY_HEADERS
+    });
   });
 
   it('gives a Node.js server no host’s redirect rules, keeping each old address’s page', () => {
@@ -200,7 +212,7 @@ describe('the deployment target', () => {
     expect(answer('src/routes/開館時間/+page.js', '', { dev: false, browser: true })).toBeUndefined();
     expect(files.has('src/routes/開館時間/+page.svelte')).toBe(true);
     // A static website has none: its host's rules answer instead. A page given the address back takes it, with no
-    // module left beside it.
+    // redirect module left beside it, only the page’s own script policy.
     expect([...generateProject(s).keys()].some((f) => /^src\/routes\/(開館時間|shop|members|unterwegs|news)\/\+page\.js$/.test(f))).toBe(
       false
     );
@@ -208,7 +220,9 @@ describe('the deployment target', () => {
     const rooted = generateProject(run(node, { type: 'site.update', baseUrl: 'https://example.org' })).get('src/routes/開館時間/+page.js');
     expect(rooted).toContain('redirect(301, "/visit-hours/" + url.search);');
     const back = run(node, { type: 'page.update', pageId: 'pg_hours001', route: '/開館時間/' });
-    expect(generateProject(back).has('src/routes/開館時間/+page.js')).toBe(false);
+    const restored = generateProject(back).get('src/routes/開館時間/+page.js');
+    expect(restored).toContain('export const csr = false;');
+    expect(restored).not.toContain('redirect(');
     expect(generateProject(back).has('src/routes/開館時間/+page.svelte')).toBe(true);
   });
 
@@ -314,6 +328,29 @@ describe('a build that stops at an endpoint', () => {
     const node = explainBuildFailure(run(starter(), { type: 'site.update', deployTarget: 'node' }), failed);
     expect(node.message).not.toContain('Choose Site with server');
     expect(node.fixes ?? []).not.toContainEqual({ kind: 'siteSection', section: 'site-deployment' });
+  });
+
+  it('explains both ways to keep a page from masking an endpoint at the same address', () => {
+    const result = explainBuildFailure(starter(), {
+      error: 'SvelteKit error: route_prerender_page_and_endpoint',
+      logs: ['Cannot prerender a route (`/about`) with both a `+page.svelte` and a `+server.js`']
+    });
+    expect(result.warnings[0]).toContain('Move the endpoint');
+    expect(result.warnings[0]).toContain('export const prerender = false');
+    expect(result.details).toContain('/about');
+  });
+
+  it('explains how a custom page can read the query when it inherited prerendering, even in a server build', () => {
+    const state = starter();
+    for (const site of [state, run(state, { type: 'site.update', deployTarget: 'node' })]) {
+      const result = explainBuildFailure(site, {
+        error: 'Failed to prerender /search/',
+        logs: ['url_search_unavailable_prerender', 'Cannot access `url.searchParams` on a page with prerendering enabled']
+      });
+      expect(result.warnings[0]).toContain('export const prerender = false');
+      expect(result.warnings[0]).toContain('in the browser');
+      expect(result.details).toContain('/search/');
+    }
   });
 });
 
@@ -541,6 +578,12 @@ describe('what a Node.js server goes out with', () => {
     expect(node).not.toContain('### Not-found page');
     expect(isGeneratedReadme(node)).toBe(true);
     const plain = projectReadme('Harbour Lane');
+    for (const book of [plain, node]) {
+      expect(book).toContain('Page settings > Performance');
+      expect(book).toContain('.svelte-kit/site-performance.json');
+      expect(book).toContain('Tracking parameters alone need no index');
+      expect(book).toContain('const prerender = false');
+    }
     expect(plain).toContain('### Not-found page');
     expect(plain).toContain('build the static website into build/');
     // #1905: the static README says to upload the hidden .nojekyll; a server is never published to GitHub Pages.
@@ -551,6 +594,9 @@ describe('what a Node.js server goes out with', () => {
     expect(isGeneratedReadme(plain)).toBe(true);
     // #2523: how the same project builds for each host instead, and where each build goes; a static website's says none.
     expect(node).toContain('### Building for Vercel, Netlify or Cloudflare');
+    expect(node).toContain('Vercel-CDN-Cache-Control');
+    expect(node).toContain('Netlify-CDN-Cache-Control');
+    expect(node).toContain('Cloudflare Workers serves matching');
     for (const line of [
       'SITEORIGIN_ADAPTER=vercel npm run build      # .vercel/output/',
       'SITEORIGIN_ADAPTER=netlify npm run build     # build/ and .netlify/',

@@ -92,7 +92,8 @@ export function cartConfigJs(state: ProjectState, instrument: boolean, cartPage:
 
 /**
  * The cart's rules, appended to site.css: the header's Cart button (sized and placed as the Light/Dark switch is, just
- * before it), the drawer, and what it and the /cart/ page show. They add no weight (`:where`), so a theme's own win.
+ * before it), the drawer, and what it and the /cart/ page show. Keep the selectors in `:where` so a theme's own
+ * win. Pseudo-elements must follow it. An invalid argument minifies to `:where()`, which fails Kit's CSS inlining.
  */
 export const SHOPIFY_CART_CSS = `/* The cart (runtime/${SHOPIFY_CART_FILE}): the header's Cart button, the drawer and the /cart/ page. */
 :where(.so-cart-button) { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; margin-inline-start: auto; padding: 0; border: 0; border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; cursor: pointer; }
@@ -103,7 +104,7 @@ export const SHOPIFY_CART_CSS = `/* The cart (runtime/${SHOPIFY_CART_FILE}): the
 :where(.so-cart-button__count) { position: absolute; inset-block-start: 2px; inset-inline-end: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--so-btn-bg, var(--so-color-text, CanvasText)); color: var(--so-btn-fg, var(--so-color-background, Canvas)); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
 :where(.so-cart-button__count:empty) { display: none; }
 :where(.so-cart-drawer) { position: fixed; inset: 0 0 0 auto; width: min(26rem, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; margin-inline-start: auto; padding: 0; border: 0; background: var(--so-color-background, Canvas); color: var(--so-color-text, CanvasText); box-shadow: 0 0 2rem rgb(0 0 0 / 0.2); }
-:where(.so-cart-drawer::backdrop) { background: rgb(0 0 0 / 0.4); }
+:where(.so-cart-drawer)::backdrop { background: rgb(0 0 0 / 0.4); }
 :where(.so-cart-drawer__panel) { display: flex; flex-direction: column; min-height: 100%; }
 :where(.so-cart-drawer__head) { display: flex; align-items: center; justify-content: space-between; gap: var(--so-space-sm, 0.75rem); padding: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem); border-block-end: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 20%, transparent)); }
 :where(.so-cart-drawer__title) { margin: 0; font-size: 1.25rem; }

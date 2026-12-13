@@ -8,7 +8,7 @@ import { dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import { NODE_SERVER_MIN_VERSION, NODE_START_COMMAND } from '@shared/deploy-target';
 import type { ProjectState } from '@shared/types';
 import { SERVER_HOOK_FILE, generateServerHook } from '@generator/index';
-import { STATIC_PAGE_JS } from '@generator/static-pages';
+import { STATIC_PAGE_MODULES } from '@generator/static-pages';
 import { PASSWORD_CONFIG_FILE } from './password-gate';
 import { readDeclaredEnvNames } from './project/endpoint-env';
 import { safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
@@ -273,7 +273,7 @@ export function nodeServerHostNote(locked: boolean | 'pages' = false, envNames: 
 export async function settlePageModules(dir: string): Promise<void> {
   const manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as { files?: Record<string, string> };
   const files = manifest.files ?? {};
-  const generated = sha(STATIC_PAGE_JS);
+  const generated = new Map(STATIC_PAGE_MODULES.map((text) => [sha(text), text]));
   const claimed = (path: string) => Object.hasOwn(files, path);
   // Only a module under the copy's own routes, still the bytes SiteOrigin Builder wrote, is ever taken out.
   const inside = (path: string) => {
@@ -283,13 +283,12 @@ export async function settlePageModules(dir: string): Promise<void> {
       return null;
     }
   };
-  const theirs = Object.keys(files).filter(
-    (path) => files[path] === generated && isPageModule(path) && inside(path) && ownRouteFiles(dir, path, claimed)
-  );
+  const hasOwnRoute = ownRouteFiles(dir, claimed);
+  const theirs = Object.keys(files).filter((path) => generated.has(files[path]) && isPageModule(path) && inside(path) && hasOwnRoute(path));
   let changed = false;
   for (const path of theirs) {
     const abs = inside(path)!;
-    if ((await readExportText(abs)) !== STATIC_PAGE_JS) continue;
+    if ((await readExportText(abs)) !== generated.get(files[path])) continue;
     await fs.rm(abs, { force: true });
     delete files[path];
     changed = true;

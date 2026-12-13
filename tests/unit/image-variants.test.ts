@@ -111,7 +111,7 @@ describe('responsive copies', () => {
     'makes each copy from pixels decoded once per width, byte for byte as a pipeline of its own makes it (#979)',
     async () => {
       // A turned JPEG in sRGB, one in a wide colour profile (whose copies keep it), and a PNG with see-through pixels: each
-      // wide enough for a 960 copy, so every format has a set of four or three.
+      // wide enough for a 960 copy, so every format has a set of five or four.
       const turned = await sharp(await photo(1650, 1100))
         .withMetadata({ orientation: 6 })
         .jpeg({ quality: 90 })
@@ -164,6 +164,9 @@ describe('responsive copies', () => {
       '480 jpeg',
       '480 webp',
       '480 avif',
+      '800 jpeg',
+      '800 webp',
+      '800 avif',
       '960 jpeg',
       '960 webp',
       '960 avif',
@@ -186,11 +189,11 @@ describe('responsive copies', () => {
     }
     // A copy is made only when it is under 90% of the picture's width: 1440 is not, at 1600, in any format.
     const at1600 = await renderVariants(await photo(1600, 800), 'image/jpeg', 1600);
-    expect(widthsOf(at1600, 'image/jpeg')).toEqual([160, 480, 960]);
-    expect(widthsOf(at1600, 'image/webp')).toEqual([160, 480, 960, 1600]);
-    expect(widthsOf(at1600, 'image/avif')).toEqual([160, 480, 960, 1600]);
+    expect(widthsOf(at1600, 'image/jpeg')).toEqual([160, 480, 800, 960]);
+    expect(widthsOf(at1600, 'image/webp')).toEqual([160, 480, 800, 960, 1600]);
+    expect(widthsOf(at1600, 'image/avif')).toEqual([160, 480, 800, 960, 1600]);
     expect(widthsOf(await renderVariants(await halves(1602, 800, 'jpeg'), 'image/jpeg', 1602), 'image/jpeg')).toEqual([
-      160, 480, 960, 1440
+      160, 480, 800, 960, 1440
     ]);
     // A header that overstates the width gets copies for the picture's real width, each labelled as it is.
     const small = await renderVariants(await halves(600, 300, 'jpeg'), 'image/jpeg', 2000);
@@ -252,12 +255,12 @@ describe('responsive copies', () => {
 
   it('gives a WebP smaller WebP copies, the original serving its full width, and an AVIF its AVIF copies and a WebP set', async () => {
     const webp = await renderVariants(await photo(1200, 600, 'webp'), 'image/webp', 1200);
-    expect(widthsOf(webp, 'image/webp')).toEqual([160, 480, 960]);
-    expect(widthsOf(webp, 'image/avif')).toEqual([160, 480, 960, 1200]);
+    expect(widthsOf(webp, 'image/webp')).toEqual([160, 480, 800, 960]);
+    expect(widthsOf(webp, 'image/avif')).toEqual([160, 480, 800, 960, 1200]);
     expect(widthsOf(webp, 'image/jpeg')).toEqual([]);
     const avif = await renderVariants(await photo(1200, 600, 'avif'), 'image/avif', 1200);
-    expect(widthsOf(avif, 'image/avif')).toEqual([160, 480, 960]);
-    expect(widthsOf(avif, 'image/webp')).toEqual([160, 480, 960, 1200]);
+    expect(widthsOf(avif, 'image/avif')).toEqual([160, 480, 800, 960]);
+    expect(widthsOf(avif, 'image/webp')).toEqual([160, 480, 800, 960, 1200]);
     for (const v of [...webp, ...avif])
       expect(await sharp(v.data).metadata(), `${v.width} ${v.mime}`).toMatchObject({
         width: v.width,
@@ -403,7 +406,7 @@ describe('responsive copies', () => {
     // The same pixels as an ordinary still PNG are still resized.
     const still = await sharp(moving).png().toBuffer();
     expect(chunksOf(still).map((c) => c.type)).not.toContain('acTL');
-    expect(widthsOf(await renderVariants(still, 'image/png', 1200), 'image/png')).toEqual([160, 480, 960]);
+    expect(widthsOf(await renderVariants(still, 'image/png', 1200), 'image/png')).toEqual([160, 480, 800, 960]);
     // An animated WebP, and an AVIF sequence, are left to the browser too.
     const frame = (r: number, b: number) =>
       sharp({ create: { width: 1200, height: 600, channels: 3, background: { r, g: 0, b } } })
@@ -472,8 +475,8 @@ describe('responsive copies', () => {
     try {
       const picture = await photo(1200, 600);
       const all = await renderVariants(picture, 'image/jpeg', 1200);
-      expect(widthsOf(all, 'image/jpeg')).toEqual([160, 480, 960]);
-      expect(widthsOf(all, 'image/webp')).toEqual([160, 480, 960, 1200]);
+      expect(widthsOf(all, 'image/jpeg')).toEqual([160, 480, 800, 960]);
+      expect(widthsOf(all, 'image/webp')).toEqual([160, 480, 800, 960, 1200]);
       expect(widthsOf(all, 'image/avif')).toEqual([]);
       const asked = await renderVariants(picture, 'image/jpeg', 1200, [
         { width: 480, mime: 'image/jpeg' },
@@ -1136,8 +1139,8 @@ describe('web-sized copies', () => {
     expect(copies.ok && copies.variants.length).toBeGreaterThan(0);
     const made = copies.ok ? copies.variants.length : 0;
     // Each copy its own pipeline from the photo; every set is made, the AVIF one kept or not.
-    expect(copies.stats).toMatchObject({ decodes: 1 + 4 + 5 + 5, encodes: 4 + 5 + 5 });
-    expect(made === 9 || made === 14).toBe(true);
+    expect(copies.stats).toMatchObject({ decodes: 1 + 5 + 6 + 6, encodes: 5 + 6 + 6 });
+    expect(made === 11 || made === 17).toBe(true);
     expect(Object.keys(copies.stats!.formatMs).sort()).toEqual(['image/avif', 'image/jpeg', 'image/webp']);
   });
 

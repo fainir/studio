@@ -119,7 +119,7 @@ describe.each(ENGINES)('sequenced entrances in %s', { timeout: 20_000 }, (name, 
   it('brings the heading in first, then the text a step later, then the buttons down from above two steps later', async () => {
     // Slowed down, so every part is caught while it comes in.
     const { page, close } = await open({
-      extraCss: '[data-appear-state="running"], [data-appear-state="running"] [data-so-word] { animation-duration: 20s !important; }'
+      extraCss: '[data-appear-state="running"], [data-appear-state="running"] [data-appear-word] { animation-duration: 20s !important; }'
     });
     try {
       for (const sel of ALL) expect((await read(page, sel)).state).toBe('waiting');

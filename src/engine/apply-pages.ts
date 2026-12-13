@@ -333,8 +333,8 @@ export function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: Appl
   if (op.showHeader !== undefined) page.showHeader = op.showHeader;
   if (op.showFooter !== undefined) page.showFooter = op.showFooter;
   if (op.preferStaticHtml !== undefined) {
-    if (op.preferStaticHtml) page.preferStaticHtml = true;
-    else delete page.preferStaticHtml;
+    if (op.preferStaticHtml === 'auto') delete page.preferStaticHtml;
+    else page.preferStaticHtml = op.preferStaticHtml;
   }
   if (op.passwordProtected !== undefined) {
     if (op.passwordProtected && page.id === state.site.homePageId)

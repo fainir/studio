@@ -17,7 +17,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
-import { STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds } from '@generator/static-pages';
+import { STATIC_HTML_DATA, staticPageJs, staticHeaderPageIds } from '@generator/static-pages';
 import { routeCss } from './fixtures/route-css';
 
 const ORIGIN = 'https://site.test';
@@ -419,7 +419,8 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
     const { renderCase } = (await import(pathToFileURL(file).href)) as {
       renderCase: (name: string, data: Record<string, unknown>) => { head: string; body: string };
     };
-    for (const name of Object.keys(sites)) markup[name] = renderCase(name, name === 'plain' ? { [STATIC_HTML_DATA]: true } : {});
+    for (const name of Object.keys(sites))
+      markup[name] = renderCase(name, name === 'plain' ? { [STATIC_HTML_DATA]: true, soStaticHeader: true } : {});
   }, 90_000);
 
   afterAll(async () => {
@@ -914,7 +915,7 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
   it('closes the menu of a page served as plain HTML on a jump to a section of it, by Escape, and by a press outside (#1843)', async () => {
     expect(sites.plain.plain, 'Home is served as plain HTML').toBe(true);
     // Its route module loads no client and says the page is plain, as the case is rendered.
-    expect(sites.plain.files.get('src/routes/+page.js')).toBe(STATIC_PAGE_JS);
+    expect(sites.plain.files.get('src/routes/+page.js')).toBe(staticPageJs(true, false));
     // Served as plain HTML, the site's script never starts: what runs is the page's head.
     await withSite('plain', { width: 390, height: 844 }, 'late', async (page) => {
       await page.locator('.so-header__toggle').tap();

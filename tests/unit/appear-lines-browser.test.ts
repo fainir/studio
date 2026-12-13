@@ -72,7 +72,7 @@ type Read = {
   height: number;
 };
 const READ = (sel: string) =>
-  `(() => { const el = ${q(sel)}; const cs = getComputedStyle(el); const masks = [...el.querySelectorAll('[data-so-line]')]; return { state: el.getAttribute('data-appear-state'), lines: masks.map((m) => m.textContent.trim()), words: el.querySelectorAll('[data-so-word]').length, split: el.hasAttribute('data-appear-lines'), text: el.textContent, opacity: cs.opacity, animation: cs.animationName, delays: masks.map((m) => getComputedStyle(m.firstChild).animationDelay), height: el.getBoundingClientRect().height }; })()`;
+  `(() => { const el = ${q(sel)}; const cs = getComputedStyle(el); const masks = [...el.querySelectorAll('[data-appear-line]')]; return { state: el.getAttribute('data-appear-state'), lines: masks.map((m) => m.textContent.trim()), words: el.querySelectorAll('[data-appear-word]').length, split: el.hasAttribute('data-appear-lines'), text: el.textContent, opacity: cs.opacity, animation: cs.animationName, delays: masks.map((m) => getComputedStyle(m.firstChild).animationDelay), height: el.getBoundingClientRect().height }; })()`;
 /** The rows a whole heading's words sit on, as drawn now, each as its words: words in one font on one row share a top. */
 const ROWS = (sel: string) =>
   `(() => { const t = ${q(sel)}.firstChild; const r = document.createRange(); const rows = []; let row = null;
@@ -90,11 +90,11 @@ const ROWS_IN = (sel: string, family: string) =>
 const PLACES = (sel: string) =>
   `(() => { const el = ${q(sel)}; const r = document.createRange(); const out = [];
     const rise = (s) => { const t = getComputedStyle(s).transform; return t === 'none' ? 0 : new DOMMatrix(t).m42; };
-    const texts = el.querySelector('[data-so-line]') ? [...el.querySelectorAll('[data-so-line] > span')].map((s) => [s.firstChild, rise(s)]) : [[el.firstChild, 0]];
+    const texts = el.querySelector('[data-appear-line]') ? [...el.querySelectorAll('[data-appear-line] > span')].map((s) => [s.firstChild, rise(s)]) : [[el.firstChild, 0]];
     for (const [t, dy] of texts) for (const m of t.nodeValue.matchAll(/\\S+/g)) { r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); const b = r.getBoundingClientRect(); out.push({ left: b.left, top: b.top - dy + scrollY }); }
     return out; })()`;
 const stateOf = (sel: string) => `${q(sel)}.getAttribute('data-appear-state')`;
-const SLOW = '[data-so-line] > span, [data-so-word], [data-appear-state="running"] { animation-duration: 20s !important; }';
+const SLOW = '[data-appear-line] > span, [data-appear-word], [data-appear-state="running"] { animation-duration: 20s !important; }';
 /** A computed animation delay ("0.11s", or "110ms") in milliseconds. */
 const ms = (d: string) => Math.round(parseFloat(d) * (d.endsWith('ms') ? 1 : 1000));
 const normal = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -203,7 +203,7 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       expect(delays.at(-1)).toBeLessThanOrEqual(350);
       // Each line is clipped by its own line: the first is on its way up, the last waits wholly below its line.
       const looks = await page.evaluate<Array<{ clip: string; transform: string; top: number; lineBottom: number }>>(
-        `[...${q('#long')}.querySelectorAll('[data-so-line]')].map((m) => { const s = m.firstChild; return { clip: getComputedStyle(m).clipPath, transform: getComputedStyle(s).transform, top: s.getBoundingClientRect().top, lineBottom: m.getBoundingClientRect().bottom }; })`
+        `[...${q('#long')}.querySelectorAll('[data-appear-line]')].map((m) => { const s = m.firstChild; return { clip: getComputedStyle(m).clipPath, transform: getComputedStyle(s).transform, top: s.getBoundingClientRect().top, lineBottom: m.getBoundingClientRect().bottom }; })`
       );
       expect(looks.every((l) => l.clip.startsWith('inset('))).toBe(true);
       expect(looks[0].transform).not.toBe('none');
@@ -212,7 +212,7 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       // would be there).
       const hit = (unclipped: boolean) =>
         page.evaluate<boolean>(
-          `(() => { const m = [...${q('#long')}.querySelectorAll('[data-so-line]')].at(-1); const s = m.firstChild; m.style.clipPath = ${unclipped ? "'none'" : "''"}; const b = s.getBoundingClientRect(); const at = document.elementFromPoint(b.left + 24, (b.top + b.bottom) / 2); m.style.clipPath = ''; return !!at && s.contains(at); })()`
+          `(() => { const m = [...${q('#long')}.querySelectorAll('[data-appear-line]')].at(-1); const s = m.firstChild; m.style.clipPath = ${unclipped ? "'none'" : "''"}; const b = s.getBoundingClientRect(); const at = document.elementFromPoint(b.left + 24, (b.top + b.bottom) / 2); m.style.clipPath = ''; return !!at && s.contains(at); })()`
         );
       expect(await hit(false)).toBe(false);
       expect(await hit(true)).toBe(true);
@@ -347,7 +347,7 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       await page.waitForTimeout(200);
       expect(await read(page, '#long')).toMatchObject({ state: null, split: false, lines: [], text: LONG, opacity: '1' });
       expect(await page.evaluate<boolean>(`${q('#long')}.firstChild === window.__text`)).toBe(true);
-      expect(await page.evaluate<number>(`document.querySelectorAll('[data-so-line], [data-appear-state]').length`)).toBe(0);
+      expect(await page.evaluate<number>(`document.querySelectorAll('[data-appear-line], [data-appear-state]').length`)).toBe(0);
     } finally {
       await close();
     }
@@ -486,11 +486,11 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       // Lines held as they rise, built by hand so nothing ends them when print lays the page out anew (a heading whose
       // size changes mid-run is shown whole, as the observer does for #long below).
       await page.evaluate(
-        `document.querySelector('main').insertAdjacentHTML('afterbegin', '<h2 id="held" data-appear-lines data-appear-state="running"><span data-so-line><span>Homes built around </span></span><span data-so-line><span>the way you live</span></span></h2>')`
+        `document.querySelector('main').insertAdjacentHTML('afterbegin', '<h2 id="held" data-appear-lines data-appear-state="running"><span data-appear-line><span>Homes built around </span></span><span data-appear-line><span>the way you live</span></span></h2>')`
       );
       const looks = () =>
         page.evaluate<Array<{ animation: string; display: string; clip: string }>>(
-          `[...${q('#held')}.querySelectorAll('[data-so-line], [data-so-line] > span')].map((s) => { const cs = getComputedStyle(s); return { animation: cs.animationName, display: cs.display, clip: cs.clipPath }; })`
+          `[...${q('#held')}.querySelectorAll('[data-appear-line], [data-appear-line] > span')].map((s) => { const cs = getComputedStyle(s); return { animation: cs.animationName, display: cs.display, clip: cs.clipPath }; })`
         );
       const onScreen = await looks();
       expect(onScreen).toHaveLength(4);
@@ -522,7 +522,7 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       expect(
         await page.evaluate<boolean>(`${q('#long')}.firstChild === window.__texts[0] && ${q('#rtl')}.firstChild === window.__texts[1]`)
       ).toBe(true);
-      expect(await page.evaluate<number>(`document.querySelectorAll('[data-so-line], [data-appear-state]').length`)).toBe(0);
+      expect(await page.evaluate<number>(`document.querySelectorAll('[data-appear-line], [data-appear-state]').length`)).toBe(0);
     } finally {
       await close();
     }
