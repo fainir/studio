@@ -85,7 +85,7 @@ const areMissingImages = (keys: unknown, images: readonly SyncImage[]): keys is 
   const seen = new Set(images.map((img) => img.key));
   for (let i = 0; i < keys.length; i++) {
     const key: unknown = keys[i];
-    if (typeof key !== 'string' || !/^(?:url|id):./s.test(key) || seen.has(key)) return false;
+    if (typeof key !== 'string' || !/^(?:url|id|unavailable):./s.test(key) || seen.has(key)) return false;
     seen.add(key);
   }
   return true;

@@ -15,11 +15,17 @@ import { checkCanonicalUrl } from '@shared/seo';
 import type { Validators } from './transport';
 import { createHash } from 'node:crypto';
 
-/** A picture a record shows, at an address on the web. */
+/**
+ * A picture a record shows, at an address on the web. One the source names but cannot give (#5661, a Contentful asset
+ * not published) is `unavailable`, with no address (`url` empty) and who it is in `id`: the sync never fetches it, and
+ * leaves it out as it leaves out a picture that will not load (#5636).
+ */
 export interface SourceImage {
   url: string;
   /** Who it is, when its address changes on every read (a signed link): a version or digest. Absent: its address. */
   id?: string;
+  /** A picture the source names but gives no file for: its `url` is empty, and `id` says who it is. */
+  unavailable?: true;
   /** What to call it in the library. */
   name?: string;
   /** Its alternative text, for an image field. */
@@ -221,7 +227,10 @@ function blockCost(b: unknown): { chars: number; blocks: number } {
   }
   if (typeof b === 'number' || typeof b === 'boolean') return { chars: String(b).length + 1, blocks: 1 };
   if (!b || typeof b !== 'object') return { chars: 0, blocks: 0 };
-  const o = b as { type?: unknown; alt?: unknown; caption?: unknown };
+  const o = b as { type?: unknown; alt?: unknown; caption?: unknown; assetId?: unknown };
+  // A picture the source names but gives no file for (#5661) is left out of the entry, so it costs it nothing.
+  if (o.type === 'image' && typeof o.assetId === 'string' && o.assetId.startsWith(TEXT_IMAGE) && textImage(o.assetId).unavailable)
+    return { chars: 0, blocks: 0 };
   if (o.type === 'image') return { chars: String(o.alt ?? '').length + String(o.caption ?? '').length, blocks: 1 };
   // Every string and number in the block, nested lists and tables included.
   let n = 0;
@@ -460,7 +469,14 @@ export function isLoopbackAddress(ip: string): boolean {
 }
 
 /** A picture's identity: what it is called by whatever address it is read at. */
-export const imageKey = (img: SourceImage): string => `${img.id !== undefined ? 'id' : 'url'}:${img.id ?? img.url}`;
+export const imageKey = (img: SourceImage): string =>
+  img.unavailable ? `unavailable:${img.id ?? ''}` : `${img.id !== undefined ? 'id' : 'url'}:${img.id ?? img.url}`;
+
+/** Whether a picture's identity is a fair one for a picture the source names but cannot give (#5661). */
+const unavailableId = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 512;
+
+/** A picture reference for a picture the source names but gives no file for (#5661), known by `id`. */
+export const unavailableImage = (id: string): SourceImageRef => ({ $image: { url: '', id, unavailable: true } });
 
 /**
  * A way a web address is signed for a while in its query (#5364): S3's (Notion's files), CloudFront's, Google Cloud
@@ -774,6 +790,9 @@ export function textWithoutSignatures(v: unknown): unknown {
 export function isImageRef(v: unknown): v is SourceImageRef {
   if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).length !== 1) return false;
   const img = (v as { $image?: unknown }).$image as Partial<SourceImage> | undefined;
+  // One the source names but gives no file for (#5661): no address, and only who it is.
+  if (img && typeof img === 'object' && img.unavailable !== undefined)
+    return img.unavailable === true && img.url === '' && unavailableId(img.id) && img.name === undefined && img.alt === undefined;
   return (
     !!img &&
     typeof img === 'object' &&
@@ -796,14 +815,30 @@ export const TEXT_IMAGE = '$image:';
 
 /** What follows TEXT_IMAGE in a picture in text that says who it is. */
 const NAMED_TEXT_IMAGE = /^id:([^:]*):/;
+/** What follows TEXT_IMAGE in a picture in text the source names but cannot give (#5661): who it is, and nothing after. */
+const UNAVAILABLE_TEXT_IMAGE = /^unavailable:([^:]*)$/;
 
 /** The asset of an image block showing the picture at `url` in a record's text, said to be `id` when given (TEXT_IMAGE). */
 export const textImageAsset = (url: string, id?: string): string =>
   `${TEXT_IMAGE}${id !== undefined ? `id:${encodeURIComponent(id)}:` : ''}${url}`;
 
+/** The asset of an image block showing a picture the source names but gives no file for (#5661), known by `id`. */
+export const unavailableTextImage = (id: string): string => `${TEXT_IMAGE}unavailable:${encodeURIComponent(id)}`;
+
 /** The picture an image block's TEXT_IMAGE asset shows: its address, and who it is when it says, else as its address says. */
-function textImage(asset: string): Pick<SourceImage, 'url' | 'id'> {
+function textImage(asset: string): Pick<SourceImage, 'url' | 'id' | 'unavailable'> {
   const ref = asset.slice(TEXT_IMAGE.length);
+  const gone = UNAVAILABLE_TEXT_IMAGE.exec(ref);
+  if (gone) {
+    let id = '';
+    try {
+      id = decodeURIComponent(gone[1]);
+    } catch {
+      // An identity that cannot be read is none.
+    }
+    // One that says who it is in a way no picture is gives no address, and is refused where every picture's address is.
+    return unavailableId(id) ? { url: '', id, unavailable: true } : { url: ref };
+  }
   const named = NAMED_TEXT_IMAGE.exec(ref);
   if (named) {
     let id = '';
@@ -827,7 +862,8 @@ export function textImages(blocks: unknown): SourceImage[] {
   for (const b of blocks as Array<{ type?: unknown; assetId?: unknown; alt?: unknown }>) {
     if (!b || b.type !== 'image' || typeof b.assetId !== 'string' || !b.assetId.startsWith(TEXT_IMAGE)) continue;
     // Whatever address it gives: one that is no picture on the web is refused where every picture's address is.
-    out.push({ ...textImage(b.assetId), ...(typeof b.alt === 'string' && b.alt ? { alt: b.alt } : {}) });
+    const img = textImage(b.assetId);
+    out.push({ ...img, ...(typeof b.alt === 'string' && b.alt && !img.unavailable ? { alt: b.alt } : {}) });
   }
   return out;
 }

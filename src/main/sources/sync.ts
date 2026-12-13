@@ -491,12 +491,13 @@ async function readSample(
       message: `“${source.name}” could not be tested: what it sent holds one of your secrets, which is never shown or written into the project.`
     };
   const now = (deps.now ?? (() => new Date()))().toISOString();
-  // A Test fetches no picture, but one with no web address (#5656) every sync leaves out, and so is it here.
+  // A Test fetches no picture, but one with no web address (#5656) or one the source names but gives no file for
+  // (#5661) every sync leaves out, and so is it here.
   const kinds = fieldKinds(state, source.collectionId);
   const unreadable = new Set(
     result.records.flatMap((r) =>
       recordImages(r, kinds)
-        .filter(isUnreadableImage)
+        .filter((img) => isUnreadableImage(img) || img.unavailable)
         .map((img) => imageKey(img))
     )
   );
