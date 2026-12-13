@@ -125,7 +125,7 @@ describe('New project gallery', () => {
     const cafe = offered.kits.find((k) => k.id === 'cafe')!;
     expect(cafe.samples).toBe(true);
     expect(cafe.variation).toBe('night');
-    expect(cafe.coversIn()[0].desktop?.source).toEqual({ sha256: HASH });
+    expect(cafe.coversIn()[0].desktop?.source).toEqual({ sha256: HASH, sizes: [] });
     // Its own variation chosen by name is its own style: the same covers (#5133).
     expect(cafe.coversIn('night')).toEqual(cafe.coversIn());
     expect(offered.variations).toEqual([{ id: 'night', name: 'Night', swatches: ['#000', '#fff'] }]);
@@ -241,7 +241,7 @@ describe('New project gallery', () => {
     expect(drawn).toHaveLength(kit.pages.length);
     for (const p of drawn)
       for (const viewport of ['desktop', 'phone'] as const)
-        expect(p[viewport]?.source, `${p.key} ${viewport}`).toEqual({ sha256: picture(p.key, viewport, first.id).sha256 });
+        expect(p[viewport]?.source, `${p.key} ${viewport}`).toEqual({ sha256: picture(p.key, viewport, first.id).sha256, sizes: [] });
     expect(shown.coversIn(second.id).some((p) => p.desktop || p.phone)).toBe(false);
     // Without the catalogue's word on the theme, an installed kit is still pictured by its release's own covers (#5301),
     // in the styles the release drew them in and no other.
