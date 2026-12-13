@@ -593,6 +593,15 @@
     box-shadow: inset 0 0 0 1px var(--border-strong);
     background: var(--panel);
   }
+  /* In light the sheets are white, as the writer's paper they stand in for (PostsPanel.css .post-page), so opening an
+     entry does not change the sheet's colour. The empty list's own Add card keeps its --panel-2 (more specific). */
+  :where(:root:not([data-appearance='dark']))
+    :is(.entry-list-add, .entry-list-rows, .entry-list-empty, .entry-list-nomatch, .entry-table-wrap) {
+    background: var(--raised);
+  }
+  :where(:root:not([data-appearance='dark'])) .entry-table-row > td.editable:not(.editing):is(:hover, :focus-visible) {
+    background: var(--raised);
+  }
   .entry-table-row > td.editable:not(.editing):is(:hover, :focus-visible) .entry-cell-text {
     padding-inline-end: 18px;
   }

@@ -381,6 +381,13 @@
     border-radius: var(--r-md);
     box-shadow: 0 1px 3px rgb(17 24 39 / 0.06);
   }
+  /* In light the paper is white, a page standing on the writer's ground rather than another panel the colour of the
+     sidebar beside it; its sticky formatting bar takes the same white so text scrolls cleanly under it. */
+  :where(:root:not([data-appearance='dark'])) .post-page {
+    --post-paper: var(--raised);
+    background: var(--post-paper);
+    box-shadow: var(--shadow-sm);
+  }
   /* The title is a text field like any other: it shows the house focus outline, with room around its words for it. */
   .post-title-input.input {
     display: block;
@@ -597,7 +604,7 @@
     margin: 0 -18px 8px;
     background:
       linear-gradient(var(--border), var(--border)) 18px 100% / calc(100% - 36px) 1px no-repeat,
-      var(--panel);
+      var(--post-paper, var(--panel));
   }
   .post-tools .icon-btn {
     width: 28px;

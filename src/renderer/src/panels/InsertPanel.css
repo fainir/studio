@@ -1632,6 +1632,11 @@
     border: 1.5px solid var(--accent);
     border-radius: 2px;
   }
+  /* In light the sketch's picture, button and marks take the ink rather than the accent: on the pale tiles a blue
+     picture block read as a selected control beside the real thumbnails. Every mark still holds 3:1 on the sketch. */
+  :where(:root:not([data-appearance='dark'])) .sketch {
+    --accent: var(--text-2);
+  }
   .sketch i.dot {
     width: 12px;
     height: 12px;

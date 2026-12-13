@@ -852,6 +852,10 @@
     font-family: var(--mono);
     font-size: 12px;
   }
+  /* In light, the menus' firmer edge (primitives.css .menu): a white popover often opens over white. */
+  :where(:root:not([data-appearance='dark'])) .field-completions {
+    border-color: color-mix(in srgb, var(--border-strong) 80%, var(--border-control));
+  }
   .field-completions > li {
     display: flex;
     align-items: center;
@@ -1530,9 +1534,13 @@
     padding: 4px;
     border-radius: var(--r-md);
     background: var(--raised);
-    border: 1px solid var(--border-strong);
+    /* The menus' edge (.menu): in light a white list often opens over a white card, where the hairline alone was faint. */
+    border: 1px solid color-mix(in srgb, var(--border-strong) 80%, var(--border-control));
     box-shadow: var(--shadow-md);
     outline: none;
+  }
+  :where(:root[data-appearance='dark']) .option-select-list {
+    border-color: var(--border-strong);
   }
   .option-select-list[hidden] {
     display: none;
@@ -2203,6 +2211,10 @@
   .tab[aria-selected='true'] {
     color: var(--text);
   }
+  /* In light the chosen tab's icon takes the accent beside its underline, as Settings' tabs do. */
+  :where(:root:not([data-appearance='dark'])) .tab[aria-selected='true'] svg {
+    color: var(--accent-text);
+  }
   .tab[aria-selected='true']::after {
     content: '';
     position: absolute;
@@ -2439,9 +2451,10 @@
   .menu .menu-item:is(:disabled, [data-disabled], [aria-disabled='true']) :is(svg, .kbd, .hint) {
     color: var(--disabled-ink);
   }
-  /* In dark the disabled ink is dim enough that a refusal's reason, which says how to make the item available, is hard
-     to read: the reason keeps quiet readable ink while the item, its glyph and its keys stay disabled. */
-  :where(:root[data-appearance='dark']) .menu .menu-item:is(:disabled, [data-disabled], [aria-disabled='true']) .hint {
+  /* A refusal's reason ("Copy a style first") says how to make the item available, so it stays readable at --text-3 in
+     both appearances (the disabled ink is dim, most of all in dark); the item's name, icon and keys keep the disabled ink. */
+  :where(:root[data-appearance='dark']) .menu .menu-item:is(:disabled, [data-disabled], [aria-disabled='true']) .hint,
+  :where(:root:not([data-appearance='dark'])) .menu .menu-item:is(:disabled, [data-disabled], [aria-disabled='true']) .hint {
     color: var(--text-3);
   }
   .menu-item svg {

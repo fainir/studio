@@ -244,6 +244,10 @@
   .code-frame.readonly {
     --code-bg: var(--panel);
   }
+  /* In light the dialog itself is --panel, so read-only code sits a step down on --panel-2 to read as recessed. */
+  :where(:root:not([data-appearance='dark'])) .code-frame.readonly {
+    --code-bg: var(--panel-2);
+  }
   /* :where() keeps this at the light rule's weight, so .code-frame.readonly still wins in dark. */
   :where(:root[data-appearance='dark']) .code-frame {
     --code-bg: var(--bg);
@@ -483,6 +487,10 @@
     background: var(--panel-2);
     color: var(--text);
     font-weight: 500;
+  }
+  /* On read-only code, recessed to --panel-2 in light, the pill takes the ink tint so it keeps its fill. */
+  :where(:root:not([data-appearance='dark'])) .code-frame.readonly .code-status-hint.active {
+    background: var(--active);
   }
   .code-status-hint.active .kbd {
     background: var(--raised);

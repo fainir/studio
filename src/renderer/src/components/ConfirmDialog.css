@@ -23,6 +23,10 @@
     background: var(--red-soft);
     color: var(--red);
   }
+  /* In light the tinted disc takes the warning disc's ring in its own colour, not the neutral disc's grey. */
+  :where(:root:not([data-appearance='dark'])) .confirm-icon[data-tone='danger'] {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent);
+  }
   /* Unsaved or recoverable loss: the red glyph without the tinted disc, a step down from danger. */
   .confirm-icon[data-tone='caution'] {
     background: var(--panel-2);

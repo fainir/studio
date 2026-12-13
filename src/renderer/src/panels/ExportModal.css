@@ -1992,6 +1992,10 @@
     background: var(--raised);
     box-shadow: var(--card-ring, 0 0 0 1px var(--border-strong)), var(--shadow-sm);
   }
+  /* In light the card's ring alone, as the hosts card above it (.publish-hosts): --card-ring already carries its lift. */
+  :where(:root:not([data-appearance='dark'])) .publish-target {
+    box-shadow: var(--card-ring);
+  }
   .publish-target-head {
     display: flex;
     align-items: center;
@@ -2775,6 +2779,10 @@
     box-shadow:
       0 0 0 1px var(--border-strong),
       var(--shadow-sm);
+  }
+  /* In light a resting card's ring, like the other cards (--card-ring); --border-strong is for recessed panels. */
+  :where(:root:not([data-appearance='dark'])) .publish-hosts {
+    box-shadow: var(--card-ring);
   }
   .publish-hosts[hidden] {
     display: none;
