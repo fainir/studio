@@ -652,7 +652,10 @@ function sbInline(lines: SbNode[][], type: 'p' | 'blockquote', read: LinkRead, d
       if (img) {
         flush();
         out.push(img);
-      } else spans.push(...sbSpans(k, read, depth + 1, last));
+      } else {
+        // One run at a time: a node with very many runs would pass more arguments than a call can take.
+        for (const span of sbSpans(k, read, depth + 1, last)) spans.push(span);
+      }
     }
   });
   flush();

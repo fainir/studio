@@ -928,15 +928,15 @@ describe('a set of replies safe to commit', () => {
     const replacedSet = tempDir('replaced-');
     writeFileSync(join(replacedSet, 'space.json'), JSON.stringify({ space: { id: Number(space) } }));
     writeFileSync(join(replacedSet, 'asset.json'), JSON.stringify({ src: `https://a.storyblok.com/f/${space}/beds.jpg` }));
-    // Stand-ins alone, however many to a field, and text that would join into the original if a stand-in were cut out
-    // rather than set aside, are no leftover; nor a number whose digits only start with the original's.
+    // Stand-ins alone, however many to a field, the origin of one with a path, and text that would join into the original
+    // if a stand-in were cut out rather than set aside, are no leftover.
     writeFileSync(
       join(replacedSet, 'stand-in.json'),
       JSON.stringify({
         url: 'https://cms.example.com.test/x https://cms.example.com.test/y',
         joined: 'https://cms.exahttps://cms.example.com.testmple.com',
         size: 2970,
-        later: Number(`${space}9`)
+        origin: 'https://api.example.com.test'
       })
     );
     // The original as JSON may write a number, in its exponent form, is found as the number it is.
@@ -951,7 +951,8 @@ describe('a set of replies safe to commit', () => {
     const told: Array<[string, string]> = [
       [space, '100000000000001'],
       ['https://cms.example.com', 'https://cms.example.com.test'],
-      ['https://media.example.com:443', 'https://media.example.com.test']
+      ['https://media.example.com:443', 'https://media.example.com.test'],
+      ['https://api.example.com:443', 'https://api.example.com.test/cms']
     ];
     expect(replySetProblems(replacedSet, { replaced: told }).sort()).toEqual([
       'asset.json holds a value it was told to write over',

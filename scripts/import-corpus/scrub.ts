@@ -649,13 +649,16 @@ export function textProblems(label: string, text: string, values: RecordedValues
   if (personal.some((v) => texts.some((t) => holds(t, v)))) problems.push(`${label} holds a value of the recording account's own`);
   // What a `replace` writes over, each origin also as an address writes it, left where a form or a number escaped it.
   // Where its stand-in holds it (`https://cms.example.com` as `https://cms.example.com.test`), it is looked for in what
-  // is left once each stand-in is set aside. A number is one only where no digit runs on from it (`2024` isn't in
-  // `20241231`), and is also looked for as a number, as JSON reads it.
+  // is left once each stand-in, and the origin of one with a path (as a request's origin is recorded), is set aside. A
+  // number is also looked for as a number, as JSON reads it.
   const numbers = parsed === undefined ? [] : numbersOf(parsed);
   const replaced = withOrigins(values.replaced ?? []).filter(([from]) => from.length >= MIN_SECRET_LENGTH);
   const leftover = (t: string, from: string, to: string) => {
-    const rest = to.includes(from) ? t.split(to).join('\0') : t;
-    return isNumber(from) ? new RegExp(`(?<!\\d)${from}(?!\\d)`).test(rest) : rest.includes(from);
+    const origin = /^https?:\/\//i.test(to) && URL.canParse(to) ? new URL(to).origin : undefined;
+    let rest = t;
+    for (const standIn of [to, ...(origin && origin !== to ? [origin] : [])])
+      if (standIn.includes(from)) rest = rest.split(standIn).join('\0');
+    return rest.includes(from);
   };
   const asNumber = (from: string) => asJsonNumber(from) !== undefined && numbers.includes(asJsonNumber(from)!);
   if (replaced.some(([from, to]) => texts.some((t) => leftover(t, from, to)) || asNumber(from)))
