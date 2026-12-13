@@ -19,7 +19,7 @@ It saves the home page, About, and four articles: `spring-planting` (headings, a
 
 - **Pictures are sent in the format the browser asks for.** Asked with the app's Accept header, Framer's CDN sends a `.jpg` or `.png` address as AVIF or WebP, so a picture's name doesn't say its type. `site/addresses.json` names each one with the type it came with, and the HEIC, which Framer moves to `/assets/` and sends as `application/octet-stream`. The import counts the HEIC as missing.
 - **A page's address has no extension**, so each page is saved as `<path>.html` and named in `site/addresses.json`.
-- **The free plan's badge.** Each page ends with Framer's "Made in Framer" badge, a link to `https://www.framer.com` titled "Create a free website with Framer…". On the spring-planting page the import brings it in as a link at the end of the page (#5644); on the home page it leaves it out.
+- **The free plan's badge.** Each page ends with Framer's "Made in Framer" badge, a link to `https://www.framer.com` titled "Create a free website with Framer…". The import leaves it out of every page (#5644).
 
 ## What Framer couldn't hold
 
