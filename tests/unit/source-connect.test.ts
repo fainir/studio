@@ -360,8 +360,7 @@ describe('connecting a collection to an external source', () => {
     ]);
     expect(entry()).toMatchObject({ featuredImageAlt: 'The polytunnel' });
     expect(entry().featuredImage).toBeTruthy();
-    expect(entry().body?.[1]).toMatchObject({ type: 'image', alt: 'The beds' });
-    expect((entry().body?.[1] as { assetId?: string }).assetId).toBeTruthy();
+    expect(entry().body?.[1]).toMatchObject({ type: 'image', alt: 'The beds', assetId: expect.stringMatching(/./) });
     expect(entry().source?.contentHash).toMatch(/^sha256:/);
   });
 
