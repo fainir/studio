@@ -5,12 +5,14 @@ The reference posts (`../reference/`) in a Contentful space, the source the Cont
 ## Making the space
 
 1. Make an empty space on Contentful's free plan. Skip its templates: the fill needs a space with no content types.
-2. Make a personal access token in **Account settings › CMA tokens**, authorize it for the space's organization, and save it to `.tmp/contentful-seed/cma` (mode 0600). Never paste it anywhere else.
+2. Make a personal access token in **Account settings › CMA tokens**, authorize it for the space's organization, and save it to `.tmp/contentful-seed/cma` (mode 0600; `mkdir -p .tmp/contentful-seed` first). Never paste it anywhere else.
 3. Fill the space. This makes three content types, uploads the pictures and creates every entry, in the reference manifest's order, since the Delivery API reads entries in the order they were made:
 
    ```sh
    npx tsx scripts/import-corpus/contentful-seed.ts fill --space <space ID>
    ```
+
+   A fill that stops partway leaves content types behind, and the next fill refuses the space: start again with a new empty space.
 
    | Type | Fields |
    | --- | --- |
@@ -29,12 +31,14 @@ The reference posts (`../reference/`) in a Contentful space, the source the Cont
    ```sh
    npx tsx --tsconfig tsconfig.node.json scripts/import-corpus/record.ts --adapter contentful --set blog \
      --config '{"spaceId":"<space ID>","contentType":"post","credentials":{"token":{"$secret":"contentful-token"}}}' \
-     --secret contentful-token=CONTENTFUL_TOKEN --replace <space ID>=hillsidenote \
+     --secret contentful-token=CONTENTFUL_TOKEN --replace "<space ID>=hillsidenote" \
      --mapping '{"excerpt":"fields.excerpt","publishedAt":"fields.publishedDate","author":"fields.authors.0.fields.name","featuredImageUrl":"fields.featuredImage.fields.file.url","featuredImageAlt":"fields.featuredImage.fields.title"}' \
      --captures baseline,changed,deleted
    ```
 
    When it asks for the `changed` capture, run `contentful-seed.ts change`, which adds "(updated)" to `compost-heap`'s title. When it asks for the `deleted` capture, run `contentful-seed.ts delete`, which unpublishes `harvest-supper`. Afterwards, `contentful-seed.ts restore` puts both back.
+
+   `blog/` is there already, so the recorder refuses it. A trial recording takes a new `--set` name. Recording `blog` again takes `--force`, which replaces the whole folder, so `repeat`, `empty` and `field-type` (below) are made again by hand afterwards.
 
 6. Delete the key with `contentful-seed.ts unkey`, revoke the personal access token in Contentful, and delete `.tmp/contentful-seed/`.
 
@@ -54,5 +58,7 @@ The reference posts (`../reference/`) in a Contentful space, the source the Cont
 - **Private and scheduled posts:** the free plan has only drafts and published entries, so the members' post, the scheduled post and the draft are all drafts. The Delivery API reads only published entries, so 12 of the 15 posts reach a sync.
 - **The missing picture:** an asset needs a file to be published, so the polytunnel picture is an asset with no file, never published. The Delivery API can't resolve the post's link to it and lists it under `errors`, so the sync never asks for it. The picture drops out of the post without being named as left out (#5661).
 - **Code blocks and embeds:** Rich Text has neither. The code block is a paragraph in code type, and the YouTube and Vimeo videos and the map are links.
+- **A picture's text in the body:** an embedded picture is a link to its asset, and each asset is titled with its file's name, so the alternative text and caption the Markdown gives a picture don't go with it.
+- **Table column alignment:** Rich Text tables have none, so the spacing table's right and centred columns are plain.
 - **Footnotes:** Rich Text has none, so each is its number in brackets, and the notes are a numbered list at the end.
 - **Pages:** the recording reads posts only, so the space holds no pages.

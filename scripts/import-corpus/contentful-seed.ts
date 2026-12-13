@@ -15,7 +15,7 @@
  * entry, in the manifest's order, since the Delivery API is read in the order entries were made.
  * tests/import-corpus/contentful/README.md says what Contentful can't hold.
  */
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
@@ -45,11 +45,19 @@ type Manifest = {
   pictures: { present: string[]; missing: string[] };
 };
 type Keys = { space: string; locale: string; apiKeyId?: string; delivery?: string };
+/** What the Management API answers, as far as the script reads it. */
+type Entity = { sys: { id: string; version: number; publishedVersion?: number }; fields: Record<string, Record<string, unknown>> };
+type Asset = Entity & { fields: { file?: Record<string, { url?: string }> } };
+type Collection<T> = { total: number; items: T[] };
 
 const args = process.argv.slice(2);
 const option = (name: string, fallback?: string) => {
   const at = args.indexOf(`--${name}`);
-  return at > 0 && args[at + 1] ? args[at + 1]! : fallback;
+  if (at < 0) return fallback;
+  const value = args[at + 1];
+  // A flag with no value, or another flag where its value should be, is refused rather than read as one.
+  if (!value || value.startsWith('--')) throw new Error(`--${name} needs a value.`);
+  return value;
 };
 const state = resolve(option('state', '.tmp/contentful-seed')!);
 const keysFile = join(state, 'keys.json');
@@ -63,6 +71,7 @@ const keys = (): Keys => {
   return JSON.parse(readFileSync(keysFile, 'utf8')) as Keys;
 };
 const saveKeys = (k: Keys) => {
+  mkdirSync(state, { recursive: true });
   writeFileSync(keysFile, JSON.stringify(k, null, 2), { mode: 0o600 });
   chmodSync(keysFile, 0o600);
 };
@@ -78,10 +87,10 @@ const slugify = (s: string) =>
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A Management API call, waited out and asked again when Contentful answers 429. */
-async function call(
+async function call<T = Entity>(
   path: string,
   init: { method?: string; json?: unknown; bytes?: Buffer; version?: number; base?: string; type?: string } = {}
-): Promise<any> {
+): Promise<T> {
   const headers: Record<string, string> = { authorization: `Bearer ${token()}` };
   if (init.json !== undefined) headers['content-type'] = 'application/vnd.contentful.management.v1+json';
   if (init.bytes) headers['content-type'] = 'application/octet-stream';
@@ -100,7 +109,7 @@ async function call(
       continue;
     }
     if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 800)}`);
-    return text ? JSON.parse(text) : {};
+    return (text ? JSON.parse(text) : {}) as T;
   }
 }
 
@@ -186,11 +195,13 @@ async function publish(space: string, kind: 'entries' | 'assets' | 'content_type
 async function fill(): Promise<void> {
   const space = option('space');
   if (!space) throw new Error('fill needs --space <id>.');
+  // A key still recorded here belongs to the space this state was used for: `unkey` it first, or it is lost track of.
+  if (existsSync(keysFile) && keys().apiKeyId) throw new Error(`${keysFile} still has a Delivery API key: run unkey first.`);
   const manifest = JSON.parse(readFileSync(join(REF, 'manifest.json'), 'utf8')) as Manifest;
-  const types = await call(`${env(space)}/content_types`);
+  const types = await call<Collection<unknown>>(`${env(space)}/content_types`);
   if (types.total) throw new Error(`Space ${space} has content types already: fill needs an empty space.`);
-  const locales = await call(`${env(space)}/locales`);
-  const locale: string = locales.items.find((l: { default: boolean }) => l.default).code;
+  const locales = await call<Collection<{ default: boolean; code: string }>>(`${env(space)}/locales`);
+  const locale = locales.items.find((l) => l.default)!.code;
   saveKeys({ space, locale });
   const f = (v: unknown) => ({ [locale]: v });
 
@@ -204,7 +215,7 @@ async function fill(): Promise<void> {
   for (const name of manifest.pictures.present) {
     const upload = await call(`/spaces/${space}/uploads`, { base: UPLOAD, bytes: readFileSync(join(REF, 'posts/pictures', name)) });
     const ext = name.slice(name.lastIndexOf('.'));
-    const made = await call(`${env(space)}/assets`, {
+    const made = await call<Asset>(`${env(space)}/assets`, {
       json: {
         fields: {
           title: f(name.replace(/\.[^.]+$/, '')),
@@ -220,7 +231,7 @@ async function fill(): Promise<void> {
     let asset = made;
     for (let i = 0; i < 30 && !asset.fields.file?.[locale]?.url; i++) {
       await pause(1000);
-      asset = await call(`${env(space)}/assets/${made.sys.id}`);
+      asset = await call<Asset>(`${env(space)}/assets/${made.sys.id}`);
     }
     if (!asset.fields.file?.[locale]?.url) throw new Error(`Contentful didn't process ${name}.`);
     await publish(space, 'assets', made.sys.id, asset.sys.version);
@@ -286,18 +297,19 @@ async function fill(): Promise<void> {
   }
 }
 
-async function postBySlug(slug: string): Promise<any> {
+async function postBySlug(slug: string): Promise<Entity> {
   const { space } = keys();
-  const found = await call(`${env(space)}/entries?content_type=post&fields.slug=${encodeURIComponent(slug)}`);
+  const found = await call<Collection<Entity>>(`${env(space)}/entries?content_type=post&fields.slug=${encodeURIComponent(slug)}`);
   if (found.items.length !== 1) throw new Error(`Found ${found.items.length} posts at ${slug}.`);
-  return found.items[0];
+  return found.items[0]!;
 }
 
 async function retitle(updated: boolean): Promise<void> {
   const { space, locale } = keys();
   const post = await postBySlug(CHANGED);
-  const title = String(post.fields.title[locale]).replace(/ \(updated\)$/, '');
-  post.fields.title[locale] = updated ? `${title} (updated)` : title;
+  const titles = post.fields.title!;
+  const title = String(titles[locale]).replace(/ \(updated\)$/, '');
+  titles[locale] = updated ? `${title} (updated)` : title;
   const saved = await call(`${env(space)}/entries/${post.sys.id}`, {
     method: 'PUT',
     version: post.sys.version,
@@ -311,7 +323,7 @@ const run: Record<string, () => Promise<void>> = {
   async key() {
     const k = keys();
     if (k.apiKeyId) throw new Error('There is a Delivery API key already.');
-    const made = await call(`/spaces/${k.space}/api_keys`, {
+    const made = await call<Entity & { accessToken: string }>(`/spaces/${k.space}/api_keys`, {
       json: { name: 'Import corpus recorder', description: 'The import corpus (#5597)', environments: [link('Environment', 'master')] }
     });
     saveKeys({ ...k, apiKeyId: made.sys.id, delivery: made.accessToken });
@@ -338,13 +350,13 @@ const run: Record<string, () => Promise<void>> = {
     const { space } = keys();
     await retitle(false);
     const post = await postBySlug(DELETED);
-    if (!post.sys.publishedVersion || post.sys.version > post.sys.publishedVersion + 1)
-      await publish(space, 'entries', post.sys.id, post.sys.version);
+    // Only an unpublished post is published again: one still published is left as it is, any draft edits with it.
+    if (!post.sys.publishedVersion) await publish(space, 'entries', post.sys.id, post.sys.version);
     console.log('Restored both.');
   }
 };
 
-const command = run[args[0] ?? ''];
+const command = Object.hasOwn(run, args[0] ?? '') ? run[args[0]!] : undefined;
 if (!command) {
   console.error('Usage: contentful-seed.ts fill --space <id> | key | change | delete | restore | unkey [--state .tmp/contentful-seed]');
   process.exit(2);
