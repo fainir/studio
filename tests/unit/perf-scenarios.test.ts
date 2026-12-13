@@ -67,6 +67,7 @@ import {
   PANEL_SIDE_TURNS,
   PANEL_SIDE_VIEWS,
   open,
+  openPage,
   reopen,
   REOPEN_CYCLES,
   quickReopen,
@@ -183,6 +184,9 @@ describe('the scenario chain', () => {
     expect(chainFor(['chat']).map((s) => s.name)).toEqual(['launch', 'open', 'chat']);
     expect(chainFor(['aiEdit']).map((s) => s.name)).toEqual(['launch', 'open', 'aiEdit']);
     expect(chainFor(['open']).map((s) => s.name)).toEqual(['launch', 'open']);
+    expect(chainFor(['openPage']).map((s) => s.name)).toEqual(['launch', 'openPage']);
+    expect(() => chainFor(['openPage', 'edit'])).toThrow('openPage opens the project');
+    expect(() => chainFor(['openPage', 'open'])).toThrow('openPage opens the project');
     expect(chainFor(['launch']).map((s) => s.name)).toEqual(['launch']);
     expect(chainFor(['edit', 'launch', 'open']).map((s) => s.name)).toEqual(['launch', 'open', 'edit']);
     expect(chainFor(['panels']).map((s) => s.name)).toEqual(['launch', 'open', 'panels']);
@@ -434,6 +438,35 @@ describe('open metrics', () => {
         m('session.reloadFromDisk', 4500)
       ].filter((x) => !drop(x))
     );
+
+  it('times the live page after the bridge, accounting for the first page visible with or without a kept picture', () => {
+    const home = { path: '/', mode: 'edit', studio: false };
+    const page = (t: number, attrs = home) => r('canvas.pageReady', t, { attrs });
+    const opening = (picture: boolean, after: PerfRecord[] = []) =>
+      new Trace(
+        [
+          ...trace((x) => !picture && x.name === 'canvas.keptPageShown' && x.t === 1731).records,
+          page(2400),
+          page(2507, { ...home, path: '/about/' }),
+          page(2508, { ...home, mode: 'preview' }),
+          page(2509, { ...home, studio: true }),
+          m('canvas.pageReady', 2510, { attrs: home }),
+          ...after,
+          page(4001)
+        ].sort((a, b) => a.t - b.t)
+      );
+    for (const picture of [true, false]) {
+      const t = opening(picture, [page(2550)]);
+      const got = openPage.measure(t, facts);
+      expect(got.missing).toEqual([]);
+      expect(got.metrics['open.canvasReady'].value).toBe(1500);
+      expect(got.metrics['open.pageReady'].value).toBe(1550);
+      expect(got.metrics['open.firstPageShown'].value).toBe(picture ? 731 : 1550);
+      expect(got.metrics['open.withoutPicture'].value).toBe(picture ? 0 : 1);
+      expect(openPage.measure(opening(picture), facts).missing).toEqual(['canvas.pageReady']);
+      expect(open.measure(t, facts).missing).toEqual(picture ? [] : ['canvas.keptPageShown']);
+    }
+  });
 
   it('time the open from the click to the home page ready to edit', () => {
     const got = open.measure(trace(), facts);

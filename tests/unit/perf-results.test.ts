@@ -249,6 +249,12 @@ describe('benchmark results, at their edges', () => {
     expect(compareResults(cold, second)[0].status).toBe('protocol-differs');
     expect(compareResults(second, second)[0].status).toBe('compared');
     expect(changeMarkdown(compareResults(second, second), second, second)).toContain('second launch after an update');
+    const kept = { ...warm, config: { ...warm.config, toolsInPlace: true } };
+    expect(compareResults(warm, kept)[0].status).toBe('protocol-differs');
+    expect(compareResults(kept, kept)[0].status).toBe('compared');
+    const isolated = { ...kept, config: { ...kept.config, isolated: true } };
+    expect(compareResults(kept, isolated)[0].status).toBe('protocol-differs');
+    expect(changeMarkdown(compareResults(isolated, isolated), isolated, isolated)).toContain('warm profile, isolated');
     // Counters that count different things (another version of their definitions) are not compared either.
     const counted = (n: number) => ({ ...warm, build: { ...warm.build, counters: n } });
     expect(compareResults(counted(1), counted(2))[0].status).toBe('protocol-differs');

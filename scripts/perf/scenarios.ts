@@ -414,7 +414,27 @@ export const open: Scenario = {
       (t) => !!t.first('scenario.end', forScenario('open', 'renderer')) && !!t.first('scenario.end', forScenario('open', 'main'))
     );
   },
-  measure(trace, fixture) {
+  measure: openMetrics('kept')
+};
+
+/**
+ * The same click through to the live page taking picks, whether the opening could show the picture or had to show
+ * the outline. An opening can finish reading its documents before it finishes checking the picture (KeptPages.taken).
+ * Count those misses and time what the author saw in either case. The original open still requires the picture.
+ */
+export const openPage: Scenario = {
+  name: 'openPage',
+  after: 'launch',
+  description: 'Open a recent project to its live, editable home page, after any picture of it has gone.',
+  async run(ctx) {
+    await open.run(ctx);
+    expect(!(await ctx.win.getByTestId('kept-page').isVisible()), 'the picture still covers the live page');
+  },
+  measure: openMetrics('live')
+};
+
+function openMetrics(until: 'kept' | 'live'): Scenario['measure'] {
+  return (trace, fixture) => {
     const m = new Collector();
     const begin = trace.first('scenario.start', forScenario('open', 'renderer'));
     const end = trace.first('scenario.end', forScenario('open', 'main'));
@@ -494,7 +514,17 @@ export const open: Scenario = {
     );
     // The page as it last rendered, kept from the fixture's last opening, drawn in the canvas while its preview starts
     // (#1766): no later than the editor, on a fixture opened before.
-    m.since('open.keptPageShown', req, m.need('canvas.keptPageShown', trace.first('canvas.keptPageShown', inProc('renderer'), at)));
+    if (until === 'kept') {
+      m.since('open.keptPageShown', req, m.need('canvas.keptPageShown', trace.first('canvas.keptPageShown', inProc('renderer'), at)));
+    } else {
+      // canvas.ready is the bridge's word. Only after the first screen (including images and fonts) replaces a
+      // kept picture does the editor let the page take picks and report canvas.pageReady.
+      const live = m.need('canvas.pageReady', trace.first('canvas.pageReady', homeReady(fixture), ready?.t ?? at, endMain?.t));
+      const picture = trace.first('canvas.keptPageShown', (r) => r.proc === 'renderer' && r.attrs?.path === fixture.homeRoute, at, live?.t);
+      m.since('open.pageReady', req, live);
+      m.since('open.firstPageShown', req, picture ?? live);
+      m.count('open.withoutPicture', picture ? 0 : 1);
+    }
     const forked = previewStart(m, trace, 'open', req, pointed?.t ?? at, ready);
     if (pointed) m.since('open.lead', pointed, req);
     // Whether the server the canvas loaded the page from was forked before the click: one started when it was pointed at.
@@ -528,8 +558,8 @@ export const open: Scenario = {
     commits(m, trace, 'open.rendererCommits', req, ready);
     m.ms('open.mainStallMax', stallMax(trace, req, ready));
     return m;
-  }
-};
+  };
+}
 
 /**
  * The preview's start after `req` (#960), phase by phase, all marked by the preview process that served the page the
@@ -13748,6 +13778,7 @@ export const SCENARIOS: Scenario[] = [
   launch,
   ...THEME_COUNTS.map(themesScenario),
   open,
+  openPage,
   firstShow,
   edit,
   editFullHistory,
@@ -13836,6 +13867,8 @@ export function chainFor(names: string[]): Scenario[] {
       s = s.after ? byName.get(s.after) : undefined;
     }
   }
+  if (wanted.has('openPage') && wanted.size > 2)
+    throw new Error('openPage opens the project from Welcome itself. Run it on its own or with launch.');
   return SCENARIOS.filter((s) => wanted.has(s.name));
 }
 
