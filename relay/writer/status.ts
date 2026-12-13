@@ -90,7 +90,7 @@ export function submissionStatus(record: StatusInput, now = Date.now(), linkEnds
     return {
       label: 'Received in Studio',
       tone: 'good',
-      detail: `The site’s mailbox reports that the site owner’s SiteOrigin Studio collected it${record.receivedAt ? ` on ${formatDate(record.receivedAt)}` : ''}. Any decision on it shows here.`,
+      detail: `The site’s mailbox reports that SiteOrigin Studio collected it for the site owner${record.receivedAt ? ` on ${formatDate(record.receivedAt)}` : ''}. Any decision on it shows here.`,
       urgeDownload: false
     };
   if (record.state === 'gone')
@@ -115,7 +115,7 @@ export function submissionStatus(record: StatusInput, now = Date.now(), linkEnds
       tone: 'progress',
       detail: soon
         ? `Waiting for the site owner, who has not collected it yet. The mailbox keeps it until ${formatDate(receipt.expiresAt)}: keep a copy in case they miss it.`
-        : `Waiting in the site’s mailbox until the site owner’s SiteOrigin Studio collects it. The mailbox keeps it until ${formatDate(receipt.expiresAt)}.`,
+        : `Waiting in the site’s mailbox for the site owner to collect it in SiteOrigin Studio. The mailbox keeps it until ${formatDate(receipt.expiresAt)}.`,
       urgeDownload: soon
     };
   }
