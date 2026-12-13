@@ -7,7 +7,7 @@ A Notion database of the reference posts (`../reference/posts/`), exported from 
 
 Both start with a byte order mark. Dates are written as Notion writes them (`March 3, 2026`), and Authors, Categories and Tags are comma-separated lists.
 
-They have no manifest entry yet: Import refuses both as they come (#5641). They get their entries when that is fixed.
+Each has a manifest entry, read with the `webflow-csv` reader: the records check, which maps the columns the way Import's review suggests. Import refused both as they came until #5641.
 
 ## How the database was made
 

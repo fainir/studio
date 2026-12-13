@@ -88,7 +88,7 @@ Where no published suite covers a platform, its seed is made by hand from the re
 
 Each platform's seed is in a folder of its own, with a README on how it was made and what the platform couldn't hold:
 
-- `notion/`: Notion's Markdown & CSV export of a database of the posts, its view's file and its `_all` file, with no manifest entry until Import takes them (#5641).
+- `notion/`: Notion's Markdown & CSV export of a database of the posts, its view's file and its `_all` file, each read with the `webflow-csv` reader, the records check that maps a CSV's columns the way Import's review suggests.
 - `squarespace/`: Squarespace's WordPress export.
 - `webflow/`: Webflow's code export, each collection's CSV export and a Designer paste, as JSON and as the raw clipboard entry. The ZIP is read with the `file` reader, the CSVs with `webflow-csv` and the paste with `webflow-paste`.
 - `website/`: a plain static site built by Eleventy, as a folder, as a ZIP file, and as the files its host serves for four of its pages.
