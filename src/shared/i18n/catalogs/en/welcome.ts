@@ -40,6 +40,25 @@ export default {
   'recents.statusEnterOpens': 'Enter opens {name}.',
   'recents.statusEnterFinds': 'Enter finds the folder of {name}.',
   'recents.statusAll': { one: 'Showing all {count} project', other: 'Showing all {count} projects' },
+  'recents.lastOpenedWhen': 'Last opened {when}',
+  'recents.openedPrefix': 'Opened',
+  'recents.findingFolder': 'Finding folder…',
+  'recents.folderNotFound': 'Folder not found',
+  'recents.findFolder': 'Find folder…',
+  'recents.pin': 'Pin',
+  'recents.unpin': 'Unpin',
+  'recents.pinName': 'Pin {name}',
+  'recents.pinNameWhere': 'Pin {name} ({where})',
+  'recents.removeFromList': 'Remove from list',
+  'recents.folderKept': 'The folder is not deleted.',
+  'recents.removeName': 'Remove {name} from recent projects',
+  'recents.removeNameWhere': 'Remove {name} ({where}) from recent projects',
+  'recents.removedMissing': '{name} was removed from this list.',
+  'recents.removed': '{name} was removed from this list. Its folder is untouched.',
+  'recents.pinnedToast': '{name} is pinned. It stays on this list however many other projects you open.',
+  'recents.unpinnedToast': '{name} is no longer pinned.',
+  'recents.pinFailed': 'Could not pin {name}: {error}',
+  'recents.unpinFailed': 'Could not unpin {name}: {error}',
   'recents.lastOpened': 'Last opened project',
   'recents.pinned': 'Pinned',
   'recents.pinnedList': 'Pinned projects',
@@ -47,12 +66,20 @@ export default {
   'recents.showAll': { one: 'Show all {count} project', other: 'Show all {count} projects' },
   'recents.showFewer': 'Show fewer projects',
   'hero.title': 'Make your first website',
-  'hero.pitchDesigns': 'Preview a design, then edit your site right on the page. No code needed, and the site is yours\u00a0to\u00a0keep.',
+  'hero.pitchDesigns':
+    'Preview a design, then edit your site right on the page. No\u00a0code\u00a0needed, and the site is yours\u00a0to\u00a0keep.',
   'hero.pitchCount': {
-    one: 'Preview the design below, then edit your site right on the page. No code needed, and the site is yours\u00a0to\u00a0keep.',
-    other: 'Preview any of {count} designs, then edit your site right on the page. No code needed, and the site is yours\u00a0to\u00a0keep.'
+    one: 'Preview the design below, then edit your site right on the page. No\u00a0code\u00a0needed, and the site is yours\u00a0to\u00a0keep.',
+    other:
+      'Preview any of {count} designs, then edit your site right on the page. No\u00a0code\u00a0needed, and the site is yours\u00a0to\u00a0keep.'
   },
-  'hero.pitch': 'Start with a ready-made design and edit it right on the page. No code needed. The site is yours\u00a0to\u00a0keep.',
+  'hero.pitchThemes': {
+    one: 'Preview the design below, then edit your site right on the page. No\u00a0code\u00a0needed, and the site is yours\u00a0to\u00a0keep.',
+    other:
+      'Preview any of {count} designs from {themes} themes, then edit your site right on the page. No\u00a0code\u00a0needed, and the site is yours\u00a0to\u00a0keep.'
+  },
+  'hero.pitch':
+    'Start with a ready-made design and edit it right on the page. No\u00a0code\u00a0needed. The site is yours\u00a0to\u00a0keep.',
   'hero.newProject': 'New project',
   'hero.step1Title': 'Choose a design',
   'hero.step1': 'Pages, sections and sample images, all in place.',
@@ -60,6 +87,10 @@ export default {
   'hero.step2': 'Change any text, image or color by clicking it.',
   'hero.step3Title': 'Export your site',
   'hero.step3': 'A folder of files you own, ready for any web host.',
+  'hero.finderLabel': 'Or describe your site, and AI suggests a design to start from',
+  'hero.finderPlaceholder': 'A bakery with online orders and a menu page',
+  'hero.finderSubmit': 'Find designs',
+  'hero.finderUses': 'Uses {target}',
   'hero.blankLead': 'Rather start from scratch?',
   'hero.blank': 'Start from a blank site',
   'designs.label': 'Theme designs',

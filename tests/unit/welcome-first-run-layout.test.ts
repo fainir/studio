@@ -1,6 +1,6 @@
 /**
- * The grid a first run shows (first-run-layout.ts, used by WelcomeDesigns): two rows whenever they fit above the foot, one row
- * of at least three otherwise, never more columns than a card's floor allows, and a choice that depends on the room
+ * The grid a first run shows (first-run-layout.ts, used by WelcomeDesigns): two rows whenever they fit above the foot, a third
+ * when the grid runs four a row and that fits too, one row of at least three otherwise, never more columns than a card's floor allows, and a choice that depends on the room
  * alone, never on the grid already drawn (each candidate's words judged at its own card width).
  */
 import { describe, expect, it } from 'vitest';
@@ -14,9 +14,11 @@ import {
 const GAP = 16;
 const caption = (card: number) => captionHeight(CAPTION_DEFAULTS, card);
 /** Two rows of `cols` cards in `width`, with their words. */
-const twoRows = (width: number, cols: number) => {
+const twoRows = (width: number, cols: number) => rows(width, cols, 2);
+/** `n` rows of `cols` cards in `width`, with their words. */
+const rows = (width: number, cols: number, n: number) => {
   const card = (width - (cols - 1) * GAP) / cols;
-  return 2 * (card * (10 / 16) + caption(card)) + GAP;
+  return n * (card * (10 / 16) + caption(card)) + (n - 1) * GAP;
 };
 
 describe('a first run’s grid', () => {
@@ -46,5 +48,12 @@ describe('a first run’s grid', () => {
       const once = chooseFirstRunLayout(width, room, caption, GAP);
       expect(chooseFirstRunLayout(width, room, caption, GAP)).toEqual(once);
     }
+  });
+
+  it('takes a third row of four when a large monitor has the room, and never a third row of three', () => {
+    const width = 1560;
+    expect(chooseFirstRunLayout(width, rows(width, 4, 3), caption, GAP)).toEqual({ cols: 4, rows: 3 });
+    expect(chooseFirstRunLayout(width, rows(width, 4, 3) - 1, caption, GAP)).toEqual({ cols: 4, rows: 2 });
+    for (const room of [rows(900, 3, 3), 5000]) expect(chooseFirstRunLayout(900, room, caption, GAP).rows).toBeLessThanOrEqual(2);
   });
 });

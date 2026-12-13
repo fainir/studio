@@ -1,9 +1,8 @@
 /**
  * Welcome's showcase of designs (#5151): the first designs of the Themes view's Featured order, each by its real cover,
  * opening its preview in the Themes view, and a way to see them all there. A first run leads with it, under its own
- * heading and its one action (Browse all themes), and ends it with the number of designs still to see (moreLabel); with
- * projects it follows them at every length of list, with that action beside its heading, so starting another site from
- * a design is always in the same place.
+ * heading, and ends it with the one way to the rest, counted (moreLabel); with projects it follows them at every length
+ * of list, with Browse all themes beside its heading, so starting another site from a design is always in the same place.
  *
  * It fills in as the catalogue is read, holding nothing of Welcome up (useWelcomeDesigns): while designs may still come
  * (the first check of a fresh install under way), their places are kept so nothing moves when they arrive.
@@ -44,38 +43,50 @@ export function moreLabel(t: NamespaceText<'welcome'>['t'], total: number | null
  * answer once there is one, before it the last answer seen (kept for the next launch), so a launch after the first
  * keeps exactly the places its designs will take and says the count from the start. Null before any answer at all.
  */
-const KNOWN = 'siteorigin.welcome.designs';
-export function useKnownDesigns(count: number, pending: boolean): number | null {
+function useKnownCount(key: string, count: number, pending: boolean): number | null {
   useEffect(() => {
     if (pending || count === 0) return;
     try {
-      localStorage.setItem(KNOWN, String(count));
+      localStorage.setItem(key, String(count));
     } catch {
       // Storage refused: the next launch keeps every place, as a first one does.
     }
-  }, [count, pending]);
+  }, [key, count, pending]);
   if (!pending) return count;
   let known = 0;
   try {
-    known = Number(localStorage.getItem(KNOWN)) || 0;
+    known = Number(localStorage.getItem(key)) || 0;
   } catch {
     known = 0;
   }
   return known > 0 ? Math.max(known, count) : null;
 }
+export function useKnownDesigns(count: number, pending: boolean): number | null {
+  return useKnownCount('siteorigin.welcome.designs', count, pending);
+}
+/** How many themes the catalogue's designs come from, kept as the count of designs is, so the pitch says it from the start. */
+export function useKnownThemes(designs: readonly Design[], pending: boolean): number | null {
+  return useKnownCount('siteorigin.welcome.themes', new Set(designs.map((d) => d.theme.id)).size, pending);
+}
 
-/** A large monitor's window, where Welcome's designs run four a row (Welcome.css, the same query), three elsewhere. */
-const WIDE = '(min-width: 1800px) and (min-height: 1000px)';
-const wideQuery = () => window.matchMedia(WIDE);
-export function useWideWelcome(): boolean {
+function useMedia(query: string): boolean {
   return useSyncExternalStore(
     (changed) => {
-      const mq = wideQuery();
+      const mq = window.matchMedia(query);
       mq.addEventListener('change', changed);
       return () => mq.removeEventListener('change', changed);
     },
-    () => wideQuery().matches
+    () => window.matchMedia(query).matches
   );
+}
+/** A large monitor's window, where Welcome's designs run four a row (Welcome.css, the same query), three elsewhere. */
+export function useWideWelcome(): boolean {
+  return useMedia('(min-width: 1800px) and (min-height: 1000px)');
+}
+/** A window tall enough for a returning page's short list and two rows of designs under it, the way to a blank site
+ * included, without scrolling (a laptop's full screen); a shorter one shows one row, whole. */
+export function useTallWelcome(): boolean {
+  return useMedia('(min-height: 860px)');
 }
 
 /** The metrics of the cards on screen, the widest words only ever growing, so a grid that shows fewer never undoes one. */
