@@ -318,7 +318,7 @@ export function sessionLaunch(
 ): { env: Record<string, string>; args: string[] } {
   const env = sessionEnv(paths, { headed, base, platform });
   // The profile from the first instruction the app runs, so even a build that ignores SITEORIGIN_USER_DATA never
-  // takes the single-instance lock of a SiteOrigin Studio already running in the person's own profile.
+  // takes the single-instance lock of a copy of SiteOrigin Studio already running in the person's own profile.
   const args = [`--user-data-dir=${paths.profile}`];
   if (!teacher) return { env, args };
   const all = { ...teacher.labels, ...labels };

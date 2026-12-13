@@ -1618,7 +1618,7 @@ describe('The AI calls the app SiteOrigin Studio (#5688)', () => {
     ['an edit', 'edit', native],
     ['an edit by a constrained local model', 'edit', constrained]
   ] as const)(
-    'never calls the app SiteOrigin Studio in the system message and tools of %s, and names it in a question',
+    'never calls the app by its old name in the system message and tools of %s, and names it in a question',
     async (_name, mode, capabilities) => {
       const session = await sessionFor();
       const { adapter, run } = runner(session, [() => finish('SiteOrigin Studio.')]);
@@ -1632,7 +1632,7 @@ describe('The AI calls the app SiteOrigin Studio (#5688)', () => {
     }
   );
 
-  it('names SiteOrigin Studio, never SiteOrigin Studio, in every help topic, full and short', async () => {
+  it('names SiteOrigin Studio, never the old name, in every help topic, full and short', async () => {
     const { state } = await sessionFor();
     const texts = [
       ...BUILDER_TOPICS.flatMap((topic) => [builderHelp(state, topic), builderHelp(state, topic, true)]),

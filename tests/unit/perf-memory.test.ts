@@ -254,7 +254,7 @@ describe('process roles', () => {
     // ps gives whole seconds: a creation within them is the same process.
     expect(roles(two, mergeFacts([{ facts: media(at + 900), rows: two }]))).toEqual(['main', 'media']);
     // A worker created a minute later is another process that the pid now names.
-    expect(roles(two, mergeFacts([{ facts: media(at + 60_000), rows: two }]))).toEqual(['main', 'main.siteoriginBuilderHelper']);
+    expect(roles(two, mergeFacts([{ facts: media(at + 60_000), rows: two }]))).toEqual(['main', 'main.siteoriginStudioHelper']);
     // The pid's old process and its replacement were both sampled before the answer came: it goes to the one it
     // describes, or, when both started within the time ps gives starts to, to neither.
     const old = row(7, 1, 70, HELPER, started);
@@ -265,15 +265,15 @@ describe('process roles', () => {
     const roleOf = (r: MemoryRow, f: ReturnType<typeof mergeFacts>) => attribute([main, r], f).find((p) => p.pid === 7)!.role;
     expect([roleOf(old, answered(at + 900, [old, next])), roleOf(next, answered(at + 900, [old, next]))]).toEqual([
       'media',
-      'main.siteoriginBuilderHelper'
+      'main.siteoriginStudioHelper'
     ]);
     expect([roleOf(old, answered(at + 5000, [old, next])), roleOf(next, answered(at + 5000, [old, next]))]).toEqual([
-      'main.siteoriginBuilderHelper',
+      'main.siteoriginStudioHelper',
       'media'
     ]);
     expect([roleOf(old, answered(at + 900, [old, near])), roleOf(near, answered(at + 900, [old, near]))]).toEqual([
-      'main.siteoriginBuilderHelper',
-      'main.siteoriginBuilderHelper'
+      'main.siteoriginStudioHelper',
+      'main.siteoriginStudioHelper'
     ]);
   });
 
@@ -390,7 +390,7 @@ describe('process roles', () => {
       { facts: { ...facts, editor: null, preview: null, windows: [] }, rows: before },
       { facts: { ...facts, editor: null, preview: null, windows: [], processes: [{ pid: 1, type: 'Browser', label: null }] }, rows: after }
     ]);
-    expect(attribute(after, merged).map((p) => p.role)).toEqual(['main', 'main.siteoriginBuilderHelper']);
+    expect(attribute(after, merged).map((p) => p.role)).toEqual(['main', 'main.siteoriginStudioHelper']);
     expect(attribute(before, merged).map((p) => p.role)).toEqual(['main', 'media']);
   });
 });

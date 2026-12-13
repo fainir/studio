@@ -84,7 +84,7 @@ export function pageTextProblem(blocks: EditorialRichText, options: { sectionHea
 /** What a new prose page's suggested address becomes: `/` for none, which leaves the address to the owner's SiteOrigin Studio. */
 export const suggestedRoute = (typed: string): string => (typed.trim() ? normalizeRoute(typed) : '/');
 
-/** Why a suggested address cannot be one, or null. Whether it is free is the owner's SiteOrigin Studio's to say. */
+/** Why a suggested address cannot be one, or null. Whether it is free is for the owner's copy of SiteOrigin Studio to say. */
 export function routeProblem(route: string): string | null {
   if (route === '/') return null;
   // The protocol's own pattern (briefs.ts ROUTE_HINT_SCHEMA): plain lowercase letters, digits and hyphens.

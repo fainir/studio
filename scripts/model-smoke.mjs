@@ -1,6 +1,6 @@
 // The model-driven smoke test (issue #498): an external model, Codex, with the test driver's published MCP tools
 // (tests/driver/mcp.ts) and no knowledge of this repository, explores a fresh session of the built app and takes the
-// principal journey: creates a site, edits it, asks SiteOrigin Studio assistant a question, asks it for an edit, allows its
+// principal journey: creates a site, edits it, asks the SiteOrigin Studio assistant a question, asks it for an edit, allows its
 // request to change more, looks at the answer and the preview, undoes and redoes, exports, and checks what was saved.
 //
 // It costs Codex usage, so it is never part of `npm test` or `npm run test:e2e`: run it on purpose, after `npm run build`.
