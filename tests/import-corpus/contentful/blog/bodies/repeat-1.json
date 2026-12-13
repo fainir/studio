@@ -1,0 +1,2789 @@
+{
+  "sys": {
+    "type": "Array"
+  },
+  "total": 24,
+  "skip": 0,
+  "limit": 100,
+  "items": [
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "YWRk0dlly5B9EcF66xgZG",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:04:14.437Z",
+        "updatedAt": "2026-12-13T10:04:14.437Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "Starting a compost heap",
+        "slug": "compost-heap",
+        "publishedDate": "2026-03-03",
+        "excerpt": "Greens, browns and patience.",
+        "body": {
+          "nodeType": "document",
+          "data": {},
+          "content": [
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "A heap needs three things: ",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": "greens",
+                  "marks": [
+                    {
+                      "type": "italic"
+                    }
+                  ],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": ", ",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": "browns",
+                  "marks": [
+                    {
+                      "type": "italic"
+                    }
+                  ],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": " and ",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": "a lot of",
+                  "marks": [
+                    {
+                      "type": "strikethrough"
+                    }
+                  ],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": " some patience.[1]",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "embedded-asset-block",
+              "data": {
+                "target": {
+                  "sys": {
+                    "type": "Link",
+                    "linkType": "Asset",
+                    "id": "6Dt5Tjq1412pFISP6uGgiN"
+                  }
+                }
+              },
+              "content": []
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "Greens are wet and rich in nitrogen: grass cuttings, peelings, coffee grounds. Browns are dry: cardboard, straw, fallen leaves. Keep them about half and half, and turn the heap every few weeks with a fork.[2]",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "Run ",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": "heap --turn",
+                  "marks": [
+                    {
+                      "type": "code"
+                    }
+                  ],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": " in your head every Sunday, and the compost is ready by the time we start ",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "hyperlink",
+                  "data": {
+                    "uri": "/notes/spring-planting/"
+                  },
+                  "content": [
+                    {
+                      "nodeType": "text",
+                      "value": "the spring planting",
+                      "marks": [],
+                      "data": {}
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "text",
+                  "value": ".",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "ordered-list",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "Six months in summer, closer to a year over winter.",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "A garden fork, not a pitchfork: the tines are shorter and stronger.",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "210Cx1rnP1TbpSXn1RvEFD"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "1FVogQ151Ov74x9cBqzcVR"
+            }
+          }
+        ],
+        "tags": [
+          "compost",
+          "how-to"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "68UnqI6BgvPrL04LvBKfSb",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:04:15.397Z",
+        "updatedAt": "2026-12-13T10:04:15.397Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "Nothing to say yet",
+        "slug": "nothing-to-say-yet",
+        "publishedDate": "2026-02-01",
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "210Cx1rnP1TbpSXn1RvEFD"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "6dnuCPUYf5cGHTWyR2MaiI"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "5ElhpoC95euqbEWZWw573M",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:04:16.333Z",
+        "updatedAt": "2026-12-13T10:04:16.333Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "Été en Fête",
+        "slug": "Été en Fête 2026",
+        "publishedDate": "2026-07-14",
+        "body": {
+          "nodeType": "document",
+          "data": {},
+          "content": [
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "A slug with spaces, accents and capitals: each platform makes its own address from it.",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            }
+          ]
+        },
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "6r4YTgJYfdS3EJtJQY7lx3"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "7mNeaah2tyO4SefkfRnFku"
+            }
+          }
+        ],
+        "tags": [
+          "summer",
+          "Fête"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "7jFt5FAwxKxnAyjienBXc0",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:04:17.248Z",
+        "updatedAt": "2026-12-13T10:04:17.248Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "ملاحظات من الحديقة",
+        "slug": "garden-notes-arabic",
+        "publishedDate": "2026-06-02",
+        "excerpt": "زرعنا الطماطم والخيار في الأحواض الستة هذا الربيع.",
+        "body": {
+          "nodeType": "document",
+          "data": {},
+          "content": [
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "زرعنا الطماطم والخيار في الأحواض الستة هذا الربيع. شكراً لكل المتطوعين الذين ساعدوا يوم السبت.",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "תודה לכל המתנדבים שעזרו בשבת.",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "The beds are numbered 1 to 6: الحوض 3 هو الأكبر، and bed 6 gets the most sun.",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            }
+          ]
+        },
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "6r4YTgJYfdS3EJtJQY7lx3"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "6dnuCPUYf5cGHTWyR2MaiI"
+            }
+          }
+        ],
+        "tags": [
+          "languages"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "qNcLUJssFKd66LkHFSsaY",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:04:18.338Z",
+        "updatedAt": "2026-12-13T10:04:18.338Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "Tomatoes 🍅, crème brûlée and café at the harvest supper",
+        "slug": "harvest-supper",
+        "publishedDate": "2025-09-27",
+        "body": {
+          "nodeType": "document",
+          "data": {},
+          "content": [
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "The title spells ",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": "crème",
+                  "marks": [
+                    {
+                      "type": "italic"
+                    }
+                  ],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": ", ",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": "brûlée",
+                  "marks": [
+                    {
+                      "type": "italic"
+                    }
+                  ],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": " and ",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": "café",
+                  "marks": [
+                    {
+                      "type": "italic"
+                    }
+                  ],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": " with combining accents; this line spells them with the accented letters themselves.",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "The Okafor family 👨‍👩‍👧‍👦 brought four pies 🥧🥧🥧🥧, and our friends from 🇯🇵 and 🇳🇬 brought the rice. 👍🏽",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            }
+          ]
+        },
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "210Cx1rnP1TbpSXn1RvEFD"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "7mNeaah2tyO4SefkfRnFku"
+            }
+          }
+        ],
+        "tags": [
+          "food"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "56lxL62ObbQB16B1CP5TaY",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:04:19.282Z",
+        "updatedAt": "2026-12-13T10:04:19.282Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "What we learned from a whole year of keeping a notebook in the shed, writing down every sowing, every frost, every slug and every harvest, and then reading it back on a wet January afternoon with a pot of tea and far too many biscuits",
+        "slug": "a-year-in-the-shed-notebook",
+        "publishedDate": "2026-01-18",
+        "body": {
+          "nodeType": "document",
+          "data": {},
+          "content": [
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "A title this long tests how each platform cuts, wraps or refuses one. The post itself is short: keep a notebook.",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            }
+          ]
+        },
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "6r4YTgJYfdS3EJtJQY7lx3"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "1FVogQ151Ov74x9cBqzcVR"
+            }
+          }
+        ],
+        "tags": [
+          "notebook"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "3XGDQDjjNNe7IPXiUA13ph",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:04:20.673Z",
+        "updatedAt": "2026-12-13T10:04:20.673Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "The polytunnel is up",
+        "slug": "polytunnel",
+        "publishedDate": "2026-10-05",
+        "featuredImage": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Asset",
+            "id": "5H8HgwXIgFwmvkIZmO7W5L"
+          }
+        },
+        "body": {
+          "nodeType": "document",
+          "data": {},
+          "content": [
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "This post names a picture that isn't there, so every import should say it's missing:",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "embedded-asset-block",
+              "data": {
+                "target": {
+                  "sys": {
+                    "type": "Link",
+                    "linkType": "Asset",
+                    "id": "5H8HgwXIgFwmvkIZmO7W5L"
+                  }
+                }
+              },
+              "content": []
+            }
+          ]
+        },
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "2t6isV9Qs4kSxvEZ1CJr2V"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "1FVogQ151Ov74x9cBqzcVR"
+            }
+          }
+        ],
+        "tags": [
+          "polytunnel"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "2FCBmZcwPbSxlpkbCVdAma",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:04:21.615Z",
+        "updatedAt": "2026-12-13T10:04:21.615Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "We have a logo",
+        "slug": "new-logo",
+        "publishedDate": "2025-10-02",
+        "body": {
+          "nodeType": "document",
+          "data": {},
+          "content": [
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "Our new logo is drawn as an SVG, so it stays sharp at any size:",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "embedded-asset-block",
+              "data": {
+                "target": {
+                  "sys": {
+                    "type": "Link",
+                    "linkType": "Asset",
+                    "id": "242fiJLZXynF7JekSclBVn"
+                  }
+                }
+              },
+              "content": []
+            }
+          ]
+        },
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "2t6isV9Qs4kSxvEZ1CJr2V"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "6dnuCPUYf5cGHTWyR2MaiI"
+            }
+          }
+        ],
+        "tags": [
+          "news"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "6xiIpvMFpTnx3MjbqPLzL",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:04:22.625Z",
+        "updatedAt": "2026-12-13T10:04:22.625Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "Planting day on video",
+        "slug": "planting-day-video",
+        "publishedDate": "2026-05-20",
+        "body": {
+          "nodeType": "document",
+          "data": {},
+          "content": [
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "Kenji filmed the whole of planting day. Here is the short version:",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "hyperlink",
+                  "data": {
+                    "uri": "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+                  },
+                  "content": [
+                    {
+                      "nodeType": "text",
+                      "value": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+                      "marks": [],
+                      "data": {}
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "text",
+                  "value": "",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "And the time-lapse of the beds filling up:",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "hyperlink",
+                  "data": {
+                    "uri": "https://vimeo.com/76979871"
+                  },
+                  "content": [
+                    {
+                      "nodeType": "text",
+                      "value": "https://vimeo.com/76979871",
+                      "marks": [],
+                      "data": {}
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "text",
+                  "value": "",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "The garden is at the end of Hill Lane, past the allotments:",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "hyperlink",
+                  "data": {
+                    "uri": "https://www.openstreetmap.org/export/embed.html?bbox=-0.1300%2C51.5000%2C-0.1200%2C51.5050&layer=mapnik"
+                  },
+                  "content": [
+                    {
+                      "nodeType": "text",
+                      "value": "Map of the garden",
+                      "marks": [],
+                      "data": {}
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "text",
+                  "value": "",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            }
+          ]
+        },
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "2t6isV9Qs4kSxvEZ1CJr2V"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "7mNeaah2tyO4SefkfRnFku"
+            }
+          }
+        ],
+        "tags": [
+          "video"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "3APslxsuqZk0DX71tOSnFi",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:04:23.576Z",
+        "updatedAt": "2026-12-13T10:04:23.576Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "Thank you for the seed swap",
+        "slug": "seed-swap",
+        "publishedDate": "2025-11-15",
+        "excerpt": "Forty people, two hundred packets and one very full table.",
+        "featuredImage": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Asset",
+            "id": "4yeDOGE0fnweOKfKk38du2"
+          }
+        },
+        "body": {
+          "nodeType": "document",
+          "data": {},
+          "content": [
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "Forty people came to the seed swap and took home more than two hundred packets. These four went fastest:",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "embedded-asset-block",
+              "data": {
+                "target": {
+                  "sys": {
+                    "type": "Link",
+                    "linkType": "Asset",
+                    "id": "4yeDOGE0fnweOKfKk38du2"
+                  }
+                }
+              },
+              "content": []
+            },
+            {
+              "nodeType": "embedded-asset-block",
+              "data": {
+                "target": {
+                  "sys": {
+                    "type": "Link",
+                    "linkType": "Asset",
+                    "id": "3V7t4PqMQNesAw0MDzerB2"
+                  }
+                }
+              },
+              "content": []
+            },
+            {
+              "nodeType": "embedded-asset-block",
+              "data": {
+                "target": {
+                  "sys": {
+                    "type": "Link",
+                    "linkType": "Asset",
+                    "id": "2EmiK5KmFzukPrY1ZF1vMJ"
+                  }
+                }
+              },
+              "content": []
+            },
+            {
+              "nodeType": "embedded-asset-block",
+              "data": {
+                "target": {
+                  "sys": {
+                    "type": "Link",
+                    "linkType": "Asset",
+                    "id": "7JxuIgNVFVbNbbhAceVzAy"
+                  }
+                }
+              },
+              "content": []
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "Bring your saved seeds to the next one in March.",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            }
+          ]
+        },
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "6r4YTgJYfdS3EJtJQY7lx3"
+            }
+          },
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "210Cx1rnP1TbpSXn1RvEFD"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "7mNeaah2tyO4SefkfRnFku"
+            }
+          },
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "6dnuCPUYf5cGHTWyR2MaiI"
+            }
+          }
+        ],
+        "tags": [
+          "seeds",
+          "volunteers"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "RgFqznC8LLnqazeKowVsD",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:04:47.126Z",
+        "updatedAt": "2026-12-13T10:04:47.126Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "Spring planting at the Hillside garden",
+        "slug": "spring-planting",
+        "publishedDate": "2026-04-12",
+        "excerpt": "The last frost came late this year, so we planted in two rounds.",
+        "featuredImage": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Asset",
+            "id": "1REG7hc92OR9i9T298da7H"
+          }
+        },
+        "body": {
+          "nodeType": "document",
+          "data": {},
+          "content": [
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "The last frost came late this year, so we planted in ",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": "two rounds",
+                  "marks": [
+                    {
+                      "type": "bold"
+                    }
+                  ],
+                  "data": {}
+                },
+                {
+                  "nodeType": "text",
+                  "value": ": hardy crops in April, tender ones in May.",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "embedded-asset-block",
+              "data": {
+                "target": {
+                  "sys": {
+                    "type": "Link",
+                    "linkType": "Asset",
+                    "id": "1REG7hc92OR9i9T298da7H"
+                  }
+                }
+              },
+              "content": []
+            },
+            {
+              "nodeType": "heading-2",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "What went in first",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "unordered-list",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "Peas and broad beans, straight into the ground",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "Onion sets, 10 cm apart",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    },
+                    {
+                      "nodeType": "unordered-list",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "list-item",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "paragraph",
+                              "data": {},
+                              "content": [
+                                {
+                                  "nodeType": "text",
+                                  "value": "red onions in bed 2",
+                                  "marks": [],
+                                  "data": {}
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "nodeType": "list-item",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "paragraph",
+                              "data": {},
+                              "content": [
+                                {
+                                  "nodeType": "text",
+                                  "value": "white onions in bed 4",
+                                  "marks": [],
+                                  "data": {}
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "Lettuce under fleece",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "nodeType": "heading-2",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "The second round",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "Tomatoes and squash waited in the greenhouse at 18 °C until the middle of May.",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "ordered-list",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "Harden them off for a week.",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "Plant deep, up to the first leaves.",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "Water in well, then leave them for two days.",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "nodeType": "embedded-asset-block",
+              "data": {
+                "target": {
+                  "sys": {
+                    "type": "Link",
+                    "linkType": "Asset",
+                    "id": "4LjhWK4Zu0UiBQSrkatQqq"
+                  }
+                }
+              },
+              "content": []
+            },
+            {
+              "nodeType": "heading-3",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "Spacing",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "table",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "table-row",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "table-header-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "Crop",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "nodeType": "table-header-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "Spacing",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "nodeType": "table-header-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "Rows",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "table-row",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "table-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "Tomatoes",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "nodeType": "table-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "60 cm",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "nodeType": "table-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "2",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "table-row",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "table-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "Squash",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "nodeType": "table-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "90 cm",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "nodeType": "table-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "1",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "table-row",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "table-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "Beans",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "nodeType": "table-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "20 cm",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "nodeType": "table-cell",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "paragraph",
+                          "data": {},
+                          "content": [
+                            {
+                              "nodeType": "text",
+                              "value": "3",
+                              "marks": [],
+                              "data": {}
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "nodeType": "blockquote",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "paragraph",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "text",
+                      "value": "Never trust an April sky. — our neighbour, every year",
+                      "marks": [],
+                      "data": {}
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "For the watering timer we used this setting:",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "start = 06:00\nevery = 48h  ; skip when rain > 5 mm",
+                  "marks": [
+                    {
+                      "type": "code"
+                    }
+                  ],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "Everything we dug out went on the heap: see ",
+                  "marks": [],
+                  "data": {}
+                },
+                {
+                  "nodeType": "hyperlink",
+                  "data": {
+                    "uri": "/notes/compost-heap/"
+                  },
+                  "content": [
+                    {
+                      "nodeType": "text",
+                      "value": "Starting a compost heap",
+                      "marks": [],
+                      "data": {}
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "text",
+                  "value": ".",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            }
+          ]
+        },
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "6r4YTgJYfdS3EJtJQY7lx3"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "1FVogQ151Ov74x9cBqzcVR"
+            }
+          },
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "G6CvNPPKNpJCbQtixGvlM"
+            }
+          }
+        ],
+        "tags": [
+          "spring",
+          "tomatoes",
+          "volunteers"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "tags": [],
+        "concepts": []
+      },
+      "sys": {
+        "space": {
+          "sys": {
+            "type": "Link",
+            "linkType": "Space",
+            "id": "hillsidenote"
+          }
+        },
+        "id": "7DA1YpO0ck4zIXjZtlwqbp",
+        "type": "Entry",
+        "createdAt": "2026-12-13T10:05:05.356Z",
+        "updatedAt": "2026-12-13T10:05:05.356Z",
+        "environment": {
+          "sys": {
+            "id": "master",
+            "type": "Link",
+            "linkType": "Environment"
+          }
+        },
+        "publishedVersion": 1,
+        "revision": 1,
+        "contentType": {
+          "sys": {
+            "type": "Link",
+            "linkType": "ContentType",
+            "id": "post"
+          }
+        },
+        "locale": "en-US"
+      },
+      "fields": {
+        "title": "春の種まき",
+        "slug": "spring-sowing-japanese",
+        "publishedDate": "2026-03-28",
+        "body": {
+          "nodeType": "document",
+          "data": {},
+          "content": [
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "今年は三月の終わりに種をまきました。トマト、きゅうり、なすを育てています。",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "paragraph",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "text",
+                  "value": "The same words in the other languages our volunteers speak:",
+                  "marks": [],
+                  "data": {}
+                }
+              ]
+            },
+            {
+              "nodeType": "unordered-list",
+              "data": {},
+              "content": [
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "Ντομάτες και αγγούρια.",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "Помидоры и огурцы.",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "番茄和黄瓜。",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nodeType": "list-item",
+                  "data": {},
+                  "content": [
+                    {
+                      "nodeType": "paragraph",
+                      "data": {},
+                      "content": [
+                        {
+                          "nodeType": "text",
+                          "value": "토마토와 오이.",
+                          "marks": [],
+                          "data": {}
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "authors": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "2t6isV9Qs4kSxvEZ1CJr2V"
+            }
+          }
+        ],
+        "categories": [
+          {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "1FVogQ151Ov74x9cBqzcVR"
+            }
+          }
+        ],
+        "tags": [
+          "languages",
+          "spring"
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "sys": {
+        "id": "notResolvable",
+        "type": "error"
+      },
+      "details": {
+        "type": "Link",
+        "linkType": "Asset",
+        "id": "5H8HgwXIgFwmvkIZmO7W5L"
+      }
+    },
+    {
+      "sys": {
+        "id": "notResolvable",
+        "type": "error"
+      },
+      "details": {
+        "type": "Link",
+        "linkType": "Asset",
+        "id": "5H8HgwXIgFwmvkIZmO7W5L"
+      }
+    }
+  ],
+  "includes": {
+    "Entry": [
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "1FVogQ151Ov74x9cBqzcVR",
+          "type": "Entry",
+          "createdAt": "2026-12-13T10:04:10.271Z",
+          "updatedAt": "2026-12-13T10:04:10.271Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 1,
+          "revision": 1,
+          "contentType": {
+            "sys": {
+              "type": "Link",
+              "linkType": "ContentType",
+              "id": "category"
+            }
+          },
+          "locale": "en-US"
+        },
+        "fields": {
+          "name": "Growing",
+          "slug": "growing"
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "210Cx1rnP1TbpSXn1RvEFD",
+          "type": "Entry",
+          "createdAt": "2026-12-13T10:04:08.417Z",
+          "updatedAt": "2026-12-13T10:04:08.417Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 1,
+          "revision": 1,
+          "contentType": {
+            "sys": {
+              "type": "Link",
+              "linkType": "ContentType",
+              "id": "author"
+            }
+          },
+          "locale": "en-US"
+        },
+        "fields": {
+          "name": "Sam Lee",
+          "slug": "sam-lee"
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "2t6isV9Qs4kSxvEZ1CJr2V",
+          "type": "Entry",
+          "createdAt": "2026-12-13T10:04:09.313Z",
+          "updatedAt": "2026-12-13T10:04:09.313Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 1,
+          "revision": 1,
+          "contentType": {
+            "sys": {
+              "type": "Link",
+              "linkType": "ContentType",
+              "id": "author"
+            }
+          },
+          "locale": "en-US"
+        },
+        "fields": {
+          "name": "Kenji Watanabe",
+          "slug": "kenji-watanabe"
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "6dnuCPUYf5cGHTWyR2MaiI",
+          "type": "Entry",
+          "createdAt": "2026-12-13T10:04:13.492Z",
+          "updatedAt": "2026-12-13T10:04:13.492Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 1,
+          "revision": 1,
+          "contentType": {
+            "sys": {
+              "type": "Link",
+              "linkType": "ContentType",
+              "id": "category"
+            }
+          },
+          "locale": "en-US"
+        },
+        "fields": {
+          "name": "Community",
+          "slug": "community"
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "6r4YTgJYfdS3EJtJQY7lx3",
+          "type": "Entry",
+          "createdAt": "2026-12-13T10:04:07.345Z",
+          "updatedAt": "2026-12-13T10:04:07.345Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 1,
+          "revision": 1,
+          "contentType": {
+            "sys": {
+              "type": "Link",
+              "linkType": "ContentType",
+              "id": "author"
+            }
+          },
+          "locale": "en-US"
+        },
+        "fields": {
+          "name": "Ana Ruiz",
+          "slug": "ana-ruiz"
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "7mNeaah2tyO4SefkfRnFku",
+          "type": "Entry",
+          "createdAt": "2026-12-13T10:04:12.580Z",
+          "updatedAt": "2026-12-13T10:04:12.580Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 1,
+          "revision": 1,
+          "contentType": {
+            "sys": {
+              "type": "Link",
+              "linkType": "ContentType",
+              "id": "category"
+            }
+          },
+          "locale": "en-US"
+        },
+        "fields": {
+          "name": "Events",
+          "slug": "events"
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "G6CvNPPKNpJCbQtixGvlM",
+          "type": "Entry",
+          "createdAt": "2026-12-13T10:04:11.674Z",
+          "updatedAt": "2026-12-13T10:04:11.674Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 1,
+          "revision": 1,
+          "contentType": {
+            "sys": {
+              "type": "Link",
+              "linkType": "ContentType",
+              "id": "category"
+            }
+          },
+          "locale": "en-US"
+        },
+        "fields": {
+          "name": "Vegetables",
+          "slug": "vegetables",
+          "parent": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Entry",
+              "id": "1FVogQ151Ov74x9cBqzcVR"
+            }
+          }
+        }
+      }
+    ],
+    "Asset": [
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "1REG7hc92OR9i9T298da7H",
+          "type": "Asset",
+          "createdAt": "2026-12-13T10:03:45.215Z",
+          "updatedAt": "2026-12-13T10:03:45.215Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 2,
+          "revision": 1,
+          "locale": "en-US"
+        },
+        "fields": {
+          "title": "beds",
+          "file": {
+            "url": "//images.ctfassets.net/hillsidenote/1REG7hc92OR9i9T298da7H/6ce48735be95f286289a1edda04fad83/beds.jpg",
+            "details": {
+              "size": 11433,
+              "image": {
+                "width": 1280,
+                "height": 720
+              }
+            },
+            "fileName": "beds.jpg",
+            "contentType": "image/jpeg"
+          }
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "242fiJLZXynF7JekSclBVn",
+          "type": "Asset",
+          "createdAt": "2026-12-13T10:03:54.085Z",
+          "updatedAt": "2026-12-13T10:03:54.085Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 2,
+          "revision": 1,
+          "locale": "en-US"
+        },
+        "fields": {
+          "title": "logo",
+          "file": {
+            "url": "//images.ctfassets.net/hillsidenote/242fiJLZXynF7JekSclBVn/fb40fa73ad2ca6a802005c11a4b1927f/logo.svg",
+            "details": {
+              "size": 366,
+              "image": {
+                "width": 240,
+                "height": 240
+              }
+            },
+            "fileName": "logo.svg",
+            "contentType": "image/svg+xml"
+          }
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "2EmiK5KmFzukPrY1ZF1vMJ",
+          "type": "Asset",
+          "createdAt": "2026-12-13T10:04:02.825Z",
+          "updatedAt": "2026-12-13T10:04:02.825Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 2,
+          "revision": 1,
+          "locale": "en-US"
+        },
+        "fields": {
+          "title": "packet-squash",
+          "file": {
+            "url": "//images.ctfassets.net/hillsidenote/2EmiK5KmFzukPrY1ZF1vMJ/2cebbe47463bc3f2e2dd0f612aef69ad/packet-squash.png",
+            "details": {
+              "size": 6517,
+              "image": {
+                "width": 600,
+                "height": 800
+              }
+            },
+            "fileName": "packet-squash.png",
+            "contentType": "image/png"
+          }
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "3V7t4PqMQNesAw0MDzerB2",
+          "type": "Asset",
+          "createdAt": "2026-12-13T10:03:59.937Z",
+          "updatedAt": "2026-12-13T10:03:59.937Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 2,
+          "revision": 1,
+          "locale": "en-US"
+        },
+        "fields": {
+          "title": "packet-pea",
+          "file": {
+            "url": "//images.ctfassets.net/hillsidenote/3V7t4PqMQNesAw0MDzerB2/9ae8b08754caba1664e0b5a5a4757754/packet-pea.webp",
+            "details": {
+              "size": 3292,
+              "image": {
+                "width": 600,
+                "height": 800
+              }
+            },
+            "fileName": "packet-pea.webp",
+            "contentType": "image/webp"
+          }
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "4LjhWK4Zu0UiBQSrkatQqq",
+          "type": "Asset",
+          "createdAt": "2026-12-13T10:03:51.062Z",
+          "updatedAt": "2026-12-13T10:03:51.062Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 2,
+          "revision": 1,
+          "locale": "en-US"
+        },
+        "fields": {
+          "title": "greenhouse",
+          "file": {
+            "url": "//images.ctfassets.net/hillsidenote/4LjhWK4Zu0UiBQSrkatQqq/6dae6134d11ba859b1599abeceb241d8/greenhouse.webp",
+            "details": {
+              "size": 7060,
+              "image": {
+                "width": 1600,
+                "height": 900
+              }
+            },
+            "fileName": "greenhouse.webp",
+            "contentType": "image/webp"
+          }
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "4yeDOGE0fnweOKfKk38du2",
+          "type": "Asset",
+          "createdAt": "2026-12-13T10:04:05.757Z",
+          "updatedAt": "2026-12-13T10:04:05.757Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 2,
+          "revision": 1,
+          "locale": "en-US"
+        },
+        "fields": {
+          "title": "packet-tomato",
+          "file": {
+            "url": "//images.ctfassets.net/hillsidenote/4yeDOGE0fnweOKfKk38du2/48f132cc8b28964b3d81e4755a546d2d/packet-tomato.jpg",
+            "details": {
+              "size": 9938,
+              "image": {
+                "width": 600,
+                "height": 800
+              }
+            },
+            "fileName": "packet-tomato.jpg",
+            "contentType": "image/jpeg"
+          }
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "6Dt5Tjq1412pFISP6uGgiN",
+          "type": "Asset",
+          "createdAt": "2026-12-13T10:03:48.156Z",
+          "updatedAt": "2026-12-13T10:03:48.156Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 2,
+          "revision": 1,
+          "locale": "en-US"
+        },
+        "fields": {
+          "title": "compost-layers",
+          "file": {
+            "url": "//images.ctfassets.net/hillsidenote/6Dt5Tjq1412pFISP6uGgiN/1d8695563bf598ccf97f9d9b443ebb1e/compost-layers.png",
+            "details": {
+              "size": 11288,
+              "image": {
+                "width": 800,
+                "height": 600
+              }
+            },
+            "fileName": "compost-layers.png",
+            "contentType": "image/png"
+          }
+        }
+      },
+      {
+        "metadata": {
+          "tags": [],
+          "concepts": []
+        },
+        "sys": {
+          "space": {
+            "sys": {
+              "type": "Link",
+              "linkType": "Space",
+              "id": "hillsidenote"
+            }
+          },
+          "id": "7JxuIgNVFVbNbbhAceVzAy",
+          "type": "Asset",
+          "createdAt": "2026-12-13T10:03:57.014Z",
+          "updatedAt": "2026-12-13T10:03:57.014Z",
+          "environment": {
+            "sys": {
+              "id": "master",
+              "type": "Link",
+              "linkType": "Environment"
+            }
+          },
+          "publishedVersion": 2,
+          "revision": 1,
+          "locale": "en-US"
+        },
+        "fields": {
+          "title": "packet-bean",
+          "file": {
+            "url": "//assets.ctfassets.net/hillsidenote/7JxuIgNVFVbNbbhAceVzAy/9d6e68e4c96c359cc4dde262651b5125/packet-bean.heic",
+            "details": {
+              "size": 5583
+            },
+            "fileName": "packet-bean.heic",
+            "contentType": "image/heic"
+          }
+        }
+      }
+    ]
+  }
+}

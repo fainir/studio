@@ -1,0 +1,52 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cdn.contentful.com",
+        "path": "/spaces/hillsidenote/environments/master/entries",
+        "query": {
+          "content_type": "post",
+          "limit": "100",
+          "skip": "0",
+          "include": "2",
+          "order": "sys.createdAt"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:contentful-token}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/vnd.contentful.delivery.v1+json"
+        },
+        "body": "bodies/repeat-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://cdn.contentful.com",
+        "path": "/spaces/hillsidenote/environments/master/entries",
+        "query": {
+          "content_type": "post",
+          "limit": "100",
+          "skip": "12",
+          "include": "2",
+          "order": "sys.createdAt"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:contentful-token}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/vnd.contentful.delivery.v1+json"
+        },
+        "body": "bodies/repeat-2.json"
+      }
+    }
+  ]
+}
