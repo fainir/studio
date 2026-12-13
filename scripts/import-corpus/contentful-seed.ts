@@ -44,7 +44,8 @@ type Manifest = {
   posts: RefPost[];
   pictures: { present: string[]; missing: string[] };
 };
-type Keys = { space: string; locale: string; apiKeyId?: string; delivery?: string };
+// `retitling` is the title a retitle saved and hasn't published yet, so a rerun after a failed publish can finish it.
+type Keys = { space: string; locale: string; apiKeyId?: string; delivery?: string; retitling?: string };
 /** What the Management API answers, as far as the script reads it. */
 type Entity = {
   sys: { id: string; version: number; publishedVersion?: number };
@@ -62,8 +63,9 @@ const flags = new Map<string, string>();
 for (let i = 1; i < args.length; i += 2) {
   const name = args[i]!.replace(/^--/, '');
   const value = args[i + 1];
-  if (!args[i]!.startsWith('--') || !(name === 'state' || (name === 'space' && args[0] === 'fill')) || !value || value.startsWith('--')) {
-    console.error(`${args[i]} isn't a flag this command takes with a value.\n${USAGE}`);
+  const known = name === 'state' || (name === 'space' && args[0] === 'fill');
+  if (!args[i]!.startsWith('--') || !known || flags.has(name) || !value || value.startsWith('--')) {
+    console.error(`${args[i]} isn't a flag this command takes once, with a value.\n${USAGE}`);
     process.exit(2);
   }
   flags.set(name, value);
@@ -315,24 +317,38 @@ async function postBySlug(slug: string): Promise<Entity> {
 }
 
 async function retitle(updated: boolean): Promise<void> {
-  const { space, locale } = keys();
-  const post = await postBySlug(CHANGED);
-  // Publishing the retitle publishes the whole entry, so one with edits of its own waiting is left for a person.
-  if (post.sys.publishedVersion === undefined || post.sys.version !== post.sys.publishedVersion + 1)
-    throw new Error(`${CHANGED} has changes that aren't published: publish or discard them first.`);
-  const titles = post.fields.title;
-  if (typeof titles?.[locale] !== 'string') throw new Error(`${CHANGED} has no title in ${locale}.`);
-  const title = titles[locale].replace(/ \(updated\)$/, '');
+  const k = keys();
+  const { space, locale } = k;
+  const titleOf = (post: Entity) => {
+    const title = post.fields.title?.[locale];
+    if (typeof title !== 'string') throw new Error(`${CHANGED} has no title in ${locale}.`);
+    return title;
+  };
+  let post = await postBySlug(CHANGED);
+  if (post.sys.publishedVersion === undefined) throw new Error(`${CHANGED} isn't published.`);
+  // Publishing the retitle publishes the whole entry, so edits waiting on it are left for a person, unless they are
+  // this script's own retitle, saved by a run whose publish failed: that is published to finish it.
+  if (post.sys.version !== post.sys.publishedVersion + 1) {
+    if (!k.retitling || titleOf(post) !== k.retitling)
+      throw new Error(`${CHANGED} has changes that aren't published: publish or discard them first.`);
+    await publish(space, 'entries', post.sys.id, post.sys.version);
+    post = await postBySlug(CHANGED);
+  }
+  const current = titleOf(post);
+  const title = current.replace(/ \(updated\)$/, '');
   const wanted = updated ? `${title} (updated)` : title;
-  if (titles[locale] === wanted) return;
-  titles[locale] = wanted;
-  // The entry is replaced whole, so its metadata (tags) goes back with its fields.
-  const saved = await call(`${env(space)}/entries/${post.sys.id}`, {
-    method: 'PUT',
-    version: post.sys.version,
-    json: { fields: post.fields, ...(post.metadata ? { metadata: post.metadata } : {}) }
-  });
-  await publish(space, 'entries', post.sys.id, saved.sys.version);
+  if (current !== wanted) {
+    post.fields.title![locale] = wanted;
+    saveKeys({ ...k, retitling: wanted });
+    // The entry is replaced whole, so its metadata (tags) goes back with its fields.
+    const saved = await call(`${env(space)}/entries/${post.sys.id}`, {
+      method: 'PUT',
+      version: post.sys.version,
+      json: { fields: post.fields, ...(post.metadata ? { metadata: post.metadata } : {}) }
+    });
+    await publish(space, 'entries', post.sys.id, saved.sys.version);
+  }
+  saveKeys({ ...k, retitling: undefined });
 }
 
 const run: Record<string, () => Promise<void>> = {
@@ -350,7 +366,7 @@ const run: Record<string, () => Promise<void>> = {
     const k = keys();
     if (!k.apiKeyId) throw new Error('There is no Delivery API key.');
     await call(`/spaces/${k.space}/api_keys/${k.apiKeyId}`, { method: 'DELETE' });
-    saveKeys({ space: k.space, locale: k.locale });
+    saveKeys({ ...k, apiKeyId: undefined, delivery: undefined });
     console.log('Deleted the Delivery API key.');
   },
   async change() {
