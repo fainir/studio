@@ -2252,7 +2252,10 @@ function registerIpc() {
     { anytime: true }
   );
   // A cover or full-length render the catalogue offers, by its digest (#5062, #5139): the editor never fetches one itself.
-  handle('app:catalogueImage', (sha256: string, priority?: CatalogueImagePriority) => catalogueImagesService().get(sha256, priority));
+  handle('app:catalogueImage', (sha256: string, priority?: CatalogueImagePriority) => {
+    perf.count('catalogue.images');
+    return catalogueImagesService().get(sha256, priority);
+  });
   handle('app:savedPreviews', () => appDownloads.previews());
   handle('app:savedFonts', () => appDownloads.fonts());
   handle('app:download', (item) => appDownloads.run(item));
