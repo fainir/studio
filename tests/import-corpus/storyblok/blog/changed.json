@@ -1,0 +1,169 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.storyblok.com",
+        "path": "/v2/cdn/spaces/me",
+        "query": {
+          "token": "${secret:storyblok-token}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"3a99b794916dad429ccaf05ff9b0d9a7\""
+        },
+        "body": "bodies/changed-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.storyblok.com",
+        "path": "/v2/cdn/stories",
+        "query": {
+          "token": "${secret:storyblok-token}",
+          "version": "published",
+          "cv": "1797173130",
+          "page": "1",
+          "per_page": "100",
+          "content_type": "post",
+          "starts_with": "blog/"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"34c56ec028a8ed9bbf4f36f9d86b6130\"",
+          "per-page": "100",
+          "total": "12"
+        },
+        "body": "bodies/changed-2.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://a.storyblok.com",
+        "path": "/f/100000000000001/600x800/2392eb5115/packet-tomato.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/jpeg",
+          "etag": "\"03ac79793d20cfbbea3684c9800de9ab\""
+        },
+        "body": "bodies/baseline-6.jpg"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://a.storyblok.com",
+        "path": "/f/100000000000001/600x800/2392eb5115/packet-tomato.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/jpeg",
+          "etag": "\"03ac79793d20cfbbea3684c9800de9ab\""
+        },
+        "body": "bodies/baseline-6.jpg"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://a.storyblok.com",
+        "path": "/f/100000000000001/600x800/b9ecc81548/packet-pea.webp"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/webp",
+          "etag": "\"93b0df33d8b1278deb9f29e8840d1c97\""
+        },
+        "body": "bodies/baseline-8.webp"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://a.storyblok.com",
+        "path": "/f/100000000000001/600x800/6beacfcc09/packet-squash.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "etag": "\"048db06990f21a02eb71d5372d00dbce\""
+        },
+        "body": "bodies/baseline-9.png"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://a.storyblok.com",
+        "path": "/f/100000000000001/600x800/04bbf06633/packet-bean.heic"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/heic"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://a.storyblok.com",
+        "path": "/f/100000000000001/240x240/273742d74c/logo.svg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/svg+xml"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://a.storyblok.com",
+        "path": "/f/100000000000001/1600x1067/1b2218616a/polytunnel.jpg"
+      },
+      "response": {
+        "status": 403
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://a.storyblok.com",
+        "path": "/f/100000000000001/1600x1067/1b2218616a/polytunnel.jpg"
+      },
+      "response": {
+        "status": 403
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://a.storyblok.com",
+        "path": "/f/100000000000001/800x600/6dffa501f3/compost-layers.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "etag": "\"34e8e2a34efdc27d6574e4e4a6f729a0\""
+        },
+        "body": "bodies/baseline-14.png"
+      }
+    }
+  ]
+}

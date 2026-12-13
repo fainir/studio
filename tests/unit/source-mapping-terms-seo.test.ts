@@ -51,7 +51,7 @@ describe('an entry’s text', () => {
     expect(map({ id: 1, title: 'A', body: PORTABLE }, { body: 'body' }).body).toEqual(SANITY_TEXT);
     expect(map({ id: 1, title: 'A', content: STRAPI }, { body: 'content', bodyFormat: 'strapi-blocks' }).body).toEqual(STRAPI_TEXT);
     expect(() => map({ id: 1, title: 'A', body: [{ kind: 'unknown' }] }, { body: 'body' })).toThrow(
-      /record 1’s text at body is not text, HTML, Markdown, Contentful Rich Text, Portable Text or Strapi Blocks/
+      /record 1’s text at body is not text, HTML, Markdown, Contentful Rich Text, Portable Text, Strapi Blocks or Storyblok rich text/
     );
     expect(() => map({ id: 1, title: 'A', body: { html: '<p>x</p>' } }, { body: 'body' })).toThrow(MappingError);
     // Nothing there is no text, as before.

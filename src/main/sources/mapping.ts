@@ -15,12 +15,14 @@ import {
   htmlRichText,
   isNotionBlocks,
   isPortableText,
+  isStoryblokRichText,
   isStrapiBlocks,
   markdownRichText,
   notionBlocks,
   oneLine,
   plainRichText,
   portableText,
+  storyblokRichText,
   strapiBlocks,
   isContentfulAsset,
   unavailableContentfulAsset,
@@ -350,12 +352,14 @@ function unavailableAt(
 
 /**
  * Formatted text as an entry's text, in the format given or the one it is plainly in, its links read as `read` says:
- * Contentful's document, and Notion's, Sanity's and Strapi's lists of blocks, are read as what they are whatever the
- * format says. Undefined when it is no text at all. An empty list is text with nothing in it.
+ * Contentful's and Storyblok's documents, and Notion's, Sanity's and Strapi's lists of blocks, are read as what they are
+ * whatever the format says. Undefined when it is no text at all. An empty list is text with nothing in it.
  */
 export function richTextOf(v: unknown, format: SourceMapping['bodyFormat'], read: LinkRead = { dropped: 0 }): RichText | undefined {
   if (v === undefined || v === null) return undefined;
   if (v && typeof v === 'object' && (v as { nodeType?: unknown }).nodeType === 'document') return contentfulRichText(v, read);
+  // A Storyblok Richtext field's document (#5597).
+  if (isStoryblokRichText(v)) return storyblokRichText(v, read);
   if (Array.isArray(v)) {
     if (!v.length) return [];
     // A Notion page's blocks (#5368), as its reader gives them.
@@ -374,7 +378,7 @@ export function richTextOf(v: unknown, format: SourceMapping['bodyFormat'], read
 }
 
 /** What an entry's text can be written in, as a source sends it. */
-const TEXT_WORDS = 'text, HTML, Markdown, Contentful Rich Text, Portable Text or Strapi Blocks';
+const TEXT_WORDS = 'text, HTML, Markdown, Contentful Rich Text, Portable Text, Strapi Blocks or Storyblok rich text';
 
 /** Words a source says yes or no with, for whether search engines may list a page. */
 const NOINDEX_YES = /^(true|1|yes|noindex)$/i;

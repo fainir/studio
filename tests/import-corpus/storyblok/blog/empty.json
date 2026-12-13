@@ -1,0 +1,48 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.storyblok.com",
+        "path": "/v2/cdn/spaces/me",
+        "query": {
+          "token": "${secret:storyblok-token}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"9c77be3043ce9cd38950b59859cc19c4\""
+        },
+        "body": "bodies/empty-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.storyblok.com",
+        "path": "/v2/cdn/stories",
+        "query": {
+          "token": "${secret:storyblok-token}",
+          "version": "published",
+          "cv": "1797172991",
+          "page": "1",
+          "per_page": "100",
+          "content_type": "post",
+          "starts_with": "blog/"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"630630b3b3c27849b9b66c0413d8b0f2\"",
+          "per-page": "100",
+          "total": "12"
+        },
+        "body": "bodies/empty-2.json"
+      }
+    }
+  ]
+}

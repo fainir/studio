@@ -13,8 +13,8 @@
     "scripts/packs/theme-capture.ts",
     // Run by hand through tsx to record a connected source's replies for the import corpus (#5607).
     "scripts/import-corpus/record.ts",
-    // Run by hand through tsx to fill a source with the corpus's reference content before recording.
-    "scripts/import-corpus/{airtable,contentful,ghost,sanity,strapi}-seed.ts",
+    // Run by hand through tsx to fill a platform with the corpus's reference content before recording.
+    "scripts/import-corpus/*-seed.ts",
     // Run by hand from each region serving a published website.
     "scripts/perf/website.mjs",
     // Benchmark fixtures read or copied by path: the bridge probe a page runs as text, and the sequence fixture's

@@ -132,6 +132,7 @@ Each platform's seed is in a folder of its own, with a README on how it was made
   `notion/blog/` is the recording of the same database through Notion's API.
 - `sanity/`: how to fill the Sanity dataset its replies are recorded from, with `scripts/import-corpus/sanity-seed.ts`, and `sanity/blog/`, the recording.
 - `squarespace/`: Squarespace's WordPress export.
+- `storyblok/`: how to fill the Storyblok space its replies are recorded from, with `scripts/import-corpus/storyblok-seed.ts`, and `storyblok/blog/`, the recording.
 - `strapi/`: how to make the local Strapi 5 the Strapi seed's replies are recorded from (`scripts/import-corpus/strapi-seed.ts`), and `strapi/blog/`, the recording.
 - `webflow/`: Webflow's code export, each collection's CSV export and a Designer paste, as JSON and as the raw clipboard entry. The ZIP is read with the `file` reader, the CSVs with `webflow-csv` and the paste with `webflow-paste`.
 - `website/`: a plain static site built by Eleventy, as a folder, as a ZIP file, and as the files its host serves for four of its pages.

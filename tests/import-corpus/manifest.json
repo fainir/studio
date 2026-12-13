@@ -1027,6 +1027,63 @@
       }
     },
     {
+      "path": "storyblok/blog",
+      "adapter": "storyblok",
+      "config": {
+        "contentType": "post",
+        "startsWith": "blog/",
+        "credentials": {
+          "token": {
+            "$secret": "storyblok-token"
+          }
+        }
+      },
+      "mapping": {
+        "excerpt": "content.excerpt",
+        "publishedAt": "content.published_date",
+        "featuredImageUrl": "content.featured_image",
+        "body": "content.body"
+      },
+      "expect": {
+        "entries": 12,
+        "changed": "5a42e3a1-9a5e-466e-a12a-2a3f313458ea"
+      },
+      "variants": {
+        "repeat": {
+          "replies": "repeat.json",
+          "expect": {
+            "code": "failed",
+            "refused": "Storyblok’s stories changed while they were read"
+          }
+        },
+        "empty": {
+          "replies": "empty.json",
+          "expect": {
+            "code": "failed",
+            "refused": "Storyblok stopped before its last story"
+          }
+        },
+        "field-type": {
+          "replies": "field-type.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "has no title at name"
+          }
+        },
+        "deleted": {
+          "replies": "deleted.json",
+          "expect": {
+            "updated": [
+              "5a42e3a1-9a5e-466e-a12a-2a3f313458ea"
+            ],
+            "unpublished": [
+              "399ece51-61e6-4cfb-bb44-b0d715ecafac"
+            ]
+          }
+        }
+      }
+    },
+    {
       "path": "contentful/blog",
       "adapter": "contentful",
       "config": {

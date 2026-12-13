@@ -549,6 +549,200 @@ export function strapiBlocks(value: unknown, read: LinkRead = { dropped: 0 }): R
   return cleanBlocks(blocks);
 }
 
+type SbNode = { type?: unknown; text?: unknown; marks?: unknown; attrs?: unknown; content?: unknown };
+
+/** Whether a value is a Storyblok Richtext field's document: `{ type: "doc", content: [...] }`. */
+export const isStoryblokRichText = (v: unknown): boolean =>
+  !!v && typeof v === 'object' && !Array.isArray(v) && (v as SbNode).type === 'doc' && Array.isArray((v as SbNode).content);
+
+// A node that is no object (a `null` row in a table) has nothing in it, rather than stopping the sync.
+const sbKids = (n: SbNode | null | undefined): SbNode[] => (n && Array.isArray(n.content) ? (n.content as SbNode[]) : []);
+const sbAttrs = (n: SbNode | null | undefined): Record<string, unknown> =>
+  n && n.attrs && typeof n.attrs === 'object' && !Array.isArray(n.attrs) ? (n.attrs as Record<string, unknown>) : {};
+/**
+ * A node's type as Storyblok names it (`code_block`), also where the document is Tiptap's own and names it `codeBlock`:
+ * the same document either way, and one of the other kind would otherwise lose its code and lists' words without a word.
+ */
+const sbType = (n: SbNode | null | undefined): string =>
+  n && typeof n.type === 'string' ? n.type.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) : '';
+const isSbList = (n: SbNode | null | undefined) => sbType(n) === 'bullet_list' || sbType(n) === 'ordered_list';
+/** A link's attributes as one key, only where they are text: anything else the source sent counts as nothing. */
+const sbLinkKey = (a: Record<string, unknown>) =>
+  [a.href, a.uuid, a.linktype, a.anchor].map((v) => (typeof v === 'string' ? v : '')).join('\n');
+
+/**
+ * The runs of text inside a Storyblok node, bold, italic, code and web links kept, a line break as one. A link to another
+ * story or to an asset of the space's keeps its words, and a link that can't be kept is counted once, however many runs
+ * of text it marks one after another (`last` carries it from run to run).
+ */
+function sbSpans(node: SbNode, read: LinkRead, depth = 0, last: { dropped?: string } = {}): RichSpan[] {
+  if (!node || typeof node !== 'object' || depth > MAX_DEPTH) return [];
+  const type = sbType(node);
+  if (type === 'hard_break') return [{ text: '\n' }];
+  if (type !== 'text') {
+    // A picture is a block of its own (sbInline); anything else holding text gives its runs.
+    if (type === 'image') return [];
+    return sbKids(node).flatMap((k) => sbSpans(k, read, depth + 1, last));
+  }
+  if (typeof node.text !== 'string' || !node.text) return [];
+  const marks = (Array.isArray(node.marks) ? (node.marks as SbNode[]) : []).filter((m) => !!m && typeof m === 'object');
+  const has = (t: string) => marks.some((m) => m.type === t);
+  let link: LinkValue | undefined;
+  let dropped: string | undefined;
+  const mark = marks.find((m) => m.type === 'link');
+  if (mark) {
+    const a = sbAttrs(mark);
+    const kind = a.linktype ?? 'url';
+    // The part of the page it goes to is held apart from the address, as Storyblok's own renderer joins them.
+    const anchor = typeof a.anchor === 'string' ? a.anchor.trim().replace(/^#/, '') : '';
+    const href = typeof a.href === 'string' && anchor && !a.href.includes('#') ? `${a.href.trim()}#${anchor}` : a.href;
+    const own =
+      kind === 'url'
+        ? externalLink(href, a.target === '_blank', read.base)
+        : kind === 'email'
+          ? externalLink(`mailto:${typeof a.href === 'string' ? a.href.trim().replace(/^mailto:/i, '') : ''}`)
+          : null;
+    if (own) link = own;
+    else {
+      dropped = sbLinkKey(a);
+      if (last.dropped !== dropped) read.dropped++;
+    }
+  }
+  last.dropped = dropped;
+  return [
+    {
+      text: node.text,
+      ...(has('bold') ? { strong: true } : {}),
+      ...(has('italic') ? { em: true } : {}),
+      ...(has('code') ? { code: true } : {}),
+      ...(link ? { link } : {})
+    }
+  ];
+}
+
+/** A picture in Storyblok's rich text as an image block, where its address can be fetched. */
+function sbImage(n: SbNode): RichImageBlock | null {
+  const a = sbAttrs(n);
+  const url = pictureAddress(a.src);
+  if (!url) return null;
+  return {
+    type: 'image',
+    assetId: `${TEXT_IMAGE}${url}`,
+    alt: typeof a.alt === 'string' ? a.alt : '',
+    ...(typeof a.title === 'string' && a.title.trim() ? { caption: a.title } : {})
+  };
+}
+
+/**
+ * Lines of words as blocks of `type`, the lines joined with a space, and a picture among them a block of its own where it
+ * stands, ending the words before it: a paragraph's runs, or a quote's paragraphs.
+ */
+function sbInline(lines: SbNode[][], type: 'p' | 'blockquote', read: LinkRead, depth: number, out: RichBlock[]) {
+  let spans: RichSpan[] = [];
+  const flush = () => {
+    const clean = cleanSpans(spans);
+    if (clean.length) out.push({ type, spans: clean });
+    spans = [];
+  };
+  lines.forEach((nodes, i) => {
+    if (i) spans.push({ text: ' ' });
+    const last = {};
+    for (const k of nodes) {
+      const img = sbType(k) === 'image' ? sbImage(k) : null;
+      if (img) {
+        flush();
+        out.push(img);
+      } else {
+        // One run at a time: a node with very many runs would pass more arguments than a call can take.
+        for (const span of sbSpans(k, read, depth + 1, last)) spans.push(span);
+      }
+    }
+  });
+  flush();
+}
+
+/** A Storyblok list as list blocks: its items, and each list inside an item a block one level deeper after it. */
+function sbList(list: SbNode, depth: number, read: LinkRead, out: RichBlock[]) {
+  const type = sbType(list) === 'ordered_list' ? 'ol' : 'ul';
+  let items: RichSpan[][] = [];
+  const flush = () => {
+    if (items.length) out.push({ type, items, ...(depth ? { depth } : {}) });
+    items = [];
+  };
+  for (const item of sbKids(list)) {
+    if (!item || typeof item !== 'object' || sbType(item) !== 'list_item') continue;
+    const own = sbKids(item).filter((k) => !isSbList(k));
+    const nested = sbKids(item).filter(isSbList);
+    // An item's paragraphs as one line, joined with a space. One with no words that holds a list keeps its place, so the
+    // list stays under it rather than the item before (cleanBlocks keeps it for the list that follows).
+    const spans = cleanSpans(own.flatMap((k, i) => [...(i ? [{ text: ' ' }] : []), ...sbSpans(k, read, depth + 1)]));
+    if (spans.length || (nested.length && depth < MAX_DEPTH)) items.push(spans);
+    for (const k of nested) {
+      flush();
+      if (depth < MAX_DEPTH) sbList(k, depth + 1, read, out);
+    }
+  }
+  flush();
+}
+
+const SB_HEADINGS: Record<number, 'h2' | 'h3' | 'h4'> = { 1: 'h2', 2: 'h2', 3: 'h3', 4: 'h4', 5: 'h4', 6: 'h4' };
+
+/**
+ * A Storyblok Richtext field's document as an entry's text: paragraphs, headings, quotes, lists with the lists inside
+ * them, blocks of code, web links, and pictures at their address on its asset CDN, each a block of its own where the
+ * editor puts it inside a paragraph or a quote. A table is a line a row. A block of the author's own components inside
+ * the text (`blok`) and a rule are left out.
+ */
+export function storyblokRichText(value: unknown, read: LinkRead = { dropped: 0 }): RichText {
+  if (!isStoryblokRichText(value)) return [];
+  const blocks: RichBlock[] = [];
+  const walk = (nodes: SbNode[], depth: number) => {
+    if (depth > MAX_DEPTH) return;
+    for (const n of nodes) {
+      if (!n || typeof n !== 'object') continue;
+      const type = sbType(n);
+      if (type === 'paragraph') sbInline([sbKids(n)], 'p', read, depth, blocks);
+      else if (type === 'heading') {
+        const level = Math.floor(sourceNumber(sbAttrs(n).level) || 2);
+        blocks.push({ type: SB_HEADINGS[Math.min(6, Math.max(1, level))]!, spans: cleanSpans(sbSpans(n, read, depth)) });
+      } else if (type === 'blockquote')
+        sbInline(
+          sbKids(n).map((k) => (sbType(k) === 'paragraph' ? sbKids(k) : [k])),
+          'blockquote',
+          read,
+          depth + 1,
+          blocks
+        );
+      else if (isSbList(n)) sbList(n, 0, read, blocks);
+      else if (type === 'code_block') {
+        const text = sbKids(n)
+          .map((k) => (sbType(k) === 'text' && typeof k.text === 'string' ? k.text : sbType(k) === 'hard_break' ? '\n' : ''))
+          .join('');
+        const lang = sourceText(sbAttrs(n).class).match(/^language-([\w+#.-]{1,40})$/)?.[1];
+        if (text) blocks.push({ type: 'pre', spans: [{ text }], ...(lang ? { lang } : {}) });
+      } else if (type === 'image') {
+        const img = sbImage(n);
+        if (img) blocks.push(img);
+      } else if (type === 'table') {
+        // Each row a line, its cells one after another, as Contentful's, and a cell's paragraphs joined with a space. A
+        // row with nothing in it is no line.
+        for (const row of sbKids(n)) {
+          const cells = sbKids(row).map((c) =>
+            cleanSpans(
+              sbKids(c).flatMap((k, i) => [...(i && sbType(k) === 'paragraph' ? [{ text: ' ' }] : []), ...sbSpans(k, read, depth + 2)])
+            )
+          );
+          if (!cells.some((c) => c.length)) continue;
+          const spans = cells.flatMap((c, i) => (i ? [{ text: ' · ' }, ...c] : c));
+          blocks.push({ type: 'p', spans: cleanSpans(spans) });
+        }
+      } else if (type !== 'blok' && type !== 'horizontal_rule') walk(sbKids(n), depth + 1);
+    }
+  };
+  walk(sbKids(value as SbNode), 0);
+  return cleanBlocks(blocks.filter((b) => !('spans' in b) || b.spans.length));
+}
+
 type NotionBlock = { object?: unknown; id?: unknown; type?: unknown; in_trash?: unknown; [kind: string]: unknown };
 type NotionText = {
   type?: unknown;
