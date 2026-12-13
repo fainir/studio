@@ -293,14 +293,14 @@ const PROVIDER_NAMES: Record<SignInProvider, string> = { netlify: 'Netlify', sho
 type CallbackPage = 'not-redirect' | 'rate-limited' | 'malformed' | 'unavailable' | 'used' | 'wrong-shop' | 'expired';
 type PageCopy = Pick<StatusPage, 'title' | 'heading' | 'text' | 'next' | 'icon' | 'tone'>;
 
-const again = (host: string) => `You can close this tab, then start signing in to ${host} again from SiteOrigin Builder.`;
+const again = (host: string) => `You can close this tab, then start signing in to ${host} again from SiteOrigin Studio.`;
 
 /** What each page says: what happened, then what to do now. `host` is the provider's name. */
 const CALLBACK_PAGES: Record<CallbackPage, (host: string) => PageCopy> = {
   'not-redirect': (host) => ({
     title: `${host} sign-in request refused`,
     heading: `This address is only for signing in to ${host}`,
-    text: 'It takes the browser back to SiteOrigin Builder after a sign-in, and has nothing to show on its own.',
+    text: 'It takes the browser back to SiteOrigin Studio after a sign-in, and has nothing to show on its own.',
     next: again(host),
     icon: 'unlink'
   }),
@@ -308,7 +308,7 @@ const CALLBACK_PAGES: Record<CallbackPage, (host: string) => PageCopy> = {
     title: `${host} sign-in paused`,
     heading: `Too many ${host} sign-in attempts`,
     text: 'This network has started more sign-ins than can be taken at once, so nothing was connected.',
-    next: `You can close this tab. Wait a minute, then start signing in to ${host} again from SiteOrigin Builder.`,
+    next: `You can close this tab. Wait a minute, then start signing in to ${host} again from SiteOrigin Studio.`,
     icon: 'clock',
     tone: 'amber'
   }),
@@ -324,7 +324,7 @@ const CALLBACK_PAGES: Record<CallbackPage, (host: string) => PageCopy> = {
     title: `${host} sign-in unavailable`,
     heading: `Signing in to ${host} isn’t available right now`,
     text: 'Something went wrong on SiteOrigin’s side, so nothing was connected.',
-    next: `You can close this tab, then try again in a few minutes from SiteOrigin Builder.`,
+    next: `You can close this tab, then try again in a few minutes from SiteOrigin Studio.`,
     icon: 'alert',
     tone: 'red'
   }),
@@ -332,14 +332,14 @@ const CALLBACK_PAGES: Record<CallbackPage, (host: string) => PageCopy> = {
     title: `${host} sign-in link used`,
     heading: `This ${host} sign-in link was already used`,
     text: 'Each sign-in link works once.',
-    next: `Check your ${host} connection in SiteOrigin Builder. If it isn’t connected, start signing in again there.`,
+    next: `Check your ${host} connection in SiteOrigin Studio. If it isn’t connected, start signing in again there.`,
     icon: 'clock'
   }),
   'wrong-shop': () => ({
     title: 'Shopify sign-in from another store',
     heading: 'This Shopify sign-in came back from a different store',
     text: 'Shopify sent it back from another store address than the one it started with, so nothing was connected.',
-    next: 'You can close this tab, then start signing in again from SiteOrigin Builder with the store’s original myshopify.com address.',
+    next: 'You can close this tab, then start signing in again from SiteOrigin Studio with the store’s original myshopify.com address.',
     icon: 'unlink',
     tone: 'amber'
   }),

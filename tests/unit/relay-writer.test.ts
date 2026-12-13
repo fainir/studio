@@ -235,7 +235,7 @@ describe('what the writer is told about a submission', () => {
       urgeDownload: false
     });
     const received = submissionStatus(record({ state: 'received', receipt: receipt(NOW + 30 * DAY), receivedAt: NOW }), NOW);
-    expect(received.label).toBe('Received in Builder');
+    expect(received.label).toBe('Received in Studio');
     // The mailbox's word, not a receipt the owner signed: the writer is told whose word it is.
     expect(received.detail).toMatch(/^The site’s mailbox reports that/);
     const decided = (decision: 'accept' | 'reject' | 'request-changes') =>

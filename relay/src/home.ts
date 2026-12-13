@@ -33,7 +33,7 @@ export function homePageHtml(origin: string, mark: string): string {
   const steps = [
     {
       title: 'Start a session',
-      text: 'A designer working on a website in SiteOrigin Builder goes live.',
+      text: 'A designer working on a website in SiteOrigin Studio goes live.',
       art: `<div class="art-app">${markImg(18)}<span class="art-bar"></span><span class="art-chip"><span class="dot"></span>Go live</span></div>`
     },
     {
@@ -86,22 +86,22 @@ export function homePageHtml(origin: string, mark: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="${host} is where SiteOrigin Builder’s live sessions run: private invite links to watch a website being designed, live.">
-<title>${host} · SiteOrigin Builder live sessions</title>
+<meta name="description" content="${host} is where SiteOrigin Studio’s live sessions run: private invite links to watch a website being designed, live.">
+<title>${host} · SiteOrigin Studio live sessions</title>
 <link rel="icon" href="${escapeHtml(mark)}" type="image/svg+xml">
 <style>${STYLE}</style>
 </head>
 <body>
 <main class="page">
-<header class="brand">${markImg(28)}<span>SiteOrigin Builder</span></header>
+<header class="brand">${markImg(28)}<span>SiteOrigin Studio</span></header>
 <h1>${host}</h1>
-<p class="lead">SiteOrigin runs this address for SiteOrigin Builder’s live sessions. A designer shares a private link, and the people they invite watch the website being built, live, in their browser. The site you see is the designer’s own.</p>
+<p class="lead">SiteOrigin runs this address for SiteOrigin Studio’s live sessions. A designer shares a private link, and the people they invite watch the website being built, live, in their browser. The site you see is the designer’s own.</p>
 <section class="card" aria-labelledby="how">
 <h2 id="how">How a live session works</h2>
 <ol class="flow" role="list">${flow}</ol>
 </section>
 <ul class="facts" role="list">${facts}</ul>
-<footer class="foot"><p>To report a link that’s being misused, <a href="${CONTACT}">contact SiteOrigin</a> with the whole link. <a href="${SOURCE}">This service’s source code</a> is public. SiteOrigin Builder is a desktop app for building websites, from <a href="${SITEORIGIN}">SiteOrigin</a>.</p></footer>
+<footer class="foot"><p>To report a link that’s being misused, <a href="${CONTACT}">contact SiteOrigin</a> with the whole link. <a href="${SOURCE}">This service’s source code</a> is public. SiteOrigin Studio is a desktop app for building websites, from <a href="${SITEORIGIN}">SiteOrigin</a>.</p></footer>
 </main>
 </body>
 </html>

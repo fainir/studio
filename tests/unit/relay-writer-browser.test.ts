@@ -260,7 +260,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
         204
       );
       await page.reload();
-      await badge(page, 'Received in Builder');
+      await badge(page, 'Received in Studio');
 
       // The owner asks for changes, and the writer reads why.
       const decision = await decisionAbout(world, envelope, 'owner', Date.now());

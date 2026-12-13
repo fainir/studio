@@ -1,4 +1,4 @@
-# The SiteOrigin Builder live session relay: one Worker and one SessionRoom Durable Object per live session.
+# The SiteOrigin Studio live session relay: one Worker and one SessionRoom Durable Object per live session.
 # See README.md. `npm run relay:dev` from the repository root runs it locally on http://127.0.0.1:8787.
 name = "siteorigin-live-relay"
 main = "src/index.ts"

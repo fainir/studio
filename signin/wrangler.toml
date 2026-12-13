@@ -1,4 +1,4 @@
-# The SiteOrigin Builder sign-in Worker: completes OAuth sign-in for hosts whose token exchange needs a client secret
+# The SiteOrigin Studio sign-in Worker: completes OAuth sign-in for hosts whose token exchange needs a client secret
 # (Netlify and Shopify). See README.md. Separate from the live session relay (relay/), with its own domain, secrets and
 # deploy. `npm run signin:dev` from the repository root runs it locally on http://127.0.0.1:8788.
 name = "siteorigin-signin"

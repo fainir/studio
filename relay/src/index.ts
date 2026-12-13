@@ -634,7 +634,7 @@ async function guestPage(request: Request, relay: string, roomId: string): Promi
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
-<title>Live session · SiteOrigin Builder</title>
+<title>Live session · SiteOrigin Studio</title>
 <link rel="icon" href="/_viewer/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/_viewer/viewer.css">
 <script type="module" src="/_viewer/viewer.js"></script>
@@ -690,7 +690,7 @@ async function guestPage(request: Request, relay: string, roomId: string): Promi
 </main>
 <section class="screen" id="screen">
   <div class="screen-inner">
-    <p class="brand"><img class="mark" src="/_viewer/mark.svg" alt="" width="32" height="32">SiteOrigin Builder</p>
+    <p class="brand"><img class="mark" src="/_viewer/mark.svg" alt="" width="32" height="32">SiteOrigin Studio</p>
     <div class="card" id="card">
       <span class="glyph" id="screen-glyph" aria-hidden="true" hidden></span>
       <h1 id="screen-title" tabindex="-1">Join the live session</h1>

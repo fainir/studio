@@ -633,7 +633,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     }
   });
 
-  it('offers a collaborator the invite link for SiteOrigin Builder', async () => {
+  it('offers a collaborator the invite link for SiteOrigin Studio', async () => {
     const s = await scene();
     try {
       await s.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
