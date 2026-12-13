@@ -135,6 +135,8 @@ function recordingNetwork(net: { fetch: Fetch; safeFetch: SafeFetch }) {
      * came, though one then refused for its type or its first bytes (`checkType`, `expect`) is given no status.
      */
     let answeredType: string | undefined;
+    /** Whether `checkType` itself refused that type, which the replay's same type is refused for again. */
+    let typeRefused = false;
     const got = await net.safeFetch(url, {
       ...options,
       checkHop: (to, from) => {
@@ -144,7 +146,9 @@ function recordingNetwork(net: { fetch: Fetch; safeFetch: SafeFetch }) {
       },
       checkType: (type: string) => {
         answeredType = type;
-        return checkType ? checkType(type) : null;
+        const refused = checkType ? checkType(type) : null;
+        typeRefused = !!refused;
+        return refused;
       },
       ...(sink
         ? {
@@ -171,8 +175,14 @@ function recordingNetwork(net: { fetch: Fetch; safeFetch: SafeFetch }) {
     };
     if (!got.ok) {
       // A reply refused for what it is (an SVG or a HEIC where a sync takes neither) passed the status check first, so it
-      // was a success. The replay answers it with its type and no body, which is refused again; none of it was used.
-      if (got.code === 'unsupported-content' && answeredType !== undefined) {
+      // was a success. The replay answers it with its type and no body, which is refused again, for its type or, where
+      // the caller takes no empty file (a picture), for its first bytes; none of it was used. A caller that takes an
+      // empty file (a CSV) would read the stand-in as one, so its refused reply is kept as no reply at all.
+      if (
+        got.code === 'unsupported-content' &&
+        answeredType !== undefined &&
+        (typeRefused || (options.expect !== undefined && !options.expect.includes('empty')))
+      ) {
         log[at] = chain({ status: 200, responseHeaders: { 'content-type': answeredType }, bytes: Buffer.alloc(0) });
         return got;
       }

@@ -257,8 +257,12 @@ describe('planning a sync', () => {
     expect([...plan.incomplete]).toEqual(['1']);
     const id1 = syncedEntryId('people', '1', () => false);
     const id2 = syncedEntryId('people', '2', () => false);
-    // Stamped with the pictures left out and its record's hash, which no record's hash can be.
-    const stamped = `${INCOMPLETE}${createHash('sha256').update('url:https://cdn.example/lost.png').digest('hex').slice(0, 16)}:${recordHash(records[0])}`;
+    // Stamped with the pictures left out, the collection's fields and its record's hash, which no record's hash can be.
+    const without = createHash('sha256')
+      .update(JSON.stringify([['url:https://cdn.example/lost.png'], s.collections.team.settings.fields]))
+      .digest('hex')
+      .slice(0, 16);
+    const stamped = `${INCOMPLETE}${without}:${recordHash(records[0])}`;
     expect(plan.provenance[id1].contentHash).toBe(stamped);
     expect(plan.provenance[id2].contentHash).toBe(recordHash(records[1]));
     const assets = new Map([['url:https://cdn.example/good.png', 'img_good']]);
@@ -284,6 +288,17 @@ describe('planning a sync', () => {
     expect([...still.missing]).toEqual(['url:https://cdn.example/lost.png']);
     expect([...still.incomplete]).toEqual(['1']);
     expect(planIsEmpty(still)).toBe(true);
+    // Another picture left out as well: what its entry holds changes, so it is written again.
+    const worse = planSourceSync(s, s.sources!.people, records, LATER, new Set([...missing, 'url:https://cdn.example/good.png']));
+    expect(worse.updates.map((u) => u.record.externalId)).toEqual(['1']);
+    expect(worse.provenance[id1].contentHash).not.toBe(stamped);
+    // The same picture left out, but a field of the collection changed since (a default, a cell made optional), which an
+    // entry without its picture is written by: written again too.
+    const edited = structuredClone(s);
+    edited.collections.team.settings.fields!.photo = { ...edited.collections.team.settings.fields!.photo, label: 'Portrait' };
+    const refielded = planSourceSync(edited, edited.sources!.people, records, LATER, missing);
+    expect(refielded.updates.map((u) => u.record.externalId)).toEqual(['1']);
+    expect(refielded.unchanged).toBe(1);
     const again = planSourceSync(s, s.sources!.people, records, LATER);
     expect(again.updates.map((u) => u.record.externalId)).toEqual(['1']);
     expect(again.unchanged).toBe(1);

@@ -34,10 +34,10 @@ import { sourceSyncRefusal } from '@engine/sources';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { createSyncRunner, syncFailureMessage, type SyncRunner } from '../../../src/main/sources/client';
 import { createFetchImage, SYNC_PICTURES } from '../../../src/main/sources/fetch-image';
-import { recordImages } from '../../../src/main/sources/protocol';
+import { imageKey, recordImages } from '../../../src/main/sources/protocol';
 import { INCOMPLETE } from '../../../src/main/sources/reconcile';
 import type { SecretStore } from '../../../src/main/sources/secrets';
-import { readSecretNames, syncSource, type SyncDeps, type SyncSession } from '../../../src/main/sources/sync';
+import { fieldKinds, readSecretNames, syncSource, type SyncDeps, type SyncSession } from '../../../src/main/sources/sync';
 import { COLLECTION, importImage, inProcessWorker, NAME, SOURCE } from '../../../scripts/import-corpus/sync-rig';
 import { CORPUS, type CorpusReplay, type ReplayOutcome, type ReplayVariant } from './import-corpus';
 import { crashed, HarnessFailure, READ_LIMIT_MS } from './import-harness';
@@ -305,14 +305,20 @@ export async function replayChecker(entry: CorpusReplay, dir = join(CORPUS, entr
     ).toEqual([...new Set(again)].sort());
   };
 
-  /** The pictures shown by the records whose entries in `state` were written without one (#5636), by their addresses. */
+  /**
+   * The pictures shown by the records whose entries in `state` were written without one (#5636), by their addresses:
+   * each picture once, at the first address it is shown at, read with the collection's fields as the worker reads them.
+   */
   const incompletePictures = (state: ProjectState): string[] => {
     const reply = worker.replies.at(-1);
     if (!reply?.ok) return [];
     const entries = entriesOf(state);
-    return reply.records
-      .filter((r) => entries.get(r.externalId)?.source?.contentHash?.startsWith(INCOMPLETE))
-      .flatMap((r) => recordImages(r).flatMap((img) => (img.url ? [img.url] : [])));
+    const kinds = fieldKinds(state, COLLECTION);
+    const urls = new Map<string, string>();
+    for (const r of reply.records)
+      if (entries.get(r.externalId)?.source?.contentHash?.startsWith(INCOMPLETE))
+        for (const img of recordImages(r, kinds)) if (img.url && !urls.has(imageKey(img))) urls.set(imageKey(img), img.url);
+    return [...urls.values()];
   };
 
   /** A new project, synced from the baseline: check 1, and how many entries it made. */
@@ -395,7 +401,8 @@ export async function replayChecker(entry: CorpusReplay, dir = join(CORPUS, entr
   const lastChanged = () => {
     const at = replay.capture('changed.json').findLastIndex((x) => {
       const type = Object.entries(x.response.headers ?? {}).find(([h]) => h.toLowerCase() === 'content-type')?.[1] ?? '';
-      return x.response.status >= 200 && x.response.status < 300 && !/^image\//i.test(type);
+      // A picture refused for what it is is kept with its type and no body (recorder.ts), which is no page of records.
+      return x.response.status >= 200 && x.response.status < 300 && x.response.body !== undefined && !/^image\//i.test(type);
     });
     if (at < 0) throw new HarnessFailure(`${label}’s changed.json has no page of records to add a fault to.`);
     return at;

@@ -175,13 +175,19 @@ export function planSourceSync(
   const stamp = (entryId: string, externalId: string, hash: string) =>
     (plan.provenance[entryId] = { sourceId: source.id, externalId, syncedAt, contentHash: hash });
   /**
-   * What a record's entry is stamped with: its hash, or, written without a picture, the pictures left out and its hash,
-   * so a sync that finds the same pictures still left out of the same record leaves its entry as it is.
+   * What a record's entry is stamped with: its hash, or, written without a picture, the pictures left out, the
+   * collection's fields as they were (a field's default, or a cell made optional, changes what an entry without the
+   * picture holds) and its hash, so a sync that finds the same pictures still left out of the same record, for the same
+   * fields, leaves its entry as it is.
    */
   const stampOf = (r: NormalizedRecord, hash: string): string => {
     const lost = [...new Set(recordImages(r, kinds).map(imageKey))].filter((k) => missing.has(k)).sort();
     if (!lost.length) return hash;
-    return `${INCOMPLETE}${createHash('sha256').update(lost.join('\n')).digest('hex').slice(0, 16)}:${hash}`;
+    const without = createHash('sha256')
+      .update(JSON.stringify([lost, c.settings.fields ?? {}]))
+      .digest('hex')
+      .slice(0, 16);
+    return `${INCOMPLETE}${without}:${hash}`;
   };
   /** The pictures a record shows that this sync left out, said again however its entry is planned. */
   const noteLost = (r: NormalizedRecord) => {
