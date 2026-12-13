@@ -344,7 +344,13 @@ describe('connecting a collection to an external source', () => {
 
     // Still in draft: said again, and nothing written.
     const still = await syncSource(deps, 'team-cms');
-    expect(still).toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 2, missingPictures: { titles: ['Ana Ruiz'] } });
+    expect(still).toMatchObject({
+      ok: true,
+      created: 0,
+      updated: 0,
+      unchanged: 2,
+      missingPictures: { count: 2, records: 1, titles: ['Ana Ruiz'] }
+    });
     expect(fetched).toHaveLength(1);
 
     // Published: the pictures come, in her text and as her featured picture, and nothing is said.
