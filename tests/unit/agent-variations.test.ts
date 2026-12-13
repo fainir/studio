@@ -202,7 +202,9 @@ describe('Try variations (#5176)', () => {
     // The request and a reply saying where the variations are join the conversation it was asked in.
     const asked = made.conversation!.messages;
     expect(asked.map((m) => m.role)).toEqual(['user', 'assistant']);
-    expect(asked[1].result?.summary).toMatch(/Trying 3 variations/);
+    expect(asked[1].result?.summary).toBe('Requested 3 variations. Each has its own chat and design.');
+    expect(asked[1].result?.variationIds).toEqual(made.variations!.map((v) => v.conversationId));
+    expect((await env.orch.readConversation(parent)).conversation.messages).toEqual(asked);
     // Each is a conversation of its own, not opened: the author stays where they were.
     expect(env.orch.conversation?.id).toBe(parent);
     expect(new Set(made.variations!.map((v) => v.conversationId)).size).toBe(3);
@@ -224,8 +226,12 @@ describe('Try variations (#5176)', () => {
     expect(hero(env.session.state).props.heading).toBe(original);
     expect(env.session.state.site.name).toBe('Edited meanwhile');
     expect(await env.headingOf(parent)).toBe(original);
-    for (const v of made.variations!) {
-      const ended = (await env.orch.readConversation(v.conversationId)).conversation.messages.at(-1)!;
+    for (const [i, v] of made.variations!.entries()) {
+      const messages = (await env.orch.readConversation(v.conversationId)).conversation.messages;
+      expect(messages[1].result?.variationIds).toBeUndefined();
+      expect(messages[2].text).toContain(`Variation ${i + 1} of 3.`);
+      expect(messages[2].text).toContain('Change only this branch.');
+      const ended = messages.at(-1)!;
       expect(ended.result?.status).toBe('completed');
       // A variation's change is its branch's: nothing on the site to undo.
       expect(ended.result?.canUndo).toBe(false);
@@ -671,6 +677,30 @@ describe('Design direction branches (#5179)', () => {
     expect(again).toEqual({ ok: true, branches: [{ directionId: ids[0], conversationId: child, existing: true }] });
     expect(env.adapters.length).toBe(left);
     expect((await env.orch.loadConversations()).list.filter((c) => c.lineage?.directionId === ids[0])).toHaveLength(1);
+  });
+
+  it('opens existing directions but never sends a new design brief after the project enters Content mode', async () => {
+    const env = await setup();
+    const { parent, reply, ids } = await proposed(env);
+    env.adapters.push(takes(env.session.state, 'Quiet take', null));
+    const first = await env.orch.branchDirections(parent, reply, [ids[0]]);
+    const child = first.branches![0].conversationId;
+    await until(() => !env.orch.busy, 'the first variation to end');
+    expect((await env.session.setEditingMode('content')).ok).toBe(true);
+    const left = (await env.orch.loadConversations()).list.map((c) => c.id);
+    const existing = { directionId: ids[0], conversationId: child, existing: true };
+    expect(await env.orch.branchDirections(parent, reply, [ids[0]])).toEqual({ ok: true, branches: [existing] });
+    expect(await env.orch.branchDirections(parent, reply, [ids[1]])).toEqual({
+      ok: false,
+      message: expect.stringContaining('Content mode')
+    });
+    expect(await env.orch.branchDirections(parent, reply, ids)).toEqual({
+      ok: true,
+      branches: [existing],
+      message: expect.stringContaining('Content mode')
+    });
+    expect((await env.orch.loadConversations()).list.map((c) => c.id)).toEqual(left);
+    expect(env.orch.busy).toBe(false);
   });
 
   it('compares all: the branches missing are made from one design, beside the one made before', async () => {

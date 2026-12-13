@@ -1,0 +1,234 @@
+{
+  "type": "@webflow/XscpData",
+  "payload": {
+    "nodes": [
+      {
+        "_id": "50fa5f66-4b51-672e-3712-57c3b559979a",
+        "type": "RichText",
+        "tag": "div",
+        "classes": [],
+        "children": [
+          "b57c0ed1-d5df-9c8f-668a-1122c0c9a5ee",
+          "27f4e4d3-aa0b-fef9-1cf1-1a811ce621c3"
+        ],
+        "data": {
+          "rich": true,
+          "tag": "div",
+          "slot": "",
+          "displayName": "",
+          "attr": {
+            "id": ""
+          },
+          "xattr": [],
+          "search": {
+            "exclude": false
+          },
+          "visibility": {
+            "conditions": [],
+            "keepInHtml": {
+              "tag": "False",
+              "val": {}
+            }
+          }
+        }
+      },
+      {
+        "_id": "b57c0ed1-d5df-9c8f-668a-1122c0c9a5ee",
+        "type": "Paragraph",
+        "tag": "p",
+        "classes": [],
+        "children": [
+          "f1e9a71c-a122-9c4a-e730-77ff5226578c"
+        ],
+        "data": {
+          "displayName": "",
+          "attr": {
+            "id": ""
+          },
+          "xattr": [],
+          "search": {
+            "exclude": false
+          },
+          "visibility": {
+            "conditions": [],
+            "keepInHtml": {
+              "tag": "False",
+              "val": {}
+            }
+          }
+        }
+      },
+      {
+        "_id": "f1e9a71c-a122-9c4a-e730-77ff5226578c",
+        "text": true,
+        "v": "The garden is at the end of Hill Lane, past the allotments. It is open to everyone on Saturday mornings, and to members whenever the shed is unlocked."
+      },
+      {
+        "_id": "27f4e4d3-aa0b-fef9-1cf1-1a811ce621c3",
+        "type": "Figure",
+        "tag": "figure",
+        "classes": [],
+        "children": [
+          "3db44d10-e73a-1a56-4303-cbf88bbca3ea"
+        ],
+        "data": {
+          "figure": {
+            "type": "image",
+            "align": ""
+          },
+          "displayName": "",
+          "attr": {
+            "id": ""
+          },
+          "xattr": [],
+          "search": {
+            "exclude": false
+          },
+          "visibility": {
+            "conditions": [],
+            "keepInHtml": {
+              "tag": "False",
+              "val": {}
+            }
+          }
+        }
+      },
+      {
+        "_id": "3db44d10-e73a-1a56-4303-cbf88bbca3ea",
+        "type": "Block",
+        "tag": "div",
+        "classes": [],
+        "children": [
+          "b1dbc0e6-8e3c-08c6-e740-f3c0abd3c2e1"
+        ],
+        "data": {
+          "tag": "div",
+          "text": false,
+          "displayName": "",
+          "attr": {
+            "id": ""
+          },
+          "xattr": [],
+          "search": {
+            "exclude": false
+          },
+          "visibility": {
+            "conditions": [],
+            "keepInHtml": {
+              "tag": "False",
+              "val": {}
+            }
+          }
+        }
+      },
+      {
+        "_id": "b1dbc0e6-8e3c-08c6-e740-f3c0abd3c2e1",
+        "type": "Image",
+        "tag": "img",
+        "classes": [],
+        "children": [],
+        "data": {
+          "attr": {
+            "src": "https://cdn.prod.website-files.com/6b1da6b7482c0305b55d33cf/6b1dabdaa4355289515b918d_beds.jpeg",
+            "alt": "The six raised beds",
+            "width": "auto",
+            "height": "auto",
+            "loading": "auto",
+            "id": ""
+          },
+          "img": {
+            "id": "6b1dabdaa4355289515b918d"
+          },
+          "srcsetDisabled": false,
+          "sizes": [],
+          "displayName": "",
+          "xattr": [],
+          "search": {
+            "exclude": false
+          },
+          "visibility": {
+            "conditions": [],
+            "keepInHtml": {
+              "tag": "False",
+              "val": {}
+            }
+          }
+        }
+      }
+    ],
+    "styles": [],
+    "assets": [
+      {
+        "cdnUrl": "https://cdn.prod.website-files.com/6b1da6b7482c0305b55d33cf/6b1dabdaa4355289515b918d_beds.jpeg",
+        "siteId": "6b1da6b7482c0305b55d33cf",
+        "width": 1280,
+        "isHD": false,
+        "height": 720,
+        "fileName": "6b1dabdaa4355289515b918d_beds.jpeg",
+        "createdOn": "2026-12-12T20:17:30.195Z",
+        "origFileName": "beds.jpeg",
+        "fileHash": "cee7f904cd3ccb3a881d0e92e0a7377e",
+        "translationLoading": false,
+        "variants": [
+          {
+            "s3Url": "https://s3.amazonaws.com/webflow-prod-assets/6b1da6b7482c0305b55d33cf/6b1dabdaa4355289515b918d_beds-p-500.jpeg",
+            "origFileName": "beds-p-500.jpeg",
+            "fileName": "6b1dabdaa4355289515b918d_beds-p-500.jpeg",
+            "format": "jpeg",
+            "width": 500,
+            "size": 4751,
+            "quality": 100,
+            "cdnUrl": "https://daks2k3a4ib2z.cloudfront.net/6b1da6b7482c0305b55d33cf/6b1dabdaa4355289515b918d_beds-p-500.jpeg",
+            "_id": "6b1dabdb4fd354cf30fb2fdb"
+          },
+          {
+            "s3Url": "https://s3.amazonaws.com/webflow-prod-assets/6b1da6b7482c0305b55d33cf/6b1dabdaa4355289515b918d_beds-p-800.jpeg",
+            "origFileName": "beds-p-800.jpeg",
+            "fileName": "6b1dabdaa4355289515b918d_beds-p-800.jpeg",
+            "format": "jpeg",
+            "width": 800,
+            "size": 8915,
+            "quality": 100,
+            "cdnUrl": "https://daks2k3a4ib2z.cloudfront.net/6b1da6b7482c0305b55d33cf/6b1dabdaa4355289515b918d_beds-p-800.jpeg",
+            "_id": "6b1dabdb4fd354cf30fb2fdc"
+          },
+          {
+            "origFileName": "beds-p-1080.jpeg",
+            "fileName": "6b1dabdaa4355289515b918d_beds-p-1080.jpeg",
+            "format": "jpeg",
+            "width": 1080,
+            "size": 12495,
+            "quality": 100,
+            "error": "FILESIZE_EXCEEDS_CAP",
+            "_id": "6b1dabdb4fd354cf30fb2fdd"
+          }
+        ],
+        "mimeType": "image/jpeg",
+        "isFromWellKnownFolder": false,
+        "s3Url": "https://s3.amazonaws.com/webflow-prod-assets/6b1da6b7482c0305b55d33cf/6b1dabdaa4355289515b918d_beds.jpeg",
+        "_id": "6b1dabdaa4355289515b918d",
+        "updatedOn": "2026-12-12T20:17:31.091Z",
+        "fileSize": 11433,
+        "localizedSettings": {}
+      }
+    ],
+    "ix1": [],
+    "ix2": {
+      "interactions": [],
+      "events": [],
+      "actionLists": []
+    },
+    "expandUserComponents": false
+  },
+  "meta": {
+    "droppedLinks": 0,
+    "dynBindRemovedCount": 0,
+    "dynListBindRemovedCount": 0,
+    "paginationRemovedCount": 0,
+    "universalBindingsRemovedCount": 0,
+    "unlinkedSymbolCount": 0,
+    "codeComponentsRemovedCount": 0,
+    "richTextComponentsStripped": false,
+    "sourceSiteId": "6b1da6b7482c0305b55d33cf"
+  }
+}

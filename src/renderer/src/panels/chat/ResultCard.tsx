@@ -19,6 +19,7 @@ import {
 import { type ChatMessage } from '@shared/api';
 import { api, getState, setState, toast, useStore } from '../../store';
 import { comparable, openComparison } from '../../lib/theme-rebuild';
+import { branchReadNote } from '../../lib/canvas-branch';
 import { SWITCH_LABEL, openSwitch, placementRef } from '../../lib/switch-placements';
 import { instancesOf } from '@engine/tree';
 import { isRemoteShell } from '../../lib/remote-session';
@@ -39,6 +40,7 @@ import {
 import { summaryNow, turnState } from '@shared/turns';
 import { PROVIDER_BILLING_URLS } from '@shared/links';
 import { TurnPictures } from '../../components/TurnPictures';
+import { Tooltip } from '../../components/Tooltip';
 import { CopyText } from '../../components/CopyText';
 import { Facts } from '../../components/ui';
 import { summaryOf, outcome, TokenCount } from './turn';
@@ -56,8 +58,8 @@ import { DesignDirections } from './DesignDirections';
 export function ResultCard({
   m,
   recipient,
-  undoable,
-  reviewEntry,
+  undoable: newest,
+  reviewEntry: reviewStep,
   latest,
   canCompose,
   onUndo,
@@ -80,7 +82,7 @@ export function ResultCard({
   onReview: (entryId: string, items?: string[]) => void;
   onContinue?: () => void;
   onRetry?: () => void;
-  /** The note Continue and Try again are read with: what goes with them, when that is news to the model. */
+  /** The note Continue and Resend now are read with: what goes with them, when that is news to the model. */
   continueNote?: string;
   /** Continue's words, when the request it carries on reaches further than the composer does now. */
   continueLabel?: string;
@@ -88,6 +90,19 @@ export function ResultCard({
 }) {
   const history = useStore((s) => s.snapshot?.history);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
+  const owner = useStore((s) => s.snapshot?.designOwner);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const chat = useStore((s) => s.conversation?.id);
+  const forks = useContext(TurnForkContext);
+  // A copied reply has the original run ID. Its diff is still useful here, but only the chat that made
+  // the change can take it back, and only while its design is on the canvas.
+  const entry = history?.entries.find((e) => e.source === 'ai' && !!m.runId && e.runId === m.runId);
+  const entryId = entry?.id;
+  const elsewhere = entry?.branch && (entry.branch !== chat || entry.branch !== owner) ? entry.branch : undefined;
+  const reading = useStore((s) => (elsewhere ? branchReadNote(s.snapshot) : null));
+  const original = elsewhere && forks?.source?.(elsewhere);
+  const undoable = newest && !elsewhere && !readOnly;
+  const reviewEntry = elsewhere ? undefined : reviewStep;
   // The turn as it was said, and where its change stands now: History's to say, however it was undone or redone.
   const turn = turnState(m, history)!;
   /** The turn's History step, when it changed components in place: they are pictured before and after it (#3477). */
@@ -108,7 +123,13 @@ export function ResultCard({
   // was asked from first: read from the request, and carried into the comparison too.
   // Not for a live session's guest, whose grant may not reach every placement and who can't undo the host's history.
   const canSwitch = useStore(
-    (s) => canCompare && !!rebuilt && !!s.snapshot && !isRemoteShell(s) && instancesOf(s.snapshot.state, rebuilt.from).length > 0
+    (s) =>
+      canCompare &&
+      !!rebuilt &&
+      !!s.snapshot &&
+      !s.snapshot.readOnly &&
+      !isRemoteShell(s) &&
+      instancesOf(s.snapshot.state, rebuilt.from).length > 0
   );
   const startOf = () => {
     const conv = getState().conversation;
@@ -123,7 +144,7 @@ export function ResultCard({
   const resultText = summaryOf({ ...r, summary: summaryNow(turn) });
   // Only the conversation's latest turn is ever continued, so only it is told how. What Undo keeps once later changes
   // came after it is said too, beside the way to review it (issue 164).
-  const note = standingNote(m, history, latest) ?? reviewNote(m, history, latest, !!reviewEntry);
+  const note = standingNote(m, history, latest) ?? (elsewhere || readOnly ? undefined : reviewNote(m, history, latest, !!reviewEntry));
   const reviewId = useId();
   const head = outcome(r);
   const steps = m.activities ?? [];
@@ -151,7 +172,6 @@ export function ResultCard({
   /** The files the turn made (#1926): kept however its changes ended, so offered whatever became of them. */
   const files = storedGeneratedFiles(r.files);
   /** The turn's own History step, while History holds it: its changes are listed from it, each to open and undo (#4549). */
-  const entryId = useStore((s) => s.snapshot?.history?.entries.find((e) => e.source === 'ai' && !!m.runId && e.runId === m.runId)?.id);
   const rowsShown = !!entryId && !!workspaceKey && !!m.runId && r.canUndo && !undone;
   // A turn that could be undone whose History step has aged out keeps its changes listed, and says its way back went.
   const lostUndo = !rowsShown && !undone && undoDropped(m, history);
@@ -178,7 +198,13 @@ export function ResultCard({
   // What the final checks found, said beside the outcome so a finished turn never reads cleaner than it was.
   // Once project history holds a turn as undone, that is its outcome; what it reported stays below as its record. Its
   // check counts are left off the header, since they describe changes that are no longer there.
-  const shown = reverted ? { icon: <RotateCcw />, label: 'Changes undone' } : head;
+  const variations = Array.isArray(r.variationIds) && r.variationIds.length ? r.variationIds : null;
+  const compare = variations && forks?.comparison?.(m.id, variations);
+  const shown = reverted
+    ? { icon: <RotateCcw />, label: 'Changes undone' }
+    : variations
+      ? { icon: <Columns2 />, label: 'Design variations' }
+      : head;
   const qualifiers = (
     reverted
       ? []
@@ -212,23 +238,35 @@ export function ResultCard({
         .filter(Boolean)
         .join(', ')
     : passes.length
-      ? `${passes.length} ${passes.length === 1 ? 'check' : 'checks'} passed`
+      ? `${passes.length} ${passes.length === 1 ? 'check' : 'checks'}`
       : '';
+  const passed = !exceptions && passes.length > 0;
+  const stepsText = steps.length ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : '';
   const checkCount = issues.length + unverified.length + passes.length;
   // A failed, stopped or undone turn can be tried again from its original request, while there is a composer to write in.
-  // Not beside Open billing: rewording the request cannot add credit, and Try again sends it once there is some.
-  const retryable = (failedOrStopped || reverted) && canCompose && !billingUrl;
+  // Not beside Open billing: rewording the request cannot add credit, and Resend now sends it once there is some.
+  // An edit the AI reported but never applied is recorded as no changes with an issue. Give it a way back to
+  // the draft too, without offering another request on a clean inspection or a read-only answer.
+  const unapplied = r.status === 'no-changes' && !r.ask && !r.needs && !m.guest && issues.length > 0;
+  const retryable = (failedOrStopped || reverted || unapplied) && canCompose && !billingUrl;
   const retry = () => putRequestBack(m);
   // Copy is for what the AI wrote: not the app's own words for a request stopped before it said anything, and not an
   // undone turn's report until it is opened.
   const stockStop = r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim());
   const copyable = !!resultText.trim() && !stockStop && (!reverted || showReport);
   // Every settled turn offers Fork from here at its foot (#5173), once the chat offers forking at all.
-  const forkable = !!useContext(TurnForkContext) && !m.guest;
+  const forkable = !!forks && !m.guest;
   // An older card whose only way on is to try again keeps that on its last row, quietly, rather than a footer of its own.
   // Undo all is in the list of the turn's changes, while it is shown (#4549).
   const footUndo = r.canUndo && undoable && !rowsShown;
   const inlineRetry = quiet && retryable && !footUndo && !reviewEntry && !repair && !onContinue && !onRetry && !edition;
+  const editRequest = retryable && (
+    <Tooltip label="Edit and try again" state="Review the original request before sending">
+      <button className={inlineRetry ? 'btn btn-sm btn-ghost turn-retry' : 'btn btn-sm'} onClick={() => void retry()}>
+        <Pencil /> Edit and try again
+      </button>
+    </Tooltip>
+  );
   return (
     <div className={`result-card ${r.status}${quiet ? ' settled' : ''}${reverted ? ' reverted' : ''}`}>
       <div className="result-head">
@@ -291,6 +329,11 @@ export function ResultCard({
             <div className="result-summary">
               <Md text={resultText} />
             </div>
+            {compare && (
+              <button type="button" className="link-btn" onClick={compare}>
+                Compare these variations
+              </button>
+            )}
             {!reverted && note && (
               <p id={reviewId} className="result-standing">
                 {note}
@@ -330,6 +373,34 @@ export function ResultCard({
                 changes={r.changes}
                 conflicted={r.status === 'conflicted'}
                 latest={undoable}
+                sourceNote={
+                  elsewhere &&
+                  (original ? (
+                    <>
+                      {reading ? 'These changes are from another chat.' : 'To undo, switch to the original design.'}{' '}
+                      <Tooltip
+                        label="Open original chat"
+                        state={
+                          reading
+                            ? `Read “${original.title}” without switching designs.`
+                            : `Switch to “${original.title}” to review its changes.`
+                        }
+                      >
+                        <button className="link-btn" type="button" onClick={original.open}>
+                          Open original chat
+                        </button>
+                      </Tooltip>
+                    </>
+                  ) : elsewhere === chat ? (
+                    reading ? (
+                      'The canvas is showing a different design.'
+                    ) : (
+                      'To undo, put this conversation’s design on the canvas first.'
+                    )
+                  ) : (
+                    'These changes belong to another conversation.'
+                  ))
+                }
                 onUndoTurn={() => onUndo(m.runId!)}
                 onReview={onReview}
               />
@@ -410,12 +481,17 @@ export function ResultCard({
               <button
                 ref={stepsToggle}
                 className="reply-toggle"
+                aria-label={[passed ? `${checksText} passed` : checksText, stepsText].filter(Boolean).join(', ')}
                 aria-expanded={open}
                 aria-controls={stepsId}
                 onClick={() => setOpen(!open)}
               >
                 <span className="reply-label">
-                  {[checksText, steps.length ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(', ')}
+                  {passed && <Check aria-hidden="true" className="turn-check-mark" />}
+                  {checksText}
+                  {passed && <span className="turn-check-word"> passed</span>}
+                  {checksText && stepsText ? ', ' : ''}
+                  {stepsText}
                 </span>
                 <ChevronDown className="caret" aria-hidden="true" />
               </button>
@@ -429,13 +505,7 @@ export function ResultCard({
               </span>
             )}
             {/* An older card's way back has a row of its own under the rest, and comes after it in the keyboard's order too. */}
-            {inlineRetry && (
-              <span className="turn-retry-row">
-                <button className="btn btn-sm btn-ghost turn-retry" onClick={() => void retry()}>
-                  <Pencil /> Edit and try again
-                </button>
-              </span>
-            )}
+            {inlineRetry && <span className="turn-retry-row">{editRequest}</span>}
           </div>
         )}
         {open && (
@@ -534,9 +604,11 @@ export function ResultCard({
           {/* The same request again, once the setup is fixed: nothing to retype. It too is sent at once, so it is read
               with the same note as Continue. */}
           {onRetry && (
-            <button className="btn btn-sm" onClick={onRetry} aria-describedby={continueNote}>
-              <RefreshCw /> Try again
-            </button>
+            <Tooltip label="Resend now" state="Send the original request again and keep your current draft">
+              <button className="btn btn-sm" onClick={onRetry} aria-describedby={continueNote}>
+                <RefreshCw /> Resend now
+              </button>
+            </Tooltip>
           )}
           {footUndo && (
             <button className="btn btn-sm" onClick={() => onUndo(m.runId!)}>
@@ -549,11 +621,7 @@ export function ResultCard({
               <History /> Review in history
             </button>
           )}
-          {retryable && (
-            <button className="btn btn-sm" onClick={() => void retry()}>
-              <Pencil /> Edit and try again
-            </button>
-          )}
+          {editRequest}
         </div>
       )}
     </div>

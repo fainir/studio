@@ -78,6 +78,15 @@ try {
     'What would you like to change?',
     'a new message is an edit unless the author chooses Ask'
   );
+  assert.match(await log().innerText(), /Edit this page/);
+  await message().fill('Where do I edit the studio hours?');
+  await log().getByRole('button', { name: 'Ask without making changes' }).click();
+  await eventually(async () => assert.ok(await message().evaluate((ta) => ta === document.activeElement)));
+  assert.equal(await message().getAttribute('placeholder'), 'What would you like to know?');
+  assert.equal(await message().inputValue(), 'Where do I edit the studio hours?');
+  await log().getByRole('button', { name: 'Switch to Edit' }).click();
+  assert.equal(await message().inputValue(), 'Where do I edit the studio hours?');
+  assert.equal(posts().length, 0);
   await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
   await win.getByRole('menuitemradio', { name: /^Ask/ }).click();
   assert.equal(await message().getAttribute('placeholder'), 'What would you like to know?');

@@ -286,6 +286,11 @@ export type SyncReply =
       droppedLinks?: DroppedLinks;
       /** The records whose text was cut to fit an entry (#5577). */
       cutText?: CutText;
+      /**
+       * The pictures left out for a reason of their own (#5636), by identity (imageKey): each was wanted, and none is
+       * among `images`. The records that show one are written without it.
+       */
+      missingImages?: string[];
       /** The source answered `304 Not Modified` to the request's `conditional` (#4558): no records, nothing read. */
       notModified?: true;
       /** The validators of a sync read with one request (#4558), to send on the next. */

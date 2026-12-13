@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { BookOpen, CircleAlert, CircleCheck, CircleDashed, CircleStop, Info, TriangleAlert } from 'lucide-react';
 import { type ChatActivity, type ChatMessage } from '@shared/api';
+import { storedDirections } from '@shared/design-directions';
 import { checksOf } from '../../lib/result';
 import { Tooltip } from '../../components/Tooltip';
 
@@ -76,12 +77,16 @@ export function TokenCount({ usage }: { usage: NonNullable<NonNullable<ChatMessa
 }
 
 /** How a finished turn is headed: one icon and one word per outcome, never color alone. */
-export function outcome(r: Pick<NonNullable<ChatMessage['result']>, 'status' | 'ask' | 'incomplete' | 'versionsSaved'>) {
+export function outcome(r: Pick<NonNullable<ChatMessage['result']>, 'status' | 'ask' | 'incomplete' | 'versionsSaved' | 'directions'>) {
   // A question read the site and could not change it, which is what its heading says.
   if (r.ask && r.status === 'no-changes') return { icon: <BookOpen />, label: 'Answered, site unchanged' };
   if (r.status === 'no-changes' && r.incomplete) return { icon: <CircleDashed />, label: 'Not finished' };
   // A saved version changes nothing in the site, and is no change to undo: the card says what it did (#1406).
   if (r.status === 'no-changes' && r.versionsSaved?.length) return { icon: <CircleCheck />, label: 'Version saved, site unchanged' };
+  if (r.status === 'no-changes' && r.directions) {
+    const count = storedDirections(r.directions).length;
+    if (count) return { icon: <CircleCheck />, label: `${count} ${count === 1 ? 'direction' : 'directions'} proposed` };
+  }
   switch (r.status) {
     case 'completed':
       return { icon: <CircleCheck />, label: 'Completed' };

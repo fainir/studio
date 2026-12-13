@@ -6,9 +6,11 @@ import { applyOperations } from '@pipeline/apply';
 import { grantsWider, type ChatContext, type ChatMessage } from '@shared/api';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import {
+  canReturnToDraftTarget,
   chatContextFor,
   codeDesign,
   composerScope,
+  draftTarget,
   editScope,
   requestTarget,
   retryView,
@@ -23,11 +25,42 @@ import {
 } from '../../src/renderer/src/lib/chatTarget';
 import { NEW_STUDIO } from '@shared/studio';
 import { continueContext } from '../../src/renderer/src/lib/result';
-import { scopeOf } from '../../src/renderer/src/panels/chat/scope';
+import { editPrompt, scopeOf } from '../../src/renderer/src/panels/chat/scope';
 import { workspaceStarters } from '@shared/chatSuggestions';
 import { makeInstance } from '@engine/install';
 import { P, prop } from '@catalogue/dsl';
 import { foundationDesign, type DesignSpec } from './fixtures/packs';
+
+describe('the empty composer describes what an edit can reach', () => {
+  const page = { component: null };
+  const details = { shell: null, openNoun: 'essay', contentOnly: false, partOnly: false, boundary: null };
+
+  it('distinguishes local changes, shared selections and a component edited everywhere from Whole site', () => {
+    expect(editPrompt('page', page, details)[0]).toBe('Edit this page');
+    expect(editPrompt('selection', page, details)[0]).toContain('selected element');
+    expect(editPrompt('selection', page, { ...details, boundary: 'Hero' })[1]).toContain('only to this copy');
+    expect(editPrompt('selection', page, { ...details, partOnly: true })[1]).toContain('this part');
+    for (const shell of ['shared header', 'shared footer']) {
+      const [title, reach] = editPrompt('selection', page, { ...details, shell });
+      expect(title).toContain(shell);
+      expect(reach).toContain('every page');
+    }
+    const studio = { component: { id: 'hero', name: 'Hero' } };
+    expect(editPrompt('selection', studio, details)[0]).toContain('everywhere');
+    expect(editPrompt('site', studio, details)[0]).toContain('component everywhere');
+    expect(editPrompt('wide', studio, details)[0]).toBe('Edit the whole site');
+  });
+
+  it('names one entry, the collection layout, and the limits of Content mode', () => {
+    const post = { ...page, post: { collectionId: 'essays', entryId: 'one', title: 'Light' } };
+    expect(editPrompt('page', post, details)[0]).toBe('Edit this essay');
+    expect(editPrompt('wide', post, details)[0]).toBe('Edit the whole site');
+    const template = { collectionId: 'essays', name: 'Essays' };
+    expect(editPrompt('page', { ...page, template }, details)[1]).toContain('every entry');
+    expect(editPrompt('page', { ...page, template: { ...template, archive: true } }, details)[1]).toContain('listing page');
+    expect(editPrompt('site', page, { ...details, contentOnly: true })[1]).toContain('Content mode protects the design');
+  });
+});
 
 /**
  * A hero a theme built in the editor: a heading in a content area another design can be placed in. Foundation's own
@@ -86,6 +119,33 @@ function project() {
 }
 
 const enabled = { page: true, scope: 'selection' as const };
+
+describe('an edit draft left behind on the canvas', () => {
+  it('compares element IDs even when labels match, and only offers a return to that element while it exists', () => {
+    const { state, home } = project();
+    const page = state.pages[home];
+    const scope = (nodeId: string) =>
+      composerScope(state, {
+        pageId: home,
+        selection: { owner: { kind: 'page', id: home }, nodeId, instancePath: [] },
+        definitionMode: null
+      });
+    const first = page.rootIds[0];
+    const original = draftTarget(scope(first), 'selection', 'Heading');
+    expect(canReturnToDraftTarget(state, original)).toBe(true);
+    expect(draftTarget(scope(first), 'selection', 'New name').key).toBe(original.key);
+    expect(draftTarget(scope(page.rootIds[1]), 'selection', 'Heading').key).not.toBe(original.key);
+    const whole = draftTarget(scope(first), 'site', 'Whole site');
+    expect(whole.pageId).toBeUndefined();
+    expect(canReturnToDraftTarget(state, whole)).toBe(false);
+    const pageOnly = draftTarget(scope(first), 'page', 'Home');
+    expect(canReturnToDraftTarget(state, pageOnly)).toBe(true);
+    delete page.nodes[first];
+    expect(canReturnToDraftTarget(state, original)).toBe(false);
+    delete state.pages[home];
+    expect(canReturnToDraftTarget(state, pageOnly)).toBe(false);
+  });
+});
 const user = (id: string, context?: ChatContext): ChatMessage => ({
   id,
   role: 'user',

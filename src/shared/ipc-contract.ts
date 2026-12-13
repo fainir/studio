@@ -283,6 +283,15 @@ const localWorkspaceState = shape({
   rightWidth: opt(num),
   aiOpen: opt(bool),
   chatDrafts: opt(recordOf(str)),
+  chatDraftSettings: opt(
+    recordOf(
+      shape({
+        mode: oneOf('edit', 'ask'),
+        pageOnly: opt(oneOf(true)),
+        target: opt(shape({ key: str, label: str, designId: opt(str), pageId: opt(str), selection: opt(elementRef) }))
+      })
+    )
+  ),
   chatImages: opt(recordOf(strings)),
   chatTextFiles: opt(recordOf(arrayOf(shape({ id: str, name: str, text: str })))),
   chatSiteGrants: opt(recordOf(oneOf(true))),

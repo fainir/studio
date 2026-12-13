@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { ComponentDefinition, PartVariable } from '@shared/types';
+import type { ComponentDefinition, PartVariable, SplitHandle } from '@shared/types';
 import {
+  handleParts,
+  handleShown,
   handlesOn,
   handlesProblems,
+  offeredVariables,
+  variantsMatch,
   carriedVariables,
   declaredVariables,
   isVariableKey,
@@ -11,6 +15,7 @@ import {
   partVariable,
   partVariablesProblems,
   snapVariable,
+  splitList,
   variableKey,
   variableValueProblem,
   withoutVariables
@@ -56,6 +61,19 @@ const hero = (over: Partial<ComponentDefinition> = {}): ComponentDefinition =>
     ],
     ...over
   }) as ComponentDefinition;
+
+/**
+ * Alternating rows in code: each item of the list shows its copy beside its picture, and the list's own part, shown
+ * once, declares the share every row's copy takes (#5623).
+ */
+const alternating = (): ComponentDefinition => {
+  const def = hero();
+  def.properties = { ...def.properties, items: { type: 'list', label: 'Rows', itemLabel: 'Row', fields: {}, default: [] } as never };
+  def.parts.cardCopy = { nodeId: 'cardCopy', label: 'Row copy', list: 'items' };
+  def.parts.cardPicture = { nodeId: 'cardPicture', label: 'Row picture', list: 'items' };
+  def.handles = [{ ...(def.handles![0] as SplitHandle), between: ['cardCopy', 'cardPicture'] }];
+  return def;
+};
 
 /** The hero with one part's variable declaration changed. */
 const declaring = (v: unknown, name = 'copyShare'): ComponentDefinition => {
@@ -227,6 +245,19 @@ describe('handles: a canvas control bound to a part variable', () => {
     expect(handlesProblems(hero({ handles: undefined }))).toEqual([]);
   });
 
+  it('takes a split between two parts repeated for each item of the same list, its variable on a part shown once (#5623)', () => {
+    const def = alternating();
+    expect(handlesProblems(def)).toEqual([]);
+    expect(splitList(def, def.handles![0] as SplitHandle)).toBe('items');
+    expect(splitList(hero(), hero().handles![0] as SplitHandle)).toBeUndefined();
+    // Its variable still belongs to one part outside the list, so every row keeps the same proportion.
+    const onRow = alternating();
+    onRow.parts.cardCopy = { ...onRow.parts.cardCopy, variables: { copyShare: SPLIT } };
+    onRow.parts.container = { ...onRow.parts.container, variables: undefined };
+    onRow.handles = [{ ...(onRow.handles![0] as SplitHandle), part: 'cardCopy' }];
+    expect(handlesProblems(onRow)[0]).toMatch(/sets copyShare on part "cardCopy", which is repeated for each item of a list/);
+  });
+
   it('refuses a split it could not draw or that would fight the parts’ own columns', () => {
     const fighting = hero();
     fighting.parts.figure = { ...fighting.parts.figure, styleControls: ['columnSpan'] };
@@ -256,7 +287,7 @@ describe('handles: a canvas control bound to a part variable', () => {
     stringControls.parts.figure = { ...stringControls.parts.figure, styleControls: 'columnSpan' as never };
     expect(() => handlesProblems(stringControls)).not.toThrow();
     const cases: Array<[ComponentDefinition, RegExp]> = [
-      [split({ kind: 'edge' }), /handle 1 is of kind "edge"; a handle is a "split"/],
+      [split({ kind: 'slider' }), /handle 1 is of kind "slider"; a handle is a "split" or an "edge"/],
       [split({ label: '' }), /has no label/],
       [split({ of: 1 }), /divides by 1; "of" is a whole number from 2 to 24/],
       [split({ of: 12.5 }), /"of" is a whole number/],
@@ -276,7 +307,48 @@ describe('handles: a canvas control bound to a part variable', () => {
       [split({ between: ['content', 'content'] }), /needs "between": two different parts/],
       [split({ between: ['content', 'nope'] }), /needs "between": two different parts/],
       [split({ between: ['root', 'figure'] }), /splits the root part/],
-      [split({ between: ['content', 'card'] }), /splits part "card", which is repeated for each item of a list/],
+      [
+        split({ between: ['content', 'card'] }),
+        /splits part "card", which is repeated for each item of a list, from part "content", which is shown once/
+      ],
+      [
+        split({ between: ['card', 'content'] }),
+        /splits part "card", which is repeated for each item of a list, from part "content", which is shown once/
+      ],
+      [
+        (() => {
+          const def = alternating();
+          def.parts.cardPicture = { ...def.parts.cardPicture, list: 'tabs' };
+          return def;
+        })(),
+        /splits parts "cardCopy" and "cardPicture", which are repeated for the items of different lists/
+      ],
+      [
+        (() => {
+          const def = alternating();
+          def.parts.cardCopy = { ...def.parts.cardCopy, list: 'rows' };
+          def.parts.cardPicture = { ...def.parts.cardPicture, list: 'rows' };
+          return def;
+        })(),
+        /splits parts "cardCopy" and "cardPicture", repeated for "rows", which is not one of the component's list properties/
+      ],
+      [
+        // Both rules broken: the columns are named first.
+        (() => {
+          const def = alternating();
+          def.parts.cardPicture = { ...def.parts.cardPicture, list: 'tabs', styleControls: ['columnSpan'] };
+          return def;
+        })(),
+        /splits part "cardPicture", which declares columnSpan/
+      ],
+      [
+        (() => {
+          const def = alternating();
+          def.parts.cardPicture = { ...def.parts.cardPicture, styleControls: ['columnStart'] };
+          return def;
+        })(),
+        /splits part "cardPicture", which declares columnStart/
+      ],
       [fighting, /splits part "figure", which declares columnSpan: the two would fight over its columns/],
       [split({ axis: 'y' }), /has "axis", which a split does not take/],
       [
@@ -287,6 +359,217 @@ describe('handles: a canvas control bound to a part variable', () => {
       [hero({ handles: {} as never }), /handles must be a list of at most 8/]
     ];
     for (const [def, reason] of cases) expect(handlesProblems(def)[0], String(reason)).toMatch(reason);
+  });
+});
+
+describe('variables and handles by layout (#5625)', () => {
+  /** The hero with two layouts and two densities, its split and its variable belonging to the options given. */
+  const layered = (variable?: unknown, handle?: unknown): ComponentDefinition => {
+    const def = hero({
+      variantAxes: {
+        layout: {
+          label: 'Layout',
+          default: 'split',
+          options: { split: { label: 'Split' }, stack: { label: 'Stack' }, wide: { label: 'Wide' } }
+        },
+        // Its default is not its first option, so a reading that takes the first is caught.
+        density: { label: 'Density', default: 'roomy', options: { tight: { label: 'Tight' }, roomy: { label: 'Roomy' } } }
+      }
+    });
+    def.parts.container = {
+      ...def.parts.container,
+      variables: { copyShare: { ...SPLIT, ...(variable === undefined ? {} : { variants: variable as never }) } }
+    };
+    if (handle !== undefined) def.handles = [{ ...def.handles![0], variants: handle as never }];
+    return def;
+  };
+
+  it('holds where the placement shows one of the options listed on every axis named, its default where it names none', () => {
+    const def = layered({ layout: ['split', 'wide'] });
+    expect(variantsMatch(def, undefined, { layout: 'stack' })).toBe(true);
+    expect(variantsMatch(def, { layout: ['split', 'wide'] }, undefined)).toBe(true);
+    expect(variantsMatch(def, { layout: ['split', 'wide'] }, { layout: 'wide' })).toBe(true);
+    expect(variantsMatch(def, { layout: ['split', 'wide'] }, { layout: 'stack' })).toBe(false);
+    expect(variantsMatch(def, { layout: ['stack'] }, {})).toBe(false);
+    expect(variantsMatch(def, { density: ['roomy'] }, {})).toBe(true);
+    expect(variantsMatch(def, { density: ['tight'] }, {})).toBe(false);
+    // Every axis named, together: the first failing is enough, whichever it is.
+    expect(variantsMatch(def, { layout: ['split'], density: ['tight'] }, { layout: 'split' })).toBe(false);
+    expect(variantsMatch(def, { layout: ['stack'], density: ['roomy'] }, {})).toBe(false);
+    // Named by none at all: every placement.
+    expect(variantsMatch(def, {}, { layout: 'stack' })).toBe(true);
+    // A default naming none of the axis's options shows its first, as the site does.
+    const stray = layered();
+    stray.variantAxes!.layout.default = 'splti';
+    expect(variantsMatch(stray, { layout: ['split'] }, {})).toBe(true);
+    expect(variantsMatch(def, { layout: ['split'], density: ['tight'] }, { layout: 'split', density: 'tight' })).toBe(true);
+    // An axis the component doesn't have never holds.
+    expect(variantsMatch(def, { tone: ['dark'] }, {})).toBe(false);
+  });
+
+  it('holds where the option can’t be known only if every option of its axis is listed', () => {
+    const def = layered();
+    const bound = { layout: { $prop: 'layout' } as never };
+    expect(variantsMatch(def, { layout: ['split', 'wide'] }, bound)).toBe(false);
+    expect(variantsMatch(def, { layout: ['split', 'stack', 'wide'] }, bound)).toBe(true);
+    // Bound to UI state as much as to a property.
+    expect(variantsMatch(def, { layout: ['split', 'wide'] }, { layout: { $state: 'open' } as never })).toBe(false);
+    expect(variantsMatch(def, { layout: ['split', 'stack', 'wide'] }, { layout: { $state: 'open' } as never })).toBe(true);
+    // A code placement still naming an option the component no longer has is given nothing: the code's own fallback.
+    expect(variantsMatch(def, { layout: ['split'] }, { layout: 'gone' })).toBe(false);
+    expect(variantsMatch(def, { layout: ['split', 'stack', 'wide'] }, { layout: 'gone' })).toBe(true);
+    // A managed design shows the axis default for one.
+    expect(variantsMatch({ ...def, kind: 'managed' }, { layout: ['split'] }, { layout: 'gone' })).toBe(true);
+  });
+
+  it('offers a variable only where its options hold, and declares it everywhere', () => {
+    const def = layered({ layout: ['split'] });
+    expect(partVariablesProblems(def)).toEqual([]);
+    expect(offeredVariables(def, 'container', { layout: 'split' }).map(([k]) => k)).toEqual(['var:copyShare']);
+    expect(offeredVariables(def, 'container', { layout: 'stack' })).toEqual([]);
+    expect(offeredVariables(layered(), 'container', { layout: 'stack' }).map(([k]) => k)).toEqual(['var:copyShare']);
+    // Still declared: written into the page, carried by a swap, and told to the assistant with its options.
+    expect(partVariable(def, 'container', 'var:copyShare')).toBeDefined();
+    expect(liveVariables(def, 'container', { base: { 'var:copyShare': 6 } })).toEqual({ base: { '--hero-split': 6 } });
+    expect(carriedVariables(def, def, 'container', { base: { 'var:copyShare': 6 } })).toEqual({
+      styles: { base: { 'var:copyShare': 6 } },
+      dropped: []
+    });
+    expect(declaredVariables(def)?.container['var:copyShare']).toMatchObject({ variants: { layout: ['split'] } });
+  });
+
+  it('draws a handle only where both its own options and its variable’s hold', () => {
+    const def = layered({ layout: ['split', 'wide'] }, { density: ['roomy'] });
+    expect(handlesProblems(def)).toEqual([]);
+    const h = def.handles![0] as SplitHandle;
+    expect(handleShown(def, h, {})).toBe(true);
+    expect(handleShown(def, h, { layout: 'wide' })).toBe(true);
+    expect(handleShown(def, h, { layout: 'stack' })).toBe(false);
+    expect(handleShown(def, h, { layout: 'split', density: 'tight' })).toBe(false);
+    expect(handleShown(layered(), layered().handles![0], { layout: 'stack' })).toBe(true);
+    // Its own condition on more than one axis, each read.
+    const both = layered(undefined, { layout: ['split'], density: ['roomy'] });
+    expect(handleShown(both, both.handles![0], {})).toBe(true);
+    expect(handleShown(both, both.handles![0], { density: 'tight' })).toBe(false);
+    expect(handleShown(both, both.handles![0], { layout: 'wide' })).toBe(false);
+  });
+
+  it('refuses options the component doesn’t have, on a variable or a handle, and a handle its variable never shares', () => {
+    // What the component lacks: refused, yet a project holding one still reads the declaration (Project health reports
+    // it), offering it on no placement and writing what placements saved.
+    const missing: Array<[unknown, RegExp]> = [
+      [{ shape: ['round'] }, /names the variant axis "shape", which the component does not have/],
+      [{ layout: ['grid'] }, /names the layout "grid", which the component does not have/],
+      [{ layout: ['split'], shape: ['round'] }, /names the variant axis "shape"/],
+      [{ layout: ['split', 'grid'] }, /names the layout "grid"/]
+    ];
+    // Misshapen: no declaration this app reads at all.
+    const misshapen: Array<[unknown, RegExp]> = [
+      [{ layout: [] }, /lists no options of its "layout" axis/],
+      [{ layout: 'split' }, /lists no options of its "layout" axis/],
+      [{ layout: ['split', 3] }, /lists no options of its "layout" axis/],
+      [{ density: ['roomy'], layout: ['split', 'split'] }, /lists an option of its "layout" axis twice/],
+      [['split'], /has "variants" that is not a record of variant axes/]
+    ];
+    for (const [variants, reason] of [...missing, ...misshapen]) {
+      expect(partVariablesProblems(layered(variants))[0], String(reason)).toMatch(reason);
+      expect(handlesProblems(layered(undefined, variants))[0], String(reason)).toMatch(reason);
+    }
+    for (const [variants] of missing) {
+      const def = layered(variants);
+      expect(partVariable(def, 'container', 'var:copyShare'), JSON.stringify(variants)).toBeDefined();
+      expect(offeredVariables(def, 'container', { layout: 'split' })).toEqual([]);
+      expect(handleShown(def, def.handles![0], { layout: 'split' })).toBe(false);
+      expect(liveVariables(def, 'container', { base: { 'var:copyShare': 6 } })).toEqual({ base: { '--hero-split': 6 } });
+    }
+    for (const [variants] of misshapen) expect(partVariable(layered(variants), 'container', 'var:copyShare')).toBeUndefined();
+    // A split of a part a hand edit damaged is refused, never thrown over.
+    const damaged = layered();
+    (damaged.parts as Record<string, unknown>).figure = null;
+    expect(handlesProblems(damaged)[0]).toMatch(/needs "between": two different parts/);
+    // An empty record names no option: every layout, as without one.
+    expect(partVariablesProblems(layered({}))).toEqual([]);
+    expect(handlesProblems(layered({}, {}))).toEqual([]);
+    expect(offeredVariables(layered({}), 'container', { layout: 'stack' })).toHaveLength(1);
+    expect(handlesProblems(layered({ layout: ['split'] }, { layout: ['stack', 'wide'] }))[0]).toMatch(
+      /belongs to layout options that copyShare does not, so no placement would show it/
+    );
+    expect(handlesProblems(layered({ layout: ['split'] }, { layout: ['split', 'wide'] }))).toEqual([]);
+  });
+});
+
+describe('handles: an edge, one side of a part bound to a variable', () => {
+  const RISE: PartVariable = {
+    css: '--hero-rise',
+    kind: 'number',
+    label: 'Panel overlap',
+    min: -2,
+    max: 6,
+    step: 0.5,
+    default: 0,
+    presets: [{ value: 3, label: 'Deep' }]
+  };
+  /** The hero with its copy rising over the picture by a variable of its own, and an edge for its top. */
+  const rising = (edge: Record<string, unknown> = {}, more: Partial<ComponentDefinition> = {}): ComponentDefinition => {
+    const def = hero(more);
+    def.parts.content = { ...def.parts.content, variables: { panelRise: RISE } };
+    def.handles = [
+      ...(def.handles ?? []),
+      { kind: 'edge', label: 'Panel overlap', part: 'content', variable: 'panelRise', edge: 'top', grows: 'up', ...edge } as never
+    ];
+    return def;
+  };
+
+  it('takes one side of a part, on either axis, bound to any variable the part declares, beside a split', () => {
+    expect(handlesProblems(rising())).toEqual([]);
+    expect(handlesProblems(rising({ edge: 'right', grows: 'left' }))).toEqual([]);
+    expect(handlesProblems(rising({ edge: 'bottom', grows: 'down' }))).toEqual([]);
+    // The side of another part than the one the variable is set on: a rail whose width its row's columns set.
+    expect(handlesProblems(rising({ edgePart: 'figure', edge: 'left', grows: 'right' }))).toEqual([]);
+    expect(handlesOn(rising(), 'content').map((h) => h.kind)).toEqual(['split', 'edge']);
+    expect(handlesOn(rising({ edgePart: 'figure' }), 'figure').map((h) => h.kind)).toEqual(['split', 'edge']);
+    expect(handlesOn(rising(), 'figure').map((h) => h.kind)).toEqual(['split']);
+    expect(handleParts(rising({ edgePart: 'figure' }).handles![1])).toEqual(['content', 'figure']);
+    expect(handleParts(rising().handles![1])).toEqual(['content']);
+  });
+
+  it('refuses an edge it could not draw', () => {
+    const listed = rising();
+    listed.parts.card = { ...listed.parts.card, variables: { cardRise: { ...RISE, css: '--card-rise' } } };
+    const cases: Array<[ComponentDefinition, RegExp]> = [
+      [rising({ edge: 'middle' }), /handle 2 \(Panel overlap\) drags the side "middle"; "edge" is "top", "bottom", "left" or "right"/],
+      [rising({ grows: 'left' }), /grows "left"; a drag across its top side grows "up" or "down"/],
+      [rising({ edge: 'left', grows: 'up' }), /grows "up"; a drag across its left side grows "left" or "right"/],
+      [rising({ edge: 'bottom', grows: 'right' }), /grows "right"; a drag across its bottom side grows "up" or "down"/],
+      [rising({ edge: 'right', grows: 'down' }), /grows "down"; a drag across its right side grows "left" or "right"/],
+      [rising({ grows: undefined }), /grows undefined/],
+      [rising({ label: ' ' }), /has no label/],
+      [rising({ of: 12 }), /has "of", which an edge does not take/],
+      [rising({ variable: 'copyShare' }), /binds copyShare, which part "content" does not declare/],
+      [rising({ part: 'root' }), /sets its variable on the root part/],
+      [rising({ edgePart: 'nope' }), /drags a side of the part "nope", which the component does not have/],
+      [rising({ edgePart: 'root' }), /drags a side of the root part/],
+      [rising({ edgePart: 'card' }), /drags a side of part "card", which is repeated for each item of a list/],
+      [
+        (() => {
+          listed.handles![1] = { ...listed.handles![1], part: 'card', variable: 'cardRise' } as never;
+          return listed;
+        })(),
+        /sets cardRise on part "card", which is repeated for each item of a list/
+      ],
+      // One variable, one handle, whatever its kind.
+      [rising({ part: 'container', variable: 'copyShare' }), /handle 2 \(Panel overlap\) binds copyShare, which handle 1 binds too/]
+    ];
+    for (const [def, reason] of cases) expect(handlesProblems(def)[0], String(reason)).toMatch(reason);
+  });
+
+  it('leaves a variable to the next handle where the first that binds it is refused for its own reasons', () => {
+    const def = hero();
+    def.handles = [
+      { ...def.handles![0], of: 1 } as never,
+      { kind: 'edge', label: 'Copy edge', part: 'container', variable: 'copyShare', edge: 'right', grows: 'right' } as never
+    ];
+    expect(handlesProblems(def)).toEqual([expect.stringMatching(/^handle 1 \(Copy and picture\) divides by 1/)]);
   });
 });
 

@@ -53,15 +53,13 @@ const script = (args) => ok('assistant.script', args);
 const TEAL = '#0f766e';
 const CORAL = '#e8590c';
 const PLUM = '#7e22ce';
-const brand = (brandColor) =>
-  script({
-    steps: [
-      // A small model's whole-site run asks for the brand tool first (#5496).
-      { tool: 'request_tools', args: { groups: ['brand'] }, status: 'Getting the brand tool' },
-      { tool: 'update_site_brand', args: { brandColor }, status: 'Changing the brand colour' },
-      { tool: 'finish', args: { message: `The brand colour is ${brandColor} now.` } }
-    ]
-  });
+const brandSteps = (brandColor) => [
+  // A small model's whole-site run asks for the brand tool first (#5496).
+  { tool: 'request_tools', args: { groups: ['brand'] }, status: 'Getting the brand tool' },
+  { tool: 'update_site_brand', args: { brandColor }, status: 'Changing the brand colour' },
+  { tool: 'finish', args: { message: `The brand colour is ${brandColor} now.` } }
+];
+const brand = (brandColor) => script({ steps: brandSteps(brandColor) });
 
 /**
  * The editor's window. Not the session's bound page: a window the app opens for a run's own checks starts on the
@@ -123,13 +121,42 @@ try {
   const rootId = root.conversationId;
   // No branches yet: the chat offers no comparison.
   assert.equal(await page().locator('[data-design-variations-toggle]').count(), 0);
-  const forked = await page().evaluate(async (id) => {
-    const key = (await window.builder.project.snapshot()).workspaceKey;
-    const coastal = await window.builder.ai.forkConversation(id, key, { title: 'Coastal' });
-    const bold = await window.builder.ai.forkConversation(id, key, { title: 'Bold' });
-    return [coastal.id, bold.id];
-  }, rootId);
-  const [coastalId, boldId] = forked;
+  // Make both through the UI, the first from the reply and the next from the conversation menu.
+  // Both copy the same turn, have distinct default names, and leave the original openable.
+  const current = () => page().evaluate(async () => (await window.builder.ai.conversations()).active);
+  // Compare the whole saved transcript. A live reply can still carry optional fields set to undefined.
+  const parent = JSON.parse(JSON.stringify(await current()));
+  const boundary = () => page().locator(`[data-branch-start="${parent.messages.at(-1).id}"]`);
+  const rename = async (title) => {
+    await page().getByRole('button', { name: 'Rename conversation', exact: true }).click();
+    const field = page().getByRole('textbox', { name: 'Conversation name' });
+    await field.fill(title);
+    await field.press('Enter');
+    await eventually(async () => assert.equal(await page().locator('.chat-title').textContent(), title));
+  };
+  await page().getByRole('button', { name: 'Branch from here' }).click();
+  await boundary().getByRole('button', { name: 'Compare designs' }).waitFor();
+  const first = await current();
+  const coastalId = first.id;
+  assert.equal(first.lineage.parentId, rootId);
+  assert.deepEqual(first.messages, parent.messages);
+  await page().getByRole('button', { name: 'Open original chat' }).waitFor();
+  assert.equal(await page().locator('.turn-changes').getByRole('button', { name: /^Undo/ }).count(), 0);
+  await page().locator('.chat-lineage-parent').click();
+  await boundary().waitFor({ state: 'detached' });
+  await page().getByRole('button', { name: 'Conversations and branches' }).click();
+  await page().getByRole('button', { name: 'New branch', exact: true }).click();
+  await boundary().getByRole('button', { name: 'Compare designs' }).waitFor();
+  const second = await current();
+  const boldId = second.id;
+  assert.equal(second.lineage.parentId, rootId);
+  assert.deepEqual(second.messages, parent.messages);
+  assert.notEqual(second.title, first.title);
+  await rename('Bold');
+  await page().getByRole('button', { name: 'Open original chat' }).click();
+  await boundary().waitFor({ state: 'detached' });
+  await page().getByRole('button', { name: 'Undo all' }).waitFor();
+  assert.equal((await current()).id, rootId);
 
   step('the Coastal branch given a design of its own');
   // The branches show under the conversation open now, which they were forked from.
@@ -137,7 +164,8 @@ try {
     .getByRole('button', { name: /^Conversations and branches/ })
     .click();
   await page().locator(`.branch-switcher [data-branch-row="${coastalId}"]`).click();
-  await eventually(async () => assert.equal(await page().locator('.chat-title').textContent(), 'Coastal'));
+  await eventually(async () => assert.equal(await page().locator('.chat-title').textContent(), first.title));
+  await rename('Coastal');
   await wholeSite();
   await brand(CORAL);
   const coastal = await send('Make the brand colour coral');
@@ -441,6 +469,89 @@ try {
   await eventually(async () => assert.equal(heads()[rootId], unpromoted[rootId]));
   assert.equal(await page().locator('.chat-title').textContent(), 'Teal first');
   assert.deepEqual((await page().evaluate(() => window.builder.ai.conversations())).organization.archived, [coastalId]);
+
+  step('reopen the two variations of an earlier request, even after trying another pair');
+  await wholeSite();
+  const pairs = [];
+  for (const [name, first, second] of [
+    ['Cool', '#074f76', '#633e85'],
+    ['Warm', '#a03e15', '#b43472']
+  ]) {
+    await script({ steps: [...brandSteps(first), ...brandSteps(second)] });
+    await message.fill(`${name} brand colors`);
+    const start = await mark();
+    await page().getByRole('button', { name: 'Try variations of this request' }).click();
+    await page().getByRole('menuitem', { name: 'Try 2 variations' }).click();
+    await stage().waitFor();
+    const runs = await eventually(async () => {
+      const started = (await observe({ after: start })).entries.filter((e) => e.type === 'run.started');
+      assert.equal(started.length, 2);
+      return started;
+    });
+    for (const run of runs) assert.equal((await wait(run.runId)).run.status, 'completed');
+    const ids = runs.map((r) => r.conversationId);
+    const reply = (await current()).messages.at(-1);
+    assert.equal(reply.result.summary, 'Requested 2 variations. Each has its own chat and design.');
+    assert.deepEqual(reply.result.variationIds, ids);
+    pairs.push(ids);
+    await toggle.click();
+    await stage().waitFor({ state: 'detached' });
+  }
+  const comparePair = page().getByRole('button', { name: 'Compare these variations' });
+  await eventually(async () => assert.equal(await comparePair.count(), 2));
+  await comparePair.first().click();
+  await stage().waitFor();
+  await eventually(async () =>
+    assert.deepEqual(
+      await stage()
+        .locator('.variations-card')
+        .evaluateAll((els) => els.map((el) => el.getAttribute('data-variation')).sort()),
+      [rootId, ...pairs[0]].sort()
+    )
+  );
+  await toggle.click();
+  assert.equal(await canvasHas(TEAL), true);
+
+  step('a draft over one branch waits for a choice on the same page of another design');
+  const choose = async (id, owner) => {
+    await page().getByRole('button', { name: 'Conversations and branches' }).click();
+    if (owner) await page().locator(`[data-branch-row="${owner}"] [data-branch-canvas]`).waitFor();
+    await page().locator(`.branch-switcher [data-branch-row="${id}"]`).click();
+    await eventually(async () => assert.equal((await current()).id, id));
+    await eventually(async () => assert.equal(await page().locator('.chat-title').textContent(), (await current()).title));
+  };
+  const [blue, purple] = pairs[0];
+  await choose(purple);
+  await page().getByRole('button', { name: 'New conversation', exact: true }).click();
+  await eventually(async () => assert.equal((await current()).messages.length, 0));
+  await rename('Purple refinements');
+  const fresh = (await current()).id;
+  const request = 'Deepen the color of this button';
+  await message.fill(request);
+  await choose(blue, purple);
+  await choose(fresh, blue);
+  const review = page().getByRole('group', { name: 'Choose where to apply this draft' });
+  const useDesign = review.getByRole('button', { name: 'Use current design' });
+  await useDesign.waitFor();
+  await eventually(async () => assert.match(await review.innerText(), /Variation 2: Cool brand colors.*Variation 1: Cool brand colors/));
+  await message.press('Enter');
+  assert.equal(await message.inputValue(), request);
+  assert.equal((await current()).messages.length, 0);
+  assert.equal(await review.evaluate((el) => el === document.activeElement), true);
+  await review.getByRole('button', { name: 'Open original chat' }).click();
+  await eventually(async () => assert.equal((await current()).id, purple));
+  await choose(fresh, purple);
+  await eventually(async () => assert.equal(await message.inputValue(), request));
+  assert.equal(await review.count(), 0);
+  await choose(blue, purple);
+  await choose(fresh, blue);
+  await useDesign.click();
+  assert.equal(await message.inputValue(), request);
+  assert.equal((await current()).messages.length, 0);
+  assert.equal(await review.count(), 0);
+  await choose(blue, blue);
+  await choose(fresh, blue);
+  assert.equal(await review.count(), 0);
 
   assert.deepEqual(session.pageErrors, [], 'no page errors');
   assert.equal((await ok('session.close')).ended, 'quit');

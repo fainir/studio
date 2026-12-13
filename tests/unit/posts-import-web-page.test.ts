@@ -607,3 +607,144 @@ describe('reading the text a browser shows of malformed HTML (#5561)', () => {
     ).rejects.toThrow(EMPTY_PAGE);
   });
 });
+
+/**
+ * The badge Framer adds to the end of every page of a site on its free plan (#5644), as the Framer seed's saved
+ * spring-planting page has it, its styles shortened: a link to Framer whose words are its title, never the author's.
+ */
+const FRAMER_BADGE = `<div id="__framer-badge-container"><!--$--><!--$--><!--$--><a class="framer-6jWyo framer-n0ccwk framer-v-n0ccwk framer-bmpgw8 __framer-badge" data-framer-appear-id="n0ccwk" data-framer-name="Light" data-nosnippet="true" style="will-change:transform;pointer-events:auto;opacity:0.001;transform:translateY(10px)" href="https://www.framer.com" rel="noopener" title="Create a free website with Framer, the website builder loved by startups, designers and agencies."><div class="framer-13yxzio" data-framer-name="Backdrop" style="background-color:rgb(255, 255, 255)"></div><div class="framer-19yaanm" data-framer-name="Content" style="transform:translate(-50%, -50%)"><div class="framer-1kflzx5"><div data-framer-name="Logo" class="framer-hcsc7 framer-e50co" style="transform:translateX(-50%)"></div></div><!--$--><p style="position:absolute;transform:scale(0.001)">Create a free website with Framer, the website builder loved by startups, designers and agencies.</p><div data-framer-name="Text" class="framer-g7oZR framer-1um7t9d"></div><!--/$--></div><div class="framer-j4ugry" data-framer-name="Bottom" style="opacity:0.06"></div><div class="framer-jnuwbw" data-framer-name="Border" style="opacity:0.04"></div></a><!--/$--><!--/$--><!--/$--></div>`;
+
+/** A Framer article page, as the seed's spring-planting is (no `<main>`), with `inside` in its article and `after` past it. */
+const framerArticle = (after: string, inside = '') => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Spring planting at the Hillside garden</title>
+<style>#__framer-badge-container{pointer-events:none;width:100%;display:flex;position:fixed;bottom:0}</style>
+<script type="module" src="https://framerusercontent.com/sites/abc/script_main.mjs"></script>
+</head><body>
+<div id="main" data-framer-generated-page><div class="framer-ga4k2"><header class="framer-d8z5ir"><h3><a href="../">Hillside Notes</a></h3></header>
+<div data-framer-root class="framer-JOR9r"><article class="framer-6e8x2p"><h1 class="framer-text">Spring planting at the Hillside garden</h1>
+<p class="framer-text">The last frost came late this year. The site is made in <a href="https://www.framer.com/">Framer</a>, by us.</p>${inside}
+</article></div></div></div><div id="overlay"></div>${after}
+</body></html>`;
+
+describe('leaving out the badge Framer adds to every page (#5644)', () => {
+  const read = async (html: string) =>
+    (await readWebPage(html, 'https://sparkly-decisions-965422.framer.app/blog/spring-planting', {})).pages![0];
+  const BADGE_WORDS = /Create a free website with Framer/;
+  /** The author's own link to Framer, in every `framerArticle`: never left out for where it goes. */
+  const AUTHOR_LINK = { text: 'Framer', link: { type: 'url', target: 'https://www.framer.com/' } };
+  const framerLinks = (body: RichText) => linksIn(body).filter((l) => /framer\.com/.test(JSON.stringify(l.link)));
+
+  it('brings an article page’s own text and links without Framer’s badge', async () => {
+    const page = await read(framerArticle(FRAMER_BADGE));
+    const text = richTextToPlain(page.body);
+    expect(text).toContain('Spring planting at the Hillside garden');
+    expect(text).toContain('The last frost came late this year.');
+    expect(text).not.toMatch(BADGE_WORDS);
+    expect(framerLinks(page.body)).toEqual([AUTHOR_LINK]);
+    // Nothing is said of it: it was never the page's own.
+    expect(page.notes).toEqual([]);
+  });
+
+  it('leaves it out wherever it is, whatever shows it, and by its container or its own class', async () => {
+    // The container alone, holding nothing of the link's class; the link alone, in no container.
+    const container = (style = '') =>
+      `<div id="__framer-badge-container"${style}><p>Create a free website with Framer</p><div><div></div></div></div>`;
+    const link = (style = '') => `<a class="__framer-badge" href="https://www.framer.com"${style}>Create a free website with Framer</a>`;
+    for (const html of [
+      // Inside the article.
+      framerArticle('', FRAMER_BADGE),
+      // By either mark alone, and shown by its own style, `!important` too.
+      framerArticle(container()),
+      framerArticle(link()),
+      framerArticle(container(' style="display:flex !important"')),
+      framerArticle(link(' style="display:block !important"'))
+    ]) {
+      const page = await read(html);
+      const text = richTextToPlain(page.body);
+      expect(text, html).toContain('The last frost came late this year.');
+      expect(text, html).not.toMatch(BADGE_WORDS);
+      expect(framerLinks(page.body), html).toEqual([AUTHOR_LINK]);
+    }
+    // In a page's `<main>`, which is read alone and whole.
+    const main = await read(
+      `<html><body><main><p>The last frost came late this year.</p>${FRAMER_BADGE}</main><footer><p>Outside the main.</p></footer></body></html>`
+    );
+    expect(richTextToPlain(main.body)).toBe('The last frost came late this year.');
+    expect(framerLinks(main.body)).toEqual([]);
+  });
+
+  it('never takes a `<main>` the badge holds for the page’s', async () => {
+    const text = async (html: string) => {
+      const page = await read(html);
+      expect(framerLinks(page.body), html).toEqual([]);
+      return richTextToPlain(page.body);
+    };
+    // The page's text is then its body, the badge and its `<main>` left out of it, however deep in it, past an element
+    // of its own name closed before it.
+    expect(
+      await text(
+        '<body><article><p>Author text</p></article><div id="__framer-badge-container"><main><a href="https://www.framer.com">Made in Framer</a></main></div></body>'
+      )
+    ).toBe('Author text');
+    expect(
+      await text(
+        '<body><article><p>Author text</p></article><div id="__framer-badge-container"><div></div><main>Made in Framer</main></div></body>'
+      )
+    ).toBe('Author text');
+    expect(
+      await text(
+        '<body><article><p>Author text</p></article><div class="badge-wrap"><a class="__framer-badge" href="https://www.framer.com"><div><main>Made in Framer</main></div></a></div></body>'
+      )
+    ).toBe('Author text');
+    // A mark on a picture, which holds nothing, hides no badge after it.
+    expect(
+      await text(
+        '<body><img class="__framer-badge" src="x.png"><article><p>Author text</p></article><div id="__framer-badge-container"><main>Made in Framer</main></div></body>'
+      )
+    ).toBe('Author text');
+    // One beside it, or after a marked paragraph, which a `<main>` ends (its end tag after is one of its own), is still
+    // the page's text alone.
+    expect(await text(`<body><nav>Menu</nav><main><p>Author text</p></main>${FRAMER_BADGE}</body>`)).toBe('Author text');
+    expect(await text(`<body><nav>Menu</nav>${FRAMER_BADGE}<main><p>Author text</p></main><div><p>Footer</p></div></body>`)).toBe(
+      'Author text'
+    );
+    expect(await text('<body><nav>Menu</nav><p class="__framer-badge"><main><p>Author text</p></main></p></body>')).toBe('Author text');
+    // A hidden element is no platform's: which `<main>` is the page's is told as before (#5395), whatever ends it.
+    for (const html of [
+      '<body><ul><li><ul><li hidden>Mobile</ul><main>Author text</main></li></ul><footer>Footer</footer></body>',
+      '<body><table hidden><main>Author text</main></table><footer>Footer</footer></body>',
+      '<body><svg><g><g style="display:none"/><foreignObject><main>Author text</main></foreignObject></g></svg><footer>Footer</footer></body>'
+    ])
+      expect(await text(html), html).toBe('Author text');
+  });
+
+  it('keeps what only looks like it, and what follows it', async () => {
+    const page = await read(
+      framerArticle(
+        `${FRAMER_BADGE}<div id="__framer-badge-container-note" class="not__framer-badge __framer-badges"><p>Written after the badge.</p></div>`
+      )
+    );
+    const text = richTextToPlain(page.body);
+    expect(text).toContain('Written after the badge.');
+    expect(text).not.toMatch(BADGE_WORDS);
+    // One left open in the article ends with the article, as a browser ends it: what follows comes in.
+    const open = richTextToPlain(
+      (
+        await read(
+          framerArticle(
+            '<p>Written after the article.</p>',
+            '<div id="__framer-badge-container"><a class="__framer-badge" href="https://www.framer.com">Create a free website with Framer'
+          )
+        )
+      ).body
+    );
+    expect(open).toContain('Written after the article.');
+    expect(open).not.toMatch(BADGE_WORDS);
+  });
+
+  it('says a page whose only words are the badge has nothing to bring', async () => {
+    await expect(
+      readWebPage(`<html><body><div id="main"></div>${FRAMER_BADGE}</body></html>`, 'https://x.framer.app/a', {})
+    ).rejects.toThrow(EMPTY_PAGE);
+  });
+});

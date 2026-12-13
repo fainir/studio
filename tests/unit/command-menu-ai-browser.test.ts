@@ -1,7 +1,6 @@
 /**
- * The command menu finds what the editor calls things (#1809): History's Saved versions by "Saved versions", "Restore
- * version" or "Snapshots", and Share, Redirects and Client review pages by their own names. Each search is typed into the
- * real menu, and Enter on its first result opens the place it names.
+ * AI commands in the editor’s Command menu, including searches for branches and drafts. Enter on a local
+ * command opens its control without offering the query as an edit or replacing an unsent message.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -31,6 +30,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, dockOpen: false, conversation: { id: 'c1', messages: [] }, runStatus: null, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // The test reads the store, and opens the menu again for the next search.
   'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, rightTab: s.rightTab, dockOpen: s.dockOpen, aiOpen: s.aiOpen, chatMode: s.chatMode, chatCommand: s.chatCommand && s.chatCommand.kind, scope: s.chatContextEnabled.scope, draft: s.chatDrafts.c1 ?? null }; };',
+  'window.__ai = (enabled) => flushSync(() => useStore.setState({ settings: { ai: { enabled } } }));',
   "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, shareOpen: false, rightTab: 'inspect', dockOpen: false, aiOpen: false, chatMode: 'edit', chatCommand: null, chatDrafts: {} }));",
   // The project open again under another key, which mounts Export's Client review afresh.
   "window.__rekey = () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey: 'w2' } })));",
@@ -144,6 +144,25 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
     expect(await seen()).toMatchObject({ modal: null, aiOpen: true, rightTab: 'inspect', chatCommand: 'new' });
   });
 
+  it('finds branches, drafts, comparisons and the guide without handing the search to a model', async () => {
+    for (const [query, kind] of [
+      ['branch', 'chats'],
+      ['new branch', 'chats'],
+      ['switch chat', 'chats'],
+      ['chat drafts', 'chats'],
+      ['chat guide', 'guide'],
+      ['compare designs', 'compare'],
+      ['design variations', 'compare'],
+      ['chat history', 'manage']
+    ]) {
+      await type(query);
+      await page.keyboard.press('Enter');
+      await settle();
+      expect(await seen(), query).toMatchObject({ modal: null, aiOpen: true, chatCommand: kind, draft: null });
+    }
+    expect(errors).toEqual([]);
+  });
+
   it('Ask AI a question switches to Ask, and Edit whole site with AI to Edit on the whole site', async () => {
     await type('Ask AI a question');
     await page.keyboard.press('Enter');
@@ -167,5 +186,19 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
     await expect.poll(async () => (await seen()).draft).toBe('Where do I edit the favicon?');
     expect((await seen()).chatMode).toBe('ask');
     expect(errors).toEqual([]);
+  });
+
+  it('hides chat navigation with AI features off and leaves the way back through Settings', async () => {
+    await page.evaluate('window.__ai(false); window.__reopen()');
+    const search = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+    for (const query of ['chat guide', 'switch chat', 'compare designs']) {
+      await search.fill(query);
+      await settle();
+      expect(await page.getByRole('option', { name: /AI chat guide|Switch AI chats|Compare AI designs/ }).count()).toBe(0);
+    }
+    await search.fill('AI assistant settings');
+    await page.getByRole('option', { name: /AI assistant settings/ }).waitFor();
+    expect(errors).toEqual([]);
+    await page.evaluate('window.__ai(true)');
   });
 });

@@ -42,11 +42,40 @@ ul{margin:0;padding:0}
   <div id="twins" style="height:200px;overflow:auto;overflow-anchor:none"><div style="height:100px"></div><div id="twin" class="so-part--twin sq" style="width:100px"></div><div class="so-part--twin sq" style="width:200px"></div><div style="height:40px"></div></div>
   <div id="actions" class="so-part--actions" style="display:flex;gap:8px;width:300px"><span id="first" style="display:block;width:50px">A</span><span id="second" style="display:block;width:50px">B</span></div>
   <div id="split" class="so-part--split" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px"><div id="lhs" class="so-part--lhs" style="grid-column:auto / span var(--split, 5);height:40px"></div><div id="rhs" class="so-part--rhs" style="grid-column:auto / span calc(12 - var(--split, 5));height:60px"></div></div>
+  <div id="stage" class="so-part--stage" style="--rise:0;--tok:12px;padding-top:100px"><div id="lift" style="transition:padding-top 300ms linear;padding-top:calc(var(--rise) * 1px)"><div id="sheet" class="so-part--sheet" style="margin-top:calc(var(--rise) * -1 * var(--tok));height:50px"></div></div></div>
+  <div id="rails"><div class="so-part--rail" style="--rail:10;width:calc(var(--rail) * 4px);height:10px"></div><div id="pinned" class="so-part--pin" style="--pin:10;width:calc(var(--pin) * 4px);height:10px"></div></div>
+  <div class="so-part--fixed" style="--fixed:10;width:calc(var(--fixed) * 2px);height:10px"></div>
+  <div id="window" style="height:100px;overflow:auto"><div class="so-part--tall" style="--tall:300;height:calc(var(--tall) * 1px)"></div></div>
+  <style>#pinned{width:320px !important}.so-part--fixed.so-part--fixed.so-part--fixed.so-part--fixed{--fixed:50 !important}</style>
   <div data-so-ctx="page:p" data-so-node="btn"><img id="stray" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div></section>
 </div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="hero2" data-so-code="true"><img id="other" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="plans" data-so-part-items='{"so-oi-aaa":["card","p,1"],"so-oi-bbb":["card","p_two"]}' data-so-code="true">
   <ul><li id="c1" class="so-part--card so-oi-aaa">One</li><li id="c2" class="so-part--card so-oi-bbb">Two</li></ul>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="alt" data-so-part-items='{"so-oi-r1c":["rowCopy","r1"],"so-oi-r1p":["rowPicture","r1"],"so-oi-r2c":["rowCopy","r,2"],"so-oi-r2p":["rowPicture","r,2"],"so-oi-r2r":["row","r,2"],"so-oi-r3c":["rowCopy","r3"],"so-oi-r3p":["rowPicture","r3"]}' data-so-code="true">
+  <ul class="so-part--rows">
+    <li class="so-part--row" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px;height:auto"><div id="r1c" class="so-part--rowCopy so-oi-r1c" style="grid-column:span 5;height:20px"></div><figure id="r1p" class="so-part--rowPicture so-oi-r1p" style="display:none;margin:0"></figure></li>
+    <li class="so-part--row so-oi-r2r" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px;height:auto"><div id="r2c" class="so-part--rowCopy so-oi-r2c" style="grid-column:8 / span 5;grid-row:1;height:20px"></div><figure id="r2p" class="so-part--rowPicture so-oi-r2p" style="grid-column:1 / span 7;grid-row:1;margin:0;height:30px"></figure></li>
+    <li class="so-part--row" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px;height:auto"><div style="display:contents"><div id="r3c" class="so-part--rowCopy so-oi-r3c" style="grid-column:span 5;height:20px"></div></div><figure id="r3p" class="so-part--rowPicture so-oi-r3p" style="grid-column:span 7;margin:0;height:30px"></figure></li>
+  </ul>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="vis" data-so-part-items='{"so-oi-v1rowCopy": ["rowCopy", "v1"], "so-oi-v1rowPicture": ["rowPicture", "v1"], "so-oi-v2rowCopy": ["rowCopy", "v2"], "so-oi-v2rowPicture": ["rowPicture", "v2"]}' data-so-code="true">
+  <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy so-oi-v1rowCopy" style="width:100px;height:20px"></div><div class="so-part--rowPicture so-oi-v1rowPicture" style="width:200px;height:20px;visibility:hidden"></div></li><li style="display:flex;width:400px;height:auto"><div id="v2c" class="so-part--rowCopy so-oi-v2rowCopy" style="width:100px;height:20px"></div><div id="v2p" class="so-part--rowPicture so-oi-v2rowPicture" style="width:200px;height:20px"></div></li></ul>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="wrapped" data-so-part-items='{"so-oi-w1rowCopy": ["rowCopy", "w1"], "so-oi-w1rowPicture": ["rowPicture", "w1"], "so-oi-w2rowCopy": ["rowCopy", "w2"], "so-oi-w2rowPicture": ["rowPicture", "w2"]}' data-so-code="true">
+  <ul><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy so-oi-w1rowCopy" style="display:contents;visibility:hidden"><span style="display:block;width:100px;height:20px"></span></div><div class="so-part--rowPicture so-oi-w1rowPicture" style="width:200px;height:20px"></div></li><li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy so-oi-w2rowCopy" style="display:contents"><span style="display:block;width:100px;height:20px"></span></div><div id="fo2p" class="so-part--rowPicture so-oi-w2rowPicture" style="width:200px;height:20px"></div></li></ul>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="zero" data-so-part-items='{"so-oi-z1rowCopy": ["rowCopy", "z1"], "so-oi-z1rowPicture": ["rowPicture", "z1"]}' data-so-code="true">
+  <div style="display:grid;grid-template-columns:100px 100px;width:0;height:0;overflow:visible"><div id="z1c" class="so-part--rowCopy so-oi-z1rowCopy" style="height:20px"></div><div id="z1p" class="so-part--rowPicture so-oi-z1rowPicture" style="height:20px"></div></div>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="formed" data-so-part-items='{"so-oi-f1row":["row","f1"],"so-oi-f1rowCopy":["rowCopy","f1"],"so-oi-f1rowPicture":["rowPicture","f1"]}' data-so-code="true">
+  <div><form data-so-part="row" class="so-part--row so-oi-f1row" style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:10px;width:590px"><input name="parentElement" type="hidden"><input name="classList" type="hidden"><input name="getAttribute" type="hidden"><div id="fm1c" class="so-part--rowCopy so-oi-f1rowCopy" style="grid-column:1 / span 5;grid-row:1;height:20px"></div><div id="fm1p" class="so-part--rowPicture so-oi-f1rowPicture" style="grid-column:6 / span 7;grid-row:1;height:20px"></div></form></div>
+</div>
+<div style="display: contents" data-so-ctx="page:p" data-so-node="feed" data-so-code="true">
+  <ul>
+    <li style="display:flex;width:400px;height:auto"><div class="so-part--rowCopy" style="width:100px;height:20px"></div><div class="so-part--rowPicture" style="width:200px;height:20px"></div></li>
+  </ul>
 </div>
 </div><script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -219,6 +248,76 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     await send('track', { selected: null, hovered: null });
   });
 
+  it('measures a split between two repeated parts in one row: the item asked for, else the first showing both (#5623)', async () => {
+    const box = (id: string) =>
+      page.evaluate<{ x: number; width: number }>(
+        `(() => { const r = frames[0].document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.x, width: r.width }; })()`
+      );
+    const rowsFor = async (node: string, handleRows: unknown, extra: Record<string, unknown> = {}) => {
+      await send('track', { selected: { ctx: 'page:p', node, items: '', ...extra }, hovered: null, handleRows });
+      return (await lastReply('rects')).handleRows;
+    };
+    const ask = (item = '') => [{ between: ['rowCopy', 'rowPicture'], item }];
+    // The first row hides its picture: the second, which shows its picture first, is the first showing both.
+    const first = (await rowsFor('alt', ask()))['rowCopy,rowPicture'];
+    expect(first.a.box).toMatchObject(await box('r2c'));
+    expect(first.b.box).toMatchObject(await box('r2p'));
+    expect(first.a.box.x).toBeGreaterThan(first.b.box.x);
+    // Laid out by the row's own box, a part of its own, with its grid's tracks; the item as a part picked in it names it.
+    expect(first.holder.cols).toHaveLength(12);
+    expect(first).toMatchObject({ holderPart: 'row', item: 'r%2C2' });
+    // The selection's own part and item are not the row asked for.
+    expect((await rowsFor('alt', ask(), { part: 'rowCopy', partItem: 'r3' }))['rowCopy,rowPicture'].item).toBe('r%2C2');
+    // The item asked for: its row alone, through a box that lays out nothing of its own; none where it hides one of the two.
+    const third = (await rowsFor('alt', ask('r3')))['rowCopy,rowPicture'];
+    expect(third.a.box).toMatchObject(await box('r3c'));
+    expect(third.b.box).toMatchObject(await box('r3p'));
+    expect(third).toMatchObject({ holderPart: 'row', item: 'r3' });
+    expect(third.holder.cols).toHaveLength(12);
+    expect(await rowsFor('alt', ask('r1'))).toEqual({});
+    expect(await rowsFor('alt', ask('gone'))).toEqual({});
+    // A row laid out by a form whose controls are named like what the page reads of an element (its parent, its
+    // classes, its attributes) is still found, paired and named.
+    const formed = (await rowsFor('formed', ask()))['rowCopy,rowPicture'];
+    expect(formed).toMatchObject({ holderPart: 'row', holderItem: 'f1', item: 'f1' });
+    expect(formed.a.box).toMatchObject(await box('fm1c'));
+    expect(formed.holder.cols).toHaveLength(12);
+    // A list whose rows the page names no items for (one worked out from a collection) has no row to measure.
+    expect(await rowsFor('feed', ask())).toEqual({});
+    // Each answer says what it was asked for.
+    expect(first.asked).toBe('');
+    expect(third.asked).toBe('r3');
+    // A part hidden but kept in the layout (visibility: hidden) does not show: the next row is the first showing both.
+    const vis = (await rowsFor('vis', ask()))['rowCopy,rowPicture'];
+    expect(vis.a.box).toMatchObject(await box('v2c'));
+    expect(vis.b.box).toMatchObject(await box('v2p'));
+    expect(vis.item).toBe('v2');
+    // A box laying them out that has no size of its own is no holder, and the rest of the report still comes.
+    const zero = (await rowsFor('zero', ask()))['rowCopy,rowPicture'];
+    expect(zero.a.box).toMatchObject(await box('z1c'));
+    expect(zero.holder).toBeUndefined();
+    // A part laid out as its children shows where they do: one whose children are hidden does not.
+    const wrapped = (await rowsFor('wrapped', ask()))['rowCopy,rowPicture'];
+    expect(wrapped.item).toBe('w2');
+    expect(wrapped.b.box).toMatchObject(await box('fo2p'));
+    expect(wrapped.a.box.y).toBe(wrapped.b.box.y);
+    expect(wrapped.a.box.width).toBe(100);
+    // Malformed asks are left out; none asked, none reported.
+    const sparse = new Array(2);
+    sparse[1] = 'rowPicture';
+    expect(
+      await rowsFor('alt', [
+        { between: ['rowCopy', 'rowCopy'] },
+        { between: ['<x>', 'rowPicture'] },
+        { between: ['rowCopy'] },
+        { between: sparse },
+        { between: ['rowCopy', 'rowPicture'], item: 7 }
+      ])
+    ).toBeUndefined();
+    await send('track', { selected: { ctx: 'page:p', node: 'alt', items: '' }, hovered: null });
+    expect((await lastReply('rects')).handleRows).toBeUndefined();
+  });
+
   it('measures the parts a split names, with the gridâ€™s tracks, and shows a drag of its variable on its part', async () => {
     const width = (id: string) =>
       page.evaluate<number>(`Math.round(frames[0].document.getElementById(${JSON.stringify(id)}).getBoundingClientRect().width)`);
@@ -249,6 +348,127 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     expect(await width('lhs')).toBe(240);
     expect(await shown()).not.toMatch(/--so-split/);
     await send('track', { selected: null, hovered: null });
+  });
+
+  it('tries where a side stands at each value of a variable, painting none of them, and says where nothing moves it', async () => {
+    const styles = () => page.evaluate<number>(`frames[0].document.querySelectorAll('style[data-so-spacing]').length`);
+    const marks = () => page.evaluate<number>(`frames[0].document.querySelectorAll('[data-so-edge]').length`);
+    const before = await styles();
+    // As strong as a code part's saved rule (three classes, important), unless the test says otherwise.
+    const SAVED = { times: 3, important: true };
+    const reply = async (payload: Record<string, unknown>) => {
+      await send('tryEdge', { requestId: 'r', desc: { ctx: 'page:p', node: 'hero', items: '' }, weight: SAVED, ...payload });
+      return lastReply('edgeTried');
+    };
+    // The side as the page shows it, then at each value.
+    const ask = async (payload: Record<string, unknown>) => {
+      const r = await reply(payload);
+      return { requestId: r.requestId, shown: r.rects[0], rects: r.rects.slice(1) };
+    };
+    // A sheet whose top rises a site style a step (12px), less the 1px a wrapper's padding (which eases) adds back.
+    const tried = await ask({ owner: 'stage', edge: 'sheet', css: '--rise', values: [0, 1, 2.5] });
+    expect(tried.requestId).toBe('r');
+    const tops = tried.rects.map((r: { y: number }) => r.y - tried.rects[0].y);
+    expect(tops).toEqual([0, -11, -27.5]);
+    expect(tried.shown).toEqual(tried.rects[0]);
+    // Put back within the same task: no rule or mark left, the page as it was, and nothing set easing from a value tried.
+    expect(await styles()).toBe(before);
+    expect(await marks()).toBe(0);
+    expect(await page.evaluate<number>(`frames[0].document.getAnimations().length`)).toBe(0);
+    const top = await page.evaluate<number>(`frames[0].document.getElementById('sheet').getBoundingClientRect().y`);
+    expect(top).toBe(tried.rects[0].y);
+    // A side its stylesheet moves, and one a rule of the page's own pins: each value tried puts it in the same place.
+    const rail = await ask({ owner: 'rail', edge: 'rail', css: '--rail', values: [10, 20] });
+    expect(rail.rects.map((r: { width: number }) => r.width)).toEqual([40, 80]);
+    const pinned = await ask({ owner: 'pin', edge: 'pin', css: '--pin', values: [10, 20] });
+    expect(pinned.rects.map((r: { width: number }) => r.width)).toEqual([320, 320]);
+    // A part the page does not show, a variable of the theme contract's, no weight to try it at: nothing measured.
+    expect(await reply({ owner: 'stage', edge: 'gone', css: '--rise', values: [1] })).toMatchObject({ requestId: 'r', unmeasured: true });
+    expect(await reply({ owner: 'stage', edge: 'sheet', css: '--so-rise', values: [1] })).toMatchObject({ unmeasured: true });
+    expect(await reply({ owner: 'rail', edge: 'rail', css: '--rail', values: [1], weight: null })).toMatchObject({ unmeasured: true });
+    // A variable a site style holds `!important` with four classes: over a saved rule of three it holds the side still,
+    // as it would hold a save; a saved rule of five would win. Not important, a saved rule loses to it however strong.
+    const widths = async (weight: { times: number; important: boolean }) =>
+      (await ask({ owner: 'fixed', edge: 'fixed', css: '--fixed', values: [10, 30], weight })).rects.map((r: { width: number }) => r.width);
+    expect(await widths(SAVED)).toEqual([100, 100]);
+    expect(await widths({ times: 5, important: true })).toEqual([20, 60]);
+    expect(await widths({ times: 5, important: false })).toEqual([100, 100]);
+    expect(await marks()).toBe(0);
+    expect(await styles()).toBe(before);
+    // A drag's preview is as strong as the saved rule too, on every copy: a copy a site style pins stays put while it
+    // shows, as it will once saved. The drag's own tries beat its preview, and say where the side shows meanwhile.
+    const railWidth = () => page.evaluate<number>(`frames[0].document.querySelector('.so-part--rail').getBoundingClientRect().width`);
+    const fixedWidth = () => page.evaluate<number>(`frames[0].document.querySelector('.so-part--fixed').getBoundingClientRect().width`);
+    const preview = (drag: string, part: string, css: string, value: string) =>
+      send('spacingPreview', {
+        drag,
+        desc: { ctx: 'page:p', node: 'hero', items: '', part },
+        media: null,
+        decls: [[css, value]],
+        weight: SAVED
+      });
+    // With the site's stylesheet first in <head>, as the editor's pages have it: each goes right after it.
+    await page.evaluate(`(() => {
+      const d = frames[0].document;
+      const site = d.createElement('style');
+      site.id = 'site-sheet';
+      site.setAttribute('data-vite-dev-id', '/p/src/lib/siteorigin/styles/site.css');
+      d.head.prepend(site);
+    })()`);
+    await preview('e1', 'rail', '--rail', '30');
+    await preview('e2', 'fixed', '--fixed', '30');
+    expect(await railWidth()).toBe(120);
+    expect(await fixedWidth()).toBe(100);
+    // Every time, not only the first.
+    for (const values of [
+      [10, 20],
+      [15, 25]
+    ]) {
+      const during = await ask({ owner: 'rail', edge: 'rail', css: '--rail', values });
+      expect(during.shown.width).toBe(120);
+      expect(during.rects.map((r: { width: number }) => r.width)).toEqual(values.map((v) => v * 4));
+    }
+    expect(await railWidth()).toBe(120);
+    // A copy drawn while the drag holds still takes the value too.
+    await page.evaluate(`(() => {
+      const d = frames[0].document;
+      const rail = d.querySelector('.so-part--rail');
+      // Drawn new, not copied, so it carries no mark of its own.
+      const copy = d.createElement('div');
+      copy.className = 'so-part--rail';
+      copy.style.cssText = rail.style.cssText;
+      copy.id = 'rail-copy';
+      rail.after(copy);
+    })()`);
+    await page.evaluate(`new Promise((r) => frames[0].requestAnimationFrame(() => frames[0].requestAnimationFrame(r)))`);
+    expect(await page.evaluate<number>(`frames[0].document.getElementById('rail-copy').getBoundingClientRect().width`)).toBe(120);
+    await send('spacingPreview', { drag: 'e1', clear: true });
+    await send('spacingPreview', { drag: 'e2', clear: true });
+    expect(await railWidth()).toBe(40);
+    expect(await marks()).toBe(0);
+    await page.evaluate(`(() => {
+      const d = frames[0].document;
+      d.getElementById('rail-copy').remove();
+      d.getElementById('site-sheet').remove();
+    })()`);
+    expect(await styles()).toBe(before);
+    // A value that shortens what a box scrolls is not read (the scroll moved the side, not the value), the values after
+    // it are read at the scroll as it was, and the box is left scrolled where it was.
+    const scrolled = () => page.evaluate<number>(`frames[0].document.getElementById('window').scrollTop`);
+    await page.evaluate(`frames[0].document.getElementById('window').scrollTop = 150`);
+    const tall = await ask({ owner: 'tall', edge: 'tall', css: '--tall', values: [300, 120, 400] });
+    expect(tall.rects[1]).toBeNull();
+    expect(tall.rects[2].y).toBe(tall.rects[0].y);
+    expect(tall.rects[2].height).toBe(400);
+    expect(await scrolled()).toBe(150);
+    // A transition under way in the placement would be cut short by holding it: nothing is tried until it ends.
+    await page.evaluate(`frames[0].document.getElementById('stage').style.setProperty('--rise', '4')`);
+    expect(await reply({ owner: 'stage', edge: 'sheet', css: '--rise', values: [0] })).toMatchObject({ unmeasured: true });
+    await page.evaluate(`(() => {
+      const d = frames[0].document;
+      d.getElementById('stage').style.setProperty('--rise', '0');
+      d.getAnimations().forEach((a) => a.finish());
+    })()`);
   });
 
   it('flags each split part something scales, rotates or zooms, leaving the rest measured, and a flat depth move alone', async () => {
