@@ -102,7 +102,7 @@ interface Run {
   share: string | null;
   /** Its `started` event has been sent: until then it can be stopped, but the editor has not been told of it. */
   started: boolean;
-  /** When it began: the time its searches work out the Hot order at (#5675), so the pages of one search agree. */
+  /** The time its searches work out the Hot order at: when the conversation began (`began`). */
   at: number;
   model: StartupChatModel | null;
   /** The bundled model's generation it opened, when it runs on the bundled model. */
@@ -117,6 +117,11 @@ export type StartupChat = ReturnType<typeof createStartupChat>;
 export function createStartupChat(deps: StartupChatDeps) {
   const extra = new Map<string, StartupChatTool>();
   let messages: StartupChatMessage[] = [];
+  /**
+   * When the conversation began: the time its searches work out the Hot order at (#5675), so a search read on across
+   * answers never repeats or skips a design because a theme's lift faded in between. Cleared when it starts again.
+   */
+  let began: number | null = null;
   let active: Run | null = null;
   let sequence = 0;
   /** The last run that failed with `share`: the model it named and the conversation as it was. */
@@ -206,7 +211,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       choice,
       share: typeof raw.shareHistory === 'string' ? raw.shareHistory : null,
       started: false,
-      at: Date.now(),
+      at: (began ??= Date.now()),
       model: null,
       text: '',
       tools: []
@@ -509,6 +514,7 @@ export function createStartupChat(deps: StartupChatDeps) {
         run.ctl.abort();
       }
       messages = [];
+      began = null;
       asked = null;
       agreed.clear();
       // A snapshot of its own, after every one read before it.

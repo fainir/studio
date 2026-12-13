@@ -115,9 +115,16 @@ export function hasDesignDates(designs: readonly Design[], discovery: DesignDisc
   return designs.some((d) => designDebut(d, discovery) !== undefined);
 }
 
-/** Whether any of the designs' themes has a rating to sort by: the Top picks order is offered only then. */
+/** Whether `design` is of an installed release the catalogue has withdrawn: it takes no place or rating of the catalogue's. */
+const withdrawn = (design: Design, discovery: DesignDiscovery) =>
+  design.theme.choice.kind === 'installed' && !!packRevocation(discovery.revoked, design.theme.choice.theme);
+
+/**
+ * Whether any of the designs' themes has a rating to sort by (a withdrawn release's aside, which takes none): the Top
+ * picks order is offered only then.
+ */
 export function hasDesignRatings(designs: readonly Design[], discovery: DesignDiscovery): boolean {
-  return designs.some((d) => discovery.ratings.has(d.theme.id));
+  return designs.some((d) => discovery.ratings.has(d.theme.id) && !withdrawn(d, discovery));
 }
 
 /**
@@ -133,8 +140,7 @@ export function sortDesigns(
 ): Design[] {
   const at = new Map(designs.map((d, i) => [d.key, i]));
   // A withdrawn installed release is read by no theme ID ('' is never one), so it follows every design the catalogue ranks.
-  const withdrawn = (d: Design) => d.theme.choice.kind === 'installed' && !!packRevocation(discovery.revoked, d.theme.choice.theme);
-  const pairs = new Map(designs.map((d) => [d.key, { theme: withdrawn(d) ? '' : d.theme.id, kit: d.kit.id }]));
+  const pairs = new Map(designs.map((d) => [d.key, { theme: withdrawn(d, discovery) ? '' : d.theme.id, kit: d.kit.id }]));
   const pair = (d: Design) => pairs.get(d.key)!;
   // Hot and Top picks: the shared orders (catalogue/design-priority.ts), then the rest as they come.
   const ranked = (a: Design, b: Design) =>

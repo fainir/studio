@@ -647,7 +647,7 @@ describe('search_designs in the Hot order (#5675)', () => {
       at(hot, now, { theme: 'meadow', limit: 12 }),
       ok(runStartupDesignTool('read_design', JSON.stringify({ themeId: 'meadow', kitId: 'journal' }), hot, now))
     ]);
-    expect(told).not.toMatch(/launched|firstPublishedAt|rating/);
+    expect(told).not.toMatch(/launched|firstPublishedAt|rating|heat/i);
   });
 });
 

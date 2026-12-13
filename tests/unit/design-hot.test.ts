@@ -54,6 +54,12 @@ describe('the Hot order (#5675)', () => {
     ]);
   });
 
+  it('still lifts it above the top one two weeks on, a quarter of the lift left', () => {
+    expect(hotLift(NOW - 14 * DAY, NOW)).toBe(HOT_LIFT / 4);
+    const fresh = { id: 'fresh', rating: 8.75, firstPublishedAt: daysAgo(14) };
+    expect(order([established, fresh], all)).toEqual(['fresh/one', 'fresh/two', 'established/one']);
+  });
+
   it('puts the same pair back in rating order weeks later', () => {
     for (const days of [21, HOT_DAYS, 60]) {
       const fresh = { id: 'fresh', rating: 8.75, firstPublishedAt: daysAgo(days) };

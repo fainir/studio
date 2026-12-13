@@ -94,7 +94,10 @@ export interface DesignOrderOptions {
   order?: 'hot' | 'top' | 'settled';
   /** The featured order leads (Hot and settled): false among the designs a search finds as closely as each other. */
   featured?: boolean;
-  /** The time Hot is worked out at, in milliseconds: the clock's by default. One time for a whole sort. */
+  /**
+   * The time Hot is worked out at, in milliseconds: the clock's by default. A sort passes one time for all of its
+   * comparisons (sortByPriority does), or a lift fading mid-sort could split a theme's kits.
+   */
   now?: number;
 }
 

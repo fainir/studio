@@ -718,7 +718,7 @@ function withoutBlanks(name: StartupDesignToolName, args: unknown): unknown {
  */
 /**
  * Runs one of the finder's tools on `inventory`. `now` is when search_designs works out the Hot order (the clock's by
- * default): one time for a whole answer, so the pages of one search never repeat or skip a design.
+ * default): one time for a whole conversation, so the pages of one search never repeat or skip a design.
  */
 export function runStartupDesignTool(name: string, rawArgs: string, inventory: DesignInventory, now = Date.now()): ToolOutcome {
   if (!Object.hasOwn(TOOLS, name)) return toolError('INVALID_ARGUMENT', `Unknown tool "${name}".`);

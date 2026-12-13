@@ -280,7 +280,7 @@ describe('the Hot and Top picks orders of the Themes view (#5675)', () => {
     expect(top).toHaveLength(designs.length);
   });
 
-  it('offers Top picks only while some theme has a rating', () => {
+  it('offers Top picks only while some theme has a rating, a withdrawn installed release’s aside', () => {
     expect(hasDesignRatings(designs, discovery)).toBe(false);
     expect(hasDesignRatings(designs, rated({ quill: 0 }))).toBe(true);
     expect(
@@ -289,6 +289,38 @@ describe('the Hot and Top picks orders of the Themes view (#5675)', () => {
         rated({ quill: 0 })
       )
     ).toBe(false);
+    // Foundation installed, rated by the index; withdrawn, its release takes no rating, so it offers no Top picks.
+    const pack = { ...getTheme('foundation'), source: 'user' as const, digest: 'f'.repeat(64) };
+    const own = galleryDesigns(designThemes([{ kind: 'installed', theme: pack }]));
+    const all = [...designs.filter((x) => x.theme.id !== 'foundation'), ...own];
+    const ranked = [{ id: 'foundation', rating: 9.9 }, ...view.themes.map((t) => ({ id: t.id }))];
+    const revoked = [{ theme: 'foundation', version: pack.version, digest: pack.digest, reason: 'It broke forms.' }];
+    expect(hasDesignRatings(all, designDiscovery({ ...view, ranked }))).toBe(true);
+    expect(hasDesignRatings(all, designDiscovery({ ...view, ranked, revoked }))).toBe(false);
+    // Nor does Top picks lead with it while some other theme is rated.
+    const top = sortDesigns(all, 'top', designDiscovery({ ...view, ranked: [...ranked, { id: 'quill', rating: 1 }], revoked }), { now });
+    expect(top[0].theme.id).toBe('quill');
+    expect(keys(top.slice(-own.length))).toEqual(keys(own));
+  });
+
+  it('ranks a Top picks search by how well each design matches, the higher rated first only among equal matches', async () => {
+    // As the gallery searches in Top picks (design-gallery-sort.ts): sorted as a search, then ranked.
+    const labels = SITE_TYPES.map((t) => t.charAt(0).toUpperCase() + t.slice(1));
+    const matches = galleryMatches(
+      await searchDesigns(
+        galleryThemes(designs).map((t) => t.choice),
+        'shop',
+        labels
+      )
+    );
+    const search = (d: ReturnType<typeof rated>) =>
+      keys(rankGallery(sortDesigns(filterGallery(designs, { matches }), 'top', d, { search: true, now }), matches));
+    // Named for it, Cinder's Workshop and then Lumen's Bookshop, by rating; Harbor's Bakery, rated highest but found
+    // only by its kind of site, after both.
+    const found = search(rated({ harbor: 9.9, cinder: 8.91, lumen: 2 }));
+    expect(found.slice(0, 2)).toEqual(['cinder/workshop', 'lumen/bookshop']);
+    expect(found.indexOf('harbor/bakery')).toBeGreaterThan(1);
+    expect(search(rated({ lumen: 9 })).slice(0, 2)).toEqual(['lumen/bookshop', 'cinder/workshop']);
   });
 });
 
