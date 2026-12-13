@@ -1,0 +1,15 @@
+{
+  "query": "*[_type == \"post\"] | order(_createdAt asc) {_id, _createdAt, _updatedAt, title, slug, publishedAt, excerpt, mainImage, body, \"authors\": authors[]->name, \"categories\": categories[]->title, tags}",
+  "result": [],
+  "syncTags": [
+    "s1:uiHtcw",
+    "s1:NcegVw",
+    "s1:4nZAKQ",
+    "s1:qrVS0w",
+    "s1:HgspzQ",
+    "s1:6dtxsg",
+    "s1:1AuHhQ",
+    "s1:3pU2Sw"
+  ],
+  "ms": 14
+}

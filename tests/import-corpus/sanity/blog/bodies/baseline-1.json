@@ -1,0 +1,1285 @@
+{
+  "query": "*[_type == \"post\"] | order(_createdAt asc) {_id, _createdAt, _updatedAt, title, slug, publishedAt, excerpt, mainImage, body, \"authors\": authors[]->name, \"categories\": categories[]->title, tags}",
+  "result": [
+    {
+      "_createdAt": "2026-12-13T10:21:07Z",
+      "_id": "post-compost-heap",
+      "_updatedAt": "2026-12-13T10:22:33Z",
+      "authors": [
+        "Sam Lee"
+      ],
+      "body": [
+        {
+          "_key": "k0008",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0001",
+              "_type": "span",
+              "marks": [],
+              "text": "A heap needs three things: "
+            },
+            {
+              "_key": "k0002",
+              "_type": "span",
+              "marks": [
+                "em"
+              ],
+              "text": "greens"
+            },
+            {
+              "_key": "k0003",
+              "_type": "span",
+              "marks": [],
+              "text": ", "
+            },
+            {
+              "_key": "k0004",
+              "_type": "span",
+              "marks": [
+                "em"
+              ],
+              "text": "browns"
+            },
+            {
+              "_key": "k0005",
+              "_type": "span",
+              "marks": [],
+              "text": " and "
+            },
+            {
+              "_key": "k0006",
+              "_type": "span",
+              "marks": [
+                "strike-through"
+              ],
+              "text": "a lot of"
+            },
+            {
+              "_key": "k0007",
+              "_type": "span",
+              "marks": [],
+              "text": " some patience.[1]"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0009",
+          "_type": "image",
+          "alt": "How a heap is layered: greens on top, browns below, compost at the bottom",
+          "asset": {
+            "_ref": "image-4f8836f53118d4f7942222144421ad58ac8d70d9-800x600-png",
+            "_type": "reference"
+          }
+        },
+        {
+          "_key": "k000b",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000a",
+              "_type": "span",
+              "marks": [],
+              "text": "Greens are wet and rich in nitrogen: grass cuttings, peelings, coffee grounds. Browns are dry: cardboard, straw, fallen leaves. Keep them about half and half, and turn the heap every few weeks with a fork.[2]"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000i",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000c",
+              "_type": "span",
+              "marks": [],
+              "text": "Run "
+            },
+            {
+              "_key": "k000d",
+              "_type": "span",
+              "marks": [
+                "code"
+              ],
+              "text": "heap --turn"
+            },
+            {
+              "_key": "k000e",
+              "_type": "span",
+              "marks": [],
+              "text": " in your head every Sunday, and the compost is ready by the time we start "
+            },
+            {
+              "_key": "k000g",
+              "_type": "span",
+              "marks": [
+                "k000f"
+              ],
+              "text": "the spring planting"
+            },
+            {
+              "_key": "k000h",
+              "_type": "span",
+              "marks": [],
+              "text": "."
+            }
+          ],
+          "markDefs": [
+            {
+              "_key": "k000f",
+              "_type": "link",
+              "href": "/notes/spring-planting/"
+            }
+          ],
+          "style": "normal"
+        },
+        {
+          "_key": "k000k",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000j",
+              "_type": "span",
+              "marks": [],
+              "text": "Six months in summer, closer to a year over winter."
+            }
+          ],
+          "level": 1,
+          "listItem": "number",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000m",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000l",
+              "_type": "span",
+              "marks": [],
+              "text": "A garden fork, not a pitchfork: the tines are shorter and stronger."
+            }
+          ],
+          "level": 1,
+          "listItem": "number",
+          "markDefs": [],
+          "style": "normal"
+        }
+      ],
+      "categories": [
+        "Growing"
+      ],
+      "excerpt": "Greens, browns and patience.",
+      "mainImage": null,
+      "publishedAt": "2026-03-03",
+      "slug": {
+        "_type": "slug",
+        "current": "compost-heap"
+      },
+      "tags": [
+        "compost",
+        "how-to"
+      ],
+      "title": "Starting a compost heap"
+    },
+    {
+      "_createdAt": "2026-12-13T10:21:09Z",
+      "_id": "post-nothing-to-say-yet",
+      "_updatedAt": "2026-12-13T10:21:09Z",
+      "authors": [
+        "Sam Lee"
+      ],
+      "body": [],
+      "categories": [
+        "Community"
+      ],
+      "excerpt": null,
+      "mainImage": null,
+      "publishedAt": "2026-02-01",
+      "slug": {
+        "_type": "slug",
+        "current": "nothing-to-say-yet"
+      },
+      "tags": null,
+      "title": "Nothing to say yet"
+    },
+    {
+      "_createdAt": "2026-12-13T10:21:10Z",
+      "_id": "post-ete-en-fete-2026",
+      "_updatedAt": "2026-12-13T10:21:10Z",
+      "authors": [
+        "Ana Ruiz"
+      ],
+      "body": [
+        {
+          "_key": "k0002",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0001",
+              "_type": "span",
+              "marks": [],
+              "text": "A slug with spaces, accents and capitals: each platform makes its own address from it."
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        }
+      ],
+      "categories": [
+        "Events"
+      ],
+      "excerpt": null,
+      "mainImage": null,
+      "publishedAt": "2026-07-14",
+      "slug": {
+        "_type": "slug",
+        "current": "Été en Fête 2026"
+      },
+      "tags": [
+        "summer",
+        "Fête"
+      ],
+      "title": "Été en Fête"
+    },
+    {
+      "_createdAt": "2026-12-13T10:21:12Z",
+      "_id": "post-garden-notes-arabic",
+      "_updatedAt": "2026-12-13T10:21:12Z",
+      "authors": [
+        "Ana Ruiz"
+      ],
+      "body": [
+        {
+          "_key": "k0002",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0001",
+              "_type": "span",
+              "marks": [],
+              "text": "زرعنا الطماطم والخيار في الأحواض الستة هذا الربيع. شكراً لكل المتطوعين الذين ساعدوا يوم السبت."
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0004",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0003",
+              "_type": "span",
+              "marks": [],
+              "text": "תודה לכל המתנדבים שעזרו בשבת."
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0006",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0005",
+              "_type": "span",
+              "marks": [],
+              "text": "The beds are numbered 1 to 6: الحوض 3 هو الأكبر، and bed 6 gets the most sun."
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        }
+      ],
+      "categories": [
+        "Community"
+      ],
+      "excerpt": "زرعنا الطماطم والخيار في الأحواض الستة هذا الربيع.",
+      "mainImage": null,
+      "publishedAt": "2026-06-02",
+      "slug": {
+        "_type": "slug",
+        "current": "garden-notes-arabic"
+      },
+      "tags": [
+        "languages"
+      ],
+      "title": "ملاحظات من الحديقة"
+    },
+    {
+      "_createdAt": "2026-12-13T10:21:13Z",
+      "_id": "post-harvest-supper",
+      "_updatedAt": "2026-12-13T10:22:35Z",
+      "authors": [
+        "Sam Lee"
+      ],
+      "body": [
+        {
+          "_key": "k0008",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0001",
+              "_type": "span",
+              "marks": [],
+              "text": "The title spells "
+            },
+            {
+              "_key": "k0002",
+              "_type": "span",
+              "marks": [
+                "em"
+              ],
+              "text": "crème"
+            },
+            {
+              "_key": "k0003",
+              "_type": "span",
+              "marks": [],
+              "text": ", "
+            },
+            {
+              "_key": "k0004",
+              "_type": "span",
+              "marks": [
+                "em"
+              ],
+              "text": "brûlée"
+            },
+            {
+              "_key": "k0005",
+              "_type": "span",
+              "marks": [],
+              "text": " and "
+            },
+            {
+              "_key": "k0006",
+              "_type": "span",
+              "marks": [
+                "em"
+              ],
+              "text": "café"
+            },
+            {
+              "_key": "k0007",
+              "_type": "span",
+              "marks": [],
+              "text": " with combining accents; this line spells them with the accented letters themselves."
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000a",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0009",
+              "_type": "span",
+              "marks": [],
+              "text": "The Okafor family 👨‍👩‍👧‍👦 brought four pies 🥧🥧🥧🥧, and our friends from 🇯🇵 and 🇳🇬 brought the rice. 👍🏽"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        }
+      ],
+      "categories": [
+        "Events"
+      ],
+      "excerpt": null,
+      "mainImage": null,
+      "publishedAt": "2025-09-27",
+      "slug": {
+        "_type": "slug",
+        "current": "harvest-supper"
+      },
+      "tags": [
+        "food"
+      ],
+      "title": "Tomatoes 🍅, crème brûlée and café at the harvest supper"
+    },
+    {
+      "_createdAt": "2026-12-13T10:21:15Z",
+      "_id": "post-a-year-in-the-shed-notebook",
+      "_updatedAt": "2026-12-13T10:21:15Z",
+      "authors": [
+        "Ana Ruiz"
+      ],
+      "body": [
+        {
+          "_key": "k0002",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0001",
+              "_type": "span",
+              "marks": [],
+              "text": "A title this long tests how each platform cuts, wraps or refuses one. The post itself is short: keep a notebook."
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        }
+      ],
+      "categories": [
+        "Growing"
+      ],
+      "excerpt": null,
+      "mainImage": null,
+      "publishedAt": "2026-01-18",
+      "slug": {
+        "_type": "slug",
+        "current": "a-year-in-the-shed-notebook"
+      },
+      "tags": [
+        "notebook"
+      ],
+      "title": "What we learned from a whole year of keeping a notebook in the shed, writing down every sowing, every frost, every slug and every harvest, and then reading it back on a wet January afternoon with a pot of tea and far too many biscuits"
+    },
+    {
+      "_createdAt": "2026-12-13T10:21:18Z",
+      "_id": "post-polytunnel",
+      "_updatedAt": "2026-12-13T10:21:18Z",
+      "authors": [
+        "Kenji Watanabe"
+      ],
+      "body": [
+        {
+          "_key": "k0002",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0001",
+              "_type": "span",
+              "marks": [],
+              "text": "This post names a picture that isn't there, so every import should say it's missing:"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0003",
+          "_type": "image",
+          "alt": "The new polytunnel",
+          "asset": {
+            "_ref": "image-9749becf699467f3c838df78d6a3f8a2a960b181-1600x1067-jpg",
+            "_type": "reference",
+            "_weak": true
+          }
+        }
+      ],
+      "categories": [
+        "Growing"
+      ],
+      "excerpt": null,
+      "mainImage": {
+        "_type": "image",
+        "asset": {
+          "_ref": "image-9749becf699467f3c838df78d6a3f8a2a960b181-1600x1067-jpg",
+          "_type": "reference",
+          "_weak": true
+        }
+      },
+      "publishedAt": "2026-10-05",
+      "slug": {
+        "_type": "slug",
+        "current": "polytunnel"
+      },
+      "tags": [
+        "polytunnel"
+      ],
+      "title": "The polytunnel is up"
+    },
+    {
+      "_createdAt": "2026-12-13T10:21:19Z",
+      "_id": "post-new-logo",
+      "_updatedAt": "2026-12-13T10:21:19Z",
+      "authors": [
+        "Kenji Watanabe"
+      ],
+      "body": [
+        {
+          "_key": "k0002",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0001",
+              "_type": "span",
+              "marks": [],
+              "text": "Our new logo is drawn as an SVG, so it stays sharp at any size:"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0003",
+          "_type": "image",
+          "alt": "The Hillside Notes logo: a hill and a seedling",
+          "asset": {
+            "_ref": "image-cfa76ba50cc10ea3731c3c1b9c2c5eae694e081e-240x240-svg",
+            "_type": "reference"
+          }
+        }
+      ],
+      "categories": [
+        "Community"
+      ],
+      "excerpt": null,
+      "mainImage": null,
+      "publishedAt": "2025-10-02",
+      "slug": {
+        "_type": "slug",
+        "current": "new-logo"
+      },
+      "tags": [
+        "news"
+      ],
+      "title": "We have a logo"
+    },
+    {
+      "_createdAt": "2026-12-13T10:21:21Z",
+      "_id": "post-planting-day-video",
+      "_updatedAt": "2026-12-13T10:21:21Z",
+      "authors": [
+        "Kenji Watanabe"
+      ],
+      "body": [
+        {
+          "_key": "k0002",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0001",
+              "_type": "span",
+              "marks": [],
+              "text": "Kenji filmed the whole of planting day. Here is the short version:"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0005",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0004",
+              "_type": "span",
+              "marks": [
+                "k0003"
+              ],
+              "text": "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+            }
+          ],
+          "markDefs": [
+            {
+              "_key": "k0003",
+              "_type": "link",
+              "href": "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+            }
+          ],
+          "style": "normal"
+        },
+        {
+          "_key": "k0007",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0006",
+              "_type": "span",
+              "marks": [],
+              "text": "And the time-lapse of the beds filling up:"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000a",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0009",
+              "_type": "span",
+              "marks": [
+                "k0008"
+              ],
+              "text": "https://vimeo.com/76979871"
+            }
+          ],
+          "markDefs": [
+            {
+              "_key": "k0008",
+              "_type": "link",
+              "href": "https://vimeo.com/76979871"
+            }
+          ],
+          "style": "normal"
+        },
+        {
+          "_key": "k000c",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000b",
+              "_type": "span",
+              "marks": [],
+              "text": "The garden is at the end of Hill Lane, past the allotments:"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000f",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000e",
+              "_type": "span",
+              "marks": [
+                "k000d"
+              ],
+              "text": "Map of the garden"
+            }
+          ],
+          "markDefs": [
+            {
+              "_key": "k000d",
+              "_type": "link",
+              "href": "https://www.openstreetmap.org/export/embed.html?bbox=-0.1300%2C51.5000%2C-0.1200%2C51.5050&layer=mapnik"
+            }
+          ],
+          "style": "normal"
+        }
+      ],
+      "categories": [
+        "Events"
+      ],
+      "excerpt": null,
+      "mainImage": null,
+      "publishedAt": "2026-05-20",
+      "slug": {
+        "_type": "slug",
+        "current": "planting-day-video"
+      },
+      "tags": [
+        "video"
+      ],
+      "title": "Planting day on video"
+    },
+    {
+      "_createdAt": "2026-12-13T10:21:22Z",
+      "_id": "post-seed-swap",
+      "_updatedAt": "2026-12-13T10:21:22Z",
+      "authors": [
+        "Ana Ruiz",
+        "Sam Lee"
+      ],
+      "body": [
+        {
+          "_key": "k0002",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0001",
+              "_type": "span",
+              "marks": [],
+              "text": "Forty people came to the seed swap and took home more than two hundred packets. These four went fastest:"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0003",
+          "_type": "image",
+          "alt": "Tomato seeds",
+          "asset": {
+            "_ref": "image-ee40988550acb8f95159b54a966c4ce542461f08-600x800-jpg",
+            "_type": "reference"
+          }
+        },
+        {
+          "_key": "k0004",
+          "_type": "image",
+          "alt": "Pea seeds",
+          "asset": {
+            "_ref": "image-cbdb0bdb4b98a29ca666ef841d68c4035d056104-600x800-webp",
+            "_type": "reference"
+          }
+        },
+        {
+          "_key": "k0005",
+          "_type": "image",
+          "alt": "Squash seeds",
+          "asset": {
+            "_ref": "image-88daa2c628ea52b51a67fbfdff674a6141769dce-600x800-png",
+            "_type": "reference"
+          }
+        },
+        {
+          "_key": "k0007",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0006",
+              "_type": "span",
+              "marks": [],
+              "text": "Bring your saved seeds to the next one in March."
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        }
+      ],
+      "categories": [
+        "Events",
+        "Community"
+      ],
+      "excerpt": "Forty people, two hundred packets and one very full table.",
+      "mainImage": {
+        "_type": "image",
+        "asset": {
+          "_ref": "image-ee40988550acb8f95159b54a966c4ce542461f08-600x800-jpg",
+          "_type": "reference"
+        }
+      },
+      "publishedAt": "2025-11-15",
+      "slug": {
+        "_type": "slug",
+        "current": "seed-swap"
+      },
+      "tags": [
+        "seeds",
+        "volunteers"
+      ],
+      "title": "Thank you for the seed swap"
+    },
+    {
+      "_createdAt": "2026-12-13T10:21:25Z",
+      "_id": "post-spring-planting",
+      "_updatedAt": "2026-12-13T10:21:25Z",
+      "authors": [
+        "Ana Ruiz"
+      ],
+      "body": [
+        {
+          "_key": "k0004",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0001",
+              "_type": "span",
+              "marks": [],
+              "text": "The last frost came late this year, so we planted in "
+            },
+            {
+              "_key": "k0002",
+              "_type": "span",
+              "marks": [
+                "strong"
+              ],
+              "text": "two rounds"
+            },
+            {
+              "_key": "k0003",
+              "_type": "span",
+              "marks": [],
+              "text": ": hardy crops in April, tender ones in May."
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0005",
+          "_type": "image",
+          "alt": "Six raised beds after the first round of planting",
+          "asset": {
+            "_ref": "image-819924889f0738458d62e79a888b27a3e33ea3ac-1280x720-jpg",
+            "_type": "reference"
+          }
+        },
+        {
+          "_key": "k0007",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0006",
+              "_type": "span",
+              "marks": [],
+              "text": "What went in first"
+            }
+          ],
+          "markDefs": [],
+          "style": "h2"
+        },
+        {
+          "_key": "k0009",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0008",
+              "_type": "span",
+              "marks": [],
+              "text": "Peas and broad beans, straight into the ground"
+            }
+          ],
+          "level": 1,
+          "listItem": "bullet",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000b",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000a",
+              "_type": "span",
+              "marks": [],
+              "text": "Onion sets, 10 cm apart"
+            }
+          ],
+          "level": 1,
+          "listItem": "bullet",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000d",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000c",
+              "_type": "span",
+              "marks": [],
+              "text": "red onions in bed 2"
+            }
+          ],
+          "level": 2,
+          "listItem": "bullet",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000f",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000e",
+              "_type": "span",
+              "marks": [],
+              "text": "white onions in bed 4"
+            }
+          ],
+          "level": 2,
+          "listItem": "bullet",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000h",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000g",
+              "_type": "span",
+              "marks": [],
+              "text": "Lettuce under fleece"
+            }
+          ],
+          "level": 1,
+          "listItem": "bullet",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000j",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000i",
+              "_type": "span",
+              "marks": [],
+              "text": "The second round"
+            }
+          ],
+          "markDefs": [],
+          "style": "h2"
+        },
+        {
+          "_key": "k000l",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000k",
+              "_type": "span",
+              "marks": [],
+              "text": "Tomatoes and squash waited in the greenhouse at 18 °C until the middle of May."
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000n",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000m",
+              "_type": "span",
+              "marks": [],
+              "text": "Harden them off for a week."
+            }
+          ],
+          "level": 1,
+          "listItem": "number",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000p",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000o",
+              "_type": "span",
+              "marks": [],
+              "text": "Plant deep, up to the first leaves."
+            }
+          ],
+          "level": 1,
+          "listItem": "number",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000r",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000q",
+              "_type": "span",
+              "marks": [],
+              "text": "Water in well, then leave them for two days."
+            }
+          ],
+          "level": 1,
+          "listItem": "number",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000s",
+          "_type": "image",
+          "alt": "Seedlings on the greenhouse bench",
+          "asset": {
+            "_ref": "image-98705da397ce488a8edb001e55d4f525e1e34292-1600x900-webp",
+            "_type": "reference"
+          }
+        },
+        {
+          "_key": "k000u",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000t",
+              "_type": "span",
+              "marks": [],
+              "text": "Spacing"
+            }
+          ],
+          "markDefs": [],
+          "style": "h3"
+        },
+        {
+          "_key": "k000w",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000v",
+              "_type": "span",
+              "marks": [
+                "strong"
+              ],
+              "text": "Crop, Spacing, Rows"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000y",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000x",
+              "_type": "span",
+              "marks": [],
+              "text": "Tomatoes, 60 cm, 2"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0010",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000z",
+              "_type": "span",
+              "marks": [],
+              "text": "Squash, 90 cm, 1"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0012",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0011",
+              "_type": "span",
+              "marks": [],
+              "text": "Beans, 20 cm, 3"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0014",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0013",
+              "_type": "span",
+              "marks": [],
+              "text": "Never trust an April sky. — our neighbour, every year"
+            }
+          ],
+          "markDefs": [],
+          "style": "blockquote"
+        },
+        {
+          "_key": "k0016",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0015",
+              "_type": "span",
+              "marks": [],
+              "text": "For the watering timer we used this setting:"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0017",
+          "_type": "code",
+          "code": "start = 06:00\nevery = 48h  ; skip when rain > 5 mm"
+        },
+        {
+          "_key": "k001c",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0018",
+              "_type": "span",
+              "marks": [],
+              "text": "Everything we dug out went on the heap: see "
+            },
+            {
+              "_key": "k001a",
+              "_type": "span",
+              "marks": [
+                "k0019"
+              ],
+              "text": "Starting a compost heap"
+            },
+            {
+              "_key": "k001b",
+              "_type": "span",
+              "marks": [],
+              "text": "."
+            }
+          ],
+          "markDefs": [
+            {
+              "_key": "k0019",
+              "_type": "link",
+              "href": "/notes/compost-heap/"
+            }
+          ],
+          "style": "normal"
+        }
+      ],
+      "categories": [
+        "Growing",
+        "Vegetables"
+      ],
+      "excerpt": "The last frost came late this year, so we planted in two rounds.",
+      "mainImage": {
+        "_type": "image",
+        "asset": {
+          "_ref": "image-819924889f0738458d62e79a888b27a3e33ea3ac-1280x720-jpg",
+          "_type": "reference"
+        }
+      },
+      "publishedAt": "2026-04-12",
+      "slug": {
+        "_type": "slug",
+        "current": "spring-planting"
+      },
+      "tags": [
+        "spring",
+        "tomatoes",
+        "volunteers"
+      ],
+      "title": "Spring planting at the Hillside garden"
+    },
+    {
+      "_createdAt": "2026-12-13T10:21:27Z",
+      "_id": "post-spring-sowing-japanese",
+      "_updatedAt": "2026-12-13T10:21:27Z",
+      "authors": [
+        "Kenji Watanabe"
+      ],
+      "body": [
+        {
+          "_key": "k0002",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0001",
+              "_type": "span",
+              "marks": [],
+              "text": "今年は三月の終わりに種をまきました。トマト、きゅうり、なすを育てています。"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0004",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0003",
+              "_type": "span",
+              "marks": [],
+              "text": "The same words in the other languages our volunteers speak:"
+            }
+          ],
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0006",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0005",
+              "_type": "span",
+              "marks": [],
+              "text": "Ντομάτες και αγγούρια."
+            }
+          ],
+          "level": 1,
+          "listItem": "bullet",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k0008",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0007",
+              "_type": "span",
+              "marks": [],
+              "text": "Помидоры и огурцы."
+            }
+          ],
+          "level": 1,
+          "listItem": "bullet",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000a",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k0009",
+              "_type": "span",
+              "marks": [],
+              "text": "番茄和黄瓜。"
+            }
+          ],
+          "level": 1,
+          "listItem": "bullet",
+          "markDefs": [],
+          "style": "normal"
+        },
+        {
+          "_key": "k000c",
+          "_type": "block",
+          "children": [
+            {
+              "_key": "k000b",
+              "_type": "span",
+              "marks": [],
+              "text": "토마토와 오이."
+            }
+          ],
+          "level": 1,
+          "listItem": "bullet",
+          "markDefs": [],
+          "style": "normal"
+        }
+      ],
+      "categories": [
+        "Growing"
+      ],
+      "excerpt": null,
+      "mainImage": null,
+      "publishedAt": "2026-03-28",
+      "slug": {
+        "_type": "slug",
+        "current": "spring-sowing-japanese"
+      },
+      "tags": [
+        "languages",
+        "spring"
+      ],
+      "title": "春の種まき"
+    }
+  ],
+  "syncTags": [
+    "s1:uiHtcw",
+    "s1:NcegVw",
+    "s1:4nZAKQ",
+    "s1:qrVS0w",
+    "s1:HgspzQ",
+    "s1:6dtxsg",
+    "s1:1AuHhQ",
+    "s1:3pU2Sw"
+  ],
+  "ms": 14
+}
