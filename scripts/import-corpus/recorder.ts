@@ -129,12 +129,22 @@ function recordingNetwork(net: { fetch: Fetch; safeFetch: SafeFetch }) {
     /** Each address the fetch went to, the first and every redirect's, as safe-fetch checks it before it asks. */
     const hops: string[] = [];
     const checkHop = options.checkHop;
+    const checkType = options.checkType;
+    /**
+     * The type of the reply that passed the status check (safe-fetch's core asks the caller about it there): a reply that
+     * came, though one then refused for its type or its first bytes (`checkType`, `expect`) is given no status.
+     */
+    let answeredType: string | undefined;
     const got = await net.safeFetch(url, {
       ...options,
       checkHop: (to, from) => {
         const refused = checkHop ? checkHop(to, from) : null;
         if (refused === null) hops.push(withoutFragment(to.href));
         return refused;
+      },
+      checkType: (type: string) => {
+        answeredType = type;
+        return checkType ? checkType(type) : null;
       },
       ...(sink
         ? {
@@ -160,6 +170,12 @@ function recordingNetwork(net: { fetch: Fetch; safeFetch: SafeFetch }) {
       }));
     };
     if (!got.ok) {
+      // A reply refused for what it is (an SVG or a HEIC where a sync takes neither) passed the status check first, so it
+      // was a success. The replay answers it with its type and no body, which is refused again; none of it was used.
+      if (got.code === 'unsupported-content' && answeredType !== undefined) {
+        log[at] = chain({ status: 200, responseHeaders: { 'content-type': answeredType }, bytes: Buffer.alloc(0) });
+        return got;
+      }
       // A reply that came, as it came; a fetch that got none (a name not found, a connection refused) has none to keep.
       if (got.status !== undefined)
         log[at] = chain({
