@@ -1287,7 +1287,7 @@ describe('an exported project with sources', () => {
     const notes = fileTimes(dest)
       .map((t) => t.slice(1, t.lastIndexOf('@')))
       .filter((rel) => /\.(svelte|js|ts|css)$/.test(rel) && !/^(node_modules|siteorigin)\//.test(rel));
-    expect(notes).toContain('vite.config.js');
+    expect(notes).toContain('src/routes/+layout.js');
     expect(notes.filter((rel) => /SiteOrigin(?:\s|\/\/|\*|#)+Builder/.test(readFileSync(join(dest, rel), 'utf8')))).toEqual([]);
     const generated = fileTimes(dest, 'src');
     const run = (vars: Record<string, string>) =>
