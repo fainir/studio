@@ -1128,9 +1128,12 @@
   }
   /* The quick insert list an Add button opens (the canvas's, or a slot's in the Inspector). A popover at the menus'
      level (z-index as .menu), built from the house pieces: the .input field, .menu-item rows with the command menu's
-     highlight (the accent tint and the 2px inset focus outline on the row Enter adds), .menu-label headings that stay
-     at the top as their group scrolls under them, and Insert's own section sketches. The 8px gutter keeps the field's
-     focus ring inside the popover. */
+     highlight (the row Enter adds is the house selected row, the accent tint inside a 1px accent ring, never a second
+     focus ring: the field keeps the one 2px ring), .menu-label headings that stay at the top as their group scrolls
+     under them, Insert's own section sketches, and the column layouts as a grid of sketches of their columns (#5670).
+     It sets the menus' row metrics (.menu) itself, as it is not one: title, headings, row icons and the field's glyph
+     share one edge, and the field's words start where the rows' names do. The 8px gutter keeps the field's focus ring
+     inside the popover. */
   .quick-insert-veil {
     position: fixed;
     inset: 0;
@@ -1149,15 +1152,19 @@
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-md);
     animation: pop-in 120ms ease-out;
+    --menu-inset: 8px;
+    --menu-lead: 16px;
+    --menu-gap: 9px;
   }
   /* In light, the menus' firmer edge (primitives.css .menu): a white popover often opens over white. */
   :where(:root:not([data-appearance='dark'])) .quick-insert {
     border-color: color-mix(in srgb, var(--border-strong) 80%, var(--border-control));
   }
   .quick-insert .qi-title {
-    padding: 0 2px 8px;
+    padding: 1px var(--menu-inset) 8px;
     overflow: hidden;
-    font-size: 12px;
+    font-size: 13px;
+    line-height: 18px;
     font-weight: 600;
     color: var(--text);
     white-space: nowrap;
@@ -1168,16 +1175,16 @@
   }
   .quick-insert .qi-search > svg {
     position: absolute;
-    inset-inline-start: 9px;
+    inset-inline-start: var(--menu-inset);
     top: 50%;
     translate: 0 -50%;
-    width: 15px;
-    height: 15px;
+    width: var(--menu-lead);
+    height: var(--menu-lead);
     color: var(--text-3);
     pointer-events: none;
   }
   .quick-insert .qi-search .input {
-    padding-inline-start: 31px;
+    padding-inline-start: calc(var(--menu-inset) + var(--menu-lead) + var(--menu-gap));
   }
   .quick-insert .qi-search:has(.qi-clear) .input {
     padding-inline-end: 32px;
@@ -1235,14 +1242,32 @@
   }
   .quick-insert .qi-head > span {
     position: relative;
-    display: block;
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
     height: 100%;
-    padding: 8px 8px 4px;
+    padding-block: 8px 4px;
+    padding-inline: var(--menu-inset);
     overflow: hidden;
     line-height: 16px;
-    text-overflow: ellipsis;
     white-space: nowrap;
     background: var(--raised);
+  }
+  .quick-insert .qi-head-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The highlighted layout's name, at the heading's far end: the grid's sketches carry no words of their own. */
+  .quick-insert .qi-head-lit {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-inline-start: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
+    color: var(--text-2);
   }
   .quick-insert .qi-head::after {
     content: '';
@@ -1266,10 +1291,11 @@
   .quick-insert .qi-group + .qi-group {
     margin-top: 4px;
   }
-  /* One highlight only: the row Enter adds. A pointer resting on another row does not paint a second one. */
-  .quick-insert .qi-item.focused {
-    outline: 2px solid var(--focus);
-    outline-offset: -2px;
+  /* One highlight only: the row Enter adds, the house selected row (CommandMenu.css). A pointer resting on another row
+     does not paint a second one. An outline, not a shadow, so it survives forced colours. */
+  .quick-insert :is(.qi-item, .qi-tile).focused {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
   }
   .quick-insert .qi-item:hover:not(.focused) {
     background: transparent;
@@ -1302,6 +1328,121 @@
   .quick-insert .qi-thumb .sketch i:not(.hi, .cta, .img, .nest, .slot, .quote) {
     background: var(--text-3);
   }
+  /* The column layouts, while nothing is searched: five sketches to a row, each a tile of the grid. A sketch is the
+     layout's columns at desktop width, as bars on the sketch ground Insert's section sketches use, the bars a step
+     firmer than a section's text lines (they are the whole picture) and taking the accent's ink on the highlighted
+     tile, as a row's icon does. */
+  .quick-insert .qi-tiles {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    padding-block: 2px 0;
+  }
+  .quick-insert .qi-tile {
+    height: 42px;
+    padding: 4px;
+    border-radius: var(--r-sm);
+    cursor: default;
+  }
+  .quick-insert .qi-tile.focused {
+    background: var(--accent-soft);
+  }
+  .quick-insert .layout-sketch {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    height: 100%;
+    padding: 4px;
+    border-radius: var(--r-xs);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  /* Every mark is structural (the whole picture), so each holds 3:1 on the sketch's ground, as a section sketch's
+     headings and buttons do: --text-3 at 78% in light and 62% in dark. */
+  .quick-insert .layout-sketch i {
+    min-width: 0;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--text-3) 78%, var(--panel-2));
+  }
+  :where(:root[data-appearance='dark']) .quick-insert .layout-sketch i {
+    background: color-mix(in srgb, var(--text-3) 62%, var(--panel-2));
+  }
+  /* A sidebar pinned below the site header: a short block at the top of its column. */
+  .quick-insert .layout-sketch i.pinned {
+    align-self: start;
+    height: 55%;
+  }
+  /* The twelve tracks a full-width cell spans, as ticks under it. */
+  .quick-insert .layout-sketch i.track {
+    border-radius: 1px;
+  }
+  /* A Row: items side by side, as wide as their content. */
+  .quick-insert .layout-sketch.row {
+    display: flex;
+    align-items: center;
+  }
+  .quick-insert .layout-sketch.row i {
+    flex-basis: 0;
+    height: 50%;
+  }
+  .quick-insert :is(.qi-tile, .qi-item).focused:not([aria-disabled='true']) .layout-sketch i {
+    background: color-mix(in srgb, var(--accent) 80%, var(--panel-2));
+  }
+  /* Searched, a layout is a row with a small sketch in the icon's place. Too small for twelve ticks, the twelve-column
+     grid shows its one cell, and its name says the rest. */
+  .quick-insert .qi-mini {
+    display: grid;
+    flex: none;
+    width: 28px;
+    height: 20px;
+  }
+  .quick-insert .qi-mini .layout-sketch {
+    gap: 1.5px;
+    padding: 2.5px;
+  }
+  .quick-insert .qi-mini .layout-sketch i {
+    border-radius: 1px;
+  }
+  .quick-insert .qi-mini .layout-sketch.tracks {
+    grid-template-rows: 1fr !important;
+  }
+  .quick-insert .qi-mini .layout-sketch i.track {
+    display: none;
+  }
+  /* A layout its place refused: drawn unavailable, its reason under the grid. */
+  .quick-insert .qi-tile[aria-disabled='true'] .layout-sketch i {
+    background: color-mix(in srgb, var(--disabled-ink) 45%, var(--panel-2));
+  }
+  .quick-insert .qi-tile.focused[aria-disabled='true'] {
+    background: var(--disabled-fill);
+    outline-color: var(--border-control);
+  }
+  /* Forced colours flatten the sketch's grounds and drop its edge: its marks take the text colour on the window's, inside
+     a drawn edge, and the highlighted tile's 1px ring takes the system's highlight. */
+  @media (forced-colors: active) {
+    .quick-insert .layout-sketch {
+      border: 1px solid CanvasText;
+      background: Canvas;
+    }
+    .quick-insert .layout-sketch i,
+    .quick-insert :is(.qi-tile, .qi-item).focused:not([aria-disabled='true']) .layout-sketch i {
+      background: CanvasText;
+      forced-color-adjust: none;
+    }
+    .quick-insert :is(.qi-tile, .qi-item).focused:not([aria-disabled='true']) {
+      outline-color: Highlight;
+    }
+    .quick-insert :is(.qi-tile, .qi-item)[aria-disabled='true'] .layout-sketch i {
+      background: GrayText;
+    }
+  }
+  .quick-insert .qi-why {
+    margin: 2px var(--menu-inset) 4px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--red-ink);
+    overflow-wrap: anywhere;
+  }
   /* A choice its place refused: drawn unavailable, with the reason on its own row, where the choice was made. */
   .quick-insert .qi-item[aria-disabled='true'],
   .quick-insert .qi-item[aria-disabled='true'] svg {
@@ -1312,8 +1453,7 @@
   }
   .quick-insert .qi-item.focused[aria-disabled='true'] {
     background: var(--disabled-fill);
-    outline: 1px solid var(--border-control);
-    outline-offset: -1px;
+    outline-color: var(--border-control);
   }
   .quick-insert .qi-item.pictured.described {
     height: auto;

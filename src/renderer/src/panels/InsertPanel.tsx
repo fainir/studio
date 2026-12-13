@@ -77,7 +77,7 @@ import {
   type InsertAt,
   type InsertRole
 } from '@shared/insert-at';
-import { BASICS, basicHay, basicSpec, searchedAs, searchItems } from '@shared/insert-search';
+import { BASICS, COLUMN_LAYOUTS, basicHay, basicSpec, searchedAs, searchItems } from '@shared/insert-search';
 import {
   ALL_VIEW,
   foreignRootRefusal,
@@ -1021,8 +1021,6 @@ const foreignTheme = (it: Item) => (it.theme && !it.theme.own ? it.theme.name : 
 /** The group of a theme's patterns. */
 const PATTERNS = 'Patterns';
 
-/** The group of column layouts, offered above the theme's sections. */
-const COLUMN_LAYOUTS = 'Column layouts';
 const SLOTS = 'Slots';
 /** What the strip says of an item the place it would go does not take: it can still be dragged somewhere that does. */
 const REFUSED_LINE = 'Can’t go here: select another place or drag it';

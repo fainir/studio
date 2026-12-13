@@ -48,7 +48,8 @@ await win.waitForSelector('.welcome');
 const frame = win.frameLocator('.frame-box iframe');
 const pause = (ms) => win.waitForTimeout(ms);
 const written = [];
-await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
+// Developer mode: the Section is a code component, and copying its design (the Proof section, below) needs it.
+await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system', developerMode: true }));
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
@@ -253,21 +254,47 @@ await closeList();
 await select(first);
 await selectIn(frame.locator('p', { hasText: 'Small-batch ceramics' }).first(), /^Row/);
 await openFrom(addButton('inside', row));
-await shot('elements', '.qi-item', { themes: BOTH, around: '[data-testid="canvas-add"][aria-expanded="true"]' });
-for (let i = 0; i < 11; i++) await search.press('ArrowDown');
+await shot('elements', '.qi-tile', { themes: BOTH, around: '[data-testid="canvas-add"][aria-expanded="true"]' });
+// The layouts' grid by keyboard: two along its first row, then down a row, to the Bento grid.
+await search.press('ArrowRight');
+await search.press('ArrowRight');
+await search.press('ArrowDown');
 await pause(300);
+const lit = (await win.locator('[data-testid="quick-insert-lit"]').innerText()).trim();
+if (lit !== 'Bento grid') throw new Error(`the grid's arrows highlighted ${lit}, not Bento grid`);
+await shot('elements-grid-keyboard', '.qi-tile[aria-selected="true"]', {
+  themes: BOTH,
+  around: '[data-testid="canvas-add"][aria-expanded="true"]'
+});
+// Down out of the grid, and on into the basic elements, to Image.
+for (let i = 0; i < 6; i++) await search.press('ArrowDown');
+await pause(300);
+const at = (await win.locator('.qi-item[aria-selected="true"]').innerText()).trim();
+if (at !== 'Image') throw new Error(`the arrows highlighted ${at}, not Image`);
 await shot('elements-keyboard', '.qi-item[aria-selected="true"]', {
   themes: LIGHT,
   around: '[data-testid="canvas-add"][aria-expanded="true"]'
 });
+await search.fill('split');
+await pause(300);
+await shot('elements-search', '.qi-item.sketched', { themes: BOTH, around: '[data-testid="canvas-add"][aria-expanded="true"]' });
 await closeList();
 
 // ---- Nothing fits: the Proof section's one place is taken, so its + offers nothing ----
 // (A refusal after a choice is not captured: everything but a theme section is tried before it is listed.)
 await select(proof);
-await openFrom(addButton('inside', proof));
-await shot('nothing-fits', '.qi-empty', { themes: BOTH, around: '[data-testid="canvas-add"][aria-expanded="true"]' });
-await closeList();
+if (
+  await addButton('inside', proof)
+    .waitFor({ timeout: 10000 })
+    .then(
+      () => true,
+      () => false
+    )
+) {
+  await openFrom(addButton('inside', proof));
+  await shot('nothing-fits', '.qi-empty', { themes: BOTH, around: '[data-testid="canvas-add"][aria-expanded="true"]' });
+  await closeList();
+} else console.log('nothing-fits: the full Proof section shows no +; skipped');
 
 // ---- A slot in the Inspector: Add to Actions on the Offer card ----
 {

@@ -11,7 +11,7 @@ import { shownOnceSlots, slotDecl } from '@engine/slots';
 import { catalogueEntries, CATEGORY_LABELS, siteTheme } from '@catalogue/index';
 import { catalogueRole, definitionRole, heldSlots, insertOps, slotRefuses, type InsertAt, type InsertRole } from '@shared/insert-at';
 import { dropRefusal, savingProblems } from './insert-drop';
-import { BASICS, basicHay, basicSpec, projectInsertDefinitions, searchedAs, type InsertSpec } from '@shared/insert-search';
+import { BASICS, COLUMN_LAYOUTS, basicHay, basicSpec, projectInsertDefinitions, searchedAs, type InsertSpec } from '@shared/insert-search';
 import { placedSlot, refLabel, treeFor, withoutSlot } from '@shared/model';
 
 /** Which side of its node a + sits on: above or below a section of the page, or inside a container. */
@@ -237,7 +237,7 @@ function basicItems(): QuickItem[] {
     name: b.name,
     hay: basicHay(b),
     ...searchedAs(b.tags),
-    group: b.layout ? 'Column layouts' : 'Basic elements',
+    group: b.layout ? COLUMN_LAYOUTS : 'Basic elements',
     spec: basicSpec(b),
     icon: b.icon
   }));

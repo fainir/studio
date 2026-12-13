@@ -2,13 +2,15 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'r
 import { createPortal } from 'react-dom';
 import { Search, X } from 'lucide-react';
 import type { QuickItem } from '../lib/inline-insert';
-import { searchItems } from '@shared/insert-search';
+import { COLUMN_LAYOUTS, searchItems } from '@shared/insert-search';
 import { openInsertSearchFor } from '../lib/insert-focus';
 import { openMenus } from '../components/ui';
 import { Tooltip, quietFocus } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
 import { SectionSketch } from './InsertPanel';
 import { LucideIcon } from '../components/InsertIcon';
+import { LayoutSketch } from './LayoutSketch';
+import { layoutShape } from '../lib/layout-shape';
 
 type Box = { left: number; top: number; width: number; height: number };
 
@@ -18,6 +20,8 @@ const LIST_MAX = 345;
 const LIST_MAX_PICTURED = 362;
 /** The window's edge, kept clear on every side. */
 const EDGE = 8;
+/** The column layouts' sketches to a row, while nothing is searched (Canvas.css .qi-tiles). */
+const TILES_ACROSS = 5;
 
 /** Whether any of `el` can still be seen where it is: not scrolled out of what holds it, or under what stays put over
  *  it (the Inspector's heading). Asked at its middle and just inside its edges, past the list and its veil. */
@@ -38,8 +42,10 @@ function inSight(el: Element) {
  * place, searched as it is typed, beside the button. `title` heads it and names it; `search` names its search box.
  * What is listed is grouped under headings in the order it comes (sections, column layouts, basic elements, blocks,
  * the project's own components), with no heading when it is all one group; a section shows a sketch of its layout, as
- * in Insert. The cursor starts in search; the arrows move through what is listed, Enter adds the highlighted one, a
- * click adds the one clicked. Escape puts it away and hands focus back to its button; Tab puts it away and moves on
+ * in Insert. Until something is searched the column layouts are a grid of sketches of their columns, five to a row,
+ * the highlighted one named in their heading (#5670), so the basic elements show under them; searched, each is a row
+ * with its sketch and name. The cursor starts in search; the arrows move through what is listed (in the grid, up and
+ * down by its rows and left and right along one), Enter adds the highlighted one, a click adds the one clicked. Escape puts it away and hands focus back to its button; Tab puts it away and moves on
  * from its button, as from any other control; a press anywhere else only puts it away, and a press on its own words
  * leaves the cursor in search. While it is open the editor's own shortcuts stay out of the way, as for a menu.
  * `anchor`: its button's box on screen as it opened, followed while `trigger` stays on the page, as it scrolls too; the
@@ -99,7 +105,12 @@ export function QuickInsert({
     if (last && last.name === it.group) last.items.push(it);
     else groups.push({ name: it.group, from: i, items: [it] });
   });
-  const headed = groups.length > 1;
+  // The column layouts, drawn as a grid of sketches while nothing is searched: the first run of them, from `from`.
+  const tiles = q.trim() ? undefined : groups.find((g) => g.name === COLUMN_LAYOUTS && g.items.every((it) => layoutShape(it.spec)));
+  const tileEnd = tiles ? tiles.from + tiles.items.length : -1;
+  const isTile = (i: number) => !!tiles && i >= tiles.from && i < tileEnd;
+  // Headed when there is more than one group, and always over the grid, whose heading names its highlighted layout.
+  const headed = groups.length > 1 || !!tiles;
   // A new query starts at its first result, so Enter adds what is highlighted.
   useEffect(() => {
     setActive(0);
@@ -108,7 +119,11 @@ export function QuickInsert({
   // The row Enter adds stays in view, with the reason a refusal gives it.
   useEffect(() => {
     document.getElementById(`${id}-o${active}`)?.scrollIntoView({ block: 'nearest' });
-  }, [active, q, id, refusedKey]);
+    // A refused layout's reason is under the grid, not on its tile: brought into view with it while it is highlighted,
+    // and never again once the arrows move on, or it would pull the list away from what Enter now adds.
+    if (refusedKey && isTile(active) && shown[active]?.key === refusedKey)
+      document.getElementById(`${id}-why`)?.scrollIntoView({ block: 'nearest' });
+  }, [active, q, id, refusedKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     openMenus.count++;
     (none ? insertRef.current : inputRef.current)?.focus({ preventScroll: true });
@@ -157,6 +172,21 @@ export function QuickInsert({
     };
   }, [anchor, trigger, under, q, shown.length, refusedKey]);
 
+  // Up or down from `a`: one row of what is listed, or in the grid one row of it, the same column (the last of a short
+  // row), stepping out from its top and bottom rows to what comes before and after it; round from either end.
+  const vertical = (a: number, down: boolean): number => {
+    const n = shown.length;
+    if (tiles) {
+      const lastRow = tiles.from + Math.floor((tiles.items.length - 1) / TILES_ACROSS) * TILES_ACROSS;
+      if (isTile(a)) {
+        if (down) return a < lastRow ? Math.min(a + TILES_ACROSS, tileEnd - 1) : tileEnd % n;
+        return a >= tiles.from + TILES_ACROSS ? a - TILES_ACROSS : (tiles.from - 1 + n) % n;
+      }
+      // Up into the grid from what follows it lands on the first of its last row.
+      if (!down && a === tileEnd) return lastRow;
+    }
+    return (a + (down ? 1 : -1) + n) % n;
+  };
   const choose = (it: QuickItem) => {
     if (it.key === refusedKey) return;
     setChosen(it.key);
@@ -191,12 +221,25 @@ export function QuickInsert({
       if (e.target !== inputRef.current && at < 0) return;
       e.preventDefault();
       const step = e.key === 'ArrowDown' ? 1 : -1;
-      if (n) setActive((a) => (a + step + n) % n);
+      if (n) setActive((a) => vertical(a, step > 0));
       else if (actions.length) {
         // Search, then each action, round and round, as the list's rows go.
         const stops = [inputRef.current, ...actions];
         stops[(at + 1 + step + stops.length) % stops.length]?.focus();
       }
+    } else if (
+      (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+      e.target === inputRef.current &&
+      isTile(active) &&
+      !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)
+    ) {
+      // Along the grid's row, mirrored right to left; the field keeps the arrows when no layout is highlighted (nothing to
+      // move the caret through then: the grid shows only while nothing is searched).
+      e.preventDefault();
+      const forward = (e.key === 'ArrowRight') !== (boxRef.current ? getComputedStyle(boxRef.current).direction === 'rtl' : false);
+      const start = active - ((active - tiles!.from) % TILES_ACROSS);
+      const end = Math.min(start + TILES_ACROSS, tileEnd) - 1;
+      setActive(forward ? Math.min(active + 1, end) : Math.max(active - 1, start));
     } else if (e.key === 'Enter') {
       if (e.target !== inputRef.current) return;
       e.preventDefault();
@@ -321,10 +364,62 @@ export function QuickInsert({
             </div>
             <div className="qi-list" role="listbox" id={`${id}-list`} aria-label={search} onScroll={(e) => markStuck(e.currentTarget)}>
               {groups.map((g, gi) => {
+                // The column layouts while nothing is searched: a grid of their sketches, the highlighted one named in the
+                // heading, and the reason a refused one gives under the grid, where its tile is too small to say it.
+                if (g === tiles) {
+                  const lit = isTile(active) ? shown[active] : null;
+                  return (
+                    <div key={`${g.name}-${gi}`} role="group" aria-labelledby={`${id}-g${gi}`} className="qi-group qi-layouts">
+                      <div className="menu-label qi-head" role="presentation">
+                        <span>
+                          <span id={`${id}-g${gi}`} className="qi-head-text">
+                            {g.name}
+                          </span>
+                          {lit && (
+                            <span className="qi-head-lit" aria-hidden="true" data-testid="quick-insert-lit">
+                              <bdi>{lit.name}</bdi>
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="qi-tiles">
+                        {g.items.map((it, j) => {
+                          const i = g.from + j;
+                          const no = it.key === refusedKey;
+                          return (
+                            <div
+                              key={it.key}
+                              id={`${id}-o${i}`}
+                              role="option"
+                              aria-selected={i === active}
+                              aria-disabled={no || undefined}
+                              aria-describedby={no ? `${id}-why` : undefined}
+                              className={`qi-tile${i === active ? ' focused' : ''}`}
+                              data-key={it.key}
+                              data-group={it.group}
+                              onPointerMove={() => i !== active && setActive(i)}
+                              onClick={() => choose(it)}
+                            >
+                              <LayoutSketch spec={it.spec} />
+                              <span className="sr-only">{it.name}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {refusedKey && g.items.some((it) => it.key === refusedKey) && (
+                        <p className="qi-why" id={`${id}-why`}>
+                          {refused}
+                        </p>
+                      )}
+                    </div>
+                  );
+                }
                 const rows = g.items.map((it, j) => {
                   const i = g.from + j;
                   const no = it.key === refusedKey;
                   const sketch = it.kind === 'section' && it.spec.componentId;
+                  // A column layout found by search keeps its sketch beside its name.
+                  const layout = !sketch && it.group === COLUMN_LAYOUTS && !!layoutShape(it.spec);
                   return (
                     <div
                       key={it.key}
@@ -333,7 +428,7 @@ export function QuickInsert({
                       aria-selected={i === active}
                       aria-disabled={no || undefined}
                       aria-describedby={no ? `${id}-why` : undefined}
-                      className={`menu-item qi-item${i === active ? ' focused' : ''}${sketch ? ' pictured' : ''}${no ? ' described' : ''}`}
+                      className={`menu-item qi-item${i === active ? ' focused' : ''}${sketch ? ' pictured' : ''}${layout ? ' sketched' : ''}${no ? ' described' : ''}`}
                       data-key={it.key}
                       data-group={it.group}
                       onPointerMove={() => i !== active && setActive(i)}
@@ -343,6 +438,10 @@ export function QuickInsert({
                         <span className="insert-thumb qi-thumb" aria-hidden="true">
                           <SectionSketch id={it.spec.componentId!} />
                         </span>
+                      ) : layout ? (
+                        <span className="qi-mini" aria-hidden="true">
+                          <LayoutSketch spec={it.spec} />
+                        </span>
                       ) : (
                         <span className="menu-lead" aria-hidden="true">
                           <LucideIcon name={it.icon ?? (it.kind === 'component' ? 'component' : 'layout-template')} size={16} />
@@ -350,21 +449,30 @@ export function QuickInsert({
                       )}
                       {no ? (
                         <span className="menu-text">
-                          <span className="qi-name">{it.name}</span>
+                          <span className="qi-name">
+                            <bdi>{it.name}</bdi>
+                          </span>
                           <span className="menu-desc" id={`${id}-why`}>
                             {refused}
                           </span>
                         </span>
                       ) : (
-                        <span className="qi-name">{it.name}</span>
+                        // Isolated, so a name that mixes numbers and words ("5 / 7 split") keeps its order right to left.
+                        <span className="qi-name">
+                          <bdi>{it.name}</bdi>
+                        </span>
                       )}
                     </div>
                   );
                 });
                 return headed ? (
                   <div key={`${g.name}-${gi}`} role="group" aria-labelledby={`${id}-g${gi}`} className="qi-group">
-                    <div className="menu-label qi-head" id={`${id}-g${gi}`} role="presentation">
-                      <span>{g.name}</span>
+                    <div className="menu-label qi-head" role="presentation">
+                      <span>
+                        <span id={`${id}-g${gi}`} className="qi-head-text">
+                          {g.name}
+                        </span>
+                      </span>
                     </div>
                     {rows}
                   </div>

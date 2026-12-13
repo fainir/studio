@@ -735,21 +735,21 @@ describe('the uneven layout starters come with their empty cells, in one change 
     expect(layouts).toEqual([
       '2 columns',
       '3 columns',
-      'Twelve-column grid',
+      '4 columns',
       '5 / 7 split',
       '7 / 5 split',
       '4 / 8 sidebar',
-      '4 columns',
+      'Twelve-column grid',
       'Bento grid',
       'Row',
       'Grid'
     ]);
     expect(BASICS.filter((b) => b.starter).map(basicSpec)).toEqual([
-      { primitive: 'grid', starter: 'grid-12' },
+      { primitive: 'grid', starter: 'columns-4' },
       { primitive: 'grid', starter: 'split-5-7' },
       { primitive: 'grid', starter: 'split-7-5' },
       { primitive: 'grid', starter: 'sidebar-4-8' },
-      { primitive: 'grid', starter: 'columns-4' },
+      { primitive: 'grid', starter: 'grid-12' },
       { primitive: 'grid', starter: 'bento' }
     ]);
   });
