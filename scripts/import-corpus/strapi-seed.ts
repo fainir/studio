@@ -18,11 +18,12 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
 import sharp from 'sharp';
 import { toBlocks, type Media } from './strapi-blocks';
 
-const REF = resolve(dirname(new URL(import.meta.url).pathname), '../../tests/import-corpus/reference');
+const REF = resolve(dirname(fileURLToPath(import.meta.url)), '../../tests/import-corpus/reference');
 const CHANGED = 'compost-heap';
 const DELETED = 'harvest-supper';
 
