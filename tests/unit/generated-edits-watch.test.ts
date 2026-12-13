@@ -36,7 +36,7 @@ vi.mock('electron', () => ({
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { STATIC_PAGE_JS } = await import('@generator/static-pages');
+const { STATIC_PAGE_MODULES } = await import('@generator/static-pages');
 type EditOperation = import('@shared/ops').EditOperation;
 
 type Session = InstanceType<typeof ProjectSession>;
@@ -225,8 +225,10 @@ describe('a generated file edited outside the app', () => {
       ] as EditOperation[];
       expect((await s.apply({ operations: plain }, { label: 'Plain' })).ok).toBe(true);
       const files = (s as unknown as { generated: { files: Record<string, string> } }).generated.files;
-      const modules = Object.keys(files).filter((p) => p.endsWith('/+page.js') && readFileSync(join(dir, p), 'utf8') === STATIC_PAGE_JS);
-      expect(modules.length).toBeGreaterThan(0);
+      const modules = Object.keys(files).filter(
+        (p) => p.endsWith('/+page.js') && STATIC_PAGE_MODULES.includes(readFileSync(join(dir, p), 'utf8'))
+      );
+      expect(modules.sort()).toEqual(['src/routes/about/+page.js', 'src/routes/contact/+page.js', 'src/routes/landing/+page.js']);
       // Another page's route is saved in another editor just as the app writes its replacement.
       const route = Object.keys(files).find(
         (p) => p.startsWith('src/routes/') && p.endsWith('/+page.svelte') && p !== ROUTE && !modules.includes(p)

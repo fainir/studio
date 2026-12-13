@@ -135,6 +135,16 @@ describe('the index layout choice', () => {
       );
       expect(source.includes('<article class="so-archive__post">'), file).toBe(layout === 'full');
       expect(source.includes('<SoImage'), file).toBe(layout !== 'text');
+      // The first card on each address is a potential LCP image, including a category and a later page.
+      const pictures = layout === 'text' ? 0 : 1;
+      expect(source.match(/<SoImage [^>]+ eager class=/g) ?? [], file).toHaveLength(pictures);
+      expect(source.match(/<link rel="preload" as="image" fetchpriority="high"/g) ?? [], file).toHaveLength(pictures);
+      if (pictures) {
+        const sizes = source.match(/sizes="([^"]+)" eager class=/)?.[1];
+        expect(sizes, file).toBeDefined();
+        expect(source, file).toContain(`imagesizes="${sizes}"`);
+        expect(source, file).toContain('so_asset("assets/kiln-1a2b3c4d-480w.jpg")');
+      }
       expect(source.includes('class="so-archive__photo"'), file).toBe(layout === 'masonry' || layout === 'full');
       // The site's own tokens style it.
       expect(style(source), file).toContain('var(--so-');

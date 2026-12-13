@@ -58,7 +58,7 @@ import {
   type GenerateOptions
 } from './index';
 import { hasMarkdownMirror } from './llms';
-import { routeCssImport } from './routes';
+import { HERO_ASSET_IMPORT, heroPreload, routeCssImport } from './routes';
 import { archiveMetadata } from './seo-metadata';
 import { archiveGraphScript, archiveTrail } from './structured-data';
 
@@ -158,8 +158,14 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   const preset = resolveArchivePreset(collection.settings);
   const rtl = collectionDirection(state, collection.settings) === 'rtl';
   const entryRouteOf = (entryId: string) => `${collection.settings.route}${collection.entries[entryId].slug}/`;
-  // A layout other than Featured first shows its first post at the top of the first page, so its picture loads at once.
-  const eagerFirst = preset.layout !== 'featured' && here.page === 1;
+  // Each address has its own first picture, including later pages and terms without a featured lead. Keep an
+  // author's introduction ahead of their posts and never promote a later card when the first one has no picture.
+  let preload: string | null = null;
+  const priority = (id: string, image: Record<string, unknown>, sizes: string) => {
+    if (here.authorId || id !== here.entryIds[0] || !image.src) return '';
+    preload = heroPreload({ image, sizes });
+    return ' eager';
+  };
 
   // What a post's card and its whole text share: its categories, and its date and author or its facts.
   const categories = (entry: EntryDoc) => {
@@ -220,8 +226,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
     const lines: string[] = [];
     if (image) {
       const sizes = lead ? SIZES.lead : side ? SIZES.side : preset.layout === 'standard' ? SIZES.column : SIZES[preset.columns];
-      const eager = here.page === 1 && (lead || (eagerFirst && index === 0));
-      const picture = `<SoImage image={${js(image)}} sizes=${js(sizes)}${eager ? ' eager' : ''} class="so-archive__${whole ? 'photo' : 'image'}" />`;
+      const picture = `<SoImage image={${js(image)}} sizes=${js(sizes)}${priority(entryId, image, sizes)} class="so-archive__${whole ? 'photo' : 'image'}" />`;
       // Beside the text, a box of its own: the picture may be written as a <picture> around it.
       lines.push(side ? `\t\t\t<div class="so-archive__media">${picture}</div>` : `\t\t\t${picture}`);
     }
@@ -253,7 +258,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   };
 
   // A whole post: its picture, categories, title, date and author, and its text. Its title links to its own page.
-  const post = (entryId: string, index: number) => {
+  const post = (entryId: string) => {
     const entry = collection.entries[entryId];
     const row = entryRow(state, collection, entry);
     const image = row.image?.assetId ? resolveImage(row.image, rctx) : null;
@@ -262,7 +267,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
     if (image) {
       uses.add('postPhoto');
       lines.push(
-        `\t\t\t<SoImage image={${js(image)}} sizes=${js(SIZES.column)}${eagerFirst && index === 0 ? ' eager' : ''} class="so-archive__photo" />`
+        `\t\t\t<SoImage image={${js(image)}} sizes=${js(SIZES.column)}${priority(entryId, image, SIZES.column)} class="so-archive__photo" />`
       );
     }
     lines.push(
@@ -324,7 +329,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
       if (narrow) uses.add('narrow');
       list = `so-archive__list${narrow ? ' so-archive__list--narrow' : ''}`;
     }
-    const item = (id: string, i: number) => (preset.layout === 'full' ? post(id, i) : card(id, false, i));
+    const item = (id: string, i: number) => (preset.layout === 'full' ? post(id) : card(id, false, i));
     body.push(
       `\t\t<ul class="${list}">\n${rest.map((id, i) => `\t\t\t<li>${item(id, i).replace(/\n/g, '\n\t')}</li>`).join('\n')}\n\t\t</ul>`
     );
@@ -384,6 +389,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   const first = !!versionKey && !!translationGroup(collection.settings);
   const versions = versionKey && first ? (collectionVersionsOf(state)[versionKey] ?? []) : [];
   const head = seoHead(state, archiveMetadata(state, here), { article: false, alternates: versions.map((v) => v.language) });
+  if (preload) head.splice(1, 0, preload);
   if (versionKey && first) head.push(...collectionAlternateTags(state, versionKey));
   // A collection's index has a Markdown copy beside it for AI agents, while the site writes them (see generator/llms.ts).
   if (
@@ -406,6 +412,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
     // The archive layout's own stylesheet on the website, first (see generateRouteCss).
     ...(layout ? [routeCssImport(state, file, { kind: 'archive', id: collectionId }, opts)].filter(Boolean) : []),
     `\timport { resolve } from '$app/paths';`,
+    ...(preload ? [HERO_ASSET_IMPORT] : []),
     ...(uses.has('image') || uses.has('photo') || uses.has('postPhoto') || uses.has('avatar')
       ? [`\timport SoImage from ${js(relImport(file, `${RUNTIME_DIR}/Image.svelte`))};`]
       : []),

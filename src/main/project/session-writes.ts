@@ -24,7 +24,7 @@ import {
   SERVER_HOOK_FILE
 } from '@generator/index';
 import { CUSTOM_DIR } from '@shared/component-paths';
-import { STATIC_PAGE_JS } from '@generator/static-pages';
+import { STATIC_PAGE_MODULES } from '@generator/static-pages';
 import { importsStorefront } from '@generator/storefront';
 import type { GenerationCache } from '@generator/cache';
 import { todayDate } from '@shared/dates';
@@ -1154,10 +1154,11 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
   if (hook) for (const files of [clean, dev]) files.delete(SERVER_HOOK_FILE);
   // A page served as plain HTML says so in a route module of its own (generator/static-pages.ts). A page with route
   // files of the project's own runs as they say instead (see ownRouteFiles), its preview's copy of the module gone too.
-  const pageModules = [...clean].filter(([, content]) => content === STATIC_PAGE_JS).map(([path]) => path);
+  const pageModules = [...clean].filter(([, content]) => STATIC_PAGE_MODULES.includes(content)).map(([path]) => path);
   const kept: string[] = [];
+  const hasOwnRoute = ownRouteFiles(session.dir, known);
   for (const path of pageModules) {
-    if (!ownRouteFiles(session.dir, path, known)) continue;
+    if (!hasOwnRoute(path)) continue;
     for (const files of [clean, dev]) files.delete(path);
     await fs.rm(safeJoin(devRoot, path), { force: true });
     kept.push(path);

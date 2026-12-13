@@ -531,7 +531,9 @@ describe('draft entries and the website export', () => {
     const files = generateProject(live);
     // The published entry's page, and the collection's index listing it alone (#397).
     expect([...files.keys()].filter((f) => f.startsWith('src/routes/blog/'))).toEqual([
+      'src/routes/blog/spring-open-studio/+page.js',
       'src/routes/blog/spring-open-studio/+page.svelte',
+      'src/routes/blog/+page.js',
       'src/routes/blog/+page.svelte'
     ]);
     expect(files.get('src/routes/blog/+page.svelte')).toContain('Spring open studio');

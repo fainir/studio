@@ -2293,7 +2293,12 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
     // A floor wider than the share on the range's narrowest screen is covered by the share on its widest, or on
     // desktops (which have no widest) by a larger share. Rounded up, never down, past float noise.
     const toPx = (v: number) => `${Math.ceil(v - 1e-6)}px`;
-    if (cap < Infinity && cap <= share * rangeMax(range)) return toPx(Math.max(cap, floor));
+    if (cap < Infinity && cap <= share * rangeMax(range)) {
+      // A fluid reading column capped at 720px can be half that on a phone. Keep the viewport constraint
+      // for a container's cap. The image's own width, a row or a height-based crop can overflow that column.
+      if (range === 'phone' && !ownBound && share === 1 && !floor && cap > RANGE_MIN.phone) return `min(100vw, ${toPx(cap)})`;
+      return toPx(Math.max(cap, floor));
+    }
     if (!Number.isFinite(share)) return null;
     if (floor > share * RANGE_MIN[range] && rangeMax(range) < Infinity)
       return toPx(Math.max(floor, Math.min(cap, share * rangeMax(range))));
@@ -2302,7 +2307,7 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
   if (at.includes(null) || (ctx.def && !gridded && !ownBound)) return null;
   const [desktop, tablet, phone] = forWide ? at.slice(1) : at;
   const wide = forWide && at[0] !== desktop ? `(min-width: 1440px) ${at[0]}, ` : '';
-  if (!wide && desktop === tablet && tablet === phone) return phone === '100vw' ? null : phone;
+  if (!wide && desktop === tablet && (tablet === phone || phone === `min(100vw, ${tablet})`)) return phone === '100vw' ? null : phone;
   return `${wide}(min-width: 1024px) ${desktop}, (min-width: 768px) ${tablet}, ${phone}`;
 }
 

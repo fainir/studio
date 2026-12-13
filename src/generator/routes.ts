@@ -16,6 +16,7 @@ import { isBinding } from '@shared/types';
 import { sitePageTransition } from '@shared/motion';
 import { PAGE_CHANGES_FILE, PAGE_TRANSITION_FILE, STATIC_PAGE_TRANSITION_CSS } from './runtime-files';
 import { routeDir, routeUrl } from '@shared/routes';
+import { routeHeaders } from './host-redirects';
 import { HIDE_FRAME_SCROLLBAR_JS, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
 import { EDIT_HOLD_JS, anyRises } from './scroll-motion';
 import { NOT_FOUND_ROUTE } from '@shared/not-found';
@@ -24,8 +25,9 @@ import { publicUrl } from '@shared/public-url';
 import { localizedSiteNames } from '@shared/site-text';
 import { siteEntries } from '@shared/collections';
 import { prepareLoops } from './collection-loops';
-import { archiveFile } from './archive';
-import { archivePages } from '@shared/archives';
+import { archiveFile, collectionArchives } from './archive';
+import { archivePages, isIndexArchive } from '@shared/archives';
+import { browseControls, browseIndexFile, browseParameters, browsingCollections } from './collection-browse';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { hasMarkdownMirror } from './llms';
 import { crawlerRules, NOAI_META, siteMount } from '@shared/crawler-policy';
@@ -39,11 +41,11 @@ import { storefrontPaths } from './storefront';
 import { CART_DRAWER_FILE, CART_PAGE_FILE, SHOPIFY_CART_FILE, cartConfigJs, sellsOnline } from './shopify-cart';
 import { MARKET_SELECTOR_FILE, SHOPIFY_MARKET_FILE, marketConfigJs } from './shopify-market';
 import { isShopifyConnection } from '@shared/shopify/connection';
-import { APPEAR_FILE, siteEntrances } from './appear';
+import { APPEAR_FILE, STATIC_APPEAR_SCRIPT, siteEntrances } from './appear';
 import { THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, usesThemeToggle } from './color-scheme';
 import { LANGUAGE_SELECTOR_MARKUP } from './language-selector';
 // static-pages imports ./index, which re-exports this module: what is read from it here (functions and constants) is read at generation time, never while loading.
-import { HEADER_MENU_SCRIPT, STATIC_HTML_DATA, staticHeaderPageIds } from './static-pages';
+import { HEADER_MENU_SCRIPT, STATIC_HTML_DATA } from './static-pages';
 import { siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIconLinks, themeColorMeta } from './site-icons';
 import { footerFollowsHeaderLogo, headerLogoValue, shellMenus } from '@engine/tree';
 import { menuItems } from '@engine/header-order';
@@ -528,9 +530,6 @@ export function generateSavedPageView(state: ProjectState, file: string, page: P
  */
 const redirectRouteIds = (state: ProjectState): string[] => redirectPages(state).map((r) => routeId(r.from));
 
-/** The routes of the pages served as plain HTML that show the theme's header (see ./static-pages). */
-const staticHeaderRouteIds = (state: ProjectState): string[] => staticHeaderPageIds(state).map((id) => routeId(state.pages[id].route));
-
 /**
  * The sets of a shared part's top-level nodes the layout can show (shared/shell-languages.ts): each language's own that a
  * page's language picks, then the unmarked ones every other page shows, last; and which set (by its mark) each language
@@ -804,20 +803,15 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   const scriptsMark = opts.instrument
     ? `\n\t${marker}\n\t<script>${HIDE_FRAME_SCROLLBAR_JS}</script>${derived(state, 'anyRises', anyRises) ? `\n\t<script>${EDIT_HOLD_JS}</script>` : ''}\n\t{@html ${js(`<script>${VITE_OVERLAY_WATCH_JS}</script>`)}}`
     : `\n\t{#if !page.data?.${STATIC_HTML_DATA}}${marker}{/if}`;
-  // A page served as plain HTML that shows the theme's header closes its phone menu as the header's own script would
-  // (see ./static-pages). Inserted by a hydrated page's client, as on arriving from one, the script never runs: the
-  // header's own script is running there.
-  const menuRoutes = opts.instrument ? [] : derived(state, 'staticHeaderRoutes', staticHeaderRouteIds);
-  const menuScript = menuRoutes.length
-    ? `\n\t{#if page.data?.${STATIC_HTML_DATA} && staticHeaderRoutes.has(page.route.id ?? '')}{@html ${js(HEADER_MENU_SCRIPT)}}{/if}`
-    : '';
+  // These tiny enhancements run only in the built document. During client navigation the hydrated layout already
+  // handles the menu and entrances. Keep both scripts out of the client bundle.
+  const menu = !opts.instrument ? `\n\t{#if import.meta.env.SSR && page.data?.soStaticHeader}{@html ${js(HEADER_MENU_SCRIPT)}}{/if}` : '';
+  const entrances =
+    !opts.instrument && appear ? `\n\t{#if import.meta.env.SSR && page.data?.soStaticAppear}{@html ${js(STATIC_APPEAR_SCRIPT)}}{/if}` : '';
   // A page served as plain HTML cross-fades into the next with the browser's own cross-document transition, without a
   // script (STATIC_PAGE_TRANSITION_CSS): both pages opt in, so it plays only from one such page to another.
   const staticFade = crossFade
     ? `\n\t{#if page.data?.${STATIC_HTML_DATA}}{@html ${js(`<style>${STATIC_PAGE_TRANSITION_CSS}</style>`)}}{/if}`
-    : '';
-  const menuRoutesDecl = menuRoutes.length
-    ? `\n\t// The pages served as plain HTML that close the header's phone menu without its script.\n\tconst staticHeaderRoutes = new Set(${js(menuRoutes)});`
     : '';
   // The site's verification tags, its integrations' tags and its own head code (shared/site-verification.ts,
   // shared/integrations.ts, shared/site-code.ts), on the published website alone: never in the editor's preview, and
@@ -899,10 +893,10 @@ ${imports}${languages}${devBridge}
 	const pagesWithoutHeader = new Set(${js(without('header'))});
 	const pagesWithoutFooter = new Set(${js(without('footer'))});
 	const showHeader = $derived(!pagesWithoutHeader.has(page.route.id ?? ''));
-	const showFooter = $derived(!pagesWithoutFooter.has(page.route.id ?? ''));${menuRoutesDecl}${selectorDecl}${toggleStart}${cartStart}
+	const showFooter = $derived(!pagesWithoutFooter.has(page.route.id ?? ''));${selectorDecl}${toggleStart}${cartStart}
 ${editing}</script>
 
-<svelte:head>${bootstrap}${scriptsMark}${menuScript}${staticFade}
+<svelte:head>${bootstrap}${scriptsMark}${menu}${entrances}${staticFade}
 	<link rel="icon" href={${HEAD_ASSET}(${js(iconHref)})} type=${js(iconType)} />
 	${siteIconLinks()}
 	${themeColorMeta(state, toggle ? 'chosenScheme' : undefined)}
@@ -971,7 +965,7 @@ export function cartAddressTaken(state: ProjectState): boolean {
   );
 }
 
-export const LAYOUT_TS = `// Generated by SiteOrigin Builder. Every page is prerendered to static HTML.
+export const LAYOUT_TS = `// Generated by SiteOrigin Builder. Pages inherit prerendering unless a route opts out.
 export const prerender = true;
 export const trailingSlash = 'always';
 `;
@@ -1032,13 +1026,25 @@ export const storefrontImage = (state: ProjectState): string | null => {
 };
 
 /**
- * Read by vite.config.js for production builds: SvelteKit's paths.base, and the adapter the website is built with
- * (`deployTarget`, named only for a Node.js server; shared/deploy-target.ts).
+ * Production settings for vite.config.js. A collection's browse index is a dynamic import: give the build its
+ * source and the pages with controls so it can hint the built chunk on direct visits to a shared view.
  */
 export function generatePathsJson(state: ProjectState): string {
+  const browse = browsingCollections(state).flatMap((id) => {
+    const pages = collectionArchives(state, id)
+      .filter((a) => isIndexArchive(a) && a.entryIds.length)
+      .map((a) => a.route);
+    const params = browseParameters(browseControls(state, id));
+    return pages.length && params.length ? [{ pages, source: `${RUNTIME_DIR}/${browseIndexFile(id)}`, params }] : [];
+  });
   return (
     JSON.stringify(
-      { base: basePath(state), ...(runsOnNode(state.site) ? { deployTarget: 'node' } : {}), ...storefrontPaths(state) },
+      {
+        base: basePath(state),
+        ...(runsOnNode(state.site) ? { deployTarget: 'node', headers: routeHeaders(state.site) } : {}),
+        ...(browse.length ? { browse } : {}),
+        ...storefrontPaths(state)
+      },
       null,
       '\t'
     ) + '\n'

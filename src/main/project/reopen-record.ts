@@ -471,7 +471,7 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   if (packsGeneration() !== packs || todayDate() !== day) return false;
   if (stampNow(manifestPath, true) !== manifest.stamp) return false;
   if ((ownServerHook(host.dir, known(SERVER_HOOK_FILE)) ?? null) !== rec.hook) return false;
-  const kept = rec.pageModules.filter((path) => ownRouteFiles(host.dir, path, known)).sort();
+  const kept = rec.pageModules.filter(ownRouteFiles(host.dir, known)).sort();
   if (kept.join('\0') !== [...rec.kept].sort().join('\0')) return false;
   if (!kept.every((path) => goneNow(join(host.local('cache', 'dev'), ...path.split('/'))))) return false;
   if (yieldedSeen.some(({ path, abs, stamp }) => !within(host.dir, path, abs) || stampNow(abs) !== stamp)) return false;

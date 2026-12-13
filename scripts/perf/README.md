@@ -45,6 +45,23 @@ target, independently for each fixture. It flags whether all three clear the noi
 and the other metrics too. A faster launch that slows the first edit needs investigation. A single pair can still be
 inspected with `perf:compare` and two filenames. A change in timing never fails a build.
 
+## Published websites
+
+Run `node scripts/perf/website.mjs --profile desktop https://example.org/ 'https://example.org/news/?browse.q=books' https://example.org/rss.xml`
+on a machine near your visitors. Give it the final public URLs to measure, including the documents embedded in frames.
+Use a test site or exclude the visits from analytics. The command prints the URLs, so keep private data out of them.
+
+Two independent curl GETs show status, content type, time to first byte (TTFB), cache status and the serving region where
+the response identifies it. They can warm the CDN. Each HTML page then gets five headless Chromium visits with fresh
+browser storage, each followed by a repeat visit in that same context. The table gives the median TTFB, first contentful
+paint (FCP), largest contentful paint (LCP) observed through 350 ms after load and font readiness, and the main document's
+same-origin JavaScript file count and transfer size. Measure late updates such as filtered results separately.
+
+Use `--runs 3` for a shorter run, or `--json` to keep every sample. The default profile uses the current network.
+`--profile desktop` adds 60 ms latency at 10 Mbps down, 4 Mbps up. `--profile phone` uses a 390 by 844 viewport at 2×,
+140 ms latency, 2 Mbps down and 0.8 Mbps up. Both profiles affect the browser only. Run from each region of interest
+to measure its edge cache.
+
 ## What a run does
 
 For `--scenario launch --fixture fresh` every iteration gets a new home and profile. The app skips the checkout's

@@ -3108,7 +3108,7 @@ ${hostedBuilds(false)}
 `;
 
 /** How it says a website built as a Node.js server is (shared/deploy-target.ts). */
-const NODE_DEPLOYING = `The website is built as a Node.js server with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node), chosen under Deployment in SiteOrigin Builder's Site settings and read from \`src/lib/siteorigin/paths.json\`. Its pages are prerendered; the server also answers the site's own API endpoints (\`src/routes/**/+server.js\` or \`.ts\`), and each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301), or a temporary one (302), to where it leads now, keeping the query of a move within the site unless the redirect names its own, so the host needs no redirect rules. Start it on any host with Node.js 22.17 or newer:
+const NODE_DEPLOYING = `The website is built as a Node.js server with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node), chosen under Deployment in SiteOrigin Builder's Site settings and read from \`src/lib/siteorigin/paths.json\`. Its content pages are prerendered. The server answers live pages, the site's own API endpoints (\`src/routes/**/+server.js\` or \`.ts\`), and each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301), or a temporary one (302), to where it leads now, keeping the query of a move within the site unless the redirect names its own, so the host needs no redirect rules. Start it on any host with Node.js 22.17 or newer:
 
 \`\`\`sh
 node build/index.js
@@ -3118,7 +3118,7 @@ It listens on port 3000 unless \`PORT\` names another. Set \`ORIGIN\` to the add
 
 ### Building for Vercel, Netlify or Cloudflare
 
-The same project also builds for a host that runs server code, with that host's own SvelteKit adapter in place of adapter-node: set \`SITEORIGIN_ADAPTER\` to \`vercel\`, \`netlify\` or \`cloudflare\` for the build. ${HOST_TOOLS_NOTE} Its pages are still prerendered and served as the host's static files; the endpoints, the server hook and the redirects run as the host's server code. Nothing else changes, and a build on your own computer without the variable is the Node.js server again.
+The same project also builds for a host that runs server code, with that host's own SvelteKit adapter in place of adapter-node: set \`SITEORIGIN_ADAPTER\` to \`vercel\`, \`netlify\` or \`cloudflare\` for the build. ${HOST_TOOLS_NOTE} Vercel serves prebuilt pages from its static output, Netlify from its publish directory and Cloudflare Workers from its static assets. Live routes run in a function or Worker. A build on your own computer without the variable produces a Node.js server.
 
 \`\`\`sh
 SITEORIGIN_ADAPTER=vercel npm run build      # .vercel/output/, for Vercel
@@ -3330,6 +3330,16 @@ npm run dev     # start a local development server
 npm run build   # build the ${node ? 'Node.js server' : 'static website'} into build/
 npm run preview # preview the production build
 \`\`\`
+
+## How pages load
+
+SvelteKit builds the site's pages, posts and archives ahead of time. A page can still run JavaScript for a form, gallery or search. Builder skips SvelteKit's browser runtime for content it can verify works without it. In the editor, Page settings > Performance lets you change that choice. Your own route files and client hooks take precedence.
+
+Collection filters and searches run in the browser. A shared filter link uses the same prebuilt page and loads the collection index. Tracking parameters alone need no index.
+
+If a page and an endpoint share an address, keep both live so SvelteKit can use the request's \`Accept\` header. Put \`export const prerender = false\` in the page's \`+page.server.js\` and leave prerendering off in \`+server.js\`. Giving the endpoint its own address under \`/api/\` lets the page stay prebuilt.
+
+If a custom page needs the request's query, cookies or headers, export \`const prerender = false\` from its \`+page.server.js\` or \`+page.js\` and publish with a server. For a finite set of paths such as \`[slug]\`, export \`entries()\` to list the values to prebuild. A read-only \`+server.js\` endpoint with the same answer for everyone until the next build can opt in with \`export const prerender = true\`. See [SvelteKit page options](https://svelte.dev/docs/kit/page-options).
 
 ## Deploying
 
@@ -3868,6 +3878,20 @@ function generalFailure(read: ExplainedBuild): {
         ? `The production build failed in ${at}.`
         : BUILD_FAILED_UNPLACED;
   const warnings = [...read.causes];
+  if (read.entries.some((e) => /route_prerender_page_and_endpoint|Cannot prerender a route .* with both a `\+page\.svelte`/.test(e))) {
+    warnings.unshift(
+      'A page and an API endpoint share an address. Move the endpoint to its own address to keep the page prebuilt. To share the address, add `export const prerender = false` to +page.server.js, leave prerendering off in the endpoint and publish with a server.'
+    );
+  }
+  if (
+    read.entries.some((e) =>
+      /url_search_unavailable_prerender|Cannot access `url\.search(?:Params)?` on a page with prerendering enabled/.test(e)
+    )
+  ) {
+    warnings.unshift(
+      'A prebuilt page cannot read the visitor’s query. Handle it in the browser, or add `export const prerender = false` to the page’s load module and publish with a server.'
+    );
+  }
   // A component is named as the author knows it, its file and line left to the technical details for a developer; a
   // file with no component is the only name there is.
   if (at && (page || route)) warnings.push(component ? `It stopped in the “${component}” component.` : `The build was working in ${at}.`);

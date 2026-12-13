@@ -36,7 +36,7 @@ import { ProjectSession, ThemeUnavailableError } from '../../src/main/project/se
 import { editedGeneratedFile } from '../../src/main/export';
 import { sha } from '../../src/main/project/fsutil';
 import { ROOT, metaOf, releaseAs, restorePacks } from './fixtures/packs';
-import { LOCKED_RELEASES } from '../../scripts/packs/locked-releases';
+import { LOCKED_RELEASES, staticHtmlRecord } from '../../scripts/packs/locked-releases';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -231,9 +231,13 @@ describe('a pack release', () => {
       const shipped = findTheme(b.pack.id)!;
       const r = LOCKED_RELEASES.find((x) => x.id === b.pack.id)!;
       const dir = join(ROOT, r.dir, b.pack.id);
+      // Repeat the release step that records which sections work without hydration.
+      const { record, problems } = await staticHtmlRecord(b.pack, r.staticHtml);
+      expect(problems).toEqual([]);
+      expect(record).toEqual(shipped.staticHtml ?? {});
       writeRelease(
         join(root, b.pack.id),
-        { ...b.pack, media: shipped.media },
+        { ...b.pack, media: shipped.media, staticHtml: record },
         b.files,
         new Map((shipped.media ?? []).map((m) => [m.file, readFileSync(join(dir, m.file))]))
       );

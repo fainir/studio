@@ -239,7 +239,7 @@ export function listEndpointRoutes(routes: string[]): string {
 
 /**
  * Why the site publishes the way SiteOrigin Builder picked for it (#2798), in one line from what it contains: its API
- * endpoints that need a server, named, and its own server hook. `chosen`, in Developer mode, where the developer
+ * endpoints, page modules and server hook. `chosen`, in Developer mode, where the developer
  * chooses: the pick is then said as the recommendation, first, whichever way is chosen. It is said only here, in
  * words under the choice, never as a tag on a segment (#4003).
  */
@@ -249,16 +249,19 @@ export function pickedModeText(code: ServerCode, chosen?: HostingPublishMode): s
   const endpoints = n ? `${n} API ${n === 1 ? 'endpoint' : 'endpoints'}, ${listEndpointRoutes([...code.routes])},` : '';
   const hook = code.hook ? `its own server hook, ${code.hook},` : '';
   const forms = code.forms ? 'a form that sends with the built-in form handler,' : '';
-  const parts = [endpoints, hook, forms].filter(Boolean);
+  const pages = code.pageModules?.length ? `live page code in ${listEndpointRoutes([...code.pageModules])},` : '';
+  const parts = [endpoints, pages, hook, forms].filter(Boolean);
   const has = parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(' ')} and ${parts[parts.length - 1]}`;
   const what = has ? `your site has ${has.replace(/,$/, '')}` : 'your site has no code of its own that runs on each visit';
   if (chosen) return `${PUBLISH_MODE_LABELS[picked]} is recommended because ${what}.`;
   return `${what[0].toUpperCase()}${what.slice(1)}, so it publishes ${picked === 'full' ? 'with a server' : 'as a static site'}.`;
 }
 
-/** Why Static site is unavailable: the endpoints of the site's own a static site's build would stop at, named. */
-export const staticBlockedText = (routes: string[]): string =>
-  `Static site isn’t available: the API ${routes.length === 1 ? 'endpoint' : 'endpoints'} ${listEndpointRoutes(routes)} ${routes.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so ${routes.length === 1 ? 'it needs' : 'they need'} a server.`;
+/** Why Static site is unavailable: the live pages and endpoints that need a server. */
+export const staticBlockedText = (routes: string[], code?: ServerCode | null): string =>
+  code?.pageModules?.length
+    ? `Static site isn’t available because ${listEndpointRoutes(routes)} ${routes.length === 1 ? 'needs' : 'need'} a server. Other pages can still be built ahead of time.`
+    : `Static site isn’t available: the API ${routes.length === 1 ? 'endpoint' : 'endpoints'} ${listEndpointRoutes(routes)} ${routes.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so ${routes.length === 1 ? 'it needs' : 'they need'} a server.`;
 
 /**
  * Why a host cannot take a site with a server from here, or null when it can: one of its kinds of target takes one, as the app's
@@ -1205,7 +1208,7 @@ export interface PublishModeChoice {
   reason: string | null;
   /** A change of it is being saved, or Static site checked before it is chosen: Publish waits, and it is not changed again. */
   saving: boolean;
-  /** The endpoints a static site's build would stop at (main/project/agent-endpoints.ts): Static site is unavailable while there are any. */
+  /** The live routes a static build would stop at (main/project/endpoints.ts): Static site is unavailable while there are any. */
   staticRoutes: string[];
   /** Developer mode is on: the choice shows, the way SiteOrigin Builder picks marked on it (#2798). Otherwise it is only said. */
   developer: boolean;
@@ -1392,12 +1395,16 @@ export function PublishPanel({
   const { pendingTarget } = hosting;
   const Panel = HOST_PANELS[shown];
   const shownConnection = connection(shown);
-  // Static site: unavailable while an endpoint of the site's own needs a server. Full site: only at a host that takes one,
+  // Static site: unavailable while a route of the site's own needs a server. Full site: only at a host that takes one,
   // the host shown below (a target already chosen at another still says for itself whether it can be published to).
   const staticBlocked = choice.staticRoutes.length > 0;
   // Why Static site is unavailable is said when the author tries to choose it, not as a standing line.
   const [staticTried, setStaticTried] = useState(false);
   useEffect(() => setStaticTried(false), [mode]);
+  // Once the author fixes a route, a later, unrelated route shouldn't open the explanation again.
+  useEffect(() => {
+    if (!staticBlocked) setStaticTried(false);
+  }, [staticBlocked]);
   // Full site is unavailable only when no destination takes one: choosing it moves the hosts shown to one that does.
   // A Git repository takes either: the host builds it.
   const fullOff =
@@ -1717,7 +1724,7 @@ export function PublishPanel({
               describedBy={`${targetId}-mode-hint`}
               value={mode}
               onChange={(m) => {
-                // Pressing Static site is the moment to say why it is unavailable, once endpoints are known to block it.
+                // Pressing Static site is the moment to say why it is unavailable, once live routes are known to block it.
                 setStaticTried(m === 'static');
                 if (choice.disabled || choice.saving || locked || working || hosting.held || (m === 'static' ? staticBlocked : fullOff))
                   return;
@@ -1730,7 +1737,7 @@ export function PublishPanel({
                   value: 'static',
                   label: PUBLISH_MODE_LABELS.static,
                   disabled: staticBlocked,
-                  ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {})
+                  ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes, choice.code) } : {})
                 },
                 { value: 'full', label: PUBLISH_MODE_LABELS.full, disabled: !!fullOff, ...(fullOff ? { title: fullOff } : {}) }
               ]}
@@ -1779,8 +1786,14 @@ export function PublishPanel({
         )}
         {modeChoice && staticBlocked && (staticTried || mode === 'static') && (
           <span className="publish-mode-reason" id={`${targetId}-static`} data-testid="publish-static-blocked" tabIndex={-1}>
-            {staticBlockedText(choice.staticRoutes)} Choose Site with server, or add <code>export const prerender = true</code> to an
-            endpoint that answers the same every time.
+            {staticBlockedText(choice.staticRoutes, choice.code)}{' '}
+            {choice.code?.pageModules?.length ? (
+              'Choose Site with server.'
+            ) : (
+              <>
+                Choose Site with server, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
+              </>
+            )}
           </span>
         )}
         {fullOff && (modeChoice || shownMode === 'full') && (

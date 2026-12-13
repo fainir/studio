@@ -65,6 +65,27 @@ async function resolveOptions(hookSource: string, routeId: string): Promise<Reso
 }
 
 describe('font preloads', () => {
+  it('lets fonts and the lead picture get ahead of the framework scripts without changing the page’s own hints or text', async () => {
+    const start = fresh();
+    const state = run(start, { type: 'page.update', pageId: start.site.pageOrder[1], language: 'fr' } as EditOperation);
+    const hint = '<link href="/journal/_app/immutable/nodes/2.Cd34.js" rel="modulepreload">';
+    const other = '<link href="/mine.js" rel="modulepreload">';
+    const font = '<link href="/font.woff2" rel="preload" as="font" crossorigin>';
+    const image = '<link href="/hero.avif" rel="preload" as="image" fetchpriority="high">';
+    const rest = `<script>const example = '${hint}';</script>${image}</head><body><pre>${hint}</pre></body></html>`;
+    for (const [s, route] of [
+      [start, '/'],
+      [state, '/about'],
+      [state, NOT_FOUND_ROUTE]
+    ] as const) {
+      const transform = (await resolveOptions(generateSiteHandle(s), route))?.transformPageChunk;
+      const html = `<!doctype html><html lang="en"><head>${font}${hint}${other}${rest}`;
+      const out = transform?.({ html, done: true });
+      expect(out).toContain(`${font}${hint.replace('>', ' fetchpriority="low">')}${other}${rest}`);
+      if (route === '/about') expect(out).toContain('lang="fr"');
+    }
+  });
+
   it('preload the upright basic-Latin face of the body and heading fonts, each a file the project has', () => {
     const s = fresh();
     expect(preloadFontFiles(s)).toEqual([INTER, FRAUNCES]);
@@ -198,7 +219,7 @@ describe('font preloads', () => {
     expect(preloadFontFiles(s)).toEqual([FRAUNCES]);
   });
 
-  it('leave the server hook as it was while the site shows only system fonts', async () => {
+  it('leaves font preloads off while the site shows only system fonts, still prioritizing paint', async () => {
     const s = run(
       fresh(),
       { type: 'token.set', tokenId: 'font.body', value: 'system-ui, sans-serif' } as EditOperation,
@@ -206,8 +227,10 @@ describe('font preloads', () => {
     );
     expect(preloadFontFiles(s)).toEqual([]);
     const hook = generateSiteHandle(s);
-    expect(hook).not.toContain('preload');
-    expect(hook).toContain('return withSiteHeaders(resolve(event));');
-    expect(await resolveOptions(hook, '/')).toBeUndefined();
+    expect(hook).not.toContain('const preload');
+    expect(hook).not.toContain('const FONTS');
+    const options = await resolveOptions(hook, '/');
+    expect(options?.preload).toBeUndefined();
+    expect(options?.transformPageChunk).toBeTypeOf('function');
   });
 });

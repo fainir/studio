@@ -55,15 +55,26 @@ export const isPageModule = (path: string): boolean =>
  * and the project's own files may turn server rendering off or run code that needs the page's scripts. The page then
  * runs as those files say, with its scripts unless they say otherwise.
  */
-export function ownRouteFiles(dir: string, path: string, claimed: (path: string) => boolean): boolean {
-  const folder = posix.dirname(path);
-  for (let at = folder; at === 'src/routes' || at.startsWith('src/routes/'); at = posix.dirname(at)) {
-    const kinds = at === folder ? PAGE_OR_LAYOUT : LAYOUT;
-    // A folder by such a name is no route file: SvelteKit reads files alone.
-    for (const name of names(join(dir, ...at.split('/'))))
-      if (kinds.test(name) && !claimed(`${at}/${name}`) && isFile(join(dir, ...at.split('/'), name))) return true;
-  }
-  return CLIENT_HOOKS.some((hook) => isFile(join(dir, ...hook.split('/'))));
+export function ownRouteFiles(dir: string, claimed: (path: string) => boolean): (path: string) => boolean {
+  // One scan per publication. A collection can have thousands of entries sharing the same layouts and hooks.
+  const folders = new Map<string, string[]>();
+  let clientHooks: boolean | undefined;
+  return (path) => {
+    clientHooks ??= CLIENT_HOOKS.some((hook) => isFile(join(dir, ...hook.split('/'))));
+    if (clientHooks) return true;
+    const folder = posix.dirname(path);
+    for (let at = folder; at === 'src/routes' || at.startsWith('src/routes/'); at = posix.dirname(at)) {
+      let files = folders.get(at);
+      if (!files) {
+        // A folder by such a name is no route file. SvelteKit reads files alone.
+        const parent = join(dir, ...at.split('/'));
+        files = names(parent).filter((name) => PAGE_OR_LAYOUT.test(name) && !claimed(`${at}/${name}`) && isFile(join(parent, name)));
+        folders.set(at, files);
+      }
+      if (at === folder ? files.length : files.some((name) => LAYOUT.test(name))) return true;
+    }
+    return false;
+  };
 }
 
 /** Code the website runs, where a generated file kept as edited outside the app may add what needs scripts. */

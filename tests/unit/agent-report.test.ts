@@ -255,7 +255,7 @@ describe('change descriptions', () => {
           draft: false,
           showHeader: true,
           showFooter: true,
-          preferStaticHtml: false,
+          preferStaticHtml: 'auto',
           socialImage: null,
           canonical: '',
           language: '',

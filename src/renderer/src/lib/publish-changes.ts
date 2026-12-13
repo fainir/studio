@@ -182,6 +182,7 @@ export function publishChanges(): void {
           now.snapshot?.state.site ?? {},
           {
             routes: r.routes,
+            pageModules: r.pageModules,
             complete: r.complete === true,
             ...(r.hook ? { hook: r.hook } : {}),
             // A form that sends with the site's built-in form handler needs a server too (#5503).

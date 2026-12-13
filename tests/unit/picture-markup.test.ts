@@ -12,7 +12,8 @@ import type { Component } from 'svelte';
 import type { AssetRecord, ImageValue, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { sampleAssetId } from '@engine/theme-content';
-import { generateEntry, generateProject, pageFile, pictureSets, resolveImage } from '@generator/index';
+import { entryFile, generateEntry, generateProject, pageFile, pictureSets, resolveImage } from '@generator/index';
+import { siteEntries } from '@shared/collections';
 import { P, item } from '@catalogue/dsl';
 import { makeInstance } from '@engine/install';
 import { projectDesign } from './fixtures/packs';
@@ -690,6 +691,21 @@ describe('the hero’s preload', () => {
     expect(preloads(head)).toEqual([
       { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }
     ]);
+  });
+
+  it('keeps the Journal reading column fluid on phones in the preload and every picture source', async () => {
+    const s = createStarterState('journal', 'Riverside Studio', true);
+    const post = siteEntries(s).find(({ entry }) => entry.featuredImage)!;
+    const id = post.entry.featuredImage!;
+    s.assets.assets[id] = picture(id);
+    const { head, body } = await renderHome(s, entryFile(post.route));
+    const sizes = 'min(100vw, 720px)';
+    const first = firstSource(body);
+    expect(first.sizes).toBe(sizes);
+    expect(preloads(head)).toEqual([
+      { rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: sizes }
+    ]);
+    expect(body.match(/sizes="min\(100vw, 720px\)"/g)).toHaveLength(3);
   });
 
   it('asks for an entry’s featured picture where its layout shows it first, and nothing for an entry without one', () => {

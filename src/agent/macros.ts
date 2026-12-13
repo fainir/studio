@@ -114,7 +114,7 @@ const CANONICAL_DESCRIPTION = 'The original https:// address, when published els
 const SEARCH_HIDDEN_DESCRIPTION = "Out of the site's own search.";
 const SHOW_HEADER_DESCRIPTION = 'false hides the shared header on this page.';
 const SHOW_FOOTER_DESCRIPTION = 'false hides the shared footer on this page.';
-const STATIC_HTML_DESCRIPTION = 'Plain HTML without scripts while nothing on it needs them.';
+const STATIC_HTML_DESCRIPTION = 'Omit for automatic scripts. True prefers plain HTML over site-wide entrances. False always loads scripts.';
 
 /** Long enough for any valid route, also escaped as a browser copies it: four segments of up to 120 bytes, each
  *  escaped as three characters, and their slashes. */
@@ -1136,7 +1136,7 @@ function prunePageUpdate(
     kept.searchHidden = op.searchHidden;
   if (op.showHeader !== undefined && showsPart(afterPage, 'header') !== showsPart(beforePage, 'header')) kept.showHeader = op.showHeader;
   if (op.showFooter !== undefined && showsPart(afterPage, 'footer') !== showsPart(beforePage, 'footer')) kept.showFooter = op.showFooter;
-  if (op.preferStaticHtml !== undefined && (afterPage.preferStaticHtml === true) !== (beforePage.preferStaticHtml === true))
+  if (op.preferStaticHtml !== undefined && afterPage.preferStaticHtml !== beforePage.preferStaticHtml)
     kept.preferStaticHtml = op.preferStaticHtml;
   if (op.canonical !== undefined && afterSeo?.canonical !== beforeSeo?.canonical) kept.canonical = op.canonical;
   if (op.structuredData !== undefined && (malformedSeo || !sameValue(beforeSeo?.structuredData, afterSeo?.structuredData)))

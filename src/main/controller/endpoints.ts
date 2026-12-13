@@ -9,7 +9,7 @@ import { sourceStores } from '../sources/process';
 import { linkedValue } from '../sources/secrets';
 import { isSecretName, MIN_SECRET_LENGTH } from '@shared/sources';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
-import { createAgentEndpoints, staticExportEndpoints } from '../project/agent-endpoints';
+import { createAgentEndpoints } from '../project/agent-endpoints';
 import { waitForEndpointRoute } from '../../runtime/preview-ready';
 import { loadSettings } from '../settings';
 import { loopbackPreview } from '../live/preview-proxy';
@@ -19,6 +19,7 @@ import {
   listEndpoints,
   readEndpoint,
   saveEndpoint,
+  staticExportEndpoints,
   type EndpointDelete,
   type EndpointWrite
 } from '../project/endpoints';
@@ -83,7 +84,7 @@ export class EndpointCoordinator {
   }
 
   /**
-   * The routes of the project's own endpoints a static website's build would stop at (#2141), for the Export dialog to
+   * The project's live endpoints and page modules a static build would stop at (#2141), for the Export dialog to
    * warn of before it builds: asked with Developer mode off too, as it says no endpoint's code, and only in the opening
    * the dialog was shown in. Named whichever way the site is set to build, since the Publish dialog says why Static site
    * is unavailable for a site set to run as a server too (#2525). With them, `hook`: the project's own server hook, when
@@ -92,7 +93,7 @@ export class EndpointCoordinator {
    */
   async staticExportEndpoints(
     opening: unknown
-  ): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
+  ): Promise<{ ok: true; routes: string[]; pageModules?: string[]; complete: boolean; hook?: string } | { ok: false; message: string }> {
     const s = this.context.session;
     if (!s || this.context.closing || typeof opening !== 'string' || opening !== this.context.workspaceKey)
       return { ok: false, message: 'No project is open.' };

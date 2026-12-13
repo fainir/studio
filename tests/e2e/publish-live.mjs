@@ -282,9 +282,7 @@ async function publishTo(win, host, accountId, mode, expect) {
       );
     if (!published.ok) failures.push(`${host.label} ${mode}: the app's check at the host: ${published.message}`);
 
-    // A full site on Vercel serves its pages and files from Vercel's own rules, which carry none of the headers yet:
-    // only what its server makes is checked there.
-    const headers = { noindex: true, served: !(host.provider === 'vercel' && mode === 'full') };
+    const headers = { noindex: true };
     const checks = await checkLive(receipt.url, {
       pageMarker: expect.siteName,
       notFoundMarker: expect.notFound,

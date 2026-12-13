@@ -28,8 +28,7 @@ import { otherReleaseSections } from '../../src/renderer/src/lib/other-release-s
 import { bundledOutline } from '@generator/shipped-outlines';
 import { documentMarkdown } from '@generator/llms';
 import { staticHtmlVerdict } from '@generator/static-pages';
-import { sha256Hex } from '@shared/sha256';
-import { withoutCodeMarkers } from '../../src/main/codecheck';
+import { staticHtmlRecord } from '../../scripts/packs/locked-releases';
 import { loadPackDir } from '../../src/main/packs/loader';
 import { trustPackKeyForTests } from '../../src/main/packs/signing';
 import { lockPins } from '../../src/main/packs/kept-releases';
@@ -69,14 +68,15 @@ async function release(id: string, version: string): Promise<ThemePack> {
   const { dir } = writeSignedRelease(tmp(), id, version, (c) =>
     c.componentId === 'hero.split' ? { ...c, source: `${c.source}${mark(id, version)}` } : c
   );
-  const hero = (await load(dir)).components.find((c) => c.componentId === 'hero.split')!;
+  // The landing page includes this release’s footer too. An installed theme has to attest to both sections itself.
+  const { record, problems } = await staticHtmlRecord(await load(dir), { 'hero.split': 'static', 'shell.footer': 'static' });
+  expect(problems).toEqual([]);
   const manifest = JSON.parse(readFileSync(join(dir, 'pack.json'), 'utf8'));
-  const row = { check: 'static', shipped: sha256Hex(hero.source!), unmarked: sha256Hex(await withoutCodeMarkers(hero.source!)) };
-  writeFileSync(join(dir, 'pack.json'), JSON.stringify({ ...manifest, staticHtml: { ...manifest.staticHtml, 'hero.split': row } }));
+  writeFileSync(join(dir, 'pack.json'), JSON.stringify({ ...manifest, staticHtml: record }));
   signRelease(dir);
   const pack = await load(dir);
   expect(pack).toMatchObject({ id, version, source: 'user', signed: true, firstParty: true });
-  expect(pack.staticHtml?.['hero.split']).toEqual(row);
+  expect(pack.staticHtml).toEqual(record);
   return pack;
 }
 

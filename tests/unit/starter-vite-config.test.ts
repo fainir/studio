@@ -62,6 +62,14 @@ afterEach(() => {
 });
 
 describe('the starter’s vite.config.js', () => {
+  it('inlines styles up to the shared theme budget on production builds for both deployment targets', async () => {
+    for (const paths of [{ base: '' }, { base: '/venue', deployTarget: 'node' }]) {
+      kit.paths = JSON.stringify(paths);
+      expect((await resolve({ command: 'build', mode: 'production' })).kit.inlineStyleThreshold).toBe(80 * 1024);
+      expect((await resolve({ command: 'serve', mode: 'development' })).kit.inlineStyleThreshold).toBeUndefined();
+    }
+  });
+
   it('gives the build the date it is built on, which lists comparing a date with today start from (#2266)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
@@ -151,7 +159,7 @@ describe('the starter’s vite.config.js', () => {
 });
 
 describe('the adapter the starter builds with', () => {
-  const server = { base: '', deployTarget: 'node' };
+  const server = { base: '', deployTarget: 'node', headers: [['X-Content-Type-Options', 'nosniff']] };
 
   // Whatever the machine running the tests has set, no host is building unless a test says so.
   beforeEach(() => {
@@ -188,8 +196,8 @@ describe('the adapter the starter builds with', () => {
   });
 
   it('builds a server for Node.js unless SITEORIGIN_ADAPTER names a host, and makes no host’s adapter for it', async () => {
-    expect(await adapterFor(server)).toEqual({ name: 'node', options: { out: 'build' } });
-    expect(await adapterFor(server, 'node')).toEqual({ name: 'node', options: { out: 'build' } });
+    expect(await adapterFor(server)).toEqual({ name: 'node', options: { out: 'build' }, adapt: expect.any(Function) });
+    expect(await adapterFor(server, 'node')).toEqual({ name: 'node', options: { out: 'build' }, adapt: expect.any(Function) });
     expect(hostsMade()).toEqual([]);
   });
 

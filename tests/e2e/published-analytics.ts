@@ -54,7 +54,7 @@ import { loadBundledPacks } from '../../src/main/packs/installed';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject, packFileCopies } from '@generator/index';
-import { STATIC_PAGE_JS, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
+import { staticPageJs, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import { CLOUDFLARE_BEACON, FATHOM_SCRIPT, GTAG_SCRIPT, PLAUSIBLE_HOST, UMAMI_HOST, type IntegrationId } from '@shared/integrations';
 import { DRAWN_ICON_FILES } from '@shared/site-icons';
 import type { EditOperation } from '@shared/ops';
@@ -161,6 +161,8 @@ function site(service: CoveredId, consent: boolean): ProjectState {
   const contact = s0.site.pageOrder[2];
   const ops: EditOperation[] = [
     { type: 'site.update', baseUrl: ORIGIN, integrations: { [service]: SETTINGS[service] }, ...(consent ? { privacyConsent: true } : {}) },
+    // Keep one hydrated destination and one without SvelteKit for both kinds of navigation.
+    { type: 'page.update', pageId: s0.site.pageOrder[1], preferStaticHtml: false },
     { type: 'page.update', pageId: contact, preferStaticHtml: true }
   ];
   const s = applyOperations(s0, ops).state;
@@ -181,7 +183,7 @@ async function writeSite(state: ProjectState): Promise<void> {
   for (const name of ['src', 'static']) rmSync(join(SITE, name), { recursive: true, force: true });
   const files = generateProject(state, { instrument: false });
   const contact = state.pages[state.site.pageOrder[2]];
-  assert.equal(files.get(staticPageModule(contact)), STATIC_PAGE_JS, 'Contact’s route module says csr = false');
+  assert.equal(files.get(staticPageModule(contact)), staticPageJs(true, false), 'Contact’s route module says csr = false');
   for (const [path, text] of files) {
     mkdirSync(dirname(join(SITE, path)), { recursive: true });
     writeFileSync(join(SITE, path), text);

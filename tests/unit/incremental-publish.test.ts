@@ -413,6 +413,8 @@ describe('publishing only what an edit changes (#183)', () => {
       const rel = pageFile(s.state.pages[about]);
       let file = '';
       let before = '';
+      const original = readdirSync(dirname(join(dir, rel)));
+      expect(original.sort()).toEqual(['+page.js', '+page.svelte']);
       const fired = whileWriting(join(dir, rel), () => {
         file = linkOut(dir, rel);
         before = readFileSync(file, 'utf8');
@@ -424,7 +426,7 @@ describe('publishing only what an edit changes (#183)', () => {
       expect(fired()).toBe(true);
       expect(readFileSync(file, 'utf8')).toBe(before);
       // Nor is the new version left beside it.
-      expect(readdirSync(dirname(file))).toEqual([basename(file)]);
+      expect(readdirSync(dirname(file)).sort()).toEqual(original);
     }
   );
 

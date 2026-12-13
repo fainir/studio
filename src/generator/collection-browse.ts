@@ -307,6 +307,17 @@ export function browseControls(state: ProjectState, collectionId: string, shown?
 export const controlsAct = (c: BrowseControls | undefined): c is BrowseControls =>
   !!c && (c.search || c.filters.length > 0 || c.sorts.length > 0);
 
+const BROWSE_PREFIX = 'browse.';
+
+/** Only parameters the index actually offers can signal that a shared view will need its search data. */
+export function browseParameters({ search, filters, sorts }: BrowseControls): string[] {
+  return [
+    ...(search ? ['q'] : []),
+    ...filters.flatMap((f) => (f.kind === 'range' ? [f.key + '.min', f.key + '.max'] : [f.key])),
+    ...(sorts.length ? ['sort'] : [])
+  ].map((key) => BROWSE_PREFIX + key);
+}
+
 /**
  * How the matching code reads each entry of a collection for a set of controls: the value each control reads and, while
  * visitors can search, the words a search finds it by (its title and excerpt, the labels of its categories, the facts
@@ -471,7 +482,7 @@ export function isActive(criteria) {
 }
 
 /** The start of the names of an address's parameters that hold an index's view, apart from any others it has. */
-const SHARED = 'browse.';
+const SHARED = '${BROWSE_PREFIX}';
 
 /** Whether a sort is one the controls offer, either way. */
 const offersSort = (controls, sort) => controls.sorts.some((s) => sort === s.key + ':asc' || sort === s.key + ':desc');

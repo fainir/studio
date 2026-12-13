@@ -179,7 +179,7 @@ const ENDPOINTS_BRIDGE = `
   });
   window.__settings = [];
   const project = new Proxy({}, { get: (_, key) =>
-    key === 'staticExportEndpoints' ? async (opening) => (opening === 'w1' ? { ok: true, routes: window.__routes ?? ['/api/search', '/api/posts/[id]'], complete: true } : { ok: false, message: 'No project is open.' })
+    key === 'staticExportEndpoints' ? async (opening) => (opening === 'w1' ? { ok: true, routes: window.__routes ?? ['/api/search', '/api/posts/[id]'], pageModules: window.__pageModules, complete: true } : { ok: false, message: 'No project is open.' })
     : key === 'publicEnv' ? async () => ({ ok: true, variables: [] })
     : key === 'exportStatic' ? async () => (window.__exports = (window.__exports ?? 0) + 1, { ok: false, message: 'The website is set to Static site, which cannot answer API endpoints that need a server.', warnings: [], details: 'Encountered dynamic routes', fixes: [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }] })
     : key === 'reviewEditions' ? async () => []
@@ -568,7 +568,7 @@ const HOSTING_BRIDGE = `
         // Held while window.__scanHeld, each scan answering once window.__releaseScans() is called.
         if (window.__scanHeld) await new Promise((r) => (window.__scansHeld = [...(window.__scansHeld ?? []), r]));
         window.__scans = (window.__scans ?? 0) + 1;
-        return { ok: true, routes: window.__routes ?? [], complete: window.__complete ?? true, ...(window.__hook ? { hook: window.__hook } : {}) };
+        return { ok: true, routes: window.__routes ?? [], pageModules: window.__pageModules, complete: window.__complete ?? true, ...(window.__hook ? { hook: window.__hook } : {}) };
       }
     : key === 'apply' ? async (batch, opts) => {
         window.__applied.push({ operations: batch.operations, opening: opts?.opening, label: opts?.label });
@@ -2206,6 +2206,18 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
     // Head code is in Site settings, with Integrations and code.
     expect(await page.evaluate('window.__site')).toEqual(['site', 'code']);
+  });
+
+  it('names the live page that needs a server without sending the author to API endpoints', async () => {
+    await open(1480, 920, {
+      quiet: true,
+      bridge: `window.__routes = []; window.__pageModules = ['src/routes/live/+page.server.ts'];${ENDPOINTS_BRIDGE}`
+    });
+    const note = page.getByTestId('export-server-endpoints');
+    await note.waitFor();
+    expect(await note.innerText()).toContain('src/routes/live/+page.server.ts');
+    expect(await note.innerText()).not.toContain('API endpoints');
+    expect(await note.getByRole('button').count()).toBe(1);
   });
 
   it('warns before a static website export of endpoints that need a server, and leads to Deployment by turning Developer mode on (#2141)', async () => {
@@ -7251,6 +7263,19 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
   });
 
+  it('clears the explanation once a live page is prebuilt, even if another route later needs a server', async () => {
+    await open({ developer: true, state: full(), setup: "window.__pageModules = ['src/routes/live/+page.server.ts'];" });
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBe('true');
+    await radio('Static site').click({ force: true });
+    const why = page.getByTestId('publish-static-blocked');
+    expect(await why.innerText()).toContain('src/routes/live/+page.server.ts needs a server');
+    await page.evaluate('window.__pageModules = []; window.dispatchEvent(new Event("focus"))');
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBeNull();
+    await page.evaluate('window.__routes = ["/api/hello"]; window.dispatchEvent(new Event("focus"))');
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBe('true');
+    expect(await why.count()).toBe(0);
+  });
+
   it('never lets Static site be chosen before the endpoints are known, nor Full site before the host’s capabilities are (#2525)', async () => {
     await open({
       developer: true,
@@ -7382,6 +7407,18 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
       expect(await lastPublish()).toMatchObject({ mode: 'static', bindingId: 'hb_0123456789abcdef01234567' });
       expect(await page.evaluate('window.__applied.length')).toBe(1);
+    });
+
+    it('publishes a live page with a server and explains which file needs one', async () => {
+      await open({ developer: false, setup: `${SERVER_TARGET} window.__pageModules = ['src/routes/live/+page.server.ts'];` });
+      await expect
+        .poll(() => picked().innerText())
+        .toBe('Your site has live page code in src/routes/live/+page.server.ts, so it publishes with a server.');
+      await expect.poll(() => page.getByTestId('publish-mode-shown').innerText()).toContain('Site with server');
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      expect(await lastPublish()).toMatchObject({ mode: 'full', bindingId: 'hb_fedcba9876543210fedcba98' });
     });
 
     it('publishes a site whose endpoints need a server with one, naming them, and counts a server hook of its own', async () => {
@@ -7525,7 +7562,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         .poll(() => picked().innerText())
         .toBe('Site with server is recommended because your site has its own server hook, src/hooks.server.ts.');
       expect(await page.getByTestId('publish-mode-about').innerText()).toBe(
-        'Also runs your site’s own code on each visit, such as API endpoints and server hooks.'
+        'Prebuilds content pages and runs live pages, API endpoints and server hooks on request.'
       );
       // Not tagged on its segment (#4003): the segments hold their labels alone.
       expect([await radio('Static site').innerText(), await radio('Site with server').innerText()]).toEqual([

@@ -16,6 +16,8 @@ import { generateProject, publishedHead } from '@generator/index';
 import { CONSENT_TEMPLATE_ID, showsConsent } from '@generator/privacy-consent';
 import { linkEventsScript } from '@generator/link-events';
 import { GenerationCache } from '@generator/cache';
+import { HEADER_MENU_SCRIPT } from '@generator/static-pages';
+import { js } from '@generator/primitives';
 import { formEventsScript } from '@generator/form-events';
 import {
   readVerification,
@@ -238,7 +240,12 @@ describe('the website', () => {
     expect(made(s)).toEqual(['layout#clean']);
     s = run(s, { type: 'site.update', verification: { google: '', bing: '' } });
     expect(made(s)).toEqual(['layout#clean']);
-    expect(generateProject(s).get(LAYOUT)).not.toContain('{@html');
+    // Only the built-in phone menu helper can still inject markup.
+    expect(
+      generateProject(s)
+        .get(LAYOUT)!
+        .replace('{@html ' + js(HEADER_MENU_SCRIPT) + '}', '')
+    ).not.toContain('{@html');
   });
 
   it('leaves out, and reports, a code a hand edit left unusable, keeping the usable one', () => {

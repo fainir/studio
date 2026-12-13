@@ -42,7 +42,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { marketCookieName } from '@generator/shopify-cart';
-import { SERVER_HEADERS_FILE } from '@generator/host-redirects';
+import { BASELINE_SECURITY_HEADERS, SERVER_HEADERS_FILE } from '@generator/host-redirects';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
 import { HOST_TOOL_PINS } from '@shared/starter-packages';
 import { WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
@@ -384,6 +384,145 @@ afterAll(async () => {
 }, CASE_MS);
 
 describe('a website built as a server, for each host', () => {
+  it.skipIf(!browserInstalled)(
+    'fetches the lazy browse index once on a shared view, never on an ordinary or tracking visit',
+    async () => {
+      const settings = 'src/lib/siteorigin/paths.json';
+      const previous = readFileSync(join(site, settings), 'utf8');
+      const source = 'src/lib/places.js';
+      const route = '/places/page/2/';
+      put(settings, JSON.stringify({ ...JSON.parse(previous), browse: [{ source, pages: [route], params: ['browse.q'] }] }));
+      put(source, 'export default "Harbour Lane";');
+      put(
+        'src/routes/places/page/2/+page.svelte',
+        `<script>
+        let title = $state('Search');
+        async function open() { title = (await import('../../../../lib/places.js')).default; }
+      </script><button onclick={open}>{title}</button>`
+      );
+      try {
+        await build();
+        const manifest = JSON.parse(readFileSync(join(site, '.svelte-kit/output/client/.vite/manifest.json'), 'utf8'));
+        const port = await freePort();
+        const address = `http://127.0.0.1:${port}/venue`;
+        const index = address + '/' + manifest[source].file;
+        const server = startNode([join(site, 'build/index.js')], site, hostEnv({ HOST: '127.0.0.1', PORT: String(port) }));
+        try {
+          await whenReady(server, () => fetch(address + route), PROBE_MS);
+          const browser = await chromium.launch();
+          try {
+            for (const query of ['', '?utm_source=email&browse.gone=x', '?browse.q=%20', '?browse.q=harbour']) {
+              const page = await browser.newPage();
+              const requests: string[] = [];
+              page.on('request', (request) => {
+                if (request.url() === index) requests.push(index);
+              });
+              await page.goto(address + route + query, { waitUntil: 'networkidle' });
+              expect(requests, query).toHaveLength(query === '?browse.q=harbour' ? 1 : 0);
+              await page.getByRole('button', { name: 'Search' }).click();
+              await page.getByRole('button', { name: 'Harbour Lane' }).waitFor({ timeout: PROBE_MS });
+              expect(requests, query).toEqual([index]);
+              await page.close();
+            }
+          } finally {
+            await browser.close();
+          }
+        } finally {
+          await server.stop();
+        }
+      } finally {
+        put(settings, previous);
+        rmSync(join(site, source), { force: true });
+        rmSync(join(site, 'src/routes/places'), { recursive: true, force: true });
+      }
+    },
+    CASE_MS
+  );
+
+  it(
+    'serves prebuilt HTML and data with the site headers and keeps query loads live on Node',
+    async () => {
+      const app = readFileSync(join(site, 'src/app.html'), 'utf8');
+      put('src/app.html', app.replace('<body>', '<body data-sveltekit-preload-data="hover">'));
+      put('src/routes/story/+page.js', 'export const csr = false;');
+      put(
+        'src/routes/story/+page.svelte',
+        `<a href="../fixed/">Fixed</a><a href="../fixed/">Again</a>
+        <a href="../live/">Live</a><a href="../live/?q=one">Query</a><a href="../fixed/?q=two">Filter</a>
+        <a href="../api/hello">Endpoint</a><a href="https://example.net/venue/fixed/">External</a>`
+      );
+      put('src/routes/fixed/+page.server.js', 'export const load = () => ({ title: "Ready" });');
+      put('src/routes/fixed/+page.svelte', '<script>let {data} = $props();</script><h1>{data.title}</h1>');
+      put(
+        'src/routes/live/+page.server.js',
+        `export const prerender = false;
+        export function load({ url, setHeaders }) {
+          setHeaders({ 'cache-control': 'private, no-store' });
+          return { title: url.searchParams.get('q') };
+        }`
+      );
+      put('src/routes/live/+page.svelte', '<script>let {data} = $props();</script><h1>{data.title}</h1>');
+      put('src/routes/shared/+page.server.js', 'export const prerender = false;');
+      put('src/routes/shared/+page.svelte', '<h1>Human reader</h1>');
+      put('src/routes/shared/+server.js', 'export const GET = () => Response.json({ protocol: true });');
+      try {
+        await build();
+        const root = join(site, 'build');
+        const story = readFileSync(join(root, 'prerendered/venue/story/index.html'), 'utf8');
+        const rules = /<script type="speculationrules">(.*?)<\/script>/.exec(story);
+        expect(JSON.parse(rules![1])).toEqual({
+          prefetch: [
+            {
+              where: {
+                and: [
+                  { href_matches: 'https://*:*/*' },
+                  { selector_matches: 'a:is([href="../fixed/"]):not([target],[download],[rel~="external"])' }
+                ]
+              },
+              eagerness: 'moderate'
+            }
+          ]
+        });
+        expect(story).not.toContain('rel="modulepreload"');
+        expect(readFileSync(join(root, 'prerendered/venue/fixed/index.html'), 'utf8')).not.toContain('speculationrules');
+        expect(readFileSync(join(root, 'prerendered/venue/fixed/__data.json'), 'utf8')).toContain('Ready');
+        expect(existsSync(join(root, 'prerendered/venue/live'))).toBe(false);
+        expect(existsSync(join(root, 'prerendered/venue/shared'))).toBe(false);
+        const port = await freePort();
+        const server = startNode([join(root, 'index.js')], site, hostEnv({ HOST: '127.0.0.1', PORT: String(port) }));
+        try {
+          const get = (path: string, accept = '*/*') =>
+            fetch(`http://127.0.0.1:${port}/venue/${path}`, { headers: { accept }, signal: AbortSignal.timeout(5_000) });
+          const html = await whenReady(server, () => get('fixed/?utm_source=link'), PROBE_MS);
+          for (const response of [html, await get('fixed/__data.json')]) {
+            expect(response.status).toBe(200);
+            expect(await response.text()).toContain('Ready');
+            expect(response.headers.has(HOOK)).toBe(false);
+            for (const [key, value] of BASELINE_SECURITY_HEADERS) expect(response.headers.get(key), key).toBe(value);
+            expect(response.headers.get('cache-control') ?? '').not.toContain('immutable');
+          }
+          for (const query of ['first', 'second']) {
+            for (const path of ['live/', 'live/__data.json']) {
+              const live = await get(`${path}?q=${query}`);
+              expect(live.headers.get(HOOK)).toBe('on');
+              expect(live.headers.get('cache-control')).toBe('private, no-store');
+              expect(await live.text()).toContain(query);
+            }
+          }
+          expect(await (await get('shared/', 'text/html')).text()).toContain('Human reader');
+          for (const accept of ['application/json', '*/*']) expect(await (await get('shared/', accept)).json()).toEqual({ protocol: true });
+          expect((await get('gone/')).status).toBe(404);
+        } finally {
+          await server.stop();
+        }
+      } finally {
+        put('src/app.html', app);
+        for (const route of ['fixed', 'live', 'shared', 'story']) rmSync(join(site, 'src/routes', route), { recursive: true, force: true });
+      }
+    },
+    CASE_MS
+  );
+
   it(
     'builds for Vercel: the page as a static file, the server code as a function its routes lead to',
     async () => {
@@ -391,6 +530,14 @@ describe('a website built as a server, for each host', () => {
       const output = join(site, '.vercel/output');
       const config = JSON.parse(readFileSync(join(output, 'config.json'), 'utf8'));
       expect(config.version).toBe(3);
+      // This rule must run before any rewrite short-circuits matching, without claiming the route or caching SSR.
+      const first = config.routes[0];
+      expect(first).toMatchObject({ headers: Object.fromEntries(BASELINE_SECURITY_HEADERS), continue: true });
+      expect(Object.keys(first.headers)).toHaveLength(BASELINE_SECURITY_HEADERS.length);
+      for (const path of ['/venue', '/venue/', '/venue/page/__data.json', '/venue/_app/immutable/script.js'])
+        expect(new RegExp(first.src).test(path), path).toBe(true);
+      expect(new RegExp(first.src).test('/venue-other/')).toBe(false);
+      expect(new RegExp(first.src).test('/other/venue/')).toBe(false);
       expect(readFileSync(join(output, 'static/venue/index.html'), 'utf8')).toMatch(PAGE_BUILT);
       expect(existsSync(join(output, 'static/venue/old/index.html'))).toBe(false);
       // Vercel reads no _headers: the project's stays out of what it serves.

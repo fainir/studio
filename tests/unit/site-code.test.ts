@@ -21,6 +21,7 @@ import { checkHeld, readField, readFields, shownField, typedText } from '@shared
 import { validateState } from '@pipeline/validate';
 import { generateProject, GLOBAL_CSS_FILE, STYLES_DIR } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
+import { HEADER_MENU_SCRIPT } from '@generator/static-pages';
 import { js } from '@generator/primitives';
 import { formEventsScript } from '@generator/form-events';
 import { linkEventsScript } from '@generator/link-events';
@@ -641,7 +642,7 @@ describe('the website and the editor’s preview', () => {
     const clean = generateProject(s).get(LAYOUT)!;
     for (const generate of ['server', 'client'] as const)
       expect(() => compile(clean, { generate, filename: '+layout.svelte' })).not.toThrow();
-    const literal = /\{@html ("(?:[^"\\]|\\.)*")\}/.exec(clean)![1];
+    const literal = /\{#if !dev\}\{@html ("(?:[^"\\]|\\.)*")\}/.exec(clean)![1];
     expect(literal).not.toContain('<');
     expect(JSON.parse(literal)).toBe(s.site.headCode);
   });
@@ -701,7 +702,8 @@ describe('the website and the editor’s preview', () => {
     expect(siteHeadCode(s.site)).toBe('');
     expect(siteGlobalCss(s.site)).toBe('');
     const files = generateProject(s);
-    expect(files.get(LAYOUT)).not.toContain('{@html');
+    // Only the built-in phone menu helper can still inject markup.
+    expect(files.get(LAYOUT)!.replace('{@html ' + js(HEADER_MENU_SCRIPT) + '}', '')).not.toContain('{@html');
     expect(files.get(CSS_FILE)).toMatch(/^\/\*[^\n]*\*\/\n$/);
     const found = validateState(s).filter((d) => d.code === 'SITE_CODE_INVALID' || d.code === 'INTEGRATION_INVALID');
     expect(found.map((d) => [d.code, d.site, d.severity])).toEqual([

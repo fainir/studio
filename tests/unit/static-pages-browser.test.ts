@@ -25,6 +25,7 @@ import {
   HYDRATED_PAGE_JS,
   STATIC_HTML_DATA,
   STATIC_PAGE_JS,
+  staticPageJs,
   staticHeaderPageIds,
   staticHtmlReason,
   staticHtmlVerdict,
@@ -39,6 +40,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { projectDesign } from './fixtures/packs';
 import { LOCKED_RELEASES } from '../../scripts/packs/locked-releases';
 import { PAGE_TRANSITION_JS, STATIC_PAGE_FADE_TYPE, STATIC_PAGE_TRANSITION_CSS } from '@generator/runtime-files';
+import { appearCss, STATIC_APPEAR_SCRIPT } from '@generator/appear';
 
 const LANDING = 'pg_landing';
 const MARKER = `<script>document.documentElement.classList.add("${SCRIPTS_CLASS}");</script>`;
@@ -50,6 +52,8 @@ const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops
 /** The business starter with a landing page: a centred hero, the shared footer, no header, asking for plain HTML. */
 function landing(): ProjectState {
   let s = createStarterState('business', 'Plain Studio', false);
+  // Isolate the landing page's preference from the starter's automatic pages.
+  for (const id of s.site.pageOrder) s.pages[id].preferStaticHtml = false;
   s = run(s, { type: 'page.create', pageId: LANDING, title: 'Landing', route: '/landing/' });
   s = run(s, { type: 'node.insert', owner: page(LANDING), componentId: 'hero.centered', index: 0 } as EditOperation);
   return run(s, { type: 'page.update', pageId: LANDING, showHeader: false, preferStaticHtml: true });
@@ -166,6 +170,46 @@ async function renderedHead(files: Map<string, string>, routeId: string, route: 
 }
 
 describe('a page that asks for plain HTML', () => {
+  it.skipIf(!existsSync(chromium.executablePath()))(
+    'leaves the first screen visible when the automatic page finishes parsing before its styles load',
+    async () => {
+      const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+      try {
+        for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+          const tab = await browser.newPage({ viewport: { width: 640, height: 480 }, reducedMotion });
+          let release!: () => void;
+          const ready = new Promise<void>((resolve) => (release = resolve));
+          await tab.route('https://studio.test/**', async (route) => {
+            if (route.request().url().endsWith('.css')) {
+              await ready;
+              return route.fulfill({ contentType: 'text/css', body: 'header { display: none; }' });
+            }
+            return route.fulfill({
+              contentType: 'text/html',
+              body: `<!doctype html><head>${STATIC_APPEAR_SCRIPT}<style>${appearCss()}</style><link rel="stylesheet" href="/page.css"></head>
+                <body><header style="height: 700px"></header><h1 data-appear="lift">Visible</h1>
+                <main style="height: 800px"></main><footer data-appear="lift">Below</footer></body>`
+            });
+          });
+          await tab.goto('https://studio.test/', { waitUntil: 'domcontentloaded' });
+          const states = () =>
+            tab.evaluate("Array.from(document.querySelectorAll('[data-appear]'), el => el.getAttribute('data-appear-state'))");
+          const early = await states();
+          release();
+          await tab.waitForLoadState('load');
+          expect(early).toEqual([null, null]);
+          expect(await states()).toEqual([null, reducedMotion === 'reduce' ? null : 'waiting']);
+          await tab.locator('footer').scrollIntoViewIfNeeded();
+          await expect.poll(states).toEqual([null, null]);
+          await tab.close();
+        }
+      } finally {
+        await browser.close();
+      }
+    },
+    30_000
+  );
+
   it('is served without scripts while it shows nothing that needs them, its editor preview running them as ever', async () => {
     const s = landing();
     const module = staticPageModule(s.pages[LANDING]);
@@ -228,8 +272,8 @@ describe('a page that asks for plain HTML', () => {
     expect(staticPageIds(s)).toEqual([about, contact]);
     expect(staticHeaderPageIds(s)).toEqual([about, contact]);
     const clean = generateProject(s);
-    expect(clean.get(staticPageModule(s.pages[about]))).toBe(STATIC_PAGE_JS);
-    expect(clean.get(staticPageModule(s.pages[contact]))).toBe(STATIC_PAGE_JS);
+    expect(clean.get(staticPageModule(s.pages[about]))).toBe(staticPageJs(true, false));
+    expect(clean.get(staticPageModule(s.pages[contact]))).toBe(staticPageJs(true, false));
     expect(clean.has(staticPageModule(s.pages[home]))).toBe(false);
     expect(generateProject(s, { instrument: true }).get(staticPageModule(s.pages[about]))).toBe(HYDRATED_PAGE_JS);
     // The one script is the header's menu dismissal (#1843).
@@ -245,34 +289,34 @@ describe('a page that asks for plain HTML', () => {
     const route = pageFile(hidden.pages[LANDING]);
     let files = generated(hidden, cache);
     expect(staticHeaderPageIds(hidden)).toEqual([]);
-    expect(files.clean.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
+    expect(files.clean.get(module)).not.toContain('soStaticHeader');
     expect(await renderedHead(files.clean, '/landing', route)).not.toMatch(EXECUTABLE);
 
     // Shown, the page's head carries the dismissal, and only the page's: Home, which loads SvelteKit, has its own.
     const shown = run(hidden, { type: 'page.update', pageId: LANDING, showHeader: true });
     files = generated(shown, cache);
     expect(staticHeaderPageIds(shown)).toEqual([LANDING]);
-    expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
+    expect(files.clean.get(module)).toBe(staticPageJs(true, false));
     const layout = files.clean.get('src/routes/+layout.svelte')!;
-    expect(layout).toContain('const staticHeaderRoutes = new Set(["/landing"]);');
-    expect(layout).toContain(`{#if page.data?.${STATIC_HTML_DATA} && staticHeaderRoutes.has(page.route.id ?? '')}{@html `);
+    expect(layout).not.toContain('/landing');
+    expect(layout).toContain('{#if import.meta.env.SSR && page.data?.soStaticHeader}{@html ');
     const head = await renderedHead(files.clean, '/landing', route);
     expect(head.split(HEADER_MENU_SCRIPT)).toHaveLength(2);
     expect(head.replace(HEADER_MENU_SCRIPT, '')).not.toMatch(EXECUTABLE);
     expect(await renderedHead(files.clean, '/', pageFile(shown.pages[shown.site.homePageId]))).not.toContain(HEADER_MENU_SCRIPT);
     // The editor's preview runs the header's own script.
-    expect(files.dev.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
+    expect(files.dev.get('src/routes/+layout.svelte')).not.toContain('soStaticHeader');
 
     // A header with a submenu is plain HTML too, and its page carries the same dismissal (#2256).
     files = generated(withSubmenu(shown), cache);
     expect(staticHeaderPageIds(withSubmenu(shown))).toEqual([LANDING]);
-    expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
-    expect(files.clean.get('src/routes/+layout.svelte')).toContain('const staticHeaderRoutes = new Set(["/landing"]);');
+    expect(files.clean.get(module)).toBe(staticPageJs(true, false));
+    expect(files.clean.get(module)).toContain('soStaticHeader: true');
     // A notice on the sticky header keeps the page's scripts, so the page needs no dismissal of its own.
     const noticed = withHeader(shown, (n) => (n.props.notice = 'Closed for the holidays.'));
     files = generated(noticed, cache);
     expect(staticHeaderPageIds(noticed)).toEqual([]);
-    expect(files.clean.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
+    expect(files.clean.has(module)).toBe(false);
 
     // The header placed in the page's own content, the shared one hidden, gets it too: inside a component of the
     // page's as well.
@@ -329,13 +373,13 @@ describe('a page that asks for plain HTML', () => {
     const flat = s;
     const module = staticPageModule(s.pages[LANDING]);
     let files = generated(s, cache);
-    expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
+    expect(files.clean.get(module)).toBe(staticPageJs(true, false));
 
     s = withSubmenu(s);
     expect(s.pages[LANDING].preferStaticHtml).toBe(true);
     expect(blocked(s)).toBeNull();
     files = generated(s, cache);
-    expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
+    expect(files.clean.get(module)).toBe(staticPageJs(true, false));
     // The editor's preview runs the header's own script, submenus and all.
     expect(files.dev.get(module)).toBe(HYDRATED_PAGE_JS);
 
@@ -343,20 +387,19 @@ describe('a page that asks for plain HTML', () => {
     s = run(s, { type: 'page.update', pageId: LANDING, showHeader: false });
     files = generated(s, cache);
     expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
-    expect(files.clean.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
+    expect(files.clean.get(module)).not.toContain('soStaticHeader');
 
     s = flat;
     files = generated(s, cache);
-    expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
+    expect(files.clean.get(module)).toBe(staticPageJs(true, false));
 
-    // Turned off, the page loads its scripts and its document no longer carries the preference. Each route's module
-    // says for itself whether its page is plain; the layout only stops closing the header's menu there (#1843).
-    expect(files.clean.get('src/routes/+layout.svelte')).toContain('const staticHeaderRoutes = new Set(["/landing"]);');
+    // Turned off, the page always loads its scripts. The choice survives future edits.
+    expect(files.clean.get(module)).toContain('soStaticHeader: true');
     s = run(s, { type: 'page.update', pageId: LANDING, preferStaticHtml: false });
-    expect(Object.hasOwn(s.pages[LANDING], 'preferStaticHtml')).toBe(false);
+    expect(s.pages[LANDING].preferStaticHtml).toBe(false);
     files = generated(s, cache);
     expect(files.clean.has(module)).toBe(false);
-    expect(files.clean.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
+    expect(files.dev.has(module)).toBe(false);
   });
 
   it('follows its route when it moves, and a copy keeps the preference', () => {
@@ -370,7 +413,7 @@ describe('a page that asks for plain HTML', () => {
     expect(staticPageIds(s)).toEqual([LANDING, id]);
   });
 
-  it('is never served as plain HTML while it is a draft, and takes a boolean only', () => {
+  it('is never served as plain HTML while it is a draft, and accepts only a boolean or auto', () => {
     const s = run(landing(), { type: 'page.update', pageId: LANDING, draft: true });
     expect(blocked(s)).toMatchObject({ blocker: 'draft' });
     expect(generateProject(s).has('src/routes/landing/+page.js')).toBe(false);
@@ -378,6 +421,7 @@ describe('a page that asks for plain HTML', () => {
       expect(validateOperation({ type: 'page.update', pageId: LANDING, preferStaticHtml: value }).ok, String(value)).toBe(false);
     expect(validateOperation({ type: 'page.update', pageId: LANDING, preferStaticHtml: true }).ok).toBe(true);
     expect(validateOperation({ type: 'page.update', pageId: LANDING, preferStaticHtml: false }).ok).toBe(true);
+    expect(validateOperation({ type: 'page.update', pageId: LANDING, preferStaticHtml: 'auto' }).ok).toBe(true);
   });
 });
 
@@ -1170,13 +1214,13 @@ describe('a project’s own route files', () => {
     ]);
     for (const p of ours) writeFileSync(join(dir, p), '\n');
     const claimed = (p: string) => ours.has(p);
-    expect(ownRouteFiles(dir, path, claimed)).toBe(false);
+    expect(ownRouteFiles(dir, claimed)(path)).toBe(false);
     /** Whether a file of the project's own at `rel` keeps the page's scripts; it is removed again after. */
     const own = (rel: string) => {
       mkdirSync(join(dir, posix.dirname(rel)), { recursive: true });
       writeFileSync(join(dir, rel), '\n');
       try {
-        return ownRouteFiles(dir, path, claimed);
+        return ownRouteFiles(dir, claimed)(path);
       } finally {
         rmSync(join(dir, rel), { recursive: true });
       }
@@ -1202,7 +1246,7 @@ describe('a project’s own route files', () => {
     expect(own('src/hooks.client/helpers.js')).toBe(false);
     // A folder by a route file's name is no route file.
     mkdirSync(join(dir, 'src/routes/services/design/+page.ts'));
-    expect(ownRouteFiles(dir, path, claimed)).toBe(false);
+    expect(ownRouteFiles(dir, claimed)(path)).toBe(false);
     rmSync(join(dir, 'src/routes/services/design/+page.ts'), { recursive: true });
   });
 

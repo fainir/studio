@@ -740,7 +740,7 @@ export function projectSummary(state: ProjectState, revision: number, current?: 
         sections: p.rootIds.length,
         showHeader: p.showHeader,
         showFooter: p.showFooter,
-        ...(p.preferStaticHtml === true ? { preferStaticHtml: true } : {}),
+        ...(p.preferStaticHtml !== undefined ? { preferStaticHtml: p.preferStaticHtml } : {}),
         ...(isDraftPage(state, p) ? { draft: true } : {}),
         ...pageLanguageSummary(state, p),
         ...pageSeoSummary(p)
@@ -1169,7 +1169,7 @@ export function pageDetail(state: ProjectState, pageId: string) {
     showHeader: p.showHeader,
     showFooter: p.showFooter,
     // Asked for plain HTML: while something on the page needs scripts, what keeps them.
-    ...(p.preferStaticHtml === true ? staticHtmlDetail(state, p.id) : {}),
+    ...(p.preferStaticHtml === true ? staticHtmlDetail(state, p.id) : p.preferStaticHtml === false ? { preferStaticHtml: false } : {}),
     ...(isDraftPage(state, p) ? { draft: true } : {}),
     language: pageLanguage(state.site, p),
     // A version that changed since this page was last updated is marked: this page may need its changes (#2127).

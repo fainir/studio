@@ -192,10 +192,8 @@ function once<T>(state: ProjectState, name: string, compute: (state: ProjectStat
 /**
  * The entrance each top-level section of a page, or of a collection's entry or archive layout (`template`, `archive`),
  * takes from the site's motion style, by node ID: only those whose entrance comes from the site (engine/entrance.ts),
- * never one a section or its design chooses, `none` included. A page served as plain HTML takes none: motion from the
- * site's style alone never costs a page its plain HTML (static-pages.ts reads only the entrances sections and designs
- * choose), so its sections simply show. Entry and archive pages are never plain HTML. The markup, the observer's gate
- * (usesAppear) and the plain-HTML check all answer from this and the same resolver.
+ * never one a section or its design chooses, `none` included. An explicit preference for plain HTML skips the site's
+ * default entrances. Automatic pages keep them, even without SvelteKit's client (STATIC_APPEAR_SCRIPT).
  */
 export function siteEntrances(state: ProjectState, owner: OwnerRef): Readonly<Record<string, AppearPreset>> {
   if (owner.kind !== 'page' && owner.kind !== 'template' && owner.kind !== 'archive') return {};
@@ -208,7 +206,12 @@ function ownerSiteEntrances(state: ProjectState, owner: OwnerRef): Record<string
   const tree = siteMotionTree(state, owner);
   if (!tree) return {};
   // The pages served as plain HTML are decided without asking this, so nothing here can change which they are.
-  if (owner.kind === 'page' && once(state, 'staticPageIds', staticPageIds).includes(owner.id)) return {};
+  if (
+    owner.kind === 'page' &&
+    state.pages[owner.id]?.preferStaticHtml === true &&
+    once(state, 'staticPageIds', staticPageIds).includes(owner.id)
+  )
+    return {};
   const out: Record<string, AppearPreset> = {};
   for (const id of Array.isArray(tree.rootIds) ? tree.rootIds : []) {
     const resolved = resolveEntrance(state, owner, id);
@@ -216,6 +219,44 @@ function ownerSiteEntrances(state: ProjectState, owner: OwnerRef): Record<string
   }
   return out;
 }
+
+/**
+ * On an automatic page without hydration only the site's section entrances can run. DOMContentLoaded can fire
+ * before its stylesheets arrive, when the browser still lays out the header as a long list. Wait for load so the
+ * first screen never gets hidden. No mutation observer, text splitting or client navigation handling is needed.
+ */
+export const STATIC_APPEAR_SCRIPT = `<script>window.addEventListener('load', () => {
+  if (!window.IntersectionObserver || !window.matchMedia) return;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  if (reduced.matches) return;
+  const target = document.querySelector(':target');
+  const below = [...document.querySelectorAll('[data-appear]')].filter(el =>
+    !el.contains(target) && !el.matches(':focus-within') && el.getBoundingClientRect().top >= innerHeight
+  );
+  if (!below.length) return;
+  const clear = el => {
+    observer.unobserve(el);
+    delete el.dataset.appearState;
+    delete el.dataset.appearStep;
+  };
+  const observer = new IntersectionObserver(entries => {
+    for (const { target: el, isIntersecting } of entries) {
+      if (!isIntersecting || el.dataset.appearState !== 'waiting') continue;
+      observer.unobserve(el);
+      if (el.dataset.appearDelay) el.dataset.appearStep = el.dataset.appearDelay;
+      el.dataset.appearState = 'running';
+    }
+  });
+  reduced.addEventListener('change', () => below.forEach(clear), { once: true });
+  const end = e => { if (e.animationName === 'so-appear-fade') clear(e.target); };
+  for (const el of below) {
+    el.addEventListener('focusin', () => clear(el), { once: true });
+    el.addEventListener('animationend', end);
+    el.addEventListener('animationcancel', end);
+    observer.observe(el);
+    el.dataset.appearState = 'waiting';
+  }
+}, { once: true });</script>`.replace(/\n */g, '');
 
 /** The page, or the collection's entry or archive layout, `owner` names, when it is there. */
 function siteMotionTree(state: ProjectState, owner: OwnerRef): NodeTree | undefined {

@@ -368,12 +368,28 @@ try {
     assert.equal(await radio('Static site').getAttribute('aria-checked'), 'true', 'the dialog follows the undo')
   );
   assert.equal(await siteSettings(), 'static');
+  step('a live page switches publishing to a server while other pages stay prebuilt');
+  const sitesDir = join(WORK, 'sites');
+  const [projectFolder] = readdirSync(sitesDir);
+  const liveDir = join(sitesDir, projectFolder, 'src/routes/live');
+  mkdirSync(liveDir, { recursive: true });
+  writeFileSync(join(liveDir, '+page.svelte'), '<script>let {data} = $props();</script><h1>{data.title}</h1>');
+  const liveModule = join(liveDir, '+page.server.js');
+  writeFileSync(liveModule, 'export const prerender = false;\nexport const load = ({url}) => ({title: url.searchParams.get("q")});\n');
+  await win.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await eventually(async () => {
+    assert.equal(await radio('Site with server').getAttribute('aria-checked'), 'true');
+    assert.equal(await radio('Static site').getAttribute('aria-disabled'), 'true');
+  }, 30000);
+  await radio('Static site').click({ force: true });
+  assert.match(await dialog.getByTestId('publish-static-blocked').innerText(), /live\/\+page\.server\.js needs a server/);
+  writeFileSync(liveModule, 'export const load = () => ({title: "Prebuilt"});\n');
+  await win.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-disabled'), null), 30000);
   await radio('Site with server').click();
   await eventually(async () => assert.equal(await siteSettings(), 'node'));
 
   step('an endpoint that needs a server makes Static site unavailable, naming it');
-  const sitesDir = join(WORK, 'sites');
-  const [projectFolder] = readdirSync(sitesDir);
   const endpointDir = join(sitesDir, projectFolder, 'src/routes/api/hello');
   mkdirSync(endpointDir, { recursive: true });
   writeFileSync(

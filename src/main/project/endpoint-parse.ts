@@ -145,6 +145,12 @@ export function endpointSyntax(language: EndpointLanguage, text: string): Endpoi
  * text that does not parse all say no, so a static website's export is warned of it (#2141).
  */
 export function endpointPrerenders(language: EndpointLanguage, text: string): boolean {
+  return prerenderOption(language, text) === true;
+}
+
+/** Pages inherit their layout's option unless they export one. Only a known true can promise static output.
+ * A computed value, re-export or 'auto' keeps a server available. No project code runs during this check. */
+function prerenderOption(language: EndpointLanguage, text: string): boolean | 'inherit' {
   // Loaded before the parse: a parser that cannot be loaded fails the check rather than counting the endpoint as dynamic.
   const js = language === 'js' ? acorn() : null;
   const svelte = js ? null : svelteCompiler();
@@ -163,13 +169,38 @@ export function endpointPrerenders(language: EndpointLanguage, text: string): bo
   type Node = {
     type?: string;
     declaration?: Node | null;
+    specifiers?: Node[];
+    exported?: Node;
+    exportKind?: string;
     declarations?: Node[];
+    properties?: Node[];
+    elements?: Node[];
+    argument?: Node;
+    left?: Node;
     kind?: string;
     id?: Node;
     name?: string;
     init?: Node | null;
     value?: unknown;
     expression?: Node;
+  };
+  // A destructured export can bind this option under another key, with no known value.
+  const bindsOption = (node?: Node): boolean => {
+    if (!node) return false;
+    switch (node.type) {
+      case 'Identifier':
+        return node.name === 'prerender';
+      case 'AssignmentPattern':
+        return bindsOption(node.left);
+      case 'RestElement':
+        return bindsOption(node.argument);
+      case 'ObjectPattern':
+        return !!node.properties?.some((p) => bindsOption(p.type === 'Property' ? (p.value as Node) : p));
+      case 'ArrayPattern':
+        return !!node.elements?.some(bindsOption);
+      default:
+        return false;
+    }
   };
   // `true as const` and `true satisfies boolean` are true too.
   const literal = (n: Node | null | undefined): unknown =>
@@ -178,13 +209,20 @@ export function endpointPrerenders(language: EndpointLanguage, text: string): bo
       : n?.type === 'Literal'
         ? n.value
         : undefined;
-  return (body as Node[]).some(
-    (n) =>
-      n.type === 'ExportNamedDeclaration' &&
-      n.declaration?.type === 'VariableDeclaration' &&
-      n.declaration.kind === 'const' &&
-      !!n.declaration.declarations?.some((d) => d.id?.type === 'Identifier' && d.id.name === 'prerender' && literal(d.init) === true)
-  );
+  for (const n of body as Node[]) {
+    if (n.exportKind === 'type') continue;
+    if (n.type === 'ExportAllDeclaration' && !n.exported) return false;
+    if (n.type !== 'ExportNamedDeclaration') continue;
+    if (n.specifiers?.some((item) => item.exportKind !== 'type' && (item.exported?.name ?? item.exported?.value) === 'prerender'))
+      return false;
+    const declaration = n.declaration;
+    if (bindsOption(declaration?.id)) return false;
+    if (declaration?.type !== 'VariableDeclaration') continue;
+    for (const d of declaration.declarations ?? []) {
+      if (bindsOption(d.id)) return d.id?.type === 'Identifier' && declaration.kind === 'const' && literal(d.init) === true;
+    }
+  }
+  return 'inherit';
 }
 
 /** A node of a params module's tree, read by its type. */
@@ -357,7 +395,7 @@ export type EndpointCheck =
 export interface EndpointCheckAnswers {
   diagnostics: EndpointDiagnostic[];
   syntax: EndpointSyntax;
-  prerenders: boolean;
+  prerenders: boolean | 'inherit';
   matchers: Map<string, boolean> | null;
   imports: string[] | null;
 }
@@ -370,7 +408,7 @@ export function checkEndpointHere<C extends EndpointCheck>(check: C): EndpointCh
       : check.kind === 'syntax'
         ? endpointSyntax(check.language, check.text)
         : check.kind === 'prerenders'
-          ? endpointPrerenders(check.language, check.text)
+          ? prerenderOption(check.language, check.text)
           : check.kind === 'imports'
             ? endpointImports(check.language, check.text)
             : paramsModuleMatchers(check.text, check.language);

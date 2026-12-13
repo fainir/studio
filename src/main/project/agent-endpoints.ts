@@ -70,21 +70,6 @@ export interface AgentEndpointDeps {
   fetch?: typeof fetch;
 }
 
-/**
- * The routes of the project's own endpoints that a static website cannot build (#2141): every one not always
- * prerendered (endpoint-parse.ts endpointPrerenders), one that cannot be read counted with them. `complete` is false when the list may
- * be missing some (endpointInventory).
- */
-export async function staticExportEndpoints(dir: string): Promise<{ routes: string[]; complete: boolean }> {
-  const { endpoints, complete } = await endpointInventory(dir);
-  const routes: string[] = [];
-  for (const ep of endpoints) {
-    const r = await readEndpoint(dir, ep.file);
-    if (!r.ok || !(await endpointCheck({ kind: 'prerenders', language: ep.language, text: r.text }))) routes.push(ep.route);
-  }
-  return { routes: [...new Set(routes)], complete };
-}
-
 /** What kind of answer a media type names, from a fixed list: never the endpoint's own words. */
 function mediaType(header: string | undefined): EndpointMediaType | null {
   if (header === undefined) return null;

@@ -1332,10 +1332,10 @@ export const OPERATION_SCHEMAS = {
           "true: visitors must give the site's password to see this page (not Home), and it is left out of search engines, the sitemap, feeds and site search. Only a Node.js server export checks it. The author sets the password in Site visibility. false: public."
         ),
       preferStaticHtml: z
-        .boolean()
+        .union([z.boolean(), z.literal('auto')])
         .optional()
         .describe(
-          "true prefers this page as plain HTML on the website, without SvelteKit's scripts, while nothing it shows needs them (forms, search, tabs, carousels, entrances, the shared header's submenus). While something does, the page keeps the preference and loads its scripts. false loads them always, the default. The site's own head code loads either way."
+          "By default ('auto') the website loads SvelteKit's scripts only when needed, keeping the site's entrance effects. true also skips site-wide entrances when possible. false always loads the scripts. The site's own head code loads either way."
         ),
       socialImage: z.string().nullable().optional().describe('Asset ID of the social sharing image; null uses the site image.'),
       canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),

@@ -5249,7 +5249,7 @@ export interface BuilderApi {
      */
     staticExportEndpoints(
       opening: string
-    ): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }>;
+    ): Promise<{ ok: true; routes: string[]; pageModules?: string[]; complete: boolean; hook?: string } | { ok: false; message: string }>;
     /**
      * The public variables the project declares, and whether .env on this computer gives each a value, for a static
      * website's publish, which has them built in from there (#3041); with Developer mode off too. Never a value.
