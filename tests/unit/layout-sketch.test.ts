@@ -21,7 +21,8 @@ describe('the sketch of a column layout (#5670)', () => {
 
   it('pins the sidebar to the top of its column, as it stays below the site header', () => {
     expect(shape('sidebar-4-8')).toMatchObject({ cells: [{ across: 4, pinned: true }, { across: 8 }] });
-    expect(shape('sidebar-4-8')!.kind === 'grid' && shape('sidebar-4-8')!.cells[1].pinned).toBeFalsy();
+    const sidebar = shape('sidebar-4-8');
+    expect(sidebar?.kind === 'grid' ? sidebar.cells[1].pinned : 'not a grid').toBeUndefined();
   });
 
   it('draws the twelve-column grid as its one cell over its twelve tracks', () => {
