@@ -1,7 +1,7 @@
 /**
  * The editor's top bar clears macOS's traffic lights by its 12px wherever the window says they end (#3384). On macOS 26
  * the buttons are larger and more widely spaced, ending about 10px further right than the 68px the bar used to assume,
- * so the Builder mark sat about 2px from the zoom button. The window controls overlay (Electron's, on macOS) reports
+ * so SiteOrigin Studio mark sat about 2px from the zoom button. The window controls overlay (Electron's, on macOS) reports
  * where they end; the toolbar, the loading outline and the toolbar's tiers all follow it. The real toolbar and
  * outline, with the app's own styles, run in a real browser with a stand-in for the overlay.
  */
@@ -127,7 +127,7 @@ describe.skipIf(!browserInstalled)('the top bar clears macOS’s traffic lights 
     return p;
   }
 
-  /** Where the Builder mark starts in the toolbar and in the loading outline, each one's tier, and the room `--chrome-start` keeps. */
+  /** Where SiteOrigin Studio mark starts in the toolbar and in the loading outline, each one's tier, and the room `--chrome-start` keeps. */
   const bar = (p: Page) =>
     p.evaluate(`(() => ({
       mark: Math.round(document.querySelector('.toolbar-mark').getBoundingClientRect().left),

@@ -68,7 +68,7 @@ export interface CodePartTexts {
   parts?: string[];
 }
 
-/** Whether Builder's `has()` says a value is there (runtime util.js): text with more than spaces, a non-empty list, a set link or picture. */
+/** Whether SiteOrigin Studio's `has()` says a value is there (runtime util.js): text with more than spaces, a non-empty list, a set link or picture. */
 function hasValue(value: unknown): boolean {
   if (typeof value === 'string') return value.trim().length > 0;
   if (Array.isArray(value)) return value.length > 0;

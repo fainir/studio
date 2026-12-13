@@ -728,7 +728,7 @@ describe('the loaded context window', () => {
   });
 
   /**
-   * A code run's first request as Builder builds it for a 13,312-token window, untrimmed: the profile guesses that size
+   * A code run's first request as SiteOrigin Studio builds it for a 13,312-token window, untrimmed: the profile guesses that size
    * and nothing sets or reports it, so the request goes out whole, with no refusal and nothing cut to fit.
    */
   const untrimmedCodeRequest = async () => {
@@ -2139,7 +2139,7 @@ describe('the open page in the first request (#513)', () => {
   );
 });
 
-describe('a model fine-tuned for Builder (#3862)', () => {
+describe('a model fine-tuned for SiteOrigin Studio (#3862)', () => {
   const chatPosts = () => server.requests.filter((r) => r.method === 'POST');
   const minimal = { profile: { ...DEFAULT_LOCAL_PROFILE, prompt: 'minimal' as const } };
   /** The first request of a page run on this endpoint and profile, with what it was sent. */

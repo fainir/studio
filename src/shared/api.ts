@@ -1071,7 +1071,7 @@ export type FileText =
   | { state: 'unreadable' };
 
 /**
- * How a file conflict is settled: the file on disk kept, Builder's version restored, a design's file made code, a
+ * How a file conflict is settled: the file on disk kept, SiteOrigin Studio's version restored, a design's file made code, a
  * deleted code component's component removed, or (a project document) the two versions merged difference by
  * difference (#4624).
  */
@@ -1473,7 +1473,7 @@ export type DuplicateProjectResult =
   { ok: true; dir: string; name: string } | { ok: false; field: 'name' | 'location' | 'form'; message: string };
 
 /**
- * A project to ask about before its website tools run, and why it is asked: Builder has never trusted it in this folder
+ * A project to ask about before its website tools run, and why it is asked: SiteOrigin Studio has never trusted it in this folder
  * (`new`), trusted it here before its setup files changed (`changed`), or has just unpacked it from a ZIP file into a
  * new folder (`unpacked`).
  */
@@ -5541,7 +5541,7 @@ export interface BuilderApi {
     /**
      * The folders in a folder on the author's own web server (#2660), the account's home when none is named, to choose
      * where the website goes: signed in with the password or key given, or the one kept for the open project's target
-     * on that account. A server new to Builder answers `untrusted-server` with its identity; browsing again with that
+     * on that account. A server new to SiteOrigin Studio answers `untrusted-server` with its identity; browsing again with that
      * fingerprint accepts it, and saving the target (hostingSetWebServer's `trustedFingerprint`) keeps it.
      */
     hostingBrowseWebServer(request: WebServerBrowseRequest): Promise<WebServerBrowseResult>;
@@ -5696,7 +5696,7 @@ export interface BuilderApi {
     }): Promise<ReviewEditionResult>;
     /** Stop the review edition being captured with `id`, if it is still being captured (#1413): nothing of it is kept, and its capture answers `stopped`. */
     stopReviewCapture(id: string): Promise<void>;
-    /** Save review edition `editionId` as one HTML file that opens from disk with no Builder, server or network (#1134); the chooser says where. */
+    /** Save review edition `editionId` as one HTML file that opens from disk with no SiteOrigin Studio, server or network (#1134); the chooser says where. */
     exportReviewSheet(editionId: string): Promise<ReviewSheetResult>;
     /** Delete review edition `editionId` from the project for good, if the project open is still the opening the author was asked in (`opening`, the snapshot's workspaceKey). */
     deleteReviewEdition(editionId: string, opening: string): Promise<ReviewDeleteResult>;

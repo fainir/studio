@@ -115,7 +115,7 @@ export interface ConvertOptions {
 
 /**
  * The most a merge's file may hold, in UTF-8 bytes: both versions it is made from whole, as compareConflict shows them,
- * and the line ending put between Builder's last line and the disk's first when Both takes the two.
+ * and the line ending put between SiteOrigin Studio's last line and the disk's first when Both takes the two.
  */
 export const MERGE_LIMIT = 2 * TEXT_LIMIT + 2;
 
@@ -325,7 +325,7 @@ export async function removeCanonical(session: ConflictsHost, path: string) {
 // -------------------------------------------------------------------------------------------------------------------
 
 /**
- * Hold Builder's version of a document whose file was changed outside the app, replacing any earlier hold. `run`:
+ * Hold SiteOrigin Studio's version of a document whose file was changed outside the app, replacing any earlier hold. `run`:
  * the hold an AI request's rollback leaves, with the version it tried to save (undefined: no usable reference).
  */
 export function holdConflict(
@@ -364,7 +364,7 @@ export async function saveConflicts(session: ConflictsHost) {
   for (const [path, builder] of session.pending) {
     const held = session.conflicts.find((c) => c.path === path);
     const reason = held?.reason ?? 'Changed outside SiteOrigin Studio.';
-    // The attempted version is stored like Builder's, so garbage collection keeps it while the conflict is held.
+    // The attempted version is stored like SiteOrigin Studio's, so garbage collection keeps it while the conflict is held.
     const a = session.attempts.get(path);
     const attempted = a && a.ref !== null && a.content !== undefined ? await session.putBlob(a.content) : a?.ref;
     const run = held?.aiRun ? { aiRun: true, ...(attempted === undefined ? {} : { attempted }) } : {};
@@ -437,7 +437,7 @@ export async function loadConflicts(session: ConflictsHost, read?: string | null
 }
 
 /**
- * Settle one conflict. "restore" puts Builder's version back (the external file is copied to the recovery
+ * Settle one conflict. "restore" puts SiteOrigin Studio's version back (the external file is copied to the recovery
  * folder first); "keep" accepts the external file, but only when the project is still valid with it; "merge" (#4624)
  * writes the two merged difference by difference in its place, checked as "keep" checks the external file, and only
  * while the file on disk is still the one compared (`changed` when it is not).

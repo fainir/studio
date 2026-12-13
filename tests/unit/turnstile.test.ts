@@ -1,7 +1,7 @@
 /**
  * Cloudflare Turnstile on the theme's forms (#2625), as the editor and the generator know it: which services offer it,
  * what is said of its keys, which websites show it (and so ask for consent and carry its words), and that the editor's
- * preview and Builder's hidden windows never load it. tests/unit/turnstile-browser.test.ts drives the check itself.
+ * preview and SiteOrigin Studio's hidden windows never load it. tests/unit/turnstile-browser.test.ts drives the check itself.
  */
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
@@ -248,7 +248,7 @@ describe('the website', () => {
     ]);
   });
 
-  it('never loads it in the editor’s preview or Builder’s hidden windows', () => {
+  it('never loads it in the editor’s preview or SiteOrigin Studio’s hidden windows', () => {
     const files = generateProject(withForm(ON).s, { instrument: true });
     expect(files.has(`${RUNTIME_DIR}/turnstile.js`)).toBe(false);
     expect(files.get(`${RUNTIME_DIR}/Turnstile.svelte`)).not.toMatch(/turnstile\.js|import |<script src/);

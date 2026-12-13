@@ -18,7 +18,7 @@ export const SITEORIGIN_AI_MODEL = {
   // text and function calls. See https://huggingface.co/Qwen/Qwen4-35B-A3B and docs/hosted-ai.md.
   contextWindow: 1_048_576,
   maxOutput: 131_072,
-  /** Fine-tuned for Builder: the short system message and the compact page tool (PromptProfile, #3862, #5494). */
+  /** Fine-tuned for SiteOrigin Studio: the short system message and the compact page tool (PromptProfile, #3862, #5494). */
   prompt: 'minimal'
 } as const;
 

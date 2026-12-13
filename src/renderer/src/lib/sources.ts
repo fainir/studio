@@ -123,7 +123,7 @@ export interface SourceForm {
   table: string;
   /** The secret a CMS's own token is, by name. */
   token: string;
-  /** Sanity (#4651): whether its drafts are edited, published and unpublished from Builder. */
+  /** Sanity (#4651): whether its drafts are edited, published and unpublished from SiteOrigin Studio. */
   editing: boolean;
   /** Sanity: the secret its drafts are edited with, by name, which no read sends. */
   writeToken: string;

@@ -98,7 +98,7 @@ const lines = (...l: string[]) => l.join('\n') + '\n';
 const BUILDER = lines(
   '{',
   '  "name": "Studio",',
-  '  "description": "From Builder",',
+  '  "description": "From SiteOrigin Studio",',
   '  "a": 1,',
   '  "b": 2,',
   '  "c": 3,',
@@ -167,7 +167,10 @@ describe.skipIf(!browserInstalled)('merging a file conflict difference by differ
     await expect.poll(() => hunks.count()).toBe(2);
     const first = row.getByRole('group', { name: 'Difference 1 of 2' });
     const second = row.getByRole('group', { name: 'Difference 2 of 2' });
-    expect(await first.locator('pre').allTextContents()).toEqual(['  "description": "From Builder",', '  "description": "From disk",']);
+    expect(await first.locator('pre').allTextContents()).toEqual([
+      '  "description": "From SiteOrigin Studio",',
+      '  "description": "From disk",'
+    ]);
     // Each difference starts as SiteOrigin Studio's, so the merged file starts as SiteOrigin Studio's version.
     expect(await first.getByRole('radio', { name: 'SiteOrigin Studio’s' }).isChecked()).toBe(true);
     const preview = row.getByRole('figure', { name: 'The merged version' });

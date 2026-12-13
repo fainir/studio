@@ -90,7 +90,7 @@ export const GRANT_REF_SCHEMA = z.strictObject({ grantId: ID_SCHEMA, generation:
 export type GrantRef = z.infer<typeof GRANT_REF_SCHEMA>;
 
 /**
- * Where a link stands. `pending`: kept here, not yet registered at the relay (Builder registers it as soon as it can).
+ * Where a link stands. `pending`: kept here, not yet registered at the relay (SiteOrigin Studio registers it as soon as it can).
  * `unclaimed`: waiting for its writer to open it. `claimed`: a browser has it. `expired` and `revoked`: it no longer
  * works.
  */
@@ -118,7 +118,7 @@ export interface ContributorLink {
   days: number;
   assignments: ContributorAssignment[];
   state: ContributorLinkState;
-  /** Revoked here, and the relay has not confirmed it yet: Builder tells it each time it syncs. */
+  /** Revoked here, and the relay has not confirmed it yet: SiteOrigin Studio tells it each time it syncs. */
   revokePending: boolean;
   /** Whether its state came from the relay just now; false when the relay could not be asked. */
   checked: boolean;

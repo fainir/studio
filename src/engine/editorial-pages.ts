@@ -5,7 +5,7 @@
  * lands as a draft page made as an imported WordPress page is (the `intro` layout, then a text section for each part
  * of its prose), and an existing one is revised in the rich text parts of it the owner chose, with its title and search
  * text. A page-copy worksheet (`page-copy`) is every piece of copy a Copy Editor may change on one designed page, in the
- * order the page shows it, each named by where it lives so the owner's Builder puts a change back where it came from.
+ * order the page shows it, each named by where it lives so the owner's SiteOrigin Studio puts a change back where it came from.
  *
  * Both are checked against the page as it is when the answer is applied, place by place (#4345): a revised prose page's
  * title, search text and each part, a worksheet's each field. The writer's change lands where the page is still as the
@@ -365,7 +365,7 @@ export function pageCopySlots(state: ProjectState, pageId: string, editable: Cop
 
 /**
  * How long a text property's copy may be and whether it keeps line breaks, as the engine stores it (values.ts
- * scalarValue): its own limit or the default one, so the writer holds a field to the length the owner's Builder takes.
+ * scalarValue): its own limit or the default one, so the writer holds a field to the length the owner's SiteOrigin Studio takes.
  */
 function textBounds(schema: PropSchema | undefined): Pick<CopySlot, 'maxLength' | 'multiline'> {
   if (schema?.type !== 'string') return {};

@@ -110,7 +110,7 @@ export function createMediaTransport(
           (e: NodeJS.ErrnoException) => cb(e, '', 4)
         );
       };
-      const headers: Record<string, string> = { 'user-agent': 'SiteOriginBuilder', ...(req.headers ?? {}) };
+      const headers: Record<string, string> = { 'user-agent': 'SiteOriginStudio', ...(req.headers ?? {}) };
       for (const [k, v] of Object.entries(headers))
         if (/[\r\n\0]/.test(k) || /[\r\n\0]/.test(v)) return fail(new MediaHostNetError('A request header holds a line break.'));
       const length = req.body

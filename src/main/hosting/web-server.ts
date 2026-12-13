@@ -4,16 +4,16 @@
  * (web-server-sftp.ts, web-server-ftps.ts) behind the small RemoteFolder contract below; this module decides what to
  * send and in what order.
  *
- * Builder keeps a record in the target folder (PUBLISH_RECORD): each path it put there, with its digest and size. A
+ * SiteOrigin Studio keeps a record in the target folder (PUBLISH_RECORD): each path it put there, with its digest and size. A
  * publish sends only the files whose bytes the record says differ, or that are missing or of another size at the
- * server, and afterwards deletes only paths the record lists that the new build no longer has, so a file Builder did
+ * server, and afterwards deletes only paths the record lists that the new build no longer has, so a file SiteOrigin Studio did
  * not upload (`.well-known`, `cgi-bin`, another app's) is never touched.
  *
  * Every file is first written beside its place under a temporary name, then renamed into place, so a visitor never
  * gets a half-written page. The record is written ahead of each phase, so a connection that drops at any point leaves
  * the folder in a state the next attempt can read: which temporary files are complete and can be renamed into place
- * without being sent again, which renames landed (their files become Builder's), and which temporary files are left
- * over to remove. Nothing Builder wrote is ever forgotten, so it can always be deleted later.
+ * without being sent again, which renames landed (their files become SiteOrigin Studio's), and which temporary files are left
+ * over to remove. Nothing SiteOrigin Studio wrote is ever forgotten, so it can always be deleted later.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
@@ -110,7 +110,7 @@ export class NodeAppsUnavailableError extends WebServerError {
 }
 
 /**
- * The folder already holds a website Builder didn't put there (#2659), found before the first upload to it: `found`
+ * The folder already holds a website SiteOrigin Studio didn't put there (#2659), found before the first upload to it: `found`
  * names what showed it. Nothing was changed.
  */
 export class ExistingSiteError extends WebServerError {
@@ -251,9 +251,9 @@ export interface WebServerUploadRequest {
   /** How many times a dropped connection is opened again within this upload; 1 when not given. */
   reconnects?: number;
   /**
-   * What the upload does about files in the folder Builder didn't put there (#2659). Before the first upload to a
+   * What the upload does about files in the folder SiteOrigin Studio didn't put there (#2659). Before the first upload to a
    * folder that holds a website (existingSiteFound), it stops with ExistingSiteError unless `replace` says the author
-   * confirmed replacing it. On any upload, the files it would replace that Builder didn't put there (and the folder's
+   * confirmed replacing it. On any upload, the files it would replace that SiteOrigin Studio didn't put there (and the folder's
    * own `.htaccess`) are handed to `backup` first, before anything is changed; a backup that fails stops the upload.
    * Left out, neither is done.
    */
@@ -294,21 +294,21 @@ export interface WebServerUploadResult {
   /** Files of an earlier publish deleted because the build no longer has them. */
   deleted: number;
   /**
-   * Files of an earlier publish the build no longer has that were changed on the server since Builder put them there:
-   * not Builder's any more, so they were left, and are no longer in its record.
+   * Files of an earlier publish the build no longer has that were changed on the server since SiteOrigin Studio put them there:
+   * not SiteOrigin Studio's any more, so they were left, and are no longer in its record.
    */
   kept: string[];
   /** The release the app's folder now names, and the key it keeps (#3340): with `release`, once the app was asked to restart. */
   release?: AppRelease;
 }
 
-/** The record of what Builder put in the target folder, at its root. */
+/** The record of what SiteOrigin Studio put in the target folder, at its root. */
 export const PUBLISH_RECORD = '.siteorigin-publish.json';
 /** The record as it is written, before it is renamed into place. */
 export const PUBLISH_RECORD_TEMP = '.siteorigin-publish.json.part';
 /** The record moved aside, on a server that won't rename over a file, while its new one is renamed into place. */
 export const PUBLISH_RECORD_ASIDE = '.siteorigin-publish.json.old';
-/** The largest file of Builder's whose bytes are read back before it is replaced, to see whether it was changed on the server. */
+/** The largest file of SiteOrigin Studio's whose bytes are read back before it is replaced, to see whether it was changed on the server. */
 const CHANGED_CHECK_BYTES = 256 * 1024;
 /** A partly uploaded file is picked up where it stopped from this size on; a smaller one is sent again whole. */
 const RESUME_FROM_BYTES = 64 * 1024;
@@ -342,8 +342,8 @@ interface PendingPut extends RecordedFile {
 }
 
 /**
- * The record: `files`, what is in place and Builder's; `pending`, the upload under way, whose temporary files are
- * Builder's and, once `phase` is `applying`, are being renamed into place; `leftovers`, temporary files of an earlier
+ * The record: `files`, what is in place and SiteOrigin Studio's; `pending`, the upload under way, whose temporary files are
+ * SiteOrigin Studio's and, once `phase` is `applying`, are being renamed into place; `leftovers`, temporary files of an earlier
  * attempt still to delete.
  */
 interface PublishRecord {
@@ -355,8 +355,8 @@ interface PublishRecord {
   owner?: string;
   /**
    * Written by a publish to a Node.js app (#3341): with `owner`, it shows the app in the folder is that project's, its
-   * Node.js selector settings Builder's to keep as the build needs, where it starts from a file the record lists (or,
-   * listing none, as Builder created it).
+   * Node.js selector settings SiteOrigin Studio's to keep as the build needs, where it starts from a file the record lists (or,
+   * listing none, as SiteOrigin Studio created it).
    */
   app?: true;
   files: Record<string, RecordedFile>;
@@ -369,7 +369,7 @@ interface PublishRecord {
   deployId?: string;
 }
 
-/** A path below the target folder as Builder writes one: forward slashes, no empty, `.` or `..` part, nothing absolute. */
+/** A path below the target folder as SiteOrigin Studio writes one: forward slashes, no empty, `.` or `..` part, nothing absolute. */
 const pathOk = (v: unknown): v is string =>
   typeof v === 'string' &&
   v.length > 0 &&
@@ -380,9 +380,9 @@ const pathOk = (v: unknown): v is string =>
   // A part with space at either end is refused: FTP servers trim a command's argument, and would act on another name.
   v.split('/').every((p) => p !== '' && p !== '.' && p !== '..' && p === p.trim());
 
-/** Whether `path` is a name Builder keeps for itself: its record, or a temporary file. */
+/** Whether `path` is a name SiteOrigin Studio keeps for itself: its record, or a temporary file. */
 const RECORD_NAMES = new Set([PUBLISH_RECORD, PUBLISH_RECORD_TEMP, PUBLISH_RECORD_ASIDE]);
-/** Whether `path` uses a name Builder keeps for itself in any part, in any case (a server may ignore case). */
+/** Whether `path` uses a name SiteOrigin Studio keeps for itself in any part, in any case (a server may ignore case). */
 const reserved = (path: string) => path.split('/').some((p) => RECORD_NAMES.has(p.toLowerCase()) || TEMP_NAME_ANY_CASE.test(p));
 /** A map by path with no prototype, so that no path (`__proto__`) is anything but a key. */
 const byPath = <T>(from?: Record<string, T>): Record<string, T> => Object.assign(Object.create(null) as Record<string, T>, from);
@@ -399,7 +399,7 @@ const recordedOk = (v: unknown): v is RecordedFile => {
   );
 };
 
-/** The record read back, or why it can't be trusted: an upload never guesses which files are Builder's. */
+/** The record read back, or why it can't be trusted: an upload never guesses which files are SiteOrigin Studio's. */
 export function parsePublishRecord(bytes: Buffer): PublishRecord | string {
   let raw: unknown;
   try {
@@ -510,9 +510,9 @@ export const appFolderMissingMessage = (folder: string): string =>
   `SiteOrigin Studio can’t open the app’s folder ${folder} with this connection. Check it is the Application root cPanel’s Setup Node.js App shows for the app. An FTP account limited to one folder can’t reach an app outside that folder: sign in with your cPanel account’s own user name instead.`;
 
 /**
- * What shows that a folder already holds a website Builder didn't put there (#2659), from its root listing: an
+ * What shows that a folder already holds a website SiteOrigin Studio didn't put there (#2659), from its root listing: an
  * `index.php` or `wp-config.php` (an old WordPress site, whose index.php Apache may serve ahead of the new pages), or
- * an `index.html` Builder didn't upload (not in `owned`). Whether Builder has published there is the caller's to say:
+ * an `index.html` SiteOrigin Studio didn't upload (not in `owned`). Whether SiteOrigin Studio has published there is the caller's to say:
  * only a record that reads proves it, never a temporary file's name.
  */
 export function existingSiteFound(
@@ -540,7 +540,7 @@ export function existingSiteMessage(folder: string, found: readonly string[], ap
       : `an app of its own (${found.join(', ')})`;
     return `The app’s folder ${folder} on the server already holds ${what}, so nothing was uploaded. Replace it to publish there: SiteOrigin Studio backs up the files it replaces first, and leaves the rest of the folder as it is.`;
   }
-  // Only rules of its own: an .htaccess Builder didn't write, or one changed on the server since Builder put it there.
+  // Only rules of its own: an .htaccess SiteOrigin Studio didn't write, or one changed on the server since SiteOrigin Studio put it there.
   if (found.length === 1 && found[0].toLowerCase() === '.htaccess')
     return `The folder ${folder} on the server has an .htaccess that SiteOrigin Studio didn't write, or that was changed there since, so nothing was uploaded. Publishing replaces it, which ends any password protection or other rules it sets (the PHP version, say): SiteOrigin Studio backs it up first. Replace it, or publish into a new subfolder.`;
   const wordpress = found.some((n) => /^(index\.php|wp-config\.php)$/i.test(n));
@@ -558,11 +558,11 @@ const foundSaid = (found: readonly string[]) => (found.length ? `a website there
 
 /**
  * Sign in and look at the target folder before anything is built (#2659): throws WebServerError at the step that
- * fails (an identity to accept, a refused password) and says what shows a website already there that Builder didn't
+ * fails (an identity to accept, a refused password) and says what shows a website already there that SiteOrigin Studio didn't
  * put there (existingSiteFound). A folder that isn't there yet holds nothing. Changes nothing on the server.
  *
  * A Node.js app's folder (`app`) with what the build needs of the app (`nodeApp`, #3341) is looked at for whether
- * Builder sets the app up itself through the server's Node.js selector (`managed`: true, or 'unsure' where what the
+ * SiteOrigin Studio sets the app up itself through the server's Node.js selector (`managed`: true, or 'unsure' where what the
  * server can run couldn't be found out this time, for the upload to look again): then a folder that isn't there yet is
  * one the publish makes, another app at the address stops the publish (WebServerError), and an app in the folder that
  * isn't this project's is said as `change`, for the author's word.
@@ -589,7 +589,7 @@ export async function inspectWebServer(
       ? await remote.list(folder).catch((e: unknown) => (e instanceof FolderRefused ? ('refused' as const) : Promise.reject(e)))
       : await remote.list(folder);
     const root = listed === 'refused' ? null : listed;
-    // A Node.js app's folder is cPanel's to make (#3339), or the publish's where Builder sets the app up and it isn't
+    // A Node.js app's folder is cPanel's to make (#3339), or the publish's where SiteOrigin Studio sets the app up and it isn't
     // there yet (#3341): one this connection can't open is otherwise said before anything is built.
     if (!root && app && (!plan || listed === 'refused')) {
       looked?.(entriesSaid(root));
@@ -633,7 +633,7 @@ export async function inspectWebServer(
 }
 
 /**
- * What shows a website Builder didn't put in `folder`, whose listing is `root` (null: no such folder, which holds
+ * What shows a website SiteOrigin Studio didn't put in `folder`, whose listing is `root` (null: no such folder, which holds
  * nothing): inspectWebServer's answer, read over a connection already signed in. `owner` is the project publishing.
  */
 async function siteFoundIn(
@@ -644,9 +644,9 @@ async function siteFoundIn(
   app = false
 ): Promise<string[]> {
   // The folder's own .htaccess, in whatever case the server spells it: publishing replaces it. A Node.js app's folder
-  // has none of Builder's (NODE_SERVER_RESERVED): Apache reads the domain's own, which cPanel keeps elsewhere.
+  // has none of SiteOrigin Studio's (NODE_SERVER_RESERVED): Apache reads the domain's own, which cPanel keeps elsewhere.
   const htaccess = app ? undefined : [...(root ?? [])].find(([name, e]) => e.type === 'file' && name.toLowerCase() === '.htaccess');
-  // Builder's record in place: the folder is Builder's (the upload reads it, and stops on one it can't), unless
+  // SiteOrigin Studio's record in place: the folder is SiteOrigin Studio's (the upload reads it, and stops on one it can't), unless
   // another project wrote it. A record only being written (a temporary name) proves nothing, so the folder is looked
   // at as it is.
   const read = (name: string) => readOrNull(remote, remoteOf(folder, name));
@@ -657,13 +657,13 @@ async function siteFoundIn(
   const record = bytes ? parsePublishRecord(bytes) : null;
   if (!record || typeof record === 'string') return [];
   if (recordOfAnother(record, owner)) return [PUBLISH_RECORD];
-  // A Node.js app's folder Builder published to (a static site, say, before the app was set up there): an app's files it
+  // A Node.js app's folder SiteOrigin Studio published to (a static site, say, before the app was set up there): an app's files it
   // didn't put there are still the author's.
   if (app) return appFound(root, { ...record.files, ...(record.pending?.puts ?? {}) }, read);
-  // Builder's folder: its .htaccess changed on the server since Builder put it there (by size, else by its bytes).
+  // SiteOrigin Studio's folder: its .htaccess changed on the server since SiteOrigin Studio put it there (by size, else by its bytes).
   if (!htaccess) return [];
   const [name, entry] = htaccess;
-  // Builder's as recorded, or as an interrupted upload put it in place (which the upload picks up as its own).
+  // SiteOrigin Studio's as recorded, or as an interrupted upload put it in place (which the upload picks up as its own).
   const ours = [
     Object.hasOwn(record.files, name) ? record.files[name] : null,
     record.pending?.phase === 'applying' && Object.hasOwn(record.pending.puts, name) ? record.pending.puts[name] : null
@@ -735,7 +735,7 @@ const TEST_TIMEOUT_MS = 30_000;
  * target is saved rather than at the first publish. One connection, closed whatever happens. Throws WebServerError at
  * the step that fails: an identity to accept, a refused password, no answer, `not-found` for a missing folder
  * (MissingFolderError when it can be made, else naming the part of its path that isn't there: missingFolder). Says
- * what shows a website already in the folder that Builder didn't put there (inspectWebServer), which publishing asks
+ * what shows a website already in the folder that SiteOrigin Studio didn't put there (inspectWebServer), which publishing asks
  * about. With `makeFolder`, a missing folder whose parent is there is made first, as the first publish would make it.
  *
  * Then, on the same connection, it finds out what the server can run (#3336, probeWebServer) and says it as a host
@@ -753,7 +753,7 @@ export async function testWebServer(
     timeoutMs?: number;
     log?: WebServerLog;
     app?: boolean;
-    /** What the build needs of the app, for an app's folder (`app`) that isn't there yet: where Builder sets the app up itself (#3341), the first publish makes it. */
+    /** What the build needs of the app, for an app's folder (`app`) that isn't there yet: where SiteOrigin Studio sets the app up itself (#3341), the first publish makes it. */
     nodeApp?: NodeAppWanted;
     builder?: string;
     probeTimeouts?: Partial<typeof PROBE_TIMEOUTS>;
@@ -801,7 +801,7 @@ export async function testWebServer(
       // A Node.js app's folder is cPanel's to make, as it sets the app up (#3339): never made here, nor offered to be.
       clearTimeout(timer);
       const runs = await probeWebServer(remote, target, { log, timeouts: opts.probeTimeouts });
-      // Where Builder sets the app up itself (#3341), the first publish makes its folder: what the server can run says so.
+      // Where SiteOrigin Studio sets the app up itself (#3341), the first publish makes its folder: what the server can run says so.
       const host = !refused && opts.nodeApp ? nodeAppHost(runs, folder, opts.nodeApp) : null;
       if (host?.managed) {
         // Another app at the address is said now, rather than at the first publish.
@@ -860,7 +860,7 @@ export async function testWebServer(
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     log?.note(`done: the folder takes files, ${foundSaid(found)}`);
     // The folder is settled: what the server can run has a deadline of its own, and is never why the test fails, but
-    // for another app at the address where Builder sets the app up (#3341), said now rather than at the first publish.
+    // for another app at the address where SiteOrigin Studio sets the app up (#3341), said now rather than at the first publish.
     clearTimeout(timer);
     const runs = await probeWebServer(remote, target, { log, timeouts: opts.probeTimeouts });
     const host = opts.app && opts.nodeApp ? nodeAppHost(runs, folder, opts.nodeApp) : null;
@@ -1287,7 +1287,7 @@ async function uploadOnce(
   try {
     let root = await listing('.');
     if (root === null) fail('folder', `The folder ${folder} could not be opened on the server`);
-    // A test file a dropped connection left here, whole or cut short, is Builder's own: taken away, and no sign of a
+    // A test file a dropped connection left here, whole or cut short, is SiteOrigin Studio's own: taken away, and no sign of a
     // website. One with other bytes is not, whatever its name.
     for (const name of [...root!.keys()]) {
       if (!WRITE_TEST_NAME.test(name) || root!.get(name)!.type !== 'file') continue;
@@ -1364,7 +1364,7 @@ async function uploadOnce(
     // The record moved aside by an earlier attempt is not needed once the record is in place.
     const aside = root!.get(PUBLISH_RECORD_ASIDE);
     if (root!.get(PUBLISH_RECORD)?.type === 'file' && aside?.type === 'file') {
-      // Left alone when it can't be read: only a record of Builder's is deleted.
+      // Left alone when it can't be read: only a record of SiteOrigin Studio's is deleted.
       const bytes = await remote.read(at(PUBLISH_RECORD_ASIDE)).catch((e: unknown) => {
         if (e instanceof ConnectionLost) throw e;
         return null;
@@ -1384,13 +1384,13 @@ async function uploadOnce(
   );
 
   // Another project's record (#2659): its files are another website's. Asked about first; at the author's word nothing
-  // of it is Builder's to go on, so nothing of it is deleted, and what this upload replaces is backed up.
+  // of it is SiteOrigin Studio's to go on, so nothing of it is deleted, and what this upload replaces is backed up.
   if (existingSite?.owner !== undefined && recordOfAnother(record, existingSite.owner)) {
     if (!existingSite.replace) throw new ExistingSiteError(existingSiteMessage(folder, [PUBLISH_RECORD], app), [PUBLISH_RECORD]);
     record = { version: 1, files: {} };
   }
   // In a Node.js app's folder (#3339), what Passenger serves itself, what restarts the app and what cPanel keeps there
-  // (NODE_SERVER_RESERVED) is never Builder's to replace or delete, even where an earlier publish of a static site to the
+  // (NODE_SERVER_RESERVED) is never SiteOrigin Studio's to replace or delete, even where an earlier publish of a static site to the
   // same folder put it there: let go of. An upload of it under way is first put back as it was (below), and its
   // temporary file then cleared as the build has no such file.
   const hostKeeps = (path: string) => app && NODE_SERVER_RESERVED.includes(path.split('/')[0].toLowerCase());
@@ -1448,7 +1448,7 @@ async function uploadOnce(
 
   // An upload an earlier attempt left: a complete temporary file can still be put in place, and a partly uploaded one
   // picked up where it stopped; once they were being put in place, a temporary file that is gone was renamed into
-  // place, so that file is Builder's in its new form. A file moved aside for one is left over, to delete.
+  // place, so that file is SiteOrigin Studio's in its new form. A file moved aside for one is left over, to delete.
   const partial = new Map<string, { put: PendingPut; size: number }>();
   /** Whether the file at `path` has the bytes whose digest is `digest`: read back, so nothing is taken on its size. */
   /** Whether the file at `path` has the bytes whose digest is `digest` (read back, never taken on its size), or null when the server won't hand it over. */
@@ -1484,7 +1484,7 @@ async function uploadOnce(
         const live = await entryOf(path);
         if (record.pending.phase === 'applying' && live?.type === 'file' && live.size === put.size) {
           const landed = await holds(path, put.sha256);
-          // A file that may be Builder's but can't be read now is not forgotten on a guess: the upload stops.
+          // A file that may be SiteOrigin Studio's but can't be read now is not forgotten on a guess: the upload stops.
           if (landed === null)
             fail('upload', `${path}, which an earlier upload may have put in place, can't be read from the server, so no file was changed`);
           if (landed) owned[path] = { sha256: put.sha256, size: put.size };
@@ -1519,7 +1519,7 @@ async function uploadOnce(
     for (const path of Object.keys(owned)) if (hostKeeps(path)) delete owned[path];
   }
 
-  // A website already there (#2659): before the first upload, the author decides; and whatever Builder is about to
+  // A website already there (#2659): before the first upload, the author decides; and whatever SiteOrigin Studio is about to
   // replace that it didn't put there (the old site's pages, its .htaccess) is backed up first, before anything changes.
   if (existingSite) {
     const root = await listing('.');
@@ -1529,8 +1529,8 @@ async function uploadOnce(
       if (live?.type !== 'file') continue;
       const was = Object.hasOwn(owned, f.path) ? owned[f.path] : null;
       if (!was) foreign.push(f.path);
-      // Builder's, and about to be replaced (as the plan below decides: other bytes, or another size there): kept first
-      // when it was changed on the server since Builder put it there (an .htaccess edited in cPanel, say). Its size
+      // SiteOrigin Studio's, and about to be replaced (as the plan below decides: other bytes, or another size there): kept first
+      // when it was changed on the server since SiteOrigin Studio put it there (an .htaccess edited in cPanel, say). Its size
       // tells, else its bytes, read back for a small file; one that can't be read is taken as changed.
       // An .htaccess is read back even when the build's is unchanged: its rules are the author's to give up.
       else if (
@@ -1545,9 +1545,9 @@ async function uploadOnce(
         if (entry.type === 'file' && name.toLowerCase() === '.htaccess' && !Object.hasOwn(owned, name) && !foreign.includes(name))
           foreign.push(name);
     // A website there already (#2659): before the first upload, its home page or WordPress files. And on any upload, an
-    // .htaccess Builder didn't write, or changed on the server since, which it would replace: its rules (a password on
+    // .htaccess SiteOrigin Studio didn't write, or changed on the server since, which it would replace: its rules (a password on
     // a folder, the PHP version) end with it, so the author decides first.
-    // In a Node.js app's folder, on any upload: an app's files Builder didn't put there are the author's (appFound).
+    // In a Node.js app's folder, on any upload: an app's files SiteOrigin Studio didn't put there are the author's (appFound).
     const found = app
       ? await appFound(root, owned, (name) => readOrNull(remote, at(name)))
       : !Object.keys(record.files).length && !record.pending
@@ -1557,7 +1557,7 @@ async function uploadOnce(
     const htaccess = files.some((f) => f.path === '.htaccess') ? foreign.find((p) => p.toLowerCase() === '.htaccess') : undefined;
     if (htaccess && !found.includes(htaccess)) found.push(htaccess);
     if (found.length && !existingSite.replace) throw new ExistingSiteError(existingSiteMessage(folder, found, app), found);
-    // Replaced at the author's word, though the build's is the one Builder last put there: sent again, over the edit.
+    // Replaced at the author's word, though the build's is the one SiteOrigin Studio last put there: sent again, over the edit.
     if (htaccess) delete owned[htaccess];
     const toKeep = foreign.filter((p) => !state.backedUp.has(p));
     if (toKeep.length) {
@@ -1770,7 +1770,7 @@ async function uploadOnce(
   sent?.(`${toSend.length} files, ${sentBytes} bytes`);
 
   // 3. Put them in place, then delete what the build no longer has, saying first that this has begun. A file that is
-  // gone from the record's list since, or changed on the server since Builder put it there, is not Builder's to delete.
+  // gone from the record's list since, or changed on the server since SiteOrigin Studio put it there, is not SiteOrigin Studio's to delete.
   await step('The record of the upload could not be written to the server', () =>
     writeRecord({ version: 1, files: owned, pending: { phase: 'applying', puts } })
   );
@@ -1842,7 +1842,7 @@ async function uploadOnce(
 /**
  * Ask the Node.js app in `folder` to restart (#3339): its restart file (NODE_APP_RESTART_FILE) written afresh, in a tmp/
  * folder made when there is none, so its new modification time has Passenger (or LiteSpeed's lsnode.js) start the app
- * again at its next request, from the files just put in place. Never in Builder's record: the host's to keep.
+ * again at its next request, from the files just put in place. Never in SiteOrigin Studio's record: the host's to keep.
  *
  * With `release`, the release file (NODE_APP_RELEASE_FILE) beside it is written first (#3340), naming that release with
  * the key the app's folder already keeps (one is made when it has none), so the app that starts reads it. Gives back
@@ -1928,7 +1928,7 @@ export async function restartWebServerApp(
     const plain = entries.length === 1 && entries[0][1].type === 'file';
     const file = plain ? readReleaseFile(await readOrNull(remote, remoteOf(folder, NODE_APP_RELEASE_FILE))) : null;
     looked?.();
-    // Another publish since, finished or not, or files changed by hand under Builder's record: restarting would start
+    // Another publish since, finished or not, or files changed by hand under SiteOrigin Studio's record: restarting would start
     // them, and the check would take them for this publish's.
     if (!record || typeof record === 'string' || record.pending || record.deployId !== deployId || file?.deployId !== deployId)
       throw new WebServerError(

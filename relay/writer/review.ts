@@ -22,14 +22,14 @@ import { openForReview } from './review-open';
 /**
  * An Editor's review queue. The mailbox lists, for an Editor's link, the submissions still waiting for the site owner
  * that were sealed to it (`review/*`). Each is fetched, checked and opened once (review-open.ts) and kept in this
- * browser with its photos, so it can be read and compared with later revisions after the owner's Builder has
+ * browser with its photos, so it can be read and compared with later revisions after the owner's SiteOrigin Studio has
  * collected it. The Editor decides on one revision at a time: the decision names that revision's exact envelope
  * digest, so a later edit by the writer is a new submission that the decision does not cover, and it is sealed to the
  * site owner and to the writer, whatever was decided.
  */
 
 /**
- * Whether a link reviews: an Editor's that was given other writers' briefs to review. An Editor given none (Builder's
+ * Whether a link reviews: an Editor's that was given other writers' briefs to review. An Editor given none (SiteOrigin Studio's
  * Contributors dialog issues those, #4344) writes its own assignments, as an Author does, and lands on them.
  */
 export const reviews = (grant: GrantRecord): boolean =>

@@ -240,7 +240,7 @@ const MANY = 2;
  * The slots a component's design shows exactly once, so what is put in one shows once: through its own elements, or
  * handed to a component placed in it that shows it once itself; not inside a repeat (once per item, or never), nor from
  * two places. In the order it declares them. A code component renders its slots as its code likes, so none counts,
- * but for a layout Builder ships exactly as it ships it (shippedOnceSlots).
+ * but for a layout SiteOrigin Studio ships exactly as it ships it (shippedOnceSlots).
  */
 export function shownOnceSlots(state: ProjectState, definitionId: string): string[] {
   const counts = slotCounts(state, definitionId, new Map(), new Set());
@@ -271,7 +271,7 @@ function slotCounts(
   const counts = new Map<string, number>();
   if (!def) return counts;
   if (def.kind !== 'managed' || !def.tree || path.has(def.id)) {
-    // Code shows a slot as often as it likes, but for the layouts Builder ships, as it ships them.
+    // Code shows a slot as often as it likes, but for the layouts SiteOrigin Studio ships, as it ships them.
     const once = def.kind === 'code' ? shippedOnceSlots(def) : [];
     for (const name of Object.keys(def.slots ?? {})) counts.set(name, once.includes(name) ? 1 : MANY);
     return counts;

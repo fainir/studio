@@ -322,7 +322,7 @@ describe('runProjectTests on Windows', () => {
     const done = runProjectTests({
       dir,
       npmCli: 'C:\\app\\npm-cli.js',
-      execPath: 'C:\\Program Files\\100% Builder\\Builder.exe',
+      execPath: 'C:\\Program Files\\100% SiteOrigin Studio\\SiteOrigin Studio.exe',
       env: { Path: 'C:\\Windows\\system32', ComSpec: 'C:\\Windows\\system32\\cmd.exe' },
       onOutput: () => undefined,
       signal: abort.signal,
@@ -331,11 +331,14 @@ describe('runProjectTests on Windows', () => {
       spawn
     });
     for (let i = 0; i < 100 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10));
-    expect(calls[0]).toMatchObject({ command: 'C:\\Program Files\\100% Builder\\Builder.exe', args: ['C:\\app\\npm-cli.js', 'test'] });
+    expect(calls[0]).toMatchObject({
+      command: 'C:\\Program Files\\100% SiteOrigin Studio\\SiteOrigin Studio.exe',
+      args: ['C:\\app\\npm-cli.js', 'test']
+    });
     expect(calls[0].env).toMatchObject({ ELECTRON_RUN_AS_NODE: '1', ComSpec: 'C:\\Windows\\system32\\cmd.exe' });
     expect(calls[0].env?.PATH).toBeUndefined();
     expect(readFileSync(join(shim, 'node.cmd'), 'utf8')).toBe(
-      '@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"C:\\Program Files\\100%% Builder\\Builder.exe" %*\r\n'
+      '@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"C:\\Program Files\\100%% SiteOrigin Studio\\SiteOrigin Studio.exe" %*\r\n'
     );
     abort.abort();
     expect(await done).toMatchObject({ status: 'cancelled' });

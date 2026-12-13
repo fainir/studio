@@ -574,7 +574,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       for (const file of files) {
         if (signal.aborted) throw new Stopped();
         if (SERVER_FILE_RE.test(file.path)) {
-          // What Builder wrote for Pages, and only that, is what Pages runs: the password check in front of a protected
+          // What SiteOrigin Studio wrote for Pages, and only that, is what Pages runs: the password check in front of a protected
           // website (with its form handler inside, #5509), or the form handler alone, with the routes that send only
           // its address to it.
           if (file.path === PAGES_GATE_FILE && (gated || request.pagesForms)) {
@@ -619,7 +619,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         assets.push({ file, key });
       }
       // The form handler's routes name its address, and nothing else: one that sent any other address to it, or none,
-      // is no file Builder wrote.
+      // is no file SiteOrigin Studio wrote.
       if (routes && (!gate || !pagesFormRoutesFit((await bytesOf(gate)).toString('utf8'), (await bytesOf(routes)).toString('utf8'))))
         throw new HostingError(
           'unsupported-target',

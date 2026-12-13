@@ -1,7 +1,7 @@
 /**
  * A full site on the author's own web server (#3333): a Node.js app cPanel's Setup Node.js App (CloudLinux's Node.js
  * selector) runs with Phusion Passenger. What a project's target keeps of the app, beside the connection and upload
- * folder every web server target has (shared/hosting.ts, WebServerFolder); what Builder found a host can run; and the
+ * folder every web server target has (shared/hosting.ts, WebServerFolder); what SiteOrigin Studio found a host can run; and the
  * checks of both. Nothing here connects to a server. How a Node.js server's build is laid out for one is
  * main/hosting/node-server-layout.ts.
  */
@@ -32,9 +32,9 @@ export interface WebServerNodeApp {
   /** The oldest Node.js the build ran on when the target was saved, as a full version (`22.17.0`). A publish sets the app up for its own build's (#3341). */
   minNode: string;
   /**
-   * The author sets the app up in cPanel's Setup Node.js App (#3343), as Builder can't run commands on the server to see
+   * The author sets the app up in cPanel's Setup Node.js App (#3343), as SiteOrigin Studio can't run commands on the server to see
    * it or set it up (its Node.js apps are *unknown* to it): `confirmed` once the author says it is set up with the values
-   * Builder showed (webServerAppSetupValues), and nothing is published to it until then. Null where Test and connect
+   * SiteOrigin Studio showed (webServerAppSetupValues), and nothing is published to it until then. Null where Test and connect
    * found the server's Node.js apps *available*.
    */
   manualSetup: { confirmed: boolean } | null;
@@ -62,7 +62,7 @@ export const NODE_SERVER_RESERVED: readonly string[] = ['public', 'tmp', 'node_m
 
 /**
  * The file in an app's folder whose new modification time tells Passenger (and LiteSpeed's lsnode.js) to restart the app
- * at its next request, so it runs the files just published (#3339). Never part of a build, nor of Builder's record.
+ * at its next request, so it runs the files just published (#3339). Never part of a build, nor of SiteOrigin Studio's record.
  */
 export const NODE_APP_RESTART_FILE = 'tmp/restart.txt';
 
@@ -70,12 +70,12 @@ export const NODE_APP_RESTART_FILE = 'tmp/restart.txt';
  * The file in an app's folder that names the release just published there (#3340): a key kept from one publish to the
  * next, the release's own value and the publish's ID. The startup file reads it once, as the app starts, so the app can
  * answer privately, to whoever holds the key, whether it runs that release. Written once a publish's files are all in
- * place, just before the app is asked to restart; beside the restart file, so never part of a build or Builder's
+ * place, just before the app is asked to restart; beside the restart file, so never part of a build or SiteOrigin Studio's
  * record, and never served.
  */
 export const NODE_APP_RELEASE_FILE = 'tmp/siteorigin-release.json';
 
-/** The header a release check is asked with, and answered in (#3340): a name that says nothing of Builder or the site. */
+/** The header a release check is asked with, and answered in (#3340): a name that says nothing of SiteOrigin Studio or the site. */
 export const NODE_APP_RELEASE_HEADER = 'x-release-check';
 
 /**
@@ -134,7 +134,7 @@ const manualSetupOk = (v: unknown): boolean =>
 
 /**
  * Whether `v` is a Node.js app as a target keeps it. Its minimum is what the build needed when the target was saved, any
- * full version: a later Builder's build may need a newer one, which publishing sets the app up for (#3341).
+ * full version: a later SiteOrigin Studio's build may need a newer one, which publishing sets the app up for (#3341).
  */
 export function webServerNodeAppOk(v: unknown): v is WebServerNodeApp {
   const a = v as WebServerNodeApp;
@@ -269,7 +269,7 @@ export interface WebServerNodeVersion {
 }
 
 /**
- * A Node.js app already set up on the account, as the selector reports it: what it says that Builder can use, null where
+ * A Node.js app already set up on the account, as the selector reports it: what it says that SiteOrigin Studio can use, null where
  * it doesn't say. Never its environment variables, whose values are the account's secrets.
  */
 export interface WebServerExistingApp {
@@ -338,12 +338,12 @@ export type WebServerNodeVerdict =
  */
 export type WebServerHostReport = WebServerNodeVerdict & { text: string };
 
-/** What a web server can run, as Builder found it: whether a build that needs Node.js `minNode` can run there as a Node.js app, and what that was worked out from. */
+/** What a web server can run, as SiteOrigin Studio found it: whether a build that needs Node.js `minNode` can run there as a Node.js app, and what that was worked out from. */
 export type WebServerNodeReport = WebServerNodeVerdict & { minNode: string; facts: WebServerFacts };
 
 /**
  * What `facts` say of a server's ability to run a build that needs Node.js `minNode` as an app CloudLinux's Node.js selector
- * manages, which is the one way Builder publishes there (#3333). An app the author set up may still run the build where nothing could be looked at.
+ * manages, which is the one way SiteOrigin Studio publishes there (#3333). An app the author set up may still run the build where nothing could be looked at.
  */
 export function webServerNodeVerdict(facts: WebServerFacts, minNode: string): WebServerNodeVerdict {
   const unknown = (reason: WebServerNodeUnknown): WebServerNodeVerdict => ({ status: 'unknown', reason });
@@ -391,7 +391,7 @@ export const webServerExistingAppOk = (v: unknown): v is WebServerExistingApp =>
   orNull(v.domain, (d) => hostingDomainName(d) !== null && hostingDomainName(d) === d) &&
   orNull(v.path, mountPathOk) &&
   orNull(v.version, nodeVersionOk) &&
-  // Any file the host names: an app of the author's own may start from one a Builder build never has (server.mjs).
+  // Any file the host names: an app of the author's own may start from one a SiteOrigin Studio build never has (server.mjs).
   orNull(v.startupFile, shortLine) &&
   (v.mode === null || v.mode === 'production' || v.mode === 'development') &&
   (v.running === null || typeof v.running === 'boolean');

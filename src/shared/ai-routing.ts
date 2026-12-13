@@ -18,7 +18,7 @@ export function modelProfile(provider: ProviderId): { prompt: PromptProfile; too
 }
 
 /**
- * The tiers automatic routing chooses between: `local`, a model fine-tuned for Builder loaded on this computer;
+ * The tiers automatic routing chooses between: `local`, a model fine-tuned for SiteOrigin Studio loaded on this computer;
  * `hosted`, the free SiteOrigin AI tier (#3865), fine-tuned too; `frontier`, a general model the author has a key for.
  * The fine-tuned tiers get short instructions. Frontier models can request the full set of operations by domain.
  */

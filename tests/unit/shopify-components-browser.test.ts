@@ -1270,7 +1270,7 @@ describe('the shop components in an exported website', () => {
     for (const source of hidden) expect(source).not.toContain('Candles we pour');
   });
 
-  it('are plain files with no samples, editor marks or Builder packages', () => {
+  it('are plain files with no samples, editor marks or SiteOrigin Studio packages', () => {
     const files = generateProject(site(MOCK));
     const shop = [...files].filter(([path]) => path.startsWith(`${RUNTIME_DIR}/Shop`) || path.startsWith(`${RUNTIME_DIR}/shop`));
     expect(shop.length).toBeGreaterThan(10);

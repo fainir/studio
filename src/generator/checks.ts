@@ -755,7 +755,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
           // Code that places `so_id` as an id (a converted section does, on its root) carries the placement's id.
           if (ownId && SO_ID_ATTR.test(def.source ?? '')) visit.id?.(ownId, reportId);
           // Code places its slot content where its own markup says; count all of it as rendered, as often as it likes,
-          // but what a layout Builder ships shows once (shippedOnceSlots) shows as often as the placement does, within
+          // but what a layout SiteOrigin Studio ships shows once (shippedOnceSlots) shows as often as the placement does, within
           // it (the component the pointer is in, for a drop anywhere in it). Placed in a list's item, it is shown within
           // that item, which the layout's own scope would not tell apart from the others.
           const placed = frame.scope.multiple
@@ -2394,7 +2394,7 @@ const markedPaths = new WeakMap<ComponentDefinition, string[]>();
 
 /**
  * Text Foundation's sections show from an object property, which their release does not mark for typing over (#1776):
- * the bento's featured card, and each plan the comparison names. Builder vouches for its own release here, as it does
+ * the bento's featured card, and each plan the comparison names. SiteOrigin Studio vouches for its own release here, as it does
  * for its sections' copy (src/engine/shipped-copy.ts), only while a section renders exactly as the app ships it, so
  * Find and Replace and Project health read these words as they read the marked ones. FOUNDATION_GATES says when each
  * shows. tests/unit/find-content.test.ts reads each committed release's Svelte source to hold the list to that.
@@ -2420,7 +2420,7 @@ function markerPaths(shipped: ComponentDefinition): string[] {
  * markup.
  *
  * Foundation's sections are read as they always have been: from the release's section of the same component ID, with
- * the object text Builder vouches for (FOUNDATION_OBJECT_TEXT) and its gates (FOUNDATION_GATES). Any other bundled
+ * the object text SiteOrigin Studio vouches for (FOUNDATION_OBJECT_TEXT) and its gates (FOUNDATION_GATES). Any other bundled
  * theme's only while the section renders exactly as the app ships it (bundledRendering, as its copy is, #3805), and
  * with the gates its release declares (`shownWhen`, docs/themes.md).
  */

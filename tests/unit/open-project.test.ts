@@ -278,7 +278,7 @@ describe('readManifestSummary', () => {
 });
 
 describe('opening a project ZIP file (#263)', () => {
-  /** An editable project exported as a ZIP file the way Builder exports one: under one `cafe-source/` folder. */
+  /** An editable project exported as a ZIP file the way SiteOrigin Studio exports one: under one `cafe-source/` folder. */
   async function editableZip(name = 'Cafe') {
     const src = tmp('so-zip-src-');
     writeFileSync(join(src, 'siteorigin.project.json'), JSON.stringify({ schemaVersion: 1, projectId: 'p_abc', name }));

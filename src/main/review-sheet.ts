@@ -1,6 +1,6 @@
 /**
  * A review edition's offline sheet (#1134): one HTML file a client can open from Downloads by double-clicking it, with
- * no Builder, no server and no network. A static build needs HTTP to route between its pages, and a live preview stops
+ * no SiteOrigin Studio, no server and no network. A static build needs HTTP to route between its pages, and a live preview stops
  * when the author's laptop closes; the sheet needs neither. It holds every picture of the edition in the file itself,
  * each page's title and address, the name and width of each picture, the text each page shows (#1863), and the
  * edition's ID and digest, so a client's reply can name exactly what they saw. It is a set of pictures: the note at its top says that links, menus and forms

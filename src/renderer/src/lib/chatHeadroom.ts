@@ -228,7 +228,7 @@ export interface MeterWindow {
   /** No size is known for the model: its profile's, or a hosted custom model's usual one, is assumed. */
   assumed: boolean;
   toolMode: 'native' | 'constrained-json';
-  /** The system message and tools the model is asked with: `minimal` for one fine-tuned for Builder (#3862, #5494). */
+  /** The system message and tools the model is asked with: `minimal` for one fine-tuned for SiteOrigin Studio (#3862, #5494). */
   prompt: PromptProfile;
   toolSelection?: ToolSelection;
 }

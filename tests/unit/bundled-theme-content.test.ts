@@ -26,7 +26,7 @@ const inParts = (...parts: string[]): TextShownWhen => ({ parts: [parts] });
 /**
  * What a theme built from Foundation's markup declares (`shownWhen`): the conditions Foundation's sections show marked
  * text under that a declaration can say, and the parts each button sits in. Foundation's own sections are read by the
- * Builder's tables instead (FOUNDATION_GATES, and the designs that stand for their buttons).
+ * SiteOrigin Studio's tables instead (FOUNDATION_GATES, and the designs that stand for their buttons).
  */
 const DECLARED: Record<string, Record<string, TextShownWhen | TextShownWhen[]>> = {
   'hero.centered': {
@@ -461,7 +461,7 @@ describe('what a bundled release declares about its marked text, against its sou
   };
 
   it('holds every bundled theme but Foundation to its markup', () => {
-    // Foundation's sections are read by the Builder's own tables (FOUNDATION_GATES, and its buttons' outlines).
+    // Foundation's sections are read by SiteOrigin Studio's own tables (FOUNDATION_GATES, and its buttons' outlines).
     for (const pack of listThemes().filter((p) => p.source === 'bundled' && !FOUNDATION.includes(p.id)))
       for (const def of pack.components) expect(markedTextProblems(def), `${pack.id} ${def.componentId}`).toEqual([]);
     // Foundation's markup, declaring what a theme built from it must, holds; and declaring nothing, it does not.

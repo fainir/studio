@@ -123,7 +123,7 @@ function MissingPictures({ missing }: { missing: readonly ReviewMissingPicture[]
 /**
  * Client review pages in the Export dialog (#1133, #1134): pictures of chosen pages at a desktop and a phone width,
  * kept in the project as a dated edition, and any edition saved as one HTML file a client opens from Downloads with no
- * Builder, server or network. Folded until opened, so the dialog's exports stay first. Capturing builds the website, so
+ * SiteOrigin Studio, server or network. Folded until opened, so the dialog's exports stay first. Capturing builds the website, so
  * it waits on what stops an export (`blocked`); saving an edition only reads the project and is always offered. An
  * edition can be deleted, once the author confirms it, unless the project is `readOnly`.
  */

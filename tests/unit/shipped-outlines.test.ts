@@ -377,7 +377,7 @@ describe('another bundled theme’s sections in the Markdown copies (#3807)', ()
   const SECTIONS: Record<string, string> = { 'features.grid': 'cards.grid', 'testimonials.grid': 'quotes.wall' };
   /**
    * Another theme the app bundles, Acme, whose sections are Foundation's code under IDs of its own, declaring the
-   * outlines `outlines` give them (by Acme's component ID), or Foundation's: nothing in the Builder names Acme or its
+   * outlines `outlines` give them (by Acme's component ID), or Foundation's: nothing in SiteOrigin Studio names Acme or its
    * sections. `change` alters a section's definition as Acme ships it.
    */
   const acme = (

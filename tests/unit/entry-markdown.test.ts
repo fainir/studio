@@ -33,7 +33,7 @@ function withEntry(entry: Partial<EntryDoc>): ProjectState {
 }
 
 const copy = (entry: Partial<EntryDoc>, state = withEntry(entry)) => entryMarkdown(state, 'posts', 'en_copy')!;
-/** The front matter as YAML reads it, and as the Builder's own import reads it. */
+/** The front matter as YAML reads it, and as SiteOrigin Studio's own import reads it. */
 const front = (text: string) => {
   const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
   expect(m).not.toBeNull();

@@ -741,7 +741,7 @@ describe('the worker a static website runs on Cloudflare Pages (#5509)', () => {
     expect(JSON.parse(pagesFormRoutesJson(''))).toEqual({ version: 1, include: [BUILTIN_FORM_ROUTE], exclude: [] });
     expect(isPagesFormRoutes(routes)).toBe(true);
     expect(pagesFormRoutesFit(text, routes)).toBe(true);
-    // Routes for another address than the handler answers at, or any others, are no file Builder wrote.
+    // Routes for another address than the handler answers at, or any others, are no file SiteOrigin Studio wrote.
     expect(pagesFormRoutesFit(text, pagesFormRoutesJson('/other'))).toBe(false);
     expect(pagesFormRoutesFit(text, pagesFormRoutesJson(''))).toBe(false);
     for (const other of [

@@ -11,7 +11,7 @@ import { isLocalStudent, studentModel, type LocalStudent } from '@shared/ai-stud
 export interface ChatModel {
   provider: ProviderId;
   id: string | null;
-  /** This chat uses only the specified weights loaded by Builder, even when they become unavailable. */
+  /** This chat uses only the specified weights loaded by SiteOrigin Studio, even when they become unavailable. */
   onDevice?: LocalStudent;
   /** Local only: the server it was picked from (`localServerKey`). A pick is not carried over to another server. */
   localServer?: string | null;
@@ -145,7 +145,7 @@ export function chatModelFor(
  * works out where a message goes (`nextRecipient`, the model menu) reads the chat's model.
  */
 export function chatAi<T extends Ai>(ai: T, model: ChatModel): T {
-  // The compatible server and its model list stay independent of Builder's loaded weights.
+  // The compatible server and its model list stay independent of SiteOrigin Studio's loaded weights.
   if (model.onDevice) return ai;
   return { ...ai, provider: model.provider, models: { ...ai.models, [model.provider]: model.id ?? '' } };
 }

@@ -177,7 +177,7 @@ export type SiteType = (typeof SITE_TYPES)[number];
 /** A complete starting website: its pages, shared header and footer, collections and look. */
 export interface SiteKit extends ContentCard {
   /**
-   * The kinds of site it is for, one or more, each once. A theme the Builder offers names at least one for every kit
+   * The kinds of site it is for, one or more, each once. A theme SiteOrigin Studio offers names at least one for every kit
    * (packKitProblems, which `npm run build:packs` and builder-themes hold); the pack format refuses an ID outside
    * SITE_TYPES.
    */

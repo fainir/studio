@@ -3,7 +3,7 @@
  * (src/shared/shopify/) into src/lib/siteorigin/shopify/ while the site's connection can be used, and nothing while it
  * has none or one a hand edit broke. The copy it writes is the library as it is now (scripts/embed-shopify-client.mjs),
  * imports nothing but its own files, and bundles on its own for a browser and for a server, with no Electron or
- * Builder code, the server client working as built.
+ * SiteOrigin Studio code, the server client working as built.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

@@ -2,7 +2,7 @@
  * Opening a ZIP file someone sent (#263): an editable project exported as a ZIP file (see zip.ts), or a project folder
  * zipped with the computer's own Compress command. The archive is untrusted, so nothing in it decides where a file
  * lands: every name is checked before anything is written, and only regular files and folders are written (never
- * links). Standard ZIP files only (no ZIP64, no encryption), stored or deflated, which is what Builder and the systems'
+ * links). Standard ZIP files only (no ZIP64, no encryption), stored or deflated, which is what SiteOrigin Studio and the systems'
  * own tools write.
  *
  * Nothing here depends on Electron, so it is unit tested directly.
@@ -130,7 +130,7 @@ const CP437 =
   'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ';
 
 /**
- * Decode a name: UTF-8 when the entry says so (Builder, Finder, 7-Zip) or carries a matching Info-ZIP Unicode name,
+ * Decode a name: UTF-8 when the entry says so (SiteOrigin Studio, Finder, 7-Zip) or carries a matching Info-ZIP Unicode name,
  * otherwise code page 437 (older Windows tools).
  */
 export function decodeName(raw: Buffer, utf8: boolean, extra: Buffer = Buffer.alloc(0)): string {
@@ -335,7 +335,7 @@ export async function readZipEntries(file: string): Promise<ZipEntry[]> {
 
 /**
  * Say what an archive holds. An editable project has siteorigin.project.json at its top level, or inside the one
- * folder everything else is in (Builder's own export, or a project folder zipped by the computer). A website export
+ * folder everything else is in (SiteOrigin Studio's own export, or a project folder zipped by the computer). A website export
  * has index.html and SvelteKit's _app/ folder in the same place, and no manifest.
  */
 export function classifyZip<E extends Pick<ZipEntry, 'path' | 'directory' | 'special'> = ZipEntry>(entries: readonly E[]): ZipContents<E> {

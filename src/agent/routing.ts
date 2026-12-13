@@ -40,14 +40,14 @@ export interface TierFacts {
   on: boolean;
   /** The computer is offline, as the system says (#5178): only a model on this computer can take a request. */
   offline?: boolean;
-  /** A fine-tune Builder's own loader has ready on this computer. */
+  /** A fine-tune SiteOrigin Studio's own loader has ready on this computer. */
   local: LocalStudent | null;
   /** The frontier provider Settings name for routing, the model Settings choose for it, and whether it has a key. */
   frontier: { provider: FrontierProvider | null; model: unknown; key: boolean };
 }
 
 /**
- * The tiers offered now. The local tier only for a model loaded by Builder, the free tier whenever AI is on, and the
+ * The tiers offered now. The local tier only for a model loaded by SiteOrigin Studio, the free tier whenever AI is on, and the
  * frontier only when Settings name one for routing and its provider has a key, so no request goes to a paid provider
  * the author did not choose for it.
  */

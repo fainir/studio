@@ -1,7 +1,7 @@
 /**
  * PostHog in Site settings' Integrations (#3611): the project API key, its region or the author's own proxy, and the
  * privacy choices (cookies, session recordings, autocapture), what `site.update` keeps and refuses, the snippet the
- * published website gets, what it tells the author and the handover, and what Builder's hidden windows leave out.
+ * published website gets, what it tells the author and the handover, and what SiteOrigin Studio's hidden windows leave out.
  */
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
@@ -253,7 +253,7 @@ describe('PostHog', () => {
   });
 });
 
-describe('PostHog in Builder’s hidden windows', () => {
+describe('PostHog in SiteOrigin Studio’s hidden windows', () => {
   it('sends nothing to PostHog Cloud in either region', () => {
     for (const url of [
       'https://us-assets.i.posthog.com/static/array.js',

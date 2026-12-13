@@ -1,8 +1,8 @@
 /**
  * A web server folder that already holds a website (#2659), against local SFTP and FTPS servers: the first upload to
- * a folder with an old WordPress site or an index.html Builder didn't upload stops and changes nothing; at the
+ * a folder with an old WordPress site or an index.html SiteOrigin Studio didn't upload stops and changes nothing; at the
  * author's word it backs up the files it replaces and the folder's .htaccess first, leaving the rest of the old site
- * (index.php, wp-config.php, .well-known) where it is; a folder Builder has published to, or an empty subfolder, asks
+ * (index.php, wp-config.php, .well-known) where it is; a folder SiteOrigin Studio has published to, or an empty subfolder, asks
  * nothing; and a file of someone else's that a later build would replace is backed up too.
  */
 import { createHash } from 'node:crypto';
@@ -148,7 +148,7 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
     expect(tree(served(host))).toEqual(before);
   });
 
-  it('stops for an index.html Builder did not upload, and for a wp-config.php on its own', async () => {
+  it('stops for an index.html SiteOrigin Studio did not upload, and for a wp-config.php on its own', async () => {
     const host = await open();
     seed(host, { 'index.html': '<h1>Hand-made</h1>' });
     const e = await upload(host, build(v1), keep(false)).catch((x: unknown) => x);
@@ -191,7 +191,7 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
       }
     });
     await holding;
-    // Asked for the backup: the old site is still whole, and nothing of Builder's is there yet.
+    // Asked for the backup: the old site is still whole, and nothing of SiteOrigin Studio's is there yet.
     expect(readFileSync(join(served(host), '.htaccess'), 'utf8')).toBe(wordpress['.htaccess']);
     expect(readFileSync(join(served(host), 'about/index.html'), 'utf8')).toBe(wordpress['about/index.html']);
     expect(tree(served(host)).some((p) => p.includes(PUBLISH_RECORD) || p.includes('.so-part'))).toBe(false);
@@ -245,7 +245,7 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
     expect(readFileSync(join(served(host), 'index.php'), 'utf8')).toBe(wordpress['index.php']);
     expect(readFileSync(join(served(host), 'wp-config.php'), 'utf8')).toBe(wordpress['wp-config.php']);
     expect(readFileSync(join(served(host), '.well-known/acme-challenge/token'), 'utf8')).toBe('challenge');
-    // The folder is Builder's now: the next publish asks nothing, though index.php is still there, and backs up nothing.
+    // The folder is SiteOrigin Studio's now: the next publish asks nothing, though index.php is still there, and backs up nothing.
     await upload(host, build({ ...v1, 'index.html': '<h1>Home, again</h1>' }), keep(false));
     expect(backups).toHaveLength(1);
     expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal)).found).toEqual([]);
@@ -264,7 +264,7 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
     await upload(host, build(v1), own(true));
     expect(readFileSync(join(served(host), '.htaccess'), 'utf8')).toBe(v1['.htaccess']);
     expect(backups).toEqual([[{ path: '.htaccess', bytes: edited }]]);
-    // Builder's again: the next publish asks nothing.
+    // SiteOrigin Studio's again: the next publish asks nothing.
     expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal, 'project')).found).toEqual([]);
     await upload(host, build(v1), own(false));
   });

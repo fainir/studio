@@ -124,7 +124,7 @@ export function sourceSecretNames(doc: Pick<SourceDoc, 'config'>): string[] {
 /** The credential slot a Sanity source edits its drafts with (#4651), which no read of any source ever sends. */
 export const WRITE_TOKEN_SLOT = 'writeToken';
 
-/** Whether a source's settings let the author edit its documents' drafts from Builder (#4651). */
+/** Whether a source's settings let the author edit its documents' drafts from SiteOrigin Studio (#4651). */
 export const editsDrafts = (doc: Pick<SourceDoc, 'adapter' | 'config'> | null | undefined): boolean =>
   !!doc && doc.adapter === 'sanity' && doc.config?.editing === 'drafts';
 
@@ -984,7 +984,7 @@ const SANITY_PROJECT_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const SANITY_DATASET_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /**
- * What is wrong with how a source edits its documents' drafts from Builder (#4651), or null. Only a Sanity source does,
+ * What is wrong with how a source edits its documents' drafts from SiteOrigin Studio (#4651), or null. Only a Sanity source does,
  * with a secret of its own that no read sends, its entries matched to documents by their `_id`, and its details read
  * by its mapping (a converter's records are its own), so each detail edited is known to be the document's.
  */

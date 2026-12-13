@@ -1,6 +1,6 @@
 /**
  * The prompt bench's first-turn budget (scripts/perf/prompt-budget.ts, #3867): what a run's first turn sends a cloud
- * model, a model fine-tuned for Builder on the minimal prompt, and a general local model on constrained JSON, measured
+ * model, a model fine-tuned for SiteOrigin Studio on the minimal prompt, and a general local model on constrained JSON, measured
  * through the real orchestrator and local adapter against a scripted server. No live model.
  */
 import { afterEach, describe, expect, it } from 'vitest';

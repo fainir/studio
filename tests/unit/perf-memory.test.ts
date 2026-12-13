@@ -27,8 +27,8 @@ import {
 import { Collector } from '../../scripts/perf/results';
 
 const MiB = 2 ** 20;
-const APP = '/apps/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder';
-const HELPER = '/apps/SiteOrigin Builder.app/Contents/Frameworks/SiteOrigin Builder Helper.app/Contents/MacOS/SiteOrigin Builder Helper';
+const APP = '/apps/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio';
+const HELPER = '/apps/SiteOrigin Studio.app/Contents/Frameworks/SiteOrigin Studio Helper.app/Contents/MacOS/SiteOrigin Studio Helper';
 const row = (pid: number, ppid: number, mib: number, command = HELPER, started = `t${pid}`): MemoryRow => ({
   pid,
   ppid,
@@ -76,7 +76,7 @@ const roles = (r: MemoryRow[], f = known(facts, r), remembered?: Map<string, str
 describe('the process table with memory', () => {
   it('read RSS in KiB as bytes, a start time of five words, and an executable with spaces, on macOS and Linux', () => {
     const text = [
-      '  101     1   101 194560 Wed Nov 26 20:41:00 2026 /apps/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder',
+      '  101     1   101 194560 Wed Nov 26 20:41:00 2026 /apps/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio',
       '  102   101   101  83200 Thu Nov  6 09:01:02 2026 /apps/X.app/Contents/Frameworks/Electron Helper (GPU).app/Contents/MacOS/Electron Helper (GPU)',
       '  103   101   101      0 Thu Nov  6 09:01:02 2026 esbuild',
       'garbage line',
@@ -89,7 +89,7 @@ describe('the process table with memory', () => {
         pgid: 101,
         bytes: 194560 * 1024,
         started: 'Wed Nov 26 20:41:00 2026',
-        command: '/apps/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder'
+        command: '/apps/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio'
       },
       {
         pid: 102,
@@ -152,12 +152,12 @@ describe('the process table with memory', () => {
   it('read the working set in bytes and no group on Windows, skipping a row without its start', () => {
     expect(
       parseMemoryTable(
-        '4 0 1024 638000000000000000 System\r\n2200 2100 199229440 638123456789012345 SiteOrigin Builder.exe\r\n2300 2200 1024  \r\n',
+        '4 0 1024 638000000000000000 System\r\n2200 2100 199229440 638123456789012345 SiteOrigin Studio.exe\r\n2300 2200 1024  \r\n',
         'win32'
       )
     ).toEqual([
       { pid: 4, ppid: 0, bytes: 1024, started: '638000000000000000', command: 'System' },
-      { pid: 2200, ppid: 2100, bytes: 199229440, started: '638123456789012345', command: 'SiteOrigin Builder.exe' }
+      { pid: 2200, ppid: 2100, bytes: 199229440, started: '638123456789012345', command: 'SiteOrigin Studio.exe' }
     ]);
   });
 });

@@ -79,7 +79,7 @@ export async function decisionAbout(
   });
 }
 
-/** A new link for an invitation, as the owner's Builder makes it. */
+/** A new link for an invitation, as the owner's SiteOrigin Studio makes it. */
 export function newLink(world: World, invitation: InvitationPayload) {
   return createInvitation(invitation, world.owner.signing);
 }
@@ -95,7 +95,7 @@ export async function claimFor(fragment: string, challenge: ClaimChallenge, devi
   return signDeviceClaim(keys, device, { ...challenge, deviceKey: device.publicKey });
 }
 
-/** The owner's Builder's way to the relay: its requests and its wakeup socket, through the simulator. */
+/** The owner's SiteOrigin Studio's way to the relay: its requests and its wakeup socket, through the simulator. */
 export function relayTransport(relay: Relay): MailboxTransport {
   return {
     fetch: (url, init) =>

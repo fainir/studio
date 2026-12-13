@@ -1,6 +1,6 @@
 /**
  * Insert's Import from Figma (#5377): a saved Figma node export becomes editable Stacks, Rows, headings and paragraphs
- * with their gap, padding and solid fills, in one batch with one Undo, leaving out (and naming) what Builder can't edit
+ * with their gap, padding and solid fills, in one batch with one Undo, leaving out (and naming) what SiteOrigin Studio can't edit
  * yet, and exports as plain Svelte and CSS.
  */
 import { afterAll, describe, expect, it } from 'vitest';

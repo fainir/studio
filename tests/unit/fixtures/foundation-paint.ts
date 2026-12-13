@@ -1,5 +1,5 @@
 /**
- * How Foundation's sections paint their text, exactly as the Builder listed it by hand (src/engine/foundation-paint.ts)
+ * How Foundation's sections paint their text, exactly as SiteOrigin Studio listed it by hand (src/engine/foundation-paint.ts)
  * before each section declared it in its manifest (`paint`, #3809). tests/unit/section-paint.test.ts holds both of
  * Foundation's releases to it, so the contrast check reads Foundation's sections as it did: changing one is a decision
  * made in both repositories.

@@ -1,5 +1,5 @@
 /**
- * The mark of a project handed over (#2405): a small file at the top of an editable export, and of a folder Builder
+ * The mark of a project handed over (#2405): a small file at the top of an editable export, and of a folder SiteOrigin Studio
  * has just unpacked from a project ZIP file. The first writable opening saves the project as it was delivered, pinned,
  * and removes the mark. No copy of the project (an export, Duplicate project) ever takes it along, and no saved
  * version holds it.

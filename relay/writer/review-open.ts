@@ -38,7 +38,7 @@ export interface OpenedReview extends OpenedSubmission {
 }
 
 /**
- * Why one stopped: `unavailable` when the mailbox would not give all of it (the owner's Builder collected it while it
+ * Why one stopped: `unavailable` when the mailbox would not give all of it (the owner's SiteOrigin Studio collected it while it
  * was being read, or the connection dropped), so it may be tried again; `refused` when what the mailbox gave is not one
  * this Editor may open. A refusal is `lasting` when it follows from the listed submission itself (its signed envelope,
  * or its decrypted photos), so fetching it again cannot change it; any other may be a bad answer, and is tried again.

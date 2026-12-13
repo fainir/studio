@@ -1,7 +1,7 @@
 /**
  * What the first model turn of a run costs before the model reads a word of the conversation (#3867): its system
  * prompt, the tools selected for it, and the whole request, for every profile `perf:prompt` measures, the cloud
- * providers and the local ones (a model fine-tuned for Builder on the minimal prompt, and general models on the full
+ * providers and the local ones (a model fine-tuned for SiteOrigin Studio on the minimal prompt, and general models on the full
  * prompt with grammar-constrained JSON). Small windows leave no room to grow, so these are the numbers that show a
  * prompt or a tool selection creeping up.
  *

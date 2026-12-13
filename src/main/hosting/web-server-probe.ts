@@ -68,7 +68,7 @@ export interface HostCheck {
 /** What the probe found: the facts and the verdict they come to, and what the report says beside them. */
 export interface HostProbe {
   report: WebServerNodeReport;
-  /** The server software as it named itself, when the name is one of a server Builder knows. */
+  /** The server software as it named itself, when the name is one of a server SiteOrigin Studio knows. */
   software: string | null;
   checks: HostCheck[];
   /** Apps the selector listed that could not be read, and those past the most a report keeps. */

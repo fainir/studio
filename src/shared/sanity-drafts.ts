@@ -1,5 +1,5 @@
 /**
- * Editing a Sanity source's documents from Builder (#4651): what the editor, the main process and the sync worker
+ * Editing a Sanity source's documents from SiteOrigin Studio (#4651): what the editor, the main process and the sync worker
  * agree on. A source opts in (`config.editing: 'drafts'`) with a secret of its own (`writeToken`); edits go only to a
  * document's draft (`drafts.<id>`), and Publish, Discard, Unpublish and Restore are Sanity's own transitions, each sent
  * with the revisions the author was shown as its guards, so a change made meanwhile in Sanity Studio is refused and
@@ -37,7 +37,7 @@ const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** A path in a projection: names joined by dots, `_id` included. */
 const PROJECTED_PATH = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 
-/** Whether `path` is a plain path into a document that Builder may write: no system field, no list position. */
+/** Whether `path` is a plain path into a document that SiteOrigin Studio may write: no system field, no list position. */
 export const isDocumentPath = (path: string): boolean => DOC_PATH.test(path);
 
 /**
@@ -266,7 +266,7 @@ export type DraftFieldKind = 'text' | 'paragraph' | 'slug' | 'number' | 'boolean
 /** Whether a detail of `kind` names an asset: a picture or a file. */
 export const isAssetKind = (kind: DraftFieldKind): kind is 'image' | 'file' => kind === 'image' || kind === 'file';
 
-/** A detail of a document the author edits from Builder, by the entry detail its collection reads it as. */
+/** A detail of a document the author edits from SiteOrigin Studio, by the entry detail its collection reads it as. */
 export interface DraftField {
   /** The entry detail: `title`, `slug`, `excerpt`, `author`, `seoTitle`, `description`, or `value:<field>`. */
   key: string;
@@ -315,7 +315,7 @@ const BUILT_IN: ReadonlyArray<{
 export const MAX_DRAFT_FIELDS = 40;
 
 /**
- * The details of `source`'s documents the author edits from Builder, and the ones its collection reads that are not
+ * The details of `source`'s documents the author edits from SiteOrigin Studio, and the ones its collection reads that are not
  * (each with why): each read by the source's mapping at a path its query takes straight from the document.
  */
 export function sanityDraftFields(
@@ -446,7 +446,7 @@ const MAX_ID = 128;
 const DRAFTS = 'drafts.';
 
 /**
- * Whether `id` is a published document's ID Builder edits the draft of: Sanity's own characters, no `drafts.` or
+ * Whether `id` is a published document's ID SiteOrigin Studio edits the draft of: Sanity's own characters, no `drafts.` or
  * `versions.` (a release's) prefix, no path within it, and short enough to take its draft's prefix.
  */
 export function isSanityDocumentId(id: unknown): id is string {

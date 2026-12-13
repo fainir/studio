@@ -1,7 +1,7 @@
 /**
- * The cPanel Setup Node.js App step, for a site with a server on the author's own web server where Builder can't set
+ * The cPanel Setup Node.js App step, for a site with a server on the author's own web server where SiteOrigin Studio can't set
  * the app up itself (#3343): over FTPS, or an SFTP account that can't run commands, the author makes the app once in
- * cPanel, and Builder publishes to it from then on. Every field of cPanel's form is given the value this site needs,
+ * cPanel, and SiteOrigin Studio publishes to it from then on. Every field of cPanel's form is given the value this site needs,
  * each with its own Copy button: the web server form shows them as the app's folder and address are typed (cPanel
  * makes the app's folder, which Test and connect then looks for), and the saved target's card shows them until the
  * author says the app is set up, which the next publish waits for. Once a publish's check finds no app answering at

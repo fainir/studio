@@ -529,7 +529,7 @@ const describedPictures = (describer: string | undefined): string =>
 /**
  * Where this request goes, as the adapter the run was handed says (#2910): a hosted provider, or the compatible server
  * at a loopback address (which the local adapter checks before sending) or at another address. The address is only
- * where Builder sends it: a server there may pass the request on, so where the model runs is never claimed. A
+ * where SiteOrigin Studio sends it: a server there may pass the request on, so where the model runs is never claimed. A
  * collaborator's question in a live session hears only that it went through the host to the host's AI: a guest is never
  * told where the host's AI runs (shared/live/ai.ts), so it is never given the provider or the address to repeat.
  */
@@ -552,8 +552,8 @@ export function askDestination(to: { provider: ProviderId; localServer?: string 
 }
 
 /**
- * What a question hears about what Builder sends the model and where (#2910), so a question about it is answered rather
- * than checked: it describes Builder's request, not every connection the computer makes.
+ * What a question hears about what SiteOrigin Studio sends the model and where (#2910), so a question about it is answered rather
+ * than checked: it describes SiteOrigin Studio's request, not every connection the computer makes.
  */
 function aiDataGuidance(destination: string, describer?: string): string {
   return `The AI model and what it receives (answer a question about this directly from here, without running checks): ${destination} Each request carries the author's message, the recent conversation (older turns as a summary), and the editor context: the open page or view, anything selected, the preview width and a project summary, which can list draft pages' titles and addresses. Text files attached in chat (Markdown, plain text, CSV, TSV or JSON) go as text, whole or in part as space allows, and earlier ones by name and ID. Later steps also carry what your reads return, such as a page's text and structure, drafts included; the project brief and a summary of open to-dos may be included too. Pictures and other library files go only as text about them: an attached picture by its name and asset ID, and a library lookup with its dimensions, description and suggested alt text; never the file or its pixels.${describedPictures(describer)} A public website the author names in their message can be opened with inspect_website, in a hidden window with none of the author's sign-ins: its measured design goes to the model, and so does a small picture of it when the model can see pictures. This is what SiteOrigin Studio sends to the model, not an audit of every connection the computer makes: a layout check loads the page in the preview, where the site's own scripts and embeds may contact other websites, and sampling a connected external source fetches records from that service and can send a sample of them to the model. Never say nothing leaves the computer.`;
@@ -1133,7 +1133,7 @@ export function systemSplit(
 }
 
 /**
- * The system message of a model fine-tuned for Builder (#3862, PromptProfile `minimal`): it knows how Builder's tools and
+ * The system message of a model fine-tuned for SiteOrigin Studio (#3862, PromptProfile `minimal`): it knows how SiteOrigin Studio's tools and
  * sections are used, so it is told only who it is, where the request's state is, and the rules this request's state
  * calls for, which no fine-tune can know: a read-only question and where it goes, locked content, Content mode. The
  * project brief and open to-dos follow in their short form, as for a grammar-constrained model, unless `brief` is false.

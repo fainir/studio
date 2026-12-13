@@ -10,10 +10,10 @@ import type { DraftAttachment } from './db';
 import { attachmentName, pictureHeader } from './picture-header';
 
 /**
- * A writer's photos, checked here as the owner's Builder will check them (src/main/editorial/picture.ts) so a photo
+ * A writer's photos, checked here as the owner's SiteOrigin Studio will check them (src/main/editorial/picture.ts) so a photo
  * this page takes is one the owner can stage: a JPEG, PNG or WebP by its own bytes, within the protocol's counts and
  * sizes, and at most 24 megapixels counting every frame of an animation, read from the file's header before anything
- * is decoded (a small file can describe an enormous picture). An animated PNG is refused outright, as Builder refuses
+ * is decoded (a small file can describe an enormous picture). An animated PNG is refused outright, as SiteOrigin Studio refuses
  * it. The photo's bytes are kept exactly as the writer chose them; only the sealed copy ever leaves the browser.
  */
 

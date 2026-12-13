@@ -160,7 +160,7 @@ function riff(chunk: string, payload: number[]): Uint8Array {
 }
 
 describe('a photo’s header', () => {
-  it('gives a JPEG’s size as Builder reads it', () => {
+  it('gives a JPEG’s size as SiteOrigin Studio reads it', () => {
     const bytes = readFileSync('tests/fixtures/sample-photos/dining.jpg');
     const info = imageInfo(bytes, 'image/jpeg')!;
     expect(pictureHeader(new Uint8Array(bytes), 'image/jpeg')).toEqual({ width: info.width, height: info.height, frames: 1 });

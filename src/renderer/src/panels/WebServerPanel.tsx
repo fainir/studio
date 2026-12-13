@@ -425,7 +425,7 @@ export function WebServerPanel({
     requestAnimationFrame(() => folderRef.current?.focus());
   };
   // The same user on the same server signing in the same way keeps its password or key, over SFTP or FTPS and at any
-  // port (#3294): those change only how Builder connects.
+  // port (#3294): those change only how SiteOrigin Studio connects.
   // The other way's is kept for the very same sign-in alone (#3339), as the main process keeps it.
   const typedCredential = draft.auth === 'password' ? !!draft.password : !!draft.privateKey.trim();
   const keepsCredential =
@@ -1220,7 +1220,7 @@ export function WebServerPanel({
                   <WebServerAppSetupSteps values={setupValues} />
                 </>
               ) : (
-                // Over SFTP Builder sets the app up itself: cPanel's steps are the way round, folded until wanted.
+                // Over SFTP SiteOrigin Studio sets the app up itself: cPanel's steps are the way round, folded until wanted.
                 <Disclosure summary="Set the app up in cPanel instead">
                   <WebServerAppSetupSteps values={setupValues} />
                 </Disclosure>
@@ -1244,7 +1244,7 @@ export function WebServerPanel({
 }
 
 /**
- * A server whose identity Builder hasn't seen (or that shows another one), met browsing or by Test and connect: the
+ * A server whose identity SiteOrigin Studio hasn't seen (or that shows another one), met browsing or by Test and connect: the
  * fingerprint to check, and the author's word before the password is sent.
  */
 function TrustPrompt({
@@ -1338,7 +1338,7 @@ function TrustPrompt({
 /**
  * The server's folders, one folder at a time (#2660): its subfolders to open, the folder above, and the button that
  * picks the one shown. At the account's home, public_html (where cPanel serves a website from) is suggested. A server
- * whose identity Builder hasn't seen asks for the author's word first, with the fingerprint to check.
+ * whose identity SiteOrigin Studio hasn't seen asks for the author's word first, with the fingerprint to check.
  */
 function FolderBrowser({
   id,

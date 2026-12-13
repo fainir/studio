@@ -4,7 +4,7 @@
  * A session makes a run root of its own (a new temporary folder carrying an ownership mark) holding the app's profile,
  * a workspace that stands in for Documents, a home and temp folder for the app and its children, and an artifacts
  * folder. It launches `out/` headless with an environment built from an allowlist, so nothing of the person's own
- * profile, projects, API keys or running Builder is reachable, and sets the app up with a scripted local AI server
+ * profile, projects, API keys or running SiteOrigin Studio is reachable, and sets the app up with a scripted local AI server
  * that costs nothing. Every step of starting shares one deadline; closing is bounded too, ends every process the app
  * started (the preview's dev server, npm, helpers) and removes only what the session made.
  *
@@ -318,7 +318,7 @@ export function sessionLaunch(
 ): { env: Record<string, string>; args: string[] } {
   const env = sessionEnv(paths, { headed, base, platform });
   // The profile from the first instruction the app runs, so even a build that ignores SITEORIGIN_USER_DATA never
-  // takes the single-instance lock of a Builder already running in the person's own profile.
+  // takes the single-instance lock of a SiteOrigin Studio already running in the person's own profile.
   const args = [`--user-data-dir=${paths.profile}`];
   if (!teacher) return { env, args };
   const all = { ...teacher.labels, ...labels };

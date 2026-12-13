@@ -7,7 +7,7 @@
  * production; later publishes change what the build needs changed (`set`), and the app is restarted through the
  * selector. Anywhere else the author sets the app up in cPanel (#3339), and the upload restarts it with tmp/restart.txt.
  *
- * Builder never removes an app, nor moves one out of its folder. What it finds decides what it does:
+ * SiteOrigin Studio never removes an app, nor moves one out of its folder. What it finds decides what it does:
  * - No app in the folder, and none at the address: one is created.
  * - Another app at the address, in another folder: nothing is published, and the author is told what is there.
  * - An app in the folder already as the build needs it: published to, as nothing of it changes.
@@ -72,7 +72,7 @@ export interface NodeAppWanted {
   minNode: string;
 }
 
-/** What the build this Builder makes needs of an app in `root` that answers at `publicUrl`; null where cPanel can't mount one there. */
+/** What the build this SiteOrigin Studio makes needs of an app in `root` that answers at `publicUrl`; null where cPanel can't mount one there. */
 export function nodeAppWanted(root: string, publicUrl: string): NodeAppWanted | null {
   const address = webServerAppAddress(publicUrl);
   return address ? { root, ...address, startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION } : null;
@@ -89,7 +89,7 @@ export interface NodeAppSetup {
   /** The app the author agreed to publish to, as they were shown it; null without their word. */
   approved: string | null;
   /**
-   * Whether the look before the build found Builder sets the app up here. Where it couldn't find out, the upload looks
+   * Whether the look before the build found SiteOrigin Studio sets the app up here. Where it couldn't find out, the upload looks
    * again, and publishes as to an app set up in cPanel (#3339) if it still can't.
    */
   sure: boolean;
@@ -103,7 +103,7 @@ export interface NodeAppSetup {
 export interface NodeAppProgress {
   /** The Node.js major the publish asked the selector to create the app on; null before it asks. */
   created: string | null;
-  /** The selector refused the create: no app found at the folder afterwards is Builder's, nor is the folder's claim any word for one. */
+  /** The selector refused the create: no app found at the folder afterwards is SiteOrigin Studio's, nor is the folder's claim any word for one. */
   refused: boolean;
   going: WebServerExistingApp | null;
   /** What the publish asked the selector to change of `going`, done or not: all it may have become. */
@@ -117,7 +117,7 @@ export const nodeAppProgress = (): NodeAppProgress => ({
   sent: { version: null, startupFile: false, address: false }
 });
 
-/** Whether `app` is just as Builder creates the app `wanted` names on Node.js `major`. */
+/** Whether `app` is just as SiteOrigin Studio creates the app `wanted` names on Node.js `major`. */
 const asCreated = (app: WebServerExistingApp, wanted: NodeAppWanted, major: string | null): boolean =>
   major !== null &&
   app.version?.split('.')[0] === major &&
@@ -126,7 +126,7 @@ const asCreated = (app: WebServerExistingApp, wanted: NodeAppWanted, major: stri
   app.path === wanted.path &&
   app.mode === 'production';
 
-/** Whether Builder sets up the app at this host itself, and if so what the selector offers and lists there. */
+/** Whether SiteOrigin Studio sets up the app at this host itself, and if so what the selector offers and lists there. */
 export type NodeAppHost =
   | { managed: true; apps: WebServerExistingApp[]; version: WebServerNodeVersion; homes: string[] }
   /**
@@ -148,7 +148,7 @@ export function newestUsable(versions: readonly WebServerNodeVersion[], minNode:
 const quotable = (value: string): boolean => !/['!\\\u0000-\u001f\u007f]/.test(value);
 
 /**
- * Whether Builder sets up the app in `folder` itself (#3341), from what the probe found on the upload's own connection:
+ * Whether SiteOrigin Studio sets up the app in `folder` itself (#3341), from what the probe found on the upload's own connection:
  * the selector offers a Node.js the build runs on, its apps could be read, and `folder` is the app's folder below the
  * home folder, as the selector takes `--app-root`. A folder named below where a session starts is so only when the
  * session starts in the home folder; one named absolutely, when it is the home folder (as either name of it) and the
@@ -218,7 +218,7 @@ function changesSaid(changes: NodeAppChanges): string {
 export const appChangeMessage = (app: WebServerExistingApp, changes: NodeAppChanges | null): string =>
   `The folder ${app.root} on the server is already an app in cPanel’s Setup Node.js App (${appSaid(app)}), so nothing was published. Replace it to publish there: SiteOrigin Studio ${changes ? `changes the app to ${changesSaid(changes)}, ` : ''}publishes the site into it and restarts it, and backs up the files it replaces first.`;
 
-/** What the author is told of another app at the address: Builder never takes it over. */
+/** What the author is told of another app at the address: SiteOrigin Studio never takes it over. */
 const addressTakenMessage = (wanted: NodeAppWanted, other: WebServerExistingApp): string =>
   `${addressOf(wanted)} is already the address of another app on the server, in the folder ${other.root} (${appSaid(other)}), so nothing was published. Choose another address, set the App folder to ${other.root} to publish to that app instead (SiteOrigin Studio asks before changing it), or remove that app in cPanel’s Setup Node.js App first.`;
 
@@ -306,7 +306,7 @@ export const restartCommand = (root: string): string => selectorCommand('restart
 
 /**
  * What a create, change or restart was answered: done only where the selector says so, else why in a few words of
- * Builder's own. `sure`: it ended with a failing exit status, so what the selector lists afterwards is what it left; not
+ * SiteOrigin Studio's own. `sure`: it ended with a failing exit status, so what the selector lists afterwards is what it left; not
  * sure (no answer in time, one cut short), it may still be at work.
  */
 export type SelectorReply = { ok: true } | { ok: false; why: string; sure: boolean };
@@ -335,7 +335,7 @@ export function readSelectorReply(run: RemoteRun): SelectorReply {
   return { ok: false, why: `it answered with an error${known ? `: ${known}` : ''} (${status})`, sure };
 }
 
-/** Why a command gave no answer, in a few words of Builder's own. */
+/** Why a command gave no answer, in a few words of SiteOrigin Studio's own. */
 const unanswered = (e: unknown): string =>
   e instanceof CommandTimedOut ? 'no answer in time' : e instanceof CommandRefused ? 'the server refused to run it' : 'it failed';
 
@@ -481,7 +481,7 @@ async function keptForProject(remote: RemoteFolder, folder: string, owner: strin
 /**
  * Claim the app's folder for this project before the create, where it holds nothing (or only a claim's write cut
  * short): a record of its app naming no files shows a later publish that the app found
- * there is the one Builder asked for, though the create's answer was lost. Written under the record's temporary name
+ * there is the one SiteOrigin Studio asked for, though the create's answer was lost. Written under the record's temporary name
  * and renamed into place, as the upload writes it, so a write cut short is never taken for it.
  */
 async function claimFolder(
@@ -507,7 +507,7 @@ async function claimFolder(
   said?.();
 }
 
-/** Take back this project's claim of a folder whose app the selector refused to create: an app set up there since isn't Builder's. */
+/** Take back this project's claim of a folder whose app the selector refused to create: an app set up there since isn't SiteOrigin Studio's. */
 async function unclaimFolder(remote: RemoteFolder, folder: string, owner: string, log: WebServerLog | undefined): Promise<void> {
   if (!ownClaim(await recordFound(remote, folder), owner)) return;
   const said = log?.stage('delete record', 'the app wasn’t created, so the folder isn’t claimed for this project');
@@ -520,7 +520,7 @@ async function unclaimFolder(remote: RemoteFolder, folder: string, owner: string
 /**
  * Whether this project's record in the app's folder shows the app is its own: written by a publish of this project's
  * app through the selector, with the app starting from the very file (by its contents) that publish put there; or,
- * where claims count, the folder claimed for a create and the app just as Builder creates it, on Node.js `major` (the
+ * where claims count, the folder claimed for a create and the app just as SiteOrigin Studio creates it, on Node.js `major` (the
  * newest the host offers that the build runs on). The record is read as the upload reads it (recordFound).
  */
 export async function ownApp(
@@ -561,7 +561,7 @@ export interface NodeAppReady {
  * (ExistingSiteError carries it), or as this project's by its record. Throws WebServerError (step `app`) for what stops
  * the publish before anything is uploaded, and ConnectionLost for a connection to make again: the next attempt looks
  * again first, and `progress` keeps what was done, so nothing is done twice. Null where the look before the build
- * couldn't find out whether Builder sets the app up, and this one can't either: published as cPanel's own setup.
+ * couldn't find out whether SiteOrigin Studio sets the app up, and this one can't either: published as cPanel's own setup.
  */
 export async function prepareNodeApp(
   remote: RemoteFolder,
@@ -597,7 +597,7 @@ export async function prepareNodeApp(
       const reply = await runChange(remote, createCommand(wanted, plan.version), 'create the app', log, changeMs);
       if (reply.ok) return { root: wanted.root, after: null, homes: host.homes, hold: null };
       if (reply.sure) {
-        // Refused: whatever the selector lists there now isn't the app Builder asked for, nor is the folder's claim any word for one.
+        // Refused: whatever the selector lists there now isn't the app SiteOrigin Studio asked for, nor is the folder's claim any word for one.
         progress.refused = true;
         await unclaimFolder(remote, target.folder, setup.owner, log);
         throw new WebServerError('failed', createFailed(reply.why), 'app');

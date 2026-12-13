@@ -40,7 +40,7 @@ const designOf = (s: ProjectState, spec: DesignSpec) =>
 
 /**
  * The issue's page: the Contact page's introduction followed by a Centered hero. Foundation's sections are code
- * components whose headings Builder does not read (the Release gap tests below), so the page is made of designs built
+ * components whose headings SiteOrigin Studio does not read (the Release gap tests below), so the page is made of designs built
  * in the editor: an introduction saying “Let’s talk”, and the hero.
  */
 function contactWithHero(s = fresh()) {

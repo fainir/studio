@@ -1960,7 +1960,7 @@ export class ExportCoordinator {
 
   /**
    * Save review edition `editionId` of the open project as its offline sheet (#1134): one HTML file holding every
-   * picture, which opens from disk with no Builder, server or network. The chooser offers a file in Documents unless
+   * picture, which opens from disk with no SiteOrigin Studio, server or network. The chooser offers a file in Documents unless
    * `dest` is given. Only reads the project, so it works read-only too; a picture that is gone or no longer matches
    * the edition stops it, and nothing is written.
    */
@@ -2413,7 +2413,7 @@ export class ExportCoordinator {
     // A static site goes to its host with that host's redirect rules, or not at all (#2642).
     const rulesStop = opts.deploy && !runsOnNode(live.site) ? await hostRulesStop(project, live, opts.deploy.provider) : null;
     if (rulesStop) return { ok: false, message: rulesStop, warnings: [] };
-    // The build is opened in Builder's hidden windows (its pages checked, a review photographed): none reports a visit
+    // The build is opened in SiteOrigin Studio's hidden windows (its pages checked, a review photographed): none reports a visit
     // to the site's own self-hosted analytics either.
     rememberOwnIntegrations(live.site);
     // A 404.html of the author's own would stop the build from writing the generated one.

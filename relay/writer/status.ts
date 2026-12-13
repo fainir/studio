@@ -4,7 +4,7 @@ import type { Receipt } from '../../src/shared/editorial/mailbox';
 /**
  * What the writer is told about each submission, from what this browser knows of it. Each state is only claimed once
  * there is proof of it: queued once the mailbox gave a receipt for exactly the sealed message, received once the
- * mailbox says the owner's Builder collected it, and a decision only once a signed one opened and named this very
+ * mailbox says the owner's SiteOrigin Studio collected it, and a decision only once a signed one opened and named this very
  * submission. An accepted submission is approved, not live: the owner still publishes the site.
  */
 

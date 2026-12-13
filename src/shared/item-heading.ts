@@ -1,7 +1,7 @@
 /**
  * The tag of an item's title one level below its section's heading (#2884), as Foundation's card, step, tab, person
  * and plan sections derive it from their `headingLevel`: `h2` to `h6` whatever the level holds (an unknown one counts as
- * `h2`). Builder's outline reads those titles at that level (generator/shipped-outlines.ts), and code reading a
+ * `h2`). SiteOrigin Studio's outline reads those titles at that level (generator/shipped-outlines.ts), and code reading a
  * section's markup takes `<svelte:element this={name}>` for a heading where `name` is derived exactly so.
  */
 export const ITEM_HEADING = '`h${Math.min(Number(/^h([1-6])$/.exec(headingLevel)?.[1] ?? 2) + 1, 6)}`';

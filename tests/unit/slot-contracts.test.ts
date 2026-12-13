@@ -425,7 +425,7 @@ const EDITOR = /so_editing|data-so-|so-slot-empty|data-so-editor-only/;
 /**
  * A theme code component's own code with the inline text marks it writes for the editor's preview left out
  * (`data-so-text={so_text?.('heading')}`, spec: Inline text): the site never passes the hook, so they render nothing.
- * Every other file (routes, the designs Builder writes) is checked as it is.
+ * Every other file (routes, the designs SiteOrigin Studio writes) is checked as it is.
  */
 const unmarked = (s: ProjectState, path: string, src: string) =>
   Object.values(s.components).some((d) => d.kind === 'code' && defFile(d) === path)

@@ -2,7 +2,7 @@ import type { AttachmentMediaType } from '../../src/shared/editorial/limits';
 
 /**
  * A picture's size read from its file's header, before anything decodes it (a small file can describe an enormous
- * picture), as the owner's Builder reads it (src/main/project/media.ts): a JPEG's first frame, a PNG's header (and
+ * picture), as the owner's SiteOrigin Studio reads it (src/main/project/media.ts): a JPEG's first frame, a PNG's header (and
  * whether it is animated), a WebP's canvas and how many frames it holds. No DOM: the writer's page and Node read it
  * alike.
  */

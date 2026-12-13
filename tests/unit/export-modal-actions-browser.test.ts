@@ -4854,7 +4854,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await draft.getByRole('button', { name: 'Copy Application URL path' }).count()).toBe(0);
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.co.za on Web server');
-    // Saved where Builder can't run commands: the card shows the step until the author says it is done, and Publish waits.
+    // Saved where SiteOrigin Studio can't run commands: the card shows the step until the author says it is done, and Publish waits.
     const card = page.getByTestId('publish-target');
     const setup = card.getByTestId('web-server-app-setup');
     await expect.poll(() => fields(setup)).toEqual(ROOT_APP_FIELDS);

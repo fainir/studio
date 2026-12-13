@@ -1365,7 +1365,7 @@ describe('the copy of Foundation’s own sections', () => {
 describe('the copy another bundled theme’s sections declare (#3805)', () => {
   /**
    * Another theme the app bundles, Acme, whose Split hero and FAQ are Foundation's code under its own IDs, declaring
-   * only the copy `fields` give each: nothing in the Builder names Acme or its sections.
+   * only the copy `fields` give each: nothing in SiteOrigin Studio names Acme or its sections.
    */
   const acme = (fields: Record<string, string[]>, kind: ReleaseKind = 'committed'): ThemePack => {
     const foundation = findTheme('foundation')!;

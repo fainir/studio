@@ -34,7 +34,7 @@ import {
 /**
  * The contributor mailbox's HTTP protocol: where a mailbox is, what each of its operations takes and answers, and how
  * its owner and its grants' devices prove who they are. The relay serves it on its own `w.` host (mailboxOrigin), apart
- * from its live sessions' viewer and previews; the owner's Builder and the browser writer speak it with these same
+ * from its live sessions' viewer and previews; the owner's SiteOrigin Studio and the browser writer speak it with these same
  * schemas. Every operation is a JSON POST to a fixed path under the mailbox, apart from creating it (PUT); nothing a
  * client sends rides in a query string, so no secret-derived ID or proof ever lands in a URL.
  *
@@ -422,7 +422,7 @@ export const COMMIT_DATA_SCHEMA = z.strictObject({ submissionId: ID_SCHEMA, uplo
 export const MAX_STATUS_ITEMS = 32;
 /**
  * `submissions/status` (a grant's device): where each of the submissions it sent is now, by ID: what the browser writer
- * shows its writer (queued, or collected by the owner's Builder). Only submissions sent under the asking grant and
+ * shows its writer (queued, or collected by the owner's SiteOrigin Studio). Only submissions sent under the asking grant and
  * generation are answered; any other ID is unknown, as is one whose upload is still open.
  */
 export const STATUS_DATA_SCHEMA = z.strictObject({
@@ -495,7 +495,7 @@ export type Receipt = z.infer<typeof RECEIPT_SCHEMA>;
 
 /**
  * Where one submission is, answering `submissions/status`: queued for the owner (its receipt); received, once the
- * owner's Builder collected and acknowledged it (when, as the mailbox recorded it); expired, when its ciphertext went
+ * owner's SiteOrigin Studio collected and acknowledged it (when, as the mailbox recorded it); expired, when its ciphertext went
  * after its 30 days without the owner collecting it; or unknown: never sent under this grant, still uploading, or so long
  * ago that the mailbox has forgotten it.
  */
@@ -541,7 +541,7 @@ export type SignerProof = z.infer<typeof SIGNER_PROOF_SCHEMA>;
 
 /**
  * A writer's own copy of a sealed submission, as the browser writer downloads it: the signed envelope and every
- * encrypted frame, with the writer's grant proof, for the owner's Builder to check and open as it would the message
+ * encrypted frame, with the writer's grant proof, for the owner's SiteOrigin Studio to check and open as it would the message
  * fetched from the mailbox, should the mailbox let it go before the owner collected it. It opens only for the
  * submission's recipients, and holds no key and nothing of the draft in the clear.
  */

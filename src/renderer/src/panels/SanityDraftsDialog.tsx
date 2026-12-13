@@ -1,5 +1,5 @@
 /**
- * Editing a Sanity source's drafts from Builder (#4651): its documents, then one document's details as its draft holds
+ * Editing a Sanity source's drafts from SiteOrigin Studio (#4651): its documents, then one document's details as its draft holds
  * them (or, with none, as published). Save writes the draft in Sanity, never the published document; Publish, Discard
  * and Unpublish are Sanity's own, each guarded by the revisions shown here, and a change made meanwhile in Sanity Studio
  * is shown, never written over. The collection's entries stay read-only: they follow what is published at each sync.

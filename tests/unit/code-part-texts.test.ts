@@ -232,7 +232,7 @@ ${HAS}	let { label = '', check, so_text, so_o = undefined } = $props();
     ).toEqual({ actions: ['label'], caption: ['note'] });
   });
 
-  it('gives a part nothing that a component other than the Builder’s own link and rich text shows', async () => {
+  it('gives a part nothing that a component other than SiteOrigin Studio’s own link and rich text shows', async () => {
     expect(
       await paths(`<script>
 \timport Split from './Split.svelte';
@@ -319,7 +319,7 @@ ${HAS}	let { label = '', check, so_text, so_o = undefined } = $props();
     ).toEqual({});
   });
 
-  it('gives nothing to a part that is itself in a component other than the Builder’s own, or in a snippet', async () => {
+  it('gives nothing to a part that is itself in a component other than SiteOrigin Studio’s own, or in a snippet', async () => {
     expect(
       await paths(`<script>
 	import Viewer from './Viewer.svelte';
@@ -647,7 +647,7 @@ describe('a selected container part of a code component (#2739)', () => {
     expect((await codePartTexts(twice('b', 'a')))?.container?.parts ?? []).toEqual([]);
     const split = `<script>\n\tlet { so_o: a } = $props();\n\tlet { so_o: b } = $props();\n</script>\n<img class={b?.media} alt="" />\n<div class={a?.container}><img class={a?.media} alt="" /></div>\n`;
     expect((await codePartTexts(split))?.container?.parts ?? []).toEqual([]);
-    // A runtime name bound again in the script is not the Builder's own.
+    // A runtime name bound again in the script is not SiteOrigin Studio's own.
     const shadowed = `<script module>\n\timport Link from '../runtime/Link.svelte';\n</script>\n<script>\n\timport Other from './Other.svelte';\n\tlet { so_o } = $props();\n\tconst Link = Other;\n</script>\n<Link class={so_o?.container}><img class={so_o?.media} alt="" /></Link>\n`;
     expect((await codePartTexts(shadowed))?.container?.parts ?? []).toEqual([]);
     const declared = `<script module>\n\timport Link from '../runtime/Link.svelte';\n</script>\n<script>\n\tlet { so_o } = $props();\n\tclass Link {}\n</script>\n<Link class={so_o?.container}><img class={so_o?.media} alt="" /></Link>\n`;
@@ -734,7 +734,7 @@ describe('a selected container part of a code component (#2739)', () => {
     expect(await at(`<svelte:element this={kind} class={so_o?.container}><img class={so_o?.media} alt="" /></svelte:element>`)).toEqual([]);
     // A container given its class only on a condition holds nothing for certain.
     expect(await at(`<div class={flag ? so_o?.container : ''}><img class={so_o?.media} alt="" /></div>`)).toEqual([]);
-    // The Builder's own picture keeps its class in place, an item's hook inside the container is inside it, and so is
+    // SiteOrigin Studio's own picture keeps its class in place, an item's hook inside the container is inside it, and so is
     // a part that shares the container's element.
     expect(
       await at(

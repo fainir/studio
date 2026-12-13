@@ -1,5 +1,5 @@
 /**
- * The owner's Review Inbox (#4345): what contributors sent, as Builder lists it, compares it with the project and
+ * The owner's Review Inbox (#4345): what contributors sent, as SiteOrigin Studio lists it, compares it with the project and
  * decides it. Everything here crosses from the main process to the editor, so it holds only what a review shows:
  * never a key, an envelope, a link's secret or a file's path.
  *

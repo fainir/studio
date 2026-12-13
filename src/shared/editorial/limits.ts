@@ -1,5 +1,5 @@
 /**
- * The bounds every side of the editorial protocol holds to: the owner's Builder, the relay's mailbox and the browser
+ * The bounds every side of the editorial protocol holds to: the owner's SiteOrigin Studio, the relay's mailbox and the browser
  * writer. Contributor share links (#4322) carry briefs out to writers and their drafts and photos back, end to end
  * encrypted through a mailbox on the relay, so each side checks the same numbers where it reads a message, and a
  * message one side would refuse is never sealed by another. Imports nothing, so the relay can take it as it is.
@@ -51,7 +51,7 @@ export const MAX_ATTACHMENT_BYTES = 8 * MiB;
 /** All of one submission's pictures together, in bytes of the files. */
 export const MAX_ATTACHMENT_TOTAL_BYTES = 24 * MiB;
 /**
- * The most pixels one attached picture may decode to, every frame of an animation counted: what the owner's Builder
+ * The most pixels one attached picture may decode to, every frame of an animation counted: what the owner's SiteOrigin Studio
  * stages (#4329). A writer's photo from any phone camera fits; a picture built to swell when decoded does not.
  */
 export const MAX_ATTACHMENT_PIXELS = 24_000_000;

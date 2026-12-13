@@ -348,7 +348,7 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     const { host, selector, publish, wanted } = await account(fakeSelector({ versions: { '22.18.0': 'enabled', '24.5.0': 'disabled' } }));
     await publish();
     expect(selector.apps.get(APP)).toMatchObject({ version: '22.18.0' });
-    // The host enables Node.js 24, and a later Builder's build needs it, starts from another file, and answers at another path.
+    // The host enables Node.js 24, and a later SiteOrigin Studio's build needs it, starts from another file, and answers at another path.
     selector.versions['24.5.0'] = 'enabled';
     const later = { ...wanted, minNode: '24.0.0', startupFile: 'start.cjs', path: 'v2' };
     const before = host.requests.length;
@@ -665,7 +665,7 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     expect(selector.changes('restart')).toEqual([]);
   });
 
-  it('never goes on with an app put in the folder as the create’s connection dropped, unless it is just as Builder creates it', async () => {
+  it('never goes on with an app put in the folder as the create’s connection dropped, unless it is just as SiteOrigin Studio creates it', async () => {
     const selector = fakeSelector();
     const { host, publish } = await account(selector);
     // The connection dropped before the create was done; meanwhile an app was set up there by hand on Node.js 22, in development.
@@ -679,7 +679,7 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     };
     expect(await failure(publish({ reconnects: 1 }))).toBeInstanceOf(ExistingSiteError);
     expect(selector.changes('restart')).toEqual([]);
-    // Nor on the next publish, by the folder's claim: Builder would have created it on Node.js 24, in production.
+    // Nor on the next publish, by the folder's claim: SiteOrigin Studio would have created it on Node.js 24, in production.
     host.exec = exec;
     expect(await failure(publish())).toBeInstanceOf(ExistingSiteError);
   });

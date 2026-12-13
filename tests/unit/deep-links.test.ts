@@ -404,7 +404,7 @@ describe('deep links: the window and the app going', () => {
 
 describe('linkInArgs', () => {
   it('finds the one whole siteorigin: argument of a launch', () => {
-    expect(linkInArgs(['/app/SiteOrigin Builder.exe', '--', FOLDER])).toBe(FOLDER);
+    expect(linkInArgs(['/app/SiteOrigin Studio.exe', '--', FOLDER])).toBe(FOLDER);
     expect(linkInArgs(['/app/siteorigin-builder', '--no-sandbox'])).toBeNull();
     expect(linkInArgs(['app', 'SiteOrigin://open?folder=%2Fa%2Fb'])).toBe('SiteOrigin://open?folder=%2Fa%2Fb');
     // Two links, or one inside another argument, is none.

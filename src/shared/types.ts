@@ -1631,7 +1631,7 @@ export interface ComponentDefinition {
    * words is not enough (docs/themes.md): by marked path, the conditions it shows under, or a list of alternatives. Find
    * and Replace and Project health read a marked path as shown whenever it has words unless it is listed here. Read only
    * from a definition that renders exactly as a bundled theme ships it (engine/shipped-copy.ts bundledRendering), held
-   * to the release's code by tests; Foundation's own sections are read by the Builder's table instead
+   * to the release's code by tests; Foundation's own sections are read by SiteOrigin Studio's table instead
    * (generator/checks.ts FOUNDATION_GATES).
    */
   shownWhen?: Record<string, TextShownWhen | TextShownWhen[]>;
@@ -2959,7 +2959,7 @@ export interface SourceConfig {
   groq?: string;
   /**
    * Sanity (#4651): `drafts` lets the author edit its documents' drafts (`drafts.<id>`), publish, unpublish and restore
-   * them from Builder, signed in with the `writeToken` credential, which only those actions send. Absent: it is only read.
+   * them from SiteOrigin Studio, signed in with the `writeToken` credential, which only those actions send. Absent: it is only read.
    */
   editing?: 'drafts';
   /**

@@ -1,5 +1,5 @@
 /**
- * Integrations (#1485, #1946): services the website works with that Builder sets up from a setting or two, rather
+ * Integrations (#1485, #1946): services the website works with that SiteOrigin Studio sets up from a setting or two, rather
  * than the author pasting their code. Each is stored under its own key of `site.integrations` while it is added, with
  * only what the author chose, and the generator writes its code into the published website's <head> (never the
  * editor's preview, so the author's own editing is never counted).
@@ -31,7 +31,7 @@
  *   It follows page changes made without a reload itself, unless that is turned off in the site's Rybbit settings.
  * - GoatCounter: count.js with the collector it reports to: the account's code's (https://<code>.goatcounter.com/count),
  *   or the full address of the author's own instance, as https://www.goatcounter.com/help/js describes. It counts only
- *   the first page, so Builder counts every page through a queue of its own (GOATCOUNTER_QUEUE).
+ *   the first page, so SiteOrigin Studio counts every page through a queue of its own (GOATCOUNTER_QUEUE).
  * - Cloudflare Web Analytics: its beacon with the site's token, as
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
  * - Microsoft Clarity: its tag with the project ID, as https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup
@@ -520,7 +520,7 @@ function goatcounterProblem(v: string): string | null {
 }
 
 /**
- * GoatCounter counts only the page it first runs on, and keeps nothing it is told before then, so Builder counts every
+ * GoatCounter counts only the page it first runs on, and keeps nothing it is told before then, so SiteOrigin Studio counts every
  * page itself, through one queue, with count.js's own count turned off (https://www.goatcounter.com/help/spa). This sets
  * the queue up, ahead of GoatCounter's tags: `start`, which those tags call, queues the page they run on, and each page
  * after it is queued as the layout tells of it. A page's path is its canonical link's on the same host, else its
@@ -756,7 +756,7 @@ function matomoAddresses(s: Readonly<Record<string, string>>): { script: string;
 }
 /**
  * The cookies Matomo's tracker sets for a site ID: _pk_id.<site>.<hash> and the like, and its test cookie. Another
- * Matomo site's on the same host, and the consent cookies of Matomo's own consent API (which Builder never uses), are
+ * Matomo site's on the same host, and the consent cookies of Matomo's own consent API (which SiteOrigin Studio never uses), are
  * left alone.
  */
 const matomoCookies = (siteId: string): RegExp =>
@@ -769,7 +769,7 @@ const matomoCookies = (siteId: string): RegExp =>
 const MATOMO_HELD = `const root = document.documentElement, held = root.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) === 'accept';`;
 const MATOMO_SENDS = `if (held && root.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) !== 'accept') return;`;
 
-/** The integrations Builder offers, in the order Site settings lists them. */
+/** The integrations SiteOrigin Studio offers, in the order Site settings lists them. */
 export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'fathom',
@@ -1545,7 +1545,7 @@ function ownIntegrations(site: Pick<SiteDoc, 'integrations'>): Record<string, un
 const unknownSetting = (id: IntegrationId, settings: object): string | null =>
   Object.keys(settings).find((k) => !integration(id).fields.some((f) => f.key === k)) ?? null;
 
-/** The keys under `site.integrations` (a hand edit) that are no integration Builder has. */
+/** The keys under `site.integrations` (a hand edit) that are no integration SiteOrigin Studio has. */
 export const unknownIntegrations = (site: Pick<SiteDoc, 'integrations'>): string[] =>
   Object.keys(ownIntegrations(site)).filter((k) => !isIntegrationId(k));
 
@@ -1557,7 +1557,7 @@ export const asksConsent = (site: Pick<SiteDoc, 'privacyConsent'>): boolean =>
   site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== false;
 
 /**
- * What an added integration with usable settings says (#3616): only what Builder knows, that its code is in the
+ * What an added integration with usable settings says (#3616): only what SiteOrigin Studio knows, that its code is in the
  * published website (run once a visitor accepts, while the site asks), never that it loads or that visits are counted. Whether they are
  * (the site published, the ID its own, the domain known to the service) only the service's dashboard can tell.
  */
@@ -1636,7 +1636,7 @@ export function usableIntegrations(
 export const eventServices = (site: Pick<SiteDoc, 'integrations'>): string[] =>
   usableIntegrations(site).flatMap(({ integration: i }) => (i.event ? [i.name] : []));
 
-/** The services Builder offers that record events, by name, in the order Site settings lists them. */
+/** The services SiteOrigin Studio offers that record events, by name, in the order Site settings lists them. */
 export const EVENT_SERVICES: readonly string[] = INTEGRATIONS.filter((i) => i.event).map((i) => i.name);
 
 /** Where Cloudflare Turnstile's widget loads from, for a form that asks for its check (generator/turnstile.ts). */
@@ -1650,13 +1650,13 @@ const ownRequests = new Set<string>();
 /** Their paths on the site's own domain (a proxy there, #3618), as a build served from this computer asks for them. */
 const ownPaths = new Set<string>();
 
-/** Whether a host is this computer, where Builder serves the builds its hidden windows open. */
+/** Whether a host is this computer, where SiteOrigin Studio serves the builds its hidden windows open. */
 const thisComputer = (hostname: string): boolean =>
   hostname === '127.0.0.1' || hostname === '[::1]' || hostname === 'localhost' || hostname.endsWith('.localhost');
 
 /**
  * Remembers the addresses of a site's self-hosted integrations (a Plausible, Umami, Rybbit or GoatCounter at the author's own address, a PostHog proxy),
- * so Builder's hidden windows send nothing to them either: called as a website is built to be opened there (an export
+ * so SiteOrigin Studio's hidden windows send nothing to them either: called as a website is built to be opened there (an export
  * checking its pages, a review edition). Kept while the project is open, so rechecking an earlier build of the site,
  * made before its address changed, is quiet too. Only those exact addresses: anything else served from the same host
  * still loads. A path on the site's own domain is that path on this computer, where the build is served, and at the
@@ -1689,7 +1689,7 @@ export function forgetOwnIntegrations(): void {
 const goatcounterAccount = (hostname: string): boolean =>
   hostname.endsWith(`.${GOATCOUNTER_DOMAIN}`) && hostname !== `www.${GOATCOUNTER_DOMAIN}`;
 
-/** Whether a request is for an integration's code, reports to one, or loads Turnstile: none goes out from Builder's own hidden windows. */
+/** Whether a request is for an integration's code, reports to one, or loads Turnstile: none goes out from SiteOrigin Studio's own hidden windows. */
 export function integrationRequest(url: string): boolean {
   try {
     const at = new URL(url);
@@ -1714,7 +1714,7 @@ export function posthogScript(url: string, resourceType: string): boolean {
 }
 
 /**
- * Whether one of Builder's hidden windows leaves a request out: an integration's, or a beacon (navigator.sendBeacon,
+ * Whether one of SiteOrigin Studio's hidden windows leaves a request out: an integration's, or a beacon (navigator.sendBeacon,
  * which analytics in the author's own head code report visits with), so checking a page is never a visit. PostHog's
  * code is left out at any proxy: without it its snippet never starts, so a site whose proxy this run never built (one
  * published before, opened by its address) reports nothing either.
@@ -1724,7 +1724,7 @@ export const quietRequest = (url: string, resourceType: string): boolean =>
 
 /**
  * The tags of the integrations served from the author's own address (a self-hosted Plausible, Umami, Rybbit or GoatCounter, a PostHog proxy): code from an
- * origin Builder does not know, which the assistant changes only with the author's say, as it does the head code
+ * origin SiteOrigin Studio does not know, which the assistant changes only with the author's say, as it does the head code
  * (engine/head-code-review.ts).
  */
 export function ownAddressTags(site: Pick<SiteDoc, 'integrations'>): string[] {

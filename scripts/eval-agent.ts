@@ -14,13 +14,13 @@
  * --cached-input-price (USD per million tokens) set the prices the estimate and the run's cost line assume; the estimate
  * models a live run's turns and the conversation each resends, and the cost line prices the cached input the provider reported.
  *
- * Run Builder's own weights through a local module exporting loadStudent(), without a server:
+ * Run SiteOrigin Studio's own weights through a local module exporting loadStudent(), without a server:
  *   npm run eval:agent -- --live --device-loader ./my-loader.ts --cases copy-edit-hero-heading
  * A compatible model server on this computer is free, needs no key and runs without --yes:
  *   npm run eval:agent -- --live --provider local [--base-url http://127.0.0.1:8080/v1] [--model id]
  * Without --model it uses the first model the loopback server lists. --tool-mode auto|native|constrained-json
  * overrides the model's capability profile, --prompt full|minimal the system message it is sent (minimal: a model
- * fine-tuned for Builder) and --context-window the window it plans against. A server on another machine (such as
+ * fine-tuned for SiteOrigin Studio) and --context-window the window it plans against. A server on another machine (such as
  * the free hosted fine-tuned tier) is never queried for its models:
  *   npm run eval:agent -- --live --provider local --base-url http://host:8080/v1 --model id --allow-remote --yes
  *

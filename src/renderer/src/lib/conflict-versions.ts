@@ -196,7 +196,7 @@ export interface MergeLine {
 
 /**
  * The differences between SiteOrigin Studio's version and the file on disk that a merge chooses between, one by one
- * (#4624): each version's lines, and the differences in order (`a`: Builder's lines, `b`: the disk's). Lines are matched
+ * (#4624): each version's lines, and the differences in order (`a`: SiteOrigin Studio's lines, `b`: the disk's). Lines are matched
  * by their text alone, so a file whose lines end in CR and newline is merged line by line with one whose lines end in a
  * newline, and each line chosen brings its own ending.
  */
@@ -260,7 +260,7 @@ function joinLines(lines: readonly MergeLine[]): string {
 /**
  * The file a merge makes, from each difference's pick (one without a pick takes SiteOrigin Studio's lines). Taking
  * every difference from one side gives that version exactly. Otherwise the lines the two share are the file on disk's,
- * each line chosen keeps its own ending, and Both puts Builder's lines before the disk's.
+ * each line chosen keeps its own ending, and Both puts SiteOrigin Studio's lines before the disk's.
  */
 export function mergedText(d: MergeDiff, picks: readonly MergePick[]): string {
   const pick = (k: number) => picks[k] ?? 'builder';

@@ -4,7 +4,7 @@ import { STYLE_PROP_MAP, TEXT_VAR_SUFFIXES, tokenVar } from './styles';
 /**
  * Site styles named inside a Style value's CSS text (#4530): `calc(var(--so-space-md) + 1rem)`, or a text style's one
  * metric, `var(--so-text-h1-size)`. The editor draws each as a chip of the style's name; the text stays plain CSS, so
- * the exported site reads the variable tokens.css defines, with no Builder runtime.
+ * the exported site reads the variable tokens.css defines, with no SiteOrigin Studio runtime.
  */
 
 /** One variable a site style writes: the style, and for a text style the metric it holds. */

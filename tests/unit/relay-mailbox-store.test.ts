@@ -633,7 +633,7 @@ describe('where a writer’s submissions are', () => {
       { submissionId: receipt.messageId, state: 'queued', receipt },
       { submissionId: never, state: 'unknown' }
     ]);
-    // Fetched is not received: the owner's Builder may yet fail to take it.
+    // Fetched is not received: the owner's SiteOrigin Studio may yet fail to take it.
     body(m.store.fetch(owner(m.store, T0 + 2000), 'inbox', receipt.seq, T0 + 2000));
     expect((await status([receipt.messageId], T0 + 2000))[0].state).toBe('queued');
     body(m.store.ack(owner(m.store, T0 + 3000), lease, receipt.seq, receipt.messageId, receipt.digest, T0 + 3000));

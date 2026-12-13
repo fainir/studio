@@ -1,4 +1,4 @@
-/** Native text input shared by training, the hosted service and Builder's on-device runtime. */
+/** Native text input shared by training, the hosted service and SiteOrigin Studio's on-device runtime. */
 import type { TeacherTarget } from '@shared/ai-students';
 import { safeJson } from './sse';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';

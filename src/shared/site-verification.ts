@@ -150,7 +150,7 @@ export function verificationProblems(site: Pick<SiteDoc, 'verification'>): Array
       field: `verification.${id}`,
       message: `${verificationService(id).name} has no verification code it can use, so the website is built without it. Enter its code in Site settings.`
     }));
-  // A service Builder does not offer (a misspelt key) writes no tag.
+  // A service SiteOrigin Studio does not offer (a misspelt key) writes no tag.
   const unknown = Object.keys(v)
     .filter((k) => !VERIFICATION_SERVICES.some((s) => s.id === k))
     .map((k) => ({

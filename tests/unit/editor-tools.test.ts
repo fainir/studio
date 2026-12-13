@@ -329,7 +329,7 @@ describe('Chat explains how to stop a request and recover (#2751)', () => {
   });
 });
 
-describe('A question about reviewing with others is grounded in what Builder offers (#2779)', () => {
+describe('A question about reviewing with others is grounded in what SiteOrigin Studio offers (#2779)', () => {
   const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
   const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
   const systemFor = async (text: string, mode: 'ask' | 'edit', capabilities: Partial<ModelCapabilities>) => {
@@ -434,7 +434,7 @@ describe('A question about reviewing with others is grounded in what Builder off
   });
 });
 
-describe('A question about leaving Builder hears that a published website keeps working (#2788)', () => {
+describe('A question about leaving SiteOrigin Studio hears that a published website keeps working (#2788)', () => {
   const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 };
   const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
   const systemFor = async (mode: 'ask' | 'edit', capabilities: Partial<ModelCapabilities>) => {
@@ -442,7 +442,7 @@ describe('A question about leaving Builder hears that a published website keeps 
     const { adapter, run } = runner(session, [() => finish('Here is how it works.')]);
     const base = adapter.capabilities.bind(adapter);
     adapter.capabilities = () => ({ ...base(), ...capabilities });
-    await run(mode === 'ask' ? 'What happens to my website if I stop using Builder?' : 'Add a heading', { mode });
+    await run(mode === 'ask' ? 'What happens to my website if I stop using SiteOrigin Studio?' : 'Add a heading', { mode });
     return adapter.requests[0].system.replace(/\s+/g, ' ');
   };
 
@@ -572,7 +572,7 @@ describe('A question about the AI or exports hears where the request goes and wh
       expect(system).not.toMatch(/on the computer running SiteOrigin Studio/);
     if (to.provider === 'local') {
       expect(system).not.toMatch(/a hosted AI provider/);
-      // A server's address says where Builder sends the request, never where the model runs.
+      // A server's address says where SiteOrigin Studio sends the request, never where the model runs.
       if (to.localServer) expect(system).toMatch(/Where the model runs depends on that server, which may pass the request on/);
     }
     expect(system).toMatch(/earlier reply in the conversation may describe an earlier request sent elsewhere/);
@@ -663,7 +663,7 @@ describe('A question about syncing and custom code is grounded in what an export
     ['a question', native],
     ['a question to a constrained local model', constrained]
   ] as const)(
-    'tells %s on a project with a source that npm run sync regenerates the pages without Builder',
+    'tells %s on a project with a source that npm run sync regenerates the pages without SiteOrigin Studio',
     async (_name, capabilities) => {
       const system = await systemFor(
         'Explain the current path from external data changes to rebuilt pages and export. Can sync alone regenerate all pages in this version?',
@@ -1618,7 +1618,7 @@ describe('The AI calls the app SiteOrigin Studio (#5688)', () => {
     ['an edit', 'edit', native],
     ['an edit by a constrained local model', 'edit', constrained]
   ] as const)(
-    'never calls the app Builder in the system message and tools of %s, and names it in a question',
+    'never calls the app SiteOrigin Studio in the system message and tools of %s, and names it in a question',
     async (_name, mode, capabilities) => {
       const session = await sessionFor();
       const { adapter, run } = runner(session, [() => finish('SiteOrigin Studio.')]);
@@ -1632,7 +1632,7 @@ describe('The AI calls the app SiteOrigin Studio (#5688)', () => {
     }
   );
 
-  it('names SiteOrigin Studio, never Builder, in every help topic, full and short', async () => {
+  it('names SiteOrigin Studio, never SiteOrigin Studio, in every help topic, full and short', async () => {
     const { state } = await sessionFor();
     const texts = [
       ...BUILDER_TOPICS.flatMap((topic) => [builderHelp(state, topic), builderHelp(state, topic, true)]),

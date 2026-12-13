@@ -1,5 +1,5 @@
 /**
- * The Builder assistant, exercised as a user (issue #495). A test talks to the assistant only through what a person
+ * SiteOrigin Studio assistant, exercised as a user (issue #495). A test talks to the assistant only through what a person
  * uses (the composer, the mode and scope menus, the image picker, the question card, Stop, the result card's buttons
  * and the conversation history, all through `ui.*`); this module gives it what it needs around that:
  *

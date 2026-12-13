@@ -729,7 +729,7 @@ export interface HostingTarget {
   connectionId?: string;
 }
 
-/** How Builder reaches the author's own web server (#2658): SFTP, or FTP with explicit TLS (FTPS). Never plain FTP. */
+/** How SiteOrigin Studio reaches the author's own web server (#2658): SFTP, or FTP with explicit TLS (FTPS). Never plain FTP. */
 export type WebServerProtocol = 'sftp' | 'ftps';
 export const WEB_SERVER_PROTOCOLS: readonly WebServerProtocol[] = ['sftp', 'ftps'];
 export const WEB_SERVER_PROTOCOL_LABELS: Record<WebServerProtocol, string> = { sftp: 'SFTP', ftps: 'FTPS' };
@@ -939,7 +939,7 @@ export interface HostingBinding extends HostingTarget {
   connectionId: string;
   receipt: HostingReceipt | null;
   /**
-   * The deployment live at the target when it was chosen, which the author agreed to replace (#2656): one Builder did
+   * The deployment live at the target when it was chosen, which the author agreed to replace (#2656): one SiteOrigin Studio did
    * not put there, or the placeholder a new target was made with. Null when nothing was live. A publish goes over it
    * without asking again; any other deployment live there, without a receipt naming it, is asked about first.
    */
@@ -957,7 +957,7 @@ export interface HostingBinding extends HostingTarget {
   app?: WebServerNodeApp;
   /**
    * The records each of the author's own domains replaced when it was added (#3327), by domain: only a Cloudflare
-   * Pages project's, and only until the domain is removed, when they can be put back. Builder keeps no other list of
+   * Pages project's, and only until the domain is removed, when they can be put back. SiteOrigin Studio keeps no other list of
    * domains, so they go with the target.
    */
   replacedDns?: Record<string, HostingReplacedDns>;
@@ -1062,7 +1062,7 @@ export type HostingErrorCode =
   | 'auth-rejected'
   /** A web server's identity (its SSH host key, or a certificate that doesn't verify) needs the author's word first. */
   | 'untrusted-server'
-  /** The web server folder already holds a website Builder didn't put there (#2659): the author decides first. */
+  /** The web server folder already holds a website SiteOrigin Studio didn't put there (#2659): the author decides first. */
   | 'existing-site'
   /** The project has no deployment target. */
   | 'not-bound'
@@ -1194,7 +1194,7 @@ export interface WebServerMissingFolderFailure {
 }
 
 /**
- * A web server folder that already holds a website Builder didn't put there (#2659), found before its first upload:
+ * A web server folder that already holds a website SiteOrigin Studio didn't put there (#2659), found before its first upload:
  * `found`, what showed it (`index.php`, `wp-config.php`, `index.html`). Nothing was changed. The author publishes into
  * a subfolder instead, or confirms replacing it (HostingPublishRequest.replaceSite), which first backs up the files it
  * would replace and the folder's `.htaccess`.
@@ -1254,7 +1254,7 @@ export interface WebServerBindingRequest {
 
 /**
  * Saving a web server folder (#3161), which first signs in, checks the folder is there and puts a file in it and
- * deletes it again. `existingSite`: the folder holds a website Builder didn't put there, which the first publish asks
+ * deletes it again. `existingSite`: the folder holds a website SiteOrigin Studio didn't put there, which the first publish asks
  * about. `hostReport`: what the server was found to run (#3336), with the host report to copy. `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it, and
  * nothing was saved; saving again with its fingerprint accepts it.
  */
@@ -1665,8 +1665,8 @@ export interface HostingEnvVariable {
 }
 
 /**
- * Where the author sets a full site's variables when Builder can't on its web server's Node.js app (#3342): under the
- * app in cPanel's Setup Node.js App (`cpanel`: no commands run there, or no selector Builder can ask), or from here once
+ * Where the author sets a full site's variables when SiteOrigin Studio can't on its web server's Node.js app (#3342): under the
+ * app in cPanel's Setup Node.js App (`cpanel`: no commands run there, or no selector SiteOrigin Studio can ask), or from here once
  * the first publish has set the app up (`publish-first`).
  */
 export type HostingEnvSetup = 'cpanel' | 'publish-first';

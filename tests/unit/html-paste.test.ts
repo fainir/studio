@@ -1,6 +1,6 @@
 /**
  * A raw HTML snippet pasted onto the canvas or through Insert's Paste HTML (#5512): its semantic elements become
- * editable Builder elements, its nesting and inline styles kept, in one change that one Undo takes back. Scripts,
+ * editable SiteOrigin Studio elements, its nesting and inline styles kept, in one change that one Undo takes back. Scripts,
  * frames, objects, embeds and event handlers never reach the project, and what was removed is said.
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -89,7 +89,7 @@ describe('reading an HTML snippet', () => {
     expect(looksLikeHtml('{"type":"@webflow/XscpData","payload":{}}')).toBe(false);
   });
 
-  it('turns the semantic elements into Builder elements, as one container, keeping sections, lists and levels', () => {
+  it('turns the semantic elements into SiteOrigin Studio elements, as one container, keeping sections, lists and levels', () => {
     const { tree } = paste(SNIPPET);
     expect(outline(tree.nodes, 'n_htmlroot')).toEqual({
       section: [
@@ -228,7 +228,7 @@ describe('reading an HTML snippet', () => {
     expect(htmlImagesText(r.images)).toMatch(/came in empty/);
   });
 
-  it('keeps nesting and a flex row’s line, and the inline styles Builder has controls for', () => {
+  it('keeps nesting and a flex row’s line, and the inline styles SiteOrigin Studio has controls for', () => {
     const { tree } = paste(
       `<div style="padding: 24px; background-color: #112233; onclick: x">
         <div style="display: flex; gap: 16px; align-items: center">

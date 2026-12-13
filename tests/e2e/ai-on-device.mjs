@@ -112,7 +112,7 @@ try {
   await win.screenshot({ path: join(SHOTS, 'on-device.png') });
   await win.locator('.msg-ai').last().getByRole('button', { name: 'Undo all', exact: true }).click();
   await eventually(async () => assert.deepEqual(await snapshot(), renamed));
-  step('a question about shared colors reads only the relevant Builder guidance on the device');
+  step('a question about shared colors reads only the relevant SiteOrigin Studio guidance on the device');
   await install('local-2b', 'read_builder_help', { topic: 'themes_and_styles' });
   await win.getByRole('button', { name: /^What your next message does: Edit/ }).click();
   await win.getByRole('menuitemradio', { name: /^Ask/ }).click();

@@ -925,7 +925,7 @@ describe('the tag select (#189)', () => {
 });
 
 describe('shipped content (#189)', () => {
-  // The themes' sections are Svelte code (built and checked in their own repository), so what Builder lays out from
+  // The themes' sections are Svelte code (built and checked in their own repository), so what SiteOrigin Studio lays out from
   // element tags is the starters' pages.
   it('has no nesting problems in any starter', () => {
     for (const { id } of startersFor()) {

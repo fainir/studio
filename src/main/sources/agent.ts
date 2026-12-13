@@ -318,7 +318,7 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
         message: `${collection.settings.name} is synced from “${existing.name}”, which keeps its kind. Another kind needs an empty collection, and detaching keeps its entries.`
       };
     const given = change.config ?? {};
-    // Whether a Sanity source's drafts are edited in Builder (#4651), and with which secret, is the author's own choice,
+    // Whether a Sanity source's drafts are edited in SiteOrigin Studio (#4651), and with which secret, is the author's own choice,
     // in Connect external source: the assistant never turns it on, off, or points it anywhere.
     if (Object.hasOwn(given, 'editing'))
       return {

@@ -125,7 +125,7 @@ describe('the site defaults for its elements', () => {
     expect(own).toContain(':where(.so-rich) h2 {\n\tcolor: var(--so-own-ink, var(--so-surface-ink, var(--so-color-brand)));\n}');
     expect(own).toContain('p:where(:not(.so-rich *)) {\n\tcolor: var(--so-own-ink, var(--so-surface-ink, var(--so-color-muted)));\n}');
     expect(own).toContain(':where(.so-rich) {\n\tcolor: var(--so-own-ink, var(--so-surface-ink, var(--so-color-muted)));\n}');
-    // Links: Builder's text links take the colour; a rich text's keep the colour of their words. Only a link standing
+    // Links: SiteOrigin Studio's text links take the colour; a rich text's keep the colour of their words. Only a link standing
     // on its own loses its underline at rest; one in running text keeps it.
     expect(own).toContain('.so-link {\n\tcolor: var(--so-surface-ink, var(--so-color-accent));\n}');
     expect(own).toContain(

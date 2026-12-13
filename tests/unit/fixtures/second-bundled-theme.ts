@@ -1,7 +1,7 @@
 /**
- * Another theme the app bundles beside Foundation, for a test of a Builder feature that must read every bundled
+ * Another theme the app bundles beside Foundation, for a test of a SiteOrigin Studio feature that must read every bundled
  * theme's sections, not only Foundation's (#3794): Acme, whose sections are Foundation's code under Acme's own IDs
- * (`acme.<componentId>`). Nothing in the Builder names Acme or its sections, so what a feature does with them it does
+ * (`acme.<componentId>`). Nothing in SiteOrigin Studio names Acme or its sections, so what a feature does with them it does
  * with any bundled theme's.
  */
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';

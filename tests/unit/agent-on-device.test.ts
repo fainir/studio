@@ -22,7 +22,7 @@ const model = studentModel(target);
 const reply = { type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [] } as const;
 const request: CanonicalModelRequest = {
   model,
-  system: 'Builder',
+  system: 'SiteOrigin Studio',
   items: [{ kind: 'user', text: 'Hello' }],
   tools: [],
   maxOutputTokens: 35_000
@@ -39,7 +39,7 @@ async function run(adapter: AgentModelAdapter, req = request, signal = new Abort
   return events;
 }
 
-describe('Builder’s own model loader', () => {
+describe('SiteOrigin Studio’s own model loader', () => {
   it('feeds parsed argument objects to the native template without coercing their contents', async () => {
     const device = new DeviceModels();
     const bodies: DeviceInput[] = [];
@@ -170,7 +170,7 @@ describe('Builder’s own model loader', () => {
     expect(bodies).toEqual([
       {
         messages: [
-          { role: 'system', content: 'Builder' },
+          { role: 'system', content: 'SiteOrigin Studio' },
           { role: 'user', content: 'Hello' }
         ],
         tools: [],
@@ -208,7 +208,7 @@ describe('Builder’s own model loader', () => {
     expect(await run(adapter, chat)).toEqual([reply]);
     expect(count.mock.calls[0][0]).toEqual({
       messages: [
-        { role: 'system', content: 'Builder' },
+        { role: 'system', content: 'SiteOrigin Studio' },
         { role: 'user', content: 'Hello' }
       ],
       tools: [{ type: 'function', function: tool }]

@@ -9,7 +9,7 @@
  *
  * Three plain files do it, written only while a collection browses: the matching code (`collection-browse.js`), the
  * component holding the controls (`CollectionBrowse.svelte`) and each browsing collection's index. Nothing in them
- * comes from the Builder: the site needs nothing else to run them.
+ * comes from SiteOrigin Studio: the site needs nothing else to run them.
  */
 import type { Collection, EntryDoc, NodeTree, ProjectState } from '@shared/types';
 import { isCollectionLoop } from '@shared/types';

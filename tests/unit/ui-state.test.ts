@@ -1013,7 +1013,7 @@ describe('generated buttons, tabs and disclosures', () => {
     expect(source).toContain('onclick={() => (so_state_open = !so_state_open)}');
     expect(source).toContain('onclick={() => (so_state_plan = stepState(["a","b","c"], so_state_plan, 1, true))}');
     expect(source).toContain('onclick={() => (so_state_plan = stepState(["a","b","c"], so_state_plan, -1, false))}');
-    // Nothing of the editor's: no Builder runtime, only the site's own helpers.
+    // Nothing of the editor's: no SiteOrigin Studio runtime, only the site's own helpers.
     expect(source).not.toMatch(/data-so-|__so/);
     expect(errors(s)).toEqual([]);
     expect(compileErrors(s)).toEqual([]);

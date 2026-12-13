@@ -29,7 +29,7 @@ export interface DescriberFacts {
   local: { model: string | null | undefined; server: string | null };
 }
 
-// A model on a server and a student loaded in Builder can have identical IDs. Keep the route explicit.
+// A model on a server and a student loaded in SiteOrigin Studio can have identical IDs. Keep the route explicit.
 export type Describer = { provider: 'local'; model: string; onDevice?: LocalStudent } | { provider: FrontierProvider; model: string };
 
 export interface Unavailable {

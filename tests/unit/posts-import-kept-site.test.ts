@@ -57,7 +57,7 @@ const SECRET = 'sk_live_do_not_keep';
 /**
  * The bakery's export with what a real site holds beside its posts: a portfolio, posts in the trash and kept private,
  * a type with nothing to bring, revisions, menu items, form entries and orders, pages laid out with Elementor and Page
- * Builder, SEO settings, footnotes, featured pictures and attached galleries, custom fields with and without their ACF
+ * SiteOrigin Studio, SEO settings, footnotes, featured pictures and attached galleries, custom fields with and without their ACF
  * field (#3879), and meta no reader looks at.
  */
 function richExport(): string {

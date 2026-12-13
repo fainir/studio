@@ -322,7 +322,7 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
             addresses,
             {
               host: u.host,
-              'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)',
+              'user-agent': 'Mozilla/5.0 (compatible; SiteOriginStudio)',
               accept: opts.accept ?? '*/*',
               ...(opts.language ? { 'accept-language': opts.language } : {}),
               'accept-encoding': 'gzip, deflate, br',

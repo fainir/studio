@@ -1,5 +1,5 @@
 /**
- * A local copy of the files a publish to the author's own web server is about to replace that Builder didn't put
+ * A local copy of the files a publish to the author's own web server is about to replace that SiteOrigin Studio didn't put
  * there (#2659): an old site's pages and its `.htaccess`, taken before anything on the server changes. It goes in the
  * app's data folder (`userData/web-server-backups/`), outside every project, so no export, snapshot or publish
  * carries it, readable by the user's account alone. Each backup is a folder of its own, named for the server and the

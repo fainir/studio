@@ -1,5 +1,5 @@
 /**
- * A Sanity document's text (Portable Text) edited from Builder (#4652), as the sync worker reads and writes it.
+ * A Sanity document's text (Portable Text) edited from SiteOrigin Studio (#4652), as the sync worker reads and writes it.
  *
  * Read: the text's blocks of words (`_type: 'block'`, every child a span) become runs of an entry's text, and every
  * other block (a picture, code, one of the author's own kinds, words holding an inline object) is kept: the author sees

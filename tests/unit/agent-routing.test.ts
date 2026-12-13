@@ -93,7 +93,7 @@ describe('chooseRoute', () => {
 describe('a local model whose profile is native and compact (#5501)', () => {
   const COMPACT: RouteOptions = { ...ALL, localCompact: true };
 
-  it('is declared for each of Builder’s own students, and never without one', () => {
+  it('is declared for each of SiteOrigin Studio’s own students, and never without one', () => {
     for (const student of ['local-2b', 'local-0.8b'] as const)
       expect(offeredTiers({ on: true, local: student, frontier: { provider: null, model: null, key: false } }).localCompact).toBe(true);
     expect(offeredTiers({ on: true, local: null, frontier: { provider: null, model: null, key: false } })).not.toHaveProperty(
@@ -221,7 +221,7 @@ describe('offeredTiers', () => {
   ) => offeredTiers({ on: true, local, frontier });
   const none = { provider: null, model: null, key: false };
 
-  it('offers only a loaded Builder model, never a chosen server or a filename', () => {
+  it('offers only a loaded SiteOrigin Studio model, never a chosen server or a filename', () => {
     expect(on('local-2b', none).local).toEqual(LOCAL);
     expect(on('local-0.8b', none).local).toEqual({ provider: 'local', model: 'siteorigin-qwen3.5-0.8b', onDevice: 'local-0.8b' });
     for (const other of [

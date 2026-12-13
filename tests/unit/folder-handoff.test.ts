@@ -23,7 +23,7 @@ describe('folderInArgs', () => {
     const cafe = join(root, 'cafe');
     mkdirSync(cafe);
     expect(folderInArgs({ argv: ['/Apps/SiteOrigin Studio', cafe], defaultApp: false, cwd: '/' })).toBe(cafe);
-    expect(folderInArgs({ argv: ['C:\\Apps\\SiteOrigin Builder.exe', 'cafe'], defaultApp: false, cwd: root })).toBe(cafe);
+    expect(folderInArgs({ argv: ['C:\\Apps\\SiteOrigin Studio.exe', 'cafe'], defaultApp: false, cwd: root })).toBe(cafe);
     // Chromium's switches around it, as a second instance's arguments can carry them.
     expect(
       folderInArgs({

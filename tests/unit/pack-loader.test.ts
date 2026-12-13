@@ -303,7 +303,7 @@ describe('loading a theme pack release', () => {
   it('loads the kinds of site a kit names from the shared list, and refuses one outside it, none, or one twice (#5057)', async () => {
     const { root, dir } = foundationCopy();
     const load = () => loadPackDir(dir, { dir: root, source: 'bundled' });
-    // A kit naming none still loads: only a theme the Builder offers must name one for each (packKitProblems).
+    // A kit naming none still loads: only a theme SiteOrigin Studio offers must name one for each (packKitProblems).
     edit(dir, (m) => m.siteKits!.forEach((k) => delete k.siteTypes));
     expect((await load()).pack.siteKits!.every((k) => k.siteTypes === undefined)).toBe(true);
     edit(dir, (m) => (m.siteKits![0] = { ...m.siteKits![0], siteTypes: ['business', 'other'], tags: ['services', 'small business'] }));

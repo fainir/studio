@@ -1,7 +1,7 @@
 /**
  * Managed designs for the heading outline's tests (heading-outline.test.ts): the slices of the page introduction,
  * centered hero, text section and footer Foundation used to ship as trees, whose headings the outline reads node by
- * node. Foundation now ships Svelte code components, whose headings Builder does not read (see the Release gap tests).
+ * node. Foundation now ships Svelte code components, whose headings SiteOrigin Studio does not read (see the Release gap tests).
  * page-navigation.test.ts reads the same introduction and hero.
  */
 import { P, prop, type ComponentSpec } from '@catalogue/dsl';

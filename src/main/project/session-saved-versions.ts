@@ -1197,7 +1197,7 @@ export async function restorePlan(
 
 /**
  * The files of the site a restore of `v`, a version in Git, doesn't copy from it that differ from what the project
- * folder holds now (#1396): the code, setup and public files besides Builder's documents and the media they name. A
+ * folder holds now (#1396): the code, setup and public files besides SiteOrigin Studio's documents and the media they name. A
  * file counts where either side holds it as written by hand, not by the generator (each side's record of what it
  * generated says which of its files were): generated output follows the documents restored, and the media a restore
  * puts back are reviewed as ever. Compared by Git's name for the bytes, so only a file both sides hold is read.
@@ -1212,7 +1212,7 @@ export async function otherFiles(
 ): Promise<string[]> {
   const saved = await session.versions.gitFiles(v);
   const now = new Map((await listSnapshotFiles(session.dir)).map((f) => [f.path, f]));
-  // Builder's own: the documents on every side, the media the version holds and either side's library.
+  // SiteOrigin Studio's own: the documents on every side, the media the version holds and either side's library.
   const builders = new Set([
     ...docs.keys(),
     ...session.docs.keys(),
@@ -1228,7 +1228,7 @@ export async function otherFiles(
     : [...Object.keys(session.generated.files), ...Object.keys(session.generated.pending ?? {})];
   const generatedNow = new Set(current);
   const generatedThen = new Set(saved.generated);
-  // A file listed under another spelling of a name Builder knows it by, where the disk ignores case, is that file (as
+  // A file listed under another spelling of a name SiteOrigin Studio knows it by, where the disk ignores case, is that file (as
   // captureGitVersion finds a document): the same entry, never through a link. Two files whose names differ only so are two.
   const folded = (p: string) => p.split('/').map(foldName).join('/');
   const known = new Map([...builders, ...generatedNow].map((p) => [folded(p), p]));
@@ -1243,14 +1243,14 @@ export async function otherFiles(
     const is = now.get(path);
     const alias = is && !generatedNow.has(path) ? known.get(folded(path)) : undefined;
     const aliased = alias !== undefined && alias !== path && (await sameEntry(alias, path));
-    // Builder's own file under the disk's spelling: a document or a media file, which a restore puts back by its own
+    // SiteOrigin Studio's own file under the disk's spelling: a document or a media file, which a restore puts back by its own
     // spelling, or generated output where the version has nothing by this spelling either.
     if (aliased && (!was || builders.has(alias))) continue;
-    // Whether the file at this path now is Builder's: its generated output, or a file it knows by another spelling.
+    // Whether the file at this path now is SiteOrigin Studio's: its generated output, or a file it knows by another spelling.
     const buildersNow = !!is && (generatedNow.has(path) || aliased);
     const byHandThen = !!was && !generatedThen.has(path);
     if (!byHandThen && !(is && !buildersNow)) continue;
-    // The version's own copy of a file Builder has taken over since: with other documents restored, the generator may
+    // The version's own copy of a file SiteOrigin Studio has taken over since: with other documents restored, the generator may
     // rewrite or remove it, and the version's copy isn't put back, however alike the two are now.
     const retired = retires && byHandThen && buildersNow;
     // Git's mode says whether a file runs, which Windows doesn't keep: there only the bytes are compared. A file too

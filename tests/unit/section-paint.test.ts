@@ -521,7 +521,7 @@ describe('how a bundled theme’s sections paint their text, held to each releas
       .map((c) => ({ pack: id, componentId: c.componentId }))
   );
 
-  it.each(PACKS)('%s declares exactly how the Builder listed Foundation’s sections paint, before they declared it', (id) => {
+  it.each(PACKS)('%s declares exactly how SiteOrigin Studio listed Foundation’s sections paint, before they declared it', (id) => {
     expect(BUNDLED).toEqual(expect.arrayContaining(PACKS));
     const declared = pack(id).components.filter((c) => c.paint);
     expect(declared.map((c) => c.componentId).sort()).toEqual(Object.keys(FOUNDATION_PAINT).sort());
@@ -1130,7 +1130,7 @@ describe('the pictures a bundled section declares clipped sit in a frame that cl
     pack(id).components.flatMap((c) => (c.clippedPictures ?? []).map((part) => ({ pack: id, componentId: c.componentId, part })))
   );
 
-  it.each(PACKS)('%s declares exactly the pictures the Builder listed by hand, before they declared them', (id) => {
+  it.each(PACKS)('%s declares exactly the pictures SiteOrigin Studio listed by hand, before they declared them', (id) => {
     const declared = Object.fromEntries(
       pack(id)
         .components.filter((c) => c.clippedPictures)

@@ -665,7 +665,7 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     // Its ::before eases as the query changes it too: nothing of it starts either.
     expect(await inFrame(`return [win.eased, doc.querySelector('.cqchild').getAnimations({ subtree: true }).length];`)).toEqual([0, 0]);
     // Nor in a box beside it, whose container query its width crosses as it is made wider, though that box's own
-    // transition is marked important on a stronger selector, as Builder writes a part's.
+    // transition is marked important on a stronger selector, as SiteOrigin Studio writes a part's.
     await inFrame(`
       win.sibEased = 0;
       doc.querySelector('.sibkid').addEventListener('transitionrun', () => win.sibEased++);

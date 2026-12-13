@@ -331,7 +331,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       const headers: Record<string, string> = {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
-        'User-Agent': 'SiteOrigin-Builder',
+        'User-Agent': 'SiteOrigin-Studio',
         ...opts.headers
       };
       let body: RequestInit['body'];

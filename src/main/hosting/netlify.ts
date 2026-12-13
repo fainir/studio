@@ -545,7 +545,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       const headers: Record<string, string> = {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
-        'User-Agent': 'SiteOrigin-Builder'
+        'User-Agent': 'SiteOrigin-Studio'
       };
       let body: RequestInit['body'];
       if (opts.bytes) {

@@ -1,7 +1,7 @@
 // The isolated test session (tests/driver, issue #491) against the built app. A separate Node client starts a
 // session, makes several calls against the same window, reads the session's and the build's identity, and closes it.
 // Two sessions one after another share no project, settings, API key or chat; two at once each get an app of their
-// own, and a session never reaches a Builder already running in the profile its caller names. A start that runs out
+// own, and a session never reaches a SiteOrigin Studio already running in the profile its caller names. A start that runs out
 // of time, a close while the app is still launching, and a client that disappears all end the app and every process
 // it started (the preview's dev server, npm) and remove the run's data, keeping only the artifacts asked for and never
 // a folder the caller owns. A replaced editor window is reported, not used silently.
@@ -144,8 +144,8 @@ try {
   assert.equal(ok(await client.request('window.info'), 'the first session after the others started').nativeId, first.nativeId);
   for (const s of beside) await allGone((await s.close()).processes, 'a concurrent session');
 
-  step('a Builder already running in the profile the caller names is never reached');
-  // A stand-in for the person's own Builder: started the old way, in a profile the caller's environment points to.
+  step('a SiteOrigin Studio already running in the profile the caller names is never reached');
+  // A stand-in for the person's own SiteOrigin Studio: started the old way, in a profile the caller's environment points to.
   const devWork = join(WORK, 'developer');
   mkdirSync(devWork);
   const dev = await launch(devWork);
@@ -167,7 +167,11 @@ try {
     const d = await isolated.describe();
     assert.notEqual(isolated.pid, dev.app.process().pid);
     assert.ok(isInside(isolated.paths.root, d.app.paths.userData), `the session's app uses its own profile (${d.app.paths.userData})`);
-    assert.equal(await dev.app.evaluate(() => globalThis.secondInstances), 0, 'the running Builder was not told of a second launch');
+    assert.equal(
+      await dev.app.evaluate(() => globalThis.secondInstances),
+      0,
+      'the running SiteOrigin Studio was not told of a second launch'
+    );
     assert.equal(code(await isolated.call(req('window.info'))), 'ok');
     await allGone((await isolated.close()).processes, 'the isolated session');
   } finally {

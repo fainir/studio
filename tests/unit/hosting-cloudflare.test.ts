@@ -85,7 +85,7 @@ function file(
   return f;
 }
 
-/** A small website with every kind of file a Builder site has at its root. */
+/** A small website with every kind of file a SiteOrigin Studio site has at its root. */
 const website = () => [
   file('index.html', '<!doctype html><h1>Bookshop</h1>'),
   file('about/index.html', '<!doctype html><h1>About us</h1>'),
@@ -928,7 +928,7 @@ describe('publishing a website by Direct Upload', () => {
         );
       // The handler without its routes.
       await refused([...website(), file('_worker.js', WORKER)], { pagesForms: true }, 'failed', 'built without it');
-      // Routes with no handler to route to are no file Builder wrote.
+      // Routes with no handler to route to are no file SiteOrigin Studio wrote.
       await refused([...website(), file('_routes.json', ROUTES)], { pagesForms: true }, 'unsupported-target', '_routes.json');
       // And a protected website's check never goes with routes around it.
       await refused(

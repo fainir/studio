@@ -348,7 +348,7 @@ const LEAVE_MS = 10_000;
  * It also answers whether the server runs the release a publish named (#3340, web-server-release.ts): the release file
  * the publish wrote beside the restart file (NODE_APP_RELEASE_FILE) is read once, before the server loads, and a
  * request proving it holds that file's key gets the server's signed word in a header of its answer, which is otherwise
- * the site's own. A request without that proof is left alone, so nothing new is served and nothing names Builder.
+ * the site's own. A request without that proof is left alone, so nothing new is served and nothing names SiteOrigin Studio.
  * Without the file, nothing is answered. The steps match releaseAnswer's (web-server-release.ts).
  *
  * A server that finds itself stale leaves (#3382): LiteSpeed's lsnode keeps sending requests to the process it has,

@@ -26,7 +26,7 @@ import {
 
 /**
  * The browser writer's prose pages and page-copy worksheets, apart from the page (relay-writer-browser.test.ts drives
- * them in a browser): what a draft changes, what the owner's Builder would refuse of it before it is sealed, how a
+ * them in a browser): what a draft changes, what the owner's SiteOrigin Studio would refuse of it before it is sealed, how a
  * worksheet's tables are put together again, and the submission each draft makes for its brief.
  */
 
@@ -246,7 +246,7 @@ describe('a prose page draft', () => {
     expect(pageTextProblem(long, { sectionHeadings: true, limits: true })).toMatch(/at most 500/);
   });
 
-  it('suggests a new page’s address as the owner’s Builder writes one, and refuses one it would not take', () => {
+  it('suggests a new page’s address as the owner’s SiteOrigin Studio writes one, and refuses one it would not take', () => {
     expect(suggestedRoute('')).toBe('/');
     expect(suggestedRoute('  Privacy Policy ')).toBe('/privacy-policy/');
     expect(suggestedRoute('/legal/terms')).toBe('/legal/terms/');
@@ -334,7 +334,7 @@ describe('a page-copy worksheet', () => {
     expect(copyProblem(f('intro'), [])).toMatch(/not removed/);
     expect(copyProblem(f('r1a'), [{ text: 'Stew ' }, { text: 'today', link: cellLink }])).toBeNull();
     expect(copyProblem(f('r1a'), [{ text: 'Stew today' }])).toMatch(/links/);
-    // A link left on nothing but a space is gone once the owner's Builder cleans the cell, and so is rich text's.
+    // A link left on nothing but a space is gone once the owner's SiteOrigin Studio cleans the cell, and so is rich text's.
     expect(copyProblem(f('r1a'), [{ text: 'Soup ' }, { text: ' ', link: cellLink }])).toMatch(/links/);
     expect(
       copyProblem(f('intro'), [

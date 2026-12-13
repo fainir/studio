@@ -307,7 +307,7 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     await p.getByRole('radio', { name: '30 days' }).click();
     await p.getByText('Let them attach photos').click();
     await p.getByLabel('Note for the writer').fill('Keep it short.');
-    // An Editor who reads what Ana sends: Builder makes their link beside hers (#4345).
+    // An Editor who reads what Ana sends: SiteOrigin Studio makes their link beside hers (#4345).
     await p.getByLabel('Ask an Editor to review').fill('Eve Editor');
     await make.click();
 

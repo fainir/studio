@@ -43,7 +43,7 @@ export async function documentPageWriter(client: MailboxClient, grant: GrantReco
   }) as HTMLInputElement;
   const titleField = labelled('Page title', title, create ? undefined : 'Left blank, the page keeps the title it has.');
 
-  // A new page's address is the writer's suggestion, tidied as the owner's Builder would write it; an assigned page's
+  // A new page's address is the writer's suggestion, tidied as the owner's SiteOrigin Studio would write it; an assigned page's
   // is shown, not changed.
   const route = h('input', {
     class: 'input',

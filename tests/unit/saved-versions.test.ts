@@ -2376,7 +2376,7 @@ describe('restoring with Git snapshots on (#1155)', () => {
   });
 
   it.runIf(!caseSensitive)(
-    'names a version’s hand-written file that Builder has taken over since under another spelling (#1396)',
+    'names a version’s hand-written file that SiteOrigin Studio has taken over since under another spelling (#1396)',
     async () => {
       git.enabled = true;
       const { dir, s } = await make();
@@ -2418,7 +2418,7 @@ describe('restoring with Git snapshots on (#1155)', () => {
     expect(s.state.site.description).not.toBe('Later');
   });
 
-  it('compares the files a restore never copies, written by hand on either side, and not Builder’s own (#1396)', async () => {
+  it('compares the files a restore never copies, written by hand on either side, and not SiteOrigin Studio’s own (#1396)', async () => {
     git.enabled = true;
     const { dir, s } = await make();
     const put = (rel: string, text: string) => {

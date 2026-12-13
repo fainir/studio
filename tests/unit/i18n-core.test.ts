@@ -169,12 +169,12 @@ describe('the message format', () => {
 });
 
 const EN = {
-  app: { opening: 'Opening {name}…', title: 'Builder', pages: { one: '{count} page', other: '{count} pages' } },
+  app: { opening: 'Opening {name}…', title: 'SiteOrigin Studio', pages: { one: '{count} page', other: '{count} pages' } },
   settings: { close: 'Close', note: 'Colors are set in <link>Site styles</link>.' }
 } as const satisfies Record<string, Catalog>;
 
 const DE: { [N in keyof typeof EN]: Translation<(typeof EN)[N]> } = {
-  app: { opening: '{name} wird geöffnet…', title: 'Builder', pages: { one: '{count} Seite', other: '{count} Seiten' } },
+  app: { opening: '{name} wird geöffnet…', title: 'SiteOrigin Studio', pages: { one: '{count} Seite', other: '{count} Seiten' } },
   settings: { close: 'Schließen', note: 'Farben legst du in <link>Website-Stilen</link> fest.' }
 };
 

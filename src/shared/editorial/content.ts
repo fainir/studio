@@ -6,7 +6,7 @@ import { ID_SCHEMA } from './wire';
  * The words and pictures a brief carries out to a writer and a submission carries back, as strict schemas that stand
  * on their own: no project model, no engine, nothing but zod, so the browser writer and the relay take them as they
  * are. They follow the project's own shapes (shared/richtext.ts, shared/types.ts) closely enough to convert one way and
- * the other, but they are the protocol's contract: what Builder does with a value is the desktop's to check when it
+ * the other, but they are the protocol's contract: what SiteOrigin Studio does with a value is the desktop's to check when it
  * applies a proposal (#4336, #4337), through the same validated edits as everything else.
  */
 

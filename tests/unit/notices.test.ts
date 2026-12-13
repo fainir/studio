@@ -599,8 +599,8 @@ describe('Help > Third-Party Notices', () => {
 
   it('opens the file beside LICENSE.txt in a packaged app, and the development build’s in the repository', () => {
     expect(NOTICES_FILE).toBe(notices.NOTICES_FILE);
-    expect(noticesFile(true, join('/Applications/SiteOrigin Builder.app/Contents/Resources'), '/ignored')).toBe(
-      join('/Applications/SiteOrigin Builder.app/Contents/Resources', 'THIRD_PARTY_NOTICES.txt')
+    expect(noticesFile(true, join('/Applications/SiteOrigin Studio.app/Contents/Resources'), '/ignored')).toBe(
+      join('/Applications/SiteOrigin Studio.app/Contents/Resources', 'THIRD_PARTY_NOTICES.txt')
     );
     for (const repo of [join('/repo'), join('/elsewhere/builder')])
       expect(noticesFile(false, '/ignored', repo)).toBe(join(repo, '.tmp', 'notices', 'THIRD_PARTY_NOTICES.txt'));

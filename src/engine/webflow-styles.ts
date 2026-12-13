@@ -1,9 +1,9 @@
 /**
- * A Webflow class's base styles, made into Builder styles (#5389). Designer keeps each class's CSS as `styleLess`, one
+ * A Webflow class's base styles, made into SiteOrigin Studio styles (#5389). Designer keeps each class's CSS as `styleLess`, one
  * line of declarations, and names its pictures by asset (`@img_<id>`), its variables by ID (`@var_…`) and anything it
  * can't model as raw text (`@raw<|…|>`). The layout, gap, padding, type, colour, background, border and corner
- * declarations Builder has controls for come across as the values those controls take, checked as the Inspector
- * checks them; anything else (a variable, a unit or keyword Builder doesn't take, a property it has no control for) is
+ * declarations SiteOrigin Studio has controls for come across as the values those controls take, checked as the Inspector
+ * checks them; anything else (a variable, a unit or keyword SiteOrigin Studio doesn't take, a property it has no control for) is
  * left out. A background picture is kept by its address, for the paste to bring into Assets first.
  *
  * Pure: the paste reads it (engine/webflow-paste). A combo class's, a breakpoint's and a state's styles stay out.
@@ -26,7 +26,7 @@ export interface WebflowBackground {
   position?: string;
 }
 
-/** A class's styles as Builder takes them: style ID to value, not yet sorted by what an element takes. */
+/** A class's styles as SiteOrigin Studio takes them: style ID to value, not yet sorted by what an element takes. */
 export interface WebflowLook {
   styles: Record<string, StyleValue>;
   background?: WebflowBackground;
@@ -37,7 +37,7 @@ export interface WebflowLook {
 /** How an element lays out its children by its Webflow type, before its class says anything: an H Flex's or V Flex's. */
 export type WebflowFlex = 'row' | 'column';
 
-/** What kind of Builder node a style goes on: a container, a heading or paragraph, or an image. */
+/** What kind of SiteOrigin Studio node a style goes on: a container, a heading or paragraph, or an image. */
 export type WebflowStyleKind = 'element' | 'text' | 'image';
 
 /**
@@ -80,7 +80,7 @@ const SIDES = ['top', 'right', 'bottom', 'left'] as const;
 type Side = (typeof SIDES)[number];
 const CORNERS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'] as const;
 type Corner = (typeof CORNERS)[number];
-/** Each side and corner as Builder names it, in the logical terms its controls use. */
+/** Each side and corner as SiteOrigin Studio names it, in the logical terms its controls use. */
 const PADDING: Record<Side, string> = {
   top: 'paddingBlockStart',
   right: 'paddingInlineEnd',
@@ -110,7 +110,7 @@ function fourWays(value: string): [string, string, string, string] | null {
   return [a, b, c, d];
 }
 /**
- * Flexbox's and Grid's start and end, as Builder's controls name them. Space around and space evenly have no control:
+ * Flexbox's and Grid's start and end, as SiteOrigin Studio's controls name them. Space around and space evenly have no control:
  * spacing the children out, as space between does, is nearer than leaving them at the start.
  */
 const placement = (v: string) =>
@@ -155,9 +155,9 @@ function pictureOf(value: string, assetUrl: (id: string) => string | undefined):
 }
 
 /**
- * A class's `styleLess` made into Builder styles: the later of two declarations for the same thing wins, as in CSS,
+ * A class's `styleLess` made into SiteOrigin Studio styles: the later of two declarations for the same thing wins, as in CSS,
  * and a shorthand counts only when all of it can be read. `assetUrl` gives the address of the picture Designer names
- * by asset ID; `flex`, how the element lays out by its type. What Builder can't take is left out; nothing here is
+ * by asset ID; `flex`, how the element lays out by its type. What SiteOrigin Studio can't take is left out; nothing here is
  * checked against an element yet (see `stylesFor`).
  */
 export function webflowLook(styleLess: string, assetUrl: (id: string) => string | undefined, flex?: WebflowFlex): WebflowLook {
@@ -174,7 +174,7 @@ export function webflowLook(styleLess: string, assetUrl: (id: string) => string 
   let background: { url?: string; size?: string; repeat?: string; position?: string } = {};
 
   for (const [prop, value] of parseStyleLess(styleLess)) {
-    // Designer's variables and raw text name nothing Builder has; nor does a value this long or marked important.
+    // Designer's variables and raw text name nothing SiteOrigin Studio has; nor does a value this long or marked important.
     if (value.length > MAX_VALUE || /@var_|@raw<\||var\(|!\s*important\s*$/i.test(value)) continue;
     const v = value.toLowerCase();
     const side = /^(?:padding|border)-(top|right|bottom|left)(?:-(width|style|color))?$/.exec(prop);
@@ -253,7 +253,7 @@ export function webflowLook(styleLess: string, assetUrl: (id: string) => string 
     if (gap.column !== undefined) styles.columnGap = gap.column;
   }
   for (const s of SIDES) if (padding[s] !== undefined) styles[PADDING[s]] = padding[s]!;
-  // A border Builder's fields can show: a width, a line and a colour, all four sides alike as one.
+  // A border SiteOrigin Studio's fields can show: a width, a line and a colour, all four sides alike as one.
   const edges = SIDES.map((s): string | null | undefined => {
     const b = border[s];
     if (b.style === undefined && b.width === undefined && b.color === undefined) return undefined;
@@ -274,7 +274,7 @@ export function webflowLook(styleLess: string, assetUrl: (id: string) => string 
     const declared = (['repeat', 'repeat-x', 'repeat-y', 'no-repeat'] as const).find((r) => r === background.repeat);
     const placed = background.position && parseFocus(background.position) !== null ? background.position : undefined;
     // CSS draws a picture at its own size, from the top left corner and tiled, unless the class says otherwise; a
-    // picture Builder fits to the box it centres once, so a fitted one says where CSS would have put it.
+    // picture SiteOrigin Studio fits to the box it centres once, so a fitted one says where CSS would have put it.
     const fitted = size === 'cover' || size === 'contain';
     const repeat = declared ?? (size === 'contain' ? 'repeat' : undefined);
     const position = placed ?? (fitted && background.position === undefined ? '0% 0%' : undefined);
@@ -290,7 +290,7 @@ export function webflowLook(styleLess: string, assetUrl: (id: string) => string 
 
 /**
  * The styles of `styles` a node of `kind` takes, each a value its control takes: a font size on a container, or
- * padding on an image, is left out, as is any value Builder would refuse.
+ * padding on an image, is left out, as is any value SiteOrigin Studio would refuse.
  */
 export function stylesFor(kind: WebflowStyleKind, styles: Record<string, StyleValue>): Record<string, StyleValue> {
   const takes = new Set(styleSetFor({ kind }) ?? []);

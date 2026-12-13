@@ -301,7 +301,7 @@ describe('reading members of a ZIP file in place', () => {
     }
   });
 
-  it('reads the ZIP files Builder itself writes', async () => {
+  it('reads the ZIP files SiteOrigin Studio itself writes', async () => {
     const archive = await openZipArchive(
       tempFile(
         await zipEntries([

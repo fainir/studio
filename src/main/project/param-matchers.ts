@@ -105,7 +105,7 @@ export async function endpointMatcherProblem(dir: string, route: string, signal?
   if (!file)
     return `${route} uses the matcher ${matchers[0]}, and the site has no params module to define it: add src/params.ts with ${EXAMPLE(matchers[0])}, or leave the matcher out.`;
   const text = await readParamsModule(dir, file);
-  // Larger than any params module Builder reads: its matchers are not looked for, and the author adds the endpoint.
+  // Larger than any params module SiteOrigin Studio reads: its matchers are not looked for, and the author adds the endpoint.
   if (text === null)
     return `${file} is larger than SiteOrigin Studio reads to look for matchers (${MAX_PARAMS_BYTES / 1024} KB), so ${route} cannot be checked for the matcher ${matchers[0]}: add this endpoint by hand, or leave the matcher out.`;
   const defined = await endpointCheck({ kind: 'matchers', language: file.endsWith('.ts') ? 'ts' : 'js', text }, signal);

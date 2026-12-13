@@ -2180,7 +2180,7 @@ export class HostingPublishing {
    * is reached, the folder (an app's, as the connection sees it, and as cPanel names it), and the Public URL visitors
    * reach it at, with the password or private key to sign in with. Each way of publishing keeps its own target. The credential is kept for this target alone, in the user's own file, and never sent back. The same
    * server, user, folder and address again keeps the target as it is, with its receipt, and takes a new password only
-   * when one is given: over SFTP or FTPS, at any port, with a password or a key, since those change only how Builder
+   * when one is given: over SFTP or FTPS, at any port, with a password or a key, since those change only how SiteOrigin Studio
    * signs in (#3294). The identity the author accepted is kept only on the same protocol and port. Another folder on
    * the same server keeps that identity, and, given no password, the one kept for the target it replaces. Test and connect (#3161): nothing is saved until
    * it signs in, finds the folder (made only when `makeFolder` says so) and puts a file there and deletes it again
@@ -2252,7 +2252,7 @@ export class HostingPublishing {
         'Enter the address the app is reached at as cPanel’s Setup Node.js App shows it: https://, its domain and the path it is mounted at, with no port.'
       );
     const server: WebServerFolder = { protocol, host, port, username, folder, publicUrl: address, auth, trustedFingerprint: null };
-    // What a full site's target keeps of its app: Builder's build always starts from the same file, and needs the same Node.js.
+    // What a full site's target keeps of its app: SiteOrigin Studio's build always starts from the same file, and needs the same Node.js.
     // Who sets it up is what Test and connect finds the server can run (#3343).
     const nodeApp: WebServerNodeApp | null = appRoot
       ? { root: appRoot, startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION, manualSetup: null, nodeUnavailable: null }
@@ -2287,7 +2287,7 @@ export class HostingPublishing {
     // The same user on the same server (#3294): over SFTP or FTPS, at any port, it is the account its password is for.
     const sameLogin = !!was && HostingPublishing.webServerSameLogin(was.server!, server);
     // The same site: that account's folder (an app's, by its folder as cPanel names it too), at the same address. How
-    // Builder signs in to it (protocol, port, password or key) is not the site, so changing it keeps the target, and the
+    // SiteOrigin Studio signs in to it (protocol, port, password or key) is not the site, so changing it keeps the target, and the
     // receipt of what is live there.
     const same = sameLogin && was!.siteId === target.siteId && was!.server!.folder === folder && was!.server!.publicUrl === address;
     // The same server (protocol, host and port): the identity the author accepted there holds for any folder on it.
@@ -2388,7 +2388,7 @@ export class HostingPublishing {
         ...(same && was!.publishHooks ? { publishHooks: was!.publishHooks } : {}),
         // The identity it just signed in with.
         server: { ...server, trustedFingerprint: fingerprint },
-        // Set up by the author in cPanel where Builder can't see the server's Node.js apps (#3343), until they say it is.
+        // Set up by the author in cPanel where SiteOrigin Studio can't see the server's Node.js apps (#3343), until they say it is.
         ...(nodeApp ? { app: { ...nodeApp, manualSetup: hostReport.status === 'available' ? null : { confirmed: false } } } : {})
       };
       // The credential first, so the target is never kept without one; taken back when the target can't be, or put back
@@ -2583,7 +2583,7 @@ export class HostingPublishing {
   /**
    * The folders in a folder on the author's own web server (#2660), for choosing where the open project's website goes:
    * signed in with the password or key the form holds, or, given none, the one kept for the project's target on the
-   * same account. The account's home folder when no folder is named. A server new to Builder (or showing another
+   * same account. The account's home folder when no folder is named. A server new to SiteOrigin Studio (or showing another
    * identity) asks for the author's word first, before anything is sent; once a browse signs in with the identity the
    * author accepted, saving the target keeps it (hostingSetWebServer). Nothing on the server changes.
    */
@@ -5507,7 +5507,7 @@ export class HostingPublishing {
     }
   }
 
-  /** What a web server's app's variables came to when Builder can't change them there (#3342): where the author does. */
+  /** What a web server's app's variables came to when SiteOrigin Studio can't change them there (#3342): where the author does. */
   private static webServerEnvSetupSaid(setup: HostingEnvSetup, name: string, op: 'set' | 'remove'): HostingError {
     return new HostingError(
       'failed',

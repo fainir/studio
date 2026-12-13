@@ -29,7 +29,7 @@ import type {
 export const VARIABLE_ID_RE = /^[a-z][a-zA-Z0-9]{0,47}$/;
 /**
  * A variable's CSS name: a custom property of the component's own, never the theme contract's (`--so-*`) or the
- * Builder's private ones (`--_*`).
+ * SiteOrigin Studio's private ones (`--_*`).
  */
 export const VARIABLE_CSS_RE = /^--(?!so-)[a-z][a-z0-9-]{1,47}$/;
 const KEY_PREFIX = 'var:';

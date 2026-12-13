@@ -13,7 +13,7 @@ export interface TurnModel {
   id: string;
   /** The model's name as Settings showed it then: the ID for a custom model, `localModelName` for a local one. */
   label: string;
-  /** The weights Builder used directly. A user-configured server can offer the same model ID. */
+  /** The weights SiteOrigin Studio used directly. A user-configured server can offer the same model ID. */
   onDevice?: LocalStudent;
   /** Settings named no local model, so the server's own model took the request. */
   auto?: true;
@@ -49,7 +49,7 @@ export interface EscalatedFrom {
  * `model` is null when the local server picks and which model it offers was not known.
  */
 export interface Recipient {
-  /** A chat pinned to Builder's loaded weights, or an automatic attempt on them. Never a server. */
+  /** A chat pinned to SiteOrigin Studio's loaded weights, or an automatic attempt on them. Never a server. */
   onDevice?: LocalStudent;
   provider: ProviderId;
   model: string | null;

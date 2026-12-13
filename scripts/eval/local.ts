@@ -19,7 +19,7 @@ export interface LocalRunFlags {
   toolMode?: string;
   allowRemote?: boolean;
   /**
-   * The system message the model is sent, over its profile's: `minimal` runs a model fine-tuned for Builder (#3862)
+   * The system message the model is sent, over its profile's: `minimal` runs a model fine-tuned for SiteOrigin Studio (#3862)
    * lean, such as the hosted fine-tuned tier, whose name no profile knows.
    */
   prompt?: string;

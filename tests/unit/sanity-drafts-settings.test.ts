@@ -1,5 +1,5 @@
 /**
- * A Sanity source whose drafts are edited from Builder (#4651): how it is set up and what it may edit. It edits with a
+ * A Sanity source whose drafts are edited from SiteOrigin Studio (#4651): how it is set up and what it may edit. It edits with a
  * secret of its own that no read ever sends, only once the author approved those settings to edit (a save in Source
  * settings, never the assistant's approval), and only the details its query takes straight from the document.
  */

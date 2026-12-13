@@ -448,7 +448,7 @@ export function Chat() {
   const chatVariations = useStore(variationsArmed);
   const variationsMenu = useMenu();
   const runMode = useStore((s) => shownRun(s)?.mode ?? null);
-  // Another copy of Builder holds the project: the agent can read it for a question. Other read-only
+  // Another copy of SiteOrigin Studio holds the project: the agent can read it for a question. Other read-only
   // openings (for example a missing theme) can't accept requests at all. Existing chats can still be read.
   const askOnly = !!snap?.readOnly?.canUnlock;
   const requestsUnavailable = !!snap?.readOnly && !askOnly;
@@ -2350,7 +2350,7 @@ export function Chat() {
       setServerModel({ baseURL: now.settings.ai.local.baseURL, id: first });
     }
   };
-  /** Automatic routing or Builder's own loaded weights for this chat alone. */
+  /** Automatic routing or SiteOrigin Studio's own loaded weights for this chat alone. */
   const chooseChat = (pick: ChatModel) => {
     const now = getState();
     if (!now.conversation) return;

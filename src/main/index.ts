@@ -1435,7 +1435,7 @@ const orchestratorDeps = {
 
 /**
  * The tiers automatic routing may send a request to now (#3866): the free SiteOrigin AI tier while AI features are on;
- * a local model loaded by Builder, independent of any server in Settings; and
+ * a local model loaded by SiteOrigin Studio, independent of any server in Settings; and
  * the frontier model Settings name for routing, once its provider has a key. Nothing is asked of any server here.
  */
 async function routeOptions(): Promise<RouteOptions> {

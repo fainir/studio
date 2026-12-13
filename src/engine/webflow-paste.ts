@@ -1,12 +1,12 @@
 /**
- * A section copied in Webflow's Designer, made into Builder elements (#5385). Designer puts what it copies on the
+ * A section copied in Webflow's Designer, made into SiteOrigin Studio elements (#5385). Designer puts what it copies on the
  * clipboard as `@webflow/XscpData`: a flat list of nodes that name their children by ID, with the classes' CSS and
  * the interactions beside them. What a site can show as it is, containers, headings and paragraphs, becomes editable
- * Builder elements; everything else (embeds, symbols, images, forms, interactions) is left out and counted, so Insert
+ * SiteOrigin Studio elements; everything else (embeds, symbols, images, forms, interactions) is left out and counted, so Insert
  * can say what it left out. The payload is checked whole before anything is made: every child it names must be one
  * of its nodes, held by one parent only, with no loops and no deeper nesting than a page could hold.
  *
- * Each element keeps the base styles of its class that Builder has controls for (#5389, engine/webflow-styles), and an
+ * Each element keeps the base styles of its class that SiteOrigin Studio has controls for (#5389, engine/webflow-styles), and an
  * image, or a container's background picture, is kept by its address: the paste brings those pictures into Assets
  * first, through the checks any picture from the web has, and places each by the asset it became (`placeWebflowImages`).
  *
@@ -58,7 +58,7 @@ export const WEBFLOW_TOO_LARGE = 'The copied Webflow content is too large to pas
  */
 export const WEBFLOW_UNREAD = 'unread';
 
-/** The base styles of an element's class that its kind takes, by Builder style ID (engine/webflow-styles). */
+/** The base styles of an element's class that its kind takes, by SiteOrigin Studio style ID (engine/webflow-styles). */
 type Styled = { styles?: Record<string, StyleValue> };
 
 /**
@@ -118,7 +118,7 @@ const STACKS = new Set(['Section', 'Container', 'Block', 'DivBlock', 'VFlex', 'G
 const ROWS = new Set(['Row', 'Columns', 'HFlex']);
 /**
  * How Webflow's own flex layouts place their children before a class says otherwise: at the start, an H Flex's on one
- * line. A Row in Builder starts centred and wrapping, so an H Flex says so; a class's own alignment or wrap wins.
+ * line. A Row in SiteOrigin Studio starts centred and wrapping, so an H Flex says so; a class's own alignment or wrap wins.
  */
 const FLEX_LAYOUTS: Record<string, Record<string, StyleValue>> = {
   HFlex: { align: 'start', wrap: false },
@@ -148,7 +148,7 @@ const INLINE_TAGS = new Set(['span', 'strong', 'b', 'em', 'i', 'a', 'sup', 'sub'
 
 /**
  * Whether `text` is a Webflow Designer payload at all, by its first characters, without reading all of it: so a paste
- * of something else (a Builder copy, ordinary text) is left to whatever takes it.
+ * of something else (a SiteOrigin Studio copy, ordinary text) is left to whatever takes it.
  */
 export function looksLikeWebflow(text: string): boolean {
   const head = text.slice(0, 200).replace(/\s+/g, '');
@@ -469,7 +469,7 @@ export function readWebflow(input: unknown): WebflowReading {
   return { ok: true, blocks, made, skipped };
 }
 
-/** How many Builder elements `b` makes, itself and everything inside it. */
+/** How many SiteOrigin Studio elements `b` makes, itself and everything inside it. */
 export const blockCount = (b: WebflowBlock): number =>
   1 + (b.kind === 'container' ? b.children.reduce((sum, c) => sum + blockCount(c), 0) : 0);
 /**

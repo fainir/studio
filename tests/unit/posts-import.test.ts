@@ -1402,7 +1402,7 @@ describe('planning an import', () => {
     posts = updated.after.collections.posts;
     expect(Object.keys(posts.entries)).toHaveLength(4);
     const w = posts.entries[winter.id];
-    // The source's own details change; the address, the old address and the draft stay the Builder's.
+    // The source's own details change; the address, the old address and the draft stay SiteOrigin Studio's.
     expect([w.title, w.slug, w.draft, w.excerpt, w.terms, text(w.body)]).toEqual([
       'Winter workshop, revised',
       winter.slug,

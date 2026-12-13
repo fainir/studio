@@ -58,7 +58,7 @@ const SOURCES_GUIDANCE =
 const SOURCES_SHORT =
   'External source changes reach the website two ways, both regenerating the pages: in SiteOrigin Studio, Sync now on the collection in Content, then publish again (Publish to web, or Export files); or, without SiteOrigin Studio, `npm run sync` (`scripts/sync-sources.mjs`) in an Editable project export (Published content only off) syncs the entries and rewrites their pages, archives, sitemap, RSS, llms.txt and Markdown copies, so `npm run sync && npm run build` runs unattended. Secrets come from environment variables in capitals, hyphens as underscores (`${secret:contentful-token}` is `CONTENTFUL_TOKEN`). New pictures stay full size until SiteOrigin Studio next opens the project.';
 
-/** What a question hears about leaving Builder: the sentence at the foot of Publish to web (PublishPanel.tsx, #2788). */
+/** What a question hears about leaving SiteOrigin Studio: the sentence at the foot of Publish to web (PublishPanel.tsx, #2788). */
 const LEAVING_GUIDANCE =
   'If the author asks what happens when they stop using SiteOrigin Studio (answer from this): their published website keeps working if they stop using or uninstall SiteOrigin Studio. An Editable project export can be edited and built as source code with standard developer tools; visual editing needs SiteOrigin Studio.';
 

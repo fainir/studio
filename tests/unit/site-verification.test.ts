@@ -268,7 +268,7 @@ describe('the website', () => {
       ).toEqual(['verification']);
     }
     expect(validateState(verified()).filter((d) => d.code === 'VERIFICATION_INVALID')).toEqual([]);
-    // A service Builder does not offer (a misspelt key) is reported, since it writes no tag.
+    // A service SiteOrigin Studio does not offer (a misspelt key) is reported, since it writes no tag.
     const misspelt = fresh();
     misspelt.site.verification = { googel: GOOGLE } as never;
     expect(verificationHead(misspelt.site)).toBe('');

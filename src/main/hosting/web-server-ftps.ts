@@ -286,7 +286,7 @@ async function signIn(
  * together). A spare that can't be opened (the server allows no more, say) leaves the upload to those it has. Any
  * connection found gone ends the folder, as the one connection going did before, and the upload picks up from its
  * record: no request starts after it, and every one waiting is told, but those already under way on other connections
- * finish first, so none of their files is cut off part way by Builder itself. Closing the folder ends them all at once.
+ * finish first, so none of their files is cut off part way by SiteOrigin Studio itself. Closing the folder ends them all at once.
  */
 export function ftpsFolder(
   first: Client,

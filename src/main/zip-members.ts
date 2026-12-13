@@ -9,7 +9,7 @@
  * folder, or collides with another once normalised, refuses the whole archive. A name that only can't be used safely on
  * this computer (one ending in a dot, as a WordPress installed by wp-cli keeps, #4105) leaves its member out of the list,
  * since an import writes nothing under a member's name: what it reads by name is then not there, and the rest reads as
- * ever. Its bytes still count where the archive's members are checked against each other. Links are listed, never read. Encrypted members, and members compressed in ways Builder cannot read, are listed as such and
+ * ever. Its bytes still count where the archive's members are checked against each other. Links are listed, never read. Encrypted members, and members compressed in ways SiteOrigin Studio cannot read, are listed as such and
  * refused only when read. Open Project's reader (unzip.ts) and its limits are separate and unchanged.
  *
  * An archive opened with a password (a Duplicator backup protected by one, #3711) reads its WinZip AES members too:
@@ -125,7 +125,7 @@ export interface ZipArchive {
    */
   locate?(path: string, offset: number): Promise<ZipMember | undefined>;
   /**
-   * Why a member cannot be read (it is a folder, a link, encrypted, or compressed in a way Builder cannot read), in
+   * Why a member cannot be read (it is a folder, a link, encrypted, or compressed in a way SiteOrigin Studio cannot read), in
    * words for the author, or null when it can be.
    */
   unreadable(member: ZipMember): string | null;

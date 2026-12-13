@@ -7,7 +7,7 @@
  * and any other declared there) are authored in siteorigin/builder-themes and committed here, pinned by
  * `resources/packs.lock.json` (scripts/packs/locked-releases.ts). A shipped theme's committed release is the one
  * builder-themes published (scripts/packs/published-release.ts): the signed `.sopack` its release build made, against
- * its pinned Builder, unpacked as it was signed, so the tests run against what people download. A development fixture
+ * its pinned SiteOrigin Studio, unpacked as it was signed, so the tests run against what people download. A development fixture
  * is never published: it is built from the builder-themes checkout against this checkout's own code. A refresh takes
  * both from one builder-themes commit, the one the release was built from: the checkout (named by
  * SITEORIGIN_BUILDER_THEMES, or a `builder-themes` folder beside this checkout or the main one) must be at it.

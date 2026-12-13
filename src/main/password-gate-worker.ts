@@ -62,7 +62,7 @@ export const isPagesRouteGate = (text: string): boolean => text.startsWith(PAGES
 /**
  * The first rule of a `_redirects` (`text`) that answers one address with another's content (status 200, Cloudflare's
  * rewrite or proxy, however its status is spelled: Cloudflare reads it as a number), or undefined. Such a rule would
- * let a file the lock page loads before the password stand in for any other: Builder writes none, and a website's own
+ * let a file the lock page loads before the password stand in for any other: SiteOrigin Studio writes none, and a website's own
  * is refused while it is protected.
  */
 export function rewriteRule(text: string): string | undefined {

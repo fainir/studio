@@ -1,8 +1,8 @@
 /**
  * The Review Inbox's whole offline round trip (#4345), against the relay in Cloudflare's local simulator: the owner
- * makes links in Builder (one with an Editor who reviews the writer's work) and closes the project; the writer's
+ * makes links in SiteOrigin Studio (one with an Editor who reviews the writer's work) and closes the project; the writer's
  * browser claims its link and sends a new entry with a photo, a new legal page and a rewrite of a page's copy, and the
- * Editor recommends one; Builder opens the project again, takes everything in, and the owner asks for changes, takes
+ * Editor recommends one; SiteOrigin Studio opens the project again, takes everything in, and the owner asks for changes, takes
  * the revision, accepts and approves (publishing), and the relay deletes each message's ciphertext once acknowledged.
  */
 import { EventEmitter } from 'node:events';
@@ -111,7 +111,7 @@ async function until<T>(check: () => Promise<T | null | false | undefined> | T |
   }
 }
 
-/** The owner's Builder: the editorial service over the relay simulator, reading and writing the project's own files. */
+/** The owner's SiteOrigin Studio: the editorial service over the relay simulator, reading and writing the project's own files. */
 function builder(changed: () => void = () => {}): Service {
   const never = async (): Promise<never> => {
     throw new Error('Not in this test.');
@@ -314,7 +314,7 @@ describe('the Review Inbox, offline end to end', () => {
     const copyPage = contributorTargets(s.state).copyPages[0];
     expect(copyPage).toBeDefined();
 
-    // Mint the links in Builder: the writer's, naming an Editor who reviews it, and the Editor's own.
+    // Mint the links in SiteOrigin Studio: the writer's, naming an Editor who reviews it, and the Editor's own.
     let service = builder();
     await service.opened(s);
     await service.enable(s);
@@ -347,7 +347,7 @@ describe('the Review Inbox, offline end to end', () => {
     const editorUrl = await service.copyLink(s, { grantId: editorLink.grantId, generation: editorLink.generation });
     const mailboxId = new URL(writerUrl).pathname.split('/').filter(Boolean).pop()!;
 
-    // Builder closes: what the writer sends waits at the relay.
+    // SiteOrigin Studio closes: what the writer sends waits at the relay.
     await service.closed();
     open.clear();
     await s.close();
@@ -446,7 +446,7 @@ describe('the Review Inbox, offline end to end', () => {
     const held = async () => (await relay.mailboxRows(MAILBOX, mailboxId, 'SELECT seq FROM messages')).length;
     expect(await held()).toBe(6);
 
-    // Builder opens the project again: the sync takes everything in and the relay lets each go once acknowledged.
+    // SiteOrigin Studio opens the project again: the sync takes everything in and the relay lets each go once acknowledged.
     s = await opening();
     let told = 0;
     service = builder(() => told++);
@@ -455,7 +455,7 @@ describe('the Review Inbox, offline end to end', () => {
       const got: ReviewInbox = await service.reviewList(s);
       return got.threads.length === 5 && got.threads.every((t) => t.rounds.length) ? got : null;
     });
-    // Each submission's ciphertext, photo and all, is gone once Builder acknowledged it; the Editor's word stays only
+    // Each submission's ciphertext, photo and all, is gone once SiteOrigin Studio acknowledged it; the Editor's word stays only
     // for the writer to read, out of the owner's queue.
     const pending = async () => (await relay.mailboxRows(MAILBOX, mailboxId, 'SELECT seq FROM messages WHERE host_pending = 1')).length;
     await until(async () => (await pending()) === 0);

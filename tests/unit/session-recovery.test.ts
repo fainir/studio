@@ -115,7 +115,7 @@ describe('canonical conflicts (spec 18.5)', () => {
     expect(s.state.site.name).toBe(read(dir, SITE).name);
     expect(s.conflicts).toEqual([]);
     expect(s.historyInfo().undoLabel).toBe('Keep external change');
-    // Undo puts Builder's (pre-run) version back on disk; redo brings the external version again.
+    // Undo puts SiteOrigin Studio's (pre-run) version back on disk; redo brings the external version again.
     expect((await s.undo()).ok).toBe(true);
     expect(read(dir, SITE).description).not.toBe('Edited in another editor');
     expect((await s.redo()).ok).toBe(true);
@@ -131,7 +131,7 @@ describe('canonical conflicts (spec 18.5)', () => {
     write(dir, 'siteorigin/tokens.json', tokens);
     expect((await s.reloadFromDisk()).ok).toBe(true);
     expect(s.state.tokens.overrides['color.brand']).toBe('#123456');
-    // site.json is still read as Builder's version, and still waits for a decision.
+    // site.json is still read as SiteOrigin Studio's version, and still waits for a decision.
     expect(s.state.site.description).not.toBe('Edited in another editor');
     expect(s.conflicts.map((c) => c.path)).toEqual([SITE]);
   });
@@ -308,7 +308,7 @@ describe('generated files edited outside the app', () => {
     await s.apply({ operations: [{ type: 'page.update', pageId: aboutId, title: 'About us' }] }, { label: 'Rename' });
     expect(s.conflicts).toEqual([expect.objectContaining({ path: rel, kind: 'generated' })]);
     expect(existsSync(join(dir, '.siteorigin/cache/dev', rel))).toBe(false);
-    // The preview compares the project file with this list to tell an outside edit from Builder's own file.
+    // The preview compares the project file with this list to tell an outside edit from SiteOrigin Studio's own file.
     const hashes = () => JSON.parse(readFileSync(join(dir, '.siteorigin/cache/dev/.clean-hashes.json'), 'utf8'));
     expect(hashes()[rel]).not.toBe(sha(readFileSync(join(dir, rel), 'utf8')));
     expect((await s.resolveConflict(rel, 'restore')).ok).toBe(true);
@@ -1546,7 +1546,7 @@ describe('converting a design’s edited file to a code component (#737)', () =>
       (u) => u.owner.kind === 'page' && u.owner.id === s.state.site.pageOrder[1]
     )!.node;
     expect(aboutHero).toMatchObject({ props: { heading: 'About hero' }, variants: { tone: 'inverse' } });
-    // The design's file is Builder's again and the edited one is kept.
+    // The design's file is SiteOrigin Studio's again and the edited one is kept.
     expect(readFileSync(join(dir, HERO_FILE), 'utf8')).toBe(generated);
     expect(s.conflicts).toEqual([]);
     expect(s.savedCopies).toEqual([expect.objectContaining({ path: HERO_FILE, kind: 'generated', side: 'external' })]);

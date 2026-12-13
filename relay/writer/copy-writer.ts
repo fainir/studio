@@ -16,7 +16,7 @@ import { briefHeader, openSession, type WriterView } from './session';
  * The page-copy worksheet: every piece of copy the owner offers on one designed page, section by section in the order
  * the page shows it, each in a control of its kind: a line or paragraph of text, rich text, a picture to replace, and
  * each table as a grid of its column names and cells, keeping its rows, columns and links. The draft is the changes
- * alone, by each field's stable ID, so the owner's Builder puts each back where it came from.
+ * alone, by each field's stable ID, so the owner's SiteOrigin Studio puts each back where it came from.
  */
 
 interface CopyControl {

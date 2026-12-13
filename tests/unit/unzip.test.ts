@@ -1,5 +1,5 @@
 /**
- * Reading a ZIP file someone sent (#263): Builder's own editable-project and website ZIPs are told apart, and an
+ * Reading a ZIP file someone sent (#263): SiteOrigin Studio's own editable-project and website ZIPs are told apart, and an
  * archive that would write outside its folder, overwrite one of its own files, or lie about its contents is refused.
  */
 import {
@@ -140,7 +140,7 @@ const project = async (zip: string) => {
 const kind = async (entries: RawEntry[]) => classifyZip(await readZipEntries(zipFile(entries))).kind;
 
 describe('telling ZIP files apart', () => {
-  it('finds the editable project in a ZIP file Builder exported, under its one folder', async () => {
+  it('finds the editable project in a ZIP file SiteOrigin Studio exported, under its one folder', async () => {
     const src = temp();
     writeFileSync(join(src, 'siteorigin.project.json'), '{"name":"Cafe"}');
     mkdirSync(join(src, 'siteorigin', 'pages'), { recursive: true });

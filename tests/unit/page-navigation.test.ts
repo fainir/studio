@@ -17,7 +17,7 @@ import { footerCopyPlan, headerOrderPlan, inHeaderMenu, renameAddressNote, renam
 
 /**
  * Foundation's sections under another theme's name, with the page introduction and centered hero designed in the
- * editor: Foundation's are code components, whose headings Builder does not read (the Release gap test below), so the
+ * editor: Foundation's are code components, whose headings SiteOrigin Studio does not read (the Release gap test below), so the
  * headings a rename leaves behind are tried on these.
  */
 const THEME = 'page-navigation-theme';

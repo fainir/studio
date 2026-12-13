@@ -1,7 +1,7 @@
 /**
  * A theme for the Find and Replace tests (find-content.test.ts): Foundation's sections under another theme's name, with
  * its Contact details and Footer drawn as designs built in the editor, on the very properties the release declares.
- * Foundation's are code components whose words Builder leaves to their inspector (see the Release gap tests), so what
+ * Foundation's are code components whose words SiteOrigin Studio leaves to their inspector (see the Release gap tests), so what
  * Find and Replace does with the starter's contact details is tried on these.
  */
 import type { ComponentDefinition } from '@shared/types';

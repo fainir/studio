@@ -87,13 +87,13 @@ describe('the switch that writes alt text for new images (#4269)', () => {
     const on = await updateSettings(settingsPatch({ ai: { autoAltText: routeOf(LOCAL) } }));
     expect(on.ai.autoAltText).toEqual({ provider: 'local', model: 'qwen-vl', server: '127.0.0.1:1234' });
     expect(savedAutoAlt()).toEqual(on.ai.autoAltText);
-    // A model Builder doesn't know is left out, keeping what was saved; null turns it off.
+    // A model SiteOrigin Studio doesn't know is left out, keeping what was saved; null turns it off.
     expect(settingsPatch({ ai: { autoAltText: { provider: 'elsewhere', model: 'x' } } })).toEqual({ ai: {} });
     expect(settingsPatch({ ai: { autoAltText: true } })).toEqual({ ai: {} });
     expect((await updateSettings(settingsPatch({ ai: { autoAltText: null } }))).ai.autoAltText).toBeNull();
   });
 
-  it('reads a route only as one Builder knows, and matches a choice only on the same model and server', () => {
+  it('reads a route only as one SiteOrigin Studio knows, and matches a choice only on the same model and server', () => {
     expect(autoAltRoute({ provider: 'anthropic', model: 'claude-haiku-5-5' })).toEqual({
       provider: 'anthropic',
       model: 'claude-haiku-5-5'

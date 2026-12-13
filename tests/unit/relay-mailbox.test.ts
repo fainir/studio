@@ -301,7 +301,7 @@ describe('the mailbox origin', () => {
     expect((await call(relay, `${mailbox.path()}/nothing`, { body: {} })).status).toBe(404);
     expect(await call(relay, path, { raw: '{"principal":' })).toMatchObject({ status: 400, body: { error: 'bad_request' } });
     expect((await call(relay, '/__siteorigin/editorial/v1/mailboxes/not-an-id/challenges', { body: {} })).status).toBe(404);
-    // Its own pages, and the owner's Builder (no Origin at all), are let through.
+    // Its own pages, and the owner's SiteOrigin Studio (no Origin at all), are let through.
     const own = await call(relay, path, {
       body: await signChallengeRequest(
         MAILBOX,
@@ -761,7 +761,7 @@ describe('a mailbox’s round trip', () => {
   });
 });
 
-/** The owner's wakeup socket to `mailbox`, opened as Builder opens it: what it is sent, and how it closed. */
+/** The owner's wakeup socket to `mailbox`, opened as SiteOrigin Studio opens it: what it is sent, and how it closed. */
 async function watchSocket(mailbox: Mailbox) {
   const response = await relay.fetch(`${MAILBOX}${mailbox.path(MAILBOX_WATCH)}`, { headers: { upgrade: 'websocket' } });
   expect(response.status).toBe(101);
@@ -919,7 +919,7 @@ async function until(check: () => Promise<boolean> | boolean, ms = 10_000): Prom
     if (Date.now() > end) throw new Error('Timed out.');
 }
 
-describe('the owner’s Builder', () => {
+describe('the owner’s SiteOrigin Studio', () => {
   it('holds the lease, is woken by the socket, and takes, acknowledges and replies to what arrives', async () => {
     const mailbox = await (await newMailbox(relay)).enrolled();
     const client = createMailboxClient({
@@ -1152,7 +1152,7 @@ describe('a reissued grant (#4344)', () => {
       const first = await writerSubmission(world, Date.now());
       const sent = (await mailbox.as('writer', 'submissions', { envelope: first.envelope, body: frames64(first.body) })).body;
 
-      // Reissued before Builder took it in, and the relay has the new generation: the old link sends nothing more.
+      // Reissued before SiteOrigin Studio took it in, and the relay has the new generation: the old link sends nothing more.
       const grantId = world.writer.scope.grantId;
       const next = await newLink(world, {
         ...world.writer.invitation,

@@ -46,7 +46,7 @@ async function heldSite(addPage = false) {
   return { dir, s };
 }
 
-/** Builder's version of site.json with a description of its own, laid out as no save of the app's would be. */
+/** SiteOrigin Studio's version of site.json with a description of its own, laid out as no save of the app's would be. */
 function mergedSite(s: ProjectSession, description: string) {
   const site = JSON.parse((s as unknown as { pending: Map<string, string> }).pending.get(SITE)!);
   site.description = description;

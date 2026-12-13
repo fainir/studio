@@ -191,7 +191,7 @@ describe('merging a conflict difference by difference (#4624)', () => {
     ]);
   });
 
-  it('makes the file from each difference’s pick, Builder’s lines before the disk’s for both', () => {
+  it('makes the file from each difference’s pick, SiteOrigin Studio’s lines before the disk’s for both', () => {
     const d = merge(builderText, diskText);
     expect(mergedText(d, ['builder', 'builder'])).toBe(builderText);
     expect(mergedText(d, ['disk', 'disk'])).toBe(diskText);

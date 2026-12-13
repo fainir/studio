@@ -2,7 +2,7 @@
  * A full site's environment variables on the Node.js app the selector keeps for it (#3342), against a local SFTP server
  * whose account answers the selector's commands as a stateful fake (fixtures/cloudlinux-selector.ts, recorded output):
  * names are listed and never values, a variable is set, changed and removed by sending the app's whole set and reading
- * it back, the app is restarted once it is so, and what can't be confirmed is said so. Where Builder can't run the
+ * it back, the app is restarted once it is so, and what can't be confirmed is said so. Where SiteOrigin Studio can't run the
  * selector, or hasn't published the app yet, only where the author sets them is said. No value reaches the log.
  */
 import { spawnSync } from 'node:child_process';
@@ -374,7 +374,7 @@ describe('a full site’s variables on the app the selector keeps (#3342)', () =
     expect(selector.changes()).toEqual([]);
   });
 
-  it('says where the author sets them where Builder can’t run the selector: over FTPS, with no commands, or no selector', async () => {
+  it('says where the author sets them where SiteOrigin Studio can’t run the selector: over FTPS, with no commands, or no selector', async () => {
     let tried = 0;
     const ftps: WebServerEnvAt = {
       target: { protocol: 'ftps', host: 'ftp.books.co.za', username: 'books', password: PASSWORD, folder: APP },

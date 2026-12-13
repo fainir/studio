@@ -3,7 +3,7 @@ import type { DeviceChallenge, DeviceClaim } from './wire';
 
 /**
  * Whether an authenticated message is fresh, as pure checks against state the caller trusts and keeps: the relay's
- * mailbox, and the owner's Builder when it imports what the mailbox holds. A signature proves who sent a message, not
+ * mailbox, and the owner's SiteOrigin Studio when it imports what the mailbox holds. A signature proves who sent a message, not
  * that it was not sent before, so each check here says what is new, what is an exact retry, and what must be refused.
  * The caller commits what a check accepts atomically with storing the message, so two racing claims or two copies of
  * one submission never both pass.
