@@ -34,6 +34,8 @@ import { sourceSyncRefusal } from '@engine/sources';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { createSyncRunner, syncFailureMessage, type SyncRunner } from '../../../src/main/sources/client';
 import { createFetchImage, SYNC_PICTURES } from '../../../src/main/sources/fetch-image';
+import { recordImages } from '../../../src/main/sources/protocol';
+import { INCOMPLETE } from '../../../src/main/sources/reconcile';
 import type { SecretStore } from '../../../src/main/sources/secrets';
 import { readSecretNames, syncSource, type SyncDeps, type SyncSession } from '../../../src/main/sources/sync';
 import { COLLECTION, importImage, inProcessWorker, NAME, SOURCE } from '../../../scripts/import-corpus/sync-rig';
@@ -287,17 +289,30 @@ export async function replayChecker(entry: CorpusReplay, dir = join(CORPUS, entr
   };
   type Synced = Awaited<ReturnType<typeof sync>>;
 
-  /** Every exchange of `capture` was asked for, but those of `pictures`, which none was. */
-  const everyExchangeAsked = (capture: string, what: string, pictures = new Set<number>()) => {
+  /**
+   * Every exchange of `capture` was asked for, but those of `pictures`, which none was: none but `again`, the pictures of
+   * the records an earlier sync left a picture out of (#5636), which are each fetched again.
+   */
+  const everyExchangeAsked = (capture: string, what: string, pictures = new Set<number>(), again: readonly string[] = []) => {
     const asked = new Set(replay.asked.map((a) => a.matched));
     const missed = replay
       .capture(capture)
       .flatMap((x, i) => (asked.has(i) || pictures.has(i) ? [] : [`${x.request.method} ${x.request.path}`]));
     expect(missed, `exchanges of ${capture} ${what} never asked for`).toEqual([]);
     expect(
-      replay.asked.filter((a) => a.matched !== null && pictures.has(a.matched)).map((a) => a.url),
+      [...new Set(replay.asked.filter((a) => a.matched !== null && pictures.has(a.matched)).map((a) => a.url))].sort(),
       `pictures ${what} fetched again`
-    ).toEqual([]);
+    ).toEqual([...new Set(again)].sort());
+  };
+
+  /** The pictures shown by the records whose entries in `state` were written without one (#5636), by their addresses. */
+  const incompletePictures = (state: ProjectState): string[] => {
+    const reply = worker.replies.at(-1);
+    if (!reply?.ok) return [];
+    const entries = entriesOf(state);
+    return reply.records
+      .filter((r) => entries.get(r.externalId)?.source?.contentHash?.startsWith(INCOMPLETE))
+      .flatMap((r) => recordImages(r).flatMap((img) => (img.url ? [img.url] : [])));
   };
 
   /** A new project, synced from the baseline: check 1, and how many entries it made. */
@@ -392,9 +407,10 @@ export async function replayChecker(entry: CorpusReplay, dir = join(CORPUS, entr
       // Check 4: the same replies again, asked again with what the project saved of them.
       const synced = c.session.state;
       const saved = Object.fromEntries([...entriesOf(synced)].map(([id, e]) => [id, e.source!.contentHash]));
+      const again = incompletePictures(synced);
       const same = await sync(c, 'baseline.json');
       if (!same.result.ok) throw new Error(`${same.what} again failed: ${same.result.message}`);
-      everyExchangeAsked('baseline.json', 'a second sync', c.pictures);
+      everyExchangeAsked('baseline.json', 'a second sync', c.pictures, again);
       expect(worker.requests.at(-1)?.known, `the hashes ${same.what} again was sent`).toEqual(saved);
       expect(same.result, `what syncing ${label} again changed`).toMatchObject({
         created: 0,
