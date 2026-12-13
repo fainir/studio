@@ -9,8 +9,10 @@ async function preview(blob: Blob, width: number) {
   let page = await createImageBitmap(blob, { resizeWidth: CAPTURE_VIEWPORTS.desktop.width, resizeQuality: 'low' });
   while (page.width > width) {
     const previous = page;
+    const next = Math.max(width, Math.ceil(previous.width / 2));
     try {
-      page = await createImageBitmap(previous, { resizeWidth: Math.max(width, Math.ceil(previous.width / 2)), resizeQuality: 'low' });
+      // The last step, to the width drawn, at the best quality: it is the one the page's small type is read at.
+      page = await createImageBitmap(previous, { resizeWidth: next, resizeQuality: next === width ? 'high' : 'low' });
     } finally {
       previous.close();
     }

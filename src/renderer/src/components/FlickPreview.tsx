@@ -5,13 +5,15 @@ import { flickScroll } from '../lib/flick-scroll';
 /** Download on entry, but skip the decode for a card the pointer just crosses. */
 const HOVER_MS = 120;
 
+/** Pixels of the page to a CSS pixel: at least two, which keep the site's small type sharp between pixels mid-swipe. */
+const samples = () => Math.max(2, window.devicePixelRatio || 1);
+
 function loadPreview(sha256: string, canvas: HTMLCanvasElement, draw: (bitmap: ImageBitmap) => void) {
   const start = performance.now();
   let timer: number | undefined;
   let worker: Worker | undefined;
   function resize(blob: Blob) {
-    // Two samples per CSS pixel keep the site's small type sharp between pixels during a swipe.
-    const width = Math.ceil(canvas.getBoundingClientRect().width * Math.max(2, window.devicePixelRatio));
+    const width = Math.ceil(canvas.getBoundingClientRect().width * samples());
     if (!width) return;
     worker = new Worker(new URL('../lib/flick-preview.worker.ts', import.meta.url), { type: 'module', name: 'flick-preview' });
     worker.onmessage = ({ data }: MessageEvent<ImageBitmap | null>) => {
@@ -42,8 +44,25 @@ function loadPreview(sha256: string, canvas: HTMLCanvasElement, draw: (bitmap: I
 export function FlickPreview({ sha256, screens, hovered }: { sha256: string; screens: number; hovered: boolean }) {
   const [drawn, setDrawn] = useState(false);
   const active = hovered || drawn;
+  const box = useRef<HTMLSpanElement>(null);
   const page = useRef<HTMLCanvasElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
+  // The card resized under the pointer (the window did): the swipe drawn for the old width stops, the cover shows,
+  // and the page is drawn again for the new width once the size has held for a moment (HOVER_MS, loadPreview).
+  const [fit, setFit] = useState(0);
+  useEffect(() => {
+    const frame = box.current;
+    if (!active || !frame) return;
+    let width = frame.getBoundingClientRect().width;
+    const seen = new ResizeObserver(() => {
+      const now = frame.getBoundingClientRect().width;
+      if (Math.abs(now - width) * (window.devicePixelRatio || 1) < 1) return;
+      width = now;
+      setFit((n) => n + 1);
+    });
+    seen.observe(frame);
+    return () => seen.disconnect();
+  }, [active]);
   useEffect(() => {
     if (hovered || !drawn) return;
     const timer = setTimeout(() => setDrawn(false), 200);
@@ -59,11 +78,18 @@ export function FlickPreview({ sha256, screens, hovered }: { sha256: string; scr
     const cancel = loadPreview(sha256, canvas, (bitmap) => {
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
+      // Shown at exactly its own pixels (SAMPLES of them to a CSS pixel), never stretched by the fraction of a pixel a
+      // card's width rounds to: a stretch that small blurs every line of the page's type.
+      const ratio = window.devicePixelRatio || 1;
+      const height = bitmap.height / samples();
+      canvas.style.width = `${bitmap.width / samples()}px`;
+      canvas.style.height = `${height}px`;
       // Draw once and release the pixels. Only the canvas transform changes as the page scrolls.
       context.drawImage(bitmap, 0, 0);
       bitmap.close();
-      const scroll = flickScroll(screens);
-      const timing = { duration: scroll.duration, delay: 220, iterations: Infinity };
+      const scroll = flickScroll(screens, { height, ratio });
+      // The page's top held still as it fades in (120ms, KitCoverPreview.css) and a beat after, then the first stroke.
+      const timing = { duration: scroll.duration, delay: 260, iterations: Infinity };
       animations.push(canvas.animate(scroll.page, timing), bar.animate(scroll.thumb, timing));
       setDrawn(true);
     });
@@ -71,12 +97,14 @@ export function FlickPreview({ sha256, screens, hovered }: { sha256: string; scr
       cancel();
       for (const animation of animations) animation.cancel();
       canvas.width = 0;
+      canvas.style.width = '';
+      canvas.style.height = '';
     };
-  }, [active, screens, sha256]);
+  }, [active, screens, sha256, fit]);
   if (!active) return null;
   return (
-    <span className="kit-flick" data-visible={(hovered && drawn) || undefined}>
-      <canvas ref={page} style={{ height: `${screens * 100}%` }} />
+    <span ref={box} className="kit-flick" data-visible={(hovered && drawn) || undefined}>
+      <canvas ref={page} />
       <span className="kit-flick-track">
         <span ref={thumb} style={{ height: `${100 / screens}%` }} />
       </span>

@@ -40,7 +40,9 @@
  * stack of boxes. A sidebar's commands (Welcome's rail) are rows too: one line each, a 16px icon, the name and the
  * menu's shortcut, with a section title over a group; only the one primary command takes the accent's fill.
  * A card that pictures a design or a page is its picture: the picture runs to the card's edges in the page's own
- * proportions (16:10 for a desktop page), from its top, with no desk or frame inside the card's ring. A filter toggle
+ * proportions (16:10 for a desktop page), from its top, with no desk or frame inside the card's ring. In a gallery of
+ * designs the picture alone is the card's face: it takes --r-md and --picture-ring, and the name and one muted line sit
+ * under it on the ground, with no box of their own, so a screen of designs reads as pages rather than a wall of forms. A filter toggle
  * that is on (a kind of site, a conversation filter) takes the accent's tint, edge and ink, with no second ring that
  * could read as focus. A style's colours are separate small squared chips, each edged in the text colour at 28% so
  * white and black both keep their shape on either appearance; never overlapping circles or a joined strip, which
@@ -170,6 +172,9 @@
     /* Shared card and surface hairlines that step up in dark mode without per-component overrides. */
     --card-ring: 0 0 0 1px var(--border), 0 2px 4px -1px rgb(28 39 66 / 0.08), 0 6px 14px -8px rgb(28 39 66 / 0.12);
     --card-ring-hover: 0 0 0 1px var(--border-strong), 0 8px 20px -10px rgb(28 39 66 / 0.25);
+    /* A picture of a page standing on its own (a design gallery's cover): a firmer hairline than a card's, since many
+       pages are as pale as the ground, and a shadow that sets it a little apart from the ground. Hover leaves it as it is. */
+    --picture-ring: 0 0 0 1px var(--border-strong), 0 1px 2px rgb(28 39 66 / 0.06), 0 8px 18px -12px rgb(28 39 66 / 0.22);
     --surface-ring: 0 0 0 1px var(--border);
     --r-xs: 4px;
     --r-sm: 6px;
@@ -278,6 +283,7 @@
     --scrim: rgb(0 0 0 / 0.5);
     --card-ring: 0 0 0 1px var(--border-strong), 0 3px 8px -3px rgb(0 0 0 / 0.32);
     --card-ring-hover: 0 0 0 1px var(--border-control), 0 8px 20px -10px rgb(0 0 0 / 0.65);
+    --picture-ring: 0 0 0 1px var(--border-strong), 0 6px 16px -8px rgb(0 0 0 / 0.5);
     --surface-ring: 0 0 0 1px var(--border-strong);
   }
 }

@@ -242,20 +242,23 @@ export function ThemeLine({
   /** How many pages the design makes, said after its theme where its card has no description to say what it is. */
   pages?: number;
 }) {
-  // The status first, so a theme name cut short never hides it (docs/ui-copy.md).
+  // The theme first, so every theme in a row starts on one edge; the status after it, at the line's end, where a theme
+  // name cut short gives way to it rather than hiding it (DesignGallery.css, docs/ui-copy.md).
   return (
     <span className="design-theme" id={id}>
-      {mark && designInstalled(theme) && (
-        <span className="badge design-installed">
-          <Check aria-hidden="true" />
-          Installed
-          <span className="sr-only">, </span>
-        </span>
-      )}
       <span className="design-theme-name">
         {theme.name} theme
         {pages ? `, ${pages === 1 ? '1 page' : `${pages} pages`}` : ''}
       </span>
+      {mark && designInstalled(theme) && (
+        <>
+          <span className="sr-only">, </span>
+          <span className="badge design-installed">
+            <Check aria-hidden="true" />
+            Installed
+          </span>
+        </>
+      )}
       {/* A pause before a description read after it. */}
       <span className="sr-only">.</span>
     </span>
@@ -731,7 +734,7 @@ export function DesignGallery({
                   ref={searchRef}
                   type="search"
                   className="input"
-                  placeholder="Search theme designs"
+                  placeholder="Search designs"
                   aria-label="Search theme designs"
                   aria-controls={`${uid}-designs`}
                   value={query}
@@ -771,10 +774,11 @@ export function DesignGallery({
                     <select
                       className="select"
                       aria-controls={`${uid}-designs`}
+                      data-active={type ? '' : undefined}
                       value={type ?? ''}
                       onChange={(e) => onType((e.target.value || null) as SiteType | null)}
                     >
-                      <option value="">Any kind</option>
+                      <option value="">Any kind of site</option>
                       {types.map((id) => (
                         <option key={id} value={id}>
                           {t(`siteType.${id}`)}
@@ -799,6 +803,7 @@ export function DesignGallery({
                 className="select np-theme-filter"
                 aria-label="Theme"
                 aria-controls={`${uid}-designs`}
+                data-active={theme ? '' : undefined}
                 value={theme ?? ''}
                 onChange={(e) => onTheme(e.target.value || null)}
               >

@@ -183,7 +183,7 @@ export function ThemesView({
   const searchRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // The card a preview was opened from, and where the gallery was scrolled to: going back finds both again.
-  const returnTo = useRef<{ key: string; scroll: number | null } | null>(null);
+  const returnTo = useRef<{ key: string; scroll: number | null; held?: boolean } | null>(null);
   const titleId = useId();
   const offerStatusId = `${titleId}-install`;
   const startRef = useRef<HTMLButtonElement>(null);
@@ -239,7 +239,7 @@ export function ThemesView({
     : onDialogKeyDown;
 
   const openDesign = (d: Design) => {
-    returnTo.current = { key: d.key, scroll: bodyRef.current?.scrollTop ?? 0 };
+    returnTo.current = { key: d.key, scroll: bodyRef.current?.scrollTop ?? 0, held: held.current !== null };
     choose(d.theme.id, d.kit.id);
     setLost(null);
     setView('preview');
@@ -275,7 +275,16 @@ export function ThemesView({
     if (view === 'gallery') {
       const back = returnTo.current;
       returnTo.current = null;
+      if (body) measureTools(body);
+      // A short result was held a window tall to keep the tools stuck (below); held again before the scroll goes back,
+      // or the scroll would be cut short and the tools come down.
+      const start = back?.held && body ? galleryStartIn(body) : null;
+      if (start && body) {
+        start.start.style.minBlockSize = `${body.clientHeight}px`;
+        held.current = start.start;
+      }
       if (back && body && back.scroll !== null) body.scrollTop = back.scroll;
+      if (body) lastScroll.current = body.scrollTop;
       const card = back ? body?.querySelector<HTMLElement>(`.design-card[data-design="${CSS.escape(back.key)}"]`) : null;
       (card ?? galleryStart(body))?.focus({ preventScroll: !!card && back?.scroll !== null });
       // Brought into view when it was not where it was (designs came or went while the preview was open, or it was
@@ -304,14 +313,59 @@ export function ThemesView({
   }, [view, ready, loaded, notice, found]);
   // Another search, kind of site, theme or order shows its results from the top, focus staying on the control that
   // changed them: a list changed under the person never opens partway down. Back from a preview changes none of them.
+  // Tools already stuck at the top stay there, the first results under them, so the control just used doesn't move
+  // out from under the pointer: results too few to fill the window keep the gallery a window tall (held) until the
+  // person scrolls back up past its start. Tools not yet stuck have the first results under them already.
   const filters = `${gallery.query}\n${gallery.type ?? ''}\n${gallery.theme ?? ''}\n${sort}`;
   const lastFilters = useRef(filters);
+  // Where the gallery was scrolled before this render: the browser has already pulled a shortened list's scroll back by
+  // the time the effect below runs.
+  const lastScroll = useRef(0);
+  const held = useRef<HTMLElement | null>(null);
+  const galleryStartIn = (body: HTMLElement) => {
+    const start = body.querySelector<HTMLElement>('.themes-content > .np-gallery');
+    return start ? { start, top: start.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop } : null;
+  };
+  const measureTools = (body: HTMLElement) => {
+    const tools = body.querySelector<HTMLElement>('.themes-content > .np-gallery > .np-gallery-tools');
+    if (tools) body.style.setProperty('--gallery-tools-height', `${tools.offsetHeight}px`);
+  };
+  const release = () => {
+    held.current?.style.removeProperty('min-block-size');
+    held.current = null;
+  };
   useLayoutEffect(() => {
     if (lastFilters.current === filters) return;
     lastFilters.current = filters;
     const body = bodyRef.current;
-    if (view === 'gallery' && body && body.scrollTop > 0) body.scrollTop = 0;
+    const at = body && view === 'gallery' ? galleryStartIn(body) : null;
+    // Pinned: scrolled to where the tools stick or past it, the place an earlier filter left them included.
+    const pinned = !!at && lastScroll.current >= at.top - 1;
+    release();
+    if (!body || !at || !pinned) return;
+    if (body.scrollHeight - body.clientHeight < at.top) {
+      at.start.style.minBlockSize = `${body.clientHeight}px`;
+      held.current = at.start;
+    }
+    body.scrollTop = at.top;
+    lastScroll.current = at.top;
   }, [filters, view]);
+  // Focus is kept clear of the stuck tools by their own height (scroll-padding, ThemesView.css), not a worst case: a
+  // card back from its preview that is already in sight under the tools stays where it was.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    const tools = body?.querySelector<HTMLElement>('.themes-content > .np-gallery > .np-gallery-tools');
+    if (!body || !tools) return;
+    const seen = new ResizeObserver(() => measureTools(body));
+    seen.observe(tools);
+    return () => seen.disconnect();
+  }, [view, ready, loaded]);
+  const onBodyScroll = (body: HTMLElement) => {
+    lastScroll.current = body.scrollTop;
+    if (!held.current) return;
+    const at = galleryStartIn(body);
+    if (!at || body.scrollTop < at.top - 1) release();
+  };
 
   // A theme to download that can't be now (#5137): the design stays on show and says so, with Try again.
   const downloadBlocked = !!pickedTheme && designDownloadsFirst(pickedTheme, (id) => !!findTheme(id)) && !canDownload;
@@ -610,7 +664,7 @@ export function ThemesView({
   // over the page, which takes the rest of the view.
   const stage = <div className="themes-stage">{body}</div>;
   const galleryPane = (
-    <div className="themes-body" ref={bodyRef}>
+    <div className="themes-body" ref={bodyRef} onScroll={(e) => onBodyScroll(e.currentTarget)}>
       <div className="themes-content">{body}</div>
     </div>
   );
