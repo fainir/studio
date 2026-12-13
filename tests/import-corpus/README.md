@@ -124,6 +124,7 @@ Where no published suite covers a platform, its seed is made by hand from the re
 
 Each platform's seed is in a folder of its own, with a README on how it was made and what the platform couldn't hold:
 
+- `airtable/`: how to make and fill the Airtable base its replies are recorded from, with `scripts/import-corpus/airtable-seed.ts`, and `airtable/blog/`, the recording.
 - `contentful/`: how to fill the Contentful space its replies are recorded from, with `scripts/import-corpus/contentful-seed.ts`, and `contentful/blog/`, the recording.
 - `framer/`: six pages of the site built in Framer, saved with their pictures from its `framer.app` address and read by that address.
 - `ghost/`: how to make the local Ghost that its replies are recorded from, with `scripts/import-corpus/ghost-seed.ts`, and `ghost/reference/`, the recording.

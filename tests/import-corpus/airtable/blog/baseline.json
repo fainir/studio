@@ -1,0 +1,54 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.airtable.com",
+        "path": "/v0/appHillsideNote01/Posts",
+        "query": {
+          "pageSize": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:airtable-token}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "bodies/baseline-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://signed-files.example.com",
+        "path": "/attrxdUBAOtdS8s2T/packet-tomato.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/jpeg",
+          "etag": "\"03ac79793d20cfbbea3684c9800de9ab\""
+        },
+        "body": "bodies/baseline-2.jpg"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://signed-files.example.com",
+        "path": "/attRYg73Am3ya5jb0/beds.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/jpeg",
+          "etag": "\"cee7f904cd3ccb3a881d0e92e0a7377e\""
+        },
+        "body": "bodies/baseline-3.jpg"
+      }
+    }
+  ]
+}

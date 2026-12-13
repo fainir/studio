@@ -1,0 +1,24 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.airtable.com",
+        "path": "/v0/appHillsideNote01/Posts",
+        "query": {
+          "pageSize": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:airtable-token}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "bodies/field-type-1.json"
+      }
+    }
+  ]
+}
