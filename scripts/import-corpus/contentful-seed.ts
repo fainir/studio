@@ -46,19 +46,29 @@ type Manifest = {
 };
 type Keys = { space: string; locale: string; apiKeyId?: string; delivery?: string };
 /** What the Management API answers, as far as the script reads it. */
-type Entity = { sys: { id: string; version: number; publishedVersion?: number }; fields: Record<string, Record<string, unknown>> };
+type Entity = {
+  sys: { id: string; version: number; publishedVersion?: number };
+  fields: Record<string, Record<string, unknown>>;
+  metadata?: unknown;
+};
 type Asset = Entity & { fields: { file?: Record<string, { url?: string }> } };
 type Collection<T> = { total: number; items: T[] };
 
+const USAGE = 'Usage: contentful-seed.ts fill --space <id> | key | change | delete | restore | unkey [--state .tmp/contentful-seed]';
 const args = process.argv.slice(2);
-const option = (name: string, fallback?: string) => {
-  const at = args.indexOf(`--${name}`);
-  if (at < 0) return fallback;
-  const value = args[at + 1];
-  // A flag with no value, or another flag where its value should be, is refused rather than read as one.
-  if (!value || value.startsWith('--')) throw new Error(`--${name} needs a value.`);
-  return value;
-};
+// Every flag is one the command takes, with a value: a misspelt or valueless flag stops the script before it reads a
+// credential, rather than running against the default state.
+const flags = new Map<string, string>();
+for (let i = 1; i < args.length; i += 2) {
+  const name = args[i]!.replace(/^--/, '');
+  const value = args[i + 1];
+  if (!args[i]!.startsWith('--') || !(name === 'state' || (name === 'space' && args[0] === 'fill')) || !value || value.startsWith('--')) {
+    console.error(`${args[i]} isn't a flag this command takes with a value.\n${USAGE}`);
+    process.exit(2);
+  }
+  flags.set(name, value);
+}
+const option = (name: string, fallback?: string) => flags.get(name) ?? fallback;
 const state = resolve(option('state', '.tmp/contentful-seed')!);
 const keysFile = join(state, 'keys.json');
 const token = () => {
@@ -307,13 +317,20 @@ async function postBySlug(slug: string): Promise<Entity> {
 async function retitle(updated: boolean): Promise<void> {
   const { space, locale } = keys();
   const post = await postBySlug(CHANGED);
-  const titles = post.fields.title!;
-  const title = String(titles[locale]).replace(/ \(updated\)$/, '');
-  titles[locale] = updated ? `${title} (updated)` : title;
+  // Publishing the retitle publishes the whole entry, so one with edits of its own waiting is left for a person.
+  if (post.sys.publishedVersion === undefined || post.sys.version !== post.sys.publishedVersion + 1)
+    throw new Error(`${CHANGED} has changes that aren't published: publish or discard them first.`);
+  const titles = post.fields.title;
+  if (typeof titles?.[locale] !== 'string') throw new Error(`${CHANGED} has no title in ${locale}.`);
+  const title = titles[locale].replace(/ \(updated\)$/, '');
+  const wanted = updated ? `${title} (updated)` : title;
+  if (titles[locale] === wanted) return;
+  titles[locale] = wanted;
+  // The entry is replaced whole, so its metadata (tags) goes back with its fields.
   const saved = await call(`${env(space)}/entries/${post.sys.id}`, {
     method: 'PUT',
     version: post.sys.version,
-    json: { fields: post.fields }
+    json: { fields: post.fields, ...(post.metadata ? { metadata: post.metadata } : {}) }
   });
   await publish(space, 'entries', post.sys.id, saved.sys.version);
 }
@@ -348,17 +365,17 @@ const run: Record<string, () => Promise<void>> = {
   },
   async restore() {
     const { space } = keys();
-    await retitle(false);
     const post = await postBySlug(DELETED);
     // Only an unpublished post is published again: one still published is left as it is, any draft edits with it.
     if (!post.sys.publishedVersion) await publish(space, 'entries', post.sys.id, post.sys.version);
+    await retitle(false);
     console.log('Restored both.');
   }
 };
 
 const command = Object.hasOwn(run, args[0] ?? '') ? run[args[0]!] : undefined;
 if (!command) {
-  console.error('Usage: contentful-seed.ts fill --space <id> | key | change | delete | restore | unkey [--state .tmp/contentful-seed]');
+  console.error(USAGE);
   process.exit(2);
 }
 command().catch((e: unknown) => {

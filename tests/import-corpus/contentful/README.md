@@ -4,12 +4,12 @@ The reference posts (`../reference/`) in a Contentful space, the source the Cont
 
 ## Making the space
 
-1. Make an empty space on Contentful's free plan. Skip its templates: the fill needs a space with no content types.
+1. Make an empty space on Contentful's free plan. Skip its templates: the fill needs a space with no content types. Put its ID in `CONTENTFUL_SPACE_ID` in your shell, which the commands below read.
 2. Make a personal access token in **Account settings › CMA tokens**, authorize it for the space's organization, and save it to `.tmp/contentful-seed/cma` (mode 0600; `mkdir -p .tmp/contentful-seed` first). Never paste it anywhere else.
 3. Fill the space. This makes three content types, uploads the pictures and creates every entry, in the reference manifest's order, since the Delivery API reads entries in the order they were made:
 
    ```sh
-   npx tsx scripts/import-corpus/contentful-seed.ts fill --space <space ID>
+   npx tsx scripts/import-corpus/contentful-seed.ts fill --space "$CONTENTFUL_SPACE_ID"
    ```
 
    A fill that stops partway leaves content types behind, and the next fill refuses the space: start again with a new empty space.
@@ -30,15 +30,15 @@ The reference posts (`../reference/`) in a Contentful space, the source the Cont
 
    ```sh
    npx tsx --tsconfig tsconfig.node.json scripts/import-corpus/record.ts --adapter contentful --set blog \
-     --config '{"spaceId":"<space ID>","contentType":"post","credentials":{"token":{"$secret":"contentful-token"}}}' \
-     --secret contentful-token=CONTENTFUL_TOKEN --replace "<space ID>=hillsidenote" \
+     --config '{"spaceId":"'"$CONTENTFUL_SPACE_ID"'","contentType":"post","credentials":{"token":{"$secret":"contentful-token"}}}' \
+     --secret contentful-token=CONTENTFUL_TOKEN --replace "$CONTENTFUL_SPACE_ID=hillsidenote" \
      --mapping '{"excerpt":"fields.excerpt","publishedAt":"fields.publishedDate","author":"fields.authors.0.fields.name","featuredImageUrl":"fields.featuredImage.fields.file.url","featuredImageAlt":"fields.featuredImage.fields.title"}' \
      --captures baseline,changed,deleted
    ```
 
    When it asks for the `changed` capture, run `contentful-seed.ts change`, which adds "(updated)" to `compost-heap`'s title. When it asks for the `deleted` capture, run `contentful-seed.ts delete`, which unpublishes `harvest-supper`. Afterwards, `contentful-seed.ts restore` puts both back.
 
-   `blog/` is there already, so the recorder refuses it. A trial recording takes a new `--set` name. Recording `blog` again takes `--force`, which replaces the whole folder, so `repeat`, `empty` and `field-type` (below) are made again by hand afterwards.
+   `blog/` is there already, so the recorder refuses it. A trial recording takes a new `--set` name. Recording `blog` again takes `--force`, which replaces the whole folder, so `repeat`, `empty` and `field-type` (below) are made again by hand afterwards. A new space has new entry IDs, so the `contentful/blog` entry in `../manifest.json` takes the new IDs of `compost-heap` and `harvest-supper` from the manifest draft the recorder prints.
 
 6. Delete the key with `contentful-seed.ts unkey`, revoke the personal access token in Contentful, and delete `.tmp/contentful-seed/`.
 
@@ -46,7 +46,7 @@ The reference posts (`../reference/`) in a Contentful space, the source the Cont
 
 `blog/` is the space's posts read through the Delivery API, with its entry `contentful/blog` in `../manifest.json`'s replays. The space's ID is written as `hillsidenote`.
 
-- `baseline`, `changed` and `deleted` are what Contentful answered: the 12 published posts with their authors, categories and pictures, and the pictures themselves, each a two-pixel placeholder. Then `compost-heap` retitled, then `harvest-supper` unpublished, which a sync unpublishes too.
+- `baseline`, `changed` and `deleted` are what Contentful answered: the 12 published posts with their authors, categories and pictures, and each picture's file, a two-pixel placeholder (the SVG and HEIC replies keep no file). Then `compost-heap` retitled, then `harvest-supper` unpublished, which a sync unpublishes too.
 - The SVG logo and the HEIC are files Contentful keeps and a sync can't take. Each is left out of its post (#5636).
 - `repeat`, `empty` and `field-type` were made by hand from the baseline, in the Delivery API's shape:
   - `repeat`: a second page that sends the first page's entries again. It's refused as two records with the same ID.
