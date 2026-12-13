@@ -6383,7 +6383,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await tab('Publish to web').getAttribute('aria-selected')).toBe('true');
     expect(await radio('Site with server').getAttribute('aria-checked')).toBe('true');
     expect(await radio('Static site').getAttribute('aria-checked')).toBe('false');
-    expect(await page.getByTestId('publish-mode').innerText()).toContain('runs your site’s own code');
+    expect(await page.getByTestId('publish-mode').innerText()).toContain('runs live pages, API endpoints and server hooks on request');
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
