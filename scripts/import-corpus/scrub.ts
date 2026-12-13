@@ -39,7 +39,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX32 = /^[0-9a-f]{32}$/i;
 /** An address Airtable signs in its path, as written in text, to where an address ends. */
 const PATH_SIGNED_IN_TEXT =
-  /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?(?:(?!&(?:quot|apos|lt|gt|#(?!38;)\d+|#x(?!26;)[0-9a-f]+);)[^\s"'<>()[\]{}`,\\])*/gi;
+  /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?(?:(?!&(?:quot|apos|lt|gt|#(?!0*38;)\d+|#x(?!0*26;)[0-9a-f]+);)[^\s"'<>()[\]{}`,\\])*/gi;
 
 /** What text is in each form it may carry `v` in: as written, escaped as JSON writes it (`\/` too), and encoded. */
 function textForms(v: string): string[] {
@@ -150,41 +150,49 @@ function unexpiring(url: string): string {
   return unsignedUrl(url) ?? url;
 }
 
-/** What ends an address written in text, as PATH_SIGNED_IN_TEXT reads one. */
-const ADDRESS_END = /[\s"'<>()[\]{}`,\\]/;
+/**
+ * What ends the address an Airtable one is written into, read back from it: what ends an address in text, but a comma,
+ * which a proxy's own parameters may hold (`crop=10,20`).
+ */
+const OUTER_END = /[\s"'<>()[\]{}`\\]/;
+/** A quote, bracket or space as a page or feed escapes it, which ends an address too: any reference but an ampersand's. */
+const ESCAPED_END = /&(?:quot|apos|lt|gt|nbsp|#(?!0*38;)\d+|#x(?!0*26;)[0-9a-f]+);$/i;
 /** A secret's placeholder (`${secret:key}`), which the text pass writes into an address before it is read here. */
-const SECRET_PLACEHOLDER = /^\$\{secret:[^\s{}]*\}$/;
-/** The end of an address's query, up to a parameter's `=`: another address's, which an Airtable one after it is the value of. */
-const QUERY_VALUE_START = /(?:https?:)?\/\/[^\s/?#]+[^\s?#]*\?[^\s#]*=$/i;
+const SECRET_PLACEHOLDER = /\$\{secret:[^\s{}]*\}/g;
 /** How far back an address's query is looked for: a longer one is not read, and the Airtable address is taken whole. */
 const QUERY_LOOKBACK = 4096;
 
 /**
- * Whether the address at `at` is written as another address's query value (`https://proxy.example.com/?url=…`): its
- * own `&` and `#` are then that address's, ending the value (#5650), where one standing alone keeps its whole query.
+ * Whether the address at `at` is written as another address's query value (`https://proxy.example.com/?url=…`, or a
+ * page's own `/resize?url=…`): its own `&` and `#` are then that address's, ending the value (#5650), where one
+ * standing alone keeps its whole query.
  */
 function inQueryValue(text: string, at: number): boolean {
   if (text[at - 1] !== '=') return false;
-  let start = at - 1;
-  while (start > Math.max(0, at - QUERY_LOOKBACK)) {
-    const c = text[start - 1];
+  const near = text.slice(Math.max(0, at - QUERY_LOOKBACK), at);
+  let start = near.length - 1;
+  while (start > 0) {
+    const c = near[start - 1];
+    // A placeholder is read past whole, so its braces end nothing.
     if (c === '}') {
-      const open = text.lastIndexOf('${', start - 1);
-      if (open >= 0 && SECRET_PLACEHOLDER.test(text.slice(open, start))) {
-        start = open;
+      const from = Math.max(0, start - 128);
+      const open = near.slice(from, start).lastIndexOf('${');
+      if (open >= 0 && /^\$\{secret:[^\s{}]*\}$/.test(near.slice(from + open, start))) {
+        start = from + open;
         continue;
       }
     }
-    if (ADDRESS_END.test(c)) break;
+    if (OUTER_END.test(c) || (c === ';' && ESCAPED_END.test(near.slice(Math.max(0, start - 12), start)))) break;
     start--;
   }
-  // Placeholders read as one character each, so their braces end nothing, and an ampersand a page or feed writes by
-  // number (`&#38;`) as one, so its `#` starts no fragment.
-  const before = text
-    .slice(start, at)
-    .replace(/\$\{secret:[^\s{}]*\}/g, 'x')
+  // An ampersand a page or feed writes by number (`&#38;`) read as one, so its `#` starts no fragment: what comes
+  // before must be a path with a query, with no fragment after it.
+  const before = near
+    .slice(start)
+    .replace(SECRET_PLACEHOLDER, 'x')
     .replace(/&#(?:0*38|x0*26);/gi, '&');
-  return QUERY_VALUE_START.test(before);
+  const query = before.indexOf('?');
+  return query > 0 && before.lastIndexOf('/', query) >= 0 && !before.includes('#', query);
 }
 
 /**

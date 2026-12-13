@@ -555,15 +555,33 @@ describe('recording a connected source’s replies', () => {
     expect(keyed.text(`https://proxy.example.com/?key=proxy-key-1234&url=${direct}&width=640`)).toBe(
       `https://proxy.example.com/?key=\${secret:proxy}&url=${standIn}&width=640`
     );
-    // An attribute that is no address's query takes it whole, its query with it.
-    expect(renewed.text(`<img src=${direct}?w=1&h=2>`)).toBe(`<img src=${standIn}>`);
-    // The reply's address asks what the recorded request was asked: the same parameters, the stand-in among them.
-    const proxied = `https://proxy.example.com/?url=${direct}&width=640`;
-    const asked = new URL(renewed.url(proxied));
-    expect(Object.fromEntries(new URL(renewed.text(proxied)).searchParams)).toEqual(
-      Object.fromEntries([...asked.searchParams].map(([k, v]) => [renewed.text(k), renewed.text(v)]))
+    // The proxy's fragment is its own; an ampersand by number before the value is a separator; a comma in its query
+    // and a proxy on the page's own host (a path) are read through.
+    expect(renewed.text(`https://proxy.example.com/?url=${direct}#top`)).toBe(`https://proxy.example.com/?url=${standIn}#top`);
+    expect(renewed.text(`https://proxy.example.com/?w=2&#38;url=${direct}&width=640`)).toBe(
+      `https://proxy.example.com/?w=2&#38;url=${standIn}&width=640`
     );
-    expect(Object.fromEntries(new URL(renewed.text(proxied)).searchParams)).toEqual({ url: standIn, width: '640' });
+    expect(renewed.text(`https://proxy.example.com/?crop=10,20&url=${direct}&width=640`)).toBe(
+      `https://proxy.example.com/?crop=10,20&url=${standIn}&width=640`
+    );
+    expect(renewed.text(`<img src="/resize?url=${direct}&amp;width=640">`)).toBe(`<img src="/resize?url=${standIn}&amp;width=640">`);
+    // An attribute that is no address's query takes it whole, its query with it, and so does one after an escaped
+    // quote and space that end another address before it; an ampersand written by number with a leading zero, as
+    // WordPress writes one, is part of its query.
+    expect(renewed.text(`<img src=${direct}?w=1&h=2>`)).toBe(`<img src=${standIn}>`);
+    expect(renewed.text(`&quot;https://example.com/?q=1&quot;&nbsp;image=${direct}?w=1&grant=opaque`)).toBe(
+      `&quot;https://example.com/?q=1&quot;&nbsp;image=${standIn}`
+    );
+    expect(renewed.text(`${direct}?w=1&#038;h=2`)).toBe(standIn);
+    // The reply's address asks what the recorded request was asked: the same parameters in order, the stand-in among them.
+    const proxied = `https://proxy.example.com/?url=${direct}&width=640&width=320`;
+    const asked = [...new URL(renewed.url(proxied)).searchParams].map(([k, v]) => [renewed.text(k), renewed.text(v)]);
+    expect([...new URL(renewed.text(proxied)).searchParams]).toEqual(asked);
+    expect(asked).toEqual([
+      ['url', standIn],
+      ['width', '640'],
+      ['width', '320']
+    ]);
     expect(renewed.text(`&lt;img src=&quot;${direct}&quot;&gt;`)).toMatch(
       /^&lt;img src=&quot;https:\/\/signed-files\.example\.com\/[0-9a-f]{16}\/photo\.png&quot;&gt;$/
     );

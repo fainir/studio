@@ -519,11 +519,15 @@ describe('PNG text read for the secret check (#5650)', () => {
   });
 
   it('cannot check a text chunk cut short at the end of the file', () => {
+    const before = text('tEXt', 'before');
     for (const type of ['tEXt', 'zTXt', 'iTXt']) {
-      const whole = Buffer.concat([PNG_SIG, IHDR, text('tEXt', 'before'), text(type, 'token-value-that-is-secret')]);
-      // Cut inside its text, inside its checksum, and inside its header after the type.
-      for (const cut of [10, 2, whole.length - (PNG_SIG.length + IHDR.length + text('tEXt', 'before').length) - 9])
-        expect(pngTextValues(whole.subarray(0, whole.length - cut)), `${type} cut by ${cut}`).toBeNull();
+      const last = text(type, 'token-value-that-is-secret');
+      const whole = Buffer.concat([PNG_SIG, IHDR, before, last]);
+      // Cut inside its checksum, inside its text, one byte into its text, and right after its type.
+      for (const kept of [last.length - 2, last.length - 10, 9, 8])
+        expect(pngTextValues(whole.subarray(0, whole.length - last.length + kept)), `${type} with ${kept} bytes kept`).toBeNull();
+      // Its type cut short too: no text chunk is named, and what came before is read.
+      expect(pngTextValues(whole.subarray(0, whole.length - last.length + 7))).toEqual(['Comment\nbefore']);
     }
   });
 
