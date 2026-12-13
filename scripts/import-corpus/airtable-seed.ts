@@ -15,7 +15,7 @@
  * make it again, uploading its pictures from the reference. A restore can be run again after one that stopped partway,
  * or after a delete that failed. tests/import-corpus/airtable/README.md says what Airtable can't hold.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
@@ -46,7 +46,9 @@ type Manifest = {
   pictures: { present: string[]; missing: string[] };
 };
 type AirRecord = { id: string; createdTime: string; fields: Record<string, unknown> };
-type State = { base: string; deleted?: Record<string, unknown> };
+/** The deleted record as `delete` keeps it: its fields, and its attachments by name, in each field's order. */
+type Deleted = { fields: Record<string, unknown>; attachments: Record<string, string[]> };
+type State = { base: string; deleted?: Deleted };
 
 type Command = 'fill' | 'change' | 'delete' | 'restore';
 /** The options each command takes. Any other, or one given twice or without a value, is refused before a request. */
@@ -62,7 +64,7 @@ export function parseArgs(argv: string[]): { command: Command; options: Record<s
     const m = argv[i]!.match(/^--([a-z]+)(?:=(.*))?$/s);
     if (!m || !OPTIONS[command].includes(m[1]!)) return { error: `${command} takes no ${argv[i]}. ${USAGE}` };
     const value = m[2] ?? argv[++i];
-    if (!value || value.startsWith('--')) return { error: `--${m[1]} needs a value.` };
+    if (!value || (m[2] === undefined && value.startsWith('--'))) return { error: `--${m[1]} needs a value.` };
     if (Object.hasOwn(options, m[1]!)) return { error: `--${m[1]} is given twice.` };
     options[m[1]!] = value;
   }
@@ -83,7 +85,11 @@ const state = (seed: Seed): State => {
   if (!/^app[A-Za-z0-9]{14}$/.test(s.base)) throw new Error(`${s.base} isn't an Airtable base ID.`);
   return s;
 };
-const save = (seed: Seed, s: State) => writeFileSync(stateFile(seed), JSON.stringify(s, null, 2));
+/** Writes the state whole or not at all, since it can hold the only copy of a deleted record. */
+const save = (seed: Seed, s: State) => {
+  writeFileSync(`${stateFile(seed)}.tmp`, JSON.stringify(s, null, 2));
+  renameSync(`${stateFile(seed)}.tmp`, stateFile(seed));
+};
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A Web API request with the token, its reply's JSON given the shape `T` the caller knows the endpoint answers with. */
@@ -122,6 +128,7 @@ const TYPE_OF: Record<string, string> = {
 };
 
 const PICTURES = join(REF, 'posts/pictures');
+const manifest = () => JSON.parse(readFileSync(join(REF, 'manifest.json'), 'utf8')) as Manifest;
 
 /** Attaches one picture to a record's attachment field, as Airtable's uploader does, by its bytes. */
 async function attach(seed: Seed, base: string, record: string, field: string, name: string) {
@@ -138,7 +145,8 @@ const CREATE_GAP = 2000;
 
 async function fill(seed: Seed, workspace: string | undefined): Promise<void> {
   if (!workspace || !/^wsp[A-Za-z0-9]{14}$/.test(workspace)) throw new Error('fill needs --workspace <wsp…>.');
-  const manifest = JSON.parse(readFileSync(join(REF, 'manifest.json'), 'utf8')) as Manifest;
+  if (existsSync(stateFile(seed)) && state(seed).deleted) throw new Error(`${DELETED} is deleted from the last base: run restore first.`);
+  const ref = manifest();
   const choices = (names: string[]) => ({ choices: [...new Set(names)].map((name) => ({ name })) });
   const made = await call<{ id: string }>(seed, 'POST', `${API}/meta/bases`, {
     name: 'Import corpus seed',
@@ -156,9 +164,9 @@ async function fill(seed: Seed, workspace: string | undefined): Promise<void> {
           { name: 'Body', type: 'richText' },
           { name: 'Featured image', type: 'multipleAttachments' },
           { name: 'Gallery', type: 'multipleAttachments' },
-          { name: 'Authors', type: 'multipleSelects', options: choices(manifest.authors) },
-          { name: 'Categories', type: 'multipleSelects', options: choices(manifest.categories.map((c) => c.name)) },
-          { name: 'Tags', type: 'multipleSelects', options: choices(manifest.posts.flatMap((p) => p.tags)) }
+          { name: 'Authors', type: 'multipleSelects', options: choices(ref.authors) },
+          { name: 'Categories', type: 'multipleSelects', options: choices(ref.categories.map((c) => c.name)) },
+          { name: 'Tags', type: 'multipleSelects', options: choices(ref.posts.flatMap((p) => p.tags)) }
         ]
       }
     ]
@@ -168,15 +176,15 @@ async function fill(seed: Seed, workspace: string | undefined): Promise<void> {
   console.log(`Made the base ${s.base}, kept in ${stateFile(seed)}.`);
 
   const STATUS: Record<string, string> = { published: 'Published', draft: 'Draft', scheduled: 'Scheduled', private: 'Private' };
-  const present = new Set(manifest.pictures.present);
+  const present = new Set(ref.pictures.present);
   let last = 0;
-  for (const p of manifest.posts) {
+  for (const p of ref.posts) {
     const { front, body } = read(p.file);
     const { markdown, pictures } = toAirtableMarkdown(body);
     const published = p.status === 'published';
-    // One record a request, each in a later second than the one before it, so `createdTime` keeps the manifest's order.
+    // One record a request, each sent two seconds after Airtable answered for the one before it, so each is made in a
+    // later second and `createdTime` keeps the manifest's order.
     await pause(Math.max(0, last + CREATE_GAP - Date.now()));
-    last = Date.now();
     const {
       records: [rec]
     } = await call<{ records: AirRecord[] }>(seed, 'POST', records(s.base), {
@@ -197,6 +205,7 @@ async function fill(seed: Seed, workspace: string | undefined): Promise<void> {
         }
       ]
     });
+    last = Date.now();
     // A missing picture can't be attached: Airtable keeps a copy of every file it is given.
     const featured = front.image ? basename(front.image) : null;
     if (featured && present.has(featured)) await attach(seed, s.base, rec!.id, 'Featured image', featured);
@@ -222,15 +231,10 @@ async function bySlug(seed: Seed, base: string, slug: string): Promise<AirRecord
   return found[0]!;
 }
 
-type Attachment = { filename: string };
-const isAttachments = (v: unknown): v is Attachment[] =>
-  Array.isArray(v) && v.length > 0 && v.every((a) => a && typeof a === 'object' && 'filename' in a && 'url' in a);
-
-/** Attachments as `delete` keeps them: by name alone. */
-const isKeptAttachments = (v: unknown): v is Attachment[] =>
-  Array.isArray(v) &&
-  v.length > 0 &&
-  v.every((a) => a && typeof a === 'object' && Object.keys(a).length === 1 && typeof (a as Attachment).filename === 'string');
+/** The seed's columns: those a record is made with, and those its pictures are uploaded to. */
+const WRITABLE = ['Name', 'Slug', 'Published', 'Status', 'Draft', 'Excerpt', 'Body', 'Authors', 'Categories', 'Tags'];
+const ATTACHMENTS = ['Featured image', 'Gallery'];
+type Attachment = { filename: string; size?: number };
 
 const run: Record<Command, (seed: Seed, options: Record<string, string>) => Promise<void>> = {
   fill: (seed, options) => fill(seed, options.workspace),
@@ -245,13 +249,19 @@ const run: Record<Command, (seed: Seed, options: Record<string, string>) => Prom
     const s = state(seed);
     if (s.deleted) throw new Error(`${DELETED} is deleted already: run restore first.`);
     const r = await bySlug(seed, s.base, DELETED);
-    // Kept first, so it can be made again: a deleted record comes back as a new one, with a new ID. Its attachments are
-    // kept by name, to be uploaded again from the reference pictures, since the signed addresses Airtable gives expire.
-    const kept: Record<string, unknown> = {};
+    // Kept first, so it can be made again: a deleted record comes back as a new one, with a new ID. Its pictures are kept
+    // by name, to be uploaded again from the reference, since the addresses Airtable signs for them expire. Anything the
+    // seed didn't make couldn't be made again, so it is refused before anything is deleted.
+    const present = new Set(manifest().pictures.present);
+    const kept: Deleted = { fields: {}, attachments: {} };
     for (const [k, v] of Object.entries(r.fields)) {
-      if (!isAttachments(v)) kept[k] = v;
-      else if (v.every((a) => existsSync(join(PICTURES, basename(a.filename))))) kept[k] = v.map((a) => ({ filename: a.filename }));
-      else throw new Error(`${DELETED}'s ${k} holds a file that isn't a reference picture, so it couldn't be restored.`);
+      if (WRITABLE.includes(k)) kept.fields[k] = v;
+      else if (ATTACHMENTS.includes(k) && Array.isArray(v)) {
+        for (const a of v as Attachment[])
+          if (!present.has(a.filename) || (a.size !== undefined && a.size !== statSync(join(PICTURES, a.filename)).size))
+            throw new Error(`${DELETED}'s ${k} holds ${a.filename}, which isn't a reference picture, so it couldn't be restored.`);
+        kept.attachments[k] = (v as Attachment[]).map((a) => a.filename);
+      } else throw new Error(`${DELETED} has a ${k} field the seed doesn't make, so it couldn't be restored.`);
     }
     save(seed, { ...s, deleted: kept });
     await call(seed, 'DELETE', `${records(s.base)}/${r.id}`);
@@ -260,15 +270,20 @@ const run: Record<Command, (seed: Seed, options: Record<string, string>) => Prom
   async restore(seed) {
     const s = state(seed);
     if (s.deleted) {
-      const fields = Object.fromEntries(Object.entries(s.deleted).filter(([, v]) => !isKeptAttachments(v)));
       // A delete that failed, or a restore that stopped partway, left the record there: finish it rather than make another.
       const found = await withSlug(seed, s.base, DELETED);
       if (found.length > 1) throw new Error(`${found.length} records have the slug ${DELETED}.`);
-      const rec = found[0] ?? (await call<{ records: AirRecord[] }>(seed, 'POST', records(s.base), { records: [{ fields }] })).records[0]!;
-      for (const [k, v] of Object.entries(s.deleted)) {
-        if (!isKeptAttachments(v)) continue;
-        const has = new Set((Array.isArray(rec.fields[k]) ? (rec.fields[k] as Attachment[]) : []).map((a) => a.filename));
-        for (const a of v) if (!has.has(a.filename)) await attach(seed, s.base, rec.id, k, basename(a.filename));
+      const rec =
+        found[0] ??
+        (await call<{ records: AirRecord[] }>(seed, 'POST', records(s.base), { records: [{ fields: s.deleted.fields }] })).records[0]!;
+      for (const [k, names] of Object.entries(s.deleted.attachments)) {
+        // Each copy it has stands for one it should have; the rest are uploaded.
+        const has = (Array.isArray(rec.fields[k]) ? (rec.fields[k] as Attachment[]) : []).map((a) => a.filename);
+        for (const name of names) {
+          const at = has.indexOf(name);
+          if (at >= 0) has.splice(at, 1);
+          else await attach(seed, s.base, rec.id, k, name);
+        }
       }
       save(seed, { base: s.base });
     }
@@ -296,5 +311,5 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url)))
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)))
   void main(process.argv.slice(2)).then((code) => process.exit(code));

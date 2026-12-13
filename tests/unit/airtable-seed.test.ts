@@ -45,77 +45,114 @@ describe('the Airtable seed', () => {
 
 describe('the Airtable seed’s commands', () => {
   const BASE = 'appTestBase000001';
+  const API = `https://api.airtable.com/v0/${BASE}/Posts`;
   const SIGNED = 'https://v5.airtableusercontent.com/v3/u/signed/beds.jpg';
+  const BEDS = readFileSync(`${REF}/posts/pictures/beds.jpg`);
+  type Row = { id: string; createdTime: string; fields: Record<string, unknown> };
+  type Sent = { method: string; url: string; body: Record<string, unknown> | null; at: number };
   let dir: string;
-  let rows: { id: string; createdTime: string; fields: Record<string, unknown> }[];
-  let requests: { method: string; url: URL; body: Record<string, unknown> | null }[];
+  let rows: Row[];
+  let requests: Sent[];
+  let made: number;
+  /** Requests the fake refuses once, by `METHOD path` prefix, as Airtable failing part way would. */
+  let failOnce: string[];
+  /** A virtual clock: the seed's pauses advance it, and each create takes `createTakes` of it. */
+  let clock: number;
+  let createTakes: number;
 
-  /** Airtable's Web API for one table, kept in `rows`, with the requests it was sent. */
+  /** Airtable's Web API for the one table the seed reads and writes, kept in `rows`, with the requests it was sent. */
   const airtable = async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = init?.method ?? 'GET';
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
-    requests.push({ method, url, body });
-    const reply = (json: unknown) => new Response(JSON.stringify(json), { status: 200 });
-    const upload = url.pathname.match(/^\/v0\/app\w+\/(rec\w+)\/([^/]+)\/uploadAttachment$/);
-    if (upload) {
-      const row = rows.find((r) => r.id === upload[1])!;
-      const field = decodeURIComponent(upload[2]!);
-      row.fields[field] = [...((row.fields[field] as unknown[]) ?? []), { id: 'attNew', url: SIGNED, filename: body!.filename }];
-      return reply({ id: row.id, fields: row.fields });
+    requests.push({ method, url: url.href, body, at: clock });
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer patTest');
+    const reply = (json: unknown, status = 200) => new Response(JSON.stringify(json), { status });
+    const fail = failOnce.findIndex((f) => `${method} ${url.pathname}`.startsWith(f));
+    if (fail >= 0) {
+      failOnce.splice(fail, 1);
+      return reply({ error: { type: 'SERVER_ERROR' } }, 503);
     }
-    if (method === 'GET') {
-      const slug = url.searchParams.get('filterByFormula')!.match(/^\{Slug\} = '(.*)'$/)![1];
+    const row = (id: string) => rows.find((r) => r.id === id) ?? expect.fail(`No record ${id}`);
+    const upload = url.href.match(/^https:\/\/content\.airtable\.com\/v0\/appTestBase000001\/(rec\w+)\/([^/]+)\/uploadAttachment$/);
+    if (upload && method === 'POST') {
+      const r = row(upload[1]!);
+      const field = decodeURIComponent(upload[2]!);
+      expect(['Featured image', 'Gallery']).toContain(field);
+      const size = Buffer.from(String(body!.file), 'base64').length;
+      r.fields[field] = [...((r.fields[field] as unknown[]) ?? []), { id: `att${++made}`, url: SIGNED, filename: body!.filename, size }];
+      return reply({ id: r.id, fields: r.fields });
+    }
+    if (url.href === 'https://api.airtable.com/v0/meta/bases' && method === 'POST') return reply({ id: BASE });
+    if (`${url.origin}${url.pathname}` === API && method === 'GET') {
+      const slug = url.searchParams.get('filterByFormula')!.match(/^\{Slug\} = '([\w-]+)'$/)![1];
       return reply({ records: rows.filter((r) => r.fields.Slug === slug) });
     }
-    if (method === 'POST') {
-      const made = (body!.records as { fields: Record<string, unknown> }[]).map((r, i) => ({
-        id: `recMade${rows.length + i}`,
-        createdTime: '2026-12-13T15:05:02.000Z',
+    if (url.href === API && method === 'POST') {
+      clock += createTakes;
+      const created = (body!.records as { fields: Record<string, unknown> }[]).map((r) => ({
+        id: `recMade${++made}`,
+        createdTime: new Date(clock).toISOString(),
         fields: { ...r.fields }
       }));
-      rows.push(...made);
-      return reply({ records: made });
+      rows.push(...created);
+      return reply({ records: created });
     }
-    if (method === 'PATCH') {
-      for (const r of body!.records as { id: string; fields: Record<string, unknown> }[])
-        Object.assign(rows.find((x) => x.id === r.id)!.fields, r.fields);
+    if (url.href === API && method === 'PATCH') {
+      for (const r of body!.records as { id: string; fields: Record<string, unknown> }[]) Object.assign(row(r.id).fields, r.fields);
       return reply({ records: [] });
     }
-    if (method === 'DELETE') {
-      rows = rows.filter((r) => !url.pathname.endsWith(`/${r.id}`));
-      return reply({ deleted: true });
+    const del = url.href.match(/^https:\/\/api\.airtable\.com\/v0\/appTestBase000001\/Posts\/(rec\w+)$/);
+    if (del && method === 'DELETE') {
+      row(del[1]!);
+      rows = rows.filter((r) => r.id !== del[1]);
+      return reply({ id: del[1], deleted: true });
     }
-    throw new Error(`Unexpected ${method} ${url.href}`);
+    return expect.fail(`Unexpected ${method} ${url.href}`);
   };
   const fetchSpy = vi.fn(airtable);
   const savedState = () => JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')) as Record<string, unknown>;
+  const keep = (deleted: unknown) => writeFileSync(join(dir, 'state.json'), JSON.stringify({ base: BASE, deleted }));
   const harvest = () => rows.filter((r) => r.fields.Slug === 'harvest-supper');
-  const creates = () => requests.filter((r) => r.method === 'POST' && r.url.pathname === `/v0/${BASE}/Posts`);
-  const uploads = () => requests.filter((r) => r.url.pathname.endsWith('/uploadAttachment'));
+  const sent = (method: string, prefix: string) => requests.filter((r) => r.method === method && r.url.startsWith(prefix));
+  const creates = () => sent('POST', API).filter((r) => r.url === API);
+  const uploads = () => sent('POST', 'https://content.airtable.com/');
+  const KEPT = {
+    fields: { Name: 'Harvest supper', Slug: 'harvest-supper', Status: 'Published' },
+    attachments: { Gallery: ['beds.jpg', 'beds.jpg'] }
+  };
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'airtable-seed-'));
     writeFileSync(join(dir, 'token'), 'patTest', { mode: 0o600 });
     writeFileSync(join(dir, 'state.json'), JSON.stringify({ base: BASE }));
     requests = [];
+    failOnce = [];
+    made = 0;
+    clock = 1_000_000;
+    createTakes = 0;
+    const beds = (id: string) => ({ id, url: SIGNED, filename: 'beds.jpg', size: BEDS.length, type: 'image/jpeg' });
     rows = [
-      { id: 'recCompost', createdTime: '2026-12-13T15:05:00.000Z', fields: { Name: 'The compost heap (updated)', Slug: 'compost-heap' } },
+      {
+        id: 'recCompost',
+        createdTime: '2026-12-13T15:05:00.000Z',
+        fields: { Name: 'The compost heap (updated)', Slug: 'compost-heap', Status: 'Published' }
+      },
       {
         id: 'recHarvest',
         createdTime: '2026-12-13T15:05:01.000Z',
-        fields: {
-          Name: 'Harvest supper',
-          Slug: 'harvest-supper',
-          Status: 'Published',
-          Gallery: [{ id: 'attOld', url: SIGNED, filename: 'beds.jpg', size: 268, type: 'image/jpeg' }]
-        }
+        fields: { ...KEPT.fields, Gallery: [beds('attOld1'), beds('attOld2')] }
       }
     ];
     fetchSpy.mockClear();
     vi.stubGlobal('fetch', fetchSpy);
-    // The seed pauses between requests to stay under Airtable's rate limit; the fake has none.
-    vi.stubGlobal('setTimeout', (fn: () => void) => (queueMicrotask(fn), 0));
+    // The seed pauses between requests to stay under Airtable's rate limit: on the virtual clock, at once.
+    vi.stubGlobal('setTimeout', (fn: () => void, ms = 0) => {
+      clock += ms;
+      queueMicrotask(fn);
+      return 0;
+    });
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -127,6 +164,7 @@ describe('the Airtable seed’s commands', () => {
 
   it('refuses an option it doesn’t take, or one without a value, before any request', async () => {
     expect(parseArgs(['delete', '--state=/elsewhere'])).toEqual({ command: 'delete', options: { state: '/elsewhere' } });
+    expect(parseArgs(['delete', '--state=--odd'])).toEqual({ command: 'delete', options: { state: '--odd' } });
     expect(parseArgs(['fill', '--workspace', 'wspA', '--state', 'b'])).toEqual({
       command: 'fill',
       options: { workspace: 'wspA', state: 'b' }
@@ -137,6 +175,8 @@ describe('the Airtable seed’s commands', () => {
       ['delete', '--state='],
       ['delete', '--state', '--state', dir],
       ['delete', '--state', dir, '--state', dir],
+      ['delete', '--workspace=wspA', '--state', dir],
+      ['restore', '--workspace', 'wspA', '--state', dir],
       ['change', '--workspace', 'wspA'],
       ['delete', dir],
       ['remove']
@@ -147,63 +187,150 @@ describe('the Airtable seed’s commands', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('keeps the deleted record’s attachments by name, never by the address Airtable signed', async () => {
+  it('keeps the deleted record’s fields, and its pictures by name, never by the address Airtable signed', async () => {
     expect(await main(['delete', `--state=${dir}`])).toBe(0);
     expect(harvest()).toEqual([]);
-    expect(savedState().deleted).toEqual({
-      Name: 'Harvest supper',
-      Slug: 'harvest-supper',
-      Status: 'Published',
-      Gallery: [{ filename: 'beds.jpg' }]
-    });
+    expect(savedState().deleted).toEqual(KEPT);
     expect(readFileSync(join(dir, 'state.json'), 'utf8')).not.toContain('airtableusercontent');
-    // Deleting again before a restore would lose what was kept.
+    // Deleting again before a restore would replace what was kept, so it is refused before any request.
+    requests = [];
     expect(await main(['delete', '--state', dir])).toBe(1);
+    expect(requests).toEqual([]);
+    expect(savedState().deleted).toEqual(KEPT);
   });
 
-  it('refuses to delete a record holding a file it couldn’t upload again', async () => {
-    harvest()[0]!.fields.Gallery = [{ id: 'attOther', url: SIGNED, filename: 'holiday.jpg' }];
-    expect(await main(['delete', '--state', dir])).toBe(1);
-    expect(harvest()).toHaveLength(1);
-    expect(savedState().deleted).toBeUndefined();
+  it('refuses to delete a record holding anything it couldn’t make again', async () => {
+    const other = (a: Record<string, unknown>) => ({ id: 'attOther', url: SIGNED, filename: 'beds.jpg', size: BEDS.length, ...a });
+    for (const fields of [
+      { Gallery: [other({ filename: 'holiday.jpg' })] },
+      // A file of the pictures folder that isn't a picture, and a different picture with a reference picture's name.
+      { Gallery: [other({ filename: 'make.mjs' })] },
+      { 'Featured image': [other({ size: BEDS.length + 1 })] },
+      // A column the seed doesn't make, such as a lookup of another table's attachments.
+      { 'Photos (from Gardens)': [other({})] }
+    ]) {
+      harvest()[0]!.fields = { ...KEPT.fields, ...fields };
+      requests = [];
+      expect(await main(['delete', '--state', dir]), JSON.stringify(fields)).toBe(1);
+      expect(sent('DELETE', API), JSON.stringify(fields)).toEqual([]);
+      expect(savedState().deleted).toBeUndefined();
+    }
   });
 
   it('restores the deleted record with its pictures uploaded from the reference, and the changed title', async () => {
     expect(await main(['delete', '--state', dir])).toBe(0);
     requests = [];
     expect(await main(['restore', '--state', dir])).toBe(0);
-    expect(creates()).toHaveLength(1);
-    expect(creates()[0]!.body).toEqual({ records: [{ fields: { Name: 'Harvest supper', Slug: 'harvest-supper', Status: 'Published' } }] });
-    expect(uploads().map((r) => [r.url.pathname.split('/').at(-2), r.body!.filename])).toEqual([['Gallery', 'beds.jpg']]);
-    expect(uploads()[0]!.body!.file).toBe(readFileSync('tests/import-corpus/reference/posts/pictures/beds.jpg').toString('base64'));
-    expect(harvest()).toHaveLength(1);
-    expect(rows.find((r) => r.id === 'recCompost')!.fields.Name).toBe('The compost heap');
+    expect(creates().map((r) => r.body)).toEqual([{ records: [{ fields: KEPT.fields }] }]);
+    const [restored] = harvest();
+    expect(restored!.id).toBe('recMade1');
+    const upload = {
+      method: 'POST',
+      url: `https://content.airtable.com/v0/${BASE}/recMade1/Gallery/uploadAttachment`,
+      body: { contentType: 'image/jpeg', file: BEDS.toString('base64'), filename: 'beds.jpg' }
+    };
+    expect(uploads().map(({ method, url, body }) => ({ method, url, body }))).toEqual([upload, upload]);
+    expect((restored!.fields.Gallery as { filename: string }[]).map((a) => a.filename)).toEqual(['beds.jpg', 'beds.jpg']);
+    expect(sent('PATCH', API).map((r) => r.body)).toEqual([{ records: [{ id: 'recCompost', fields: { Name: 'The compost heap' } }] }]);
+    expect(rows.find((r) => r.id === 'recCompost')!.fields).toEqual({
+      Name: 'The compost heap',
+      Slug: 'compost-heap',
+      Status: 'Published'
+    });
     expect(savedState()).toEqual({ base: BASE });
   });
 
-  it('makes no second record when the delete failed, or the restore stopped before its uploads', async () => {
-    // The delete kept the record, then Airtable refused to delete it.
-    writeFileSync(
-      join(dir, 'state.json'),
-      JSON.stringify({ base: BASE, deleted: { Name: 'Harvest supper', Slug: 'harvest-supper', Gallery: [{ filename: 'beds.jpg' }] } })
-    );
-    expect(await main(['restore', '--state', dir])).toBe(0);
-    expect(creates()).toEqual([]);
-    expect(uploads()).toEqual([]);
-    expect(harvest()).toHaveLength(1);
-    expect(savedState()).toEqual({ base: BASE });
+  it('makes no second record when the delete failed', async () => {
+    failOnce = [`DELETE /v0/${BASE}/Posts/`];
+    expect(await main(['delete', '--state', dir])).toBe(1);
+    expect(harvest().map((r) => r.id)).toEqual(['recHarvest']);
+    expect(savedState().deleted).toEqual(KEPT);
 
-    // A restore made the record and stopped before uploading its picture.
-    harvest()[0]!.fields.Gallery = undefined;
-    writeFileSync(
-      join(dir, 'state.json'),
-      JSON.stringify({ base: BASE, deleted: { Name: 'Harvest supper', Slug: 'harvest-supper', Gallery: [{ filename: 'beds.jpg' }] } })
-    );
     requests = [];
     expect(await main(['restore', '--state', dir])).toBe(0);
     expect(creates()).toEqual([]);
-    expect(uploads().map((r) => r.body!.filename)).toEqual(['beds.jpg']);
-    expect(harvest()).toHaveLength(1);
+    expect(uploads()).toEqual([]);
+    expect(harvest().map((r) => r.id)).toEqual(['recHarvest']);
+    expect(savedState()).toEqual({ base: BASE });
+  });
+
+  it('finishes the record a restore made when it stopped part way through its pictures', async () => {
+    rows = rows.filter((r) => r.id !== 'recHarvest');
+    keep(KEPT);
+    failOnce = ['POST /v0/appTestBase000001/recMade1/Gallery/uploadAttachment'];
+    // The first picture is refused, as if the restore had stopped after making the record.
+    expect(await main(['restore', '--state', dir])).toBe(1);
+    expect(harvest().map((r) => r.id)).toEqual(['recMade1']);
+    expect(savedState().deleted).toEqual(KEPT);
+
+    // Then one of its two pictures went up before the next restore stopped.
+    harvest()[0]!.fields.Gallery = [{ id: 'attOne', url: SIGNED, filename: 'beds.jpg', size: BEDS.length }];
+
+    requests = [];
+    expect(await main(['restore', '--state', dir])).toBe(0);
+    expect(creates()).toEqual([]);
+    expect(uploads().map((r) => r.url)).toEqual([`https://content.airtable.com/v0/${BASE}/recMade1/Gallery/uploadAttachment`]);
+    expect(harvest().map((r) => r.id)).toEqual(['recMade1']);
+    expect((harvest()[0]!.fields.Gallery as unknown[]).length).toBe(2);
+    expect(savedState()).toEqual({ base: BASE });
+  });
+
+  it('refuses to fill a new base while the last one’s deleted record waits to be restored', async () => {
+    keep(KEPT);
+    expect(await main(['fill', '--workspace', 'wspTestSpace00001', '--state', dir])).toBe(1);
+    expect(requests).toEqual([]);
+    expect(savedState().deleted).toEqual(KEPT);
+  });
+
+  it('fills a base with every post in the manifest’s order, each made two seconds after the last one answered', async () => {
+    rows = [];
+    createTakes = 1500;
+    expect(await main(['fill', '--workspace', 'wspTestSpace00001', '--state', dir])).toBe(0);
+    expect(savedState()).toEqual({ base: BASE });
+
+    const base = sent('POST', 'https://api.airtable.com/v0/meta/bases')[0]!.body as {
+      workspaceId: string;
+      tables: { name: string; fields: { name: string; type: string }[] }[];
+    };
+    expect(base.workspaceId).toBe('wspTestSpace00001');
+    expect(base.tables.map((t) => t.name)).toEqual(['Posts']);
+    expect(base.tables[0]!.fields.map((f) => `${f.name}: ${f.type}`)).toEqual([
+      'Name: singleLineText',
+      'Slug: singleLineText',
+      'Published: date',
+      'Status: singleSelect',
+      'Draft: checkbox',
+      'Excerpt: multilineText',
+      'Body: richText',
+      'Featured image: multipleAttachments',
+      'Gallery: multipleAttachments',
+      'Authors: multipleSelects',
+      'Categories: multipleSelects',
+      'Tags: multipleSelects'
+    ]);
+
+    // One record a request, in the manifest's order, each sent two seconds after the one before was answered.
+    const made = creates();
+    expect(made.map((r) => (r.body!.records as { fields: { Slug: string } }[]).map((x) => x.fields.Slug))).toEqual(
+      manifest.posts.map((p) => [p.slug])
+    );
+    for (let i = 1; i < made.length; i++) expect(made[i]!.at - (made[i - 1]!.at + createTakes), `create ${i}`).toBeGreaterThanOrEqual(2000);
+    expect(new Set(rows.map((r) => r.createdTime.slice(0, 19))).size).toBe(manifest.posts.length);
+
+    for (const p of manifest.posts) {
+      const r = rows.find((x) => x.fields.Slug === p.slug)!;
+      expect(r.fields.Draft, p.slug).toBe(p.status === 'published' ? undefined : true);
+      expect(r.fields.Body, p.slug).toBe(toAirtableMarkdown(body(p.file)).markdown);
+      // Every picture the post shows is attached, the missing one aside, which the reference names.
+      const shown = toAirtableMarkdown(body(p.file)).pictures.map((src) => basename(src));
+      const gallery = ((r.fields.Gallery as { filename: string }[]) ?? []).map((a) => a.filename);
+      expect(gallery, p.slug).toEqual(shown.filter((name) => !manifest.pictures.missing.includes(name)));
+    }
+    // The featured pictures as the recording has them: the missing one can't be attached.
+    const featured = rows.filter((r) => r.fields['Featured image']).map((r) => r.fields.Slug);
+    const recordedFeatured = recorded.filter((r) => (r.fields as Record<string, unknown>)['Featured image']).map((r) => r.fields.Slug);
+    expect(featured.sort()).toEqual(recordedFeatured.sort());
+    expect(featured.length).toBeGreaterThan(0);
   });
 
   it('writes a slug into its formula as a string Airtable reads back to the slug', () => {
@@ -211,5 +338,6 @@ describe('the Airtable seed’s commands', () => {
     expect(slugFormula("it's")).toBe("{Slug} = 'it\\'s'");
     expect(slugFormula('a\\')).toBe("{Slug} = 'a\\\\'");
     expect(slugFormula("a\\'b")).toBe("{Slug} = 'a\\\\\\'b'");
+    expect(slugFormula("x'y'z\\\\")).toBe("{Slug} = 'x\\'y\\'z\\\\\\\\'");
   });
 });

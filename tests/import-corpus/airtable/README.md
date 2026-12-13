@@ -38,7 +38,9 @@ The reference posts (`../reference/`) in an Airtable base, the source the Airtab
      --captures baseline,changed,deleted
    ```
 
-   When it asks for the `changed` capture, run `airtable-seed.ts change`, which adds "(updated)" to `compost-heap`'s Name. When it asks for the `deleted` capture, run `airtable-seed.ts delete`, which deletes `harvest-supper`'s record. Afterwards, `airtable-seed.ts restore` puts both back. A deleted record comes back as a new one, with a new ID, and its pictures are uploaded again from the reference. A restore that stops partway, or follows a delete that failed, can be run again: it finishes the record that's there rather than making another.
+   `blog/` is already there, so a trial recording names another set. Recording `blog` again takes `--force`, which replaces the whole folder: the hand-made variants below are then made again from the new baseline, and the record IDs in `../manifest.json` brought up to date.
+
+   When it asks for the `changed` capture, run `npx tsx scripts/import-corpus/airtable-seed.ts change`, which adds "(updated)" to `compost-heap`'s Name. When it asks for the `deleted` capture, run `airtable-seed.ts delete`, which deletes `harvest-supper`'s record. It refuses a record holding anything the seed didn't make, which it couldn't make again. Afterwards, `airtable-seed.ts restore` puts both back. A deleted record comes back as a new one, with a new ID, and its pictures are uploaded again from the reference. A restore that stops partway, or follows a delete that failed, can be run again: it finishes the record that's there rather than making another.
 
 4. Delete the token, and delete `.tmp/airtable-seed/`.
 
@@ -47,9 +49,9 @@ The reference posts (`../reference/`) in an Airtable base, the source the Airtab
 `blog/` is the Posts table's records, with its entry `airtable/blog` in `../manifest.json`'s replays. The base's ID is written as `appHillsideNote01`, and each attachment's signed address as a stand-in on `signed-files.example.com`, the same one for an attachment however often Airtable signs it.
 
 - `baseline`, `changed` and `deleted` are what Airtable answered: all 15 records, the 3 that aren't published with their Draft box ticked, and the two featured pictures, each a two-pixel placeholder. Then `compost-heap` renamed, then `harvest-supper` deleted, which a sync unpublishes.
-- The records were made a quarter of a second apart, before the fill spaced them out, so three pairs share a `createdTime` and a sync reads each pair in the order of its IDs, which isn't always the manifest's.
+- The records were made a quarter of a second apart, before the fill spaced them out, so three pairs share a `createdTime` and a sync reads each pair in the order of its IDs. That turns one pair round: `harvest-supper` comes before `garden-notes-arabic`, where the manifest has it after.
 - The polytunnel post has no featured image: Airtable keeps a copy of every file it is given, so an attachment can't go missing as a link to a deleted file does.
-- The Gallery holds the pictures each post shows in its text, the SVG logo and the HEIC seed packet among them. A sync doesn't fill a gallery yet, so the mapping leaves it out, and the replay never fetches them.
+- The Gallery holds the pictures each post shows in its text, the SVG logo and the HEIC seed packet among them, but not the missing one. A sync doesn't fill a gallery yet, so the mapping leaves it out, and the replay never fetches them.
 - `repeat`, `empty` and `field-type` were made by hand from the baseline. Airtable's reply is a page of records with no count:
   - `repeat`: the page with `compost-heap` twice. It's refused as the records changing while they were read.
   - `empty`: a page with no records. Nothing says how many there should be, so the 12 published posts are unpublished, as a table emptied on purpose would be, and the 3 drafts are kept as they are.
