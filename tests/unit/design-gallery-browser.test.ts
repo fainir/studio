@@ -30,13 +30,17 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   `import { DesignGallery, DesignPreview, scrollingAncestor } from ${renderer('components/DesignGallery')};`,
+  `import { useDesignGrid } from ${renderer('components/DesignGrid')};`,
   `import { useDesignGallery } from ${renderer('lib/design-gallery-state')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { searchProjectDesigns } from ${JSON.stringify(resolve('src/catalogue/design-search'))};`,
+  'window.__search = (...args) => searchProjectDesigns(window.__view, window.__packs, ...args);',
   'registerPacks(window.__packs);',
   "useStore.setState({ packs: { ready: true, refused: [], userDir: '' } });",
   'window.__scrollingAncestor = scrollingAncestor;',
   'function Host() {',
   '  const g = useDesignGallery();',
+  '  const grid = useDesignGrid();',
   '  const searchRef = useRef(null);',
   '  const headingRef = useRef(null);',
   '  const [open, setOpen] = useState(false);',
@@ -54,7 +58,7 @@ const ENTRY = [
   '      }));',
   '  }',
   "  return h('main', { className: 'host' }, h(DesignGallery, {",
-  '    designs: g.designs, found: g.found, types: g.types, type: g.type, onType: g.setType, query: g.query, onQuery: g.setQuery,',
+  '    grid, searching: g.searching, designs: g.designs, found: g.found, types: g.types, type: g.type, onType: g.setType, query: g.query, onQuery: g.setQuery,',
   '    themes: g.filterThemes, theme: g.theme, onTheme: g.setTheme, controls: g.controls,',
   '    notice: g.notice, onRetry: g.retry, onInstallFile: () => void g.installFromFile(), installing: g.installing,',
   '    noneInstalled: g.noneInstalled, searchRef,',
@@ -76,6 +80,7 @@ const BRIDGE = `
   const answer = (path, args) => {
     switch (path) {
       case 'app.info': return { dev: !!window.__showcase };
+      case 'app.searchDesigns': return window.__search(...args);
       case 'app.themeCatalogue':
         return window.__holdView ? new Promise((done) => { window.__releaseView = () => done(window.__view); }) : window.__view;
       case 'app.checkThemeCatalogue': return window.__view;

@@ -58,6 +58,7 @@ import type { DesignSort } from '../lib/design-order';
 import type { StyleFont } from '@catalogue/site-look';
 import { formatBytes } from '../lib/storage';
 import { useI18n } from '../lib/i18n';
+import { DesignGrid, useDesignGrid } from './DesignGrid';
 import { DisclosureMark } from './Disclosure';
 import {
   catalogueVariation,
@@ -331,6 +332,63 @@ export function galleryStart(within: ParentNode | null | undefined): HTMLElement
   );
 }
 
+/** Restore a gallery's focus, including a card outside the first rows drawn on the way back from its preview. */
+export function focusGallery(
+  root: HTMLElement | null,
+  body: HTMLElement | null,
+  grid: ReturnType<typeof useDesignGrid>,
+  back: { key: string; scroll: number | null } | null,
+  block: ScrollLogicalPosition = 'nearest'
+) {
+  const start = galleryStart(root);
+  if (!back || !root) {
+    start?.focus();
+    return;
+  }
+  const selector = `.design-card[data-design="${CSS.escape(back.key)}"]`;
+  const focus = () => {
+    const card = root.querySelector<HTMLElement>(selector);
+    (card ?? start)?.focus({ preventScroll: !!card && (back.scroll !== null || block === 'center') });
+    // A changed list or a different design chosen in the preview may put the card outside the restored view.
+    card?.scrollIntoView({ block });
+  };
+  // Home continues at a card near the start. Focus it as soon as it is drawn, before a check can refresh the list.
+  const busy = () => root.querySelector('.np-gallery[aria-busy="true"]');
+  if (!busy() && (!grid.reveal.current || (back.scroll === null && root.querySelector(selector)))) {
+    if (body && back.scroll !== null) body.scrollTop = back.scroll;
+    focus();
+    return;
+  }
+  // Keep focus inside the dialog until the requested row is available.
+  start?.focus({ preventScroll: true });
+  // A catalogue check may be repeating the search under the preview. Its old cards are inert. Wait for the
+  // results and their first layout before revealing a row, unless the person moved on in the meantime.
+  let frame: number;
+  const cancel = () => {
+    cancelAnimationFrame(frame);
+    if (grid.afterSearch.current === restore) grid.afterSearch.current = null;
+    start?.removeEventListener('input', cancel);
+  };
+  const restore = () => {
+    grid.afterSearch.current = null;
+    frame = requestAnimationFrame(() => {
+      if (busy()) {
+        grid.afterSearch.current = restore;
+        return;
+      }
+      start?.removeEventListener('input', cancel);
+      const at = root.ownerDocument.activeElement;
+      if (at && at !== root.ownerDocument.body && at !== start && !at.matches('.np-gallery')) return;
+      if (grid.reveal.current) grid.reveal.current(back.key, back.scroll);
+      else if (body && back.scroll !== null) body.scrollTop = back.scroll;
+      focus();
+    });
+  };
+  start?.addEventListener('input', cancel);
+  restore();
+  return cancel;
+}
+
 /**
  * A design's styles on a showcase card: the kit's own first, then its theme's other style variations, each by its
  * colours, named for a screen reader.
@@ -577,6 +635,8 @@ function KindsRow({ count, children, select }: { count: number; children: ReactN
  * the designs (the Themes view, #5149) passes `sort` and the designs `found` in its order; `fresh` marks the New ones.
  */
 export function DesignGallery({
+  grid,
+  searching,
   designs,
   found,
   types,
@@ -602,6 +662,8 @@ export function DesignGallery({
   fresh,
   kindsRow = false
 }: {
+  grid: ReturnType<typeof useDesignGrid>;
+  searching: boolean;
   designs: readonly Design[];
   found: readonly Design[];
   /** The kinds of site that narrow the designs. */
@@ -640,6 +702,13 @@ export function DesignGallery({
   const localLabel = useI18n('settings').t('downloads.localOnly');
   const uid = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    scroller.current = scrollingAncestor(rootRef.current);
+  }, []);
+  useLayoutEffect(() => {
+    if (!searching) grid.afterSearch.current?.();
+  }, [grid, searching]);
   const filtered = !!type || !!theme || !!query.trim();
   // Once the designs have been narrowed, how many are found is said every time it changes, Show all designs included,
   // so taking a filter away is heard as well as putting one on.
@@ -650,7 +719,7 @@ export function DesignGallery({
   // A sort is offered only where there is a grid to order and more than one way to order it: a showcase of a few is
   // read at a glance, in the order it is offered.
   const sorting = !showcase && !!sort && sort.options.length > 1;
-  const marks = designMarks(found, fresh);
+  const marks = useMemo(() => designMarks(found, fresh), [found, fresh]);
   const themeName = theme ? themes.find((th) => th.id === theme)?.name : undefined;
   const clear = () => {
     onQuery('');
@@ -718,6 +787,7 @@ export function DesignGallery({
   return (
     <div
       className="np-gallery"
+      aria-busy={searching || undefined}
       ref={rootRef}
       data-layout={controls.layout}
       data-loading={notice ? undefined : ''}
@@ -864,59 +934,69 @@ export function DesignGallery({
         empty={designs.length === 0}
       />
       <div className="sr-only" role="status">
-        {notice && narrowed ? (found.length === 1 ? '1 design found.' : `${found.length} designs found.`) : ''}
+        {notice && narrowed && !searching ? (found.length === 1 ? '1 design found.' : `${found.length} designs found.`) : ''}
       </div>
       <span className="sr-only" id={`${uid}-opens-preview`}>
         {t('designs.opensPreview')}
       </span>
       {found.length > 0 ? (
-        <ul className="design-grid" id={`${uid}-designs`} aria-label="Designs" data-layout={controls.layout}>
-          {found.map((d, i) => (
-            <li key={d.key}>
-              <DesignCard
-                theme={d.theme}
-                starter={d.kit.id}
-                variation={d.kit.variation}
-                className="design-card"
-                data-design={d.key}
-                aria-labelledby={`${uid}-${i}-name`}
-                aria-describedby={[
-                  marks.fresh && fresh?.has(d.key) ? `${uid}-${i}-new` : '',
-                  `${uid}-${i}-theme`,
-                  showcase ? `${uid}-${i}-about ${uid}-${i}-styles` : '',
-                  // The visible Preview cue is hidden from a screen reader, so what a card does is said as Home's cards say it.
-                  `${uid}-opens-preview`
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                onClick={() => onOpen(d)}
-                // A key held down on what focus came from (Show all designs) doesn't open the card focus moved to.
-                onKeyDown={(e) => {
-                  if (e.repeat && e.key === 'Enter') e.preventDefault();
-                }}
-              >
-                {marks.fresh && fresh?.has(d.key) && <CoverNew id={`${uid}-${i}-new`} />}
-                <span className="design-copy">
-                  {/* What a click does, beside the name, as Home's cards say it: a card opens a preview, it makes nothing. */}
-                  <span className="design-name-row">
-                    <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} />
-                    <span className="design-go" aria-hidden="true">
-                      <span className="design-go-label">{t('designs.preview')}</span>
-                      <ArrowRight />
-                    </span>
+        <DesignGrid
+          grid={grid}
+          searching={searching}
+          scroller={scroller}
+          designs={found}
+          layoutKey={JSON.stringify([query, type, theme, sort?.value, localFilter?.active])}
+          layout={controls.layout}
+          id={`${uid}-designs`}
+        >
+          {(d, i) => (
+            <DesignCard
+              theme={d.theme}
+              starter={d.kit.id}
+              variation={d.kit.variation}
+              className="design-card"
+              data-design={d.key}
+              aria-labelledby={`${uid}-${i}-name`}
+              aria-describedby={[
+                marks.fresh && fresh?.has(d.key) ? `${uid}-${i}-new` : '',
+                `${uid}-${i}-theme`,
+                showcase ? `${uid}-${i}-about ${uid}-${i}-styles` : '',
+                // The visible Preview cue is hidden from a screen reader, so what a card does is said as Home's cards say it.
+                `${uid}-opens-preview`
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              onClick={() => onOpen(d)}
+              // A key held down on what focus came from (Show all designs) doesn't open the card focus moved to.
+              onKeyDown={(e) => {
+                if (e.repeat && e.key === 'Enter') e.preventDefault();
+              }}
+            >
+              {marks.fresh && fresh?.has(d.key) && <CoverNew id={`${uid}-${i}-new`} />}
+              <span className="design-copy">
+                {/* What a click does, beside the name, as Home's cards say it: a card opens a preview, it makes nothing. */}
+                <span className="design-name-row">
+                  <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} />
+                  <span className="design-go" aria-hidden="true">
+                    <span className="design-go-label">{t('designs.preview')}</span>
+                    <ArrowRight />
                   </span>
-                  <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} mark={marks.installed} pages={d.kit.pages.length} />
-                  {showcase && d.kit.description && (
-                    <span className="design-about" id={`${uid}-${i}-about`}>
-                      {d.kit.description}
-                    </span>
-                  )}
-                  {showcase && <DesignStyles design={d} id={`${uid}-${i}-styles`} />}
                 </span>
-              </DesignCard>
-            </li>
-          ))}
-        </ul>
+                <ThemeLine theme={d.theme} id={`${uid}-${i}-theme`} mark={marks.installed} pages={d.kit.pages.length} />
+                {showcase && d.kit.description && (
+                  <span className="design-about" id={`${uid}-${i}-about`}>
+                    {d.kit.description}
+                  </span>
+                )}
+                {showcase && <DesignStyles design={d} id={`${uid}-${i}-styles`} />}
+              </span>
+            </DesignCard>
+          )}
+        </DesignGrid>
+      ) : searching ? (
+        <p className="np-empty" id={`${uid}-designs`}>
+          Searching designs…
+        </p>
       ) : designs.length > 0 ? (
         // The search and filters control what is here, so it carries the id they name while no design is.
         <div className="np-empty" id={`${uid}-designs`}>

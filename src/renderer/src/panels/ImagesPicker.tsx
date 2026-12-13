@@ -66,7 +66,7 @@ export function pickGridKeys(e: ReactKeyboardEvent<HTMLDivElement>, onMove?: (to
  * with Alt, Command or Control is left alone.
  */
 export function windowedPickKeys(
-  e: ReactKeyboardEvent<HTMLDivElement>,
+  e: ReactKeyboardEvent<HTMLElement>,
   count: number,
   down: number,
   api: RefObject<WindowedGridApi | null>,

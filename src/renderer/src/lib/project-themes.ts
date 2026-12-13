@@ -31,6 +31,7 @@ export function useProjectThemes({ passive = false }: { passive?: boolean } = {}
   checking: boolean;
   retry: () => void;
   revoked: readonly RevokedRelease[];
+  held: string | undefined;
 } {
   // The installed themes change with an install or a removal: the choices are worked out again.
   const packs = useStore((s) => s.packs);
@@ -47,5 +48,5 @@ export function useProjectThemes({ passive = false }: { passive?: boolean } = {}
     () => (view ? projectThemeChoices(view, listThemes(), checking, new Set(held ? [held] : [])) : null),
     [view, packs, checking, held] // eslint-disable-line react-hooks/exhaustive-deps
   );
-  return { themes, view, checking, retry, revoked: view?.revoked ?? NONE };
+  return { themes, view, checking, retry, held, revoked: view?.revoked ?? NONE };
 }

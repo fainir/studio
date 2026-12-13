@@ -85,6 +85,11 @@
     scrollbar-width: thin;
     scrollbar-color: var(--border-control) transparent;
   }
+  /* The search is itself in the sticky tools. Scrolling its caret clear of them on input would move the
+     whole pane back towards the heading, even when the search was already in sight. */
+  .themes-body:has(.np-search input:focus) {
+    scroll-padding-block-start: 0;
+  }
   .themes-content > .np-gallery > .np-gallery-tools {
     container-type: inline-size scroll-state;
     position: sticky;

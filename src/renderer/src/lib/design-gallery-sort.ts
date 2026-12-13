@@ -8,23 +8,21 @@
  * chosen.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { fold } from '@catalogue/theme-catalogue';
-import { rankGallery, type Design } from './design-gallery';
+import { rankGallery, type Design, type GalleryMatches } from './design-gallery';
 import { DESIGN_SORTS, hasDesignDates, sortDesigns, type DesignDiscovery, type DesignSort } from './design-order';
-import { useI18n } from './i18n';
 
 export function useGallerySort({
   designs,
   found,
   discovery,
   checking,
-  query
+  matches
 }: {
   designs: readonly Design[];
   found: readonly Design[];
   discovery: DesignDiscovery;
   checking: boolean;
-  query: string;
+  matches: GalleryMatches | null;
 }) {
   const [chosen, setSort] = useState<DesignSort>('featured');
   const options = useMemo<readonly DesignSort[]>(
@@ -36,11 +34,9 @@ export function useGallerySort({
     if (!checking && gone) setSort('featured');
   }, [checking, gone]);
   const sort = gone ? 'featured' : chosen;
-  const { t } = useI18n('welcome');
   const ordered = useMemo(() => {
-    if (sort !== 'featured') return sortDesigns(found, sort, discovery);
-    const sorted = sortDesigns(found, sort, discovery, { search: fold(query) !== '' });
-    return rankGallery(sorted, query, (id) => t(`siteType.${id}`));
-  }, [found, sort, discovery, query, t]);
+    const sorted = sortDesigns(found, sort, discovery, { search: !!matches });
+    return sort === 'featured' && matches ? rankGallery(sorted, matches) : sorted;
+  }, [found, sort, discovery, matches]);
   return { sort, options, setSort, ordered };
 }

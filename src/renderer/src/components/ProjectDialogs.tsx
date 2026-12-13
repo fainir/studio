@@ -53,12 +53,13 @@ import {
   DesignPreview,
   DesignSummary,
   DownloadBlocked,
-  galleryStart,
+  focusGallery,
   scrollingAncestor,
   THEME_SHELL,
   type PreviewPlace
 } from './DesignGallery';
 import { useGallerySort } from '../lib/design-gallery-sort';
+import { useDesignGrid } from './DesignGrid';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
 import { newDesignKeys } from '../lib/design-order';
 import { useSeenDesigns } from '../lib/design-seen';
@@ -1183,6 +1184,7 @@ function NewProjectForm({
   // has it asked afresh, since a starting point can draw on another theme's layouts.
   // Kept while the window is open, and shared with the Themes view (#5145): lib/starter-refusals.ts.
   const refused = useRefusedStarters();
+  const grid = useDesignGrid();
   const gallery = useDesignGallery({ first: redesign?.themeId, last: redesign ? openTheme : undefined, refused, design });
   // The designs New since the Themes view was last opened, or recently (#5149): marked here too, in the gallery's own
   // order. Only the Themes view records them as seen.
@@ -1225,7 +1227,7 @@ function NewProjectForm({
     found,
     discovery: gallery.discovery,
     checking,
-    query: gallery.query
+    matches: gallery.matches
   });
   // What the author told the startup assistant (#5341), when the design arrived from one of its recommendations and is
   // still the one chosen (a design picked in the gallery since has none), and whether it goes into the project.
@@ -1342,17 +1344,11 @@ function NewProjectForm({
     if (view === 'gallery') {
       const back = returnTo.current;
       returnTo.current = null;
-      if (back && body && back.scroll !== null) body.scrollTop = back.scroll;
-      const card = back ? formRef.current?.querySelector<HTMLElement>(`.design-card[data-design="${CSS.escape(back.key)}"]`) : null;
-      (card ?? galleryStart(formRef.current))?.focus({ preventScroll: !!card && back?.scroll !== null });
-      // A design picked another way had no place in the gallery to go back to, and designs that came or went while its
-      // preview was open moved it: its card is brought into view. One still in sight doesn't move.
-      card?.scrollIntoView({ block: 'nearest' });
-      return;
+      return focusGallery(formRef.current, body, grid, back);
     }
     if (body) body.scrollTop = 0;
     (view === 'preview' ? headingRef : nameRef).current?.focus();
-  }, [shownStep, stage]); // eslint-disable-line react-hooks/exhaustive-deps -- shownStep follows view
+  }, [shownStep, stage, grid]); // eslint-disable-line react-hooks/exhaustive-deps -- shownStep follows view
   // The editor's code loads once a design is chosen and named, so the new project shows as soon as it is made; browsing
   // the gallery never loads it (#5142).
   useEffect(() => {
@@ -1896,6 +1892,8 @@ function NewProjectForm({
             </div>
           )}
           <DesignGallery
+            grid={grid}
+            searching={gallery.searching}
             designs={gallery.designs}
             found={redesign ? found : ordered}
             types={gallery.types}

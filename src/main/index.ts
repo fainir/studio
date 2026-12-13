@@ -216,6 +216,7 @@ import { createStartupChat } from './startup-chat';
 import { MOVED as STARTUP_MODEL_MOVED } from './startup-chat-model';
 import { designCoverTool } from './startup-cover-tool';
 import { designInventory } from '@catalogue/design-inventory';
+import { searchProjectDesigns } from '@catalogue/design-search';
 import type { PersonalizeRequest, PersonalizeResult } from '@shared/personalize';
 import { AI_OFF_MESSAGE, DESCRIBER_MODELS, describerDestination, type Describer } from '@agent/describe-image';
 import { setSiteIconRenderer } from './project/site-icons';
@@ -2235,6 +2236,10 @@ function registerIpc() {
   handle('app:catalogue', () => installedCatalogue());
   // The themes the catalogue offers (#4985), from the index verified last: never waits for the network.
   handle('app:themeCatalogue', () => themeCatalogueService().view());
+  handle('app:searchDesigns', async (query, typeLabels, scope, held) => {
+    const { view, installed } = await startupDesigns();
+    return searchProjectDesigns(view, installed, query, typeLabels, scope, held);
+  });
   // Checked again now (#4991): a picker's Try again. Joins a check under way, and fetches nothing in a launch that can't.
   handle('app:checkThemeCatalogue', async () => {
     const service = themeCatalogueService();

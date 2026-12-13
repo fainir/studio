@@ -5,6 +5,8 @@
  * has shown (design-seen.ts).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { searchDesigns } from '@catalogue/design-search';
+import { SITE_TYPES } from '@catalogue/content';
 import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
 import { PACK_FORMAT } from '@catalogue/pack';
@@ -14,7 +16,9 @@ import {
   designKey,
   designThemes,
   filterGallery,
+  galleryMatches,
   galleryDesigns,
+  galleryThemes,
   rankGallery,
   type Design
 } from '../../src/renderer/src/lib/design-gallery';
@@ -126,6 +130,14 @@ describe('the order of the Themes view (#5149)', () => {
     expect(sorted[0].kit.name).toBe('Accountant');
   });
 
+  it('orders numbers in names naturally across case and accent differences', () => {
+    const named = ['Cafe 12', 'Café 3', 'cafe 10', 'CAFE 2'].map((name, i) => ({
+      ...designs[i],
+      kit: { ...designs[i].kit, name }
+    }));
+    expect(sortDesigns(named, 'name', discovery).map((d) => d.kit.name)).toEqual(['CAFE 2', 'Café 3', 'cafe 10', 'Cafe 12']);
+  });
+
   it('sorts a catalogue without discovery details sensibly: the index’s order, its installed themes after', () => {
     const plain = designDiscovery({ themes: view.themes.map(({ firstPublishedAt: _, kitDebuts: __, ...t }) => t), featured: [] });
     expect(hasDesignDates(designs, plain)).toBe(false);
@@ -164,7 +176,15 @@ describe('the order of the Themes view by the catalogue’s ratings (#5566)', ()
     designDiscovery({ ...view, themes: view.themes.map((t) => (t.id in ratings ? { ...t, rating: ratings[t.id] } : t)) });
   const ratings = { tidal: 8.92, lumen: 8.91, juniper: 8.91, quill: 0 };
   const byTheme = (list: readonly Design[]) => [...new Set(list.map((d) => d.theme.id))];
-  const typeLabel = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  const labels = SITE_TYPES.map((t) => t.charAt(0).toUpperCase() + t.slice(1));
+  const matching = async (q: string) =>
+    galleryMatches(
+      await searchDesigns(
+        galleryThemes(designs).map((t) => t.choice),
+        q,
+        labels
+      )
+    );
 
   it('keeps the featured designs first, then puts the higher rated themes before the unrated, each in the index order on a tie', () => {
     const plain = sortDesigns(designs, 'featured', discovery);
@@ -203,26 +223,29 @@ describe('the order of the Themes view by the catalogue’s ratings (#5566)', ()
     expect(then.slice(0, 2)).toEqual(['lumen', 'tidal']);
   });
 
-  it('lets the ratings, not the featured order, settle a search among designs that match as well as each other', () => {
+  it('lets the ratings, not the featured order, settle a search among designs that match as well as each other', async () => {
     // Every publication kit is found by its kind of site alike; Quill's Magazine is featured, Tidal rated.
-    const found = filterGallery(designs, { query: 'publication', typeLabel });
+    const matches = await matching('publication');
+    const found = filterGallery(designs, { matches });
     const d = rated({ tidal: 9 });
-    expect(keys(rankGallery(sortDesigns(found, 'featured', d, { search: true }), 'publication', typeLabel))[0]).toBe('tidal/travel-blog');
+    expect(keys(rankGallery(sortDesigns(found, 'featured', d, { search: true }), matches))[0]).toBe('tidal/travel-blog');
     // Browsing, the featured design leads.
     expect(keys(sortDesigns(found, 'featured', d))[0]).toBe('quill/magazine');
   });
 
-  it('ranks a search by how well each design matches, the higher rated first only among equal matches', () => {
+  it('ranks a search by how well each design matches, the higher rated first only among equal matches', async () => {
     // As the gallery's Featured order searches (design-gallery-sort.ts): sorted as a search, then ranked.
-    const search = (query: string, d: ReturnType<typeof rated>) =>
-      keys(rankGallery(sortDesigns(filterGallery(designs, { query, typeLabel }), 'featured', d, { search: true }), query, typeLabel));
+    const search = async (query: string, d: ReturnType<typeof rated>) => {
+      const matches = await matching(query);
+      return keys(rankGallery(sortDesigns(filterGallery(designs, { matches }), 'featured', d, { search: true }), matches));
+    };
     // Named for it: Cinder's Workshop and Lumen's Bookshop. Lumen rated above Cinder leads; Harbor, rated highest, has
     // only a Bakery for shops, which a kind of site finds and its name doesn't, so it never passes either.
-    const found = search('shop', rated({ harbor: 9.9, lumen: 8.91, cinder: 2 }));
+    const found = await search('shop', rated({ harbor: 9.9, lumen: 8.91, cinder: 2 }));
     expect(found.slice(0, 2)).toEqual(['lumen/bookshop', 'cinder/workshop']);
     expect(found.indexOf('harbor/bakery')).toBeGreaterThan(1);
     // Unrated, the index's order settles it: Cinder first.
-    expect(search('shop', discovery).slice(0, 2)).toEqual(['cinder/workshop', 'lumen/bookshop']);
+    expect((await search('shop', discovery)).slice(0, 2)).toEqual(['cinder/workshop', 'lumen/bookshop']);
   });
 });
 

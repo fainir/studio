@@ -151,6 +151,8 @@ import type { ThemePack } from '@catalogue/pack';
 import type {
   CatalogueImage,
   CatalogueImagePriority,
+  DesignMatches,
+  DesignSearchScope,
   MissingThemeInstallResult,
   MissingThemeOffer,
   ThemeCatalogueView,
@@ -4432,10 +4434,11 @@ export interface BuilderApi {
     /**
      * The themes the signed theme catalogue offers this app (#4985): the ones it could install or update, each with what
      * its releases offer and its installed state, and whether the catalogue is fresh, a saved copy (stale), expired or
-     * unavailable. Never waits for the network; `theme-catalog:changed` brings each change. Search it with
-     * searchThemeCatalogue (catalogue/theme-catalogue.ts), locally.
+     * unavailable. Never waits for the network; `theme-catalog:changed` brings each change.
      */
     themeCatalogue(): Promise<ThemeCatalogueView>;
+    /** Search the designs in the current local catalogue and installed themes, with the editor's labels in SITE_TYPES order. */
+    searchDesigns(query: string, typeLabels: string[], scope: DesignSearchScope, held?: string): Promise<DesignMatches>;
     /**
      * Check the theme catalogue now (#4991), or join the check under way, and answer with the view it left: a picker's
      * Try again, and a picker opened on a catalogue that isn't fresh. A launch that can't fetch one (`canCheck` false)

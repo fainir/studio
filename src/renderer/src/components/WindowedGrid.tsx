@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -35,7 +36,9 @@ export interface WindowedGridApi {
   reveal(index: number, opts?: { scrollTop?: number }): void;
 }
 
-type Props = Omit<HTMLAttributes<HTMLDivElement>, 'children'> & {
+type Props = Omit<HTMLAttributes<HTMLElement>, 'children'> & {
+  /** A list keeps its native semantics, including while most of its items are out of view. */
+  as?: 'div' | 'ul';
   /** How many tiles the grid holds, and the one at an index. Each tile is one element, keyed by the caller. */
   count: number;
   tile: (index: number) => ReactNode;
@@ -49,7 +52,7 @@ type Props = Omit<HTMLAttributes<HTMLDivElement>, 'children'> & {
   layoutKey?: string;
   api?: Ref<WindowedGridApi | null>;
   /** The grid element, for a caller that reads it (its scroll position, the option with the focus). */
-  gridRef?: RefObject<HTMLDivElement | null>;
+  gridRef?: RefObject<HTMLElement | null>;
 };
 
 /** Tiles drawn before the grid has been laid out once, so its first frame is never empty. */
@@ -159,9 +162,27 @@ export function windowFor(
  * on the whole grid. Its CSS (columns, gaps, padding) is the caller's, as for any grid; its children are the tiles and
  * the spacers alone.
  */
-export function WindowedGrid({ count, tile, scroller, keep = [], measures, layoutKey = '', api, gridRef, ...rest }: Props) {
-  const own = useRef<HTMLDivElement>(null);
+export function WindowedGrid({
+  as: Grid = 'div',
+  count,
+  tile,
+  scroller,
+  keep = [],
+  measures,
+  layoutKey = '',
+  api,
+  gridRef,
+  ...rest
+}: Props) {
+  const Spacer = Grid === 'ul' ? 'li' : 'div';
+  const own = useRef<HTMLElement>(null);
   const el = gridRef ?? own;
+  const attach = useCallback(
+    (node: HTMLElement | null) => {
+      el.current = node;
+    },
+    [el]
+  );
   const local = useRef<GridMeasures>(gridMeasures());
   const cache = measures ?? local.current;
   const [win, setWin] = useState<Win>({ cols: 0, gap: 0, ranges: [], v: 0 });
@@ -276,7 +297,9 @@ export function WindowedGrid({ count, tile, scroller, keep = [], measures, layou
     const spacer = (to: number) => {
       const h = tops[to] - tops[end] - win.gap;
       if (h > 0)
-        out.push(<div key={`gap-${end}-${to}`} {...{ [GAP_ATTR]: '' }} aria-hidden="true" style={{ gridColumn: '1 / -1', height: h }} />);
+        out.push(
+          <Spacer key={`gap-${end}-${to}`} {...{ [GAP_ATTR]: '' }} aria-hidden="true" style={{ gridColumn: '1 / -1', height: h }} />
+        );
     };
     // The tiles kept are drawn in this render, wherever the list put them: one the focus is on never leaves the page,
     // even for the render that first shows a list in which it has moved.
@@ -293,8 +316,8 @@ export function WindowedGrid({ count, tile, scroller, keep = [], measures, layou
     if (end < rows) spacer(rows);
   }
   return (
-    <div ref={el} {...rest}>
+    <Grid ref={attach} {...rest}>
       {out}
-    </div>
+    </Grid>
   );
 }

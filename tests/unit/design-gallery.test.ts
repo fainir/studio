@@ -4,6 +4,8 @@
  * tags; the development showcase is never one of them; a blank site is made from an installed theme first.
  */
 import { describe, expect, it } from 'vitest';
+import { searchDesigns, searchProjectDesigns } from '@catalogue/design-search';
+import { SITE_TYPES } from '@catalogue/content';
 import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
 import type { CatalogueCover, CatalogueOffers } from '@catalogue/catalogue-index';
@@ -16,10 +18,12 @@ import {
   chosenDesignTheme,
   designDownloadsFirst,
   designInstalled,
+  designKey,
   designRelease,
   pickedDesignTheme,
   designThemes,
   filterGallery,
+  galleryMatches,
   GALLERY_SHOWCASE_MAX,
   GALLERY_THEME_FILTER_MIN,
   galleryControls,
@@ -28,11 +32,24 @@ import {
   gallerySiteTypes,
   galleryThemes,
   rankGallery,
-  searchDesignThemes,
   themeContentFacts,
   type Design
 } from '../../src/renderer/src/lib/design-gallery';
 import { GALLERY_CATALOGUE_KITS, galleryCatalogue } from './fixtures/gallery-catalogue';
+
+/** Search the choices as main does, then filter this gallery by the returned keys. */
+async function search(
+  designs: readonly Design[],
+  {
+    query,
+    typeLabel,
+    ...filter
+  }: { query: string; typeLabel?: (type: string) => string; theme?: string; type?: (typeof SITE_TYPES)[number] }
+) {
+  const choices = galleryThemes(designs).map((t) => t.choice);
+  const matches = galleryMatches(await searchDesigns(choices, query, typeLabel ? SITE_TYPES.map(typeLabel) : []));
+  return filterGallery(designs, { ...filter, matches });
+}
 
 const foundation = getTheme('foundation');
 const installed: ProjectThemeChoice = { kind: 'installed', theme: foundation };
@@ -129,6 +146,35 @@ describe('New project gallery', () => {
     // Its own variation chosen by name is its own style: the same covers (#5133).
     expect(cafe.coversIn('night')).toEqual(cafe.coversIn());
     expect(offered.variations).toEqual([{ id: 'night', name: 'Night', swatches: ['#000', '#fff'] }]);
+  });
+
+  it('searches the same installed releases and available updates as each gallery', async () => {
+    const copy = { ...foundation, source: 'user' as const, firstParty: true, tags: ['fjord'] };
+    const update: ThemeCatalogueEntry = {
+      ...harbor,
+      id: copy.id,
+      installed: { state: 'update-available', version: copy.version, source: 'user' }
+    };
+    const view = {
+      state: 'fresh' as const,
+      checkedAt: '2026-12-01T00:00:00.000Z',
+      index: null,
+      themes: [update, harbor],
+      revoked: [],
+      featured: [],
+      canCheck: false
+    };
+    // Foundation also has a style tagged "coastal". The two words together identify the catalogue listings.
+    const matches = async (scope: 'all' | 'installed' | 'saved', held?: string) =>
+      (await searchProjectDesigns(view, [copy], 'harbor coastal', [], scope, held)).ranked.flat();
+    const available = harbor.releases[0].offers.siteKits.map((k) => designKey(harbor.id, k.id));
+    expect(await matches('all')).toEqual([...harbor.releases[0].offers.siteKits.map((k) => designKey(copy.id, k.id)), ...available]);
+    expect(await matches('all', copy.id)).toEqual(available);
+    expect(await matches('saved')).toEqual(available);
+    expect(await matches('installed')).toEqual([]);
+    expect((await searchProjectDesigns(view, [copy], 'fjord', [], 'installed')).ranked.flat()).toEqual(
+      copy.siteKits!.map((k) => designKey(copy.id, k.id))
+    );
   });
 
   it('keeps the installed designs on a slow connection and the chosen release when an update is offered again', () => {
@@ -299,51 +345,86 @@ describe('New project gallery', () => {
     expect(offered.kits.map((k) => k.id)).toEqual(['cafe', 'gallery']);
   });
 
-  it('filters by the kinds of site kits are for, in the shared list’s order, and searches names, tags and themes', () => {
+  it('filters by the kinds of site kits are for, in the shared list’s order, and searches names, tags and themes', async () => {
     const designs = galleryDesigns(designThemes([installed, available]));
     const types = gallerySiteTypes(designs);
     expect(types).toContain('hospitality');
     expect(types.indexOf('business')).toBeLessThan(types.indexOf('hospitality'));
     expect(filterGallery(designs, { type: 'hospitality' }).map((d) => d.kit.id)).toEqual(['cafe']);
     // Accents and case are ignored, and every word must be found somewhere.
-    expect(filterGallery(designs, { query: 'CAFE' }).map((d) => d.kit.id)).toEqual(['cafe']);
-    expect(filterGallery(designs, { query: 'coffee harbor' }).map((d) => d.kit.id)).toEqual(['cafe']);
-    expect(filterGallery(designs, { query: 'harbor' }).map((d) => d.kit.id)).toEqual(['cafe', 'gallery']);
+    expect((await search(designs, { query: 'CAFE' })).map((d) => d.kit.id)).toEqual(['cafe']);
+    expect((await search(designs, { query: 'coffee harbor' })).map((d) => d.kit.id)).toEqual(['cafe']);
+    expect((await search(designs, { query: 'harbor' })).map((d) => d.kit.id)).toEqual(['cafe', 'gallery']);
     // A tag, with the theme's name (Foundation's Plus Jakarta Sans holds "art" too).
-    expect(filterGallery(designs, { type: 'portfolio', query: 'art harbor' }).map((d) => d.kit.id)).toEqual(['gallery']);
-    expect(filterGallery(designs, { query: 'nothing like it' })).toEqual([]);
+    expect((await search(designs, { type: 'portfolio', query: 'art harbor' })).map((d) => d.kit.id)).toEqual(['gallery']);
+    expect(await search(designs, { query: 'nothing like it' })).toEqual([]);
     expect(filterGallery(designs, {})).toHaveLength(designs.length);
     // A theme the catalogue offers is found by the catalogue's tags too, as App settings › Themes found it (#5148).
     const tagged = galleryDesigns(
       designThemes([installed, { kind: 'available', theme: { ...harbor, tags: ['seaside'] }, release: harbor.releases[0] }])
     );
-    expect(filterGallery(tagged, { query: 'seaside' }).map((d) => d.kit.id)).toEqual(['cafe', 'gallery']);
-    expect(filterGallery(designs, { query: 'seaside' })).toEqual([]);
+    expect((await search(tagged, { query: 'seaside' })).map((d) => d.kit.id)).toEqual(['cafe', 'gallery']);
+    expect(await search(designs, { query: 'seaside' })).toEqual([]);
   });
 
-  it('ranks a search by how closely each design holds it, finds kinds of site by their words, and never a theme’s blurb', () => {
+  it('indexes pages, styles, collections and installed tags, and forgets a replaced release of the same version', async () => {
+    const old = harbor.releases[0];
+    const [gallery, cafe] = old.offers.siteKits;
+    const next = {
+      ...old,
+      offers: {
+        ...old.offers,
+        styleVariations: [{ ...old.offers.styleVariations[0], description: 'Earthy sienna and linen' }],
+        siteKits: [gallery, { ...cafe, collections: [{ key: 'posts', name: 'Recipe books' }], hasShop: true }]
+      }
+    };
+    const choices: ProjectThemeChoice[] = [{ kind: 'available', theme: harbor, release: next }];
+    const find = async (query: string) => (await searchDesigns(choices, query, [])).ranked.flat();
+    expect(await find('work sienna')).toEqual(['harbor\ngallery']);
+    expect(await find('shop recipe linen CAFÉ')).toEqual(['harbor\ncafe']);
+    expect(await find('work coffee')).toEqual([]);
+    expect((await searchDesigns([available], 'recipe', [])).ranked.flat()).toEqual([]);
+    const tagged = { ...foundation, tags: ['fjord'] };
+    expect((await searchDesigns([{ kind: 'installed', theme: tagged }], 'FJORD', [])).ranked.flat()).toHaveLength(
+      foundation.siteKits!.length
+    );
+    const own: ProjectThemeChoice = { kind: 'installed', theme: tagged };
+    const [first] = galleryDesigns(designThemes([own]));
+    const refused = designThemes([own], { refused: new Map([[tagged.id, new Set([first.kit.id])]]) });
+    const found = await search(galleryDesigns(refused), { query: 'fjord' });
+    expect(found.map((d) => d.key)).not.toContain(first.key);
+    expect(found).toHaveLength(foundation.siteKits!.length - 1);
+  });
+
+  it('ranks a search by how closely each design holds it, finds kinds of site by their words, and never a theme’s blurb', async () => {
     const designs = galleryDesigns(designThemes([installed, available]));
     // "art" is the Gallery's own tag, and only in the name of one of Foundation's fonts: the Gallery comes first, though
     // Foundation's designs come before it in the gallery's order.
-    const art = filterGallery(designs, { query: 'art' });
+    const art = await search(designs, { query: 'art' });
     expect(art[0].kit.id).toBe('gallery');
     expect(art.slice(1).every((d) => d.theme.id === 'foundation')).toBe(true);
-    expect(rankGallery(designs, 'art')[0].kit.id).toBe('gallery');
+    const matches = galleryMatches(await searchDesigns([installed, available], 'art', []));
+    expect(rankGallery(art, matches)[0].kit.id).toBe('gallery');
     // A name beats a tag, a tag a description; ties keep the order they came in, and no query keeps it all.
-    const gallery = designs.find((d) => d.kit.id === 'gallery')!;
-    const cafe = designs.find((d) => d.kit.id === 'cafe')!;
-    const named = { ...gallery, kit: { ...gallery.kit, name: 'Menus', tags: [] } };
-    const tagged = { ...cafe, kit: { ...cafe.kit, tags: ['menus'], description: '' } };
-    const described = { ...cafe, kit: { ...cafe.kit, id: 'other', tags: [] } };
-    expect(rankGallery([described, tagged, named], 'menus').map((d) => d.kit.name)).toEqual(['Menus', 'Café', 'Café']);
-    expect(rankGallery([described, tagged, named], 'menus')[1]).toBe(tagged);
-    expect(rankGallery([described, tagged], '')).toEqual([described, tagged]);
+    const release = harbor.releases[0];
+    const [gallery, cafe] = release.offers.siteKits;
+    const siteKits = [
+      { ...cafe, id: 'other', tags: [] },
+      { ...cafe, tags: ['menus'], description: '' },
+      { ...gallery, name: 'Menus', tags: [] }
+    ];
+    const edited = { ...release, offers: { ...release.offers, siteKits, defaultKit: 'other' } };
+    const [described, tagged, named] = galleryDesigns(designThemes([{ kind: 'available', theme: harbor, release: edited }]));
+    const ranked = await search([described, tagged, named], { query: 'menus' });
+    expect(ranked.map((d) => d.kit.name)).toEqual(['Menus', 'Café', 'Café']);
+    expect(ranked[1]).toBe(tagged);
+    expect(await search([described, tagged], { query: '' })).toEqual([described, tagged]);
     // A kind of site is found by the words it is shown by.
     const words = (t: string) => (t === 'hospitality' ? 'Restaurants, cafés and venues' : t);
-    expect(filterGallery(designs, { query: 'restaurants', typeLabel: words }).map((d) => d.kit.id)).toEqual(['cafe']);
-    expect(filterGallery(designs, { query: 'restaurants' })).toEqual([]);
+    expect((await search(designs, { query: 'restaurants', typeLabel: words })).map((d) => d.kit.id)).toEqual(['cafe']);
+    expect(await search(designs, { query: 'restaurants' })).toEqual([]);
     // A theme's description is about all its designs at once, so it finds none of them.
-    expect(filterGallery(designs, { theme: 'harbor', query: 'calm' })).toEqual([]);
+    expect(await search(designs, { theme: 'harbor', query: 'calm' })).toEqual([]);
   });
 
   it('makes a blank site from an installed theme first, another than the open one for a redesign, and else from the catalogue', () => {
@@ -492,9 +573,9 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
     expect(both.map((d) => d.kit.id)).toEqual(['florist']);
   });
 
-  it('finds designs by the fonts and style variation names of their theme', () => {
+  it('finds designs by the fonts and style variation names of their theme', async () => {
     // The fixture's odd themes bring Fraunces as well as Inter; Foundation brings both among its own.
-    const fraunces = filterGallery(many, { query: 'fraunces' });
+    const fraunces = await search(many, { query: 'fraunces' });
     expect(new Set(fraunces.map((d) => d.theme.id))).toEqual(
       new Set(
         galleryThemes(many)
@@ -504,27 +585,27 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
     );
     expect(fraunces.some((d) => d.theme.id === 'foundation')).toBe(true);
     expect(fraunces.some((d) => d.theme.id === 'harbor')).toBe(false);
-    expect(filterGallery(many, { query: 'plus jakarta' }).every((d) => d.theme.id === 'foundation')).toBe(true);
-    expect(filterGallery(many, { query: 'plus jakarta' })).toHaveLength(foundationDesigns.length);
+    expect((await search(many, { query: 'plus jakarta' })).every((d) => d.theme.id === 'foundation')).toBe(true);
+    expect(await search(many, { query: 'plus jakarta' })).toHaveLength(foundationDesigns.length);
     // A style variation by its name, accents and case ignored, and with other words.
-    expect(filterGallery(many, { query: 'TERRACOTTA' })).toHaveLength(foundationDesigns.length);
-    const night = filterGallery(many, { query: 'night bakery' });
+    expect(await search(many, { query: 'TERRACOTTA' })).toHaveLength(foundationDesigns.length);
+    const night = await search(many, { query: 'night bakery' });
     expect(night.map((d) => `${d.theme.id}/${d.kit.id}`)).toEqual(['harbor/bakery']);
     // A catalogue release's fonts, which no installed theme brings, find its designs alone.
     const offers = { ...harbor.releases[0].offers, fonts: ['Lexend Deca'] };
     const release = { ...harbor.releases[0], offers };
     const lexend = galleryDesigns(designThemes([installed, { kind: 'available', theme: { ...harbor, releases: [release] }, release }]));
-    expect(filterGallery(lexend, { query: 'lexend' }).map((d) => d.kit.id)).toEqual(['cafe', 'gallery']);
+    expect((await search(lexend, { query: 'lexend' })).map((d) => d.kit.id)).toEqual(['cafe', 'gallery']);
     // A style variation by its name, not its ID: Foundation's Monochrome is `mono`.
     expect(foundation.styleVariations?.find((v) => v.name === 'Monochrome')?.id).not.toBe('monochrome');
-    expect(filterGallery(many, { query: 'monochrome' }).map((d) => d.key)).toEqual(foundationDesigns.map((d) => d.key));
+    expect((await search(many, { query: 'monochrome' })).map((d) => d.key)).toEqual(foundationDesigns.map((d) => d.key));
     // Themes without a site kit are searched the same way.
-    const themes = designThemes([installed, available]);
-    expect(searchDesignThemes(themes, 'terracotta').map((t) => t.id)).toEqual(['foundation']);
-    expect(searchDesignThemes(themes, 'plus jakarta').map((t) => t.id)).toEqual(['foundation']);
-    expect(searchDesignThemes(themes, 'night').map((t) => t.id)).toEqual(['foundation', 'harbor']);
-    expect(searchDesignThemes(themes, 'calm coastal').map((t) => t.id)).toEqual(['harbor']);
-    expect(searchDesignThemes(themes, '')).toHaveLength(2);
+    const themeIds = async (query: string) => (await searchDesigns([installed, available], query, [])).themes;
+    expect(await themeIds('terracotta')).toEqual(['foundation']);
+    expect(await themeIds('plus jakarta')).toEqual(['foundation']);
+    expect(await themeIds('night')).toEqual(['foundation', 'harbor']);
+    expect(await themeIds('calm coastal')).toEqual(['harbor']);
+    expect(await themeIds('')).toHaveLength(2);
     // An installed theme's fonts are its release's, each named once.
     const [own] = designThemes([installed]);
     expect(own.fonts).toEqual([...new Set(foundation.fonts.map((f) => f.name))]);
