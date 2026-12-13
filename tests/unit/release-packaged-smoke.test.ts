@@ -105,7 +105,7 @@ describe('the macOS smoke test', () => {
   it('runs the app each architecture built, from the folder electron-builder writes it to', () => {
     const step = macos.jobs.build.steps.find((s) => s.run?.trim() === 'npm run test:packaged') as Step & { env?: Record<string, string> };
     expect(step.env?.APP_BIN).toBe(
-      "dist/${{ matrix.arch == 'arm64' && 'mac-arm64' || 'mac' }}/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder"
+      "dist/${{ matrix.arch == 'arm64' && 'mac-arm64' || 'mac' }}/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio"
     );
   });
 });

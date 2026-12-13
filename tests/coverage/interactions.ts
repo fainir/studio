@@ -7271,7 +7271,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Open Settings from the application menu or its shortcut',
     start: 'Welcome, or a project open',
-    routes: ['menu:SiteOrigin Builder > Settings…', 'menu:File > Settings…'],
+    routes: ['menu:SiteOrigin Studio > Settings…', 'menu:File > Settings…'],
     outcome: 'Settings opens over Welcome or the editor; the item is in the app menu on macOS and the File menu elsewhere, on Cmd/Ctrl+,',
     scenario: 'welcome · none; Business starter · none',
     proof: [
@@ -7731,9 +7731,9 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Get the newest version of Builder without downloading an installer myself',
     start: 'The installed app, with a newer version on the release feed',
     routes: [
-      'menu:SiteOrigin Builder > Check for Updates…',
+      'menu:SiteOrigin Studio > Check for Updates…',
       'menu:Help > Check for Updates…',
-      'menu:SiteOrigin Builder > Restart to Install Update…',
+      'menu:SiteOrigin Studio > Restart to Install Update…',
       'menu:Help > Restart to Install Update…'
     ],
     outcome:
@@ -7762,7 +7762,7 @@ export const INTERACTIONS: Interaction[] = [
       'menu:Help > Report a Problem…',
       'menu:Help > Copy Build Details',
       'menu:Help > Show Log File',
-      'menu:Help > About SiteOrigin Builder'
+      'menu:Help > About SiteOrigin Studio'
     ],
     outcome:
       'The website and the repository’s new-issue form open in the browser through the checked external-link path, with nothing sent for the person; About shows the app’s name, version, commit and build time (in the app menu on macOS, in Help elsewhere, with Copy), and Copy Build Details puts them on the clipboard; Show Log File reveals the log the main process keeps of its errors and warnings, which names the build at each launch',
@@ -7779,7 +7779,7 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [
       {
         missing:
-          'Help > About SiteOrigin Builder exists only on Windows and Linux, which local runs do not cover; the macOS About panel is Electron’s own and no test opens it',
+          'Help > About SiteOrigin Studio exists only on Windows and Linux, which local runs do not cover; the macOS About panel is Electron’s own and no test opens it',
         owner: 'desktop'
       },
       {

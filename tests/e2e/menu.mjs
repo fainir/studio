@@ -160,7 +160,7 @@ assert.equal(items['Export…'].accelerator ?? null, null);
 assert.equal(items['Close Project'].accelerator, 'CmdOrCtrl+Shift+W');
 
 /** Settings… is in the app menu on macOS and in the File menu elsewhere. */
-const SETTINGS = process.platform === 'darwin' ? ['SiteOrigin Builder', 'Settings…'] : ['File', 'Settings…'];
+const SETTINGS = process.platform === 'darwin' ? ['SiteOrigin Studio', 'Settings…'] : ['File', 'Settings…'];
 const settingsDialog = () => win.getByRole('dialog', { name: 'App settings' });
 /** The View menu's items that only developers get, by role. */
 const DEVELOPER_ROLES = ['reload', 'forcereload', 'toggledevtools'];
@@ -174,10 +174,10 @@ assert.ok(help.includes('SiteOrigin Website'), `Help links to the website: ${hel
 // macOS shows the version in the app menu's About panel; elsewhere Help has an About item.
 if (process.platform === 'darwin')
   assert.ok(
-    (await menuItem(app, 'SiteOrigin Builder')).items.some((i) => String(i.role).toLowerCase() === 'about'),
+    (await menuItem(app, 'SiteOrigin Studio')).items.some((i) => String(i.role).toLowerCase() === 'about'),
     'the app menu has About'
   );
-else assert.ok(help.includes('About SiteOrigin Builder'), 'Help has About');
+else assert.ok(help.includes('About SiteOrigin Studio'), 'Help has About');
 assert.deepEqual(await developerItems(), [], 'an author is not offered Reload or the developer tools');
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
 await eventually(async () =>
@@ -229,7 +229,7 @@ await eventually(async () =>
     .split('\n')
     .filter((l) => l.includes('[start]'));
   assert.ok(launched.length >= 1, 'each launch writes a line to the log');
-  assert.ok(launched.at(-1).includes(`[start] SiteOrigin Builder ${version} (`), 'the launch line names the app and its version');
+  assert.ok(launched.at(-1).includes(`[start] SiteOrigin Studio ${version} (`), 'the launch line names the app and its version');
   assert.match(launched.at(-1), BUILD_LABEL, 'the launch line names the commit and build time');
 }
 
@@ -238,7 +238,7 @@ if (process.platform !== 'darwin') {
   const aboutMark = await desktopCursor(app);
   const version = await app.evaluate(({ app: a }) => a.getVersion());
   await answerChoosers(app, [{ dialog: 'message', button: 'OK' }]);
-  await chooseMenu(app, ['Help', 'About SiteOrigin Builder']);
+  await chooseMenu(app, ['Help', 'About SiteOrigin Studio']);
   await eventually(async () =>
     assert.deepEqual(
       (await choosersShown(app, aboutMark)).map((c) => [
@@ -248,7 +248,7 @@ if (process.platform !== 'darwin') {
         c.window,
         c.outcome
       ]),
-      [['message', 'SiteOrigin Builder', true, await windowId(), 'chosen']],
+      [['message', 'SiteOrigin Studio', true, await windowId(), 'chosen']],
       'About names the app, its version and its build, over the editor window'
     )
   );

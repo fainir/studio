@@ -47,6 +47,10 @@ if (process.platform === 'darwin') {
     'the bundle declares microphone use, and no camera, audio capture or Bluetooth use'
   );
   assert.equal(plist.LSApplicationCategoryType, 'public.app-category.graphics-design', 'the bundle is in Graphics & Design');
+  // The app's own identity (#5687): the name the Dock, the app menu and the permission prompts show, and its app ID.
+  assert.equal(plist.CFBundleIdentifier, 'com.siteorigin.studio', 'the bundle has the app ID of its own');
+  assert.equal(plist.CFBundleName, 'SiteOrigin Studio', 'the bundle is named SiteOrigin Studio');
+  assert.match(plist.NSMicrophoneUsageDescription, /^SiteOrigin Studio /, 'the microphone prompt names the app');
   // siteorigin://open links (#4578): macOS hands them to the app the bundle says takes the scheme.
   assert.ok(
     (plist.CFBundleURLTypes ?? []).some((t) => (t.CFBundleURLSchemes ?? []).includes('siteorigin')),

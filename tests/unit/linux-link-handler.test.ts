@@ -81,6 +81,7 @@ describe('registering an AppImage for siteorigin:// links', () => {
     const file = join(dataHome, 'applications', LINK_HANDLER_DESKTOP);
     const xdg = fakeXdg({ entry: file });
     await registerLinuxLinkHandler({ appImage: '/opt/SiteOrigin.AppImage', dataHome, spawn: xdg.spawn });
+    expect(LINK_HANDLER_DESKTOP).toBe('siteorigin-studio-links.desktop');
     expect(readFileSync(file, 'utf8')).toBe(linkHandlerEntry('/opt/SiteOrigin.AppImage'));
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o644);
     expect(xdg.calls).toEqual([{ args: ['default', LINK_HANDLER_DESKTOP, KIND], entryThere: true }]);

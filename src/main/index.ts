@@ -60,6 +60,7 @@ import type { PreviewControlRequest, PreviewControlResult, PreviewControlSetting
 import { measuringScheme } from '@shared/measuring-frame';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { editorBackground, editorScheme } from '@shared/appearance';
+import { APP_NAME } from '@shared/app-name';
 import { externalLink } from '@shared/links';
 import { parseImageEdit } from '@shared/image-edit';
 import { isConvertMime } from '@shared/picture-formats';
@@ -4485,7 +4486,7 @@ async function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     show: false,
-    title: 'SiteOrigin Builder',
+    title: APP_NAME,
     icon: windowIcon({ platform: process.platform, packaged: app.isPackaged, here, resourcesPath: process.resourcesPath }),
     // macOS's traffic lights over the top bar; Windows's caption buttons over it in the editor's colors; Linux's own
     // frame. Off macOS no menu bar shows: the menu button opens the menu (#1355).
