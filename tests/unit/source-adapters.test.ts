@@ -1178,6 +1178,48 @@ describe('Sanity, Strapi and WordPress sources', () => {
     expect(v5.seen[0].url.pathname).toBe('/api/articles');
   });
 
+  it('Strapi: reads records in the order they were made, so publishing an edit leaves its entry where it was', async () => {
+    // Strapi 5 gives a document a new row each time it is published, and lists by row unless asked: the edited post moves
+    // to the end unless the read sorts by when each was made.
+    const docs = [
+      { id: 28, documentId: 'doc-a', title: 'Edited', createdAt: '2026-01-01T00:00:00.000Z' },
+      { id: 4, documentId: 'doc-b', title: 'Untouched', createdAt: '2026-01-02T00:00:00.000Z' }
+    ];
+    const strapi = await server((req, res) => {
+      const sorted = req.url.searchParams.get('sort[0]') === 'createdAt:asc';
+      const data = sorted ? docs : [...docs].sort((a, b) => a.id - b.id);
+      send(res, { data, meta: { pagination: { page: 1, pageCount: 1, total: 2 } } });
+    });
+    const read = await run({ adapter: 'strapi', config: { url: strapi.origin, resource: 'articles' } });
+    expect(read.ok && read.records.map((r) => r.externalId)).toEqual(['doc-a', 'doc-b']);
+    expect(strapi.seen[0].url.searchParams.getAll('sort[1]')).toEqual(['id:asc']);
+    // A Site address that sorts its own way keeps its order, with nothing added to it.
+    const own = await run({ adapter: 'strapi', config: { url: `${strapi.origin}/?sort=title:desc`, resource: 'articles' } });
+    expect(own.ok).toBe(true);
+    expect([...strapi.seen[1].url.searchParams.keys()].filter((k) => k.startsWith('sort'))).toEqual(['sort']);
+  });
+
+  it('Strapi: refuses a read that does not add up, rather than take records as deleted or doubled', async () => {
+    // An empty page that still counts two would read as both records deleted, and a sync would unpublish them.
+    const empty = await server((_req, res) => send(res, { data: [], meta: { pagination: { page: 1, pageCount: 1, total: 2 } } }));
+    const none = await run({ adapter: 'strapi', config: { url: empty.origin, resource: 'articles' } });
+    expect(none.ok).toBe(false);
+    expect(!none.ok && none.detail).toContain('another number of records than it says it has');
+    // A record sent on both pages moved while they were read.
+    const repeated = await server((req, res) => {
+      const page = Number(req.url.searchParams.get('pagination[page]'));
+      send(res, { data: [{ id: 1, documentId: 'doc-a', title: 'Again' }], meta: { pagination: { page, pageCount: 2, total: 2 } } });
+    });
+    const twice = await run({ adapter: 'strapi', config: { url: repeated.origin, resource: 'articles' } });
+    expect(twice.ok).toBe(false);
+    expect(!twice.ok && twice.detail).toContain('moved between its pages');
+    // A count that adds up is read whole, as are records with no count.
+    const counted = await server((_req, res) =>
+      send(res, { data: [{ id: 1, documentId: 'doc-a', title: 'One' }], meta: { pagination: { page: 1, pageCount: 1, total: 1 } } })
+    );
+    expect(await run({ adapter: 'strapi', config: { url: counted.origin, resource: 'articles' } })).toMatchObject({ ok: true });
+  });
+
   it('Strapi: asks for the count of pages, which a server with counts off by default gives only when asked', async () => {
     // Strapi 5 with rest.withCount off: page and pageSize always, pageCount only for pagination[withCount]=true.
     const counting = await server((req, res) => {
@@ -1185,7 +1227,7 @@ describe('Sanity, Strapi and WordPress sources', () => {
       const counted = req.url.searchParams.get('pagination[withCount]') === 'true';
       send(res, {
         data: page <= 2 ? [{ id: page, documentId: `doc-${page}`, title: `Post ${page}` }] : [],
-        meta: { pagination: { page, pageSize: 100, ...(counted ? { pageCount: 2, total: 150 } : {}) } }
+        meta: { pagination: { page, pageSize: 100, ...(counted ? { pageCount: 2, total: 2 } : {}) } }
       });
     });
     // A Site address that turns the count off is overruled: without it no read can be known whole.

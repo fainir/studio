@@ -578,6 +578,8 @@ const strapi: SourceAdapter = {
     const out: unknown[] = [];
     const origin = originOf(config.url);
     let expected: number | null = null;
+    let total: unknown;
+    const seen = new Set<string>();
     for (let page = 1; ; page++) {
       const u = under(config.url!, `api/${encodeURIComponent(config.resource!)}`);
       // A server can leave its count of pages out unless asked (Strapi 5's rest.withCount), and only that count says the read is whole.
@@ -588,6 +590,14 @@ const strapi: SourceAdapter = {
         populate: '*'
       }))
         u.searchParams.set(k, v);
+      // In the order its records were made, unless the Site address sorts them: Strapi's own order is by row, and Strapi 5
+      // gives a document a new row each time it is published, so an edit would move its entry to the end of the collection.
+      if (![...u.searchParams.keys()].some((k) => k === 'sort' || k.startsWith('sort[')))
+        for (const [k, v] of [
+          ['sort[0]', 'createdAt:asc'],
+          ['sort[1]', 'id:asc']
+        ])
+          u.searchParams.set(k, v);
       const r = await transport.json(u.href, { headers });
       const items = listAt(r.body, 'data', 'data').map((x) => {
         const flat = flattenStrapi(x, origin) as Record<string, unknown>;
@@ -604,8 +614,21 @@ const strapi: SourceAdapter = {
         throw new AdapterError('failed', 'Strapi’s records changed while they were read. Sync again');
       const pages = (expected ??= Number.isInteger(given) ? (given as number) : null) ?? 0;
       if (!items.length && page < pages) throw new AdapterError('failed', 'Strapi stopped before its last page');
+      // A record sent on two pages moved while they were read, and is never taken for two.
+      for (const item of items) {
+        if (typeof item.$key !== 'string') continue;
+        if (seen.has(item.$key))
+          throw new AdapterError('failed', 'Strapi’s records moved between its pages while they were read. Sync again');
+        seen.add(item.$key);
+      }
+      total ??= readPath(r.body, 'meta.pagination.total');
       gather(out, items);
-      if (!items.length || page >= pages) return out;
+      if (!items.length || page >= pages) {
+        // A reply short of the count it gives (an empty page that says it has 12) is never read as every record deleted.
+        if (Number.isInteger(total) && out.length !== total)
+          throw new AdapterError('failed', 'Strapi sent another number of records than it says it has');
+        return out;
+      }
     }
   }
 };
