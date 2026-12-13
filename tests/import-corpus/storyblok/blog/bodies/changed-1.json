@@ -1,0 +1,9 @@
+{
+  "space": {
+    "id": 100000000000001,
+    "name": "Import corpus seed",
+    "domain": "https://quickstart.me.storyblok.com/",
+    "version": 1797173130,
+    "language_codes": []
+  }
+}
