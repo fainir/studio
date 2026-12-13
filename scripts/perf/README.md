@@ -153,6 +153,17 @@ script's load and compile) and `scriptEvaluate` (`scriptStart` to `scriptEvaluat
 launch's compile. The report counts files read and hashed before the window was created, files hashed during
 pack loading and React commits until recents show. It measures the longest main-process stall through `welcomeReady`.
 
+**`themes66`**, **`themes1000`**, **`themes10000`** (after `launch`, run one at a time with `--fixture small`, no project
+opens). A signed fixture with 66 designs in 14 themes, 1,000 in 100 or 10,000 in 1,000, with a distinct 640 by 400 PNG
+cover per kit, replaces the catalogue in each measured launch. No bundled themes. The fixture hash includes the
+listings and picture digests. These measure a gallery of that size, leaving out network time and the extra metadata
+of a release with whole-page renders, multiple picture widths and archived versions. From Home, choose Browse themes,
+jump to the bottom, paste `cafe waterfront` (only the last design has both the accented name and tag), then clear the
+search. Each step times the event to the first animation frame with the expected count and the right card's loaded
+cover inside the pane (`themes.open`, `.jump`, `.search`, `.clear`). Checks the names at both ends, the single search
+match and the restored list. Counts the mounted cards at open, jump and clear, and after settling on open, the images
+in the grid and requests to main since launch (including Home, which shares the cache). Also the longest main stall.
+
 **`open`**: open the fixture from its card on Welcome, to the canvas bridge reporting the home page ready to edit.
 Checks: the project opened writable, from the fixture's folder, with its pages, posts, images, project components and
 home page, and the home hero's heading in the preview. Times from `open.requested` (the click): `controller` (the open
@@ -1479,7 +1490,7 @@ its new state does not share with the old, `src/main/project/session.ts`), `docs
 serialized, `src/main/project/documents.ts`), `run.docsHashed` (documents an AI run's recovery marker hashed),
 `session.reloadFromDisk`, `session.reloadUnchanged` (a reload that read the project and
 found nothing changed), `tools.npmRuns` (npm runs that set up a project's website tools), `tools.idealTrees` (the npm
-dependency trees worked out to check what they need, `src/main/runtime/manager.ts`), `thumbs.requests` and
+dependency trees worked out to check what they need, `src/main/runtime/manager.ts`), `catalogue.images` (catalogue pictures asked of main by the renderer), `thumbs.requests` and
 `thumbs.bytes` (Insert's thumbnail requests and their answers as IPC serializes them, `src/main/controller.ts`),
 `thumbs.captures` (thumbnails photographed), `kept.wants` and `kept.shots` (kept pages asked for and photographed, `src/main/kept-pages.ts`), `hiddenPage.windows` (hidden windows made for a job, `src/main/hidden-page.ts`), `thumbs.keys`, `thumbs.brands` and `thumbs.keyMs` (thumbnail keys and brand
 fingerprints worked out, and the time the keys took: `src/main/runtime/component-thumbs.ts`), `componentPreview.files`

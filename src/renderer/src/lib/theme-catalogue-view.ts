@@ -11,6 +11,20 @@ import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { api } from '../store';
 import { useOffline } from './connection';
 
+// Home stays subscribed while Browse themes and New project are open. Reuse a view only while someone
+// is following changes from main (including installs and expiry). A check still runs on each active opening.
+let readers = 0;
+let latest: ThemeCatalogueView | null = null;
+
+function openingView() {
+  const v = latest;
+  if (v && v.index && !v.unanswered && (v.state === 'fresh' || v.state === 'stale')) {
+    const now = Date.now();
+    if (Date.parse(v.index.issuedAt) <= now && now < Date.parse(v.index.expiresAt)) return v;
+  }
+  return api.app.themeCatalogue();
+}
+
 /**
  * The view (null until it has been read), whether a check is under way, and a way to check again. `passive`: only read
  * the view and follow its changes, checking nothing on opening (a surface that only says whether there is something new,
@@ -23,6 +37,10 @@ export function useThemeCatalogue({ passive = false }: { passive?: boolean } = {
 } {
   const [view, setView] = useState<ThemeCatalogueView | null>(null);
   const offline = useOffline();
+  const show = useCallback((v: ThemeCatalogueView) => {
+    latest = v;
+    setView(v);
+  }, []);
   // Checks under way: one Try again pressed while another check runs keeps it checking until both have answered. The
   // opening read counts as one until it answers, so a view the catalogue sends before then (an expiry, say) isn't taken
   // for the answer while the opening check is still to come (#5141).
@@ -37,26 +55,27 @@ export function useThemeCatalogue({ passive = false }: { passive?: boolean } = {
     void Promise.resolve()
       .then(() => api.app.checkThemeCatalogue())
       .then(
-        (v) => open.current && heard.current === asked && setView(v),
+        (v) => open.current && heard.current === asked && show(v),
         () => undefined
       )
       .finally(() => open.current && setChecks((n) => n - 1));
-  }, []);
+  }, [show]);
   useEffect(() => {
+    readers++;
     let gone = false;
     open.current = true;
     const off = api.on('theme-catalog:changed', (v) => {
       heard.current++;
-      setView(v);
+      show(v);
     });
     const asked = heard.current;
     void Promise.resolve()
       // Asked only if still open by now: React's development replay of this effect asks once, not twice.
-      .then(() => (gone ? null : api.app.themeCatalogue()))
+      .then(() => (gone ? null : openingView()))
       .then(
         (v) => {
           if (gone || !v) return;
-          if (heard.current === asked) setView(v);
+          if (heard.current === asked) show(v);
           if (v.canCheck && !passive && navigator.onLine !== false) check();
         },
         (e: unknown) => {
@@ -72,8 +91,9 @@ export function useThemeCatalogue({ passive = false }: { passive?: boolean } = {
       gone = true;
       open.current = false;
       off();
+      if (--readers === 0) latest = null;
     };
-  }, [check, passive]);
+  }, [check, passive, show]);
   // A lost connection takes effect immediately, even with an index verified a moment ago. Automatic checks in
   // main back off after failures, so on reconnect ask now. Simultaneous asks join the same check.
   useEffect(() => {

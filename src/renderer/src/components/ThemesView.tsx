@@ -33,7 +33,8 @@ import { useI18n } from '../lib/i18n';
 import { admittedRemote } from '../lib/remote-session';
 import { catalogueInstalls, installFromCatalogue } from '../lib/catalogue-install-runs';
 import type { CatalogueInstallsState } from '../lib/catalogue-installs';
-import { designDownloadsFirst, designKey, designRelease, searchDesignThemes, type Design, type DesignTheme } from '../lib/design-gallery';
+import { designDownloadsFirst, designKey, designRelease, type Design, type DesignTheme } from '../lib/design-gallery';
+import { useDesignGrid } from './DesignGrid';
 import { useDesignGallery, type ChosenDesign } from '../lib/design-gallery-state';
 import { listedDesignKeys, newDesignKeys } from '../lib/design-order';
 import { useGallerySort } from '../lib/design-gallery-sort';
@@ -41,7 +42,7 @@ import { markDesignsSeen, seenDesigns } from '../lib/design-seen';
 import { installProgressText } from '../lib/settings-themes';
 import { useRefusedStarters } from '../lib/starter-refusals';
 import { formatBytes } from '../lib/storage';
-import { DesignGallery, DesignPreview, DownloadBlocked, galleryStart } from './DesignGallery';
+import { DesignGallery, DesignPreview, DownloadBlocked, focusGallery, galleryStart } from './DesignGallery';
 import { NewProjectModal } from './ProjectDialogs';
 import { Tooltip } from './Tooltip';
 import { claimDialogFocus, Spinner, useDialogFocus } from './ui';
@@ -133,6 +134,7 @@ export function ThemesView({
   const ready = useStore((s) => s.packs.ready);
   const { t } = useI18n('settings');
   const refused = useRefusedStarters();
+  const grid = useDesignGrid();
   const gallery = useDesignGallery({ refused, opened: design ?? undefined });
   const {
     notice,
@@ -159,7 +161,7 @@ export function ThemesView({
     controls
   } = gallery;
   // The order the designs are in (#5149), as New project's gallery has it: lib/design-gallery-sort.ts.
-  const { sort, options: sorts, setSort, ordered } = useGallerySort({ designs, found, discovery, checking, query: gallery.query });
+  const { sort, options: sorts, setSort, ordered } = useGallerySort({ designs, found, discovery, checking, matches: gallery.matches });
   // The designs seen as the view opened: what marks a design New for as long as it is open (#5149). Whether one appeared
   // recently is asked of the clock as the designs come, so one published after the view opened is recent too.
   const [seenBefore] = useState(seenDesigns);
@@ -286,18 +288,13 @@ export function ThemesView({
         start.start.style.minBlockSize = `${body.clientHeight}px`;
         held.current = start.start;
       }
-      if (back && body && back.scroll !== null) body.scrollTop = back.scroll;
+      const cancel = focusGallery(body, body, grid, back);
       if (body) lastScroll.current = body.scrollTop;
-      const card = back ? body?.querySelector<HTMLElement>(`.design-card[data-design="${CSS.escape(back.key)}"]`) : null;
-      (card ?? galleryStart(body))?.focus({ preventScroll: !!card && back?.scroll !== null });
-      // Brought into view when it was not where it was (designs came or went while the preview was open, or it was
-      // picked another way); one still in sight doesn't move.
-      card?.scrollIntoView({ block: 'nearest' });
-      return;
+      return cancel;
     }
     if (body) body.scrollTop = 0;
     headingRef.current?.focus();
-  }, [view, ready, staged, givenRun]);
+  }, [view, ready, staged, givenRun, grid]);
   // Opened as the rest of the designs Home showed: once the gallery has its designs, the first one Home didn't show
   // takes the focus where the gallery would have started, brought into view. Focus moved anywhere else meanwhile stays.
   const carryOn = useRef(after);
@@ -309,11 +306,9 @@ export function ThemesView({
     const at = document.activeElement;
     if (at && at !== document.body && at !== galleryStart(body) && !at.matches('.np-gallery')) return;
     const onHome = new Set(keys);
-    const next = [...body.querySelectorAll<HTMLElement>('.design-card[data-design]')].find((c) => !onHome.has(c.dataset.design ?? ''));
-    if (!next) return;
-    next.focus({ preventScroll: true });
-    next.scrollIntoView({ block: 'center' });
-  }, [view, ready, loaded, notice, found]);
+    const next = ordered.find((d) => !onHome.has(d.key));
+    if (next) return focusGallery(body, body, grid, { key: next.key, scroll: null }, 'center');
+  }, [view, ready, loaded, notice, grid, ordered]);
   // Another search, kind of site, theme or order shows its results from the top, focus staying on the control that
   // changed them: a list changed under the person never opens partway down. Back from a preview changes none of them.
   // Tools already stuck at the top stay there, the first results under them, so the control just used doesn't move
@@ -338,7 +333,8 @@ export function ThemesView({
     held.current = null;
   };
   useLayoutEffect(() => {
-    if (lastFilters.current === filters) return;
+    // Until main answers, the grid still has the previous results' height.
+    if (gallery.searching || lastFilters.current === filters) return;
     lastFilters.current = filters;
     const body = bodyRef.current;
     const at = body && view === 'gallery' ? galleryStartIn(body) : null;
@@ -352,7 +348,7 @@ export function ThemesView({
     }
     body.scrollTop = at.top;
     lastScroll.current = at.top;
-  }, [filters, view]);
+  }, [filters, view, gallery.searching]);
   // Focus is kept clear of the stuck tools by their own height (scroll-padding, ThemesView.css), not a worst case: a
   // card back from its preview that is already in sight under the tools stays where it was.
   useLayoutEffect(() => {
@@ -388,7 +384,7 @@ export function ThemesView({
   // The catalogue's designs the gallery shows are seen from now on: those a search or a filter hides, or that came while
   // a preview or New project covered the gallery, are not, so Welcome goes on saying there are new ones until they are
   // shown.
-  const listing = ready && view === 'gallery' && !starting ? found : null;
+  const listing = ready && view === 'gallery' && !starting && !gallery.searching ? found : null;
   useEffect(() => {
     if (listing) markDesignsSeen(listedDesignKeys(listing, discovery));
   }, [listing, discovery]);
@@ -415,8 +411,13 @@ export function ThemesView({
   // site or a theme, which are about kits; one with an install under way, or one that failed, stays in sight whatever
   // they say, so its Cancel or its reason stays in reach.
   const installs = useSyncExternalStore(catalogueInstalls().subscribe, catalogueInstalls().get);
-  const searched = new Set(searchDesignThemes(themes.filter(kitless), gallery.query));
-  const plain = themes.filter(kitless).filter((t) => ownInstall(installs, t.id) || (!gallery.type && !gallery.theme && searched.has(t)));
+  const plain = themes
+    .filter(kitless)
+    .filter(
+      (t) =>
+        ownInstall(installs, t.id) ||
+        (!gallery.searching && !gallery.type && !gallery.theme && (!gallery.matches || gallery.matches.themes.has(t.id)))
+    );
   // The theme the preview on show downloads, when the catalogue offers it: it can be installed alone (#5148), its
   // progress, Cancel and failure shown beside the actions, and a site waits to start from it until that is done.
   const offline = useOffline();
@@ -628,6 +629,8 @@ export function ThemesView({
         )}
         <ThemeInstalls shown={new Set(plain.map((t) => t.id))} />
         <DesignGallery
+          grid={grid}
+          searching={gallery.searching}
           designs={designs}
           found={ordered}
           types={gallery.types}

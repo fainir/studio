@@ -139,7 +139,7 @@ export function sortDesigns(
   // Ties of an order chosen by hand: the featured and index order, as they always were, never a rating.
   const settled = (a: Design, b: Design) =>
     compareDesigns(discovery, pair(a), pair(b), { rated: false }) || at.get(a.key)! - at.get(b.key)!;
-  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+  const byName = sort === 'name' ? new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare : null;
   const order =
     sort === 'newest'
       ? (a: Design, b: Design) => {
@@ -152,7 +152,7 @@ export function sortDesigns(
           }
           return settled(a, b);
         }
-      : sort === 'name'
+      : byName
         ? (a: Design, b: Design) => byName(a.kit.name, b.kit.name) || byName(a.theme.name, b.theme.name) || settled(a, b)
         : featured;
   return [...designs].sort(order);

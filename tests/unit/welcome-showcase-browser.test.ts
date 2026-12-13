@@ -47,6 +47,7 @@ const ENTRY = [
  */
 const BRIDGE = `
   window.__listeners = {};
+  window.__reads = window.__checks = 0;
   let answer;
   const read = new Promise((done) => { answer = done; });
   window.__answer = (v) => { window.__view = v; answer(v); };
@@ -55,8 +56,8 @@ const BRIDGE = `
     switch (path) {
       case 'projects.recents': return window.__recents;
       case 'app.info': return { dev: false };
-      case 'app.themeCatalogue': return read;
-      case 'app.checkThemeCatalogue': return read.then(() => window.__view);
+      case 'app.themeCatalogue': window.__reads++; return read;
+      case 'app.checkThemeCatalogue': window.__checks++; return read.then(() => window.__view);
       case 'app.catalogueImage':
         return { state: 'ready', type: 'image/svg+xml', bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><desc>' + args[0] + '</desc></svg>') };
       default: return null;
@@ -322,6 +323,55 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
         )
         .toEqual(['Home', 'page']);
       expect(await page.getByRole('dialog').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('reuses Home’s live catalogue for Browse while still checking for changes and dropping expired designs', async () => {
+    const { page, errors, close } = await open([]);
+    try {
+      const now = Date.now();
+      const index = { sequence: 10, issuedAt: new Date(now - 1000).toISOString(), expiresAt: new Date(now + 60000).toISOString() };
+      await answer(page, view({ index }));
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
+      const reads = () => page.evaluate('[window.__reads, window.__checks]');
+      expect(await reads()).toEqual([1, 0]);
+      await page.locator('.welcome-side').getByRole('button', { name: 'Browse themes', exact: true }).click();
+      await page.locator('.themes-view .design-grid').waitFor();
+      await expect.poll(reads).toEqual([1, 1]);
+      const count = () => page.locator('.themes-view .design-card').count();
+      await expect.poll(count).toBe(OFFERED.size);
+      await emit(page, view({ index: { ...index, sequence: 11 }, themes: [ONE_THEME], featured: [] }));
+      await expect.poll(count).toBe(3);
+      await emit(page, NOTHING({ state: 'expired', index, reason: 'Expired.' }));
+      await expect.poll(count).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('carries on from Home when a check refreshes a long gallery before the next frame', async () => {
+    const { page, errors, close } = await open([]);
+    try {
+      const more = Array.from({ length: 24 }, (_, i) => ({ ...ONE_THEME, id: `another-${i}` }));
+      const full = view({ themes: [...THEMES, ...more] });
+      await answer(page, full);
+      await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 6));
+      // Let the check replace the list between the click and the next paint.
+      await page.clock.install();
+      await page.clock.pauseAt((await page.evaluate<number>('Date.now()')) + 1000);
+      await page.evaluate("document.querySelector('.welcome-designs-more').click()");
+      await expect.poll(() => page.locator('.themes-view .design-grid [data-grid-gap]').count()).toBeGreaterThan(0);
+      await emit(page, view({ themes: [...full.themes, { ...ONE_THEME, id: 'latest' }] }));
+      const total = OFFERED.size + (more.length + 1) * ONE_THEME.releases[0].offers.siteKits.length;
+      await expect
+        .poll(() => page.locator('.themes-view .design-grid [aria-posinset="1"]').getAttribute('aria-setsize'))
+        .toBe(String(total));
+      await page.clock.resume();
+      await expect.poll(() => page.evaluate(`document.activeElement.closest('li')?.getAttribute('aria-posinset')`)).toBe('7');
       expect(errors).toEqual([]);
     } finally {
       await close();

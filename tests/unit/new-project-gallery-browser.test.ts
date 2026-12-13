@@ -34,6 +34,8 @@ const ENTRY = [
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   `import { NewProjectModal } from ${renderer('components/ProjectDialogs')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { searchProjectDesigns } from ${JSON.stringify(resolve('src/catalogue/design-search'))};`,
+  'window.__search = (...args) => searchProjectDesigns(window.__view, window.__packs, ...args);',
   'registerPacks(window.__packs);',
   "useStore.setState({ packs: { ready: true, refused: [], userDir: '' } });",
   // A design arriving from elsewhere (#5141), and the way back to it, set by the test before the page loads.
@@ -62,6 +64,7 @@ const BRIDGE = `
       case 'dialogs.defaultProjectsFolder': return '/Users/test/Sites';
       case 'projects.websiteTools': return 'local';
       case 'app.info': return { dev: !!window.__dev };
+      case 'app.searchDesigns': return window.__search(...args);
       case 'app.themeCatalogue':
         // Held until the test lets it answer, as a read the main process is slow to give (#5141).
         if (!window.__holdRead) return window.__view;
@@ -70,10 +73,11 @@ const BRIDGE = `
         // Held until the test answers it, as a check that is still reaching the network.
         if (window.__holdCheck)
           return new Promise((done) => {
-            window.__answerCheck = done;
-            window.__finishCheck = () => done(window.__checkView || window.__view);
+            window.__answerCheck = (view) => { window.__view = view; done(view); };
+            window.__finishCheck = () => window.__answerCheck(window.__checkView || window.__view);
           });
-        return window.__checkView || window.__view;
+        if (window.__checkView) window.__view = window.__checkView;
+        return window.__view;
       case 'app.packPreview': return picture(args[1]);
       case 'app.catalogueImage': {
         // A cover never fetched, offline: none kept on disk to serve.
@@ -1500,8 +1504,17 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
           else if (r.top >= body.bottom && r.top < body.bottom + 220) out.edge.push(name);
           else out.far.push(name);
         }
+        // Cards outside the window are also far away. Check their requests against all 150 covers.
+        const mounted = new Set(Object.values(out).flat());
+        for (const name of ${JSON.stringify([...large.coverOf.keys()])}) if (!mounted.has(name)) out.far.push(name);
         return out;
       })()`);
+    /** The list spans the whole catalogue, with only the rows around the view and Tab stops present. */
+    const fullList = async () => {
+      await expect.poll(() => page.locator('.np-gallery-count').innerText()).toBe('150 designs');
+      await expect.poll(() => page.locator('.design-grid li[aria-posinset="150"][aria-setsize="150"] strong').innerText()).toBe('Kit 150');
+      expect((await cards()).length).toBeLessThan(50);
+    };
     /** The cards showing their pictures now. */
     const drawn = () =>
       page.evaluate<string[]>(
@@ -1533,7 +1546,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
 
     it('asks only for the covers on screen or just below, and the rest as the gallery is scrolled', async () => {
       await open({ installed: [], catalogue: view(large.themes) });
-      await expect.poll(async () => (await cards()).length).toBe(150);
+      await fullList();
       expect((await placed()).far.length).toBeGreaterThan(100);
       await loadedAround();
 
@@ -1541,25 +1554,55 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       const atJump = (await asked()).length;
       await page.evaluate(`(() => {
         const body = document.querySelector('.modal-body');
-        const card = [...document.querySelectorAll('.design-card')].find((c) => c.querySelector('strong').innerText === 'Kit 80');
-        body.scrollTop += card.querySelector('.kit-cover').getBoundingClientRect().top - body.getBoundingClientRect().bottom - 100;
+        const grid = document.querySelector('.design-grid');
+        const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+        const top = (n) => grid.querySelector('[aria-posinset="' + n + '"] .kit-cover').getBoundingClientRect().top;
+        body.scrollTop += top(1) + Math.floor(79 / cols) * (top(cols + 1) - top(1)) - body.getBoundingClientRect().bottom - 100;
       })()`);
-      expect((await placed()).near).toContain('Kit 80');
+      await expect.poll(async () => (await placed()).near).toContain('Kit 80');
       await expect.poll(asked).toContain(large.coverOf.get('Kit 80'));
       await loadedAround(atJump);
 
       // Scrolled to the end: the last cards are asked for as they come into view, each once.
       const before = (await asked()).length;
       await page.evaluate(`document.querySelector('.modal-body').scrollTop = 1e9`);
+      await expect.poll(async () => (await placed()).on).toContain('Kit 150');
       expect(await loadedAround(before)).toContain('Kit 150');
       const all = await asked();
       expect(new Set(all).size).toBe(all.length);
       expect(all.length).toBeLessThan(150);
     });
 
+    it('keeps all 150 designs reachable in order and returns to a card in the middle of the list', async () => {
+      await open({ installed: [], catalogue: view(large.themes) });
+      await fullList();
+      const body = "document.querySelector('.modal-body')";
+      const visible = new Map<number, string>();
+      const step = await page.evaluate<number>(`${body}.clientHeight * 0.8`);
+      const height = await page.evaluate<number>(`${body}.scrollHeight`);
+      for (let y = 0; y < height; y += step) {
+        await page.evaluate(`${body}.scrollTop = ${y}`);
+        await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+        const where = await placed();
+        expect(where.on.length).toBeGreaterThan(0);
+        for (const name of where.on) visible.set(Number(name.slice(4)), name);
+        expect((await cards()).length).toBeLessThan(50);
+      }
+      expect([...visible.values()]).toEqual([...large.coverOf.keys()]);
+
+      await page.evaluate(`${body}.scrollTop = ${body}.scrollHeight / 2`);
+      await expect.poll(async () => (await placed()).on.some((n) => Number(n.slice(4)) > 60 && Number(n.slice(4)) < 100)).toBe(true);
+      const name = (await placed()).on.at(-4)!;
+      await card(name).click();
+      await page.getByRole('heading', { name, exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Back to designs' }).click();
+      await expect.poll(() => page.locator('.design-card:focus strong').allInnerTexts()).toEqual([name]);
+      expect((await placed()).on).toContain(name);
+    });
+
     it('asks main four at a time, and drops the asks of the cards scrolled past before they went out', async () => {
       await open({ installed: [], catalogue: view(large.themes), hold: true });
-      await expect.poll(async () => (await cards()).length).toBe(150);
+      await fullList();
       const first = await placed();
       expect(first.on.length).toBeGreaterThan(4);
       await settle();
@@ -1584,7 +1627,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
 
     it('shows the covers again after a preview and after a filter is cleared, without asking for them again', async () => {
       await open({ installed: [], catalogue: view(large.themes) });
-      await expect.poll(async () => (await cards()).length).toBe(150);
+      await fullList();
       const on = await loadedAround();
       const before = await asked();
 
@@ -1608,7 +1651,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       await expect.poll(cards).toEqual(['Kit 149']);
       await expect.poll(drawn).toEqual(['Kit 149']);
       await search.fill('');
-      await expect.poll(async () => (await cards()).length).toBe(150);
+      await fullList();
       await expect.poll(drawn).toEqual(expect.arrayContaining(on));
       await settle();
       // Only the one card the search brought on screen was asked for.

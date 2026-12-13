@@ -8,7 +8,9 @@
  * to be made (New project's Create, then main's create); one refused then is left out through `refused`.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { SiteType } from '@catalogue/content';
+import { SITE_TYPES, type SiteType } from '@catalogue/content';
+import { searchDesigns } from '@catalogue/design-search';
+import { fold, type DesignSearchScope } from '@catalogue/theme-catalogue';
 import { listThemes } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
 import type { StartupBrief } from '@shared/startup-brief';
@@ -24,6 +26,8 @@ import {
   galleryDesigns,
   galleryFilterTypes,
   galleryThemes,
+  galleryMatches,
+  type GalleryMatches,
   type DesignTheme
 } from './design-gallery';
 import { designDiscovery } from './design-order';
@@ -79,6 +83,46 @@ export interface DesignGalleryOptions {
   refused?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+/** Never let a late answer replace a newer query, a cleared search, or a different set of releases. */
+function useDesignSearch(themes: readonly DesignTheme[], query: string, scope: DesignSearchScope, held?: string) {
+  const { t } = useI18n('welcome');
+  const text = fold(query);
+  const request = useMemo(
+    () => (text ? { text, themes, scope, held, labels: SITE_TYPES.map((id) => t(`siteType.${id}`)) } : null),
+    [text, themes, scope, held, t]
+  );
+  const [answer, setAnswer] = useState<{ request: NonNullable<typeof request>; matches: GalleryMatches } | null>(null);
+  useEffect(() => {
+    if (!request) {
+      setAnswer(null);
+      return;
+    }
+    let current = true;
+    const { text, labels, scope, held, themes } = request;
+    void api.app
+      .searchDesigns(text, labels, scope, held)
+      // An IPC failure mustn't take search away from installed themes or the saved catalogue.
+      .catch(() =>
+        current
+          ? searchDesigns(
+              themes.map((t) => t.choice),
+              text,
+              labels
+            )
+          : null
+      )
+      .then((result) => {
+        if (current && result) setAnswer({ request, matches: galleryMatches(result) });
+      });
+    return () => {
+      current = false;
+    };
+  }, [request]);
+  // Leave the previous cards in place but inactive while typing. Clearing is local and immediate.
+  const matches = request && answer?.request.themes === themes ? answer.matches : null;
+  return { matches, searching: !!request && answer?.request !== request };
+}
+
 export function useDesignGallery({ first, last, refused, design, opened }: DesignGalleryOptions = {}) {
   // Development fixtures are offered only when the app is not packaged; until that is known, none is.
   const [dev, setDev] = useState(false);
@@ -94,7 +138,7 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   }, []);
   // The themes a project can be made from: the installed ones, and those the catalogue offers while it can be reached.
   // A check under way leaves the designs on show and updates them in place as it answers (#5137).
-  const { themes: offered, view, checking, retry, revoked } = useProjectThemes();
+  const { themes: offered, view, checking, retry, revoked, held } = useProjectThemes();
   // What the catalogue says of its designs (#5149): its featured order, its themes' order, and when each appeared.
   const discovery = useMemo(() => designDiscovery(view), [view]);
   const packs = useStore((s) => s.packs);
@@ -138,12 +182,10 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   const query = controls.search ? typed : '';
   const type = controls.types && chosenType && types.includes(chosenType) ? chosenType : null;
   const theme = controls.themes && chosenTheme && filterThemes.some((t) => t.id === chosenTheme) ? chosenTheme : null;
-  const { t } = useI18n('welcome');
+  const scope = local ? 'installed' : offered?.canDownload ? 'all' : 'saved';
+  const { matches, searching } = useDesignSearch(themes, query, scope, held);
+  const found = useMemo(() => filterGallery(designs, { type, theme, matches }), [designs, type, theme, matches]);
   const { t: settingsText } = useI18n('settings');
-  const found = useMemo(
-    () => filterGallery(designs, { type, theme, query, typeLabel: (id) => t(`siteType.${id}`) }),
-    [designs, type, theme, query, t]
-  );
   const notice = useMemo(() => {
     const notice = offered?.notice;
     if (local && notice?.kind === 'saved') return { ...notice, message: settingsText('downloads.localHint') };
@@ -297,6 +339,8 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     theme,
     setTheme,
     found,
+    matches,
+    searching,
     picked,
     setPicked,
     choose,

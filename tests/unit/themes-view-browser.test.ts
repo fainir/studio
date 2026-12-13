@@ -33,6 +33,8 @@ const ENTRY = [
   `import { setState, useStore } from ${renderer('store')};`,
   `import { catalogueInstalls } from ${renderer('lib/catalogue-install-runs')};`,
   'window.__catalogueInstalls = catalogueInstalls();',
+  `import { searchProjectDesigns } from ${JSON.stringify(resolve('src/catalogue/design-search'))};`,
+  'window.__search = (...args) => searchProjectDesigns(window.__view, window.__packs, ...args);',
   'registerPacks(window.__packs);',
   "useStore.setState({ packs: { ready: !window.__loading, refused: [], userDir: '' } });",
   'window.__store = useStore;',
@@ -53,6 +55,7 @@ const BRIDGE = `
       case 'dialogs.defaultProjectsFolder': return '/Users/test/Sites';
       case 'projects.websiteTools': return 'local';
       case 'app.info': return { dev: false };
+      case 'app.searchDesigns': return window.__search(...args);
       case 'app.themeCatalogue': return window.__view;
       case 'app.checkThemeCatalogue': return window.__view;
       case 'app.packPreview': return picture(args[1]);
@@ -404,6 +407,132 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await themes().waitFor({ state: 'detached' });
   });
 
+  it('reads the catalogue again after the last view following changes has closed', async () => {
+    const now = Date.now();
+    const index = { sequence: 1, issuedAt: new Date(now - 1000).toISOString(), expiresAt: new Date(now + 60000).toISOString() };
+    await open({ installed: [], catalogue: view([HARBOR], { index }) });
+    await expect.poll(cards).toEqual(['Café', 'Gallery']);
+    expect(await calls('app.themeCatalogue')).toHaveLength(1);
+    await page.keyboard.press('Escape');
+    await themes().waitFor({ state: 'detached' });
+    // The catalogue changed while nobody was listening.
+    const next = entry('next', 'Next', [{ id: 'kitchen', name: 'Kitchen' }], 20);
+    await page.evaluate(`window.__view = ${json(view([next], { index: { ...index, sequence: 2 } }))}`);
+    await page.locator('#opener').click();
+    await expect.poll(cards).toEqual(['Kitchen']);
+    expect(await calls('app.themeCatalogue')).toHaveLength(2);
+  });
+
+  it('searches the version on this computer when an update offers different designs', async () => {
+    const copy: ThemePack = {
+      ...foundation,
+      source: 'user',
+      firstParty: true,
+      siteKits: foundation.siteKits!.map((k, i) => (i ? k : { ...k, name: 'Fjord Garden' }))
+    };
+    const update = entry(copy.id, copy.name, [{ id: 'new-site', name: 'Orchard' }], 7);
+    update.installed = { state: 'update-available', version: copy.version, source: 'user' };
+    await open({ installed: [copy], catalogue: view([update, HARBOR]) });
+    const local = page.getByRole('button', { name: 'On this computer' });
+    const search = page.getByRole('searchbox', { name: 'Search theme designs' });
+    await expect.poll(cards).toContain('Orchard');
+    await search.fill('fjord');
+    await expect.poll(cards).toEqual([]);
+    await local.click();
+    await expect.poll(cards).toEqual(['Fjord Garden']);
+    await local.click();
+    await expect.poll(cards).toEqual([]);
+    await search.fill('orchard');
+    await expect.poll(cards).toEqual(['Orchard']);
+    // The renderer learns the connection dropped before the next check of the catalogue in main.
+    await page.evaluate(`Object.defineProperty(navigator, 'onLine', { value: false }); window.dispatchEvent(new Event('offline'))`);
+    await expect.poll(() => local.getAttribute('aria-pressed')).toBe('true');
+    await local.click();
+    await search.fill('fjord');
+    await expect.poll(cards).toEqual(['Fjord Garden']);
+    await search.fill('cafe');
+    // Both Harbor kits match the translated hospitality label. Only Café has a Menu page.
+    await expect.poll(cards).toEqual(['Café', 'Gallery']);
+    await search.fill('cafe menu');
+    await expect.poll(cards).toEqual(['Café']);
+  });
+
+  it('uses local backend matches, ignores late answers, and reruns a search when the catalogue changes', async () => {
+    await open({ installed: [], catalogue: view([HARBOR, PLAIN]) });
+    const input = page.getByRole('searchbox', { name: 'Search theme designs' });
+    await expect.poll(cards).toEqual(['Café', 'Gallery']);
+    expect(await calls('app.searchDesigns')).toEqual([]);
+    await page.evaluate(`(() => {
+      const search = window.__search;
+      window.__search = (...args) => {
+        if (args[0] !== 'gallery') return search(...args);
+        const answer = search(...args);
+        return new Promise(done => { window.__release = () => { window.__release = null; done(answer); }; });
+      }
+    })()`);
+    await input.fill('Gallery');
+    await expect.poll(() => page.locator('.np-gallery').getAttribute('aria-busy')).toBe('true');
+    expect(await page.locator('.design-grid[inert]').count()).toBe(1);
+    expect(await page.getByRole('button', { name: /^Install Plain/ }).count()).toBe(0);
+    await input.fill('menu');
+    await expect.poll(cards).toEqual(['Café']);
+    await page.evaluate('window.__release()');
+    await page.evaluate('new Promise((r) => requestAnimationFrame(r))');
+    expect(await cards()).toEqual(['Café']);
+    const history = await calls('app.searchDesigns');
+    expect(history.map((c) => c[1])).toEqual(['gallery', 'menu']);
+    expect(history[1][2]).toContain('Restaurants, cafés and venues');
+
+    const next = entry('next', 'Next', [{ id: 'kitchen', name: 'Kitchen' }], 20);
+    await page.evaluate(
+      `window.__view = ${json(view([next]))}; window.__listeners['theme-catalog:changed'].forEach((cb) => cb(window.__view))`
+    );
+    await expect.poll(cards).toEqual(['Kitchen']);
+    await expect.poll(async () => (await calls('app.searchDesigns')).map((c) => c[1])).toEqual(['gallery', 'menu', 'menu']);
+    await input.fill('Gallery');
+    await expect.poll(() => page.evaluate('typeof window.__release')).toBe('function');
+    await input.fill('');
+    await page.evaluate('window.__release()');
+    await page.evaluate('new Promise((r) => requestAnimationFrame(r))');
+    expect(await cards()).toEqual(['Kitchen']);
+    expect(await page.locator('.design-grid[inert]').count()).toBe(0);
+    expect((await calls('app.searchDesigns')).map((c) => c[1])).toEqual(['gallery', 'menu', 'menu', 'gallery']);
+  });
+
+  it('restores the card on Back when a catalogue check is still searching, unless the person has started typing', async () => {
+    await open({ installed: [], catalogue: view([HARBOR]) });
+    const input = page.getByRole('searchbox', { name: 'Search theme designs' });
+    await input.fill('gallery');
+    await expect.poll(cards).toEqual(['Gallery']);
+    const backDuringSearch = async () => {
+      await card('Gallery').click();
+      await expect.poll(focused).toBe('Gallery');
+      await page.evaluate(`(() => {
+        const search = window.__search;
+        window.__search = (...args) => {
+          window.__search = search;
+          return new Promise(done => { window.__release = () => { window.__release = null; done(search(...args)); }; });
+        };
+        window.__view = { ...window.__view };
+        window.__listeners['theme-catalog:changed'].forEach((cb) => cb(window.__view));
+      })()`);
+      await expect.poll(() => page.evaluate('typeof window.__release')).toBe('function');
+      await page.getByRole('button', { name: 'Back to themes' }).click();
+      await page.locator('.np-gallery[aria-busy="true"]').waitFor();
+    };
+    await backDuringSearch();
+    await page.evaluate('window.__release()');
+    await expect.poll(focused).toBe('harbor\ngallery');
+
+    await backDuringSearch();
+    await input.fill('gall');
+    await page.evaluate('window.__release()');
+    await page.locator('.np-gallery[aria-busy]').waitFor({ state: 'detached' });
+    await expect.poll(cards).toEqual(['Gallery']);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    expect(await focused()).toBe('Search theme designs');
+  });
+
   it('shows the installed theme’s few designs large, with what each is, and starts on its search', async () => {
     await open({ installed: [foundation], catalogue: view([]) });
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length);
@@ -588,6 +717,119 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // The view went with the dialog.
     await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
     expect(await isOpen()).toBe(false);
+  });
+
+  it('keeps the full list navigable by keyboard across gaps, resizing and a deep preview', async () => {
+    const designs = Array.from({ length: 4 }, (_, t) =>
+      entry(
+        'theme-' + t,
+        'Theme ' + t,
+        Array.from({ length: 50 }, (_, k) => ({ id: 'kit-' + k, name: 'Kit ' + (t * 50 + k + 1) })),
+        t + 1
+      )
+    );
+    await open({ installed: [], catalogue: view(designs) });
+    const pane = "document.querySelector('.themes-body')";
+    const active = () => page.locator('.design-card:focus strong').allInnerTexts();
+    const position = () => page.evaluate<number>(`${pane}.scrollTop`);
+    await expect.poll(() => page.locator('.np-gallery-count').innerText()).toBe('200 designs');
+    await expect.poll(() => page.locator('.design-grid [data-grid-gap]').count()).toBe(1);
+    expect((await cards()).length).toBeLessThan(50);
+
+    // Focus a row boundary, then move the viewport away. Tab must cross the gap one card at a time.
+    const cols = await page.evaluate<number>(
+      "getComputedStyle(document.querySelector('.design-grid')).gridTemplateColumns.split(' ').length"
+    );
+    await card('Kit ' + cols).focus();
+    await page.evaluate(`${pane}.scrollTop = ${pane}.scrollHeight / 2`);
+    await expect.poll(() => page.locator('.design-grid [data-grid-gap]').count()).toBe(2);
+    expect(await active()).toEqual(['Kit ' + cols]);
+    expect(await card('Kit ' + (cols + 1)).count()).toBe(0);
+    await page.keyboard.press('Tab');
+    await expect.poll(active).toEqual(['Kit ' + (cols + 1)]);
+    await page.keyboard.press('End');
+    await expect.poll(active).toEqual(['Kit 200']);
+    await page.keyboard.press('Home');
+    await expect.poll(active).toEqual(['Kit 1']);
+
+    await page.setViewportSize({ width: 820, height: 680 });
+    await page.evaluate(`${pane}.scrollTop = ${pane}.scrollHeight / 2`);
+    await expect.poll(() => page.locator('.design-grid [data-grid-gap]').count()).toBe(2);
+    const middle = page.locator('.design-grid [data-grid-gap] + li .design-card').first();
+    const name = await middle.locator('strong').innerText();
+    expect(Number(name.slice(4))).toBeGreaterThan(60);
+    await middle.scrollIntoViewIfNeeded();
+    const original = await position();
+    await card(name).click();
+    await page.getByRole('heading', { name, exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Back to themes' }).click();
+    await expect.poll(active).toEqual([name]);
+    expect(Math.abs((await position()) - original)).toBeLessThan(2);
+    await page.evaluate(`${pane}.scrollTop = 0`);
+    await expect.poll(() => page.locator('.design-grid [data-grid-gap]').count()).toBe(2);
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(active).toEqual(['Kit ' + (Number(name.slice(4)) - 1)]);
+  });
+
+  it('returns to the same card if a check moves it to another row between Back and the next paint', async () => {
+    const kits = Array.from({ length: 60 }, (_, i) => ({ id: 'site-' + i, name: 'Website ' + i }));
+    const many = entry('many', 'Many', kits, 1);
+    await open({ installed: [], catalogue: view([many]) });
+    await expect.poll(() => page.locator('.np-gallery-count').innerText()).toBe('60 designs');
+    await card('Website 3').click();
+    const back = page.getByRole('button', { name: 'Back to themes' });
+    await back.waitFor();
+    await page.clock.install();
+    await page.clock.pauseAt((await page.evaluate<number>('Date.now()')) + 1000);
+    await back.dispatchEvent('click');
+    const count = () => page.locator('.np-gallery-count').innerText();
+    await expect.poll(count).toBe('60 designs');
+    // A new theme ahead of this one moves its designs outside the first rows.
+    const next = entry(
+      'extra',
+      'Extra',
+      kits.map((k, i) => ({ ...k, name: 'Extra ' + i })),
+      2
+    );
+    await page.evaluate(
+      `window.__view = ${json(view([next, many]))}; window.__listeners['theme-catalog:changed'].forEach((cb) => cb(window.__view))`
+    );
+    await expect.poll(count).toBe('120 designs');
+    await page.clock.resume();
+    await expect.poll(focused).toBe('many\nsite-3');
+    expect(await page.locator('.design-card:focus').locator('..').getAttribute('aria-posinset')).toBe('64');
+  });
+
+  it('holds the sticky search in place for a short answer from deep in the gallery and for clear', async () => {
+    const kits = Array.from({ length: 60 }, (_, i) => ({ id: 'site-' + i, name: 'Website ' + i }));
+    await open({ installed: [], catalogue: view([entry('many', 'Many', kits, 1)]) });
+    const input = page.getByRole('searchbox', { name: 'Search theme designs' });
+    const top = async () => (await input.boundingBox())!.y;
+    const total = page.locator('.np-gallery-count');
+    await expect.poll(() => total.innerText()).toBe('60 designs');
+    const before = await top();
+    const settle = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    await page.evaluate("document.querySelector('.themes-body').scrollTop = 1500");
+    await settle();
+    const pinned = await top();
+    expect(pinned).toBeLessThan(before);
+    for (const clear of [
+      () => input.fill(''),
+      () => input.press('Escape'),
+      () => page.getByRole('button', { name: 'Clear search' }).click()
+    ]) {
+      await input.fill('Website 51');
+      await expect.poll(cards).toEqual(['Website 51']);
+      await settle();
+      expect(await top()).toBe(pinned);
+      await clear();
+      await expect.poll(() => total.innerText()).toBe('60 designs');
+      await settle();
+      expect(await top()).toBe(pinned);
+    }
+    const first = await card('Website 0').boundingBox();
+    expect(first!.y).toBeGreaterThan(pinned);
+    expect(first!.y + first!.height).toBeLessThan(800);
   });
 
   it('sorts Featured, Newest and Name, marks the New designs, and records the ones it has shown (#5149)', async () => {
@@ -833,13 +1075,17 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     });
 
     it('finds the catalogue’s themes by their tags, as App settings did', async () => {
-      await open({ catalogue: view([tagged(HARBOR, ['seaside']), tagged(PLAIN, ['minimal']), ...MANY]) });
+      await open({ catalogue: view([tagged(HARBOR, ['seaside']), tagged(PLAIN, ['minimal', 'unadorned']), ...MANY]) });
       const search = page.getByRole('searchbox', { name: 'Search theme designs' });
       await search.fill('seaside');
       await expect.poll(cards).toEqual(['Café', 'Gallery']);
-      await search.fill('minimal');
-      await expect.poll(cards).toEqual([]);
+      // "Minimal" also describes the Monochrome style of both installed themes.
       const rows = page.getByRole('region', { name: 'Themes without designs' }).getByRole('listitem');
+      await search.fill('minimal');
+      await expect.poll(cards).toEqual(kitNames);
+      expect(await rows.locator('strong').allInnerTexts()).toEqual(['Quiet', 'Plain']);
+      await search.fill('unadorned');
+      await expect.poll(cards).toEqual([]);
       expect(await rows.locator('strong').allInnerTexts()).toEqual(['Plain']);
     });
 

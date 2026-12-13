@@ -146,6 +146,8 @@ describe('the IPC contract', () => {
       expect(checkIpcArgs('app:cancelDownload', [item])).toEqual([item]);
       if (item.kind !== 'tools') expect(checkIpcArgs('app:removeDownload', [item])).toEqual([item]);
     }
+    const search = ['cafe', ['Business'], 'all', 'foundation'];
+    expect(checkIpcArgs('app:searchDesigns', search)).toEqual(search);
     expect(checkIpcArgs('app:catalogueImage', ['a'.repeat(64)])).toEqual(['a'.repeat(64)]);
     expect(checkIpcArgs('app:catalogueImage', ['a'.repeat(64), 'open'])).toEqual(['a'.repeat(64), 'open']);
     expect(checkIpcArgs('app:catalogueImage', ['a'.repeat(64), 'gallery'])).toEqual(['a'.repeat(64), 'gallery']);
@@ -256,6 +258,8 @@ describe('the IPC contract', () => {
     expect(refusal('app:download', [{ kind: 'font', url: 'https://example.com' }])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('app:download', [{ kind: 'previews' }])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('app:removeDownload', [{ kind: 'tools' }])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('app:searchDesigns', ['cafe', ['Business', null], 'saved'])).toMatchObject({ issues: [{ index: 1 }] });
+    expect(refusal('app:searchDesigns', ['cafe', [], 'unknown'])).toMatchObject({ issues: [{ index: 2 }] });
     expect(refusal('app:catalogueImage', ['a'.repeat(64), 'first'])).toMatchObject({ issues: [{ index: 1 }] });
     // A fork names the opening it was asked in, and its options are text.
     expect(refusal('ai:conversations', [{ design: 'yes' }])).toMatchObject({ issues: [{ index: 0 }] });

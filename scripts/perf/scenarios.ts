@@ -71,6 +71,7 @@ import { WP_DRAFTS, WP_MENU_ITEMS, WP_PAGES, WP_PICTURES, WP_POSTS, wordpressExp
 import { ATTACHED_PX, readFrame, summarizeOffsets, type FrameReading, type Pixels, type ReadingGeometry } from './outline';
 import { displayName } from '../../src/engine/tree';
 import { layersPage, type LayersPage } from './layers-page';
+import { THEME_QUERY } from './themes';
 import { tokenVar } from '../../src/shared/styles';
 
 /** The feature did not do its job: the iteration fails, whatever its timings. */
@@ -185,6 +186,8 @@ export interface Scenario {
   measure(trace: Trace, fixture: FixtureFacts, readings?: MemoryReading[]): Collector;
   /** A memory scenario: it collects garbage and waits for the app to settle, so it is never reported beside a timing one. */
   memory?: boolean;
+  /** How many designs the launch's signed catalogue fixture should offer. */
+  themeCount?: number;
   /** How long its run may take, when not the runner's usual deadline. */
   deadlineMs?: number;
 }
@@ -13634,8 +13637,116 @@ export function measureStudioEdit(trace: Trace): Collector {
   return m;
 }
 
+// Browse themes from Home. Each launch gets one signed fixture (themes.ts), with no other designs on the machine.
+const THEME_COUNTS = [66, 1000, 10_000];
+
+/** Time from the actual click, search input or jump to the first frame with the right count and pictured card in view.
+ * Watching in the page includes the layout and picture load but never the test driver's waiting for the next poll. */
+const watchDesign = (event: 'click' | 'input' | 'jump', n: number, count: string) => `(() => {
+  const start = (at) => {
+    function frame() {
+      const body = document.querySelector('.themes-body');
+      const card = body?.querySelector('.design-grid .design-card[data-design$="design-${n}"]');
+      const img = card?.querySelector('.kit-cover img');
+      if (img?.complete && img.naturalWidth && body.querySelector('.np-gallery-count')?.textContent === ${JSON.stringify(count)}) {
+        const r = img.getBoundingClientRect();
+        const pane = body.getBoundingClientRect();
+        if (r.width && r.height && r.top >= pane.top && r.bottom <= pane.bottom) {
+          globalThis.__perfDesign = performance.now() - at;
+          return;
+        }
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  };
+  globalThis.__perfDesign = null;
+  if ('${event}' === 'jump') {
+    const pane = document.querySelector('.themes-body');
+    start(performance.now());
+    pane.scrollTop = pane.scrollHeight;
+  } else document.addEventListener('${event}', e => start(e.timeStamp), {capture: true, once: true});
+})()`;
+
+export function themesScenario(count: number): Scenario {
+  const name = `themes${count}`;
+  return {
+    name,
+    after: 'launch',
+    themeCount: count,
+    description: `Browse ${count} designs, jump to the last, search for it and clear the search.`,
+    async run(ctx) {
+      const { win } = ctx;
+      const all = `${count} designs`;
+      const cards = win.locator('.themes-body .design-grid .design-card');
+      const search = win.locator('.themes-body .np-search input');
+      const read = async (step: string) => {
+        await win.waitForFunction(() => typeof (globalThis as unknown as { __perfDesign: number | null }).__perfDesign === 'number', null, {
+          timeout: 60_000
+        });
+        const ms = await win.evaluate<number>('globalThis.__perfDesign');
+        await ctx.mark(`themes.${step}`, { scenario: name, ms, cards: await cards.count() });
+      };
+      await win.locator('.welcome-design[data-design$="design-1"]').first().waitFor({ timeout: 30_000 });
+      const browse = win.locator('.welcome-side').getByRole('button', { name: 'Browse themes', exact: true });
+      await ctx.mark('scenario.start', { scenario: name });
+      await win.evaluate(watchDesign('click', 1, all));
+      await browse.click();
+      await read('open');
+      expect((await cards.first().locator('strong').innerText()) === 'Café 1', 'Browse themes did not start at the first design');
+      await sleep(ctx.settleMs);
+      await ctx.mark('themes.rest', { scenario: name, images: await cards.locator('.kit-cover img').count() });
+      await win.evaluate(watchDesign('jump', count, all));
+      await read('jump');
+      const last = `Café ${count}`;
+      expect((await cards.last().locator('strong').innerText()) === last, 'the final design is missing at the bottom');
+      await search.focus();
+      await win.evaluate(watchDesign('input', count, `1 of ${all}`));
+      await win.keyboard.insertText(THEME_QUERY);
+      await read('search');
+      expect(
+        (await cards.count()) === 1 && (await cards.locator('strong').innerText()) === last,
+        'search did not find just the last design'
+      );
+      await win.evaluate(watchDesign('input', 1, all));
+      await search.fill('');
+      await read('clear');
+      expect((await cards.first().locator('strong').innerText()) === 'Café 1', 'clearing search did not bring back the first design');
+      await sleep(ctx.settleMs);
+      await ctx.mark('scenario.end', { scenario: name });
+      await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(name, 'renderer')));
+    },
+    measure(trace) {
+      const m = new Collector();
+      const mark = (key: string) => m.need(key, trace.first(key, forScenario(name, 'main')));
+      const start = mark('scenario.start');
+      const rest = mark('themes.rest');
+      const end = mark('scenario.end');
+      const value = (r: PerfRecord | undefined, key: string) => {
+        const n = r?.attrs?.[key];
+        if (typeof n === 'number' && Number.isFinite(n)) return n;
+        if (r) m.need(`${r.name}.${key}`, undefined);
+      };
+      for (const step of ['open', 'jump', 'search', 'clear']) {
+        const r = mark(`themes.${step}`);
+        m.ms(`themes.${step}`, value(r, 'ms'));
+        if (step === 'search') continue;
+        const cards = value(r, 'cards');
+        if (cards !== undefined) m.count(`themes.${step}.cards`, cards);
+      }
+      const images = value(rest, 'images');
+      if (images !== undefined) m.count('themes.open.images', images);
+      if (rest && rest.c?.['catalogue.images'] === undefined) m.need('catalogue.images', undefined);
+      else if (rest) m.count('themes.open.requests', counter(rest, 'catalogue.images'));
+      if (start && end) m.ms('themes.mainStallMax', stallMax(trace, start, end));
+      return m;
+    }
+  };
+}
+
 export const SCENARIOS: Scenario[] = [
   launch,
+  ...THEME_COUNTS.map(themesScenario),
   open,
   firstShow,
   edit,
@@ -13710,6 +13821,8 @@ export function chainFor(names: string[]): Scenario[] {
     throw new Error(
       `Memory scenarios (${[...new Set(memoryAsked)].join(', ')}) are run one at a time: each opens the fixture as the warm-up left it, which the one before would have changed. Run each in a perf:run of its own.`
     );
+  if (names.length > 1 && names.some((n) => byName.get(n)?.themeCount))
+    throw new Error('Run each Browse themes scenario on its own. Its launch has a catalogue of its own.');
   const tours = names.filter((n) => (PANEL_TOURS as readonly string[]).includes(n));
   if (names.includes('thumbs') && tours.length)
     throw new Error(

@@ -459,6 +459,7 @@ export const IPC = {
   'app:heldCopy': ch('app.heldCopy'),
   'app:catalogue': ch('app.catalogue'),
   'app:themeCatalogue': ch('app.themeCatalogue'),
+  'app:searchDesigns': ch('app.searchDesigns', str, strings, oneOf('all', 'saved', 'installed'), opt(str)),
   'app:checkThemeCatalogue': ch('app.checkThemeCatalogue'),
   'app:welcomeShown': ch('app.welcomeShown'),
   'app:catalogueImage': ch('app.catalogueImage', str, opt(oneOf('open', 'gallery'))),

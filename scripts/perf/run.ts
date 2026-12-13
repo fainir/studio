@@ -45,6 +45,7 @@ import {
   type ScenarioContext
 } from './scenarios';
 import { ARMS, checkArm, type Arm } from './pairs';
+import { writeThemeFixture } from './themes';
 
 const PERF_DIR = join(ROOT, '.tmp', 'perf');
 type EditorPage = { builder: BuilderApi; __siteoriginPerf?: { mark(name: string, attrs?: PerfAttrs): void } };
@@ -216,9 +217,10 @@ class StopRun extends Error {}
  * A launch that fails, or whose identity cannot be read, stops the run: what it started cannot be told apart from
  * another process later.
  */
-async function start(appDir: string, dir: string, profile: string, trace: string | null, fresh = false) {
+async function start(appDir: string, dir: string, profile: string, trace: string | null, fresh = false, catalogue?: string) {
   const env: Record<string, string> = { ...sessionEnv(paths(dir, profile)), ...(trace ? { [PERF_ENV]: trace } : {}) };
-  if (fresh) {
+  if (catalogue) env.SITEORIGIN_CATALOGUE_FIXTURE = catalogue;
+  if (fresh || catalogue) {
     env.SITEORIGIN_SKIP_BUNDLED_PACKS = '1';
     delete env.SITEORIGIN_DEV_PACKS;
     delete env.SITEORIGIN_ALLOW_DEV_PACKS;
@@ -360,7 +362,8 @@ async function iterate(
   rmSync(trace, { force: true });
   const fresh = c.facts === FIRST_RUN;
   const scratch = join(c.dir, fresh ? `first-${index}` : 'launch');
-  const { app, win, pid, root } = await start(opts.app, scratch, fresh ? join(scratch, 'profile') : c.profile, trace, fresh);
+  const catalogue = opts.chain.some((s) => s.themeCount) ? join(c.dir, 'catalogue') : undefined;
+  const { app, win, pid, root } = await start(opts.app, scratch, fresh ? join(scratch, 'profile') : c.profile, trace, fresh, catalogue);
   const ctx: ScenarioContext = {
     app,
     win,
@@ -456,6 +459,8 @@ async function measure(opts: Options) {
     } else {
       try {
         fx = await preparedFixture(opts.app, name);
+        const designs = opts.chain.find((s) => s.themeCount)?.themeCount;
+        if (designs) fx.hash += '-' + writeThemeFixture(join(dir, 'catalogue'), designs);
         // The warm-up: the fixture copied into place and opened in a fresh profile, which trusts it and lists it in Recent
         // projects, then opened again. Chromium keeps a script's compiled code only once the script has run twice (the
         // first run notes it), so every iteration launches and opens with the editor's code cached, as a person's

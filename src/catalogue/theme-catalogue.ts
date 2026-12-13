@@ -1,8 +1,7 @@
 /**
  * The theme catalogue as the editor sees it (#4985): the themes the app could install or update from the newest signed
  * catalogue index the main process verified (main/packs/theme-catalogue.ts), each with what its releases offer and
- * whether it is installed, and the state of the catalogue as a whole. The editor searches it here, locally, so typing
- * in a search box never makes a request.
+ * whether it is installed, and the state of the catalogue as a whole. The app searches this verified listing locally, without a network request.
  *
  * Like catalogue-index.ts, it imports nothing of Node or the main process, so the editor can import it.
  */
@@ -17,6 +16,16 @@ import {
   type RevokedRelease
 } from './catalogue-index';
 import { comparePackVersions, type ThemePack } from './pack';
+
+/** Use the latest eligible release, prefer installed releases offline, or show only installed releases. */
+export type DesignSearchScope = 'all' | 'saved' | 'installed';
+
+export interface DesignMatches {
+  /** Design keys grouped by their closest match, from a kit's name to the theme it belongs to. */
+  ranked: string[][];
+  /** Theme IDs matched independently, for themes shown without a design. */
+  themes: string[];
+}
 
 /** A release the app could install: the newest first, each with exactly what it offers. */
 export interface ThemeCatalogueRelease {

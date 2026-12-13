@@ -16,7 +16,7 @@ import { installedChoice, installedCounts, type ProjectThemeChoice } from '@cata
 import type { ThemePack } from '@catalogue/pack';
 import { variationFonts, variationSwatches, type StyleFont } from '@catalogue/site-look';
 import { startersFor } from '@catalogue/starter-options';
-import { fold, searchThemeCatalogue } from '@catalogue/theme-catalogue';
+import type { DesignMatches } from '@catalogue/theme-catalogue';
 
 /** A site kit as the gallery shows it, from an installed release or the catalogue's listing of one. */
 export interface DesignKit {
@@ -286,10 +286,6 @@ export function gallerySiteTypes(designs: readonly Design[]): SiteType[] {
   return SITE_TYPES.filter((t) => present.has(t));
 }
 
-/** The tags the catalogue gives a theme it offers: an installed theme carries none of its own. */
-export const themeTags = (theme: Pick<DesignTheme, 'choice'>): readonly string[] =>
-  theme.choice.kind === 'available' ? theme.choice.theme.tags : [];
-
 /**
  * The kinds of site the gallery filters by: those some designs are for and others aren't, in the shared list's order.
  * One every design is for would narrow nothing.
@@ -303,76 +299,31 @@ export function galleryThemes(designs: readonly Design[]): DesignTheme[] {
   return [...new Map(designs.map((d) => [d.theme.id, d.theme])).values()];
 }
 
-/** What a gallery narrows by: a kind of site, a theme, and words to search for. */
-export interface GalleryFilter {
-  type?: SiteType | null;
-  theme?: string | null;
-  query?: string;
-  /** The words a kind of site is shown by (its label in the editor's language), searched as the design's own. */
-  typeLabel?: (type: SiteType) => string;
+/** Turn the compact reply into lookups once per search, shared by filtering, sorting and the kitless list. */
+export function galleryMatches(result: DesignMatches) {
+  const ranks = new Map<string, number>();
+  result.ranked.forEach((keys, rank) => {
+    for (const key of keys) ranks.set(key, rank);
+  });
+  return { ranks, themes: new Set(result.themes) };
 }
+export type GalleryMatches = ReturnType<typeof galleryMatches>;
 
-/**
- * The designs a filter and a search find, in the gallery's order: those for the kind of site `type` and of the theme
- * `theme` (all without either), whose kit's name, tags, description or kinds of site (by `typeLabel`), whose theme's
- * name, or the names of its theme's fonts and style variations, or the catalogue's tags for it (#5148), hold every
- * word of `query`, ignoring case and accents. A theme's own description is about all its designs at once, so it finds
- * none of them: a theme whose blurb names a café would otherwise find its portfolio and its blog for "cafe".
- */
-export function filterGallery(designs: readonly Design[], filter: GalleryFilter): Design[] {
-  const typed = designs.filter(
-    (d) => (!filter.type || d.kit.siteTypes.includes(filter.type)) && (!filter.theme || d.theme.id === filter.theme)
+/** Intersect main's matches with this gallery's own choices, never adding a design the gallery refused. */
+export function filterGallery(
+  designs: readonly Design[],
+  { type, theme, matches }: { type?: SiteType | null; theme?: string | null; matches?: GalleryMatches | null }
+): readonly Design[] {
+  if (!type && !theme && !matches) return designs;
+  const found = designs.filter(
+    (d) => (!type || d.kit.siteTypes.includes(type)) && (!theme || d.theme.id === theme) && (!matches || matches.ranks.has(d.key))
   );
-  const fields = typed.map((design) => ({
-    design,
-    name: design.kit.name,
-    tags: [
-      ...design.kit.tags,
-      ...(filter.typeLabel ? design.kit.siteTypes.map(filter.typeLabel) : []),
-      design.theme.name,
-      ...design.theme.fonts,
-      ...design.theme.variations.map((v) => v.name),
-      ...themeTags(design.theme)
-    ],
-    description: design.kit.description
-  }));
-  const found = searchThemeCatalogue(fields, filter.query ?? '').map((f) => f.design);
-  return rankGallery(found, filter.query ?? '', filter.typeLabel);
+  return matches ? rankGallery(found, matches) : found;
 }
 
-/**
- * The designs a search found, the closest first: those whose name holds every word of `query`, then those found by their
- * kit's tags or kinds of site, then by its description, then those found only by their theme, each part in the order it
- * came, so the order chosen settles ties. Without a query, the designs as they came.
- */
-export function rankGallery(designs: readonly Design[], query: string, typeLabel?: (type: SiteType) => string): Design[] {
-  const words = fold(query).split(' ').filter(Boolean);
-  if (!words.length) return [...designs];
-  const holds = (texts: readonly string[]) => {
-    const folded = texts.map(fold);
-    return words.every((w) => folded.some((t) => t.includes(w)));
-  };
-  // Named for it, then tagged or kinded for it, then only describing it, then found only by its theme.
-  const tagged = (d: Design) => [d.kit.name, ...d.kit.tags, ...(typeLabel ? d.kit.siteTypes.map(typeLabel) : [])];
-  const rank = (d: Design) => (holds([d.kit.name]) ? 0 : holds(tagged(d)) ? 1 : holds([...tagged(d), d.kit.description]) ? 2 : 3);
-  return designs
-    .map((design, i) => ({ design, i, rank: rank(design) }))
-    .sort((a, b) => a.rank - b.rank || a.i - b.i)
-    .map((r) => r.design);
-}
-
-/**
- * The themes whose name or description, or the names of whose fonts and style variations, hold every word of `query`,
- * ignoring case and accents: the themes without a site kit, searched as the designs are.
- */
-export function searchDesignThemes(themes: readonly DesignTheme[], query: string): DesignTheme[] {
-  const fields = themes.map((theme) => ({
-    theme,
-    name: theme.name,
-    tags: [...theme.fonts, ...theme.variations.map((v) => v.name), ...themeTags(theme)],
-    description: theme.description
-  }));
-  return searchThemeCatalogue(fields, query).map((f) => f.theme);
+/** Rank first by relevance, retaining the caller's order (including ratings) for ties. */
+export function rankGallery(designs: readonly Design[], matches: GalleryMatches): Design[] {
+  return [...designs].sort((a, b) => matches.ranks.get(a.key)! - matches.ranks.get(b.key)!);
 }
 
 /**
