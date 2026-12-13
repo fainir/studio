@@ -74,6 +74,38 @@ A request is matched by its method, its path as sent, its query (in any order; a
 
 The manifest entry names the set's `path`, `adapter`, the source's `config` (each secret as `{ "$secret": "<name>" }`, its address as the service's own), and optionally its `mapping`, its `removal`, and the custom `fields` of the collection it syncs into, for a mapping that fills them. `expect` gives how many entries the baseline makes and the external ID of the record `changed.json` changes. `variants` gives, for each of `repeat` (a page sent again, or a cursor that loops back), `empty` (an empty page), `field-type` (a field whose type changed since the last sync) and `deleted` (a record deleted at the source), the capture that shows it in the source's own shape and what syncing it after the baseline does: `{ "refused": "<words its reason holds>", "code": "<its code>" }`, or the external IDs it changes by how (`created`, `updated`, `unpublished`, `removed`, and `kept` for one it keeps although the source no longer has it; `{}` changes nothing). A source that has no such shape says why instead: `{ "skip": "<why>" }`. Adding a source's replies is a manifest entry and its folder, never a new checker.
 
+### Recording a source's replies
+
+A set is recorded from the platform itself, once, by hand (#5607): from a test account, or a local install (Ghost runs locally with no account). `scripts/import-corpus/record.ts` syncs the source the way the app does, once for each capture, and keeps every request the sync made and what it was answered, its pictures included:
+
+```sh
+GHOST_KEY=… npx tsx --tsconfig tsconfig.node.json scripts/import-corpus/record.ts \
+  --adapter ghost --set blog \
+  --config '{"url":"http://127.0.0.1:2368","credentials":{"token":{"$secret":"ghost-key"}}}' \
+  --secret ghost-key=GHOST_KEY \
+  --replace http://127.0.0.1:2368=https://blog.example.com \
+  --captures baseline,changed
+```
+
+The baseline syncs a new project; before each capture after it, the script waits for the source to be changed to show it (one record changed for `changed`, a record deleted for `deleted`), then syncs the project the baseline made.
+
+**What keeps a set safe to commit is how it is recorded, not the script's checks.** Each later review found another encoding that could carry a value past them, so they catch accidents, and these rules are the guarantee:
+
+1. Record only a test account made for it, holding made-up content, signed up with a role address (no one's own). A local install (Ghost runs locally with no account) is the same.
+2. Record with a key you will throw away. Once the set is recorded, revoke the key or delete the test account, before the set is committed.
+3. Read every file of the set (each capture, each body, each picture) and the manifest entry before the first commit and push. A pushed branch is public, so review at the pull request is too late.
+
+The script prints these rules before it records and again when it is done. It writes a set only once its checks pass and the set still syncs as the live source did:
+
+- A set holds only what a person can read: UTF-8 JSON (any reply that parses as JSON, as the transport reads it), a feed's UTF-8 XML, and pictures. Each picture the source sent becomes a placeholder of the same kind, two pixels square with no metadata, one for each different picture. A reply of any other kind is refused with its reason: other text encodings, HTML, CSV, a byte order mark, an untyped body, a kind of picture a sync never takes. A kind is added to `recorder.ts` when a set needs it. A body no reader reads (a redirect's, an error page) is left out.
+- Each secret named with `--secret` (four characters at least) becomes its placeholder in a request or a reply, in the usual forms text carries it in: as written, escaped as JSON, encoded as an address or a form, and with its ampersands written as a page writes them. A request keeps the headers that name the API's version it was read at (`accept-version`, `notion-version`), and a credential header as its placeholder. A reply keeps only the headers a reader reads.
+- The recording account's own values become numbered stand-ins of the same shape: every email address except those at `example.com`, `example.org` and `example.net` (which the planted content uses), Notion's users, a workspace's name, and anything named with `--personal`. `--replace` writes other text over, such as the source's address with the service's stand-in, as the manifest's settings name it.
+- A picture address signed for a limited time becomes one that never expires, in the reply and in the request that fetched it: S3's loses its signature, and Notion's uploads (whose replies say when they expire) and Airtable's attachments (signed in their path) move to `signed-files.example.com`. An Airtable attachment keeps the same stand-in however often Airtable signs it again.
+- The set and the manifest draft are then read for what was missed, in every form their escapes and character references decode to (`replySetProblems` and `textProblems` in `scripts/import-corpus/scrub.ts`). Any of these refuses the recording: a recorded secret or a credential by its shape (a Notion, Airtable, Contentful or GitHub token, an AWS key, a JSON web token), an address that expires, an email address or a user that is no stand-in, a value of the recording account's own, or an address, request or redirect carrying a parameter or header named for a credential (`token`, `secret`, `session`, `x-vercel-protection-bypass`) as anything but a placeholder. So does a replay that doesn't sync as the live source did, with each exchange asked once and the same outcome. A value the scrubber leaves in a form it doesn't write (a name with an HTML entity, say) is refused this way rather than kept: record with values that don't need one.
+- `tests/unit/import-corpus-replay.test.ts` reads every committed set the same way, but without the recorded secrets and personal values, which only the recorder had. It also checks that each secret the entry's settings name is sent as its placeholder. A green run there proves less than the recording's own check, which proves less than the review.
+
+It prints a draft of the set's manifest entry. Check each variant's outcome before adding it. No test suite runs the script: `tests/unit/import-recorder.test.ts` records a stand-in for Ghost on this computer through the same code.
+
 ## Fuzzing
 
 `tests/unit/import-fuzz-slow.test.ts` imports every seed of the corpus again, changed by the seeded mutator in `tests/unit/helpers/import-mutator.ts`: cut short, bytes flipped or spliced in, re-encoded as Latin-1 or UTF-16, a stray BOM, nesting broken, a post or row repeated with its ID, a field oversized, elements nested thousands deep. Each whole file gets six mutants and each case of a suite one. It also builds a website's ZIP file (a small bakery's, and the reference website's from `website/`), a WordPress export in a ZIP file, a Duplicator backup and DupArchive, an All-in-One WP Migration backup and a database dump, and imports a dozen mutants of each through `identifyImport` and the reader it picks (`tests/unit/helpers/import-harness-files.ts`), the ZIP files rebuilt with a damaged central directory, hostile or colliding names, links, high-ratio members or sizes that lie.
