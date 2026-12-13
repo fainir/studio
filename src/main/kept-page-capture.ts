@@ -29,7 +29,7 @@ export interface KeptPageCamera {
 export function createKeptPageCamera(): KeptPageCamera {
   const open = new Set<BrowserWindow>();
   /** The window of the last picture that went as it should, kept for the next one a pause in editing asks for. */
-  const held = new HiddenPageHolder();
+  const held = new HiddenPageHolder({ collectAfterBurst: true });
   /** The preview the picture under way may reach: its address's host, over HTTP or its WebSocket. */
   let allowed: string | null = null;
   /** The headers the picture under way's requests carry, besides a live session guest's. */

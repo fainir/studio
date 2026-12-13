@@ -46,6 +46,7 @@ const ENTRY = [
   '};',
   // The project moving on, as main's next snapshot would say.
   'window.moveOn = () => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, revision: s.revision + 1 } }); };',
+  'window.nextState = (state) => { const s = useStore.getState().snapshot; flushSync(() => useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } })); };',
   // Main's snapshot after an apply or undo: its revision and History's entries.
   'window.publish = (revision, entries) => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, revision, history: { ...s.history, entries } } }); };'
 ].join('\n');
@@ -188,6 +189,56 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
   /** The card's own line of status (the live region says the same to a screen reader). */
   const line = (text: string | RegExp) => page.locator('.personalize-problem').filter({ hasText: text }).count();
   const drafted = () => page.locator('.personalize-done strong').filter({ hasText: 'Drafted on this computer' }).count();
+
+  it('checks the whole site only when the offer needs it, once for the same project state', async () => {
+    const publishState = (first = false) =>
+      page.evaluate(
+        ([s, first]) => {
+          const w = globalThis as unknown as {
+            show(state: ProjectState, record: null): void;
+            nextState(state: ProjectState): void;
+            markReads: number;
+          };
+          // Checking the starter mark reads every page, collection and style. The home hero alone needs none of the styles.
+          const tokens = s.tokens;
+          w.markReads = 0;
+          Object.defineProperty(s, 'tokens', {
+            get() {
+              w.markReads++;
+              return tokens;
+            }
+          });
+          if (first) w.show(s, null);
+          else w.nextState(s);
+        },
+        [state, first] as const
+      );
+    await publishState(true);
+    expect(await page.evaluate('window.markReads')).toBe(0);
+    await model({ state: 'ready' });
+    await expect.poll(() => offer().count()).toBe(1);
+    expect(await page.evaluate('window.markReads')).toBe(1);
+    await page.evaluate('window.moveOn()');
+    await set({ personalize: { closed: true } });
+    await expect.poll(() => offer().count()).toBe(0);
+    await set({ personalize: null });
+    await expect.poll(() => offer().count()).toBe(1);
+    expect(await page.evaluate('window.markReads')).toBe(1);
+
+    // A new state has no cached answer. Only offering it again should compute one.
+    await set({ personalize: { closed: true } });
+    await expect.poll(() => offer().count()).toBe(0);
+    await publishState();
+    expect(await page.evaluate('window.markReads')).toBe(0);
+    await set({ personalize: null });
+    await expect.poll(() => offer().count()).toBe(1);
+    expect(await page.evaluate('window.markReads')).toBe(1);
+    await page.getByRole('button', { name: 'Start' }).click();
+    await expect.poll(() => brief().count()).toBe(1);
+    await publishState();
+    expect(await brief().count()).toBe(1);
+    expect(await page.evaluate('window.markReads')).toBe(0);
+  });
 
   it('is offered once the bundled model is ready, and writes the draft as one edit against the revision it was asked for', async () => {
     await show();
@@ -444,7 +495,8 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await expect.poll(async () => (await t()).requests.length).toBe(1);
     await answer(ok());
     await expect.poll(async () => (await t()).applied.length).toBe(1);
-    expect(await line('Writing the draft into your home page…')).toBe(1);
+    // The bridge records the apply before React has necessarily painted the saving state. Hold the reply until it has.
+    await expect.poll(() => line('Writing the draft into your home page…')).toBe(1);
     expect(await page.getByRole('button', { name: 'Cancel' }).count()).toBe(0);
     expect(await page.getByRole('button', { name: 'Close Personalize with AI' }).count()).toBe(0);
     await page.evaluate(() => (globalThis as unknown as { t: { landApply(): void } }).t.landApply());
@@ -643,7 +695,10 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
       // The contact details are kept for a retry, never sent with the request.
       expect(JSON.stringify((await t()).requests[0])).not.toContain('kestrel.coffee');
       expect((await t()).saved.at(-1)?.state.personalize).toMatchObject({ email: 'hello@kestrel.coffee' });
+      await page.waitForFunction('window.t.listeners["ai:personalizeProgress"]?.length > 0');
       await progress(2, 14);
+      await expect.poll(() => line('Drafting your site on this computer, 3 of 14…')).toBe(1);
+      await page.evaluate('window.emit("ai:personalizeProgress", { requestId: "earlier", done: 10, total: 14 })');
       expect(await line('Drafting your site on this computer, 3 of 14…')).toBe(1);
       const draft = siteDraft();
       await answer({ ok: true, site: draft, revision: 1 });

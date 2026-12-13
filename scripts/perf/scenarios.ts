@@ -1468,6 +1468,112 @@ export const keptEdits: Scenario = {
   }
 };
 
+/** CPU time of the processes Electron reports. A new renderer (the hidden camera) starts at zero. Never subtract
+ * across a process exit: its last reading, and therefore the total, would be missing. */
+async function cpuReading({ app, win }: ScenarioContext) {
+  const { main, editor, rows } = await app.evaluate(
+    ({ app, BrowserWindow }, url) => ({
+      main: process.pid,
+      editor: BrowserWindow.getAllWindows()
+        .find((w) => w.webContents.getURL() === url)
+        ?.webContents.getOSProcessId(),
+      rows: app.getAppMetrics().map((p) => ({ pid: p.pid, created: p.creationTime, seconds: p.cpu.cumulativeCPUUsage }))
+    }),
+    win.url()
+  );
+  const processes = new Map<string, number>();
+  for (const { pid, created, seconds } of rows) {
+    expect(typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0, 'Electron did not report cumulative CPU time');
+    processes.set(`${pid}@${created}`, seconds * 1000);
+  }
+  const role = (id: number | undefined) => {
+    const row = rows.find((p) => p.pid === id);
+    expect(row, 'Electron did not report the main process or editor renderer');
+    return `${row.pid}@${row.created}`;
+  };
+  return { main: role(main), editor: role(editor), processes };
+}
+
+type CpuReading = Awaited<ReturnType<typeof cpuReading>>;
+
+export function cpuDelta(before: CpuReading, after: CpuReading) {
+  expect(before.main === after.main && before.editor === after.editor, 'the editor changed processes during a CPU reading');
+  for (const [key, ms] of before.processes) {
+    const now = after.processes.get(key);
+    expect(now !== undefined && now >= ms, 'a measured process exited or its CPU counter went backwards');
+  }
+  const used = (key: string) => after.processes.get(key)! - (before.processes.get(key) ?? 0);
+  return { main: used(after.main), editor: used(after.editor), total: [...after.processes.keys()].reduce((sum, k) => sum + used(k), 0) };
+}
+
+export const editingResources: Scenario = {
+  name: 'editingResources',
+  after: 'open',
+  memory: true,
+  description: 'CPU time with the Inspector idle and through a run of edits and their pictures, then the memory held at rest.',
+  async run(ctx) {
+    const probe = ctx.memory;
+    if (!probe) throw new Error('editingResources was run without a memory probe');
+    const field = await keptHeadingField(ctx);
+    await keptOpeningDone(ctx);
+    const before = await snapshotOf(ctx.win);
+    expect(before, 'no project is open');
+    // Leave the opening's work (including the preview server's idle collection) out of both windows.
+    await sleep(4000);
+    const scenario = 'editingResources';
+    await ctx.mark('scenario.start', { scenario });
+    const start = await cpuReading(ctx);
+    await sleep(8000);
+    const idle = await cpuReading(ctx);
+    await ctx.mark('editingResources.idle', { scenario, ...cpuDelta(start, idle) });
+    await keptEditRun(ctx, field, before.revision, async () => undefined);
+    await sleep(ctx.settleMs);
+    await ctx.mark('scenario.end', { scenario, ...cpuDelta(idle, await cpuReading(ctx)) });
+    // No memory probes or forced collections inside either CPU window.
+    await probe.rest('edited');
+  },
+  measure(trace, _fixture, readings = []) {
+    const m = new Collector();
+    const name = 'editingResources';
+    const mark = (at: string) => m.need(at, trace.first(at, forScenario(name, 'main')));
+    const start = mark('scenario.start');
+    const idle = mark('editingResources.idle');
+    const end = mark('scenario.end');
+    for (const [phase, at] of [
+      ['idle', idle],
+      ['editing', end]
+    ] as const) {
+      if (!at) continue;
+      for (const role of ['main', 'editor', 'total'] as const) {
+        const ms = at.attrs?.[role];
+        m.ms(`${name}.${phase}.${role}`, typeof ms === 'number' && ms >= 0 ? ms : NaN);
+      }
+    }
+    m.since(`${name}.idleElapsed`, start, idle);
+    m.since(`${name}.editingElapsed`, idle, end);
+    const from = idle?.t ?? Infinity;
+    const to = end?.t ?? -Infinity;
+    const sent = trace.all('edit.requested', inProc('renderer'), from, to);
+    if (sent.length !== KEPT_EDITS) m.need(`${KEPT_EDITS} edit requests`, undefined);
+    const applied = sent.map((s) => {
+      const rev = Number(s.attrs?.revision) + 1;
+      const shown = m.need(`canvas revision ${rev}`, trace.first('canvas.revisionApplied', atRevision(rev), s.t, to));
+      m.need(`picture of revision ${rev}`, trace.first('kept.kept', atRevision(rev), s.t, to));
+      return shown ? shown.t - s.t : NaN;
+    });
+    m.ms(`${name}.previewApplied`, median(applied));
+    m.ms(`${name}.mainStallMax`, stallMax(trace, idle, end));
+    m.ms(`${name}.shoot`, median(trace.all('kept.shoot', inProc('main'), from, to).map((r) => r.ms ?? NaN)));
+    for (const c of ['kept.shots', 'hiddenPage.windows']) m.count(`${name}.${c}`, counter(end, c) - counter(idle, c));
+    readingMetrics(
+      m,
+      'edited',
+      readings.find((r) => r.label === 'edited' && r.kind === 'rest')
+    );
+    return m;
+  }
+};
+
 /** The readings `keptEditsMemory` takes: at rest with the project open, the peak over the edits, and at rest after them. */
 export const KEPT_MEMORY_READINGS = [
   ['canvas', 'rest'],
@@ -13801,6 +13907,7 @@ export const SCENARIOS: Scenario[] = [
   postsImport,
   photoReads,
   keptEditsMemory,
+  editingResources,
   studioEdit
 ];
 

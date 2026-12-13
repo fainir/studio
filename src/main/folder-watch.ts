@@ -335,56 +335,92 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   }
 
   /**
-   * Directory entry changes can be missed by an otherwise live fs.watch. Stat first so a quiet tree costs little. Each
-   * folder is its own step, so what the watches tell meanwhile is looked at between them rather than after them all.
+   * A generated site can have hundreds of sibling route folders with one file each. Read their metadata together
+   * within STAT_LIMIT, giving queued watch events a turn between groups. Never group a folder with its descendants:
+   * a missing or replaced folder must take its old watches with it before anything below it is looked at.
    */
   private async poll() {
-    for (const dir of [...this.folders.keys()]) {
+    const dirs = [...this.folders.keys()];
+    let next = 0;
+    while (!this.closed && next < dirs.length) {
+      await this.enqueue(async () => {
+        const batch: string[] = [];
+        const parent = dirname(dirs[next]);
+        let paths = 0;
+        while (next < dirs.length && dirname(dirs[next]) === parent) {
+          const dir = dirs[next];
+          // First one look at the folder, then one per file. A larger folder has the step to itself and
+          // lookAtAll limits its file checks as usual.
+          const cost = Math.max(1, this.files.get(dir)?.size ?? 0);
+          if (batch.length && paths + cost > STAT_LIMIT) break;
+          batch.push(dir);
+          paths += cost;
+          next++;
+          if (dir === this.root) break;
+        }
+        await this.pollBatch(batch);
+      });
+    }
+  }
+
+  /**
+   * Check a path error at once, while the folder might still be gone. Each sibling has its own subtree, so forgetting
+   * one cannot affect another's reads. Keep any fatal error for its turn, even if an earlier read is still pending.
+   * Report files in order as soon as we can. Only a rescan needs all the other slots back for its own STAT_LIMIT.
+   */
+  private async pollBatch(batch: string[]) {
+    const reads = batch.map((dir) =>
+      this.pollOne(dir)
+        .catch((error: unknown) => this.lost(dir, error))
+        .catch((error: unknown) => ({ error }))
+    );
+    let settled: Promise<unknown> | undefined;
+    for (const [i, read] of reads.entries()) {
+      const change = await read;
       if (this.closed) return;
-      await this.enqueue(() => this.pollFolder(dir));
+      const dir = batch[i];
+      if (!change || !this.folders.has(dir)) continue;
+      if (typeof change === 'object') throw change.error;
+      try {
+        if (change === 'rescan') {
+          await (settled ??= Promise.all(reads));
+          await this.recheck(dir, false);
+        } else change();
+      } catch (e) {
+        await this.lost(dir, e);
+      }
     }
   }
 
-  private async pollFolder(dir: string) {
-    try {
-      await this.pollOne(dir);
-    } catch (e) {
-      await this.lost(dir, e);
-    }
-  }
-
+  /** Read metadata without reporting anything until this folder's turn. */
   private async pollOne(dir: string) {
-    if (!this.folders.has(dir)) return;
+    const folder = this.folders.get(dir);
+    if (!folder) return;
     const stat = await lstat(dir);
-    if (this.closed || !this.folders.has(dir)) return;
-    if (!stat) return this.gone(dir);
-    if (!stat.isDirectory() || identity(stat) !== this.folders.get(dir)?.id) return this.recheck(dir, false);
-    if (this.stamps.get(dir) !== folderStamp(stat)) return this.recheck(dir, false);
-    await this.pollFiles(dir);
-  }
-
-  private async pollFiles(dir: string) {
+    if (this.closed) return;
+    if (!stat) return () => this.gone(dir);
+    if (!stat.isDirectory() || identity(stat) !== folder.id || this.stamps.get(dir) !== folderStamp(stat)) return 'rescan' as const;
     const files = this.files.get(dir);
     if (!files?.size) return;
     const names = [...files.keys()];
-    const stamps = await lookAtAll(
-      names,
-      async (name) => fileStamp(await lstat(join(dir, name))),
-      () => this.closed
-    );
-    for (const [i, name] of names.entries()) {
-      // A listener told of one may have closed the watch.
-      if (this.closed || this.files.get(dir) !== files) return;
-      const stamp = stamps[i];
-      if (!files.has(name) || stamp === files.get(name)) continue;
-      if (stamp) files.set(name, stamp);
-      else {
-        files.delete(name);
-        // Read the folder again at the next poll: had the file only seemed gone for a moment, it is followed again.
-        this.stamps.delete(dir);
+    const stampOf = async (name: string) => fileStamp(await lstat(join(dir, name)));
+    const stamps = names.length === 1 ? [await stampOf(names[0])] : await lookAtAll(names, stampOf, () => this.closed);
+    if (names.length === 1 && stamps[0] === files.get(names[0])) return;
+    return () => {
+      for (const [i, name] of names.entries()) {
+        // A listener told of one may have closed the watch.
+        if (this.closed || this.files.get(dir) !== files) return;
+        const stamp = stamps[i];
+        if (!files.has(name) || stamp === files.get(name)) continue;
+        if (stamp) files.set(name, stamp);
+        else {
+          files.delete(name);
+          // Read the folder again at the next poll: had the file only seemed gone for a moment, it is followed again.
+          this.stamps.delete(dir);
+        }
+        this.report(stamp ? 'change' : 'rename', join(dir, name));
       }
-      this.report(stamp ? 'change' : 'rename', join(dir, name));
-    }
+    };
   }
 
   /** Watch a folder afresh once the events read with this one are handled, once however many asked for it. */
