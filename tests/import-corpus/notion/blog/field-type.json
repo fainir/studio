@@ -1,0 +1,531 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "origin": "https://api.notion.com",
+        "path": "/v1/data_sources/434e4504-8dd0-8118-974c-000b21e71fad/query",
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        },
+        "body": {
+          "page_size": 100,
+          "sorts": [
+            {
+              "timestamp": "created_time",
+              "direction": "ascending"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "bodies/field-type-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-81c4-a7ac-d20e55f150f6/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"2904-4ZKxGiREmTFh/vgDSqBRzs+9CMM\""
+        },
+        "body": "bodies/baseline-2.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-8114-b769-fc154e782ec5/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"90-xZlPTGe0U1aZwhwvwHna1voIMO8\""
+        },
+        "body": "bodies/baseline-3.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-814f-8df9-f2cde705b2f6/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"3ed-wrk8xrwo1iMFmUInjiLcMGyJg2A\""
+        },
+        "body": "bodies/baseline-4.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-81d4-9e92-ede1f8b3d569/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"b1d-xUAXnIl7VtJfayEDvNLmf8p6MJM\""
+        },
+        "body": "bodies/baseline-5.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-81d8-834d-fd3a2c7b1c16/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"c9e-pVpibFg6eb5pISOMkhwc5xpoZa4\""
+        },
+        "body": "bodies/baseline-6.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-8164-98bc-e923ad238d68/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"421-8mMO0TYDq6c65CrfqUbazHu7NH4\""
+        },
+        "body": "bodies/baseline-7.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-8135-a730-c5c6add0bbb8/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"3c5-0oZQrDcjw/GiWoO1Mwj5Pir5f7s\""
+        },
+        "body": "bodies/baseline-8.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-8145-8f8d-fbecc89822ff/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"a15-OEuPlIPhZIVZN4I5Cf4FUy88+iM\""
+        },
+        "body": "bodies/baseline-9.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-810b-addc-ed4d3d04628e/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"12ad-40SQ1Va5zeq/S6AOoIaAEHTi/4M\""
+        },
+        "body": "bodies/baseline-10.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-81ce-870e-eb2aef021e97/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"10ba-yk8sDDh4dYkWpXxqBOuv48XI9ms\""
+        },
+        "body": "bodies/baseline-11.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-81e8-967a-f66327ed5bdf/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"2aa9-BA6vOdG3yAM0bNBodptU860mqKk\""
+        },
+        "body": "bodies/baseline-12.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-8188-994d-c2d139129293/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"4d08-5cZbRPq/v7fNszUWtghvCP0sYFY\""
+        },
+        "body": "bodies/baseline-13.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-8021-8af7-df7f1b03db78/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"653-N8RLhQ2/1FPbqUBZottDnkUP8wE\""
+        },
+        "body": "bodies/baseline-14.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-802c-9608-dbc7f653ac54/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"37d-iCdygsaUMyCJIxBrACEGmj/9+yE\""
+        },
+        "body": "bodies/baseline-15.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-81e0-ad2c-ea1cc5771cec/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"3fb-q2gy+ALnFr5jKtp4pScMTEFRBtQ\""
+        },
+        "body": "bodies/baseline-16.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-814b-bc3f-d44fb0db1e5c/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"403-9NtkyBYXFVZoBDzNVc5mma1Y2K0\""
+        },
+        "body": "bodies/baseline-17.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://api.notion.com",
+        "path": "/v1/blocks/434e4504-8dd0-81bf-ad55-e33797e2eaa1/children",
+        "query": {
+          "page_size": "100"
+        },
+        "headers": {
+          "authorization": "Bearer ${secret:notion-token}",
+          "notion-version": "2026-03-11"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "etag": "W/\"1307-z6vVlw8HFn0nKB8rS0GYdcX2rUU\""
+        },
+        "body": "bodies/baseline-18.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://raw.githubusercontent.com",
+        "path": "/siteorigin/builder/develop/tests/import-corpus/reference/posts/pictures/polytunnel.jpg"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://signed-files.example.com",
+        "path": "/e340c49953ce0666/18fe3249-87bb-4521-8ba7-f94098ecf755.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/jpeg",
+          "etag": "\"e1c4d76510a84db9203c4d552f6a7ccc\""
+        },
+        "body": "bodies/baseline-20.jpg"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://signed-files.example.com",
+        "path": "/6062dafbfadfd4f6/e4e4b863-cd1b-44cf-83c7-3d312efabb32.webp"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/webp",
+          "etag": "\"a5578cb26ade00d2eb453d37461690fd\""
+        },
+        "body": "bodies/baseline-21.webp"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://signed-files.example.com",
+        "path": "/6f83c570a47c9df2/95fb0e2b-c0bc-434c-ae64-7922cda8b1f0.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "etag": "\"2ffa15d478648d2eee63dd663e168820\""
+        },
+        "body": "bodies/baseline-22.png"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://signed-files.example.com",
+        "path": "/1ff0532ac9b65391/055e2d89-fdc5-438a-ba3d-f912e1d5999a.svg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/svg+xml"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://signed-files.example.com",
+        "path": "/4ea690e1fba15c32/61a318c3-a6a7-4118-874f-55891696d54a.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/jpeg",
+          "etag": "\"cd667045b3fb98349ff4d4beb52e596a\""
+        },
+        "body": "bodies/baseline-24.jpg"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://signed-files.example.com",
+        "path": "/b835990c7a8d0558/c6646c02-0f39-476b-bb9e-1867f73ff03a.webp"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/webp",
+          "etag": "\"b4399be7b87d93022ff6bd9f3af6a36b\""
+        },
+        "body": "bodies/baseline-25.webp"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://signed-files.example.com",
+        "path": "/fd13f9eb38c372c7/8af7f441-db34-4620-b214-74925b401a29.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "etag": "\"9bd9209496513151d50142668d26ca9a\""
+        },
+        "body": "bodies/baseline-26.png"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://signed-files.example.com",
+        "path": "/5b3f1a8da017b6af/d9b80969-8922-4166-86a6-0055afb8584f.heic"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/heic"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,513 @@
+{
+  "object": "list",
+  "results": [
+    {
+      "object": "block",
+      "id": "434e4504-8dd0-805d-b749-ca2ea6aa9334",
+      "parent": {
+        "type": "page_id",
+        "page_id": "434e4504-8dd0-81c4-a7ac-d20e55f150f6"
+      },
+      "created_time": "2026-12-12T22:32:00.000Z",
+      "last_edited_time": "2026-12-12T22:32:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "has_children": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "A heap needs three things: ",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "A heap needs three things: ",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": "greens",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": true,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "greens",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": ", ",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": ", ",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": "browns",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": true,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "browns",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": " and ",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": " and ",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": "a lot of",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": true,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "a lot of",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": " some patience.1",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": " some patience.1",
+            "href": null
+          }
+        ],
+        "icon": null,
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "434e4504-8dd0-802a-b8a2-d9a2f1900de0",
+      "parent": {
+        "type": "page_id",
+        "page_id": "434e4504-8dd0-81c4-a7ac-d20e55f150f6"
+      },
+      "created_time": "2026-12-12T22:32:00.000Z",
+      "last_edited_time": "2026-12-12T22:32:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "has_children": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "How a heap is layered: greens on top, browns below, compost at the bottom",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "How a heap is layered: greens on top, browns below, compost at the bottom",
+            "href": null
+          }
+        ],
+        "icon": null,
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "434e4504-8dd0-8004-bee0-f61724eabfa9",
+      "parent": {
+        "type": "page_id",
+        "page_id": "434e4504-8dd0-81c4-a7ac-d20e55f150f6"
+      },
+      "created_time": "2026-12-12T22:32:00.000Z",
+      "last_edited_time": "2026-12-12T22:32:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "has_children": false,
+      "in_trash": false,
+      "type": "image",
+      "image": {
+        "caption": [
+          {
+            "type": "text",
+            "text": {
+              "content": "How a heap is layered: greens on top, browns below, compost at the bottom",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "How a heap is layered: greens on top, browns below, compost at the bottom",
+            "href": null
+          }
+        ],
+        "type": "file",
+        "file": {
+          "url": "https://signed-files.example.com/6f83c570a47c9df2/95fb0e2b-c0bc-434c-ae64-7922cda8b1f0.png",
+          "expiry_time": "2026-12-13T10:12:18.872Z"
+        }
+      }
+    },
+    {
+      "object": "block",
+      "id": "434e4504-8dd0-8093-b38f-c5384ef705cb",
+      "parent": {
+        "type": "page_id",
+        "page_id": "434e4504-8dd0-81c4-a7ac-d20e55f150f6"
+      },
+      "created_time": "2026-12-12T22:32:00.000Z",
+      "last_edited_time": "2026-12-12T22:32:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "has_children": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Greens are wet and rich in nitrogen: grass cuttings, peelings, coffee grounds. Browns are dry: cardboard, straw, fallen leaves. Keep them about half and half, and turn the heap every few weeks with a fork.2",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Greens are wet and rich in nitrogen: grass cuttings, peelings, coffee grounds. Browns are dry: cardboard, straw, fallen leaves. Keep them about half and half, and turn the heap every few weeks with a fork.2",
+            "href": null
+          }
+        ],
+        "icon": null,
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "434e4504-8dd0-80ce-a81f-fd837b6b3886",
+      "parent": {
+        "type": "page_id",
+        "page_id": "434e4504-8dd0-81c4-a7ac-d20e55f150f6"
+      },
+      "created_time": "2026-12-12T22:32:00.000Z",
+      "last_edited_time": "2026-12-12T22:32:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "has_children": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Run ",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Run ",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": "heap --turn",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": true,
+              "color": "default"
+            },
+            "plain_text": "heap --turn",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": " in your head every Sunday, and the compost is ready by the time we start ",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": " in your head every Sunday, and the compost is ready by the time we start ",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": "the spring planting",
+              "link": {
+                "url": "/notes/spring-planting/"
+              }
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "the spring planting",
+            "href": "/notes/spring-planting/"
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": ".",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": ".",
+            "href": null
+          }
+        ],
+        "icon": null,
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "434e4504-8dd0-8071-9e59-e436538bb247",
+      "parent": {
+        "type": "page_id",
+        "page_id": "434e4504-8dd0-81c4-a7ac-d20e55f150f6"
+      },
+      "created_time": "2026-12-12T22:32:00.000Z",
+      "last_edited_time": "2026-12-12T22:32:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "has_children": false,
+      "in_trash": false,
+      "type": "divider",
+      "divider": {}
+    },
+    {
+      "object": "block",
+      "id": "434e4504-8dd0-8091-b43a-fc8143bc8bcf",
+      "parent": {
+        "type": "page_id",
+        "page_id": "434e4504-8dd0-81c4-a7ac-d20e55f150f6"
+      },
+      "created_time": "2026-12-12T22:32:00.000Z",
+      "last_edited_time": "2026-12-12T22:32:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "has_children": false,
+      "in_trash": false,
+      "type": "numbered_list_item",
+      "numbered_list_item": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Six months in summer, closer to a year over winter.↩︎",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Six months in summer, closer to a year over winter.↩︎",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "434e4504-8dd0-8083-bfd9-de89a478acf9",
+      "parent": {
+        "type": "page_id",
+        "page_id": "434e4504-8dd0-81c4-a7ac-d20e55f150f6"
+      },
+      "created_time": "2026-12-12T22:32:00.000Z",
+      "last_edited_time": "2026-12-12T22:32:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "has_children": false,
+      "in_trash": false,
+      "type": "numbered_list_item",
+      "numbered_list_item": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "A garden fork, not a pitchfork: the tines are shorter and stronger.↩︎",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "A garden fork, not a pitchfork: the tines are shorter and stronger.↩︎",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    }
+  ],
+  "next_cursor": null,
+  "has_more": false,
+  "type": "block",
+  "block": {},
+  "request_id": "fa637fa3-d793-4809-9133-07897b12f87e"
+}

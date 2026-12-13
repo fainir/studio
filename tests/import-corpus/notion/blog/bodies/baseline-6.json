@@ -1,0 +1,200 @@
+{
+  "object": "list",
+  "results": [
+    {
+      "object": "block",
+      "id": "434e4504-8dd0-804a-a71e-d1b03212fca3",
+      "parent": {
+        "type": "page_id",
+        "page_id": "434e4504-8dd0-81d8-834d-fd3a2c7b1c16"
+      },
+      "created_time": "2026-12-12T22:38:00.000Z",
+      "last_edited_time": "2026-12-12T22:38:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "has_children": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "The title spells ",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "The title spells ",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": "crème",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": true,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "crème",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": ", ",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": ", ",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": "brûlée",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": true,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "brûlée",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": " and ",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": " and ",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": "café",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": true,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "café",
+            "href": null
+          },
+          {
+            "type": "text",
+            "text": {
+              "content": " with combining accents; this line spells them with the accented letters themselves.",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": " with combining accents; this line spells them with the accented letters themselves.",
+            "href": null
+          }
+        ],
+        "icon": null,
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "434e4504-8dd0-800b-a05c-e5e9030f1513",
+      "parent": {
+        "type": "page_id",
+        "page_id": "434e4504-8dd0-81d8-834d-fd3a2c7b1c16"
+      },
+      "created_time": "2026-12-12T22:38:00.000Z",
+      "last_edited_time": "2026-12-12T22:38:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "00000000-0000-4000-8000-000000000002"
+      },
+      "has_children": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "The Okafor family 👨‍👩‍👧‍👦 brought four pies 🥧🥧🥧🥧, and our friends from 🇯🇵 and 🇳🇬 brought the rice. 👍🏽",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "The Okafor family 👨‍👩‍👧‍👦 brought four pies 🥧🥧🥧🥧, and our friends from 🇯🇵 and 🇳🇬 brought the rice. 👍🏽",
+            "href": null
+          }
+        ],
+        "icon": null,
+        "color": "default"
+      }
+    }
+  ],
+  "next_cursor": null,
+  "has_more": false,
+  "type": "block",
+  "block": {},
+  "request_id": "248d521a-7ea4-4d8e-97f0-379c15b39d61"
+}

@@ -812,6 +812,92 @@
       }
     },
     {
+      "path": "notion/blog",
+      "adapter": "notion",
+      "config": {
+        "dataSourceId": "434e4504-8dd0-8118-974c-000b21e71fad",
+        "credentials": {
+          "token": {
+            "$secret": "notion-token"
+          }
+        }
+      },
+      "mapping": {
+        "body": "body",
+        "slug": "properties.Slug",
+        "excerpt": "properties.Excerpt",
+        "publishedAt": "properties.Date.start"
+      },
+      "expect": {
+        "entries": 15,
+        "changed": "434e4504-8dd0-81c4-a7ac-d20e55f150f6"
+      },
+      "variants": {
+        "repeat": {
+          "replies": "repeat.json",
+          "expect": {
+            "code": "invalid",
+            "refused": "its pages go round in a circle"
+          }
+        },
+        "empty": {
+          "replies": "empty.json",
+          "expect": {
+            "unpublished": [
+              "434e4504-8dd0-810b-addc-ed4d3d04628e",
+              "434e4504-8dd0-8114-b769-fc154e782ec5",
+              "434e4504-8dd0-8135-a730-c5c6add0bbb8",
+              "434e4504-8dd0-8145-8f8d-fbecc89822ff",
+              "434e4504-8dd0-814b-bc3f-d44fb0db1e5c",
+              "434e4504-8dd0-814f-8df9-f2cde705b2f6",
+              "434e4504-8dd0-8164-98bc-e923ad238d68",
+              "434e4504-8dd0-8188-994d-c2d139129293",
+              "434e4504-8dd0-81bf-ad55-e33797e2eaa1",
+              "434e4504-8dd0-81c4-a7ac-d20e55f150f6",
+              "434e4504-8dd0-81ce-870e-eb2aef021e97",
+              "434e4504-8dd0-81d4-9e92-ede1f8b3d569",
+              "434e4504-8dd0-81d8-834d-fd3a2c7b1c16",
+              "434e4504-8dd0-81e0-ad2c-ea1cc5771cec",
+              "434e4504-8dd0-81e8-967a-f66327ed5bdf"
+            ]
+          }
+        },
+        "field-type": {
+          "replies": "field-type.json",
+          "expect": {
+            "updated": [
+              "434e4504-8dd0-810b-addc-ed4d3d04628e",
+              "434e4504-8dd0-8114-b769-fc154e782ec5",
+              "434e4504-8dd0-8135-a730-c5c6add0bbb8",
+              "434e4504-8dd0-8145-8f8d-fbecc89822ff",
+              "434e4504-8dd0-814b-bc3f-d44fb0db1e5c",
+              "434e4504-8dd0-814f-8df9-f2cde705b2f6",
+              "434e4504-8dd0-8164-98bc-e923ad238d68",
+              "434e4504-8dd0-8188-994d-c2d139129293",
+              "434e4504-8dd0-81bf-ad55-e33797e2eaa1",
+              "434e4504-8dd0-81c4-a7ac-d20e55f150f6",
+              "434e4504-8dd0-81ce-870e-eb2aef021e97",
+              "434e4504-8dd0-81d4-9e92-ede1f8b3d569",
+              "434e4504-8dd0-81d8-834d-fd3a2c7b1c16",
+              "434e4504-8dd0-81e0-ad2c-ea1cc5771cec",
+              "434e4504-8dd0-81e8-967a-f66327ed5bdf"
+            ]
+          }
+        },
+        "deleted": {
+          "replies": "deleted.json",
+          "expect": {
+            "updated": [
+              "434e4504-8dd0-81c4-a7ac-d20e55f150f6"
+            ],
+            "unpublished": [
+              "434e4504-8dd0-81d8-834d-fd3a2c7b1c16"
+            ]
+          }
+        }
+      }
+    },
+    {
       "path": "sanity/blog",
       "adapter": "sanity",
       "config": {
