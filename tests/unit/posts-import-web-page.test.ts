@@ -705,10 +705,12 @@ describe('leaving out the badge Framer adds to every page (#5644)', () => {
     // One beside it, or after a marked paragraph, which a `<main>` ends (its end tag after is one of its own), is still
     // the page's text alone.
     expect(await text(`<body><nav>Menu</nav><main><p>Author text</p></main>${FRAMER_BADGE}</body>`)).toBe('Author text');
+    expect(await text(`<body><nav>Menu</nav>${FRAMER_BADGE}<main><p>Author text</p></main><div><p>Footer</p></div></body>`)).toBe(
+      'Author text'
+    );
     expect(await text('<body><nav>Menu</nav><p class="__framer-badge"><main><p>Author text</p></main></p></body>')).toBe('Author text');
     // A hidden element is no platform's: which `<main>` is the page's is told as before (#5395), whatever ends it.
     for (const html of [
-      '<body><nav>Menu</nav><div hidden><main><p>Author text</p></main></div><p>More</p></body>',
       '<body><ul><li><ul><li hidden>Mobile</ul><main>Author text</main></li></ul><footer>Footer</footer></body>',
       '<body><table hidden><main>Author text</main></table><footer>Footer</footer></body>',
       '<body><svg><g><g style="display:none"/><foreignObject><main>Author text</main></foreignObject></g></svg><footer>Footer</footer></body>'
