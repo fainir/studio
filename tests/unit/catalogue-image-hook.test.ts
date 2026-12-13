@@ -3,6 +3,7 @@
  * the ask it answers, so a retry, or a digest asked for again, never draws a blob URL the hook has revoked.
  */
 import { describe, expect, it } from 'vitest';
+import { fillingWidth } from '../../src/renderer/src/lib/catalogue-image-width';
 import { catalogueImageShown, nextWidth } from '../../src/renderer/src/lib/catalogue-image-shown';
 
 const A = 'a'.repeat(64);
@@ -54,5 +55,25 @@ describe('the width of a cover a picker draws (#5652)', () => {
 
   it('is one held already when that is wide enough', () => {
     expect(nextWidth(widths, 200, null, (s) => s === widths[2].sha256)).toBe(widths[2]);
+  });
+});
+
+describe('the width that fills a frame (#5652)', () => {
+  const widths = [390, 780].map((width, i) => ({ sha256: 'ab'[i].repeat(64), width }));
+  const phone = { width: 780, height: 1688 };
+  const of = (width: number, height: number, dpr: number) => fillingWidth(widths, { width, height }, dpr, phone).width;
+
+  it('is the same however a fraction of a pixel is rounded, across or down', () => {
+    // A phone's cover fitted 423 pixels tall is 195.46 wide: 390 pixels on a 2× display, not a reason to fetch 780.
+    expect([of(195, 423, 2), of(196, 423, 2), of(195, 422, 2)]).toEqual([390, 390, 390]);
+    expect([of(390, 844, 1), of(391, 845, 1), of(130, 282, 3)]).toEqual([390, 390, 390]);
+  });
+
+  it('is the next one once the frame is past that', () => {
+    expect([of(198, 428, 2), of(240, 519, 2), of(393, 850, 1)]).toEqual([780, 780, 780]);
+    // Taller than the picture's shape, it is drawn to the frame's height and cut at its sides.
+    expect(of(100, 844, 2)).toBe(780);
+    // Across alone, for a whole page as tall as it comes.
+    expect(fillingWidth(widths, { width: 195, height: 9000 }, 2).width).toBe(390);
   });
 });

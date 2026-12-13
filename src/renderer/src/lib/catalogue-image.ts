@@ -70,6 +70,8 @@ interface Drawing {
   /** The width drawn, or on its way to be, and whether it was asked for or answered. */
   width: PictureWidth | null;
   asked: boolean;
+  /** The width on show, once one is. */
+  shown: PictureWidth | null;
   cancel?: () => void;
   /** The URL on show, and the one its picture was first shown by. */
   url: string | null;
@@ -103,7 +105,7 @@ export function useCatalogueImage(
 
   useLayoutEffect(() => {
     if (!picture || !drawn) return;
-    const now: Drawing = { width: null, asked: false, url: null, first: null, replaced: [], gone: false };
+    const now: Drawing = { width: null, asked: false, shown: null, url: null, first: null, replaced: [], gone: false };
     run.current = { picture, attempt, now };
     return () => {
       now.gone = true;
@@ -126,12 +128,17 @@ export function useCatalogueImage(
     if (!picture || !drawn || !now || !sha256 || pixels === undefined) return;
     const show = (answer: CachedCatalogueImage) => {
       if (now.gone || now.width?.sha256 !== sha256) return;
-      // What is drawn stays drawn when its sharper copy can't be had.
-      if (answer.state !== 'ready') return now.url ? undefined : setHeld({ sha256: picture, attempt, image: answer });
+      // What is drawn stays drawn when its sharper copy can't be had, and is what the next size is chosen from: a place
+      // that shrinks then asks for a copy between the two.
+      const keep = () => {
+        now.width = now.shown;
+      };
+      if (answer.state !== 'ready') return now.url ? keep() : setHeld({ sha256: picture, attempt, image: answer });
       const url = URL.createObjectURL(answer.blob);
       const draw = () => {
         if (now.url) now.replaced.push(now.url);
         now.url = url;
+        now.shown = { sha256, width: pixels };
         now.first ??= url;
         setHeld({ sha256: picture, attempt, image: { state: 'ready', url, first: now.first } });
       };
@@ -144,6 +151,7 @@ export function useCatalogueImage(
         () => {
           URL.revokeObjectURL(url);
           covers.forget(sha256);
+          if (now.width?.sha256 === sha256) keep();
         }
       );
     };
@@ -166,8 +174,9 @@ export function useCatalogueImage(
   }, [held]);
 
   const retry = useCallback(() => {
-    // Asked again because it couldn't be drawn, or wasn't given: the next answer is read afresh.
-    const asked = run.current?.now.width;
+    // Asked again because it couldn't be drawn, or wasn't given: the next answer is read afresh. The one on show is the
+    // one that couldn't be drawn, not a wider copy of it on its way.
+    const asked = run.current?.now.shown ?? run.current?.now.width;
     if (asked) covers.forget(asked.sha256);
     setAttempt((n) => n + 1);
   }, []);

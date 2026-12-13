@@ -16,6 +16,21 @@ export function pixelsAcross(width: number, height: number | null, shape: { widt
 }
 
 /**
+ * The one of `widths` (narrowest first) that fills a `box` laid out in CSS pixels on a display of `dpr`: both ways for a
+ * picture of the shape `fills`, across alone without one. A box is measured in whole pixels, each side rounded on its
+ * own, so it counts as a pixel smaller each way: one a fraction past a width never asks for the next. The stage and what
+ * it fetches ahead (useWarmCovers) both choose here, so a cover fetched ahead is the one then drawn.
+ */
+export function fillingWidth(
+  widths: readonly PictureWidth[],
+  box: { width: number; height: number },
+  dpr: number,
+  fills?: { width: number; height: number }
+): PictureWidth {
+  return pickWidth(widths, pixelsAcross(box.width - 1, fills ? box.height - 1 : null, fills ?? box, dpr));
+}
+
+/**
  * The width of `widths` (narrowest first) that fills the element `ref` holds, as it is laid out now and whenever it is
  * laid out anew or the window moves to another display: null before it is placed, while it has no size, and with no
  * `widths` to choose from. It changes only as another of the widths is needed, so a window dragged wider draws nothing
@@ -36,8 +51,8 @@ export function useNeededWidth(
     const steps = listed.split(' ').map((width) => ({ sha256: '', width: Number(width) }));
     const measure = () => {
       if (!el.offsetWidth) return;
-      const pixels = pixelsAcross(el.offsetWidth, w && h ? el.offsetHeight : null, { width: w, height: h }, dpr);
-      setNeeded(pickWidth(steps, pixels).width);
+      const box = { width: el.offsetWidth, height: el.offsetHeight };
+      setNeeded(fillingWidth(steps, box, dpr, w && h ? { width: w, height: h } : undefined).width);
     };
     // Before the first paint, so a picture the editor holds is drawn with the element.
     measure();

@@ -17,20 +17,12 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { KitCoverPage, KitCoverShot } from '@catalogue/kit-covers';
-import {
-  coverSourceKey,
-  installedKitCovers,
-  leadCover,
-  pickWidth,
-  pictureWidths,
-  withFirstScreens,
-  type StageDevice
-} from '@catalogue/kit-covers';
+import { coverSourceKey, installedKitCovers, leadCover, pictureWidths, withFirstScreens, type StageDevice } from '@catalogue/kit-covers';
 import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import { CAPTURE_VIEWPORTS } from '@catalogue/content';
 import type { ThemePack } from '@catalogue/pack';
 import { prefetchCatalogueImage, useCatalogueImage } from '../lib/catalogue-image';
-import { useNeededWidth } from '../lib/catalogue-image-width';
+import { fillingWidth, useNeededWidth } from '../lib/catalogue-image-width';
 import { usePackPreviewState, warmPackPreview } from './PackPreview';
 import type { CatalogueImageState } from '../lib/catalogue-image-shown';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
@@ -396,15 +388,17 @@ function useWarmCovers(ref: RefObject<HTMLElement | null>, pages: readonly KitCo
       const wanted = all.flatMap(({ shot, viewport, whole }) => {
         const widths = pictureWidths(shot);
         if (!widths) return [];
-        const need = Math.round(Math.round(stagedWidth(shot, viewport, whole, { room, device, captioned, dpr })) * dpr);
-        return [{ widths, need, picked: pickWidth(widths, need).sha256 }];
+        // Its frame as the stage will measure it, so the same width is chosen (fillingWidth).
+        const width = stagedWidth(shot, viewport, whole, { room, device, captioned, dpr });
+        const box = { width: Math.round(width), height: Math.round((width * shot.height) / shot.width) };
+        return [{ widths, picked: fillingWidth(widths, box, dpr, shot) }];
       });
       // Asked again only once another width is needed, not for every pixel a window is dragged.
-      const now = wanted.map((w) => w.picked).join(' ');
+      const now = wanted.map((w) => w.picked.sha256).join(' ');
       if (now === asked) return;
       asked = now;
       cancel();
-      cancels = wanted.map((w) => prefetchCatalogueImage(w.widths, w.need));
+      cancels = wanted.map((w) => prefetchCatalogueImage(w.widths, w.picked.width));
     };
     warm();
     const seen = new ResizeObserver(warm);

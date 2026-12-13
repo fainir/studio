@@ -48,16 +48,24 @@ const ENTRY = [
   "  return h(KitCoverInspector, { label: 'Styled', pages: catalogueKitCovers(window.__offers, 'styled', style), variation: catalogueVariation('Harbor', window.__offers, style) });",
   '}',
   "const products = catalogueKitCovers(window.__offers, 'shop').filter((p) => p.key === 'products');",
+  'function Flicked() {',
+  '  const [hovered, setHovered] = useState(false);',
+  '  window.__hover = (on) => flushSync(() => setHovered(on));',
+  "  return h(KitCoverCard, { pages: catalogueKitCovers(window.__offers, 'shop'), fallback, flick: hovered });",
+  '}',
   // The catalogue kit on a stage (#5147), its page and device set by `window.__stage`, only when a test asks for it.
   'function Staged() {',
-  "  const [shown, setShown] = useState({ page: 'home', device: 'desktop' });",
+  "  const [shown, setShown] = useState({ page: 'home', device: 'desktop', ...window.__stageAt });",
   '  window.__stage = (s) => flushSync(() => setShown((was) => ({ ...was, ...s })));',
   "  const pages = catalogueKitCovers(window.__offers, 'shop');",
-  '  return h(KitStage, { pages, page: pages.find((p) => p.key === shown.page), device: shown.device });',
+  "  return h(KitStage, { pages, page: pages.find((p) => p.key === shown.page), device: shown.device, caption: window.__stageAt?.caption && (() => 'The top of this page.') });",
   '}',
-  "if (window.__staged) flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'stage', style: { width: window.__stageWidth, height: '500px' } }, h(Staged))));",
+  "if (window.__staged) flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'stage', style: { width: window.__stageWidth, height: window.__stageHeight } }, h(Staged))));",
   'else',
   'flushSync(() => createRoot(document.getElementById("root")).render(h("div", null,',
+  // A card of Home, whose whole page is browsed while `window.__hover` says it is hovered.
+  "  window.__cards === 'flick' && h('div', { id: 'flick-card', style: { width: '300px', height: '188px', display: 'flex' } }, h(Flicked)),",
+
   // A card of the catalogue kit's Products page, in a gallery or as the design chosen (#5144), only
   // when a test asks for one: the inspector asks for Home's covers alone, so the card's is its own ask.
   "  window.__cards === 'gallery' && h('div', { id: 'gallery-card', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: products, fallback })),",
@@ -315,7 +323,8 @@ async function bundle(): Promise<string> {
         ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
       )
     },
-    define: { 'process.env.NODE_ENV': '"development"' },
+    // The swipe's worker is named by the module's address, which this one script has none of.
+    define: { 'process.env.NODE_ENV': '"development"', 'import.meta.url': JSON.stringify(`${SITE}/app.js`) },
     plugins: [
       {
         name: 'kit-cover-preview',
@@ -365,13 +374,18 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
       cards,
       staged,
       stageWidth = '900px',
+      stageHeight = '500px',
+      stageAt,
       scale = 1,
       catalogue = offers,
       motion = 'no-preference'
     }: {
-      cards?: 'gallery' | 'chosen';
+      cards?: 'gallery' | 'chosen' | 'flick';
       staged?: boolean;
       stageWidth?: string;
+      stageHeight?: string;
+      /** The page and device the stage opens on, and whether its pictures are captioned. */
+      stageAt?: { page?: string; device?: 'desktop' | 'phone' | 'both'; caption?: boolean };
       scale?: number;
       catalogue?: typeof offers;
       motion?: 'reduce' | 'no-preference';
@@ -388,7 +402,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data({ ...installedAnswers(foundation), ...answers })};window.__packs = ${data([foundation])};window.__release = ${data(release)};window.__installed = ${data(installedOffers(foundation))};window.__offers = ${data(catalogue)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};window.__stageWidth = ${data(stageWidth)};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data({ ...installedAnswers(foundation), ...answers })};window.__packs = ${data([foundation])};window.__release = ${data(release)};window.__installed = ${data(installedOffers(foundation))};window.__offers = ${data(catalogue)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};window.__stageWidth = ${data(stageWidth)};window.__stageHeight = ${data(stageHeight)};window.__stageAt = ${data(stageAt ?? {})};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -1024,6 +1038,120 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     await expect.poll(() => asksFor('products-desktop')).toContain('products-desktop-1280w');
     await answer('products-desktop-1280w', { state: 'broken' });
     await kept();
+  });
+
+  it('asks for a copy between the two once a place whose wider one failed needs only that (#5652)', async () => {
+    const ready = [{ state: 'ready' }];
+    const small = ['home-desktop-640w', 'home-desktop-full-640w', 'home-phone-390w'];
+    await open(Object.fromEntries(small.map((name) => [sha(name), ready])), { staged: true, stageWidth: '500px', catalogue: inSizes });
+    const whole = () => named('#stage .kit-stage-full');
+    await expect.poll(whole).toBe(sha('home-desktop-full-640w'));
+    await answer('products-desktop-640w');
+    const cdp = await context.newCDPSession(page);
+    const density = (deviceScaleFactor: number) =>
+      cdp.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 2000 + deviceScaleFactor, deviceScaleFactor, mobile: false });
+    // 488 CSS pixels at 3×: the full size, which can't be had, in either way it can fail.
+    for (const as of [{ state: 'offline', reason: 'Offline.' }, { state: 'broken' }]) {
+      await density(3);
+      await expect.poll(() => answer('home-desktop-full', as)).toBe(true);
+      await page.evaluate('new Promise((r) => setTimeout(r, 100))');
+      expect(await whole()).toBe(sha('home-desktop-full-640w'));
+      await density(1);
+      await frames();
+    }
+    expect(await asksFor('home-desktop-full-1280w')).toEqual([]);
+    await density(2);
+    await expect.poll(() => answer('home-desktop-full-1280w')).toBe(true);
+    await expect.poll(whole).toBe(sha('home-desktop-full-1280w'));
+  });
+
+  it('asks again for the copy that couldn’t be drawn, not the wider one on its way (#5652)', async () => {
+    // Every other picture answered, so each of the cache's turns is free.
+    const others = ['home-desktop-640w', 'home-desktop-1280w', 'home-desktop-full-640w', 'home-phone-390w'];
+    await open(Object.fromEntries(others.map((name) => [sha(name), [{ state: 'ready' }]])), {
+      staged: true,
+      stageWidth: '500px',
+      catalogue: inSizes
+    });
+    await page.evaluate(`window.__stage({ page: 'products' })`);
+    await expect.poll(() => answer('products-desktop-640w', { state: 'broken' })).toBe(true);
+    const again = page.locator('#stage .kit-cover-note button');
+    await again.waitFor();
+    await stageWide(900);
+    await expect.poll(() => asksFor('products-desktop')).toEqual(['products-desktop-640w', 'products-desktop-1280w']);
+    await stageWide(500);
+    await frames();
+    await again.click();
+    await expect
+      .poll(() => asksFor('products-desktop'))
+      .toEqual(['products-desktop-640w', 'products-desktop-1280w', 'products-desktop-640w']);
+    await answer('products-desktop-640w');
+    await expect.poll(() => named('#stage .kit-stage-layer:not([data-hidden]) .kit-cover img')).toBe(sha('products-desktop-640w'));
+  });
+
+  it('fetches ahead the very width the stage then draws, however its frame is rounded (#5652)', async () => {
+    const ready = [{ state: 'ready' }];
+    const every = Object.fromEntries(
+      ['home-desktop', 'home-phone', 'products-desktop', 'home-desktop-full'].flatMap((name) =>
+        [name, `${name}-390w`, `${name}-640w`, `${name}-1280w`].map((n) => [sha(n), ready])
+      )
+    );
+    // Heights whose fitted phone cover is about 195 pixels wide, 390 on a 2× display: just under, and just over.
+    for (const [height, width] of [
+      [467, 390],
+      [469, 390],
+      [475, 780]
+    ]) {
+      await open(every, {
+        staged: true,
+        scale: 2,
+        stageWidth: '1000px',
+        stageHeight: `${height}px`,
+        stageAt: { page: 'products', device: 'both', caption: true },
+        catalogue: inSizes
+      });
+      const phone = width === 390 ? 'home-phone-390w' : 'home-phone';
+      await expect.poll(() => asksFor('home-phone'), `${height}`).toEqual([phone]);
+      await page.evaluate(`window.__stage({ page: 'home' })`);
+      await expect
+        .poll(() => named('#stage .kit-stage-layer:not([data-hidden]) .kit-stage-pane[data-viewport="phone"] img'), `${height}`)
+        .toBe(sha(phone));
+      await frames();
+      expect(await asksFor('home-phone'), `${height}`).toEqual([phone]);
+      if (height !== 475) await context.close();
+    }
+  });
+
+  it('draws a card’s swipe again for the display the window moves to as it loads (#5652)', async () => {
+    await open(
+      { [sha('home-desktop-full-640w')]: [{ state: 'ready' }], [sha('home-desktop-full-1280w')]: [{ state: 'ready' }] },
+      {
+        cards: 'flick',
+        scale: 2,
+        catalogue: inSizes
+      }
+    );
+    // The resampling done on the page, each held until it is let go.
+    await page.evaluate(`(() => {
+      window.__made = [];
+      window.Worker = class {
+        postMessage({ width }) {
+          const canvas = new OffscreenCanvas(width, width * 3);
+          canvas.getContext('2d');
+          window.__made.push({ width, done: () => this.onmessage?.({ data: canvas.transferToImageBitmap() }) });
+        }
+        terminate() {}
+      };
+      window.__hover(true);
+    })()`);
+    const made = () => page.evaluate<number[]>('window.__made.map((m) => m.width)');
+    await expect.poll(made).toEqual([600]);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 2001, deviceScaleFactor: 3, mobile: false });
+    await expect.poll(made).toEqual([600, 900]);
+    await page.evaluate('window.__made.forEach((m) => m.done())');
+    await page.locator('#flick-card .kit-flick[data-visible]').waitFor();
+    expect(await page.evaluate(`document.querySelector('#flick-card canvas').getBoundingClientRect().width`)).toBe(300);
   });
 
   it('draws a wider copy the editor holds already rather than fetching the smaller one (#5652)', async () => {
