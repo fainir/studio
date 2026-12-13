@@ -37,7 +37,7 @@ import { entryFile, offersSearchTool, pageFile, redirectFile } from './index';
 import { liveRedirects } from '@shared/redirects';
 import { isDraftPage } from '@engine/published-state';
 
-/** What a page served as plain HTML tells the layout, through its data, so its head carries no script either. */
+/** What a page served without SvelteKit's client tells the layout, so its head skips the hydration marker. */
 export const STATIC_HTML_DATA = 'soStaticHtml';
 
 /** Keep the flags on the route itself. A long journal adds no list of post addresses to the shared layout. */

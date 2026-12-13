@@ -6659,7 +6659,7 @@ export const outlineScroll: Scenario = {
 // ---------------------------------------------------------------------------
 
 /** The widths of the smaller copies a picture is given (src/main/project/image-variants.ts VARIANT_WIDTHS). */
-const COPY_WIDTHS = [160, 480, 960, 1440];
+const COPY_WIDTHS = [160, 480, 800, 960, 1440];
 /** The longest side of a web-sized copy (src/main/project/media-client.ts WEB_EDGE). */
 const WEB_EDGE = 2560;
 /** How long the import of the scenario's photos may take before the scenario stops waiting for it. */

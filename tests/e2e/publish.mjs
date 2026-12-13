@@ -336,6 +336,9 @@ try {
   await win.keyboard.press(`${MOD}+e`);
   await dialog.waitFor();
   await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-checked'), 'true', 'a static site'));
+  // The route scan can finish before the saved Netlify target arrives. Wait for its card to settle before
+  // opening the destination picker, which folds away when that target first appears.
+  await dialog.getByRole('button', { name: 'Change where it publishes' }).waitFor();
   await choosePublishDestination(dialog, 'Cloudflare');
   await radio('Site with server').click();
   await eventually(async () =>

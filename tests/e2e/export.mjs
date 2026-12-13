@@ -299,10 +299,10 @@ assert.equal(photoImport.ok, true, `the photo imports: ${photoImport.message}`);
 const photoId = photoImport.assetIds[0];
 const photo = (await copiesMade(win, [photoId])).state.assets.assets[photoId];
 assert.deepEqual([photo.width, photo.height], [2000, 1200], 'the photo is recorded as it is displayed');
-assert.deepEqual(widthsIn(photo, 'jpg'), [160, 480, 960, 1440], 'the photo has four smaller JPEG copies');
-assert.deepEqual(widthsIn(photo, 'webp'), [160, 480, 960, 1440, 2000], 'the photo has a WebP set to its full width');
+assert.deepEqual(widthsIn(photo, 'jpg'), [160, 480, 800, 960, 1440], 'the photo has five smaller JPEG copies');
+assert.deepEqual(widthsIn(photo, 'webp'), [160, 480, 800, 960, 1440, 2000], 'the photo has a WebP set to its full width');
 assert.ok(
-  [[], [160, 480, 960, 1440, 2000]].some((w) => JSON.stringify(w) === JSON.stringify(widthsIn(photo, 'avif'))),
+  [[], [160, 480, 800, 960, 1440, 2000]].some((w) => JSON.stringify(w) === JSON.stringify(widthsIn(photo, 'avif'))),
   `the photo's AVIF set is whole or left out: ${widthsIn(photo, 'avif')}`
 );
 const homeHero = await win.evaluate(async () => {

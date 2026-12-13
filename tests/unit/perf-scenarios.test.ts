@@ -3178,12 +3178,12 @@ describe('import metrics', () => {
 
   it('check each photo’s copies by format and width', () => {
     expect(expectedCopies(2560)).toEqual({
-      jpg: [160, 480, 960, 1440],
-      webp: [160, 480, 960, 1440, 2560],
-      avif: [160, 480, 960, 1440, 2560]
+      jpg: [160, 480, 800, 960, 1440],
+      webp: [160, 480, 800, 960, 1440, 2560],
+      avif: [160, 480, 800, 960, 1440, 2560]
     });
     // 1440 is not meaningfully smaller than 1500.
-    expect(expectedCopies(1500).jpg).toEqual([160, 480, 960]);
+    expect(expectedCopies(1500).jpg).toEqual([160, 480, 800, 960]);
     const rec = (files: string[]) => ({
       id: 'a',
       name: 'photo 01',
@@ -3197,18 +3197,20 @@ describe('import metrics', () => {
         file: `static/assets/photo-01-abc-${f.split('.')[0]}w.${f.split('.')[1]}`
       }))
     });
-    const jpg = ['160.jpg', '480.jpg', '960.jpg', '1440.jpg'];
-    const webp = ['160.webp', '480.webp', '960.webp', '1440.webp', '2560.webp'];
+    const jpg = ['160.jpg', '480.jpg', '800.jpg', '960.jpg', '1440.jpg'];
+    const webp = ['160.webp', '480.webp', '800.webp', '960.webp', '1440.webp', '2560.webp'];
     const avif = webp.map((f) => f.replace('webp', 'avif'));
     expect(copiesProblem(rec([...jpg, ...webp]))).toBeNull();
     expect(copiesProblem(rec([...jpg, ...webp, ...avif]))).toBeNull();
-    expect(copiesProblem(rec([...jpg, ...webp.slice(0, 4)]))).toBe('webp copies at 160, 480, 960, 1440, not 160, 480, 960, 1440, 2560');
-    expect(copiesProblem(rec([...jpg, ...webp, ...avif.slice(1)]))).toBe(
-      'AVIF copies at 480, 960, 1440, 2560, not 160, 480, 960, 1440, 2560 or none'
+    expect(copiesProblem(rec([...jpg, ...webp.slice(0, 5)]))).toBe(
+      'webp copies at 160, 480, 800, 960, 1440, not 160, 480, 800, 960, 1440, 2560'
     );
-    expect(copiesProblem(rec([...jpg.slice(1), ...webp]))).toBe('jpg copies at 480, 960, 1440, not 160, 480, 960, 1440');
+    expect(copiesProblem(rec([...jpg, ...webp, ...avif.slice(1)]))).toBe(
+      'AVIF copies at 480, 800, 960, 1440, 2560, not 160, 480, 800, 960, 1440, 2560 or none'
+    );
+    expect(copiesProblem(rec([...jpg.slice(1), ...webp]))).toBe('jpg copies at 480, 800, 960, 1440, not 160, 480, 800, 960, 1440');
     expect(copiesProblem(rec([...jpg, ...webp, '480.png']))).toMatch(/^a copy in another format/);
-    expect(copiesProblem({ ...rec([]), variants: undefined })).toBe('jpg copies at no widths, not 160, 480, 960, 1440');
+    expect(copiesProblem({ ...rec([]), variants: undefined })).toBe('jpg copies at no widths, not 160, 480, 800, 960, 1440');
   });
 
   it('turn some of the photos and credit others, by number', () => {

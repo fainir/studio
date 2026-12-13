@@ -83,6 +83,18 @@ describe('the page options Publish to web reads without running project code', (
     });
   });
 
+  it('checks the route options kept as external edits even while the manifest still lists the generated files', async () => {
+    const dir = temp();
+    const root = 'src/routes/+layout.js';
+    const page = 'src/routes/live/+page.js';
+    write(dir, 'src/routes/+page.svelte', '<h1>Home</h1>');
+    write(dir, root, 'export const prerender = false;');
+    write(dir, page, 'export const prerender = false;');
+    write(dir, 'siteorigin/generated-manifest.json', JSON.stringify({ files: { [root]: 'before', [page]: 'before' } }));
+    expect(await staticExportEndpoints(dir, [page])).toEqual({ routes: [], pageModules: [page], complete: true });
+    expect(await staticExportEndpoints(dir, [root, page])).toEqual({ routes: [], pageModules: [root, page], complete: true });
+  });
+
   it('respects a universal module taking precedence over a server option and leaves unknown options to a server', async () => {
     const dir = temp();
     write(dir, 'src/routes/fixed/+page.server.ts', 'export const prerender = false;');

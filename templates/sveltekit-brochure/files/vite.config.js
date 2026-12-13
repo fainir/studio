@@ -430,7 +430,10 @@ function documentHints(html, route, pages) {
 	// WebKit only permits HTTPS prefetches. Leave HTTP previews and local servers alone.
 	const where = { and: [{ href_matches: 'https://*:*/*' }, { selector_matches }] };
 	const rules = { prefetch: [{ where, eagerness: 'moderate' }] };
-	return `<script type="speculationrules">${JSON.stringify(rules)}</script>`;
+	// WebKit can recognise speculation rules without supporting link prefetch. In that combination a tap
+	// during the speculative request can leave the destination waiting indefinitely. Require both features.
+	const json = JSON.stringify(JSON.stringify(rules));
+	return `<script>if(HTMLScriptElement.supports?.('speculationrules')&&document.createElement('link').relList.supports?.('prefetch')){const s=document.createElement('script');s.type='speculationrules';s.textContent=${json};document.head.append(s)}</script>`;
 }
 
 // On a shared search or filter, start fetching the collection's index before hydration. An ordinary visit (including
@@ -456,7 +459,24 @@ function browseHints(builder, settings) {
 	return hints;
 }
 
-// The complete set of prebuilt pages and hashed chunks is known here, before the host copies or compresses them.
+// Collect only picture files that the page actually names, including responsive candidates. A URL in
+// hand-written markup cannot add a remote, query-driven or server-only address to the static inventory.
+function pagePictures(html, route, pictures, files) {
+	const from = new URL(route, 'https://site.invalid');
+	for (const [, set] of html.matchAll(/\s(?:src|srcset|imagesrcset|poster)="([^"]+)"/gi)) {
+		for (const part of set.split(',')) {
+			const href = part.trim().split(/\s/, 1)[0];
+			if (!href || /[:?#\\]/.test(href) || href.startsWith('//')) continue;
+			try {
+				const path = new URL(href, from).pathname;
+				if (pictures.has(path)) files.add(path);
+			} catch { /* Skip malformed author URLs. */ }
+		}
+	}
+}
+
+// The complete set of prebuilt pages and hashed files is known here, before the host copies or compresses
+// them. Keep the inventory in SvelteKit's private build folder, outside the site's public files.
 function withPageHints(adapter, settings) {
 	return {
 		...adapter,
@@ -464,14 +484,33 @@ function withPageHints(adapter, settings) {
 			const dir = builder.getBuildDirectory('output/prerendered/pages');
 			const browse = browseHints(builder, settings);
 			const pages = builder.prerendered.pages;
-			for (const [route, { file }] of pages) {
-				if (!route.endsWith('/')) continue;
-				const path = join(dir, file);
-				const html = readFileSync(path, 'utf8');
-				const hint = html.includes('rel="modulepreload"') ? browse.get(file) : documentHints(html, route, pages);
-				if (hint) writeFileSync(path, html.replace(/<head>\s*<meta charset="utf-8"\s*\/?>/i, (tag) => tag + hint));
+			const base = publishedBase(settings);
+			const address = ({ path }) => base + '/' + path.split('/').map(encodeURIComponent).join('/');
+			const pictures = new Set();
+			const files = new Set(builder.manifest.immutable.map(address));
+			// Public feeds, sitemaps, Markdown copies, discovery files, styles and icons can live in static/.
+			for (const asset of builder.manifest.assets) {
+				if (/\.(?:xml|md|webmanifest|woff2?|css|js)$|^(?:robots|llms|llms-full)\.txt$|^(?:apple-touch-icon|icon-\d+|favicon)\.(?:ico|svg|png)$/i.test(asset.path)) files.add(address(asset));
+				else if (/\.(?:avif|webp|jpe?g|png|gif|svg)$/i.test(asset.path)) pictures.add(address(asset));
 			}
+			for (const path of builder.prerendered.assets.keys()) files.add(path);
+			const documents = [];
+			for (const [route, { file }] of pages) {
+				const path = join(dir, file);
+				let html = readFileSync(path, 'utf8');
+				const modulePreloads = html.match(/rel="modulepreload"/g)?.length ?? 0;
+				const hint = route.endsWith('/') && (modulePreloads ? browse.get(file) : documentHints(html, route, pages));
+				if (hint) {
+					html = html.replace(/<head>\s*<meta charset="utf-8"\s*\/?>/i, (tag) => tag + hint);
+					writeFileSync(path, html);
+				}
+				documents.push({ path: route, htmlBytes: Buffer.byteLength(html), modulePreloads });
+				if (pictures.size) pagePictures(html, route, pictures, files);
+			}
+			const server = builder.routes.filter((route) => route.prerender !== true).map((route) => route.id).sort();
+			documents.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 			await adapter.adapt(builder);
+			writeFileSync(builder.getBuildDirectory('site-performance.json'), JSON.stringify({ version: builder.config.version.name, base, pages: documents, files: [...files].sort(), server }, null, 2) + '\n');
 		}
 	};
 }

@@ -213,9 +213,16 @@ const upTo = (text: string, at: number): string => (at < 0 ? text : text.slice(0
  */
 async function endpointFiles(
   dir: string,
-  opts: { all?: boolean; kept?: (abs: string) => boolean; asBuilt?: boolean; pages?: { components: string[]; generatedRoot: boolean } } = {}
+  opts: {
+    all?: boolean;
+    kept?: (abs: string) => boolean;
+    asBuilt?: boolean;
+    pages?: { components: string[]; generatedRoot: boolean; edits: readonly string[] };
+  } = {}
 ): Promise<{ files: string[]; complete: boolean }> {
   const generated = await generatedFiles(dir);
+  // A generated file kept as edited is what SvelteKit will see, even if its old digest still records ownership.
+  for (const path of opts.pages?.edits ?? []) generated.delete(folded(path));
   const files: string[] = [];
   let complete = true;
   const [maxDepth, maxListed] = opts.all ? [MAX_EXPORT_DEPTH, Infinity] : [MAX_DEPTH, MAX_LISTED];
@@ -283,8 +290,11 @@ type PageOption = { file: string; prerender: boolean };
  * option modules. A generated page counts as a child of a custom layout too, but its generated +page.js never
  * overrides prerender. Endpoints have to opt in themselves.
  */
-export async function staticExportEndpoints(dir: string): Promise<{ routes: string[]; pageModules?: string[]; complete: boolean }> {
-  const found = { components: [] as string[], generatedRoot: false };
+export async function staticExportEndpoints(
+  dir: string,
+  edits: readonly string[] = []
+): Promise<{ routes: string[]; pageModules?: string[]; complete: boolean }> {
+  const found = { components: [] as string[], generatedRoot: false, edits };
   const { files, complete } = await endpointFiles(dir, { pages: found, asBuilt: true });
   if (!files.length) return { routes: [], complete };
   const routes = new Set<string>();

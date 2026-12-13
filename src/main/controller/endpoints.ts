@@ -98,7 +98,8 @@ export class EndpointCoordinator {
     if (!s || this.context.closing || typeof opening !== 'string' || opening !== this.context.workspaceKey)
       return { ok: false, message: 'No project is open.' };
     try {
-      const found = await staticExportEndpoints(s.dir);
+      const edits = s.conflicts.filter((c) => c.kind === 'generated').map((c) => c.path);
+      const found = await staticExportEndpoints(s.dir, edits);
       if (this.context.session !== s || this.context.closing || opening !== this.context.workspaceKey)
         return { ok: false, message: 'No project is open.' };
       const hook = s.ownServerHook();

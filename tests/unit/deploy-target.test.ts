@@ -580,6 +580,7 @@ describe('what a Node.js server goes out with', () => {
     const plain = projectReadme('Harbour Lane');
     for (const book of [plain, node]) {
       expect(book).toContain('Page settings > Performance');
+      expect(book).toContain('.svelte-kit/site-performance.json');
       expect(book).toContain('Tracking parameters alone need no index');
       expect(book).toContain('const prerender = false');
     }
@@ -593,6 +594,9 @@ describe('what a Node.js server goes out with', () => {
     expect(isGeneratedReadme(plain)).toBe(true);
     // #2523: how the same project builds for each host instead, and where each build goes; a static website's says none.
     expect(node).toContain('### Building for Vercel, Netlify or Cloudflare');
+    expect(node).toContain('Vercel-CDN-Cache-Control');
+    expect(node).toContain('Netlify-CDN-Cache-Control');
+    expect(node).toContain('Cloudflare Workers serves matching');
     for (const line of [
       'SITEORIGIN_ADAPTER=vercel npm run build      # .vercel/output/',
       'SITEORIGIN_ADAPTER=netlify npm run build     # build/ and .netlify/',

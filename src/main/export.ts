@@ -3128,6 +3128,17 @@ SITEORIGIN_ADAPTER=cloudflare npm run build  # .svelte-kit/cloudflare/, a Cloudf
 
 In Windows PowerShell, set it first (\`$env:SITEORIGIN_ADAPTER = "vercel"\`) and run \`npm run build\` after, then \`Remove-Item Env:SITEORIGIN_ADAPTER\` to build the Node.js server again; in Command Prompt, \`set SITEORIGIN_ADAPTER=vercel\` and \`set "SITEORIGIN_ADAPTER="\`. Building for Vercel on Windows needs permission to create symbolic links (Developer Mode, or an administrator's command prompt). A build made here is published with the host's own tools: \`vercel deploy --prebuilt\` for Vercel, and \`npx wrangler deploy --keep-vars\` for the Cloudflare Worker (the build tells Wrangler where it is, and \`--keep-vars\` keeps the variables set in Cloudflare's dashboard). The Worker is named after \`name\` in \`package.json\`: give \`--name\` to deploy it as another. Set the variables the endpoints read in the host's settings as well. See SvelteKit's adapters for [Vercel](https://svelte.dev/docs/kit/adapter-vercel), [Netlify](https://svelte.dev/docs/kit/adapter-netlify) and [Cloudflare](https://svelte.dev/docs/kit/adapter-cloudflare) for the rest.
 
+### Serving prebuilt and live pages
+
+The same routes are prebuilt on every host. Cloudflare Workers serves matching [static assets](https://developers.cloudflare.com/workers/static-assets/) first. Vercel uses [Build Output routes](https://vercel.com/docs/build-output-api/configuration) to reach prebuilt files. Builder supplies the site's baseline headers for both. Keep custom headers needed on prebuilt files in the host configuration too. A server load's \`setHeaders\` only applies when the server runs.
+
+Only share a cached server response when it is identical for every visitor. Keep personal data, responses that set cookies, live searches and errors out of shared caches. Builder leaves that decision to the route author.
+
+- [Vercel](https://vercel.com/docs/caching/cache-control-headers) supports \`Vercel-CDN-Cache-Control\` on function responses.
+- [Cloudflare](https://developers.cloudflare.com/workers/runtime-apis/cache/) lets a Worker use the Cache API. Include a deploy version in custom cache keys or purge them when publishing.
+- [Netlify](https://docs.netlify.com/build/caching/caching-overview/) supports \`Netlify-CDN-Cache-Control\`, including \`durable\` for shared storage.
+- For a Node.js server behind a CDN, set \`s-maxage\` only on shared responses and make sure the cache distinguishes every query parameter that changes the response.
+
 ${hostedBuilds(true)}
 `;
 
@@ -3334,6 +3345,8 @@ npm run preview # preview the production build
 ## How pages load
 
 SvelteKit builds the site's pages, posts and archives ahead of time. A page can still run JavaScript for a form, gallery or search. Builder skips SvelteKit's browser runtime for content it can verify works without it. In the editor, Page settings > Performance lets you change that choice. Your own route files and client hooks take precedence.
+
+After a production build, inspect \`.svelte-kit/site-performance.json\`. It lists prebuilt pages with their uncompressed HTML size and module preload count, static files to warm, and the route patterns left on the server. A route that prebuilds some paths and renders the rest can appear in both lists. The report stays outside the public website.
 
 Collection filters and searches run in the browser. A shared filter link uses the same prebuilt page and loads the collection index. Tracking parameters alone need no index.
 

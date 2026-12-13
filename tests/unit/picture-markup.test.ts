@@ -246,7 +246,14 @@ describe('the image a page renders', () => {
     s.assets.assets[STUDIO] = { ...picture('studio'), id: STUDIO };
     const lower = (await renderHome(s)).body.match(/<picture\b[^>]*>[\s\S]*?<\/picture>/g)!;
     expect(lower).toHaveLength(2);
-    expect(attrs(lower[1].match(/<img\b[^>]*>/)![0])).toMatchObject({ loading: 'lazy', decoding: 'async' });
+    const lazy = attrs(lower[1].match(/<img\b[^>]*>/)![0]);
+    expect(lazy).toMatchObject({
+      loading: 'lazy',
+      decoding: 'async',
+      sizes: 'auto, (min-width: 1280px) 640px, (min-width: 1024px) 50vw, 100vw'
+    });
+    for (const source of lower[1].matchAll(/<source\b[^>]*>/g)) expect(attrs(source[0]).sizes).toBe(lazy.sizes);
+    expect(img.sizes).not.toContain('auto');
   });
 
   it('sizes the split hero’s picture by how wide it shows', async () => {

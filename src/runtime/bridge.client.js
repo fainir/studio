@@ -179,8 +179,8 @@ style.textContent =
   ' @keyframes so-stand-in-pulse { from { opacity: 0.45; } }' +
   ` @media screen and (prefers-reduced-motion: no-preference) { [${STAND_IN_BAR}]:not(#so-editor) { animation: so-stand-in-pulse 0.9s ease-in-out infinite alternate; } }` +
   // Edit shows every section as designed: an entrance the site's observer armed (it arms nothing in Edit) never hides one.
-  ' html[data-so-editing] [data-appear-state]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-word]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-line] > span:not(#so-editor) { animation: none !important; }' +
-  ' html[data-so-editing] [data-appear-state] [data-so-line]:not(#so-editor) { clip-path: none !important; }' +
+  ' html[data-so-editing] [data-appear-state]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-appear-word]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-appear-line] > span:not(#so-editor) { animation: none !important; }' +
+  ' html[data-so-editing] [data-appear-state] [data-appear-line]:not(#so-editor) { clip-path: none !important; }' +
   // Edit holds parallax at rest (generator/parallax.ts): a framed picture keeps the crop its author set however the canvas
   // is scrolled, and a box paints its own background picture again, with no layer standing in for it. A replayed
   // entrance still plays on the picture.

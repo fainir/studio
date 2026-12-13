@@ -119,7 +119,7 @@ export const APPEAR_TIMING: Readonly<Record<MotionSpeed, { duration: number; ste
  * whose words the observer split (`data-appear-words`) does not fade itself: each word rises and fades in after its own
  * delay, as an inline block (a transform needs one) only while it does, so the heading lays out as written before and
  * after. One whose lines the observer set apart (`data-appear-lines`) holds each line in a block of its own, as tall as
- * the line, that clips it (its mask, `data-so-line`, reaching past the line by as much as the font itself does, which
+ * the line, that clips it (its mask, `data-appear-line`, reaching past the line by as much as the font itself does, which
  * the observer measures, and a little more for the ink), while the line inside rises from just below that edge.
  *
  * An image that enters sits in a frame (SoImage's <span class="so-img so-img-frame">, whose own rules lay it out
@@ -150,13 +150,13 @@ ${REVEAL_KEYFRAMES}
   [data-appear="scale-subtle"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-scale; animation-composition: replace, add; }
   .so-img-frame > picture > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }
 ${Array.from({ length: MAX_STEP }, (_, i) => `  [data-appear][data-appear-state="running"][data-appear-step="${i + 1}"] { animation-delay: calc(var(--so-appear-step) * ${i + 1}); }`).join('\n')}
-  [data-appear-words][data-appear-state] [data-so-word] { display: inline-block; }
+  [data-appear-words][data-appear-state] [data-appear-word] { display: inline-block; }
   [data-appear-words][data-appear-state="running"]:not(:focus-within) { animation: none; }
-  [data-appear-words][data-appear-state="running"]:not(:focus-within) [data-so-word] { animation: so-appear-word 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--so-word-delay, 0ms) backwards; }
-  [data-appear-lines][data-appear-state] [data-so-line], [data-appear-lines][data-appear-state] [data-so-line] > span { display: block; }
+  [data-appear-words][data-appear-state="running"]:not(:focus-within) [data-appear-word] { animation: so-appear-word 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--so-word-delay, 0ms) backwards; }
+  [data-appear-lines][data-appear-state] [data-appear-line], [data-appear-lines][data-appear-state] [data-appear-line] > span { display: block; }
   [data-appear-lines][data-appear-state="running"]:not(:focus-within) { animation: none; }
-  [data-appear-lines][data-appear-state="running"]:not(:focus-within) [data-so-line] { clip-path: inset(calc(-0.1em - var(--so-line-top, 0px)) -1em calc(-0.1em - var(--so-line-bottom, 0px)) -1em); }
-  [data-appear-lines][data-appear-state="running"]:not(:focus-within) [data-so-line] > span { animation: so-appear-line ${DURATION} cubic-bezier(0.22, 1, 0.36, 1) var(--so-line-delay, 0ms) backwards; }
+  [data-appear-lines][data-appear-state="running"]:not(:focus-within) [data-appear-line] { clip-path: inset(calc(-0.1em - var(--so-line-top, 0px)) -1em calc(-0.1em - var(--so-line-bottom, 0px)) -1em); }
+  [data-appear-lines][data-appear-state="running"]:not(:focus-within) [data-appear-line] > span { animation: so-appear-line ${DURATION} cubic-bezier(0.22, 1, 0.36, 1) var(--so-line-delay, 0ms) backwards; }
 ${revealRules()}
 }
 `;
@@ -446,7 +446,7 @@ export function observeAppear() {
 		for (const [a, b] of words) {
 			if (a > at) nodes.push(document.createTextNode(value.slice(at, a)));
 			const span = document.createElement('span');
-			span.setAttribute('data-so-word', '');
+			span.setAttribute('data-appear-word', '');
 			span.textContent = value.slice(a, b);
 			nodes.push(span);
 			spans.push(span);
@@ -529,7 +529,7 @@ export function observeAppear() {
 		const inners = [];
 		for (const [a, b] of ends) {
 			const mask = document.createElement('span');
-			mask.setAttribute('data-so-line', '');
+			mask.setAttribute('data-appear-line', '');
 			const inner = document.createElement('span');
 			inner.textContent = value.slice(a, b);
 			mask.append(inner);
@@ -944,7 +944,7 @@ function entranceTaker(state: ProjectState, defId: string): ComponentDefinition 
  * published build is generated without them), a collection's entry layout while an entry has a page, its archive
  * layout while an archive page shows it, or the shared header or footer while any of those pages shows it, holds a
  * section, container or image with a preset, or places a component whose design does, at any depth; or a top-level
- * section of a page not served as plain HTML, or of such a layout, takes one from the site's motion style
+ * section of a page or such a layout takes one from the site's motion style
  * (siteEntrances). A component nothing places, a design's root entrance its only placement turns off (`none`), and a
  * preset on a placement that cannot take one (a code component's) never turn the observer on.
  */
@@ -1070,7 +1070,7 @@ function appearScan(state: ProjectState): true | GateRef[] {
     if (!settings) return false;
     // A collection keeps a layout while its pages are off; that one asks nothing of the entries.
     // Its top-level sections may take their entrance from the site's motion style rather than hold one (#3506); a
-    // layout is never served as plain HTML, so that asks nothing of its placements' other props.
+    // collection takes the site's entrances even without hydration, independently of the author's other choices.
     const reaches = (tree: NodeTree | undefined, at: { kind: 'template' | 'archive'; id: string }, shown: () => boolean): boolean =>
       shows(tree, at, shown) || (takesSiteEntrance(state, at) && shown());
     if (hasDetailPages(settings) && reaches(settings.template, { kind: 'template', id }, () => withEntries().has(id))) return true;

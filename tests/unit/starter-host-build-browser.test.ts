@@ -445,9 +445,13 @@ describe('a website built as a server, for each host', () => {
       const app = readFileSync(join(site, 'src/app.html'), 'utf8');
       put('src/app.html', app.replace('<body>', '<body data-sveltekit-preload-data="hover">'));
       put('src/routes/story/+page.js', 'export const csr = false;');
+      put('static/pictures/cover.webp', 'sample');
+      put('static/pictures/cover-800w.webp', 'sample');
+      put('static/pictures/unused.webp', 'sample');
       put(
         'src/routes/story/+page.svelte',
-        `<a href="../fixed/">Fixed</a><a href="../fixed/">Again</a>
+        `<img alt="" src="../pictures/cover.webp" srcset="../pictures/cover-800w.webp 800w, https://example.org/external.webp 1200w">
+        <a href="../fixed/">Fixed</a><a href="../fixed/">Again</a>
         <a href="../live/">Live</a><a href="../live/?q=one">Query</a><a href="../fixed/?q=two">Filter</a>
         <a href="../api/hello">Endpoint</a><a href="https://example.net/venue/fixed/">External</a>`
       );
@@ -469,20 +473,58 @@ describe('a website built as a server, for each host', () => {
         await build();
         const root = join(site, 'build');
         const story = readFileSync(join(root, 'prerendered/venue/story/index.html'), 'utf8');
-        const rules = /<script type="speculationrules">(.*?)<\/script>/.exec(story);
-        expect(JSON.parse(rules![1])).toEqual({
-          prefetch: [
-            {
-              where: {
-                and: [
-                  { href_matches: 'https://*:*/*' },
-                  { selector_matches: 'a:is([href="../fixed/"]):not([target],[download],[rel~="external"])' }
-                ]
-              },
-              eagerness: 'moderate'
-            }
-          ]
-        });
+        const inventory = JSON.parse(readFileSync(join(site, '.svelte-kit/site-performance.json'), 'utf8'));
+        expect(inventory.base).toBe('/venue');
+        expect(inventory.version).toBe(JSON.parse(readFileSync(join(root, 'client/venue/_app/version.json'), 'utf8')).version);
+        expect(inventory.pages).toContainEqual({ path: '/venue/story/', htmlBytes: Buffer.byteLength(story), modulePreloads: 0 });
+        expect(inventory.files).toEqual(
+          expect.arrayContaining([
+            '/venue/fixed/__data.json',
+            '/venue/robots.txt',
+            '/venue/pictures/cover.webp',
+            '/venue/pictures/cover-800w.webp',
+            expect.stringMatching(/^\/venue\/_app\/immutable\/entry\/start\..+\.js$/)
+          ])
+        );
+        expect(inventory.server).toEqual(expect.arrayContaining(['/live', '/shared', '/api/hello']));
+        expect(JSON.stringify([inventory.pages, inventory.files])).not.toMatch(/\/live|\/shared|\/api\/hello|external\.webp|unused\.webp/);
+        for (const folder of ['client', 'prerendered']) expect(existsSync(join(root, folder, 'site-performance.json'))).toBe(false);
+        const browser = await chromium.launch();
+        try {
+          const page = await browser.newPage();
+          await page.route('**/*', (route) =>
+            route.request().isNavigationRequest()
+              ? route.fulfill({ contentType: 'text/html', body: story })
+              : route.fulfill({ status: 204 })
+          );
+          await page.goto('https://site.test/venue/story/');
+          const rules = page.locator('script[type="speculationrules"]');
+          await expect(rules.count()).resolves.toBe(1);
+          expect(JSON.parse((await rules.textContent())!)).toEqual({
+            prefetch: [
+              {
+                where: {
+                  and: [
+                    { href_matches: 'https://*:*/*' },
+                    { selector_matches: 'a:is([href="../fixed/"]):not([target],[download],[rel~="external"])' }
+                  ]
+                },
+                eagerness: 'moderate'
+              }
+            ]
+          });
+          // WebKit can accept the rules but stall on a tap while it has a prefetch in flight.
+          await page.addInitScript(`
+            const supports = DOMTokenList.prototype.supports;
+            DOMTokenList.prototype.supports = function (token) {
+              return token !== 'prefetch' && supports.call(this, token);
+            };
+          `);
+          await page.reload();
+          await expect(rules.count()).resolves.toBe(0);
+        } finally {
+          await browser.close();
+        }
         expect(story).not.toContain('rel="modulepreload"');
         expect(readFileSync(join(root, 'prerendered/venue/fixed/index.html'), 'utf8')).not.toContain('speculationrules');
         expect(readFileSync(join(root, 'prerendered/venue/fixed/__data.json'), 'utf8')).toContain('Ready');
@@ -517,6 +559,7 @@ describe('a website built as a server, for each host', () => {
         }
       } finally {
         put('src/app.html', app);
+        rmSync(join(site, 'static/pictures'), { recursive: true, force: true });
         for (const route of ['fixed', 'live', 'shared', 'story']) rmSync(join(site, 'src/routes', route), { recursive: true, force: true });
       }
     },
