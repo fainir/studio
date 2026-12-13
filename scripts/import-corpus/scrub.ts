@@ -273,16 +273,24 @@ export function scrubber(opts: ScrubOptions): Scrubber {
   rebuild();
 
   const text = (t: string) => (isNumber(t) && personal.has(t) ? personal.get(t)! : unexpiringText(replaceAll(expiring.get(t) ?? t, pairs)));
+  // Only an address with a path: a bare origin is written over by the text pass on the request's origin, and doing it
+  // here too would write a stand-in that starts with it (`https://x` as `https://x.test`) over twice. Each is matched as
+  // given and as an address writes it (lower case, no default port), without a trailing slash.
+  const below = (opts.replace ?? []).flatMap(([from, to]): Array<[string, string]> => {
+    if (originOnly(from) || !URL.canParse(from)) return [];
+    const trim = (v: string) => v.replace(/\/+$/, '');
+    const given = new URL(from);
+    const forms = new Set([trim(from), trim(`${given.origin}${given.pathname}`)]);
+    return [...forms].map((f): [string, string] => [f, trim(to)]);
+  });
   /**
    * An address with a `replace` written over where it starts it, whole: a source read below its site's root
    * (`http://localhost/blog`) is asked at that address and the paths under it, which the request's origin and path,
    * written over apart, would each leave as they were.
    */
   const leading = (u: string) => {
-    for (const [from, to] of opts.replace ?? [])
-      // A whole path segment only: the address ends there, goes on below it, or `from` itself ends with a slash.
-      if (u.startsWith(from) && (u.length === from.length || from.endsWith('/') || '/?#'.includes(u.charAt(from.length))))
-        return `${to}${u.slice(from.length)}`;
+    for (const [from, to] of below)
+      if (u.startsWith(from) && (u.length === from.length || '/?#'.includes(u.charAt(from.length)))) return `${to}${u.slice(from.length)}`;
     return u;
   };
   const url = (u: string) => leading(expiring.get(u) ?? unexpiring(u));

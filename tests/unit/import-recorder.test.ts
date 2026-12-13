@@ -453,9 +453,20 @@ describe('recording a connected source’s replies', () => {
     expect(scrub.url('http://localhost/hillside-seed?rest_route=/')).toBe(`${STAND_IN}?rest_route=/`);
     // Only where it starts the address, and only as a whole: another folder, or one that starts the same, is left.
     expect(scrub.url('http://localhost/hillside-seedling/a.png')).toBe('http://localhost/hillside-seedling/a.png');
-    // A replaced address given with its trailing slash is written over the same way.
-    const slashed = scrubber({ secrets: {}, replace: [['http://localhost/hillside-seed/', `${STAND_IN}/`]] });
-    expect(slashed.url('http://localhost/hillside-seed/wp-json/wp/v2/posts')).toBe(`${STAND_IN}/wp-json/wp/v2/posts`);
+    // A replaced address given with a trailing slash, on either side, or as an address would not write it.
+    for (const [from, to] of [
+      ['http://localhost/hillside-seed/', `${STAND_IN}/`],
+      ['http://localhost/hillside-seed/', STAND_IN],
+      ['http://LOCALHOST:80/hillside-seed', STAND_IN]
+    ]) {
+      const other = scrubber({ secrets: {}, replace: [[from, to]] });
+      expect(other.url('http://localhost/hillside-seed/wp-json/wp/v2/posts')).toBe(`${STAND_IN}/wp-json/wp/v2/posts`);
+      expect(other.url('http://localhost/hillside-seed#top')).toBe(`${STAND_IN}#top`);
+    }
+    // A bare origin is left to the text pass on the request's origin, so a stand-in that starts with it is written once.
+    const bare = scrubber({ secrets: {}, replace: [['https://cms.example.com', 'https://cms.example.com.test']] });
+    const asked = new URL(bare.url('https://cms.example.com/posts/'));
+    expect(bare.text(asked.origin)).toBe('https://cms.example.com.test');
     expect(scrub.url('https://cdn.example.com/?from=http://localhost/hillside-seed/')).toBe(
       'https://cdn.example.com/?from=http://localhost/hillside-seed/'
     );

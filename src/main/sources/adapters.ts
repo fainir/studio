@@ -865,6 +865,8 @@ const wordpress: SourceAdapter = {
   async items({ config, transport }) {
     const out: unknown[] = [];
     let expected: number | null = null;
+    // The site's count of posts, as the last page that gave one said it.
+    let counted: number | null = null;
     for (let page = 1; ; page++) {
       const u = under(config.url!, `wp-json/wp/v2/${encodeURIComponent(config.resource ?? 'posts')}`);
       const paging = { per_page: '100', page: String(page), _embed: '1' };
@@ -893,10 +895,11 @@ const wordpress: SourceAdapter = {
       const pages = (expected ??= Number.isFinite(given) ? given : null) ?? 0;
       if (!items.length && page < pages) throw new AdapterError('failed', 'the site stopped before its last page of posts');
       // A page with no posts where the site counts more than were read (a cache or a plugin answering for it) is a read
-      // that came back empty, never every post deleted.
-      const counted = r.headers.get('x-wp-total')?.trim() ?? '';
-      if (!items.length && /^\d+$/.test(counted) && Number(counted) > out.length)
-        throw new AdapterError('failed', `the site sent no posts where it says it has ${Number(counted)}. Sync again`);
+      // that came back empty, never every post deleted; a page that leaves the count out keeps an earlier page's.
+      const total = r.headers.get('x-wp-total')?.trim() ?? '';
+      if (/^\d+$/.test(total)) counted = Number(total);
+      if (!items.length && counted !== null && counted > out.length)
+        throw new AdapterError('failed', `the site sent no posts where it says it has ${counted}. Sync again`);
       gather(out, items);
       if (!items.length || page >= pages) return out;
     }
