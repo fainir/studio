@@ -500,6 +500,17 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       `document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent)`
     );
   const calls = (path: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === ${JSON.stringify(path)})`);
+  // The finder's selects (#5145): each a combobox named by its label then its choice ("Kind of site Any kind of site").
+  const kindFacet = () => page.getByRole('combobox', { name: /^Kind of site/ });
+  const themeFacet = () => page.getByRole('combobox', { name: /^Theme\b/ });
+  const sortFacet = () => page.getByRole('combobox', { name: /^Sort\b/ });
+  /** Opens a select and chooses `option` from its list. */
+  const choose = async (facet: ReturnType<typeof kindFacet>, option: string) => {
+    await facet.click();
+    await page.getByRole('option', { name: option, exact: true }).click();
+  };
+  /** The choice a select shows: the finder's `kind`, `theme` or `sort`. */
+  const shown = (facet: 'kind' | 'theme' | 'sort') => page.locator(`.np-${facet}-facet .option-select-button`).innerText();
   /** The stage's device toggle (#5147), and the design's details, folded under the stage until opened (#5152). */
   const device = (name: string) => page.getByRole('radiogroup', { name: 'Preview device' }).getByRole('radio', { name });
   const details = async () => {
@@ -526,12 +537,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(cards).toEqual(['Café', 'Gallery', first.name, ...kitNames.filter((n) => n !== first.name)]);
     // Under the same Sort as the Themes view's, at Hot; Newest isn't offered while no design has a date, nor Top picks
     // while no theme has a rating.
-    const sort = page.getByRole('combobox', { name: 'Sort designs' });
-    expect(await sort.inputValue()).toBe('hot');
-    expect(await sort.locator('option').allInnerTexts()).toEqual(['Hot', 'Name']);
+    expect(await shown('sort')).toBe('Hot');
     // A search at any number of designs (#5146): focus starts in it, over the catalogue's default first.
     await expect.poll(focused).toBe('Search theme designs');
-    expect(await page.getByRole('searchbox', { name: 'Search theme designs' }).count()).toBe(1);
+    expect(await page.getByRole('combobox', { name: 'Search theme designs' }).count()).toBe(1);
+    // The Sort's orders, read from its list (once focus has been seen to start in the search).
+    await sortFacet().click();
+    expect(await page.getByRole('listbox', { name: 'Sort' }).locator('.option-select-name').allInnerTexts()).toEqual(['Hot', 'Name']);
+    await page.keyboard.press('Escape');
     expect(await page.locator('.design-card').first().getAttribute('data-design')).toBe('harbor\ncafe');
     // An installed theme's design says it is installed; one the catalogue offers carries no badge (#5152).
     expect(await card('Café').locator('.badge').count()).toBe(0);
@@ -548,13 +561,12 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // Enough designs to search (#5146).
     await open({ catalogue: view([HARBOR, ...MORE]) });
     await expect.poll(focused).toBe('Search theme designs');
-    const kinds = page.getByRole('group', { name: 'Kind of site' });
-    await kinds.getByRole('button', { name: 'Restaurants, cafés and venues' }).click();
+    await choose(kindFacet(), 'Restaurants, cafés and venues');
     await expect.poll(cards).toEqual(['Café']);
-    expect(await kinds.getByRole('button', { name: 'Restaurants, cafés and venues' }).getAttribute('aria-pressed')).toBe('true');
-    await kinds.getByRole('button', { name: 'Any kind' }).click();
-    expect(await kinds.getByRole('button', { name: 'Any kind' }).getAttribute('aria-pressed')).toBe('true');
-    const search = page.getByRole('searchbox', { name: 'Search theme designs' });
+    expect(await shown('kind')).toBe('Restaurants, cafés and venues');
+    await choose(kindFacet(), 'Any kind of site');
+    expect(await shown('kind')).toBe('Any kind of site');
+    const search = page.getByRole('combobox', { name: 'Search theme designs' });
     await search.fill('bakery');
     await expect.poll(cards).toEqual(['Café']);
     await search.fill('harbor');
@@ -565,11 +577,24 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.getByRole('button', { name: 'Show all designs' }).click();
     await expect.poll(cards).toHaveLength(kitNames.length + 2 + MORE.length);
     // A theme narrows them to its own, and All themes shows them all again.
-    const themeFilter = page.getByRole('combobox', { name: 'Theme' });
-    await themeFilter.selectOption({ label: 'Theme 3' });
+    await choose(themeFacet(), 'Theme 3');
     await expect.poll(cards).toEqual(['Site 3']);
-    await themeFilter.selectOption({ label: 'All themes' });
+    await choose(themeFacet(), 'All themes');
     await expect.poll(cards).toHaveLength(kitNames.length + 2 + MORE.length);
+    // Tab from the Theme list's own search (portalled out of the dialog) goes on from the select, as from the select
+    // itself: on to On this computer, and Shift+Tab back to Kind of site, never round to the dialog's first or last
+    // control.
+    const facetFocused = () =>
+      page.evaluate<string | null>(`document.activeElement?.closest('.np-facet')?.className.match(/np-(\\w+)-facet/)?.[1] ?? null`);
+    await themeFacet().click();
+    await expect.poll(focused).toBe('Find a theme');
+    await page.keyboard.press('Tab');
+    await expect.poll(focused).toBe('On this computer');
+    await themeFacet().click();
+    await expect.poll(focused).toBe('Find a theme');
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(facetFocused).toBe('kind');
+    expect(await page.getByRole('combobox', { name: 'Find a theme' }).count()).toBe(0);
     // Escape in a search with words empties it, and leaves the dialog open.
     await search.fill('cafe');
     await search.press('Escape');
@@ -1315,10 +1340,8 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(cards).toEqual(expect.arrayContaining(['Café', 'Gallery']));
     // The check under way says nothing over the designs.
     expect(await page.locator('.np-notice, [data-notice]').count()).toBe(0);
-    const kinds = page.getByRole('group', { name: 'Kind of site' });
-    const hospitality = kinds.getByRole('button', { name: 'Restaurants, cafés and venues' });
-    await hospitality.click();
-    const search = page.getByRole('searchbox', { name: 'Search theme designs' });
+    await choose(kindFacet(), 'Restaurants, cafés and venues');
+    const search = page.getByRole('combobox', { name: 'Search theme designs' });
     await search.fill('bakery');
     await expect.poll(cards).toEqual(['Café']);
     // It finds a new theme: listed in place, the search and the kind of site as they were, so its kit the search
@@ -1335,7 +1358,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await answerCheck(view([HARBOR, ...MORE, nova], { canCheck: true }));
     await expect.poll(cards).toEqual(['Café', 'Bistro']);
     expect(await search.inputValue()).toBe('bakery');
-    expect(await hospitality.getAttribute('aria-pressed')).toBe('true');
+    expect(await shown('kind')).toBe('Restaurants, cafés and venues');
     expect(await page.locator('[data-notice]').count()).toBe(0);
   });
 
@@ -1647,7 +1670,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       expect(await asked()).toEqual(before);
 
       // A search that hides them, then cleared.
-      const search = page.getByRole('searchbox', { name: 'Search theme designs' });
+      const search = page.getByRole('combobox', { name: 'Search theme designs' });
       await search.fill('Kit 149');
       await expect.poll(cards).toEqual(['Kit 149']);
       await expect.poll(drawn).toEqual(['Kit 149']);

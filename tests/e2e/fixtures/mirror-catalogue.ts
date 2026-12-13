@@ -4,12 +4,13 @@
  * captured with the covers people see rather than drawn stand-ins. Launch with SITEORIGIN_CATALOGUE_FIXTURE naming the
  * folder. Only this writer touches the network, never the app's launch, which reads the folder alone.
  *
- *   tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/mirror-catalogue.ts <dir> [--themes] [--cache <dir>]
+ *   tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/mirror-catalogue.ts <dir> [--themes] [--grow <n>] [--cache <dir>]
  *
  * `--themes` adds stand-in themes derived from the first theme's style variations (each a theme of its own, its kits
  * renamed and drawn by the covers of one of those styles; one offers another style with no covers in it, so a style
  * shown by its colours and fonts alone can be captured too), so a catalogue of several themes can be captured before
- * there is one. `--cache` keeps the pictures between runs. Prints the folder and what it holds as JSON.
+ * there is one. `--grow <n>` copies its themes under other names until it holds n, for the size the catalogue is planned to
+ * reach. `--cache` keeps the pictures between runs. Prints the folder and what it holds as JSON.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -114,8 +115,9 @@ async function fetchBytes(url: string): Promise<Buffer> {
   return Buffer.from(await res.arrayBuffer());
 }
 
-/** Every picture a release lists. */
-const picturesOf = (r: Release): Picture[] => [...(r.offers.covers ?? []), ...(r.offers.renders ?? [])];
+/** Every picture a release lists, each smaller size the gallery and the preview ask for included. */
+const picturesOf = (r: Release): Array<{ sha256: string; url: string }> =>
+  [...(r.offers.covers ?? []), ...(r.offers.renders ?? [])].flatMap((p: Picture) => [p, ...(p.sizes ?? [])]);
 
 /** A stand-in theme from `base`'s newest release: its kits renamed, each drawn by its covers in style `style`. */
 function standIn(base: CatalogueTheme, spec: (typeof STAND_INS)[number], now: Date): CatalogueTheme | null {
@@ -167,9 +169,91 @@ function standIn(base: CatalogueTheme, spec: (typeof STAND_INS)[number], now: Da
   };
 }
 
+/** Names for the copies `--grow` adds, so a catalogue of fifty reads like one. */
+const GROWN_NAMES = [
+  'Alcove',
+  'Bellwether',
+  'Cobalt',
+  'Dovetail',
+  'Eyrie',
+  'Fathom',
+  'Gable',
+  'Hearth',
+  'Inkwell',
+  'Jetty',
+  'Kestrel',
+  'Lantern',
+  'Marrow',
+  'Northlight',
+  'Orchard',
+  'Parapet',
+  'Quarry',
+  'Rafter',
+  'Saltmarsh',
+  'Thistle',
+  'Umber',
+  'Vellum',
+  'Wicket',
+  'Yarrow',
+  'Zephyr',
+  'Anvil',
+  'Bracken',
+  'Cairn',
+  'Driftwood',
+  'Ember',
+  'Fernway',
+  'Granary',
+  'Harbinger',
+  'Ironbark',
+  'Juniper',
+  'Keystone',
+  'Linden',
+  'Millpond',
+  'Nettle',
+  'Oakum',
+  'Pennant',
+  'Quayside'
+];
+
+/**
+ * The catalogue grown to `count` themes, for capturing the gallery at the size it is planned to reach: copies of its
+ * own themes, in turn, each under a name of its own and dated a little further back, their kits and covers as they are.
+ */
+function grown(themes: CatalogueTheme[], count: number, now: Date): CatalogueTheme[] {
+  if (!Number.isInteger(count) || count <= themes.length) return themes;
+  const extra = Array.from({ length: count - themes.length }, (_, i): CatalogueTheme => {
+    const base = themes[i % themes.length];
+    const name = GROWN_NAMES[i % GROWN_NAMES.length];
+    const id = `${name.toLowerCase()}-${i}`;
+    const at = iso(new Date(now.getTime() - (10 + i * 9) * DAY));
+    return {
+      ...base,
+      id,
+      name,
+      firstPublishedAt: at,
+      kitDebuts: base.releases[0].offers.siteKits.map((k) => ({ kit: k.id, firstPublishedAt: at })),
+      // Only the covers of each kit in its own style, no full-length renders, so fifty themes stay inside the index's size limit.
+      releases: base.releases.slice(0, 1).map((r) => ({
+        ...r,
+        archive: { ...r.archive, url: r.archive.url.replace(base.id, id) },
+        digest: sha256(Buffer.from(`${id}@${r.version}`)),
+        publishedAt: at,
+        offers: {
+          ...r.offers,
+          covers: (r.offers.covers ?? []).filter(
+            (c) => !c.variation || r.offers.siteKits.some((k) => k.id === c.kit && k.variation === c.variation)
+          ),
+          renders: undefined
+        }
+      }))
+    };
+  });
+  return [...themes, ...extra];
+}
+
 async function main() {
   const args = process.argv.slice(2);
-  const out = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--cache');
+  const out = args.find((a) => !a.startsWith('--') && !['--cache', '--grow'].includes(args[args.indexOf(a) - 1]));
   if (!out) throw new Error('Name the folder to write the catalogue into.');
   const cacheAt = args.indexOf('--cache');
   const cache = cacheAt >= 0 ? resolve(args[cacheAt + 1]) : null;
@@ -183,6 +267,8 @@ async function main() {
     const extra = STAND_INS.map((s) => standIn(index.themes[0], s, now)).filter((t): t is CatalogueTheme => !!t);
     index.themes = [...index.themes, ...extra];
   }
+  const growAt = args.indexOf('--grow');
+  if (growAt >= 0) index.themes = grown(index.themes, Number(args[growAt + 1]), now);
   // Good for a month from now, whenever the production index was issued.
   index.issuedAt = iso(new Date(now.getTime() - DAY / 24));
   index.expiresAt = iso(new Date(now.getTime() + 30 * DAY));

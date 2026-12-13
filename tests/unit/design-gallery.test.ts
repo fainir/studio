@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { searchDesigns, searchProjectDesigns } from '@catalogue/design-search';
-import { SITE_TYPES } from '@catalogue/content';
+import { SITE_TYPES, type SiteType } from '@catalogue/content';
 import { SCHEMA_VERSION } from '@shared/types';
 import { getTheme } from '@catalogue/index';
 import type { CatalogueCover, CatalogueOffers } from '@catalogue/catalogue-index';
@@ -28,12 +28,16 @@ import {
   GALLERY_THEME_FILTER_MIN,
   galleryControls,
   galleryDesigns,
+  galleryFacetCounts,
   galleryFilterTypes,
   gallerySiteTypes,
+  galleryTagSuggestions,
   galleryThemes,
   rankGallery,
   themeContentFacts,
-  type Design
+  type Design,
+  type DesignKit,
+  type DesignTheme
 } from '../../src/renderer/src/lib/design-gallery';
 import { GALLERY_CATALOGUE_KITS, galleryCatalogue } from './fixtures/gallery-catalogue';
 
@@ -652,5 +656,69 @@ describe('the gallery fitted to how many designs there are (#5146)', () => {
     expect(own.variations.find((v) => v.id === 'mono')!.type).toEqual([{ ...own.type![1], role: 'both' }]);
     expect(offered.variations.every((v) => v.type === undefined)).toBe(true);
     expect(offered.type).toBeUndefined();
+  });
+});
+
+describe('the finder (#5145)', () => {
+  /** A design of theme `theme`, for kinds of site `types`, tagged `tags`. */
+  const design = (theme: string, id: string, types: SiteType[], tags: string[] = []): Design =>
+    ({
+      key: designKey(theme, id),
+      theme: { id: theme, name: theme[0].toUpperCase() + theme.slice(1) } as DesignTheme,
+      kit: { id, name: id, siteTypes: types, tags } as unknown as DesignKit
+    }) as Design;
+  const designs = [
+    design('cruet', 'bakery', ['hospitality', 'shop'], ['bakery', 'cafe', 'wedding catering', 'wedding packages']),
+    design('cruet', 'truck', ['hospitality'], ['street food', 'catering']),
+    design('mullion', 'studio', ['portfolio'], ['architect', 'wedding']),
+    design('mullion', 'shopfront', ['shop', 'portfolio'], ['ceramics']),
+    design('rondo', 'planner', ['business'], ['wedding planner', 'events', 'catering'])
+  ];
+
+  it('counts each kind of site and theme against the other filter and the search, never its own', () => {
+    const all = galleryFacetCounts(designs, { type: null, theme: null, matches: null });
+    expect(all.kinds.get(null)).toBe(5);
+    expect(all.kinds.get('hospitality')).toBe(2);
+    expect(all.kinds.get('shop')).toBe(2);
+    expect(all.kinds.get('portfolio')).toBe(2);
+    expect(all.themes.get(null)).toBe(5);
+    expect(all.themes.get('cruet')).toBe(2);
+    // A kind chosen narrows the themes' counts, and leaves the kinds' own as they were, so another can be compared.
+    const shop = galleryFacetCounts(designs, { type: 'shop', theme: null, matches: null });
+    expect(shop.kinds).toEqual(all.kinds);
+    expect([...shop.themes]).toEqual([
+      [null, 2],
+      ['cruet', 1],
+      ['mullion', 1]
+    ]);
+    expect(shop.themes.has('rondo')).toBe(false);
+    // A theme chosen narrows the kinds' counts the same way.
+    const mullion = galleryFacetCounts(designs, { type: null, theme: 'mullion', matches: null });
+    expect(mullion.kinds.get(null)).toBe(2);
+    expect(mullion.kinds.get('portfolio')).toBe(2);
+    expect(mullion.kinds.get('hospitality')).toBeUndefined();
+    expect(mullion.themes).toEqual(all.themes);
+    // A search narrows both.
+    const matches = galleryMatches({ ranked: [[designKey('cruet', 'bakery'), designKey('mullion', 'studio')]], themes: [] });
+    const found = galleryFacetCounts(designs, { type: null, theme: null, matches });
+    expect(found.kinds.get(null)).toBe(2);
+    expect(found.themes.get('rondo')).toBeUndefined();
+    expect(found.kinds.get('portfolio')).toBe(1);
+  });
+
+  it('suggests the tags that hold what is typed, a tag starting with it first, one design never taking every place', () => {
+    expect(galleryTagSuggestions(designs, 'w')).toEqual([]);
+    // Word starts first: "wedding" and "wedding …" before nothing else holds "wed"; the bakery's two wedding tags are
+    // its own alone, so it is suggested once.
+    const wed = galleryTagSuggestions(designs, 'wed').map((s) => s.tag);
+    expect(wed).toEqual(['wedding', 'wedding catering', 'wedding planner']);
+    // Among tags that start with it (or a word of them does), one more designs carry first.
+    expect(galleryTagSuggestions(designs, 'cater').map((s) => s.tag)).toEqual(['catering', 'wedding catering']);
+    // The whole search is not suggested back, accents and case ignored.
+    expect(galleryTagSuggestions(designs, 'Wedding').map((s) => s.tag)).toEqual(['wedding catering', 'wedding planner']);
+    expect(galleryTagSuggestions(designs, 'cafe')).toEqual([]);
+    // No more than asked for.
+    expect(galleryTagSuggestions(designs, 'e', 2)).toEqual([]);
+    expect(galleryTagSuggestions(designs, 'er', 2)).toHaveLength(2);
   });
 });

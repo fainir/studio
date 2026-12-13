@@ -321,6 +321,62 @@ export function filterGallery(
   return matches ? rankGallery(found, matches) : found;
 }
 
+/**
+ * How many designs each kind of site and each theme would leave (#5145): each counted with the other filters and the
+ * search applied but not its own, so the choices beside the one made say what choosing them instead would show.
+ */
+export function galleryFacetCounts(
+  designs: readonly Design[],
+  { type, theme, matches }: { type: SiteType | null; theme: string | null; matches: GalleryMatches | null }
+): { kinds: ReadonlyMap<SiteType | null, number>; themes: ReadonlyMap<string | null, number> } {
+  const byKind = filterGallery(designs, { theme, matches });
+  const kinds = new Map<SiteType | null, number>([[null, byKind.length]]);
+  for (const d of byKind) for (const t of new Set(d.kit.siteTypes)) kinds.set(t, (kinds.get(t) ?? 0) + 1);
+  const byTheme = filterGallery(designs, { type, matches });
+  const themes = new Map<string | null, number>([[null, byTheme.length]]);
+  for (const d of byTheme) themes.set(d.theme.id, (themes.get(d.theme.id) ?? 0) + 1);
+  return { kinds, themes };
+}
+
+const foldTag = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+/**
+ * The tags a search can be finished with (#5145): those of `designs` that hold what is typed, a tag starting with it or
+ * with a word of it first, then the tags most designs have. The catalogue's tags are many and mostly a design's own (a
+ * plumber, a bakery), so they are found by typing rather than listed; and since one design often has several that hold
+ * the same words (wedding catering, wedding packages), a tag only that design has is suggested once for it, so one
+ * design never takes every place. A tag that is already the whole search is not suggested again; under two letters,
+ * nothing is. How many designs have a tag orders them, never shown: the search a suggestion runs finds more than its tag.
+ */
+export function galleryTagSuggestions(designs: readonly Design[], query: string, limit = 6): Array<{ tag: string; count: number }> {
+  const q = foldTag(query);
+  if (q.length < 2) return [];
+  const tags = new Map<string, { tag: string; keys: string[]; start: boolean }>();
+  for (const d of designs)
+    for (const tag of new Set(d.kit.tags.map((t) => t.trim()).filter(Boolean))) {
+      const key = foldTag(tag);
+      if (key === q || !key.includes(q)) continue;
+      const seen = tags.get(key);
+      if (seen) {
+        if (!seen.keys.includes(d.key)) seen.keys.push(d.key);
+      } else tags.set(key, { tag, keys: [d.key], start: key.startsWith(q) || key.includes(` ${q}`) });
+    }
+  const ranked = [...tags.values()].sort(
+    (a, b) => Number(b.start) - Number(a.start) || b.keys.length - a.keys.length || a.tag.localeCompare(b.tag)
+  );
+  const alone = new Set<string>();
+  const found: Array<{ tag: string; count: number }> = [];
+  for (const t of ranked) {
+    if (found.length >= limit) break;
+    if (t.keys.length === 1) {
+      if (alone.has(t.keys[0])) continue;
+      alone.add(t.keys[0]);
+    }
+    found.push({ tag: t.tag, count: t.keys.length });
+  }
+  return found;
+}
+
 /** Rank first by relevance, retaining the caller's order (including ratings) for ties. */
 export function rankGallery(designs: readonly Design[], matches: GalleryMatches): Design[] {
   return [...designs].sort((a, b) => matches.ranks.get(a.key)! - matches.ranks.get(b.key)!);

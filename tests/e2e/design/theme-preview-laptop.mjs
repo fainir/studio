@@ -150,7 +150,7 @@ async function previewFromHome() {
       .first()
       .click();
     const themes = win.locator('.themes-view');
-    await themes.getByRole('searchbox', { name: 'Search theme designs' }).fill('Business');
+    await themes.getByRole('combobox', { name: 'Search theme designs' }).fill('Business');
     const card = themes
       .locator('.design-grid .design-card', { hasText: 'Business' })
       .filter({ has: win.locator('.badge', { hasText: 'Installed' }) });
@@ -200,7 +200,7 @@ async function previewCatalogue() {
     .first()
     .click();
   const themes = win.locator('.themes-view');
-  await themes.getByRole('searchbox', { name: 'Search theme designs' }).fill('Conference');
+  await themes.getByRole('combobox', { name: 'Search theme designs' }).fill('Conference');
   const card = themes.locator('.design-grid .design-card', { hasText: 'Conference' });
   await card.first().waitFor({ timeout: 30000 });
   await card.first().click();

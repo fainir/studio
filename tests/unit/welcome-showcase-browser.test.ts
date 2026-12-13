@@ -400,7 +400,7 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
         return r.top >= 0 && r.bottom <= window.innerHeight;
       })()`);
       expect(inSight).toBe(true);
-      expect(await page.getByRole('searchbox', { name: 'Search theme designs' }).inputValue()).toBe('');
+      expect(await page.getByRole('combobox', { name: 'Search theme designs' }).inputValue()).toBe('');
       expect(errors).toEqual([]);
     } finally {
       await close();

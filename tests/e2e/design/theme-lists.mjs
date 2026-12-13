@@ -190,7 +190,7 @@ async function session(name, { recents = [] } = {}) {
   await pause(200);
 
   // Keyboard: Tab from the search to the first design, so its ring is drawn.
-  await themes.getByRole('searchbox', { name: 'Search theme designs' }).focus();
+  await themes.getByRole('combobox', { name: 'Search theme designs' }).focus();
   for (let i = 0; i < 40; i++) {
     if (await win.evaluate(() => document.activeElement?.classList.contains('design-card'))) break;
     await win.keyboard.press('Tab');
@@ -201,18 +201,11 @@ async function session(name, { recents = [] } = {}) {
 
   // Narrowed to a kind of site, with the card's focus let go first so the capture shows the filter alone.
   await win.evaluate(() => document.activeElement?.blur());
-  if (await themes.locator('.np-types-row[data-overflow]').count()) {
-    const kind = themes.locator('.np-kind-field select');
-    await kind.selectOption({ index: 2 });
-    await pause(300);
-    await shot('gallery-filtered', '.themes-view .np-kind-field');
-    await kind.selectOption({ index: 0 });
-  } else {
-    await themes.locator('.np-types .np-type').nth(2).click();
-    await pause(300);
-    await shot('gallery-filtered', '.themes-view .np-type[aria-pressed="true"]');
-    await themes.locator('.np-types .np-type').first().click();
-  }
+  await themes.locator('.np-kind-facet .option-select-button').click();
+  await win.locator('.np-facet-list:not([hidden]) [role="option"]:not([aria-disabled])').nth(2).click();
+  await pause(300);
+  await shot('gallery-filtered', '.themes-view .np-kind-facet[data-active]');
+  await themes.getByRole('button', { name: 'Clear all' }).click();
   await pause(200);
 
   // The window's smallest size and a wide monitor, with nothing focused.
