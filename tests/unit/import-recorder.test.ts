@@ -564,7 +564,10 @@ describe('recording a connected source’s replies', () => {
     expect(renewed.text(`https://proxy.example.com/?crop=10,20&url=${direct}&width=640`)).toBe(
       `https://proxy.example.com/?crop=10,20&url=${standIn}&width=640`
     );
-    expect(renewed.text(`<img src="/resize?url=${direct}&amp;width=640">`)).toBe(`<img src="/resize?url=${standIn}&amp;width=640">`);
+    // A page's escaped space inside the proxy's own parameter ends nothing.
+    expect(renewed.text(`<img src="https://proxy.example.com/?label=front&nbsp;cover&amp;url=${direct}&amp;width=640">`)).toBe(
+      `<img src="https://proxy.example.com/?label=front&nbsp;cover&amp;url=${standIn}&amp;width=640">`
+    );
     // An attribute that is no address's query takes it whole, its query with it, and so does one after an escaped
     // quote and space that end another address before it; an ampersand written by number with a leading zero, as
     // WordPress writes one, is part of its query.
@@ -573,6 +576,11 @@ describe('recording a connected source’s replies', () => {
       `&quot;https://example.com/?q=1&quot;&nbsp;image=${standIn}`
     );
     expect(renewed.text(`${direct}?w=1&#038;h=2`)).toBe(standIn);
+    // Nor is one after a parameter of no address written whole, or after a `?` in another address's fragment.
+    expect(renewed.text(`route=/help?mode=1,image=${direct}?w=1&grant=opaque`)).toBe(`route=/help?mode=1,image=${standIn}`);
+    expect(renewed.text(`https://example.com/path#section?image=${direct}?w=1&grant=opaque`)).toBe(
+      `https://example.com/path#section?image=${standIn}`
+    );
     // The reply's address asks what the recorded request was asked: the same parameters in order, the stand-in among them.
     const proxied = `https://proxy.example.com/?url=${direct}&width=640&width=320`;
     const asked = [...new URL(renewed.url(proxied)).searchParams].map(([k, v]) => [renewed.text(k), renewed.text(v)]);

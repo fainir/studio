@@ -37,9 +37,14 @@ const IS_EMAIL = /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/;
 const STAND_IN_EMAIL = /@(?:[A-Za-z0-9-]+\.)*example\.(?:com|org|net)$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX32 = /^[0-9a-f]{32}$/i;
-/** An address Airtable signs in its path, as written in text, to where an address ends. */
-const PATH_SIGNED_IN_TEXT =
-  /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?(?:(?!&(?:quot|apos|lt|gt|#(?!0*38;)\d+|#x(?!0*26;)[0-9a-f]+);)[^\s"'<>()[\]{}`,\\])*/gi;
+/** The start of an address Airtable signs in its path, as written in text: to the end of its host and port. */
+const PATH_SIGNED_START = /(?:https?:)?\/\/(?:[A-Za-z0-9-]+\.)*airtableusercontent\.com(?::\d+)?/gi;
+/** A character reference that ends an address in text (a quote, a bracket): any but an ampersand's. */
+const ENDING_REFERENCE = String.raw`&(?:quot|apos|lt|gt|#(?!0*38;)\d+|#x(?!0*26;)[0-9a-f]+);`;
+/** The rest of such an address, from there to where an address ends: its path, and its query with it. */
+const ADDRESS_REST = new RegExp(String.raw`(?:(?!${ENDING_REFERENCE})[^\s"'<>()[\]{}\`,\\])*`, 'iy');
+/** The rest of one written as another address's query value: to where an address ends, or that address's `&` or `#`. */
+const QUERY_VALUE_REST = /[^\s"'<>()[\]{}`,\\&#]*/y;
 
 /** What text is in each form it may carry `v` in: as written, escaped as JSON writes it (`\/` too), and encoded. */
 function textForms(v: string): string[] {
@@ -150,49 +155,38 @@ function unexpiring(url: string): string {
   return unsignedUrl(url) ?? url;
 }
 
-/**
- * What ends the address an Airtable one is written into, read back from it: what ends an address in text, but a comma,
- * which a proxy's own parameters may hold (`crop=10,20`).
- */
+/** What ends an address in text, read back from an Airtable one: a comma too, which a proxy's parameters may hold. */
 const OUTER_END = /[\s"'<>()[\]{}`\\]/;
-/** A quote, bracket or space as a page or feed escapes it, which ends an address too: any reference but an ampersand's. */
-const ESCAPED_END = /&(?:quot|apos|lt|gt|nbsp|#(?!0*38;)\d+|#x(?!0*26;)[0-9a-f]+);$/i;
-/** A secret's placeholder (`${secret:key}`), which the text pass writes into an address before it is read here. */
-const SECRET_PLACEHOLDER = /\$\{secret:[^\s{}]*\}/g;
+/** A character reference that ends an address, ending text read back to it. */
+const ENDS_WITH_REFERENCE = new RegExp(`${ENDING_REFERENCE}$`, 'i');
 /** How far back an address's query is looked for: a longer one is not read, and the Airtable address is taken whole. */
 const QUERY_LOOKBACK = 4096;
 
 /**
- * Whether the address at `at` is written as another address's query value (`https://proxy.example.com/?url=…`, or a
- * page's own `/resize?url=…`): its own `&` and `#` are then that address's, ending the value (#5650), where one
- * standing alone keeps its whole query.
+ * Whether the address at `at` is written as another address's query value (`https://proxy.example.com/?url=…`): its
+ * own `&` and `#` are then that address's, ending the value (#5650), where one standing alone keeps its whole query.
+ * Anything this cannot tell (a proxy on the page's own path, a query longer than it reads back) is taken whole, as
+ * before: the replay check then refuses the recording rather than keep it wrong.
  */
 function inQueryValue(text: string, at: number): boolean {
   if (text[at - 1] !== '=') return false;
-  const near = text.slice(Math.max(0, at - QUERY_LOOKBACK), at);
-  let start = near.length - 1;
-  while (start > 0) {
-    const c = near[start - 1];
-    // A placeholder is read past whole, so its braces end nothing.
-    if (c === '}') {
-      const from = Math.max(0, start - 128);
-      const open = near.slice(from, start).lastIndexOf('${');
-      if (open >= 0 && /^\$\{secret:[^\s{}]*\}$/.test(near.slice(from + open, start))) {
-        start = from + open;
-        continue;
-      }
-    }
-    if (OUTER_END.test(c) || (c === ';' && ESCAPED_END.test(near.slice(Math.max(0, start - 12), start)))) break;
+  // A secret's placeholder read as one character, so its braces end nothing, and an ampersand written by number
+  // (`&#38;`) as one, so its `#` starts no fragment.
+  const near = text
+    .slice(Math.max(0, at - QUERY_LOOKBACK), at)
+    .replace(/\$\{secret:[^\s{}]*\}/g, 'x')
+    .replace(/&#(?:0*38|x0*26);/gi, '&');
+  let start = near.length;
+  while (start > 0 && !OUTER_END.test(near[start - 1])) {
+    if (near[start - 1] === ';' && ENDS_WITH_REFERENCE.test(near.slice(Math.max(0, start - 12), start))) break;
     start--;
   }
-  // An ampersand a page or feed writes by number (`&#38;`) read as one, so its `#` starts no fragment: what comes
-  // before must be a path with a query, with no fragment after it.
-  const before = near
-    .slice(start)
-    .replace(SECRET_PLACEHOLDER, 'x')
-    .replace(/&#(?:0*38|x0*26);/gi, '&');
-  const query = before.indexOf('?');
-  return query > 0 && before.lastIndexOf('/', query) >= 0 && !before.includes('#', query);
+  // From the first address written whole there: its query, not its fragment, holds the value.
+  const before = near.slice(start);
+  const outer = before.indexOf('//');
+  if (outer < 0) return false;
+  const rest = before.slice(outer + 2);
+  return rest.includes('?') && !rest.includes('#');
 }
 
 /**
@@ -200,14 +194,15 @@ function inQueryValue(text: string, at: number): boolean {
  * address's query value, to that address's next parameter or fragment, which are kept as written and read again.
  */
 function unexpiringPaths(text: string): string {
-  const find = new RegExp(PATH_SIGNED_IN_TEXT.source, PATH_SIGNED_IN_TEXT.flags);
+  const find = new RegExp(PATH_SIGNED_START.source, PATH_SIGNED_START.flags);
   let out = '';
   let i = 0;
   for (let m = find.exec(text); m; m = find.exec(text)) {
-    const cut = inQueryValue(text, m.index) ? m[0].search(/[&#]/) : -1;
-    const found = cut > 0 ? m[0].slice(0, cut) : m[0];
-    out += text.slice(i, m.index) + unexpiring(found);
-    i = find.lastIndex = m.index + found.length;
+    const rest = inQueryValue(text, m.index) ? QUERY_VALUE_REST : ADDRESS_REST;
+    rest.lastIndex = find.lastIndex;
+    const end = find.lastIndex + (rest.exec(text)?.[0].length ?? 0);
+    out += text.slice(i, m.index) + unexpiring(text.slice(m.index, end));
+    i = find.lastIndex = end;
   }
   return out + text.slice(i);
 }
