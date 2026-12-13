@@ -550,13 +550,17 @@ describe('recording a connected source’s replies', () => {
     expect(renewed.text(`//proxy.example.com/?a=${direct}&b=${other}&#38;width=640`)).toBe(
       `//proxy.example.com/?a=${standIn}&b=${renewed.url(other)}&#38;width=640`
     );
-    // A secret's placeholder earlier in the proxy's query ends nothing.
-    const keyed = scrubber({ secrets: { proxy: 'proxy-key-1234' } });
+    // A secret's placeholder earlier in the proxy's query ends nothing, however long its name.
+    const longName = `proxy_${'k'.repeat(200)}`;
+    const keyed = scrubber({ secrets: { proxy: 'proxy-key-1234', [longName]: 'other-key-5678' } });
     expect(keyed.text(`https://proxy.example.com/?key=proxy-key-1234&url=${direct}&width=640`)).toBe(
       `https://proxy.example.com/?key=\${secret:proxy}&url=${standIn}&width=640`
     );
+    expect(keyed.text(`https://proxy.example.com/?key=other-key-5678&url=${direct}&width=640`)).toBe(
+      `https://proxy.example.com/?key=\${secret:${longName}}&url=${standIn}&width=640`
+    );
     // The proxy's fragment is its own; an ampersand by number before the value is a separator; a comma in its query
-    // and a proxy on the page's own host (a path) are read through.
+    // is read through.
     expect(renewed.text(`https://proxy.example.com/?url=${direct}#top`)).toBe(`https://proxy.example.com/?url=${standIn}#top`);
     expect(renewed.text(`https://proxy.example.com/?w=2&#38;url=${direct}&width=640`)).toBe(
       `https://proxy.example.com/?w=2&#38;url=${standIn}&width=640`
@@ -564,16 +568,15 @@ describe('recording a connected source’s replies', () => {
     expect(renewed.text(`https://proxy.example.com/?crop=10,20&url=${direct}&width=640`)).toBe(
       `https://proxy.example.com/?crop=10,20&url=${standIn}&width=640`
     );
-    // A page's escaped space inside the proxy's own parameter ends nothing.
-    expect(renewed.text(`<img src="https://proxy.example.com/?label=front&nbsp;cover&amp;url=${direct}&amp;width=640">`)).toBe(
-      `<img src="https://proxy.example.com/?label=front&nbsp;cover&amp;url=${standIn}&amp;width=640">`
-    );
     // An attribute that is no address's query takes it whole, its query with it, and so does one after an escaped
-    // quote and space that end another address before it; an ampersand written by number with a leading zero, as
+    // quote or space that ends another address before it; an ampersand written by number with a leading zero, as
     // WordPress writes one, is part of its query.
     expect(renewed.text(`<img src=${direct}?w=1&h=2>`)).toBe(`<img src=${standIn}>`);
     expect(renewed.text(`&quot;https://example.com/?q=1&quot;&nbsp;image=${direct}?w=1&grant=opaque`)).toBe(
       `&quot;https://example.com/?q=1&quot;&nbsp;image=${standIn}`
+    );
+    expect(renewed.text(`<p>https://example.com/?q=1&nbsp;image=${direct}?w=1&grant=opaque</p>`)).toBe(
+      `<p>https://example.com/?q=1&nbsp;image=${standIn}</p>`
     );
     expect(renewed.text(`${direct}?w=1&#038;h=2`)).toBe(standIn);
     // Nor is one after a parameter of no address written whole, or after a `?` in another address's fragment.

@@ -514,8 +514,8 @@ describe('PNG text read for the secret check (#5650)', () => {
     );
 
   it('reads every text chunk of a whole PNG', () => {
-    const png = Buffer.concat([PNG_SIG, IHDR, text('tEXt', 'one'), text('zTXt', 'two'), text('iTXt', 'three'), IDAT, IEND]);
-    expect(pngTextValues(png)).toEqual(['Comment\none', 'Comment\ntwo', 'Comment\nthree']);
+    const png = Buffer.concat([PNG_SIG, IHDR, text('tEXt', 'one'), text('zTXt', 'two'), text('iTXt', 'thrée'), IDAT, IEND]);
+    expect(pngTextValues(png)).toEqual(['Comment\none', 'Comment\ntwo', 'Comment\nthrée']);
   });
 
   it('cannot check a text chunk cut short at the end of the file', () => {
@@ -526,6 +526,8 @@ describe('PNG text read for the secret check (#5650)', () => {
       // Cut in its checksum's last byte, inside its checksum, inside its text, one byte into its text, and right after its type.
       for (const kept of [last.length - 1, last.length - 2, last.length - 10, 9, 8])
         expect(pngTextValues(whole.subarray(0, whole.length - last.length + kept)), `${type} with ${kept} bytes kept`).toBeNull();
+      // With no text before it, too.
+      expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, last]).subarray(0, -1))).toBeNull();
       // Its type cut short too: no text chunk is named, and what came before is read.
       expect(pngTextValues(whole.subarray(0, whole.length - last.length + 7))).toEqual(['Comment\nbefore']);
     }
