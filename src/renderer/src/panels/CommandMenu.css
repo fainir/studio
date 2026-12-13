@@ -8,11 +8,15 @@
     width: min(600px, calc(100vw - 40px));
     border-radius: var(--r-lg);
     background: var(--panel);
-    border: 1px solid var(--border-strong);
+    /* The menus' edge (primitives.css .menu), firmer in light where the hairline alone was faint over the light scrim. */
+    border: 1px solid color-mix(in srgb, var(--border-strong) 80%, var(--border-control));
     box-shadow: var(--shadow-lg);
     overflow: hidden;
     animation: pop-in 140ms ease-out;
     z-index: var(--z-command);
+  }
+  :where(:root[data-appearance='dark']) .cmdk {
+    border-color: var(--border-strong);
   }
   /* The search field is a real field with the house focus ring; the dialog's gutter keeps the ring clear of its edge.
    * Field, rows and footer share one 10px edge, one icon column at 20px and one text column at 46px. */

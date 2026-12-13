@@ -2060,7 +2060,7 @@
         clamp(0px, var(--finder-inset) * 1000, max(var(--toolbar-h), env(titlebar-area-height, 0px)))
     );
     background: var(--panel-2);
-    border-inline-start: 1px solid var(--border-strong);
+    border-inline-start: 1px solid var(--border);
   }
   .welcome-finder-strip::before {
     content: '';
@@ -2122,12 +2122,13 @@
     min-width: 0;
     min-height: 0;
     background: var(--panel-2);
-    border-inline-start: 1px solid var(--border-strong);
+    border-inline-start: 1px solid var(--border);
   }
   /* In dark the pane is the darkest ground, so the finder steps up to the panel the editor's AI column is on, and its
      raised cards keep their lift. */
   :where(:root[data-appearance='dark']) :is(.welcome-finder, .welcome-finder-strip) {
     background: var(--panel);
+    border-inline-start-color: var(--border-strong);
   }
   /* A window too narrow for three columns (the smallest under View zoom): the finder lies over the pane instead, which
      keeps the room its projects need, and the rail stays in reach beside it. */

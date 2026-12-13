@@ -1571,6 +1571,10 @@
     outline: none;
     overflow: hidden;
   }
+  /* In light, the menus' firmer edge (primitives.css .menu): a white popover often opens over white. */
+  :where(:root:not([data-appearance='dark'])) .insp-image-pop {
+    border-color: color-mix(in srgb, var(--border-strong) 80%, var(--border-control));
+  }
   .insp-image-pop .insp-pick-grid {
     position: relative;
     flex: 0 1 auto;
@@ -2140,6 +2144,10 @@
     color: var(--text);
     animation: pop-in 120ms ease-out;
     outline: none;
+  }
+  /* In light, the menus' firmer edge (primitives.css .menu): a white popover often opens over white. */
+  :where(:root:not([data-appearance='dark'])) .insp-icon-pop {
+    border-color: color-mix(in srgb, var(--border-strong) 80%, var(--border-control));
   }
   /* Every line of content starts on one edge, 17px in: search text, group names, glyphs and the footer's name. */
   .insp-icon-head {

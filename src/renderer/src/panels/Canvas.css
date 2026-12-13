@@ -45,7 +45,7 @@
     overflow: hidden;
     background: white;
     box-shadow:
-      0 0 0 1px rgb(0 0 0 / 0.06),
+      0 0 0 1px var(--border),
       var(--shadow-md);
   }
   /* On the dark pasteboard a dark page section would lose the page's edge: a faint light ring keeps it. */
@@ -106,6 +106,12 @@
     border-radius: 1px;
     background: linear-gradient(to right, currentColor 0 2px, transparent 2px 4px, currentColor 4px);
     transition: height 100ms ease-out;
+  }
+  /* In light the grips rest near the seam grips' ink (.split-grip), so they stop pulling the eye off the page: a hair
+     darker than --border-control, since the page's shadow darkens the ground beside them, to hold 3:1 there. They take
+     the accent under the pointer, while dragging and with the focus. */
+  :where(:root:not([data-appearance='dark'])) .frame-handle {
+    color: color-mix(in srgb, var(--border-control) 95%, var(--text-2));
   }
   .frame-handle:hover,
   .frame-handle.dragging,
@@ -1143,6 +1149,10 @@
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-md);
     animation: pop-in 120ms ease-out;
+  }
+  /* In light, the menus' firmer edge (primitives.css .menu): a white popover often opens over white. */
+  :where(:root:not([data-appearance='dark'])) .quick-insert {
+    border-color: color-mix(in srgb, var(--border-strong) 80%, var(--border-control));
   }
   .quick-insert .qi-title {
     padding: 0 2px 8px;

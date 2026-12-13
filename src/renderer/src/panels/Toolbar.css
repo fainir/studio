@@ -129,6 +129,13 @@
     width: 28px;
     height: 28px;
   }
+  /* In light the icon buttons answer the pointer with the 10% ink every other frameless control in the bar takes (below),
+     not the shared 5% --hover, so a sweep across the bar gives one feedback. Pressed and open ones keep their own face. */
+  :where(:root:not([data-appearance='dark']))
+    .toolbar
+    .icon-btn:hover:not(:disabled, [aria-disabled='true'], [aria-pressed='true'], [aria-expanded='true']) {
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+  }
   /* At the narrowest start column a long page name is capped, so a long name, a long project name and the longest
      status still fit beside each other instead of running into the centre group. */
   /* The crumbs and status measure the room they have themselves, after whatever leads the bar (the App menu;

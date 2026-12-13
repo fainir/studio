@@ -205,6 +205,14 @@
   .gs-step.next:hover {
     background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
+  /* In light the suggestion's tint sits a step under the selected row's (--accent-soft, 10%), since it fills more of the
+     panel than the row does: the circle, arrow and weight already name it as the next step. */
+  :where(:root:not([data-appearance='dark'])) .gs-step.next {
+    background: color-mix(in srgb, var(--accent) 5%, transparent);
+  }
+  :where(:root:not([data-appearance='dark'])) .gs-step.next:hover {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
   .gs-step-mark {
     flex: none;
     display: grid;
