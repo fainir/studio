@@ -1,8 +1,8 @@
 import type { RecentProject } from '@shared/api';
 
 /**
- * The recent projects, asked for at launch beside the project that is open (App), so Welcome's first list does not wait
- * for that answer and for Welcome to mount before it is even asked for (#958). It is Welcome's first reading, taken
+ * The recent projects, asked for at launch alongside the editor language (main.tsx), so Welcome's first list does not wait
+ * for App and Welcome to mount before it is even asked for (#958). It is Welcome's first reading, taken
  * once; a project opening first drops it unread, and every later list (Welcome shown again, a Pin, a Remove) is read
  * afresh.
  */

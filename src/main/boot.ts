@@ -27,4 +27,6 @@ if (keepsMainCode(process.env)) {
   }
 }
 
+// The trace writer itself is in the import being measured. Leave its start for index.ts to put on the same clock.
+if (process.env.SITEORIGIN_PERF_FILE) performance.mark('launch.mainImport');
 await import('./index');

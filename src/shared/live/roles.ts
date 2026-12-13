@@ -7,6 +7,13 @@ import type { GuestRole } from './limits';
  */
 
 /**
+ * Where a guest's edits may land: pages, and the shared header and footer. Component definitions and collection
+ * layout templates are shared designs every placement or entry shows, outside a collaborator's grant, whichever
+ * operation would reach them.
+ */
+export const GUEST_OWNER_KINDS = ['page', 'shell'] as const;
+
+/**
  * A viewer follows the host's preview, reads the project's pinned notes and leaves notes of its own; the preview, the
  * others' presence and the editor events that carry no documents come with admission. It is never sent the project's
  * documents (#4324): those hold every collection entry, drafts not yet published among them, and a viewer has nothing

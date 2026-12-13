@@ -1,6 +1,6 @@
 import type { ElementTarget } from '@shared/live/messages';
 import { lockKey, type LockCommand, type LockHolder, type LockView } from '@shared/live/element-locks';
-import { GUEST_OWNER_KINDS } from '@shared/live/capabilities';
+import { GUEST_OWNER_KINDS } from '@shared/live/roles';
 
 /**
  * The live session's soft edit locks (#4647), kept by the host: who edits each element someone has selected, and who

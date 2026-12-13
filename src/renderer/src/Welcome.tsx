@@ -59,7 +59,7 @@ import { ImportRoutes, type RouteHere } from './components/ImportRoutes';
 import type { ImportPlatform, ImportPlatformId, ImportRoute } from '@shared/import-routes';
 import { NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
-import { SettingsModal } from './panels/SettingsModal';
+import { SettingsModal } from './components/AppSettings';
 import { ltrText, useI18n } from './lib/i18n';
 import { recentStatus } from './lib/recent-status';
 import { AppMark } from './components/AppMark';

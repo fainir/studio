@@ -267,13 +267,26 @@ describe('the scenario chain', () => {
 });
 
 describe('launch metrics', () => {
+  it.each([null, '/a/different/copy'])('rejects an enabled card that would open the picker or another copy (%s)', async (dir) => {
+    const card = {
+      waitFor: async () => undefined,
+      isEnabled: async () => true,
+      getAttribute: async (name: string) => (name === 'data-warm' ? dir : null)
+    };
+    const win = { locator: () => ({ ...card, first: () => card }) };
+    const ctx = { fixture: facts, projectDir: process.cwd(), win } as unknown as ScenarioContext;
+    await expect(launch.run(ctx)).rejects.toThrow('the recent-project card does not open the fixture');
+  });
+
   it('time every milestone from the process being created', () => {
     const t = new Trace([
       m('launch.processStart', 1000),
+      m('launch.mainImport', 1050),
       m('launch.mainLoaded', 1150),
       m('launch.appReady', 1200),
       span('main.stall', 1180, 60),
-      span('launch.loadPacks', 1350, 140),
+      span('launch.loadPacks', 1350, 140, { dc: { 'files.hashed': 25 } }),
+      m('launch.windowCreating', 1360),
       m('launch.windowCreated', 1400, { c: { 'files.read': 40, 'files.hashed': 38 } }),
       r('launch.pageStart', 1405),
       r('launch.pageParsed', 1430),
@@ -291,6 +304,11 @@ describe('launch metrics', () => {
     expect(got.missing).toEqual([]);
     expect(Object.fromEntries(Object.entries(got.metrics).map(([k, v]) => [k, `${v.value} ${v.unit}`]))).toEqual({
       'launch.mainLoaded': '150 ms',
+      'launch.importMain': '100 ms',
+      'launch.setup': '160 ms',
+      'launch.createWindow': '40 ms',
+      'launch.welcomeReady': '660 ms',
+      'launch.packFilesHashed': '25 count',
       'launch.appReady': '200 ms',
       'launch.windowCreated': '400 ms',
       'launch.readyToShow': '600 ms',
@@ -313,6 +331,10 @@ describe('launch metrics', () => {
       'launch.mainStallMax': '60 ms'
     });
     for (const drop of [
+      'launch.mainImport',
+      'launch.windowCreating',
+      'launch.firstInteractive',
+      'launch.recentsShown',
       'launch.windowCreated',
       'launch.readyToShow',
       'launch.scriptStart',
@@ -323,6 +345,15 @@ describe('launch metrics', () => {
     // Interactive after its recents were listed: the later of the two is the Welcome screen.
     const late = new Trace(t.records.map((x) => (x.name === 'launch.firstInteractive' ? { ...x, t: 1700 } : x)));
     expect(launch.measure(late, facts).metrics['launch.windowToWelcome']).toEqual({ unit: 'ms', value: 300 });
+    expect(launch.measure(late, facts).metrics['launch.welcomeReady']).toEqual({ unit: 'ms', value: 700 });
+    const laterWindow = new Trace([
+      ...late.records.map((x) => (x.name === 'launch.readyToShow' ? { ...x, t: 1750 } : x)),
+      span('main.stall', 1740, 80)
+    ]);
+    expect(launch.measure(laterWindow, facts).metrics['launch.welcomeReady']).toEqual({ unit: 'ms', value: 750 });
+    expect(launch.measure(laterWindow, facts).metrics['launch.mainStallMax']).toEqual({ unit: 'ms', value: 80 });
+    const noWindow = launch.measure(new Trace(t.records.filter((x) => x.name !== 'launch.readyToShow')), facts);
+    expect(noWindow.metrics['launch.welcomeReady']).toBeUndefined();
     // The script's marks are the editor's own: the same names from the main process are not them.
     const fromMain = new Trace(t.records.map((x) => (x.name === 'launch.scriptStart' ? { ...x, proc: 'main' as const } : x)));
     expect(launch.measure(fromMain, facts).missing).toEqual(['launch.scriptStart']);

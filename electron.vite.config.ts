@@ -57,6 +57,9 @@ export default defineConfig({
     plugins: [browserBundlePlugin(), notices('main'), syncCli(), projectCli(), oneByteScriptsPlugin('main')],
     build: {
       externalizeDeps: { exclude: ['zod'] },
+      // Node has to read the whole main script even when it can reuse compiled code. As in the renderer, keep
+      // function and class names so errors in a packaged build still say which operation failed.
+      minify: 'oxc',
       rollupOptions: {
         input: {
           // The entry (package.json main): Node's compile cache, then index.
@@ -74,11 +77,10 @@ export default defineConfig({
           // The main process's task threads (src/main/thread-pool.ts); each task is a chunk of its own, loaded on use.
           'thread-worker': resolve('src/main/thread-worker.ts')
         },
-        // Not minified, so its JSDoc comments would stay in the script the main process holds: they are left out.
         output: {
+          keepNames: true,
           ...oneByte,
-          // The entry is .mjs: what the static report (scripts/perf/static.ts) counts as main is index.js, and the
-          // other .js files beside it are the workers.
+          // The static report follows boot.mjs and index.js together. Other .js entries are the workers.
           entryFileNames: (chunk) => (chunk.name === 'boot' ? '[name].mjs' : '[name].js'),
           comments: { legal: true, annotation: true, jsdoc: false }
         }

@@ -60,7 +60,7 @@ import {
   type HostingCredentialStore
 } from '../hosting/credentials';
 import { dnsManagerOf } from '../hosting/dns-manager';
-import { matchHostingLink, readHostingLinks, type HostingLinkListing } from '../hosting/links';
+import type { HostingLinkListing } from '../hosting/links';
 import {
   DEPLOY_BINDING_ID_RE,
   DEPLOY_STATE_FILE,
@@ -1710,6 +1710,8 @@ export class HostingPublishing {
     } catch {
       return { ok: true, links: [] };
     }
+    // The link readers include a TOML parser for Wrangler. Load them only when Publish is looking for a target.
+    const { matchHostingLink, readHostingLinks } = await import('../hosting/links');
     // Only the host asked about, when one is: its answer never waits on another's.
     const hints = (await readHostingLinks(s.dir)).filter((h) => provider === undefined || h.provider === provider);
     if (!hints.length) return { ok: true, links: [] };

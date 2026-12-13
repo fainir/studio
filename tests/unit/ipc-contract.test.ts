@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { IpcMainInvokeEvent } from 'electron';
 import { checkIpcArgs, IPC, IpcPayloadError, isIpcChannel, type IpcChannel } from '@shared/ipc-contract';
 import { createBridge } from '../../src/preload/bridge';
-import { createHandle } from '../../src/main/ipc-handle';
+import { createHandle, whenPrepared } from '../../src/main/ipc-handle';
 import { createPacksGate } from '../../src/main/packs/gate';
 
 type Listener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
@@ -59,7 +59,10 @@ function boundary({ authorized = true, verified = true } = {}) {
     traced,
     waited,
     invoke,
-    release: () => release()
+    release: () => release(),
+    revoke: () => {
+      authorized = false;
+    }
   };
 }
 
@@ -449,6 +452,40 @@ describe('the main process’s end of a request (src/main/ipc-handle.ts)', () =>
     b.release();
     await expect(ok).resolves.toBeUndefined();
     expect(fn).toHaveBeenCalledWith('/sites/harbour');
+  });
+
+  it('prepares a feature only after its checks, then checks the sender again before dispatch', async () => {
+    const b = boundary({ verified: false });
+    const fn = vi.fn(() => undefined);
+    const initialize = vi.fn();
+    let finish!: () => void;
+    const ready = new Promise<() => void>((resolve) => (finish = () => resolve(initialize)));
+    const prepare = vi.fn(() => ready);
+    const register = whenPrepared(b.handle, prepare);
+    register('projects:removeRecent', fn);
+    await expect(b.invoke('projects:removeRecent', { bad: true })).rejects.toBeInstanceOf(IpcPayloadError);
+    const waiting = b.invoke('projects:removeRecent', '/sites/harbour');
+    expect(prepare).not.toHaveBeenCalled();
+    b.release();
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(fn).not.toHaveBeenCalled();
+    b.revoke();
+    finish();
+    await expect(waiting).rejects.toThrow('Unauthorized sender');
+    expect(initialize).not.toHaveBeenCalled();
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('initializes a loaded feature at dispatch, then runs later requests immediately', async () => {
+    const b = boundary();
+    const calls: string[] = [];
+    const prepare = () => (calls.length ? undefined : Promise.resolve(() => void calls.push('ready')));
+    whenPrepared(b.handle, prepare)('projects:removeRecent', (dir) => void calls.push(dir));
+    await b.invoke('projects:removeRecent', '/sites/harbour');
+    expect(calls).toEqual(['ready', '/sites/harbour']);
+    const next = b.invoke('projects:removeRecent', '/sites/beach');
+    expect(calls).toEqual(['ready', '/sites/harbour', '/sites/beach']);
+    await next;
   });
 
   it('authorizes a request again once it has waited for the packs, refusing one whose sender changed meanwhile', async () => {

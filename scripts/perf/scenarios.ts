@@ -82,7 +82,7 @@ export function expect(cond: unknown, message: string): asserts cond {
 
 /** What a fixture holds, for checking that it opened whole. */
 export interface FixtureFacts {
-  spec: FixtureSpec;
+  spec: FixtureSpec | { name: 'fresh'; title: '' };
   pages: number;
   entries: number;
   assets: number;
@@ -95,6 +95,19 @@ export interface FixtureFacts {
   /** Its heading, as the preview first shows it. */
   heading: string;
 }
+
+/** A new installation has no projects or installed themes. It can only run the launch scenario. */
+export const FIRST_RUN: FixtureFacts = {
+  spec: { name: 'fresh', title: '' },
+  pages: 0,
+  entries: 0,
+  assets: 0,
+  projectComponents: 0,
+  homePageId: '',
+  homeRoute: '',
+  heroId: '',
+  heading: ''
+};
 
 /** The first node in `doc` (depth first, in document order) with a string `props.heading`. */
 export function findHeading(doc: unknown, id?: string): { id: string; heading: string } | null {
@@ -282,14 +295,24 @@ function stallMax(trace: Trace, from: PerfRecord | undefined, to: PerfRecord | u
 export const launch: Scenario = {
   name: 'launch',
   after: null,
-  description: 'Start the app to an interactive Welcome screen that lists the fixture among its recent projects.',
+  description: 'Start the app to an interactive Welcome screen with the recent project or the first-run introduction.',
   async run(ctx) {
     const { win, app } = ctx;
     await win.locator('.welcome').waitFor({ timeout: 60_000 });
-    const card = win.locator('.recent-card', { hasText: ctx.fixture.spec.title });
-    await card.first().waitFor({ timeout: 30_000 });
-    expect(await card.first().isEnabled(), 'the fixture’s recent-project card is not enabled');
-    expect(await win.locator('.welcome-action').first().isEnabled(), 'New project is not enabled');
+    if (ctx.fixture.spec.name === 'fresh') {
+      await win.locator('.welcome-hero .hero-art svg.sketch-pic').waitFor({ timeout: 30_000 });
+      expect((await win.locator('.recent-card').count()) === 0, 'a fresh profile lists a recent project');
+      const catalogue = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.app.catalogue());
+      expect(!catalogue.packs.length && !catalogue.refused.length, 'a fresh install found or refused a theme');
+    } else {
+      const card = win.locator('.recent-card', { hasText: ctx.fixture.spec.title }).first();
+      await card.waitFor({ timeout: 30_000 });
+      expect(await card.isEnabled(), 'the fixture’s recent-project card is not enabled');
+      // A missing project still has an enabled card. It opens a folder picker, and a second copy can share this title.
+      expect((await card.getAttribute('data-warm')) === realpathSync(ctx.projectDir), 'the recent-project card does not open the fixture');
+    }
+    const create = win.locator('.welcome-new-project');
+    expect((await create.isVisible()) && (await create.isEnabled()), 'New project is missing or disabled');
     expect(
       (await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot())) === null,
       'a project is open at launch'
@@ -300,29 +323,30 @@ export const launch: Scenario = {
     // for those too.
     await ctx.waitTrace(
       (t) =>
-        ['launch.recentsShown', 'launch.firstInteractive', 'launch.loadPacks', 'launch.catalogueReceived'].every((name) => !!t.first(name)),
+        ['launch.readyToShow', 'launch.recentsShown', 'launch.firstInteractive', 'launch.loadPacks', 'launch.catalogueReceived'].every(
+          (name) => !!t.first(name)
+        ),
       15_000
     );
-    // Welcome is still the screen once the themes are in: a catalogue that failed or held none replaces it.
+    // Welcome is still the screen once the catalogue arrives, including an empty one.
     expect(await win.locator('.welcome').isVisible(), 'Welcome did not stay once the theme catalogue arrived');
   },
   measure(trace) {
     const m = new Collector();
-    const start = m.need('launch.processStart', trace.first('launch.processStart'));
-    for (const name of [
-      'launch.mainLoaded',
-      'launch.appReady',
-      'launch.windowCreated',
-      'launch.readyToShow',
-      'launch.firstRender',
-      'launch.firstInteractive',
-      'launch.recentsShown'
-    ])
-      m.since(name, start, m.need(name, trace.first(name)));
+    const main = (name: string) => m.need(name, trace.first(name, inProc('main')));
+    const start = main('launch.processStart');
+    for (const name of ['launch.mainLoaded', 'launch.appReady', 'launch.windowCreated', 'launch.readyToShow'])
+      m.since(name, start, main(name));
+    m.since('launch.importMain', main('launch.mainImport'), main('launch.mainLoaded'));
+    m.since('launch.setup', main('launch.appReady'), main('launch.windowCreating'));
+    m.since('launch.createWindow', main('launch.windowCreating'), main('launch.windowCreated'));
     // The editor's page and script, from the window being made: its page starting, parsed, the script's first line
     // running (load and compile done), every module it imports up front evaluated, and the theme catalogue arriving.
     const editor = (name: string) => m.need(name, trace.first(name, inProc('renderer')));
     for (const name of [
+      'launch.firstRender',
+      'launch.firstInteractive',
+      'launch.recentsShown',
       'launch.pageStart',
       'launch.pageParsed',
       'launch.scriptStart',
@@ -340,19 +364,25 @@ export const launch: Scenario = {
       trace.first('launch.scriptStart', inProc('renderer')),
       trace.first('launch.scriptEvaluated', inProc('renderer'))
     );
-    const made = trace.first('launch.windowCreated');
-    m.since('launch.windowToFirstRender', made, trace.first('launch.firstRender'));
-    // An interactive Welcome that lists its recent projects: the later of the two.
-    const interactive = trace.first('launch.firstInteractive');
-    const listed = trace.first('launch.recentsShown');
-    m.since('launch.windowToWelcome', made, interactive && listed ? (interactive.t >= listed.t ? interactive : listed) : undefined);
-    m.span('launch.loadPacks', m.need('launch.loadPacks', trace.first('launch.loadPacks')));
-    const shown = trace.first('launch.recentsShown');
+    const made = main('launch.windowCreated');
+    m.since('launch.windowToFirstRender', made, editor('launch.firstRender'));
+    // Take the latest signal in each launch, before computing medians. Electron can still be waiting for its first
+    // frame when React has installed the command listeners and shown the list (or the first-run introduction).
+    const interactive = editor('launch.firstInteractive');
+    const shown = editor('launch.recentsShown');
+    const ready = main('launch.readyToShow');
+    const welcome = interactive && shown ? (interactive.t >= shown.t ? interactive : shown) : undefined;
+    const usable = welcome && ready ? (welcome.t > ready.t ? welcome : ready) : undefined;
+    m.since('launch.windowToWelcome', made, welcome);
+    m.since('launch.welcomeReady', start, usable);
+    const packs = main('launch.loadPacks');
+    m.span('launch.loadPacks', packs);
+    m.count('launch.packFilesHashed', delta(packs, 'files.hashed'));
     commits(m, trace, 'launch.rendererCommits', undefined, shown);
     // What the main process read and hashed before it made the window (theme packs are verified file by file).
     m.count('launch.filesReadBeforeWindow', counter(made, 'files.read'));
     m.count('launch.filesHashedBeforeWindow', counter(made, 'files.hashed'));
-    m.ms('launch.mainStallMax', stallMax(trace, start, shown));
+    m.ms('launch.mainStallMax', stallMax(trace, start, usable));
     return m;
   }
 };

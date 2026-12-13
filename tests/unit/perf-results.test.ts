@@ -19,6 +19,7 @@ import {
   type RunResult,
   type Unit
 } from '../../scripts/perf/results';
+import { ARMS, pairedReport, type Arm } from '../../scripts/perf/pairs';
 import { MEMORY_PROTOCOL, type MemoryReading } from '../../scripts/perf/memory';
 
 let seq = 0;
@@ -473,6 +474,8 @@ describe('memory in results', () => {
       delta: -100,
       changePct: -100
     });
+    const from = (n: number) => result([passed({ 'open.runtimeForked': { unit: 'ms', values: [n, n] } })]);
+    expect(changeMarkdown(compareResults(from(-200), from(-100)), from(-200), from(-100))).toContain('−50.0%');
     // Positive times as before.
     expect(compareMetric('open.canvasReady', summarize('ms', [1000, 1000]), summarize('ms', [800, 800]))).toMatchObject({
       delta: -200,
@@ -598,5 +601,60 @@ describe('memory in results', () => {
     expect(md).toContain('noise band max(3 × MAD, 10%, 8 MiB) for memory, process counts exact');
     expect(md).toContain('Predicate: pass → pass.');
     expect(md).not.toContain('| Metric | Before | After | Improvement |');
+  });
+});
+
+describe('three interleaved pairs of builds', () => {
+  function session(): Record<Arm, RunResult> {
+    const arm = (time: number, writes: number) =>
+      result([
+        passed({
+          'edit.previewApplied': { unit: 'ms', values: [time, time, time] },
+          'edit.writes': { unit: 'count', values: [writes, writes, writes] }
+        })
+      ]);
+    return {
+      'before-1': arm(100, 12),
+      'after-1': arm(60, 3),
+      'before-2': arm(200, 13),
+      'after-2': arm(170, 5),
+      'before-3': arm(300, 14),
+      'after-3': arm(210, 7)
+    };
+  }
+  it('publishes every guard from the pair with the middle percentage, keeping the second pair the right way round', () => {
+    expect(ARMS).toEqual(['before-1', 'after-1', 'after-2', 'before-2', 'before-3', 'after-3']);
+    const md = pairedReport(session(), 'edit.previewApplied', true);
+    expect(md).toContain('40.0%, 15.0%, 30.0%');
+    expect(md).toContain('All three clear the noise band.');
+    expect(md).toContain('Pair 3 has the median change.');
+    expect(md).toContain('| edit.previewApplied | 300 ms | 210 ms | 30.0% |');
+    expect(md).toContain('| edit.writes | 14 | 7 | 50.0% |');
+    expect(md).toContain('2 warm-up opens');
+    const runs = session();
+    runs['after-3'] = runs['before-3'];
+    expect(pairedReport(runs, 'edit.previewApplied', false)).toContain('No consistent improvement');
+    for (const run of Object.values(runs)) {
+      run.config.fixtures = ['fresh'];
+      run.cases[0].fixture = 'fresh';
+    }
+    expect(pairedReport(runs, 'edit.previewApplied', true)).toContain('fresh install, no warm-up');
+  });
+  it('refuses missing targets and comparisons that would mix builds, protocols, fixtures or machines', () => {
+    const report = (change: (arm: RunResult) => void) => {
+      const runs = session();
+      change(runs['after-2']);
+      return () => pairedReport(runs, 'edit.previewApplied', true);
+    };
+    expect(() => pairedReport(session(), 'unknown', true)).toThrow('Expected one measurable duration');
+    expect(() => pairedReport(session(), 'edit.writes', true)).toThrow('Expected one measurable duration');
+    expect(report((r) => (r.build.dirty = true))).toThrow('clean checkout');
+    expect(report((r) => (r.build.commit = 'stale'))).toThrow('current HEAD');
+    expect(report((r) => (r.build.fingerprint = 'changed'))).toThrow('build changed');
+    expect(report((r) => (r.cases[0].status = 'failed'))).toThrow('failed');
+    expect(report((r) => r.cases[0].iterations.pop())).toThrow('missing iterations');
+    expect(report((r) => (r.cases[0].fixtureHash = 'other'))).toThrow('fixtures');
+    expect(report((r) => (r.config.cold = true))).toThrow('cold profile');
+    expect(report((r) => (r.machine.cpu = 'elsewhere'))).toThrow('elsewhere');
   });
 });

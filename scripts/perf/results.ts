@@ -534,16 +534,19 @@ export function changeMarkdown(changes: CaseChange[], before: RunResult, after: 
     // Growth is signed: its change is read in MiB (or processes), never as a share of it.
     if (isGrowthMetric(m.metric)) return m.verdict;
     if (m.before === 0) return m.after === 0 ? '0.0%' : 'new';
-    const v = ((m.before - m.after) / m.before) * 100;
-    // A duration inside the noise band has not been shown to move: no percentage is claimed for it.
-    return m.verdict === 'noise' ? '(noise)' : signed(v);
+    // A preview that started before the click but now starts closer to it is later. Preserve signed count deltas.
+    const base = m.unit === 'ms' ? Math.abs(m.before) : m.before;
+    return signed(((m.before - m.after) / base) * 100);
   };
   const m = after.machine;
-  const profile = (r: RunResult) => (r.config.cold ? 'cold profile' : r.config.second ? 'second launch after an update' : 'warm profile');
+  const profile = (r: RunResult) =>
+    r.config.fixtures.includes('fresh')
+      ? 'fresh install, no warm-up'
+      : `2 warm-up opens, ${r.config.cold ? 'cold profile' : r.config.second ? 'second launch after an update' : 'warm profile'}`;
   const footer = (memory: boolean, distances = false) =>
     [
       `Machine: ${m.cpu ?? '?'}, ${m.platform ?? '?'} ${m.osRelease ?? ''}`.trim() +
-        ` · ${before.config.iterations} → ${after.config.iterations} iterations, 1 warm-up · ${profile(after)} · median · ${memory ? `noise band ${MEMORY_NOISE_RULE} for memory, process counts exact` : `noise band ${NOISE_RULE}${distances ? ', 1 px for distances' : ''}`}`,
+        ` · ${before.config.iterations} → ${after.config.iterations} iterations, ${profile(after)} · median · ${memory ? `noise band ${MEMORY_NOISE_RULE} for memory, process counts exact` : `noise band ${NOISE_RULE}${distances ? ', 1 px for distances' : ''}`}`,
       `Trees: ${before.build.commit ?? before.build.head ?? '?'} → ${after.build.commit ?? after.build.head ?? '?'}, both built with \`npm run build\``,
       ...(machineDifference(before, after)
         ? [`${memory ? 'Memory figures' : 'Durations'} are not comparable: ${machineDifference(before, after)}.`]

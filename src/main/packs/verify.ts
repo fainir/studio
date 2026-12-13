@@ -11,7 +11,6 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { SCHEMA_VERSION } from '@shared/types';
 import { PACK_FORMAT, PACK_MANIFEST } from '@catalogue/pack';
 import { readRegularBytes } from '../regular-file';
-import { manifestSchema } from './manifest-schema';
 import { PACK_SIGNATURE, checkPackSignature } from './signing';
 
 /** Why a release is refused (a Refused in loader.ts), or what else stopped a check ("It could not be read: …"). */
@@ -115,6 +114,9 @@ export async function readPackManifest({ dir, user, bundled, keys, limits }: Man
   }
   if (json && typeof json === 'object' && 'format' in json && (json as { format: unknown }).format !== PACK_FORMAT)
     return refuse(`The pack is in release format ${String((json as { format: unknown }).format)}; this app reads format ${PACK_FORMAT}.`);
+  // Only the thread reading pack.json needs this schema. The main process and the other threads which just
+  // hash files share this module, and should not construct the schema for every worker on every launch.
+  const { manifestSchema } = await import('./manifest-schema');
   const parsed = manifestSchema.safeParse(json);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];

@@ -279,6 +279,8 @@ export const step = (m) => console.log(`\n== ${m}`);
 export async function openAppSettings(win) {
   await win.locator('.toolbar .toolbar-mark').click();
   await win.getByRole('menuitem', { name: 'App settings…' }).click();
+  // Wait for the panels too. The frame can show first on the first visit.
+  await win.getByRole('dialog').locator('.settings-body').getByRole('tab').first().waitFor();
 }
 
 /**

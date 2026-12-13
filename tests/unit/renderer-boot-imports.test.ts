@@ -22,8 +22,13 @@ describe('what the editor’s page evaluates to show Welcome', () => {
       'src/renderer/src/lib/actions.ts'
     ])
       expect(files).not.toContain(file);
-    // Welcome's own dialogs are the only panels: Settings and the settings it shows (My themes, SiteOrigin AI, Dictation with its words, and Hosting among them).
-    expect(files.filter((f) => f.startsWith('src/renderer/src/panels/')).sort()).toEqual([
+    // Settings is reachable here and in the editor. Only the waiting dialog loads with Welcome.
+    expect(files.filter((f) => f.startsWith('src/renderer/src/panels/'))).toEqual(['src/renderer/src/panels/DialogSkeleton.tsx']);
+  });
+
+  it('loads the settings panels together when the dialog is opened', () => {
+    const { files: settings } = atLaunch('src/renderer/src/panels/SettingsModal.tsx');
+    expect(settings.filter((f) => f.startsWith('src/renderer/src/panels/')).sort()).toEqual([
       'src/renderer/src/panels/DictationSettings.tsx',
       'src/renderer/src/panels/DictationWords.tsx',
       'src/renderer/src/panels/HostingSettings.tsx',
@@ -37,7 +42,9 @@ describe('what the editor’s page evaluates to show Welcome', () => {
 
   it('never the code editor, nor the engine’s editing', () => {
     expect([...packages.keys()].filter((p) => /codemirror|@lezer|@uiw/.test(p))).toEqual([]);
-    for (const file of ['src/pipeline/apply.ts', 'src/pipeline/validate.ts']) expect(files).not.toContain(file);
+    // An element lock needs the guest's allowed targets, never the RPC or edit validators.
+    for (const file of ['src/pipeline/apply.ts', 'src/pipeline/validate.ts', 'src/shared/live/capabilities.ts', 'src/shared/ops.ts'])
+      expect(files).not.toContain(file);
   });
 
   it('reads the editor’s English with no fetch, and no other language’s messages until something shows them (#4564)', () => {

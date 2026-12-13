@@ -1,6 +1,12 @@
 import type { PaletteScheme } from '@shared/color-scheme';
 
 /**
+ * How many page checks run at once. Each loads its page in its own window, so loads and the preview server's work
+ * overlap; past a few they only compete for the editor's and the server's time.
+ */
+export const MEASURE_AT_ONCE = 3;
+
+/**
  * Where a measuring frame sits in the hidden window that holds it (main/layout-inspection-page,
  * main/component-inspection-page): in the window, transparent and behind its page, rather than outside it or
  * `visibility: hidden`. Chromium does not render a frame of another origin that is either (the

@@ -1,8 +1,9 @@
 /**
- * Welcome's recent projects are asked for at launch beside the open project, not once that answer is in and Welcome has
- * mounted (#958): the list asked for then is Welcome's first reading, taken once (and shown in its first render when it
+ * Welcome's recent projects are asked for at launch alongside the language, before a screen has even mounted
+ * (#958): the list asked for then is Welcome's first reading, taken once (and shown in its first render when it
  * has come by then), and dropped when a project opens first, so a later Welcome reads the list afresh.
  */
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RecentProject } from '@shared/api';
 
@@ -19,6 +20,14 @@ const project = (name: string) => ({ name, dir: `/projects/${name}` }) as Recent
 describe('the recent projects asked for at launch', () => {
   beforeEach(() => {
     vi.resetModules();
+  });
+
+  it('starts reading the folders before mounting the app, once per window load', () => {
+    const entry = readFileSync('src/renderer/src/main.tsx', 'utf8');
+    const read = entry.indexOf('askRecentsEarly(');
+    expect(read).toBeGreaterThan(0);
+    expect(entry.indexOf('root.render(')).toBeGreaterThan(read);
+    expect(readFileSync('src/renderer/src/App.tsx', 'utf8')).not.toContain('askRecentsEarly(');
   });
 
   it('asks at once, and gives the answer to the first reading only', async () => {

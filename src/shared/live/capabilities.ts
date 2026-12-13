@@ -4,7 +4,7 @@ import type { BuilderApi } from '../api';
 import type { ElementRef } from '../types';
 import { validateOperation, type EditOperation, type OperationType, type ToolErrorCode } from '../ops';
 import { HOST_ONLY_PROPS, LIVE_BATCH_LABEL_MAX, MAX_ID_LENGTH, MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH, type GuestRole } from './limits';
-import { canCall, LIVE_METHODS } from './roles';
+import { canCall, GUEST_OWNER_KINDS, LIVE_METHODS } from './roles';
 import { COPY_EDITOR_ENTRY_FIELDS, COPY_EDITOR_OPERATIONS, COPY_EDITOR_PAGE_FIELDS, copyEditorOperationProblem } from './copy-editor';
 import { ELEMENT_REF, type Presence, type RpcError, type RpcErrorCode } from './messages';
 import { LIVE_AI_GROUP_MAX, LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, type LiveAiAnswerValue, type LiveAiContext } from './ai';
@@ -109,13 +109,6 @@ const OPERATIONS: Record<GuestRole, readonly string[]> = {
   'copy-editor': COPY_EDITOR_OPERATIONS,
   collaborator: COLLABORATOR_OPERATIONS
 };
-
-/**
- * Where a guest's edits may land: pages, and the shared header and footer. Component definitions and collection
- * layout templates are shared designs every placement or entry shows, outside a collaborator's grant, whichever
- * operation would reach them.
- */
-export const GUEST_OWNER_KINDS = ['page', 'shell'] as const;
 
 /**
  * The page settings a collaborator may change: its name, address, search text and image, its shared parts, whether it

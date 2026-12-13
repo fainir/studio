@@ -186,7 +186,8 @@ import {
   type ToolName
 } from './tools';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
-import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots, WIDTH_ORDER } from './preview-check';
+import { checksReached, inTurns, PreviewCheck, schemesOf, slots, WIDTH_ORDER } from './preview-check';
+import { MEASURE_AT_ONCE } from '@shared/measuring-frame';
 import { isSampleFinding } from '@pipeline/sample-content';
 import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { asksAboutLivePage, newWebRoom } from './web-page-tool';

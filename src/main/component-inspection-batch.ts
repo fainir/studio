@@ -15,6 +15,8 @@ import { MEASURING_SESSION_PREFIX, withMeasuredScheme } from '@shared/measuring-
 import type { PaletteScheme } from '@shared/color-scheme';
 import type { ComponentSurface } from './component-inspection-page';
 
+/** How long one call's measurements may take before the cases not yet started are left for the next call. */
+export const INSPECT_COMPONENT_BUDGET_MS = 90_000;
 /** How long a component preview gets to load, and then to settle and be measured (as a page's measurement does). */
 export const PREVIEW_LOAD_MS = 12000;
 export const PREVIEW_MEASURE_MS = 8000;

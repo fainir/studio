@@ -1,6 +1,6 @@
 /**
  * The benchmark runner (scripts/perf/README.md): `npm run perf:run -- [--scenario launch,open,edit] [--fixture small,large]
- * [--iterations 5] [--out file.json] [--app <checkout>] [--settle 1500] [--lead 0] [--cold | --second]`.
+ * [--iterations 5] [--out file.json] [--app <checkout>] [--against <base-checkout>] [--settle 1500] [--lead 0] [--cold | --second]`.
  *
  * Drives the built app in `out/` of `--app` (this checkout by default) headless through tests/driver, with marks on,
  * once per iteration: each iteration is a fresh launch on the same profile and project files, put back from the state
@@ -34,7 +34,17 @@ import { loadBundledPacks } from '../../src/main/packs/installed';
 import { FIXTURES, ROOT, fixtureHash, fixtureState, templateHash, writeFixture, type FixtureName } from './fixtures';
 import { caseTable, summarizeCase, Trace, withAbsentRoles, type CaseResult, type Iteration, type RunResult } from './results';
 import { electronSource, MEMORY_PROTOCOL, MemoryProbe, memorySource } from './memory';
-import { chainFor, fixtureFacts, runChain, withDeadline, type ChainOutcome, type FixtureFacts, type ScenarioContext } from './scenarios';
+import {
+  chainFor,
+  FIRST_RUN,
+  fixtureFacts,
+  runChain,
+  withDeadline,
+  type ChainOutcome,
+  type FixtureFacts,
+  type ScenarioContext
+} from './scenarios';
+import { ARMS, checkArm, type Arm } from './pairs';
 
 const PERF_DIR = join(ROOT, '.tmp', 'perf');
 type EditorPage = { builder: BuilderApi; __siteoriginPerf?: { mark(name: string, attrs?: PerfAttrs): void } };
@@ -52,15 +62,18 @@ function options() {
       iterations: { type: 'string', default: '5' },
       out: { type: 'string' },
       app: { type: 'string', default: ROOT },
+      against: { type: 'string' },
       settle: { type: 'string', default: '1500' },
       lead: { type: 'string', default: '0' },
       cold: { type: 'boolean', default: false },
       second: { type: 'boolean', default: false }
     }
   });
-  const fixtures = values.fixture.split(',').map((f) => f.trim()) as FixtureName[];
+  const fixtures = values.fixture.split(',').map((f) => f.trim()) as (FixtureName | 'fresh')[];
   for (const f of fixtures)
-    if (!Object.hasOwn(FIXTURES, f)) throw new Error(`Unknown fixture "${f}". Fixtures: ${Object.keys(FIXTURES).join(', ')}.`);
+    if (f !== 'fresh' && !Object.hasOwn(FIXTURES, f))
+      throw new Error(`Unknown fixture "${f}". Fixtures: fresh, ${Object.keys(FIXTURES).join(', ')}.`);
+  if (new Set(fixtures).size !== fixtures.length) throw new Error('List each fixture once.');
   const iterations = Number(values.iterations);
   if (!Number.isInteger(iterations) || iterations < 1) throw new Error('--iterations takes a whole number of at least 1.');
   const settleMs = Number(values.settle);
@@ -71,6 +84,8 @@ function options() {
     throw new Error('--lead takes a whole number of milliseconds from 0 to 10000.');
   if (values.cold && values.second) throw new Error('--cold and --second are different launches: take one or the other.');
   const scenarios = values.scenario.split(',').map((s) => s.trim());
+  if (fixtures.includes('fresh') && (fixtures.length !== 1 || values.scenario !== 'launch' || values.cold || values.second || leadMs))
+    throw new Error('Use --fixture fresh with --scenario launch alone. It starts with an empty profile and no project.');
   return {
     scenarios,
     chain: chainFor(scenarios),
@@ -78,6 +93,7 @@ function options() {
     iterations,
     out: values.out ? resolve(values.out) : null,
     app: resolve(values.app),
+    against: values.against ? resolve(values.against) : null,
     settleMs,
     leadMs,
     cold: values.cold,
@@ -200,8 +216,13 @@ class StopRun extends Error {}
  * A launch that fails, or whose identity cannot be read, stops the run: what it started cannot be told apart from
  * another process later.
  */
-async function start(appDir: string, dir: string, profile: string, trace: string | null) {
-  const env = { ...sessionEnv(paths(dir, profile)), ...(trace ? { [PERF_ENV]: trace } : {}) };
+async function start(appDir: string, dir: string, profile: string, trace: string | null, fresh = false) {
+  const env: Record<string, string> = { ...sessionEnv(paths(dir, profile)), ...(trace ? { [PERF_ENV]: trace } : {}) };
+  if (fresh) {
+    env.SITEORIGIN_SKIP_BUNDLED_PACKS = '1';
+    delete env.SITEORIGIN_DEV_PACKS;
+    delete env.SITEORIGIN_ALLOW_DEV_PACKS;
+  }
   let launched: Awaited<ReturnType<typeof launchApp>>;
   try {
     launched = await launchApp({ env, cwd: appDir, timeoutMs: 120_000, viewport: { width: 1440, height: 900 } });
@@ -337,7 +358,9 @@ async function iterate(
   trace: string
 ): Promise<ChainOutcome[]> {
   rmSync(trace, { force: true });
-  const { app, win, pid, root } = await start(opts.app, join(c.dir, 'launch'), c.profile, trace);
+  const fresh = c.facts === FIRST_RUN;
+  const scratch = join(c.dir, fresh ? `first-${index}` : 'launch');
+  const { app, win, pid, root } = await start(opts.app, scratch, fresh ? join(scratch, 'profile') : c.profile, trace, fresh);
   const ctx: ScenarioContext = {
     app,
     win,
@@ -374,8 +397,7 @@ function electronVersion(dir: string): string | null {
   }
 }
 
-async function main() {
-  const opts = options();
+async function measure(opts: Options) {
   const build = await buildIdentity(opts.app);
   // The app's code runs on the Electron this checkout's Playwright launches: a checkout on another Electron would be
   // measured on the wrong one.
@@ -385,13 +407,14 @@ async function main() {
     throw new Error(
       `${opts.app} uses Electron ${theirs ?? '(not installed: run npm ci there)'}, but this checkout launches ${ours}: measure it with its own harness, or install the same Electron.`
     );
-  await loadBundledPacks(ROOT);
+  const fresh = opts.fixtures.includes('fresh');
+  if (!fresh) await loadBundledPacks(ROOT);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const runDir = join(PERF_DIR, 'runs', stamp);
   mkdirSync(runDir, { recursive: true });
   const out = opts.out ?? join(PERF_DIR, 'results', `${stamp}.json`);
   console.log(
-    `perf: ${opts.chain.map((s) => s.name).join(' → ')} on ${opts.fixtures.join(', ')}, ${opts.iterations} iterations, ${opts.cold ? 'cold' : opts.second ? 'second-launch' : 'warm'} profile${opts.leadMs ? `, resting ${opts.leadMs} ms on the card before opening it` : ''}, app ${relative(ROOT, opts.app) || '.'} (${build.git?.head.slice(0, 10) ?? 'no git'}${build.git?.dirty ? ', dirty' : ''})`
+    `perf: ${opts.chain.map((s) => s.name).join(' → ')} on ${opts.fixtures.join(', ')}, ${opts.iterations} iterations, ${fresh ? 'fresh' : opts.cold ? 'cold' : opts.second ? 'second-launch' : 'warm'} profile${opts.leadMs ? `, resting ${opts.leadMs} ms on the card before opening it` : ''}, app ${relative(ROOT, opts.app) || '.'} (${build.git?.head.slice(0, 10) ?? 'no git'}${build.git?.dirty ? ', dirty' : ''})`
   );
   const reported = opts.chain.filter((s) => opts.scenarios.includes(s.name));
   const cases: CaseResult[] = [];
@@ -427,67 +450,74 @@ async function main() {
     const creates = opts.chain.some((s) => s.name === 'create');
     const perScenario = new Map<string, Iteration[]>(opts.chain.map((s) => [s.name, []]));
     let fx: Awaited<ReturnType<typeof preparedFixture>> | null = null;
-    try {
-      fx = await preparedFixture(opts.app, name);
-      // The warm-up: the fixture copied into place and opened in a fresh profile, which trusts it and lists it in Recent
-      // projects, then opened again. Chromium keeps a script's compiled code only once the script has run twice (the
-      // first run notes it), so every iteration launches and opens with the editor's code cached, as a person's
-      // launches after their second do. (The preview's is not: its server takes a new port each launch, and the cache
-      // is keyed by address.) What it leaves is what every iteration starts from.
-      console.log(`perf: ${name}: warm-up`);
-      if (creates) {
-        const cache = join(PERF_DIR, 'fixtures', 'profile', 'npm-cache');
-        if (!existsSync(cache))
-          throw new Error(
-            `There is no npm cache in ${relative(ROOT, dirname(cache))} to make projects from: remove .tmp/perf/fixtures and run again.`
-          );
-        mkdirSync(profile, { recursive: true });
-        copy(cache, join(profile, 'npm-cache'));
-      }
-      // The second copy is opened first, so the fixture's own copy is the first of Recent projects.
-      if (other) {
-        restore(fx.dir, other);
-        await openUntimed(opts.app, join(dir, 'launch'), profile, other);
-        restore(other, join(dir, 'other-start'), ['node_modules']);
-        toolCaches(other, join(dir, 'other-tools-start'), false);
-      }
-      restore(fx.dir, project);
-      await openUntimed(opts.app, join(dir, 'launch'), profile, project, { keep: true });
-      await openUntimed(opts.app, join(dir, 'launch'), profile, project, { cache: true, keep: true });
-      restore(project, join(dir, 'project-start'), ['node_modules']);
-      toolCaches(project, join(dir, 'tools-start'), false);
-      // Chromium's lock on the profile (a launch still ending may be taking it down) is no part of what it starts from.
-      restore(profile, join(dir, 'profile-start'), ['SingletonLock', 'SingletonCookie', 'SingletonSocket']);
-    } catch (e) {
-      // A launch that would not start or end may still be running: nothing more is measured beside it.
-      if (e instanceof StopRun) {
-        stopped = e.message;
-        console.log(`perf: ${name}: stopping the run (${stopped})`);
-        unmeasured(name, `not measured: ${stopped}`, fx?.hash, fx?.tools);
+    if (name === 'fresh') {
+      // No project, profile, theme, website tools or warm-up on the first run of a new install.
+      fx = { dir: project, hash: 'empty-profile', tools: '', facts: FIRST_RUN };
+    } else {
+      try {
+        fx = await preparedFixture(opts.app, name);
+        // The warm-up: the fixture copied into place and opened in a fresh profile, which trusts it and lists it in Recent
+        // projects, then opened again. Chromium keeps a script's compiled code only once the script has run twice (the
+        // first run notes it), so every iteration launches and opens with the editor's code cached, as a person's
+        // launches after their second do. (The preview's is not: its server takes a new port each launch, and the cache
+        // is keyed by address.) What it leaves is what every iteration starts from.
+        console.log(`perf: ${name}: warm-up`);
+        if (creates) {
+          const cache = join(PERF_DIR, 'fixtures', 'profile', 'npm-cache');
+          if (!existsSync(cache))
+            throw new Error(
+              `There is no npm cache in ${relative(ROOT, dirname(cache))} to make projects from: remove .tmp/perf/fixtures and run again.`
+            );
+          mkdirSync(profile, { recursive: true });
+          copy(cache, join(profile, 'npm-cache'));
+        }
+        // The second copy is opened first, so the fixture's own copy is the first of Recent projects.
+        if (other) {
+          restore(fx.dir, other);
+          await openUntimed(opts.app, join(dir, 'launch'), profile, other);
+          restore(other, join(dir, 'other-start'), ['node_modules']);
+          toolCaches(other, join(dir, 'other-tools-start'), false);
+        }
+        restore(fx.dir, project);
+        await openUntimed(opts.app, join(dir, 'launch'), profile, project, { keep: true });
+        await openUntimed(opts.app, join(dir, 'launch'), profile, project, { cache: true, keep: true });
+        restore(project, join(dir, 'project-start'), ['node_modules']);
+        toolCaches(project, join(dir, 'tools-start'), false);
+        // Chromium's lock on the profile (a launch still ending may be taking it down) is no part of what it starts from.
+        restore(profile, join(dir, 'profile-start'), ['SingletonLock', 'SingletonCookie', 'SingletonSocket']);
+      } catch (e) {
+        // A launch that would not start or end may still be running: nothing more is measured beside it.
+        if (e instanceof StopRun) {
+          stopped = e.message;
+          console.log(`perf: ${name}: stopping the run (${stopped})`);
+          unmeasured(name, `not measured: ${stopped}`, fx?.hash, fx?.tools);
+          continue;
+        }
+        // A fixture that cannot be set up fails its own cases; the other fixtures are still measured.
+        const error = { stage: 'warm-up', message: (e as Error).message.split('\n')[0] };
+        console.log(`perf: ${name}: FAILED to set up (${error.message})`);
+        for (const s of reported)
+          cases.push({
+            scenario: s.name,
+            fixture: name,
+            fixtureHash: fx?.hash ?? '',
+            templateHash: fx?.tools ?? '',
+            status: 'failed',
+            iterations: [{ index: 0, ok: false, trace: '', error }]
+          });
         continue;
       }
-      // A fixture that cannot be set up fails its own cases; the other fixtures are still measured.
-      const error = { stage: 'warm-up', message: (e as Error).message.split('\n')[0] };
-      console.log(`perf: ${name}: FAILED to set up (${error.message})`);
-      for (const s of reported)
-        cases.push({
-          scenario: s.name,
-          fixture: name,
-          fixtureHash: fx?.hash ?? '',
-          templateHash: fx?.tools ?? '',
-          status: 'failed',
-          iterations: [{ index: 0, ok: false, trace: '', error }]
-        });
-      continue;
     }
     for (let i = 1; i <= opts.iterations && !stopped; i++) {
-      restoreChanged(join(dir, 'project-start'), project, ['node_modules']);
-      toolCaches(project, join(dir, 'tools-start'), true);
-      if (other) {
-        restore(join(dir, 'other-start'), other, ['node_modules']);
-        toolCaches(other, join(dir, 'other-tools-start'), true);
+      if (!fresh) {
+        restoreChanged(join(dir, 'project-start'), project, ['node_modules']);
+        toolCaches(project, join(dir, 'tools-start'), true);
+        if (other) {
+          restore(join(dir, 'other-start'), other, ['node_modules']);
+          toolCaches(other, join(dir, 'other-tools-start'), true);
+        }
+        restore(join(dir, 'profile-start'), profile);
       }
-      restore(join(dir, 'profile-start'), profile);
       if (opts.cold || opts.second) for (const cache of BROWSER_CACHES) rmSync(join(profile, cache), { recursive: true, force: true });
       if (opts.second) {
         // The first launch after an update, untimed: it opens the fixture as a person would, and whatever Chromium keeps
@@ -518,7 +548,16 @@ async function main() {
         outcomes = opts.chain.map((s) => ({ scenario: s.name, ok: false, error: { stage: 'run', message: stopped! } }));
       }
       const t = Trace.parse(existsSync(trace) ? readFileSync(trace, 'utf8') : '');
-      if (t.build().commit) stamped = t.build();
+      const stamp = t.build();
+      if (
+        opts.against &&
+        outcomes.every((o) => o.ok) &&
+        (!stamp.commit ||
+          !build.git?.head.startsWith(stamp.commit) ||
+          (stamped.commit && (stamp.commit !== stamped.commit || stamp.builtAt !== stamped.builtAt)))
+      )
+        throw new Error('The trace does not match the checkout or the build changed during measurement. Rebuild and repeat the run.');
+      if (stamp.commit) stamped = stamp;
       electron = (t.first('perf.start')?.attrs?.electron as string | null) ?? electron;
       counters = (t.first('perf.start')?.attrs?.counters as number | null) ?? counters;
       for (const o of outcomes)
@@ -593,7 +632,33 @@ async function main() {
       `\nperf: note: the build was made from ${stamped.commit}, but ${opts.app} is at ${build.git.head}: rebuild to measure this tree.`
     );
   console.log(`\nperf: result in ${relative(ROOT, out)}; traces in ${relative(ROOT, runDir)}`);
-  process.exitCode = cases.some((c) => c.status === 'failed') ? 1 : 0;
+  return result;
+}
+
+async function main() {
+  const opts = options();
+  if (!opts.against) {
+    const result = await measure(opts);
+    process.exitCode = result.cases.some((c) => c.status === 'failed') ? 1 : 0;
+    return;
+  }
+  // Keep both builds in place and use the same runner for every arm. A new directory prevents a partial run from
+  // ever being combined with files from an earlier measurement.
+  if (!opts.out || existsSync(opts.out)) throw new Error('With --against, give --out a new directory for the six results.');
+  mkdirSync(dirname(opts.out), { recursive: true });
+  mkdirSync(opts.out);
+  const results: Partial<Record<Arm, RunResult>> = {};
+  for (const arm of ARMS) {
+    console.log(`perf: ${arm}`);
+    const app = arm.startsWith('before') ? opts.against : opts.app;
+    const result = await measure({ ...opts, app, out: join(opts.out, `${arm}.json`) });
+    if (result.cases.some((c) => c.status === 'failed')) {
+      process.exitCode = 1;
+      return;
+    }
+    checkArm(arm, result, results);
+    results[arm] = result;
+  }
 }
 
 main().catch((e) => {
