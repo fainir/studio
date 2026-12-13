@@ -57,9 +57,15 @@ const token = () => {
   if (!existsSync(file)) throw new Error(`No ${file}: save an Editor token there first.`);
   return readFileSync(file, 'utf8').trim();
 };
+// A project's ID and a dataset's name as Sanity makes them, checked before either goes into an address the token is sent to.
+const checked = (s: State): State => {
+  if (!/^[a-z0-9-]{1,64}$/.test(s.project)) throw new Error(`${s.project} isn't a Sanity project ID.`);
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(s.dataset)) throw new Error(`${s.dataset} isn't a Sanity dataset name.`);
+  return s;
+};
 const state = (): State => {
   if (!existsSync(stateFile)) throw new Error(`No ${stateFile}: run fill first.`);
-  return JSON.parse(readFileSync(stateFile, 'utf8')) as State;
+  return checked(JSON.parse(readFileSync(stateFile, 'utf8')) as State);
 };
 const save = (s: State) => writeFileSync(stateFile, JSON.stringify(s, null, 2));
 
@@ -71,7 +77,8 @@ const slugify = (s: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-async function call(s: Pick<State, 'project'>, path: string, init: { json?: unknown; bytes?: Buffer; type?: string } = {}): Promise<any> {
+/** A request to the project's API with the token, its reply's JSON given the shape `T` the caller knows the endpoint answers with. */
+async function call<T>(s: Pick<State, 'project'>, path: string, init: { json?: unknown; bytes?: Buffer; type?: string } = {}): Promise<T> {
   const headers: Record<string, string> = { authorization: `Bearer ${token()}` };
   if (init.json !== undefined) headers['content-type'] = 'application/json';
   if (init.bytes) headers['content-type'] = init.type ?? 'application/octet-stream';
@@ -82,11 +89,11 @@ async function call(s: Pick<State, 'project'>, path: string, init: { json?: unkn
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`${path.split('?')[0]}: ${res.status} ${text.slice(0, 600)}`);
-  return text ? JSON.parse(text) : {};
+  return (text ? JSON.parse(text) : {}) as T;
 }
-const mutate = (s: State, mutations: unknown[]) => call(s, `/data/mutate/${s.dataset}?returnIds=true`, { json: { mutations } });
-const query = async (s: State, groq: string) =>
-  (await call(s, `/data/query/${s.dataset}?query=${encodeURIComponent(groq)}&perspective=raw`)).result;
+const mutate = (s: State, mutations: unknown[]) => call<unknown>(s, `/data/mutate/${s.dataset}?returnIds=true`, { json: { mutations } });
+const query = async <T>(s: State, groq: string): Promise<T> =>
+  (await call<{ result: T }>(s, `/data/query/${s.dataset}?query=${encodeURIComponent(groq)}&perspective=raw`)).result;
 
 const ref = (id: string) => ({ _type: 'reference', _ref: id, _key: id });
 const TYPE_OF: Record<string, string> = {
@@ -106,8 +113,8 @@ function read(file: string): { front: Front; body: string } {
 async function fill(): Promise<void> {
   const project = option('project');
   if (!project) throw new Error('fill needs --project <id>.');
-  const s: State = { project, dataset: option('dataset', 'production')! };
-  if ((await query(s, 'count(*[!(_type match "sanity.*") && !(_id in path("_.**"))])')) > 0)
+  const s = checked({ project, dataset: option('dataset', 'production')! });
+  if ((await query<number>(s, 'count(*[!(_type match "sanity.*") && !(_id in path("_.**"))])')) > 0)
     throw new Error(`${s.dataset} holds documents already: fill needs an empty dataset.`);
   save(s);
   const manifest = JSON.parse(readFileSync(join(REF, 'manifest.json'), 'utf8')) as Manifest;
@@ -118,14 +125,15 @@ async function fill(): Promise<void> {
   for (const name of manifest.pictures.present) {
     const ext = name.slice(name.lastIndexOf('.'));
     try {
-      const up = await call(s, `/assets/images/${s.dataset}?filename=${encodeURIComponent(name)}`, {
+      const up = await call<{ document: { _id: string } }>(s, `/assets/images/${s.dataset}?filename=${encodeURIComponent(name)}`, {
         bytes: readFileSync(join(REF, 'posts/pictures', name)),
         type: TYPE_OF[ext]
       });
       assets.set(name, { _ref: up.document._id });
     } catch (e) {
-      // Sanity's image pipeline can't decode a HEIC, so Studio can't hold one either: it is left out of its post.
-      if (!/: 422 /.test(String(e))) throw e;
+      // Sanity's image pipeline can't decode a HEIC, so Studio can't hold one either: it is left out of its post. Any
+      // other picture refused stops the fill, so none goes missing from the dataset unnoticed.
+      if (ext !== '.heic' || !/: 422 /.test(String(e))) throw e;
       refused.add(name);
       console.log(`Sanity refused ${name}, so it is left out.`);
     }
@@ -186,39 +194,46 @@ async function fill(): Promise<void> {
   }
 }
 
+/** The published post `slug`'s title, which `change` and `restore` edit. */
+const titleOf = async (s: State, slug: string): Promise<string> => {
+  const [post] = await query<{ title?: unknown }[]>(s, `*[_id == "post-${slug}"]{title}`);
+  if (!post) throw new Error(`${slug} isn't published.`);
+  return String(post.title);
+};
+
 const run: Record<string, () => Promise<void>> = {
   fill,
   async change() {
     const s = state();
-    const [post] = await query(s, `*[_id == "post-${CHANGED}"]{title}`);
-    const title = String(post.title).replace(/ \(updated\)$/, '');
+    const title = (await titleOf(s, CHANGED)).replace(/ \(updated\)$/, '');
     await mutate(s, [{ patch: { id: `post-${CHANGED}`, set: { title: `${title} (updated)` } } }]);
     console.log(`Changed ${CHANGED}'s title.`);
   },
   async delete() {
     const s = state();
     // Unpublished as Studio does it: the published document goes, and a draft of it stays.
-    const [post] = await query(s, `*[_id == "post-${DELETED}"]`);
+    const [post] = await query<Record<string, unknown>[]>(s, `*[_id == "post-${DELETED}"]`);
     if (!post) throw new Error(`${DELETED} isn't published.`);
     save({ ...s, deleted: post });
     const { _id, _rev, _updatedAt, ...rest } = post;
-    await mutate(s, [{ createOrReplace: { ...rest, _id: `drafts.${_id}` } }, { delete: { id: _id } }]);
+    await mutate(s, [{ createOrReplace: { ...rest, _id: `drafts.${String(_id)}` } }, { delete: { id: _id } }]);
     console.log(`Unpublished ${DELETED}.`);
   },
   async restore() {
     const s = state();
-    const [post] = await query(s, `*[_id == "post-${CHANGED}"]{title}`);
-    await mutate(s, [{ patch: { id: `post-${CHANGED}`, set: { title: String(post.title).replace(/ \(updated\)$/, '') } } }]);
+    // The unpublished post first, so a missing changed one never keeps it from coming back.
     if (s.deleted) {
       const { _rev, _updatedAt, ...rest } = s.deleted;
       await mutate(s, [{ createOrReplace: rest }, { delete: { id: `drafts.${String(rest._id)}` } }]);
       save({ project: s.project, dataset: s.dataset });
     }
+    const title = await titleOf(s, CHANGED);
+    await mutate(s, [{ patch: { id: `post-${CHANGED}`, set: { title: title.replace(/ \(updated\)$/, '') } } }]);
     console.log('Restored both.');
   }
 };
 
-const command = run[args[0] ?? ''];
+const command = Object.hasOwn(run, args[0] ?? '') ? run[args[0]!] : undefined;
 if (!command) {
   console.error('Usage: sanity-seed.ts fill --project <id> [--dataset production] | change | delete | restore [--state .tmp/sanity-seed]');
   process.exit(2);

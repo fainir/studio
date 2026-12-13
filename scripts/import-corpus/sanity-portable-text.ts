@@ -2,7 +2,8 @@
  * The reference Markdown (tests/import-corpus/reference/) as Portable Text, the rich text Sanity Studio writes, for the
  * Sanity seed (sanity-seed.ts, #5597). It reads the Markdown as the Strapi seed does (strapi-blocks.ts): Portable Text
  * holds what Blocks hold, with code blocks as `@sanity/code-input` writes them. It has no table, so a table is a
- * paragraph a row, and no embed, so a video or the map is a link to it.
+ * paragraph a row, and no embed, so a video or the map is a link to it. A picture's caption and a code block's language
+ * are left out, as the recording holds them (tests/import-corpus/sanity/README.md).
  */
 import { toBlocks, type Inline, type List, type Media } from './strapi-blocks';
 
