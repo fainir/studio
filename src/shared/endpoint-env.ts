@@ -37,8 +37,8 @@ export const ENV_DECLARATIONS = `${ENV_DECLARATIONS_MARK}
 // Every other is private: only the server's code (the endpoints) reads it, from $app/env/private, and it never reaches
 // the browser. Each is optional: code checks for one it needs. Values come from .env on the computer you edit on, which
 // is never exported, and where the site runs from its host's environment; a static website has its public ones built
-// in from the environment it is built in. To validate one, replace this file with your own declarations: SiteOrigin
-// Studio then leaves it as it is.
+// in from the environment it is built in. To validate one, replace this file with your own declarations:
+// SiteOrigin Studio then leaves it as it is.
 import { defineEnvVars } from '@sveltejs/kit/env';
 import names from './env-names.json';
 

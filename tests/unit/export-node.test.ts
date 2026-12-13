@@ -506,6 +506,8 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     expect(existsSync(join(dest, 'index.html'))).toBe(true);
     const gate = readFileSync(join(dest, PAGES_GATE_FILE), 'utf8');
     expect(isWorkerGate(gate)).toBe(true);
+    // The note the preview is checked for below.
+    expect(gate).toMatch(/^\/\/ Written by SiteOrigin Studio: Password protected is on/);
     expect(gate).not.toContain('harbour-pass');
     // The author is told where it works, how to set the project up, and what it costs.
     const note = r.notes?.find((n) => n.message.includes('_worker.js'))?.message;

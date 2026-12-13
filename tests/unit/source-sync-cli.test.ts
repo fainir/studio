@@ -1285,7 +1285,8 @@ describe('an exported project with sources', () => {
     // No source or build file of the export names the app by its old name (the README and the script's own messages
     // are the app's copy, not notes).
     const notes = fileTimes(dest)
-      .map((t) => t.slice(1, t.lastIndexOf('@')))
+      // Slashes on every system, as the paths here are written.
+      .map((t) => t.slice(1, t.lastIndexOf('@')).replaceAll('\\', '/'))
       .filter((rel) => /\.(svelte|js|ts|css)$/.test(rel) && !/^(node_modules|siteorigin)\//.test(rel));
     expect(notes).toContain('src/routes/+layout.js');
     expect(notes.filter((rel) => /SiteOrigin(?:\s|\/\/|\*|#)+Builder/.test(readFileSync(join(dest, rel), 'utf8')))).toEqual([]);
@@ -1321,6 +1322,9 @@ describe('an exported project with sources', () => {
     expect(readFileSync(join(dest, 'src/routes/team/ben-okafor/+page.svelte'), 'utf8')).toContain('Engineer');
     expect(await editedGeneratedFile(dest)).toBeNull();
     expect(JSON.parse(readFileSync(join(dest, 'package.json'), 'utf8'))).toEqual(pkg);
+    // The real script's first line says it is the app's, so with the sources gone it is taken away.
+    expect(await writeSyncScript(dest, {} as ProjectState, null)).toBe(false);
+    expect(existsSync(join(dest, SYNC_SCRIPT))).toBe(false);
   });
 
   it('takes the script away again once the project has no sources, keeping one of the author’s own', async () => {
