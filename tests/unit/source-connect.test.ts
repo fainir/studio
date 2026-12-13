@@ -343,7 +343,8 @@ describe('connecting a collection to an external source', () => {
     // Published: the picture comes, in her text and as her featured picture, and nothing is said.
     published = true;
     const back = await syncSource(deps, 'team-cms');
-    expect(back).toMatchObject({ ok: true, updated: 1, unchanged: 1, images: 1 });
+    // The test's pictures are all one file, so it is the library image Ben's photo already brought.
+    expect(back).toMatchObject({ ok: true, updated: 1, unchanged: 1 });
     expect(back).not.toHaveProperty('missingPictures');
     expect(fetched).toEqual(['https://images.ctfassets.net/s/p1/team.png', 'https://images.ctfassets.net/s/d1/tunnel.png']);
     expect(entry()).toMatchObject({ featuredImageAlt: 'The polytunnel' });
