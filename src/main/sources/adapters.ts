@@ -610,8 +610,11 @@ const strapi: SourceAdapter = {
       // and each page's count is the first's.
       if (items.length && (!Number.isInteger(given) || (given as number) < page))
         throw new AdapterError('invalid', 'Strapi did not say how many pages there are');
-      if (expected !== null && given !== expected)
+      // Each page's counts are the first's: records that come or go during the read make it no whole one.
+      const count = readPath(r.body, 'meta.pagination.total');
+      if (page > 1 && (given !== expected || count !== total))
         throw new AdapterError('failed', 'Strapi’s records changed while they were read. Sync again');
+      if (page === 1) total = count;
       const pages = (expected ??= Number.isInteger(given) ? (given as number) : null) ?? 0;
       if (!items.length && page < pages) throw new AdapterError('failed', 'Strapi stopped before its last page');
       // A record sent on two pages moved while they were read, and is never taken for two.
@@ -621,7 +624,6 @@ const strapi: SourceAdapter = {
           throw new AdapterError('failed', 'Strapi’s records moved between its pages while they were read. Sync again');
         seen.add(item.$key);
       }
-      total ??= readPath(r.body, 'meta.pagination.total');
       gather(out, items);
       if (!items.length || page >= pages) {
         // A reply short of the count it gives (an empty page that says it has 12) is never read as every record deleted.

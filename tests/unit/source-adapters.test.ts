@@ -1213,6 +1213,17 @@ describe('Sanity, Strapi and WordPress sources', () => {
     const twice = await run({ adapter: 'strapi', config: { url: repeated.origin, resource: 'articles' } });
     expect(twice.ok).toBe(false);
     expect(!twice.ok && twice.detail).toContain('moved between its pages');
+    // A record added between the pages changes the count the second gives: the read is no whole one.
+    const grown = await server((req, res) => {
+      const page = Number(req.url.searchParams.get('pagination[page]'));
+      send(res, {
+        data: [{ id: page, documentId: `doc-${page}`, title: `Post ${page}` }],
+        meta: { pagination: { page, pageCount: 2, total: page === 1 ? 2 : 3 } }
+      });
+    });
+    const moved = await run({ adapter: 'strapi', config: { url: grown.origin, resource: 'articles' } });
+    expect(moved.ok).toBe(false);
+    expect(!moved.ok && moved.detail).toContain('changed while they were read');
     // A count that adds up is read whole, as are records with no count.
     const counted = await server((_req, res) =>
       send(res, { data: [{ id: 1, documentId: 'doc-a', title: 'One' }], meta: { pagination: { page: 1, pageCount: 1, total: 1 } } })
