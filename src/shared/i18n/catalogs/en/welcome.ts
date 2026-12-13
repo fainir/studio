@@ -74,7 +74,7 @@ export default {
       'Preview any of {count} designs, then edit your site right on the page. No\u00a0code\u00a0needed, and the site is yours\u00a0to\u00a0keep.'
   },
   'hero.pitchThemes': {
-    one: 'Preview the design below, then edit your site right on the page. No\u00a0code\u00a0needed, and the site is yours\u00a0to\u00a0keep.',
+    one: 'Preview {count} design from {themes} themes, then edit your site right on the page. No\u00a0code\u00a0needed, and the site is yours\u00a0to\u00a0keep.',
     other:
       'Preview any of {count} designs from {themes} themes, then edit your site right on the page. No\u00a0code\u00a0needed, and the site is yours\u00a0to\u00a0keep.'
   },

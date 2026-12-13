@@ -266,8 +266,8 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     sequence = 0;
     const { page, errors, close } = await open({ recents: [], bundled: READY, finderHidden: true });
     try {
-      // Browse themes keeps the focus a first run starts on, with the prompt under it.
-      await expect.poll(() => focused(page)).toMatch(/^Browse (all )?themes$/);
+      // The heading keeps the focus a first run starts on, with the prompt under it.
+      await expect.poll(() => focused(page)).toBe('Make your first website');
       const hero = page.locator('.hero-finder');
       await hero.waitFor();
       // The finder was hidden: its strip at the window's edge, and the hero offers the prompt in its place.
@@ -525,13 +525,13 @@ describe.skipIf(!browserInstalled)('Welcome’s design finder (#5339)', { timeou
     sequence = 0;
     const { page, errors, close } = await open({ recents: [], providers: FRESH });
     try {
-      await expect.poll(() => focused(page)).toMatch(/^Browse (all )?themes$/);
+      await expect.poll(() => focused(page)).toBe('Make your first website');
       expect(await page.locator('.hero-finder').count()).toBe(0);
       // The finder is beside the hero from the start, on the ways to set a model up, and leaves the focus where it was.
       await finder(page).getByRole('heading', { name: 'Get help choosing a design' }).waitFor();
       expect(await entry(page).count()).toBe(0);
       expect(await box(page).count()).toBe(0);
-      expect(await focused(page)).toMatch(/^Browse (all )?themes$/);
+      expect(await focused(page)).toBe('Make your first website');
       // Hidden and shown again, with no box, the finder's heading takes the focus; the hero offers no prompt meanwhile.
       await hide(page).click();
       await entry(page).waitFor();
