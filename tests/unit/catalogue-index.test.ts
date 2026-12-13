@@ -665,18 +665,16 @@ describe('discovery details (#5139)', () => {
     }
   });
 
-  it('list every picture’s smaller sizes, narrowest first and in its shape, and are refused without them or with one that isn’t (#5652)', () => {
+  it('list a picture’s smaller sizes narrowest first and in its shape, and are refused with an empty list or one that isn’t (#5652)', () => {
     const at = 'themes.0.releases.1.offers';
     const [render0, cover0] = [(i: CatalogueIndex) => newest(i).renders![0], (i: CatalogueIndex) => newest(i).covers[0]];
     const cases: [CatalogueIndex, string, RegExp][] = [
-      [edit((i) => delete (cover0(i) as Partial<CatalogueRender>).sizes), `${at}.covers.0.sizes`, /expected array/],
-      [edit((i) => delete (render0(i) as Partial<CatalogueRender>).sizes), `${at}.renders.0.sizes`, /expected array/],
       [edit((i) => (cover0(i).sizes = [])), `${at}.covers.0.sizes`, />=1 items/],
-      [edit((i) => render0(i).sizes.reverse()), `${at}.renders.0.sizes`, /not narrowest first, each width once/],
-      [edit((i) => render0(i).sizes.splice(1, 1, render0(i).sizes[0])), `${at}.renders.0.sizes`, /not narrowest first, each width once/],
+      [edit((i) => render0(i).sizes!.reverse()), `${at}.renders.0.sizes`, /not narrowest first, each width once/],
+      [edit((i) => render0(i).sizes!.splice(1, 1, render0(i).sizes![0])), `${at}.renders.0.sizes`, /not narrowest first, each width once/],
       // The full size again, or wider than it.
       [
-        edit((i) => render0(i).sizes.push(smaller(2560, 16383))),
+        edit((i) => render0(i).sizes!.push(smaller(2560, 16383))),
         `${at}.renders.0.sizes.2.width`,
         /2560 pixels wide, not narrower than the 2560/
       ],
@@ -686,12 +684,12 @@ describe('discovery details (#5139)', () => {
         /1920 pixels wide, not narrower than the 1280/
       ],
       // Less of the page than its main picture shows.
-      [edit((i) => (render0(i).sizes[0].height = 4000)), `${at}.renders.0.sizes.0.height`, /640 by 4000 pixels, not its render's shape/],
-      [edit((i) => (cover0(i).sizes[0].height = 401)), `${at}.covers.0.sizes.0.height`, /640 by 401 pixels, not its cover's shape/],
-      [edit((i) => (render0(i).sizes[0].size = CATALOGUE_PICTURE_LIMITS.bytes + 1)), `${at}.renders.0.sizes.0.size`, /<=4194304/],
-      [edit((i) => (cover0(i).sizes[0].url = 'http://themes.example.com/c.webp')), `${at}.covers.0.sizes.0.url`, /not an https URL/],
-      [edit((i) => (cover0(i).sizes[0].sha256 = 'abc')), `${at}.covers.0.sizes.0.sha256`, /pattern/],
-      [edit((i) => Object.assign(cover0(i).sizes[0], { alt: 'Home' })), `${at}.covers.0.sizes.0`, /Unrecognized key/]
+      [edit((i) => (render0(i).sizes![0].height = 4000)), `${at}.renders.0.sizes.0.height`, /640 by 4000 pixels, not its render's shape/],
+      [edit((i) => (cover0(i).sizes![0].height = 401)), `${at}.covers.0.sizes.0.height`, /640 by 401 pixels, not its cover's shape/],
+      [edit((i) => (render0(i).sizes![0].size = CATALOGUE_PICTURE_LIMITS.bytes + 1)), `${at}.renders.0.sizes.0.size`, /<=4194304/],
+      [edit((i) => (cover0(i).sizes![0].url = 'http://themes.example.com/c.webp')), `${at}.covers.0.sizes.0.url`, /not an https URL/],
+      [edit((i) => (cover0(i).sizes![0].sha256 = 'abc')), `${at}.covers.0.sizes.0.sha256`, /pattern/],
+      [edit((i) => Object.assign(cover0(i).sizes![0], { alt: 'Home' })), `${at}.covers.0.sizes.0`, /Unrecognized key/]
     ];
     for (const [i, path, why] of cases) {
       const v = refusal(verify(signedRaw(Buffer.from(canonical(i)))));
@@ -699,6 +697,20 @@ describe('discovery details (#5139)', () => {
       expect(v?.reason, path).toMatch(new RegExp(`^The theme catalog index is malformed at ${path.replace(/\./g, '\\.')}: `));
       expect(v?.reason, path).toMatch(why);
     }
+  });
+
+  it('may list a picture without smaller sizes, as a release published before them does, beside one with them (#5652)', () => {
+    const without = edit((i) => {
+      for (const t of i.themes)
+        for (const r of t.releases) for (const p of [...r.offers.covers, ...(r.offers.renders ?? [])]) delete p.sizes;
+    });
+    expect(verify(signed(without))).toMatchObject({ ok: true, index: without });
+    const mixed = edit((i) => {
+      delete i.themes[0].releases[0].offers.covers[0].sizes;
+      delete newest(i).renders![0].sizes;
+    });
+    expect(newest(mixed).covers[0].sizes).toHaveLength(1);
+    expect(verify(signed(mixed))).toMatchObject({ ok: true, index: mixed });
   });
 
   it('fit an index with twice the pictures published today, each in every size (#5652)', () => {

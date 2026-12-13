@@ -114,8 +114,8 @@ export interface ThemeCatalogue {
   checkIfDue(options?: { early?: boolean }): Promise<void>;
   /**
    * The picture with SHA-256 `sha256` among the releases the catalogue offers now, a cover (#5062) or a full-length
-   * render (#5139) in any of its sizes (#5652), as the index lists it, or null: none offered lists it, or two list it with different sizes. Never
-   * waits for the network.
+   * render (#5139) in any of its sizes (#5652), as the index lists it, or null: none offered lists it, or two list it
+   * with different sizes. Never waits for the network.
    */
   offeredPicture(sha256: string): Promise<CatalogueFile | null>;
   /** The installed themes changed: tell the editor each entry's installed state as it now is. */
@@ -172,7 +172,7 @@ export function offeredPictures(index: CatalogueIndex, app: AppCompatibility): R
   const found = new Map<string, CatalogueFile | null>();
   for (const { releases } of listedReleases(index, app))
     for (const release of releases)
-      for (const picture of [...release.offers.covers, ...(release.offers.renders ?? [])].flatMap((p) => [p, ...p.sizes])) {
+      for (const picture of [...release.offers.covers, ...(release.offers.renders ?? [])].flatMap((p) => [p, ...(p.sizes ?? [])])) {
         if (!found.has(picture.sha256)) found.set(picture.sha256, { url: picture.url, size: picture.size, sha256: picture.sha256 });
         // One picture is one size: an index that says otherwise says nothing it can be checked against.
         else if (found.get(picture.sha256)?.size !== picture.size) found.set(picture.sha256, null);

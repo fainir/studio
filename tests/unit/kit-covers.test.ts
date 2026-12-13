@@ -76,7 +76,6 @@ describe('a catalogue kit’s covers', () => {
     kit: kitId,
     url: `https://themes.example/${kitId}.${page}.${viewport}.webp`,
     size: 1000,
-    sizes: [],
     sha256: `${kitId}-${page}-${viewport}`.padEnd(64, '0')
   });
   const offers: Pick<CatalogueOffers, 'siteKits' | 'covers'> = {
@@ -291,6 +290,12 @@ describe('the widths a picture is published in (#5652)', () => {
     const shot = catalogueKitCovers(offers, 'shop')[0].desktop!;
     expect(shot.source).toEqual({ sha256: sha('c'), sizes: widths.slice(0, 2) });
     expect(pictureWidths(shot)).toEqual(widths);
+    // Published at its full size alone, that is the one width, whatever is needed.
+    const { sizes: _sizes, ...alone } = offers.covers[0];
+    const one = catalogueKitCovers({ ...offers, covers: [alone] }, 'shop')[0].desktop!;
+    expect(one.source).toEqual({ sha256: sha('c'), sizes: [] });
+    expect(pictureWidths(one)).toEqual([widths[2]]);
+    for (const need of [1, 640, 5000]) expect(pickWidth(pictureWidths(one)!, need)).toEqual(widths[2]);
     expect(pictureWidths({ source: { pack: 'shop-theme', file: 'covers/desktop.shop.start.webp' }, width: 2560 })).toBeNull();
   });
 
@@ -351,7 +356,6 @@ describe('an installed kit’s own covers (#5301)', () => {
           kit: 'shop',
           url: `https://themes.example/${page}.webp`,
           size: 1,
-          sizes: [],
           sha256: sha(page, viewport, variation)
         }))
       )
@@ -363,7 +367,6 @@ describe('an installed kit’s own covers (#5301)', () => {
         kit: 'shop',
         url: 'https://themes.example/full.webp',
         size: 1,
-        sizes: [],
         sha256: sha(page, `full-${viewport}`)
       }))
     )

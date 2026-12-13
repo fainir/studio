@@ -197,6 +197,7 @@ const picture = {
 /**
  * A picture's smaller sizes (#5652), each a file of `weight` bytes at most: narrowest first and no width twice. That
  * each is its main picture smaller (narrower, and as tall as its width makes it) is checked with the picture (offers).
+ * A picture published at its full size alone leaves them out; an empty list is refused.
  */
 const sizesOf = (weight: z.ZodNumber) =>
   z
@@ -208,7 +209,7 @@ const cover = z.strictObject({
   ...picture,
   width: z.number().int().positive().max(10000),
   height: z.number().int().positive().max(10000),
-  sizes: sizesOf(file.size)
+  sizes: sizesOf(file.size).optional()
 });
 /** A whole page (#5139): within the limits the picture fetcher reads, so the index never lists one too heavy to fetch. */
 const render = z.strictObject({
@@ -216,7 +217,7 @@ const render = z.strictObject({
   size: z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.bytes),
   width: z.number().int().positive(),
   height: z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.renderHeight),
-  sizes: sizesOf(z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.bytes))
+  sizes: sizesOf(z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.bytes)).optional()
 });
 
 const offers = z
@@ -270,7 +271,7 @@ const offers = z
         if (seen.has(at))
           problem(`is a second ${c.viewport} ${what} of that page${variation === undefined ? '' : ' in that style'}`, [list, i]);
         seen.add(at);
-        c.sizes.forEach((s, n) => {
+        c.sizes?.forEach((s, n) => {
           if (s.width >= c.width)
             problem(`is ${s.width} pixels wide, not narrower than the ${c.width} of its ${what}`, [list, i, 'sizes', n, 'width']);
           else if (s.height !== heightAtWidth(c, s.width))

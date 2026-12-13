@@ -230,9 +230,10 @@ export interface CataloguePicture extends CatalogueFile {
   height: number;
   /**
    * The same picture at each smaller width it is published in, narrowest first, at least one: each narrower than
-   * `width`, and as tall as that makes it (heightAtWidth).
+   * `width`, and as tall as that makes it (heightAtWidth). Absent when it is published at its full size alone, as every
+   * release published before pictures came in sizes is.
    */
-  sizes: CataloguePictureSize[];
+  sizes?: CataloguePictureSize[];
   alt: string;
 }
 

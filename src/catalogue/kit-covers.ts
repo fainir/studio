@@ -97,7 +97,8 @@ export function catalogueKitCovers(
     const shot = (from: readonly CataloguePicture[], viewport: CoverViewport): KitCoverShot | undefined => {
       const c = from.find((x) => x.page === p.key && x.viewport === viewport && x.variation === variation);
       if (!c) return undefined;
-      const sizes = c.sizes.map(({ sha256, width }) => ({ sha256, width }));
+      // Published at its full size alone: that is the one width there is to pick.
+      const sizes = (c.sizes ?? []).map(({ sha256, width }) => ({ sha256, width }));
       return { source: { sha256: c.sha256, sizes }, width: c.width, height: c.height, alt: c.alt };
     };
     const desktop = shot(covers, 'desktop');

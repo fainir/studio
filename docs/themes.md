@@ -750,7 +750,7 @@ optional, and an index with none of them verifies as before:
   components (shell parts aside, as Settings → Themes counts an installed theme's), page layouts and patterns, within
   the caps the release manifest sets (400, 400 and 800). Absent means unknown; a zero is a count.
 - **Full-length page renders**: a release's `offers.renders`, a list shaped like `offers.covers` (kit, page, viewport,
-  style variation when not the kit's own, URL, size, SHA-256, width, height, smaller `sizes` and alt text), at most 4,096 of them (as
+  style variation when not the kit's own, URL, size, SHA-256, width, height, smaller `sizes` when it has them and alt text), at most 4,096 of them (as
   covers, #5283), at most one of each page on each viewport in each style, each of a kit, page and style the release
   has. A page may have a cover, a render, both or neither. The limits are `CATALOGUE_PICTURE_LIMITS`
   (`src/catalogue/catalogue-index.ts`): a render is exactly as wide as its viewport's capture in pixels, twice its CSS
@@ -759,12 +759,13 @@ optional, and an index with none of them verifies as before:
   served only as one of the picture types the fetcher takes (AVIF, WebP, PNG or JPEG). Covers keep their own
   rules: a cover heavier than 4 MB still verifies, so an index that lists one still brings its revocations, and the
   fetcher refuses it when it is asked for.
-- **Smaller sizes** (#5652): every cover and every render lists `sizes`, the same picture at each smaller width it is
+- **Smaller sizes** (#5652): a cover or a render may list `sizes`, the same picture at each smaller width it is
   published in, narrowest first: each `{ url, size, sha256, width, height }`, narrower than the picture itself and as
   tall as its width makes it, to the nearest pixel (`heightAtWidth`), so it shows exactly as much of the page. At least
-  one and at most eight, no width twice, and a render's each at most 4 MB. An index that leaves them out, or lists one
-  out of order or out of shape, is refused whole, and an app from before them refuses an index that lists them. With
-  them the index holds about two and a half entries for each picture: one with twice the 5,648 pictures published in
+  one and at most eight, no width twice, and a render's each at most 4 MB. Absent, the picture is published at its full
+  size alone, and that is fetched wherever it is shown: so it is for a release published before pictures came in sizes,
+  until its theme's next one. One index can list both kinds. An empty list, or one out of order or out of shape, refuses
+  the index whole, and an app from before them refuses an index that lists any. With all of them the index holds about two and a half entries for each picture: one with twice the 5,648 pictures published in
   December 2026 still fits its limits (`CATALOGUE_INDEX_LIMITS`).
 
 The editor's catalogue view carries them as the index gives them (`ThemeCatalogueView`, below): each theme's
@@ -899,7 +900,7 @@ made at the widths in `PICTURE_WIDTHS` (`src/catalogue/content.ts`): 640 and 1,2
 are resized from the one drawing and encoded at the same quality, and a picture's file name gains its width:
 `covers/desktop.<kit>.<page>.640w.webp`, `captures/phone-style.<kit>.<page>.<variation>.390w.webp`. `covers.json` and
 `captures.json` list them under the picture's `sizes`, narrowest first, each `{ file, width, height, size, sha256 }`, and
-the catalogue's index lists each with its address. The widths are part of a picture's cache key, so changing them draws
+the catalogue's index lists each with its address, for every release built with them. The widths are part of a picture's cache key, so changing them draws
 it again. A cover carried inside a release has its one file.
 
 The editor fetches a picture at the narrowest width that fills its place in device pixels without being enlarged
@@ -908,7 +909,7 @@ draws a wider one it holds already. A gallery card up to 320 CSS pixels wide on 
 its hover swipe; the stage takes the 1,280 on a 1× display and the full size on a 2× one. A larger window or a denser
 display fetches a wider copy, which takes the old one's place once it has decoded; a smaller one changes nothing, and a
 wider copy that can't be had leaves the picture as it is. The stage fetches the first screens of a kit's other pages at
-the width it would draw them.
+the width it would draw them. A picture the index lists without sizes has the one width, so every place draws that.
 
 The pickers show a release's covers (`offers.covers`) and its full-length renders (`offers.renders`) for a detail view
 to show; the editor gets either only from the main process (#5062,

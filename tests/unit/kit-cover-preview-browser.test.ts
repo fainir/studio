@@ -130,9 +130,6 @@ const css = [
   .map((p) => readFileSync(resolve(p), 'utf8'))
   .join('\n');
 
-/** A smaller size of a picture, as the catalogue lists it (#5652). */
-type Size = { url: string; size: number; sha256: string; width: number; height: number };
-
 /** A Styled kit's cover in the kit's own style, or in `variation`. */
 const styledCover = (page: string, viewport: 'desktop' | 'phone', variation?: string) => {
   const name = ['styled', page, viewport, variation].filter(Boolean).join('-');
@@ -143,7 +140,6 @@ const styledCover = (page: string, viewport: 'desktop' | 'phone', variation?: st
     ...(variation ? { variation } : {}),
     width: viewport === 'desktop' ? 1280 : 390,
     height: viewport === 'desktop' ? 800 : 844,
-    sizes: [] as Size[],
     alt: `Styled’s ${page} page on a ${viewport}${variation ? ` in ${variation}` : ''}.`,
     url: `https://themes.example/${name}.webp`,
     size: 100,
@@ -205,7 +201,6 @@ const offers = {
     ].map(({ sha: name, ...c }) => ({
       ...c,
       kit: 'shop',
-      sizes: [] as Size[],
       url: `https://themes.example/${name}.webp`,
       size: 100,
       sha256: sha(name)
@@ -231,7 +226,6 @@ const offers = {
   ].map(({ sha: name, ...r }) => ({
     ...r,
     kit: 'shop',
-    sizes: [] as Size[],
     url: `https://themes.example/${name}.webp`,
     size: 100,
     sha256: sha(name)
@@ -274,7 +268,6 @@ function installedOffers(theme: ThemePack) {
               ...(variation ? { variation } : {}),
               width: viewport === 'desktop' ? 2560 : 780,
               height: viewport === 'desktop' ? 1600 : 1688,
-              sizes: [] as Size[],
               alt: '',
               url: `https://themes.example/${name}.webp`,
               size: 100,
@@ -912,6 +905,34 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     await context.close();
     await open({}, { cards: 'gallery', catalogue: inSizes, scale: 3 });
     await expect.poll(() => asksFor('products-desktop')).toEqual(['products-desktop-1280w']);
+  });
+
+  it('draws a picture published in sizes beside one published at its full size alone (#5652)', async () => {
+    const full = (p: { page: string }) => p.page === 'products';
+    const mixed = {
+      ...inSizes,
+      covers: inSizes.covers.map((c, i) => (full(c) ? offers.covers[i] : c)),
+      renders: inSizes.renders.map((r, i) => (full(r) ? offers.renders[i] : r))
+    };
+    const ready = [{ state: 'ready' }];
+    await open(
+      { [sha('home-desktop-1280w')]: ready, [sha('home-desktop-full-1280w')]: ready, [sha('products-desktop')]: ready },
+      { staged: true, catalogue: mixed }
+    );
+    await expect.poll(() => named('#stage .kit-stage-full')).toBe(sha('home-desktop-full-1280w'));
+    // Products is warmed, and drawn, from the one picture there is.
+    await expect.poll(() => asksFor('products-desktop')).toEqual(['products-desktop']);
+    await page.evaluate(`window.__stage({ page: 'products' })`);
+    await expect.poll(() => named('#stage .kit-stage-layer:not([data-hidden]) img')).toBe(sha('products-desktop'));
+    // However wide its place, there is nothing more to ask for.
+    await stageWide(1100);
+    await frames();
+    expect(await asksFor('products-desktop')).toEqual(['products-desktop']);
+    await context.close();
+
+    // A card, whose page is swiped through on hover, too.
+    await open({}, { cards: 'gallery', catalogue: mixed });
+    await expect.poll(() => asksFor('products-desktop')).toEqual(['products-desktop']);
   });
 
   it('asks for a wider copy only as the stage needs one, keeps the old drawn until it has come, and never goes back to a smaller (#5652)', async () => {

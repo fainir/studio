@@ -183,7 +183,6 @@ const HARBOR: ThemeCatalogueEntry = {
             ...(variation ? { variation } : {}),
             width: viewport === 'desktop' ? 1440 : 390,
             height: viewport === 'desktop' ? 900 : 844,
-            sizes: [],
             alt: `Café home on a ${viewport}${variation ? ` at ${variation}` : ''}`,
             url: `https://example.test/harbor/home-${viewport}${variation ? `-${variation}` : ''}.webp`,
             sha256: HASH(10 + v * 2 + s),
