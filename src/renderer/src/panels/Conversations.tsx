@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import type { Conversation, ConversationSummary, RunState } from '@shared/api';
 import { cleanTitle, TITLE_MAX } from '@shared/conversations';
+import { branchReadNote } from '../lib/canvas-branch';
 import {
   addSection,
   arrange,
@@ -79,6 +80,8 @@ import {
   shownTitle
 } from '../lib/conversation-edits';
 import { activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../lib/conversations';
+import { hasChatDraft } from '../lib/chatDrafts';
+import { queueLabel } from '../lib/chatQueue';
 import { isImeComposing } from '../lib/ime';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { plural } from '../lib/storage';
@@ -88,6 +91,17 @@ import { lineageNote } from '../lib/branch-tree';
 import { familyOf, hasBranches } from '../lib/design-variations';
 import { DesignGlance, designSummary } from '../components/DesignGlance';
 import { BlockedNote, BlockedStatus, aiRunning } from '../components/BlockedNote';
+
+function UnsentBadges({ id }: { id: string }) {
+  const draft = useStore((s) => hasChatDraft(s, id));
+  const queued = useStore((s) => queueLabel(s.chatQueue, id));
+  return (
+    <>
+      {draft && <span className="badge">Draft</span>}
+      {queued && <span className="badge">{queued}</span>}
+    </>
+  );
+}
 
 /** The conversations as main lists them, how the author organized them, and the revision that organization was read at. */
 export interface ConversationListing {
@@ -198,6 +212,7 @@ export function ConversationsModal({
   const openFamily = useStore((s) => (s.conversation ? familyOf(s.conversation) : null));
   const unread = useStore((s) => s.chatUnread);
   const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
+  const readNote = useStore((s) => branchReadNote(s.snapshot));
   const runStatus = useStore((s) => s.runStatus);
   // Every request in the project, going or waiting its turn (#5169): each row shows its own thread's.
   const runs = useStore((s) => s.aiRuns ?? NO_RUNS);
@@ -385,6 +400,7 @@ export function ConversationsModal({
   /** Focus after a row has gone: the next row's Open, else the last one's, else the search field. */
   const focusRow = (index: number) =>
     requestAnimationFrame(() => {
+      if (document.activeElement === searchRef.current) return;
       const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>('.conversation-open');
       const target = buttons?.length ? buttons[Math.min(index, buttons.length - 1)] : searchRef.current;
       target?.focus();
@@ -392,6 +408,9 @@ export function ConversationsModal({
   /** Back to a row's action once it has moved or redrawn: the search field when it is no longer listed. */
   const focusAction = (id: string, col: Col, scroll = false) =>
     requestAnimationFrame(() => {
+      // The author may already be typing a new search after pressing Open or Compare. Only explicit
+      // navigation (Ctrl+Tab or moving a row) should take the keyboard back out of the search field.
+      if (!scroll && document.activeElement === searchRef.current) return;
       const row = listRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
       const button =
         row?.querySelector<HTMLButtonElement>(`button[data-col="${col}"]`) ?? row?.querySelector<HTMLButtonElement>('button[data-col]');
@@ -635,7 +654,7 @@ export function ConversationsModal({
     const hidden = new Set(showArchived ? [] : org.archived);
     const r = stepConversation(org, items, c.id, delta, hidden);
     if (!r && rows.find((x) => x.c.id === c.id)?.depth)
-      return setMoved(`It’s already the ${delta < 0 ? 'first' : 'last'} branch listed under the conversation it was forked from.`);
+      return setMoved(`It’s already the ${delta < 0 ? 'first' : 'last'} branch listed under its parent chat.`);
     if (!r) return setMoved(delta < 0 ? 'It’s already at the top.' : 'It’s already at the bottom.');
     placed(r.org, c, r.to, col);
   };
@@ -840,7 +859,9 @@ export function ConversationsModal({
 
   /** Whether Compare on `c` shows the family on screen now, with nothing opened first. */
   const comparesHere = (c: ConversationSummary) => openFamily === familyOf(c);
-  const compareOpens = 'Opens this conversation, putting its design on the canvas, then compares its family’s branches side by side';
+  const compareOpens = readNote
+    ? 'Opens this conversation and compares its family’s branches side by side without replacing the current design'
+    : 'Opens this conversation, putting its design on the canvas, then compares its family’s branches side by side';
 
   const renderRow = ({ c, match, index, pinned, archived, depth }: ArrangedRow & { index: number }, g: ArrangedGroup) => {
     const editing = renaming?.id === c.id;
@@ -869,7 +890,8 @@ export function ConversationsModal({
     // or says it has none yet.
     const showFirst = !shown && !fork && first && flat(first) !== c.title && (editing || titleText === c.title);
     const ownFirst = !shown && fork && own[0] && (editing || flat(own[0]) !== c.title) ? own[0] : null;
-    const noneOwn = !shown && fork && !own.length;
+    const requests = plural(own.length, 'request', 'requests');
+    const requestCount = fork ? (own.length ? `${requests} in this branch` : 'No requests in this branch yet') : requests;
     // The row's controls are described by what tells it apart: its request and when it was last used.
     const about = `${ids}-${index}`;
     const errorId = `${ids}-${index}-error`;
@@ -979,13 +1001,10 @@ export function ConversationsModal({
               <span className="conversation-prompt" data-testid="conversation-own-prompt">
                 {ownFirst}
               </span>
-            ) : noneOwn ? (
-              <span className="conversation-prompt conversation-no-prompt" data-testid="conversation-own-prompt">
-                No requests since it was forked
-              </span>
             ) : null}
             <span className="conversation-meta">
               {current && <span className="badge accent">Current</span>}
+              <UnsentBadges id={c.id} />
               {editing && status}
               {pinned && (
                 <span className="badge" data-testid="conversation-pinned">
@@ -1004,8 +1023,7 @@ export function ConversationsModal({
               )}
 
               <span>
-                {fork ? `${plural(own.length, 'request', 'requests')} since the fork` : plural(c.prompts.length, 'request', 'requests')},
-                last active{' '}
+                {requestCount}, last active{' '}
                 <Tooltip label={fullWhen(c.updatedAt)}>
                   <time dateTime={c.updatedAt}>{activityPhrase(c.updatedAt)}</time>
                 </Tooltip>
@@ -1326,7 +1344,7 @@ export function ConversationsModal({
         {/* What opening a branch does beyond the chat (#5433), said before it is done, by Open or by Ctrl+Tab. */}
         {(branchedFamilies.size > 0 || items.some((c) => !!c.lineage)) && (
           <p className="muted conversation-canvas-note" id={canvasNote} data-testid="conversation-canvas-note">
-            {branchCanvasNote()}
+            {readNote ?? branchCanvasNote()}
           </p>
         )}
         {!items.length || (narrowed && !found) || allArchived ? (

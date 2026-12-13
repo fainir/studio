@@ -26,8 +26,12 @@ import {
   lastSentText,
   pastedImageFiles,
   cleanDrafts,
+  cleanDraftSettings,
+  moveDraftSettings,
+  withDraftSettings,
   cleanImages,
   draftFor,
+  hasChatDraft,
   imagesFor,
   moveDraft,
   moveImages,
@@ -42,6 +46,31 @@ import {
 } from '../../src/renderer/src/lib/chatDrafts';
 
 describe('drafts per conversation', () => {
+  it('offers New for drafts with words or any attachment, leaving a blank chat alone', () => {
+    const blank = {
+      chatDrafts: { c_a: '  ', c_b: 'Other' },
+      chatImages: {},
+      chatTextFiles: {},
+      chatScreenshots: {},
+      chatCopiedComponent: {}
+    };
+    expect(hasChatDraft(blank, 'c_a')).toBe(false);
+    expect(hasChatDraft(blank, 'c_b')).toBe(true);
+    expect(hasChatDraft({ ...blank, chatImages: { c_a: ['a_pic'] } }, 'c_a')).toBe(true);
+    expect(hasChatDraft({ ...blank, chatCopiedComponent: { c_a: { definitionId: 'card' } } }, 'c_a')).toBe(true);
+    expect(hasChatDraft({ ...blank, chatTextFiles: { c_a: [{ id: 'tf_notes', name: 'notes.txt', text: 'Notes' }] } }, 'c_a')).toBe(true);
+    const shot = {
+      id: 's_12345678',
+      mediaType: 'image/png',
+      width: 50,
+      height: 30,
+      viewport: { width: 1280, height: 800, breakpoint: 'desktop' },
+      region: { x: 0, y: 0, width: 50, height: 30 },
+      capturedAt: '2026-11-24T00:00:00.000Z'
+    } as const;
+    expect(hasChatDraft({ ...blank, chatScreenshots: { c_a: [shot] } }, 'c_a')).toBe(true);
+  });
+
   it('a new conversation starts empty, and returning to the first restores its draft', () => {
     let drafts: ChatDrafts = {};
     drafts = withDraft(drafts, 'c_home', 'Add another photo here');
@@ -144,6 +173,62 @@ describe('saving the composer state', () => {
     expect(chatStatePatch({ ...before, grants }, { ...st(null, {}, null), grants: {} })).toBeNull();
     expect(cleanGrants({ c_a: true, c_b: 'yes', 'not-an-id': true, c_c: false })).toEqual({ c_a: true });
     for (const raw of [undefined, null, ['c_a'], 'c_a']) expect(cleanGrants(raw)).toEqual({});
+  });
+
+  it('keeps a selection with an edit, never widens a broken one to its page and forgets it for a question', () => {
+    const target = {
+      key: 'selection',
+      label: 'Heading',
+      pageId: 'pg_home',
+      selection: { owner: { kind: 'page', id: 'pg_home' }, instancePath: ['n_hero'], nodeId: 'heading', partId: 'heading' }
+    };
+    const saved = cleanDraftSettings({
+      c_a: { mode: 'edit', target },
+      c_b: { mode: 'edit', target: { ...target, selection: { nodeId: 'heading' } } },
+      c_c: { mode: 'ask', target }
+    });
+    expect(saved).toEqual({
+      c_a: { mode: 'edit', target },
+      c_b: { mode: 'edit', target: { key: 'selection', label: 'Heading' } },
+      c_c: { mode: 'ask' }
+    });
+    const narrowed = withDraftSettings(saved, 'c_a', { mode: 'edit', pageOnly: true });
+    expect(moveDraftSettings(narrowed, 'c_a', 'c_next').c_next.target).toEqual(target);
+    expect(withDraftSettings(narrowed, 'c_a', { mode: 'ask' }).c_a).toEqual({ mode: 'ask' });
+  });
+
+  it('keeps the original design with an unsent edit, even when its chat changes IDs', () => {
+    const target = { key: 'original', label: 'Home', designId: 'c_blue' };
+    const saved = cleanDraftSettings({
+      c_a: { mode: 'edit', target },
+      c_b: { mode: 'edit', target: { ...target, designId: 'invalid' } }
+    });
+    expect(moveDraftSettings(saved, 'c_a', 'c_fresh').c_fresh.target).toEqual(target);
+    expect(saved.c_b.target).toEqual({ key: 'original', label: 'Home' });
+  });
+
+  it('keeps the mode on a moved draft, saves a changed mode alone and rejects invalid workspace entries', () => {
+    const preferences = cleanDraftSettings({
+      c_a: { mode: 'ask' },
+      c_b: { mode: 'edit' },
+      c_odd: { mode: 'admin' },
+      'bad id': 'edit',
+      ['__proto__']: 'ask'
+    });
+    expect(preferences).toEqual({ c_a: { mode: 'ask' }, c_b: { mode: 'edit' } });
+    expect(cleanDraftSettings(['edit'])).toEqual({});
+    expect(withDraftSettings(preferences, 'c_a', { mode: 'ask' })).toBe(preferences);
+    expect(moveDraftSettings(preferences, 'c_unknown', 'c_c')).toBe(preferences);
+    const moved = moveDraftSettings(preferences, 'c_a', 'c_c');
+    expect(moved).toEqual({ c_b: { mode: 'edit' }, c_c: { mode: 'ask' } });
+    expect(withDraftSettings(moved, 'c_c')).toEqual({ c_b: { mode: 'edit' } });
+    const base = st('project', { c_a: 'Advice' }, 'c_a');
+    const edit = withDraftSettings(preferences, 'c_a', { mode: 'edit' });
+    expect(chatStatePatch({ ...base, preferences }, { ...base, preferences: edit })).toEqual({
+      key: 'project',
+      patch: { chatDraftSettings: edit }
+    });
+    expect(chatStatePatch({ ...base, preferences }, { ...base, preferences: edit, key: 'other' })).toBeNull();
   });
 
   it('saves nothing when a project’s own state is loaded, or the project is left', () => {

@@ -1,5 +1,5 @@
-import { useEffect, useId, useReducer, useRef, useState } from 'react';
-import { Check, ChevronRight, RotateCcw, SquareArrowOutUpRight } from 'lucide-react';
+import { useEffect, useId, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Check, ChevronRight, RotateCcw } from 'lucide-react';
 import type { AiTurnChanges, AiTurnRow, ChatChange, ProjectSnapshot } from '@shared/api';
 import type { ApplyResult } from '@shared/ops';
 import { itemsUndone } from '@shared/turns';
@@ -90,6 +90,7 @@ export function TurnChanges({
   changes,
   conflicted,
   latest,
+  sourceNote,
   onUndoTurn,
   onReview
 }: {
@@ -103,12 +104,15 @@ export function TurnChanges({
   conflicted: boolean;
   /** Undo all on a turn that is History's newest step: History's own Undo, which Redo puts back. */
   latest: boolean;
+  /** Another design owns this turn. Show the diff and where it came from, without controls for changing it here. */
+  sourceNote?: ReactNode;
   onUndoTurn: () => void;
   onReview: (entryId: string, items?: string[]) => void;
 }) {
   const got = useTurnChanges(entryId, workspaceKey);
   const history = useStore((s) => s.snapshot?.history);
-  const ask = useStore((s) => !!s.settings?.ai.askToKeepChanges);
+  const canChange = useStore((s) => !s.snapshot?.readOnly) && !sourceNote;
+  const ask = useStore((s) => !!s.settings?.ai.askToKeepChanges) && !sourceNote;
   // The host's alone: a guest's grant may not reach every change, and History is the host's.
   const locked = useStore((s) => !s.snapshot || s.snapshot.aiBusy || !!s.snapshot.readOnly || isRemoteShell(s));
   const [busy, setBusy] = useState(false);
@@ -196,7 +200,7 @@ export function TurnChanges({
           {rows ? `${rows.length} ${rows.length === 1 ? 'change' : 'changes'}${conflicted && !ask ? ' kept' : ''}` : label}
         </span>
         {counts && <Counts counts={counts} />}
-        {(!rows || left.length > 0) && (
+        {canChange && (!rows || left.length > 0) && (
           <span className="turn-changes-actions">
             {ask && pending.length > 0 && (
               <button className="btn btn-sm" disabled={off} onClick={() => void keep(pending, true)}>
@@ -219,6 +223,8 @@ export function TurnChanges({
               key={row.key}
               row={row}
               standing={standing(row)}
+              elsewhere={!!sourceNote}
+              canChange={canChange}
               target={rowTarget(row, changes)}
               whole={!!row.wholeTurn}
               off={off}
@@ -228,6 +234,11 @@ export function TurnChanges({
             />
           ))}
         </ul>
+      )}
+      {sourceNote && (
+        <p className="result-hint" data-turn-original>
+          {sourceNote}
+        </p>
       )}
       <span className="sr-only" role="status">
         {said}
@@ -253,6 +264,8 @@ function Counts({ counts }: { counts: LineCounts }) {
 function TurnRow({
   row,
   standing,
+  elsewhere,
+  canChange,
   target,
   whole,
   off,
@@ -262,6 +275,8 @@ function TurnRow({
 }: {
   row: AiTurnRow;
   standing: RowStanding;
+  elsewhere: boolean;
+  canChange: boolean;
   target: ChatChange | undefined;
   /** It goes back only with the whole turn. */
   whole: boolean;
@@ -286,30 +301,29 @@ function TurnRow({
           {/* Spaces between the parts keep the button's name in words; the row's layout spaces them on screen. */}
           <ChevronRight className="caret" aria-hidden="true" />
           <span className="turn-row-name">{row.name}</span> <span className="turn-row-kind">{rowKindText(row)}</span>{' '}
-          <Counts counts={rowCounts(row)} />
+          <Counts counts={rowCounts(row)} />{' '}
+          {/* Where the change stands is plain status, the neutral badge: green is the shared header and footer's. */}
+          {!elsewhere &&
+            (standing !== 'pending' ? (
+              <span className="badge turn-row-state">{STANDING_LABEL[standing]}</span>
+            ) : (
+              <span className="sr-only">{STANDING_LABEL[standing]}</span>
+            ))}
         </button>
         <span className="turn-row-actions">
-          {/* Where the change stands is plain status, the neutral badge: green is the shared header and footer's. */}
-          {standing !== 'pending' ? (
-            <span className="badge turn-row-state">{STANDING_LABEL[standing]}</span>
-          ) : (
-            <span className="sr-only">{STANDING_LABEL[standing]}</span>
-          )}
           {!gone && target && canOpen(target) && (
-            <Tooltip label="Open">
-              <button className="btn btn-sm btn-ghost" aria-label={`Open ${row.name}`} onClick={() => openChange(target)}>
-                <SquareArrowOutUpRight aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <button className="btn btn-sm turn-row-open" aria-label={`Open ${row.name}`} onClick={() => openChange(target)}>
+              Open
+            </button>
           )}
-          {standing === 'pending' && (
+          {canChange && standing === 'pending' && (
             <button className="btn btn-sm" disabled={off} aria-label={`Keep ${row.name}`} onClick={onKeep}>
               Keep
             </button>
           )}
-          {!gone && (
+          {canChange && !gone && (
             <Tooltip state={whole ? 'Goes back only with the whole turn: opens the review in History.' : undefined}>
-              <button className="btn btn-sm" disabled={off} aria-label={`Undo ${row.name}`} onClick={onUndo}>
+              <button className="btn btn-sm btn-ghost" disabled={off} aria-label={`Undo ${row.name}`} onClick={onUndo}>
                 Undo
               </button>
             </Tooltip>

@@ -47,6 +47,15 @@ const lockByAnother = (dir) =>
   );
 
 const { app, win, errors } = await launch(WORK);
+// Ask mode can read a locked project. It needs no real provider for the controls below, and nothing is sent.
+await win.evaluate(() => window.builder.ai.setKey('openai', 'sk-e2e-placeholder-never-sent'));
+await win.reload();
+await win.waitForSelector('.welcome');
+const showChat = async () => {
+  const rail = win.locator('.rail-right [data-rail="ai"]');
+  if ((await rail.getAttribute('aria-pressed')) !== 'true') await rail.click();
+  await win.locator('.chat').waitFor();
+};
 
 step('create a project and run its preview once, so its website tools are in place');
 await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
@@ -86,6 +95,14 @@ const frame = await waitForPreview();
 console.log('read-only preview ready in', Date.now() - t0, 'ms');
 assert.match(await frame.locator('h1').first().innerText(), /\S/, 'the page has its heading');
 assert.equal(stages().length, 1, 'the preview runs from one private copy');
+
+step('the chat offers questions alone and explains the read-only project');
+await showChat();
+await win.locator('.composer').getByText('Ask only', { exact: true }).waitFor();
+assert.equal(await win.locator('.composer textarea').getAttribute('placeholder'), 'What would you like to know?');
+assert.match(await win.locator('.chat-empty-head').innerText(), /open read-only/);
+assert.equal(await win.locator('.chat').getByRole('button', { name: 'Switch to Edit' }).count(), 0);
+assert.equal(await win.locator('.composer-variations').count(), 0);
 
 step('exports and Duplicate are refused');
 for (const [what, call, dest] of [
@@ -138,6 +155,9 @@ writeFileSync(lockPath, JSON.stringify({ ...themeLock, theme: { ...themeLock.the
 before = snapshotTree(dir);
 await openReadOnly(false);
 await win.getByRole('heading', { name: 'Preview unavailable' }).waitFor({ timeout: 30000 });
+await showChat();
+await win.getByRole('heading', { name: 'AI requests unavailable' }).waitFor();
+assert.equal(await win.locator('.composer, .suggestions').count(), 0);
 await win.waitForTimeout(3000);
 assert.equal(await win.getByRole('button', { name: /Try again|Start preview/ }).count(), 0, 'there is nothing to retry');
 assert.equal(await win.locator('.frame-box iframe').count(), 0, 'no preview frame');

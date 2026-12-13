@@ -672,12 +672,33 @@ describe('managing conversations (#235)', () => {
     await env.ask('And a footer');
     expect(env.stored(open)).toMatchObject({ title: 'About page', named: true });
     expect(env.stored(open).messages).toHaveLength(4);
-    // A new conversation named before its first message keeps the name once that message is sent.
+  });
+
+  it('keeps an explicitly named chat across a switch and a restart, even before its first message', async () => {
+    const env = await setup();
     const fresh = await env.orch.newConversation();
-    await env.orch.renameConversation(fresh.id, 'Footer ideas');
     expect(existsSync(env.file(fresh.id))).toBe(false);
-    await env.ask('Suggest footer links');
+    await env.orch.renameConversation(fresh.id, 'Footer ideas');
+    expect(env.stored(fresh.id)).toMatchObject({ id: fresh.id, title: 'Footer ideas', named: true, messages: [] });
+    const other = await env.orch.newConversation();
+    expect((await env.orch.loadConversations()).list.map((c) => c.id)).toEqual([fresh.id]);
+    expect(existsSync(env.file(other.id))).toBe(false);
+    const restarted = env.make();
+    expect((await restarted.loadConversations()).active).toMatchObject({ id: fresh.id, title: 'Footer ideas', messages: [] });
+    await env.ask('Suggest footer links', restarted);
     expect(env.stored(fresh.id)).toMatchObject({ title: 'Footer ideas', named: true });
+  });
+
+  it('saves the name even when a new chat is opened while the first rename waits to write', async () => {
+    const env = await setup();
+    const fresh = await env.orch.newConversation();
+    const release = hold(env.orch);
+    const renamed = env.orch.renameConversation(fresh.id, 'Early ideas');
+    const next = await env.orch.newConversation();
+    release();
+    await renamed;
+    expect((await env.orch.loadConversations()).active.id).toBe(next.id);
+    expect(await env.orch.openConversation(fresh.id)).toMatchObject({ id: fresh.id, title: 'Early ideas', named: true, messages: [] });
   });
 
   it('a delete queued behind a transcript write lands after it, so the deleted file never comes back', async () => {
@@ -1511,6 +1532,25 @@ describe('forking a conversation (#5166)', () => {
     return c;
   };
 
+  it('gives branches distinct names even when created together, after reopening and after renaming', async () => {
+    const env = await setup();
+    env.write(three('c_parent'));
+    const parent = 'Make a launch checklist';
+    await env.orch.loadConversations();
+    const [first, second] = await Promise.all([env.orch.forkConversation('c_parent'), env.orch.forkConversation('c_parent')]);
+    expect(first.title).toBe(`Branch of ${parent}`);
+    expect(second.title).toBe(`Branch 2 of ${parent}`);
+
+    const reopened = env.make();
+    const child = await reopened.forkConversation(second.id);
+    expect(child.title).toBe(`Branch 3 of ${parent}`);
+    expect(child.lineage?.parentTitle).toBe(second.title);
+    await reopened.renameConversation(second.id, 'Coastal');
+    expect((await reopened.forkConversation('c_parent', { title: '   ' })).title).toBe(second.title);
+    await reopened.deleteConversation(first.id);
+    expect((await reopened.forkConversation('c_parent')).title).toBe(first.title);
+  });
+
   it('forks from the latest settled reply: saved at once, with where it came from, and nothing opened', async () => {
     const env = await setup();
     env.write(three('c_parent'));
@@ -1526,7 +1566,7 @@ describe('forking a conversation (#5166)', () => {
     expect(env.stored(fork.id)).toEqual(saved);
     expect(designState).toEqual({ baseStateRef: expect.stringMatching(/^[a-f0-9]{64}$/), headStateRef: designState?.baseStateRef });
     expect(fork.messages).toEqual(env.stored('c_parent').messages);
-    expect(fork.title).toBe('Fork of Make a launch checklist');
+    expect(fork.title).toBe('Branch of Make a launch checklist');
     expect(Date.parse(fork.createdAt)).toBeGreaterThan(Date.parse('2026-11-23T09:00:00.000Z'));
     expect(fork.lineage).toEqual({
       rootId: 'c_parent',
@@ -1547,7 +1587,7 @@ describe('forking a conversation (#5166)', () => {
     await env.orch.openConversation(fork.id);
     await env.ask('Try a darker palette');
     expect(env.stored(fork.id).messages).toHaveLength(8);
-    expect(env.stored(fork.id)).toMatchObject({ title: 'Fork of Make a launch checklist', lineage: fork.lineage });
+    expect(env.stored(fork.id)).toMatchObject({ title: 'Branch of Make a launch checklist', lineage: fork.lineage });
     expect(readFileSync(env.file('c_parent'), 'utf8')).toBe(parent);
   });
 
@@ -1561,7 +1601,9 @@ describe('forking a conversation (#5166)', () => {
     expect(second.messages).toHaveLength(4);
     expect(second.lineage).toMatchObject({ throughMessageId: 'm_c_parenta1', turnNumber: 2 });
 
-    await expect(env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parentu1' })).rejects.toThrow(/not from a request/);
+    await expect(env.orch.forkConversation('c_parent', { throughMessageId: 'm_c_parentu1' })).rejects.toThrow(
+      'Choose Branch under a finished reply from the assistant.'
+    );
     await expect(env.orch.forkConversation('c_parent', { throughMessageId: 'm_nope' })).rejects.toThrow(/no longer in the conversation/);
     await expect(env.orch.forkConversation('c_parent', { title: 'x'.repeat(TITLE_MAX + 1) })).rejects.toThrow(/up to 80 characters/);
     await expect(env.orch.forkConversation('c_missing')).rejects.toThrow(/Unknown conversation/);
@@ -1674,7 +1716,7 @@ describe('forking a conversation (#5166)', () => {
       await expect(renaming).rejects.toThrow(/disk full/);
       const fork = await forking;
       expect(fork.lineage?.parentTitle).toBe('Make a launch checklist');
-      expect(fork.title).toBe('Fork of Make a launch checklist');
+      expect(fork.title).toBe('Branch of Make a launch checklist');
     } finally {
       spy.mockRestore();
     }
@@ -2093,7 +2135,7 @@ describe('forking a conversation (#5166)', () => {
       expect(Object.keys(history(env.dir).branches!)).toEqual(['c_parent']);
       current = false;
       release();
-      await expect(forking).rejects.toThrow(/not forked/);
+      await expect(forking).rejects.toThrow('The project changed, so no branch was created.');
       await until(() => history(env.dir).branches === undefined, 'the branch to be let go');
     });
   });
@@ -2144,6 +2186,24 @@ describe('forking a conversation (#5166)', () => {
       const twin = await env.orch.forkConversation(env.parent);
       expect((await env.orch.openConversation(twin.id)).checkout).toBeUndefined();
       expect(env.session.revision).toBe(revision);
+    });
+
+    it('keeps the design on its branch when returning to a named chat before its first request', async () => {
+      const env = await diverged();
+      const { id } = await env.orch.newConversation();
+      await env.orch.renameConversation(id, 'Header ideas');
+      await env.orch.openConversation(env.fork);
+      expect(env.session.branchNow()).toBe(env.fork);
+      expect(await env.orch.openConversation(id)).toMatchObject({ id, title: 'Header ideas', messages: [] });
+      expect(env.session.branchNow()).toBe(env.fork);
+      await rename(env, 'Still on the fork');
+      await env.orch.openConversation(env.parent);
+      await env.orch.openConversation(env.fork);
+      expect(env.session.state.site.name).toBe('Still on the fork');
+      await env.orch.openConversation(id);
+      expect(await env.orch.send('Make it bold', env.ctx, id)).toMatchObject({ ok: true });
+      await until(() => !env.orch.busy, 'the first request to finish');
+      expect(env.session.branchNow()).toBe(id);
     });
 
     it('opens another conversation to be read while a request holds the site, and loads it once the request has ended', async () => {

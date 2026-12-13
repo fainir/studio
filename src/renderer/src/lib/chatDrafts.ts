@@ -1,10 +1,11 @@
 import { MAX_CHAT_SCREENSHOTS, readScreenshots, type ChatScreenshot } from '@shared/chat-screenshots';
-import type { ChatImageRef, ChatTextFile, LocalWorkspaceState } from '@shared/api';
+import type { ChatDraftTarget, ChatImageRef, ChatTextFile, LocalWorkspaceState } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { documentFormat, documentTypeLabel } from '@shared/document-files';
 import { filesBytes, MAX_TEXT_FILES, readTextFile, textFileName, textFileRoom, textFileRoomNote } from '@shared/chat-text-files';
 import { newId } from '@shared/ids';
 import { plural } from './storage';
+import { readPageRef } from './page-place';
 
 /**
  * A library record as a message attaches it (#1924): an image, a downloadable document with what it is ("PDF"), or a
@@ -48,6 +49,48 @@ export const isDroppedDocument = (path: string): boolean => {
  */
 export type ChatDrafts = Record<string, string>;
 
+export type ChatDraftSettings = NonNullable<LocalWorkspaceState['chatDraftSettings']>;
+
+function savedTarget(raw: unknown): ChatDraftTarget | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { key, label, designId, pageId, selection } = raw as Record<string, unknown>;
+  if (typeof key !== 'string' || !key || typeof label !== 'string' || !label) return null;
+  const base = { key, label, ...(typeof designId === 'string' && /^c_[a-z0-9]+$/.test(designId) ? { designId } : {}) };
+  if (typeof pageId !== 'string' || !pageId) return base;
+  if (selection === undefined) return { ...base, pageId };
+  // A broken reference can still explain the change, but must never turn into a return to the whole page.
+  const ref = readPageRef(selection);
+  return ref ? { ...base, pageId, selection: ref } : base;
+}
+
+/** A stored draft may narrow the next message, never grant access to the whole site. */
+export function cleanDraftSettings(raw: unknown): ChatDraftSettings {
+  const out: ChatDraftSettings = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, value] of Object.entries(raw)) {
+    if (!/^c_[a-z0-9]+$/.test(id) || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const { mode, pageOnly, target } = value as Record<string, unknown>;
+    const kept = mode === 'edit' && savedTarget(target);
+    if (mode === 'ask' || mode === 'edit')
+      out[id] = { mode, ...(pageOnly === true ? { pageOnly: true } : {}), ...(kept ? { target: kept } : {}) };
+  }
+  return out;
+}
+
+/** Keep the draft's settings with its text and attachments and forget them when the last of them goes. */
+export function withDraftSettings(preferences: ChatDraftSettings, id: string, next?: ChatDraftSettings[string]): ChatDraftSettings {
+  const prev = preferences[id];
+  if (next?.mode === 'edit' && !next.target && prev?.target) next = { ...next, target: prev.target };
+  if (prev?.mode === next?.mode && prev?.pageOnly === next?.pageOnly && prev?.target === next?.target) return preferences;
+  if (next) return { ...preferences, [id]: next };
+  const { [id]: _drop, ...rest } = preferences;
+  return rest;
+}
+
+export function moveDraftSettings(preferences: ChatDraftSettings, from: string, to: string): ChatDraftSettings {
+  return from === to || !preferences[from] ? preferences : withDraftSettings(withDraftSettings(preferences, from), to, preferences[from]);
+}
+
 /** The unsent message for a conversation: '' when it has none, or before any conversation is shown. */
 export function draftFor(drafts: ChatDrafts, conversationId: string | null | undefined): string {
   return (conversationId && Object.hasOwn(drafts, conversationId) && drafts[conversationId]) || '';
@@ -84,8 +127,30 @@ export function moveDraft(drafts: ChatDrafts, from: string, to: string): ChatDra
   return withDraft(withDraft(drafts, to, draftFor(drafts, from)), from, '');
 }
 
+interface DraftState {
+  chatDrafts: ChatDrafts;
+  chatImages: ChatImages;
+  chatTextFiles: ChatTextFiles;
+  chatCopiedComponent: Record<string, unknown>;
+  chatScreenshots: ChatScreenshots;
+}
+
+function attachmentCount(s: DraftState, id: string): number {
+  return (
+    imagesFor(s.chatImages, id).length +
+    textFilesFor(s.chatTextFiles, id).length +
+    screenshotsFor(s.chatScreenshots, id).length +
+    (Object.hasOwn(s.chatCopiedComponent, id) ? 1 : 0)
+  );
+}
+
+/** A draft can be just an attachment. Use the same test for starting a chat, listing drafts and warning on deletion. */
+export function hasChatDraft(s: DraftState, id: string): boolean {
+  return !!(draftFor(s.chatDrafts, id).trim() || attachmentCount(s, id));
+}
+
 /**
- * Drafts written in a new conversation that was left before anything was sent. Such a conversation is never saved,
+ * Drafts written in an unnamed new conversation that was left before anything was sent. Such a conversation is never saved,
  * so these are listed with the earlier conversations, where the draft can be picked up again.
  */
 export function unsentDrafts(
@@ -103,11 +168,13 @@ export function unsentDrafts(
   const ids = [
     ...new Set([...Object.keys(drafts), ...Object.keys(images), ...Object.keys(files), ...Object.keys(copies), ...Object.keys(shots)])
   ];
-  const attached = (id: string) =>
-    imagesFor(images, id).length + textFilesFor(files, id).length + (Object.hasOwn(copies, id) ? 1 : 0) + screenshotsFor(shots, id).length;
-  return ids
-    .filter((id) => id !== openId && !saved.has(id) && (draftFor(drafts, id).trim() || attached(id)))
-    .map((id) => ({ id, text: draftFor(drafts, id), ...(attached(id) ? { images: attached(id) } : {}) }));
+  const state = { chatDrafts: drafts, chatImages: images, chatTextFiles: files, chatCopiedComponent: copies, chatScreenshots: shots };
+  return ids.flatMap((id) => {
+    if (id === openId || saved.has(id)) return [];
+    const text = draftFor(drafts, id);
+    const count = attachmentCount(state, id);
+    return text.trim() || count ? [{ id, text, ...(count ? { images: count } : {}) }] : [];
+  });
 }
 
 /** Drafts read from a workspace file: only non-empty text keyed by a conversation ID survives. */
@@ -161,6 +228,7 @@ export interface ChatPersistState {
   /** The opening of the project (its snapshot's workspaceKey), or null when none is open. */
   key: string | null;
   drafts: ChatDrafts;
+  preferences?: ChatDraftSettings;
   /** The images attached to those drafts. */
   images?: ChatImages;
   /** The text files attached to those drafts (#1925). */
@@ -180,6 +248,7 @@ export function chatStatePatch(prev: ChatPersistState, next: ChatPersistState): 
   if (!next.key || next.key !== prev.key) return null;
   const patch: LocalWorkspaceState = {};
   if (next.drafts !== prev.drafts) patch.chatDrafts = next.drafts;
+  if (next.preferences && next.preferences !== prev.preferences) patch.chatDraftSettings = next.preferences;
   if (next.images && next.images !== prev.images) patch.chatImages = next.images;
   if (next.files && next.files !== prev.files) patch.chatTextFiles = next.files;
   if (next.shots && next.shots !== prev.shots) patch.chatScreenshots = next.shots;

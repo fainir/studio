@@ -7,7 +7,7 @@ import { bridge } from './state.js';
 import { inFront } from './header.js';
 import { anchorOf, ownBoxOf, emptyArea, findAll, headerBoxes, rectOf, sameDesc, selectedTexts, send } from './dom.js';
 import { placeGhost } from './ghost.js';
-import { handlePartsReport, layoutReport, spacingOf } from './spacing.js';
+import { handlePartsReport, handleRowsReport, layoutReport, spacingOf } from './spacing.js';
 import { marginCollapse } from './collapse.js';
 import { keepInView, sampleSelection } from './keep-in-view.js';
 import { nearbyBoxes, ownBoxes } from './nearby.js';
@@ -215,6 +215,11 @@ export function sendRects() {
     bridge.mode === 'edit' && bridge.selected && bridge.handleParts.length && bridge.selected.slot === undefined
       ? handlePartsReport(bridge.selected, bridge.handleParts)
       : null;
+  // The rows the selected placement's splits between two repeated parts stand in, one item's each.
+  const handleRows =
+    bridge.mode === 'edit' && bridge.selected && bridge.handleRows.length && bridge.selected.slot === undefined
+      ? handleRowsReport(bridge.selected, bridge.handleRows)
+      : null;
   // The query container around the selection, for the Style section's container widths: while editing, for an element
   // (not a placement's empty slot).
   const queryWidth = bridge.mode === 'edit' && first >= 0 && bridge.selected.slot === undefined ? queryWidthOf(selEls[first]) : undefined;
@@ -243,6 +248,7 @@ export function sendRects() {
     marks,
     ...(stylePart ? { stylePart } : {}),
     ...(handleParts ? { handleParts } : {}),
+    ...(handleRows ? { handleRows } : {}),
     empty: emptyArea(),
     headers,
     ...(first >= 0 && inFront(selEls[first], headers) ? { front: true } : {}),

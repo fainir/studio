@@ -60,6 +60,7 @@ const ENTRY = [
   // The editor's counters as they stand, read from a mark (they travel on every one).
   "  renders: () => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c['chat.messageRenders'] ?? 0; },",
   "  counted: (name) => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c[name] ?? 0; },",
+  '  owner: (id) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, designOwner: id } }))),',
   "  draft: (id = 'c_r') => useStore.getState().chatDrafts[id] ?? '',",
   // A change made on the site, still on its way into the project until `land` (#5403).
   '  saving: () => trackApply(new Promise((r) => (window.landSave = () => r({ ok: true })))),',
@@ -138,7 +139,7 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'partial', mode: 'edit' });",
   '  }),',
   // The live turn's end as main sends it (#1998): its status first, then the turn with its result.
-  "  ended: (status) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status, mode: 'ask' })),",
+  "  ended: (status, mode = 'ask') => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status, mode })),",
   "  result: (result, model) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text: 'Done.', model: model ?? { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' }, result: { status: 'no-changes', summary: 'Done.', changes: [], validation: [], checks: [], canUndo: false, ask: true, ...result } } })),",
   // The live turn names the model it went to, as main sends it once the model is set up.
   "  reached: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), model: { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' } } })),",
@@ -548,6 +549,24 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate('so.calls("project.aiTurnCaptures")')).toEqual([['h_live', 'w']]);
   });
 
+  it('keeps copied changes readable without offering Undo or Keep on another design', async () => {
+    await page.evaluate(`so.changed(); so.askToKeep(true); {
+      const s = so.state('snapshot');
+      so.patch({ snapshot: { ...s, designOwner: 'c_r', history: { ...s.history, entries: s.history.entries.map(e => ({ ...e, branch: 'c_parent' })) } } });
+    }`);
+    const live = page.locator('[data-message-id="m_live"]');
+    const list = live.getByRole('group', { name: '2 changes' });
+    await list.waitFor();
+    expect(await live.getByRole('button', { name: /^(Undo|Keep)/ }).count()).toBe(0);
+    expect(await list.getByText('Applied', { exact: true }).count()).toBe(0);
+    expect(await list.getByRole('button', { name: 'Open Home' }).count()).toBe(1);
+    await list.getByRole('button', { name: /^Home Page changed/ }).click();
+    expect(await list.getByRole('list', { name: 'What changed in Home' }).innerText()).toContain('Welcome home');
+    // The original is no longer listed. No dead link.
+    expect(await live.locator('[data-turn-original]').textContent()).toContain('another conversation');
+    expect(await live.getByRole('button', { name: 'Open original chat' }).count()).toBe(0);
+  });
+
   it('lists each change of a turn with its diff and counts, undoes one on its own, and asks to keep them when asked to (#4549)', async () => {
     await page.evaluate('so.changed()');
     const live = page.locator('[data-message-id="m_live"]');
@@ -574,6 +593,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     ]);
     // Open goes to the page in the editor.
     expect(await list.getByRole('button', { name: 'Open Home' }).count()).toBe(1);
+    expect(await list.getByRole('button', { name: 'Open Home' }).innerText()).toBe('Open');
 
     // The newest step's Undo all is History's own Undo; the bulk action sits over the list, not in the card's foot.
     expect(await live.locator('.result-foot').getByRole('button', { name: 'Undo all' }).count()).toBe(0);
@@ -652,6 +672,28 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await strip.getByRole('button', { name: 'Send', exact: true }).click();
     await expect.poll(() => page.evaluate("so.calls('ai.send')")).toHaveLength(1);
     expect(await page.evaluate('so.modal()')).toBeNull();
+  });
+
+  it('keeps a question read-only if edit access returns while it is being written', async () => {
+    await page.evaluate(
+      `so.done(); so.patch({chatMode:'edit', snapshot: { ...so.state('snapshot'), readOnly: {reason: 'Open in another window.', canUnlock: true} } })`
+    );
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await page.getByText('Ask only', { exact: true }).waitFor();
+    expect(await page.locator('.composer-mode').count()).toBe(0);
+    expect(await page.locator('.chat').innerText()).toContain('New messages aren’t saved');
+    await box.fill('Why is the footer shared?');
+    await page.evaluate("so.patch({snapshot: {...so.state('snapshot'), readOnly: null}})");
+    await page.locator('.composer-mode.ask').waitFor();
+    await box.press('Enter');
+    await expect.poll(() => page.evaluate("so.calls('ai.send')[0]?.[1].mode")).toBe('ask');
+  });
+
+  it('keeps the transcript visible but explains why the composer is unavailable without the theme', async () => {
+    await page.evaluate(`so.done(); so.patch({snapshot: { ...so.state('snapshot'), readOnly: {reason: 'Missing theme.'} } })`);
+    await page.getByText('AI requests unavailable. Missing theme.').waitFor();
+    expect(await page.locator('.composer').count()).toBe(0);
+    expect(await page.locator('.chat').innerText()).toContain('And the last one?');
   });
 
   it('renders no message while the composer is typed in', async () => {
@@ -748,11 +790,13 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.getByRole('textbox', { name: 'Your answer', exact: true }).count()).toBe(0);
     expect(await page.locator('.chat-log').getAttribute('aria-busy')).not.toBe('true');
     // It holds the app, yet a message here can go: main starts it beside the request, or queues it in turn (#5169).
+    // Only a genuinely empty conversation has nothing to leave behind.
+    expect(await page.getByRole('button', { name: 'New conversation' }).isDisabled()).toBe(true);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Next, the footer');
     expect(await page.getByRole('button', { name: /^Send/ }).isDisabled()).toBe(false);
-    // Other conversations can be read meanwhile; this one is empty, so a new one has nothing to leave behind.
+    // Other conversations can be read meanwhile, or started with this draft kept in the switcher.
     expect(await page.getByRole('button', { name: /Conversations and branches/ }).isDisabled()).toBe(false);
-    expect(await page.getByRole('button', { name: 'New conversation' }).isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: 'New conversation' }).isEnabled()).toBe(true);
     // Answer goes back to the thread that asked, to its question and the answer box; the message written in the other
     // thread stays there.
     await strip.getByRole('button', { name: 'Answer' }).click();
@@ -831,6 +875,20 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live']]);
   });
 
+  it('starts a new chat with /new and keeps the previous thread free of command text', async () => {
+    await page.evaluate('so.done()');
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await box.fill('/new');
+    expect(await page.getByRole('button', { name: 'Send', exact: true }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Run /new' }).click();
+    await page.waitForFunction("so.shown() === 'c_new'");
+    expect(await page.evaluate("so.draft('c_r')")).toBe('');
+    expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    expect(await page.evaluate('so.confirming()')).toBeNull();
+    expect(await box.inputValue()).toBe('');
+  });
+
   it('never sends `/clear` to the AI: it starts a new conversation once confirmed, and says why while a request runs (#1356)', async () => {
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
     // While the request runs, nothing is cleared or asked, and the chat says why; the text stays in the box.
@@ -861,8 +919,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([]);
     expect(await page.evaluate("so.draft('c_r')")).toBe('/clear');
     await page.evaluate('so.idle()');
-    // Confirmed, from the Send button: a new conversation, with the earlier one left without the command as its draft.
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    // Confirmed, from the Run button: a new conversation, with the earlier one left without the command as its draft.
+    await page.getByRole('button', { name: 'Run /clear', exact: true }).click();
     await page.waitForFunction('so.confirming() !== null');
     await page.evaluate('so.confirm(true)');
     await page.waitForFunction("so.shown() === 'c_new'");
@@ -878,6 +936,64 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
   });
 
+  it('offers mentions and commands without saving a stray prefix, sending or losing typed text', async () => {
+    const shortcuts = page.locator('.composer-shortcuts');
+    expect(await shortcuts.count()).toBe(0);
+    await page.evaluate('so.done()');
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    const mention = shortcuts.getByRole('button', { name: '@ Mention' });
+    const commands = shortcuts.getByRole('button', { name: '/ Commands' });
+    await mention.click();
+    await page.getByRole('listbox', { name: /^Mention a page/ }).waitFor();
+    expect(await box.inputValue()).toBe('@');
+    expect(await page.evaluate('so.draft()')).toBe('');
+    await page.keyboard.press('Escape');
+    expect(await box.inputValue()).toBe('');
+    expect(await page.evaluate("document.activeElement?.getAttribute('aria-label')")).toBe('Message');
+    await commands.click();
+    await page.getByRole('listbox', { name: 'Chat commands' }).waitFor();
+    expect(await box.inputValue()).toBe('/');
+    expect(await page.evaluate('so.draft()')).toBe('');
+    await box.blur();
+    expect(await box.inputValue()).toBe('');
+    await commands.press('Enter');
+    await page.keyboard.type('fi');
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate('so.draft()')).toBe('/find');
+    expect(await shortcuts.count()).toBe(0);
+    await box.fill('');
+    await mention.click();
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate('so.draft()')).toContain('Home');
+    expect(await page.locator('.composer-marks mark').count()).toBe(1);
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+  });
+
+  it('offers the guide and the chat switcher from the first message without creating a draft or calling the model', async () => {
+    await page.evaluate(
+      "so.done(); so.show({ id: 'c_new', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] })"
+    );
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    const menu = page.getByRole('listbox', { name: 'Chat commands' });
+    await page.getByRole('button', { name: '/ Commands' }).click();
+    expect(await menu.locator('.slash-name').allTextContents()).toEqual(['/guide', '/chats']);
+    await box.press('Enter');
+    const guide = page.getByRole('dialog', { name: 'Chat guide' });
+    await guide.waitFor();
+    await page.keyboard.press('Escape');
+    await guide.waitFor({ state: 'detached' });
+    await page.waitForFunction("document.activeElement?.getAttribute('aria-label') === 'Message'");
+    expect(await box.inputValue()).toBe('');
+    await box.fill('/chats');
+    await box.press('Enter');
+    await page.getByRole('tree', { name: 'Conversations and branches' }).waitFor();
+    await page.keyboard.press('Escape');
+    expect(await box.inputValue()).toBe('');
+    expect(await page.evaluate("so.draft('c_new')")).toBe('');
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([]);
+  });
+
   it('opens a menu of commands on `/`, worked from the keys while the cursor stays in the message (#4542)', async () => {
     await page.evaluate('so.done()');
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -885,28 +1001,29 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     const selected = () => menu.getByRole('option', { selected: true }).locator('.slash-name').textContent();
     await box.pressSequentially('/');
     expect(await menu.getByRole('option').allTextContents()).toEqual([
-      '/clearStart a new conversation',
+      '/newStart a new conversation and keep this one',
       '/findSearch this conversation',
+      '/guideSee what chat can change',
+      '/chatsOpen conversations, branches and drafts',
       '/exportCopy the chat as Markdown',
-      '/compareCompare this conversation’s variations side by side',
-      '/forkStart a new conversation from the last finished reply, with an optional name'
+      '/branchBranch from the last finished reply, with an optional name'
     ]);
-    expect(await selected()).toBe('/clear');
+    expect(await selected()).toBe('/new');
     expect(await box.getAttribute('aria-activedescendant')).toBe(await menu.getByRole('option').first().getAttribute('id'));
     // The arrows wrap both ways.
     await box.press('ArrowUp');
-    expect(await selected()).toBe('/fork');
+    expect(await selected()).toBe('/branch');
     await box.press('ArrowDown');
     await box.press('ArrowDown');
     expect(await selected()).toBe('/find');
     expect(await box.getAttribute('aria-activedescendant')).toBe(await menu.getByRole('option').nth(1).getAttribute('id'));
     await box.press('ArrowUp');
-    expect(await selected()).toBe('/clear');
+    expect(await selected()).toBe('/new');
     // A menu typed afresh starts at its first row, whatever the last one was on.
     await box.press('ArrowUp');
     await box.press('Backspace');
     await box.pressSequentially('/');
-    expect(await selected()).toBe('/clear');
+    expect(await selected()).toBe('/new');
     await box.press('ArrowDown');
     // Tab writes the name in and puts the menu away, running nothing.
     await box.press('Tab');
@@ -935,23 +1052,34 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
   });
 
+  const loadChatStyles = async () => {
+    // Named whole, so test:changed sees which stylesheets this reads.
+    const sheets = [
+      'src/renderer/src/styles/tokens.css',
+      'src/renderer/src/styles/reset.css',
+      'src/renderer/src/styles/primitives.css',
+      'src/renderer/src/styles/layout.css',
+      'src/renderer/src/panels/Chat.css'
+    ].map((f) => readFileSync(resolve(f), 'utf8'));
+    const layers = /^@layer [\w, ]+;$/m.exec(readFileSync(resolve('src/renderer/src/styles/index.css'), 'utf8'))?.[0] ?? '';
+    await page.addStyleTag({ content: [layers, ...sheets].join('\n') });
+  };
+
   // What each command does wraps in its column at the chat's narrowest rather than being cut short (#5432): the menu is
   // as wide as the composer, a little under the chat panel's 300px least and 320px default.
   for (const width of [260, 300])
     it(`shows what every command does in full in a ${width}px command menu (#5432)`, async () => {
-      // Named whole, so test:changed sees which stylesheets this reads.
-      const sheets = [
-        'src/renderer/src/styles/tokens.css',
-        'src/renderer/src/styles/reset.css',
-        'src/renderer/src/styles/primitives.css',
-        'src/renderer/src/styles/layout.css',
-        'src/renderer/src/panels/Chat.css'
-      ].map((f) => readFileSync(resolve(f), 'utf8'));
-      const layers = /^@layer [\w, ]+;$/m.exec(readFileSync(resolve('src/renderer/src/styles/index.css'), 'utf8'))?.[0] ?? '';
-      await page.addStyleTag({ content: [layers, ...sheets].join('\n') });
+      await loadChatStyles();
       // The menu lies over the page as wide as the window here (above), so the window is the composer's width.
       await page.setViewportSize({ width, height: 800 });
-      await page.evaluate('so.done()');
+      // Include a branch so Compare is available too.
+      await page.evaluate(`so.done(); {
+        const current = window.answers['ai.conversations'];
+        const branch = {...current.list[0], ...window.answers['ai.forkConversation']};
+        window.answers['ai.conversations'] = {...current, list: [...current.list, branch]};
+        so.edited();
+      }`);
+      await page.locator('[data-branch-count="1"]').waitFor({ state: 'attached' });
       await page.getByRole('textbox', { name: 'Message', exact: true }).pressSequentially('/');
       await page.getByRole('listbox', { name: 'Chat commands' }).waitFor();
       const rows = await page.evaluate<Array<{ text: string; cut: boolean; inside: boolean; lines: number }>>(`(() =>
@@ -968,18 +1096,20 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
           };
         }))()`);
       expect(rows.map((r) => r.text)).toEqual([
-        'Start a new conversation',
+        'Start a new conversation and keep this one',
         'Search this conversation',
+        'See what chat can change',
+        'Open conversations, branches and drafts',
         'Copy the chat as Markdown',
         'Compare this conversation’s variations side by side',
-        'Start a new conversation from the last finished reply, with an optional name'
+        'Branch from the last finished reply, with an optional name'
       ]);
       expect(rows.filter((r) => r.cut || !r.inside)).toEqual([]);
       // The long ones take more lines rather than losing their ends.
       expect(rows.at(-1)!.lines).toBeGreaterThan(1);
     });
 
-  it('runs `/find` and `/export` in the editor, from the menu, Enter or Send, and never asks the AI (#4542)', async () => {
+  it('runs `/find` and `/export` in the editor, from the menu, Enter or Run, and never asks the AI (#4542)', async () => {
     await page.evaluate('so.done()');
     await page.evaluate(
       "window.copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => (window.copied.push(t), Promise.resolve()) } })"
@@ -1003,7 +1133,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate<string[]>('so.toasts()')).toContain('Copied the conversation as Markdown.');
     // The whole command, sent with the button.
     await box.fill(' /export ');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('button', { name: 'Run /export', exact: true }).click();
     await page.waitForFunction("window.copied.length === 2 && so.draft('c_r') === ''");
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
     // Enter with no menu open runs it too.
@@ -1036,7 +1166,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   it('runs a command while a request goes on rather than queueing it, and keeps it when it can’t run (#4542)', async () => {
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
     await box.fill('/find');
-    await page.getByRole('button', { name: 'Queue' }).click();
+    await page.getByRole('button', { name: 'Run /find' }).click();
     await page.getByRole('textbox', { name: 'Find in this conversation' }).waitFor();
     expect(await page.evaluate('so.queued()')).toBeNull();
     // A clipboard that refuses leaves the command to try again.
@@ -1060,7 +1190,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   it('runs a command typed where an answer goes, and never answers with it (#4542)', async () => {
     await page.evaluate('so.ask()');
     const answer = page.getByRole('textbox', { name: 'Your answer', exact: true });
-    for (const press of [() => answer.press('Enter'), () => page.getByRole('button', { name: 'Send answer' }).click()]) {
+    for (const press of [() => answer.press('Enter'), () => page.getByRole('button', { name: 'Run /find' }).click()]) {
       await answer.fill('/find');
       await press();
       await page.getByRole('textbox', { name: 'Find in this conversation' }).waitFor();
@@ -1132,6 +1262,43 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       }, list as object[]);
     const trigger = () => page.getByRole('button', { name: /Conversations and branches/ });
 
+    it('explains before a switch when opening a branch only opens its messages', async () => {
+      await listed(LIST);
+      await page.evaluate(
+        `so.changed(); so.askToKeep(true); so.patch({snapshot:{...so.state('snapshot'),readOnly:{reason:'Already open.',canUnlock:true}}})`
+      );
+      const card = page.locator('[data-message-id="m_live"]');
+      await card.getByRole('button', { name: 'Open Home' }).waitFor();
+      expect(await card.getByRole('button', { name: /^(Undo|Keep)/ }).count()).toBe(0);
+      await trigger().click();
+      const note = page.getByTestId('switcher-canvas-note');
+      expect(await note.innerText()).toContain('leaves the canvas unchanged');
+      await page.evaluate(`so.patch({snapshot:{...so.state('snapshot'),readOnly:null,aiBusy:true}})`);
+      expect(await note.innerText()).toContain('While the AI is working');
+      await page.evaluate(
+        `{ const s=so.state('snapshot'); so.patch({snapshot:{...s,aiBusy:false,state:{...s.state,manifest:{...s.state.manifest,editingMode:'content'}}}}) }`
+      );
+      expect(await note.innerText()).toContain('Unlock design editing');
+    });
+
+    it('runs a named /branch from the keyboard without sending a prompt', async () => {
+      await page.evaluate('so.done()');
+      await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), FORK);
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.pressSequentially('/br');
+      await box.press('Tab');
+      expect(await box.inputValue()).toBe('/branch');
+      await box.pressSequentially(' Coastal palette');
+      expect(await page.getByRole('button', { name: 'Run /branch' }).count()).toBe(1);
+      await box.press('Enter');
+      await page.waitForFunction("so.shown() === 'c_fork'");
+      expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([
+        ['c_r', 'w', { title: 'Coastal palette', requireDesign: true }]
+      ]);
+      expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+      expect(await page.evaluate("so.draft('c_r')")).toBe('');
+    });
+
     it('forks from `/fork` with a name, from the latest reply, opens the fork and never asks the AI', async () => {
       await page.evaluate('so.done()');
       await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), FORK);
@@ -1146,7 +1313,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
       // The command left the box it was typed in once the fork was made.
       expect(await page.evaluate("so.draft('c_r')")).toBe('');
-      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('Forked into “Coastal palette”.');
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('Created “Coastal palette”.');
       // The fork says where it came from, in one line under the head, its parent a way back.
       const bar = page.locator('.chat-lineage');
       // Its parent's name keeps a space of its own either side, so the reply never wraps away from it.
@@ -1164,6 +1331,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.waitForFunction("so.shown() === 'c_r'");
       expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([['c_fork'], ['c_r']]);
       expect(await page.evaluate("so.draft('c_r')")).toBe('Bring back @[Coastal palette](conversation:c_fork) ');
+      expect(await page.locator('.composer-instructions').count()).toBe(0);
       expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([]);
     });
 
@@ -1183,7 +1351,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
                           w.calls.push(['ai.forkConversation', args]),
                           Promise.reject(
                             new Error(
-                              "Error invoking remote method 'ai:forkConversation': Error: The project changed, so the conversation was not forked."
+                              "Error invoking remote method 'ai:forkConversation': Error: The project changed, so no branch was created."
                             )
                           )
                         )
@@ -1195,8 +1363,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       const box = page.getByRole('textbox', { name: 'Message', exact: true });
       await box.fill('/fork');
       await box.press('Enter');
-      await page.waitForFunction("so.toasts().some((t) => t.includes('not forked'))");
-      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('The project changed, so the conversation was not forked.');
+      await page.waitForFunction("so.toasts().some((t) => t.includes('no branch was created'))");
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual('The project changed, so no branch was created.');
       expect(await page.evaluate("so.draft('c_r')")).toBe('/fork');
       expect(await page.evaluate('so.shown()')).toBe('c_r');
     });
@@ -1216,7 +1384,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
     });
 
-    it('offers Fork from here on every settled reply, and says why on one whose design is no longer kept', async () => {
+    it('offers Branch from here on every settled reply, and says why on one whose design is no longer kept', async () => {
       await page.evaluate('so.done()');
       await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), FORK);
       // Every settled reply has it; the one still running doesn't.
@@ -1229,7 +1397,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         () =>
           (globalThis as unknown as PageGlobals).document.querySelector('[data-fork-from="m_a0"]')?.getAttribute('aria-disabled') === 'true'
       );
-      expect(await old.getAttribute('aria-label')).toBe('Fork from here');
+      expect(await old.getAttribute('aria-label')).toBe('Branch from here');
+      expect(await old.innerText()).toBe('Branch');
       // Read again as History's kept designs change, never on an ordinary step.
       const reads = await page.evaluate<number>("so.calls('ai.forkPoints').length");
       await page.evaluate(
@@ -1243,9 +1412,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate<number>("so.calls('ai.forkPoints').length")).toBe(reads + 1);
       // Still pressable (a refused action keeps its focus and its reason), it forks nothing.
       await old.dispatchEvent('click');
-      expect((await page.evaluate<string[]>('so.toasts()')).at(-1)).toMatch(
-        /no longer kept, so the conversation can’t be forked from here/
-      );
+      expect((await page.evaluate<string[]>('so.toasts()')).at(-1)).toMatch(/no longer kept, so you can’t branch from here/);
       expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([]);
       // Another forks from its own reply exactly, and the fork opens.
       await page.locator('[data-fork-from="m_a5"]').click();
@@ -1257,9 +1424,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     });
 
     it('says the latest reply forks from the design as it is now, and an earlier one from the design it left (#5432)', async () => {
-      const LATEST =
-        'A new conversation from this reply, starting from this conversation’s design as it is now, including any edits made to it since this reply';
-      const EARLIER = 'A new conversation from this reply, starting from the design as this reply left it';
+      const LATEST = 'Copy the chat through this reply and try a separate design, including edits made since this reply.';
+      const EARLIER = 'Copy the chat and design as they were at this reply. Later changes stay in the original.';
       await page.evaluate('so.done()');
       const latest = page.locator('[data-fork-from="m_a19"]');
       await latest.waitFor();
@@ -1277,6 +1443,51 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await settled.waitFor();
       expect(await settled.getAttribute('aria-description')).toBe(LATEST);
       expect(await latest.getAttribute('aria-description')).toBe(EARLIER);
+    });
+
+    it('reveals a nested draft and the design on the canvas without making either the open chat', async () => {
+      await page.evaluate('so.done()');
+      await listed(LIST);
+      await page.evaluate("so.setDraft('c_b', 'Try warmer colors')");
+      await trigger().click();
+      const nested = page.locator('[data-branch-row="c_b"]');
+      await nested.waitFor();
+      expect(await nested.getAttribute('aria-selected')).toBe('false');
+      expect(await nested.locator('.branch-about').innerText()).toContain('Draft');
+      await page.keyboard.press('Escape');
+      await page.evaluate("so.setDraft('c_b', ''); so.owner('c_b')");
+      await trigger().click();
+      await nested.waitFor();
+      expect(await nested.locator('[data-branch-canvas]').innerText()).toBe('On canvas');
+      expect(await nested.locator('.branch-about').innerText()).not.toContain('Draft');
+      expect(await page.locator('[data-branch-row="c_r"]').getAttribute('aria-current')).toBe('true');
+      await page.keyboard.press('Escape');
+      await page.evaluate("so.owner('c_a')");
+      await trigger().click();
+      await nested.waitFor();
+      expect(await page.locator('[data-branch-row="c_a"]').getAttribute('aria-expanded')).toBe('true');
+      expect(await page.evaluate("so.calls('ai.openConversation')")).toEqual([]);
+    });
+
+    it('keeps a branch under the pointer as it is pressed at the bottom of a scrolling tree', async () => {
+      await loadChatStyles();
+      await page.evaluate('so.done()');
+      await listed([LIST[0], ...Array.from({ length: 15 }, (_, i) => ({ ...LIST[1], id: `c_var${i}`, title: `Palette ${i}` }))]);
+      await trigger().click();
+      const last = page.locator('.branch-tree [data-branch-row]').last();
+      await last.waitFor();
+      const id = await last.getAttribute('data-branch-row');
+      await page.evaluate((c) => ((globalThis as unknown as { liveConv: unknown }).liveConv = c), { ...FORK, id });
+      await last.scrollIntoViewIfNeeded();
+      const tree = page.locator('.branch-tree');
+      const before = await tree.boundingBox();
+      const r = (await last.boundingBox())!;
+      await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+      await page.mouse.down();
+      const pressed = await tree.boundingBox();
+      await page.mouse.up();
+      expect(pressed).toEqual(before);
+      await expect.poll(() => page.evaluate("so.calls('ai.openConversation')")).toEqual([[id]]);
     });
 
     it('opens every conversation as a tree from the title, worked from the keys, without taking the transcript’s height', async () => {
@@ -1307,7 +1518,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       const coastal = tree.locator('[data-branch-row="c_a"]');
       expect(await coastal.getAttribute('aria-level')).toBe('2');
       expect(await coastal.getAttribute('aria-expanded')).toBe('false');
-      expect(await coastal.locator('.branch-relation').innerText()).toBe('Forked at reply 2');
+      expect(await coastal.locator('.branch-relation').innerText()).toBe('Branched at reply 2');
       // Its design at a glance: its colour, its font, and what it changed, in words.
       expect(await coastal.locator('.branch-swatch').count()).toBe(1);
       // One compact line: no pill per category, the whole breakdown (and the fonts) in the accessible description.
@@ -1322,7 +1533,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await coastal.locator('.branch-design').hover();
       await tipOf.waitFor();
       await coastal.locator('[data-branch-handoff]').hover();
-      await page.locator('.tip').filter({ hasText: 'Hand' }).waitFor();
+      await page.locator('.tip').filter({ hasText: 'Mention “Coastal” in its parent’s draft' }).waitFor();
       await tipOf.waitFor({ state: 'detached' });
       await coastal.locator('.branch-design').hover();
       await tipOf.waitFor();
@@ -1399,6 +1610,49 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await tree.count()).toBe(0);
     });
 
+    it('can inspect a draft and start another chat when the old model is unavailable, without sending anything', async () => {
+      await page.evaluate('so.done()');
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.fill('Keep this request for later');
+      await page.evaluate('so.unconfigure()');
+      expect(await box.count()).toBe(0);
+      await page.getByRole('button', { name: 'Edit unsent draft' }).click();
+      await expect.poll(() => box.inputValue()).toBe('Keep this request for later');
+      await box.fill('');
+      expect(await page.evaluate("document.activeElement?.getAttribute('aria-label')")).toBe('Message');
+      await box.fill('Keep this revised request');
+      await page.getByRole('button', { name: 'Done editing draft' }).click();
+      await expect.poll(() => page.evaluate('document.activeElement?.innerText')).toBe('Edit unsent draft');
+      await page.keyboard.press('Enter');
+      expect(await box.inputValue()).toBe('Keep this revised request');
+      expect(await page.locator('.composer .send-btn').count()).toBe(0);
+      await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+      await page.waitForFunction("so.shown() === 'c_new'");
+      await page.getByRole('button', { name: 'Write a draft first' }).click();
+      expect(await box.inputValue()).toBe('');
+      await box.fill('An entirely new message');
+      expect(await page.evaluate("so.draft('c_r')")).toBe('Keep this revised request');
+      expect(await page.evaluate("so.draft('c_new')")).toBe('An entirely new message');
+      expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+      expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
+    });
+
+    it('runs /clear locally with the provider disconnected and keeps the old chat', async () => {
+      await page.evaluate('so.done()');
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.fill('/clear');
+      await page.evaluate('so.unconfigure()');
+      await page.getByRole('button', { name: 'Edit unsent draft' }).click();
+      await box.press('Enter');
+      await page.waitForFunction('so.confirming() !== null');
+      await page.evaluate('so.confirm(true)');
+      await page.waitForFunction("so.shown() === 'c_new'");
+      expect(await page.evaluate("so.draft('c_r')")).toBe('');
+      expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
+      expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+      expect(await page.evaluate("so.calls('ai.clearHistory')")).toEqual([]);
+    });
+
     it('keeps the keyboard in the conversation opened with no provider set up, where there is no composer', async () => {
       await page.evaluate('so.done()');
       await listed(LIST);
@@ -1461,6 +1715,23 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await tree.count()).toBe(0);
     });
 
+    it('reveals a nested branch with a paused queue alongside its draft and unread reply', async () => {
+      await page.evaluate('so.done()');
+      await listed(LIST);
+      await page.evaluate(`so.setDraft('c_b', 'An unsent idea');
+        so.patch({ chatUnread: { c_b: true }, chatQueue: {
+          c_b: { workspaceKey: so.state('snapshot').workspaceKey, conversationId: 'c_b', items: [{ id: 'q1', text: 'Another idea' }], paused: 'You switched conversations.' }
+        } })`);
+      await trigger().locator('[data-paused-elsewhere="1"]').waitFor();
+      expect(await trigger().locator('[data-elsewhere]').getAttribute('data-elsewhere')).toBe('unread');
+      await trigger().click();
+      const child = page.locator('[data-branch-row="c_b"]');
+      await child.getByText('Queue paused').waitFor();
+      expect(await child.getByText('Draft').count()).toBe(1);
+      await page.evaluate('so.patch({chatQueue: {}})');
+      await trigger().locator('[data-paused-elsewhere]').waitFor({ state: 'detached' });
+    });
+
     it('shows each conversation’s live request and unread reply in the tree, and forks or starts one from beside it', async () => {
       await page.evaluate('so.done()');
       await listed(LIST);
@@ -1471,7 +1742,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.evaluate('so.waitsElsewhere()');
       await page.locator('[data-branch-row="c_solo"] [data-branch-run="queued"]').waitFor();
       expect(await page.locator('[data-elsewhere]').getAttribute('data-elsewhere')).toBe('queued');
-      await page.getByRole('button', { name: 'Fork this conversation' }).click();
+      const actions = page.getByRole('group', { name: 'Conversation actions' });
+      expect(await actions.getByRole('button', { name: 'New conversation' }).innerText()).toContain('start with no messages');
+      expect(await actions.getByRole('button', { name: 'New branch' }).innerText()).toContain('try a separate design');
+      await actions.getByRole('button', { name: 'New branch' }).click();
       await page.waitForFunction("so.shown() === 'c_fork'");
       expect(await page.evaluate("so.calls('ai.forkConversation')")).toEqual([['c_r', 'w', { requireDesign: true }]]);
     });
@@ -1487,7 +1761,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
               ? new Proxy((t as { ai: object }).ai, {
                   get: (a, n) =>
                     n === 'forkConversation'
-                      ? () => Promise.reject(new Error('The project changed, so the conversation was not forked.'))
+                      ? () => Promise.reject(new Error('The project changed, so no branch was created.'))
                       : (a as Record<string | symbol, unknown>)[n]
                 })
               : (t as Record<string | symbol, unknown>)[k]
@@ -1495,8 +1769,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       });
       await trigger().click();
       await page.getByRole('tree', { name: 'Conversations and branches' }).waitFor();
-      await page.getByRole('button', { name: 'Fork this conversation' }).click();
-      await page.waitForFunction("so.toasts().some((t) => t.includes('not forked'))");
+      await page.getByRole('button', { name: 'New branch' }).click();
+      await page.waitForFunction("so.toasts().some((t) => t.includes('no branch was created'))");
       // The popover went with the button that asked: focus is on the title it was opened from, not on nothing.
       await page.waitForFunction('document.activeElement?.hasAttribute("data-conversation-switcher")');
       expect(await page.evaluate('so.shown()')).toBe('c_r');
@@ -1528,11 +1802,22 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.locator('.chat-lineage-text').innerText()).toBe('From “Renders”, since deleted, at reply 20');
       expect(await page.locator('.chat-lineage-parent').count()).toBe(0);
       // Its work is handed to a new conversation instead (#5178), the fork named in its message box.
-      await page.locator('.chat-lineage').getByRole('button', { name: 'Hand off to parent' }).click();
+      await trigger().click();
+      const actions = page.getByRole('group', { name: 'Conversation actions' });
+      await actions.getByRole('button', { name: 'Hand off to new chat' }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('.chat-lineage').getByRole('button', { name: 'Hand off to new chat' }).click();
       await page.waitForFunction("so.shown() === 'c_new'");
       expect(await page.evaluate("so.calls('ai.newConversation')")).toEqual([[]]);
       expect(await page.evaluate("so.calls('ai.openConversation')")).not.toContainEqual(['c_r']);
       expect(await page.evaluate("so.draft('c_new')")).toBe('@[Coastal palette](conversation:c_fork) ');
+      expect(await page.locator('.composer-instructions').innerText()).toBe('Add your question about the design.');
+      await page.evaluate("so.setChatMode('edit')");
+      expect(await page.locator('.composer-instructions').innerText()).toContain('Describe what to bring over');
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.press('End');
+      await box.press('a');
+      expect(await page.locator('.composer-instructions').count()).toBe(0);
     });
 
     it('opens a branch picked while a change to the site is still being saved only once it has landed (#5403)', async () => {
@@ -1592,8 +1877,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         expect(await dialog.locator('[data-branch-row="c_solo"] [data-branch-pinned]').count()).toBe(1);
         expect(await dialog.locator('[data-branch-row="c_r"] [data-branch-pinned]').count()).toBe(0);
         // Bold is in a section apart from Coastal, which it was forked from: it says so, never that Coastal is gone.
-        expect(await dialog.locator('[data-branch-row="c_b"] .branch-relation').innerText()).toBe('Forked from “Coastal” at reply 1');
-        expect(await dialog.locator('[data-branch-row="c_a"] .branch-relation').innerText()).toBe('Forked at reply 2');
+        expect(await dialog.locator('[data-branch-row="c_b"] .branch-relation').innerText()).toBe('Branched from “Coastal” at reply 1');
+        expect(await dialog.locator('[data-branch-row="c_a"] .branch-relation').innerText()).toBe('Branched at reply 2');
         // When each was last active, for telling ones named alike apart.
         expect(await dialog.locator('[data-branch-row="c_r"] .branch-when').innerText()).not.toBe('');
         // The keyboard goes through every section as one list, from the open conversation.
@@ -1952,12 +2237,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     const branchOf = (title: string) => card(title).locator('.direction-branch');
 
     it('shows a reply’s cards, branches a card once however often it is pressed, then opens its branch, and compares them all', async () => {
-      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate("so.ended('no-changes', 'edit')");
       await page.evaluate(
-        (c) => (globalThis as unknown as { so: { result(r: object): void } }).so.result({ summary: 'Two to try.', directions: c }),
+        (c) =>
+          (globalThis as unknown as { so: { result(r: object): void } }).so.result({ summary: 'Two to try.', directions: c, ask: false }),
         CARDS
       );
       await expect.poll(() => page.locator('[data-message-id="m_live"] .direction').count()).toBe(2);
+      expect(await page.locator('[data-message-id="m_live"] .reply-outcome-label').innerText()).toBe('2 directions proposed');
       expect(await branchOf('Quiet Modernism').innerText()).toBe('Try this direction');
       // Main takes its time: the button says so, and a second press asks nothing more of it.
       await page.evaluate(() => {
@@ -2027,6 +2314,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
         (c) => (globalThis as unknown as { so: { result(r: object): void } }).so.result({ summary: 'Two to try.', directions: c }),
         CARDS
       );
+      expect(await page.locator('[data-message-id="m_live"] .reply-outcome-label').innerText()).toBe('Answered, site unchanged');
       await page.evaluate(() => {
         const w = globalThis as unknown as { answers: Record<string, unknown>; releaseBranch: (r: unknown) => void };
         w.answers['ai.branchDirections'] = new Promise((r) => (w.releaseBranch = r));
@@ -2146,14 +2434,27 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate('so.ask()');
     const box = page.getByRole('textbox', { name: 'Your answer', exact: true });
     await box.fill('/clear');
-    // Enter and Send answer each say why, and neither answers.
+    // Enter and Run each say why, and neither answers.
     await box.press('Enter');
     expect(await page.evaluate<string[]>('so.toasts()')).toEqual([expect.stringContaining('waiting for your answer')]);
-    await page.getByRole('button', { name: 'Send answer' }).click();
+    await page.getByRole('button', { name: 'Run /clear' }).click();
     expect(await page.evaluate<string[]>('so.toasts()')).toHaveLength(2);
     expect(await page.evaluate("so.calls('ai.answer')")).toEqual([]);
     expect(await page.evaluate('so.confirming()')).toBeNull();
     expect(await box.inputValue()).toBe('/clear');
+  });
+
+  it('brings an unapplied edit back to the composer without sending, leaving ordinary answers alone', async () => {
+    await page.evaluate("so.ended('no-changes')");
+    const retry = page.locator('[data-message-id="m_live"]').getByRole('button', { name: 'Edit and try again' });
+    await page.evaluate('so.result({ ask: false })');
+    expect(await retry.count()).toBe(0);
+    await page.evaluate("so.result({ ask: true, checks: [{ status: 'issue', text: 'Broken link.' }] })");
+    expect(await retry.count()).toBe(0);
+    await page.evaluate("so.result({ ask: false, checks: [{ status: 'issue', text: 'No change was made.' }] })");
+    await retry.click();
+    await expect.poll(() => page.evaluate('so.draft()')).toBe('And the last one?');
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
   });
 
   it('offers the billing page, not a rewrite of the request, when the account has no credit (#3388)', async () => {
@@ -2420,7 +2721,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       });
 
     it('queues the message with what goes with it, and sends it once the request has ended cleanly', async () => {
-      expect(await box().getAttribute('placeholder')).toBe('Steer this request, or queue a follow-up…');
+      expect(await box().getAttribute('placeholder')).toBe('Steer now or queue a follow-up…');
       await queue();
       // Out of the box and onto its card, with Send now, Edit and Remove; nothing is sent yet, and nothing is said to wait.
       expect(await page.evaluate<string>('so.draft()')).toBe('');
@@ -2449,6 +2750,37 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       // Sent once, whatever renders after it.
       await page.evaluate('so.idle()');
       expect(await sends()).toHaveLength(1);
+    });
+
+    it('lets the keyboard fold a long queue away without sending or discarding the follow-ups', async () => {
+      await queue('First');
+      await queue('Second');
+      const summary = card().locator('summary');
+      await summary.press('Enter');
+      expect(await items().first().isVisible()).toBe(false);
+      await queue('Third');
+      expect(await items().last().isVisible()).toBe(false);
+      expect(await summary.innerText()).toContain('3');
+      await summary.press('Space');
+      await items().last().waitFor();
+      expect(await items().locator('.queued-text').allInnerTexts()).toEqual(['First', 'Second', 'Third']);
+      expect(await sends()).toEqual([]);
+      expect(await steers()).toEqual([]);
+    });
+
+    it('says what happened to a follow-up left in another chat and shows one Send action when it is the only item', async () => {
+      await queue();
+      await page.evaluate('so.secondQuestion()');
+      await page.locator('[data-paused-elsewhere="1"]').waitFor();
+      expect(await page.evaluate('so.queueAll().c_r.paused')).toBe('You switched conversations.');
+      await page.evaluate('so.firstAgain()');
+      await card()
+        .getByText(/You switched conversations/)
+        .waitFor();
+      expect(await page.locator('[data-paused-elsewhere]').count()).toBe(0);
+      expect(await card().getByRole('button', { name: 'Resume' }).count()).toBe(0);
+      expect(await card().getByRole('button', { name: 'Send now' }).count()).toBe(1);
+      expect(await sends()).toEqual([]);
     });
 
     it('queues several, and sends them one at a time, each once the request before it has ended cleanly (#4540)', async () => {
@@ -2639,9 +2971,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await sends()).toEqual([]);
     });
 
-    it('treats `/clear` as the command from the Queue button too, never queuing it', async () => {
+    it('treats `/clear` as the command from the Run button during a request too, never queuing it', async () => {
       await box().fill('/clear');
-      await page.getByRole('button', { name: 'Queue' }).click();
+      await page.getByRole('button', { name: 'Run /clear' }).click();
       expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(expect.stringContaining('once the AI finishes'));
       expect(await page.evaluate('so.queued()')).toBeNull();
       expect(await page.evaluate("so.draft('c_r')")).toBe('/clear');

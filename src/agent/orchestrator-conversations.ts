@@ -120,6 +120,9 @@ export abstract class ConversationStore {
    * rename (whatever copy of the conversation it holds) writes this name, never the one it replaced.
    */
   protected names = new Map<string, string>();
+  /** Titles read or saved in this opening, including automatic ones. A new branch gets a distinct name without
+   * reading every transcript a second time. Only the file queue changes the index. */
+  protected listedTitles: Map<string, string> | null = null;
   /**
    * The threads of requests that ended in this opening and are not saved yet: their write is queued, failed, or was
    * skipped (a project read-only here saves none). Each is held as it is, so it can be opened, read and listed again
@@ -214,6 +217,27 @@ export abstract class ConversationStore {
     return c;
   }
 
+  /** Read the list in the file queue. A direct branch before the first listing also needs its titles. */
+  private async readConversations(dir: string, opening: object): Promise<Conversation[]> {
+    const read: Conversation[] = [];
+    // Reading never creates the folder: a read-only project must stay untouched. The first save makes it.
+    const files = await fs.readdir(dir).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return [] as string[];
+      throw e;
+    });
+    for (const f of files) {
+      const m = f.match(/^(c_[a-z0-9]+)\.json$/);
+      if (!m) continue;
+      try {
+        read.push(await this.readStoredConversation(dir, m[1]));
+      } catch {
+        /* skip */
+      }
+    }
+    if (this.opening === opening) this.listedTitles = new Map(read.map((c) => [c.id, c.title]));
+    return read;
+  }
+
   /** `opts.design`: each fork's design at a glance too (ConversationSummary.design, #5171), compared from its branch. */
   async loadConversations(opts: { design?: boolean } = {}): Promise<{
     active: Conversation;
@@ -231,21 +255,7 @@ export abstract class ConversationStore {
     // Read in turn with the changes queued before it (a rename or delete already asked for is in the list), and
     // before any asked for after it.
     const { list, organization, revision } = await this.queueFileChange(async () => {
-      const read: Conversation[] = [];
-      // Reading never creates the folder: a read-only project must stay untouched. The first save makes it.
-      const files = await fs.readdir(dir).catch((e: NodeJS.ErrnoException) => {
-        if (e.code === 'ENOENT') return [] as string[];
-        throw e;
-      });
-      for (const f of files) {
-        const m = f.match(/^(c_[a-z0-9]+)\.json$/);
-        if (!m) continue;
-        try {
-          read.push(await this.readStoredConversation(dir, m[1]));
-        } catch {
-          /* skip */
-        }
-      }
+      const read = await this.readConversations(dir, opening);
       return { list: read, organization: await this.readOrganization(dir), revision: this.organizationRevision };
     });
     this.sameSession(session);
@@ -281,7 +291,7 @@ export abstract class ConversationStore {
       if (run) s.run = run;
       if (this.unread.has(s.id)) s.unread = true;
     }
-    // Listing never replaces the open conversation: a new one is not on disk until its first message, and one
+    // Listing never replaces the open conversation: a new one is not on disk until named or sent to, and one
     // mid-run is saved only when the run ends. Swapping it would send the next message to another thread.
     // With none open yet, the one continued most recently opens.
     if (!this.conversation) {
@@ -470,7 +480,7 @@ export abstract class ConversationStore {
   /**
    * A request running in the open conversation goes on in the background: it adds to, and saves, its own thread. The
    * site keeps its design, and the author's saves stay with the conversation whose design it is, until something is
-   * sent in the new one (#5170): it has no file to come back to before that.
+   * sent in the new one (#5170). Giving it a name alone doesn't claim the design.
    */
   async newConversation(): Promise<Conversation> {
     this.notClearing();
@@ -538,6 +548,12 @@ export abstract class ConversationStore {
     // Checked after the read too: a delete may have been asked for, or the request in it started, while it was loading.
     if (this.gone(id)) throw new Error('That conversation was deleted.');
     if (pick !== this.picks) throw new Error('Another conversation was opened meanwhile.');
+    // A named draft is as new as an unnamed one. Reopening it must not take the canvas or the author's
+    // next manual save from the branch underneath. Its first request will take the design then.
+    if (c.named && !c.messages.length && !c.lineage && !session?.branchHead?.(id)) {
+      this.show(this.read(c), pick);
+      return c;
+    }
     const current = () => pick === this.picks && this.deps.session() === session && !this.gone(id);
     let checkout: ConversationCheckout | null = null;
     if (session?.checkoutBranch) {
@@ -773,8 +789,8 @@ export abstract class ConversationStore {
   }
 
   /**
-   * Name a conversation, in turn with every change already queued. The open one takes the name and is saved with it
-   * (one with nothing in it yet is saved, name and all, with its first message); any other is rewritten in its file.
+   * Name a conversation, in turn with every change already queued. Naming a blank conversation is an explicit
+   * request to keep it. Its unsent draft stays in the workspace, separate from the transcript.
    */
   async renameConversation(id: string, name: unknown): Promise<{ id: string; title: string }> {
     const session = this.deps.session();
@@ -785,20 +801,25 @@ export abstract class ConversationStore {
     const title = cleanTitle(name);
     if (!title) throw new Error(`A conversation’s name needs some text, up to ${TITLE_MAX} characters.`);
     const { names } = this;
+    // Clicking New can blur the name field and switch away before this write runs. An unnamed, empty chat has
+    // no file to read in that case. Only use it if it is still empty when the write reaches the front of the queue.
+    const fresh = this.conversation?.id === id && !this.conversation.messages.length ? this.conversation : null;
     await this.queueFileChange(async () => {
       // Checked when its turn comes: the project may have been taken over, or the conversation deleted, meanwhile.
       if (session.readOnly) throw new Error(session.readOnly.reason);
       if (this.deleted.has(id)) throw new Error('Unknown conversation.');
       this.sameSession(session);
       // The open conversation, or one a request left unsaved (see unsaved), is newer than its file, if it has one.
-      const open = this.conversation?.id === id ? this.conversation : (this.unsaved.get(id)?.conv ?? null);
+      const open =
+        this.conversation?.id === id
+          ? this.conversation
+          : (this.unsaved.get(id)?.conv ?? (fresh && !fresh.named && !fresh.messages.length ? fresh : null));
       // Its entry as it is now: a request that ends in it before this write lands registers a newer save of its own.
       const held = this.unsaved.get(id);
       // Never with a running request's messages (that request saves them, and the name, when it ends); a request in
       // another thread changes nothing here.
       if (open && ![...this.runs.values()].some((r) => r.transcript.conv === open)) {
-        // Written from memory, whose messages are all settled. One with nothing in it yet is saved, name and all, with
-        // its first message.
+        // Written from memory, whose messages are all settled.
         const before = { title: open.title, named: open.named, name: names.get(id) };
         open.title = title;
         open.named = true;
@@ -918,7 +939,7 @@ export abstract class ConversationStore {
       session.readOnly
         ? session.readOnly.reason
         : changed()
-          ? 'The project changed, so the conversation was not forked.'
+          ? 'The project changed, so no branch was created.'
           : this.clearingAll
             ? 'The conversation history is being cleared. Try again in a moment.'
             : // A compaction changes the conversation before it is saved, and is put back when that fails.
@@ -950,7 +971,7 @@ export abstract class ConversationStore {
         const turn = refusal();
         if (turn) throw new Error(turn);
         // A delete queued ahead of it has removed the conversation and its files; one queued behind it waits for it.
-        if (deleted.has(id)) throw new Error('That conversation was deleted, so it was not forked.');
+        if (deleted.has(id)) throw new Error('That conversation was deleted, so no branch was created.');
         const source =
           snapshot ??
           (await this.readStoredConversation(dir, id).catch((e: NodeJS.ErrnoException) => {
@@ -959,10 +980,19 @@ export abstract class ConversationStore {
         // Only into the project's own chat folder, reached through plain folders: never through a link to elsewhere.
         await fs.mkdir(dir, { recursive: true });
         if (!(await privateFolder(session.local(), '', ['sessions', 'chat'])))
-          throw new Error('The project’s chat history is not in a plain folder, so the conversation was not forked.');
+          throw new Error('The project’s chat history is not in a plain folder, so no branch was created.');
         // Its name as it stands now: a rename queued ahead has landed, or been put back when its save failed.
         source.title = this.names.get(id) ?? held?.title ?? source.title;
-        const fork = forkOf(source, { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title, directionId });
+        if (!title?.trim() && !this.listedTitles) {
+          await this.readConversations(dir, opening);
+          const changedWhileReading = refusal();
+          if (changedWhileReading) throw new Error(changedWhileReading);
+        }
+        const fork = forkOf(
+          source,
+          { id: newId('c'), createdAt: new Date().toISOString(), throughMessageId, title, directionId },
+          title?.trim() ? undefined : new Set(this.listedTitles?.values())
+        );
         // Its design state, recorded before its file is written: a crash between them leaves a branch with no file,
         // which the next opening lets go. From its parent's latest reply, the design the fork was asked for; from an
         // earlier one, the design that reply's turn left.
@@ -982,11 +1012,12 @@ export abstract class ConversationStore {
           );
         } else if (requireDesign && fork.messages[fork.messages.length - 1]?.id !== forkPoint(source.messages))
           // With no design state to record, an earlier reply's design can't be had: refused, as the session would.
-          throw new Error('The site’s design at that reply is no longer kept, so the conversation can’t be forked from there.');
+          throw new Error('The site’s design at that reply is no longer kept, so you can’t branch from there. Try a later reply.');
         // Its files first, then the conversation that names them: a fork listed always offers what its turns made.
         const files = await this.copyForkedFiles(session, dir, source.id, fork, refusal);
         try {
           await this.writeFileAtomically(dir, `${fork.id}.json`, JSON.stringify(fork), opening, () => !refusal());
+          if (this.opening === opening) this.listedTitles?.set(fork.id, fork.title);
         } catch (e) {
           await files.undo();
           throw new Error(refusal() ?? (e instanceof Error ? e.message : String(e)));
@@ -1038,7 +1069,7 @@ export abstract class ConversationStore {
     for (const m of fork.messages) if (m?.role === 'assistant') for (const f of storedGeneratedFiles(m.result?.files)) made.set(f.id, f);
     if (!made.size) return { undo: async () => undefined };
     if (!(await privateFolder(session.local(), from)))
-      throw new Error('The files this conversation made are no longer available, so it was not forked.');
+      throw new Error('The files this conversation made are no longer available, so no branch was created.');
     // Its own folder, new: one already there is not this fork's to fill, or to take back.
     const own = join(dir, fork.id);
     await fs.mkdir(dir, { recursive: true });
@@ -1054,7 +1085,7 @@ export abstract class ConversationStore {
         if (why) throw new Error(why);
         const name = generatedFileStoredName(f);
         const bytes = await readGeneratedCopy(join(dir, ...generatedFilesDir(from), name), f.bytes);
-        if (!bytes) throw new Error(`The file “${f.name}” this conversation made is no longer available, so it was not forked.`);
+        if (!bytes) throw new Error(`The file “${f.name}” this conversation made is no longer available, so no branch was created.`);
         await fs.writeFile(join(target, name), bytes, { flag: 'wx' });
       }
     } catch (e) {
@@ -1104,6 +1135,7 @@ export abstract class ConversationStore {
           await fs.rm(files, { recursive: true, force: true });
         await fs.rm(join(dir, `${id}.json`), { force: true });
         deleted.add(id);
+        if (this.deleted === deleted) this.listedTitles?.delete(id);
         // Its branch goes with it (#5168), and whatever only that kept is let go: its forks keep their own. One that
         // can't be let go now is, when the project next opens, as its conversation has no file.
         await session.dropBranches?.([id]).catch(() => undefined);
@@ -1183,6 +1215,7 @@ export abstract class ConversationStore {
     }
     this.sameSession(session);
     this.unsaved.clear();
+    this.listedTitles?.clear();
     this.unread.clear();
     this.picks++;
     this.conversation = this.freshConversation();
@@ -1199,7 +1232,7 @@ export abstract class ConversationStore {
     // An earlier opening of the project saves nothing: its session may be closing, its lock gone. Also covers a run
     // that ends after another app took the project over.
     if (opening !== this.opening || session.readOnly) return null;
-    if (!conv.messages.length || !/^c_[a-z0-9]+$/.test(conv.id)) return null;
+    if ((!conv.messages.length && !conv.named) || !CONVERSATION_ID.test(conv.id)) return null;
     const saved = JSON.parse(JSON.stringify(conv)) as Conversation;
     return async () => {
       // Checked again when the write's turn comes: the project may have been taken over or closed, or the
@@ -1221,7 +1254,9 @@ export abstract class ConversationStore {
    * `opening`, a write that the project's closing overtook fails rather than being moved into place.
    */
   private async writeConversation(dir: string, conv: Conversation, opening?: object) {
+    const titles = this.listedTitles;
     await this.writeFileAtomically(dir, `${conv.id}.json`, JSON.stringify(conv), opening);
+    titles?.set(conv.id, conv.title);
   }
 
   /** Replace file `name` in the chat folder whole, as writeConversation does. */

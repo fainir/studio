@@ -95,19 +95,21 @@ export function draftTools(tools: RunTools): RunTools {
 
 /** How each variation is asked to differ from the others, in order: the first takes the request as it is. */
 const TAKES = [
-  'the most straightforward take on the request above, doing what it asks as directly as the site allows',
-  'a bolder, more distinctive take on the request above, clearly different from the most straightforward one',
-  'an unexpected take on the request above, different from both the straightforward and the bold ones'
+  'Follow the request above as directly as possible',
+  'Try a bolder, more distinctive take on the request above',
+  'Try an unexpected take on the request above, different from both the direct and bold versions'
 ];
 
 /** What variation `k` (from 1) of `count` is asked, after the request they share. */
 export function variationAsk(k: number, count: number): string {
-  return `Variation ${k} of ${count}: ${TAKES[Math.min(k, TAKES.length) - 1]}. Change only this variation’s design; the others are tried in conversations of their own.`;
+  return `Variation ${k} of ${count}. ${TAKES[Math.min(k, TAKES.length) - 1]}. Change only this branch.`;
 }
 
 /** The reply the request Try variations was asked with gets, in the conversation it was asked in. */
 export function variationsReply(count: number): string {
-  return `Trying ${count} variations of this, each in a new conversation of its own. Open one to see it on the site, or compare them side by side in Design Variations.`;
+  return count === 1
+    ? 'Requested 1 variation in a separate chat with its own design.'
+    : `Requested ${count} variations. Each has its own chat and design.`;
 }
 
 /** The name variation `k` (from 1) is given: the request's own first words, after its number. */
@@ -153,5 +155,4 @@ export function directionContext(asked: ChatContext | undefined, state: ProjectS
 }
 
 /** A reply whose design directions came with no words of their own (#5179): what it says above its cards. */
-export const directionsIntro = (count: number): string =>
-  `Here are ${count} design directions to choose from. Branch one to try it as a variation, or compare them all side by side.`;
+export const directionsIntro = (count: number): string => `Here are ${count} design directions. Try one or compare them side by side.`;

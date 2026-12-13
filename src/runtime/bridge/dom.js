@@ -54,8 +54,8 @@ function slotDescOf(el) {
 export function innermost(target) {
   let el = target instanceof Element ? target : target?.parentElement;
   while (el && el !== document.documentElement) {
-    if (el.hasAttribute('data-so-node')) return el;
-    el = el.parentElement;
+    if (HAS_ATTRIBUTE.call(el, 'data-so-node')) return el;
+    el = PARENT.call(el);
   }
   return null;
 }
@@ -65,7 +65,7 @@ export function innermost(target) {
  * names no part.
  */
 export function partOwner(el) {
-  const at = innermost(el.parentElement);
+  const at = innermost(PARENT.call(el));
   return at && at.hasAttribute('data-so-code') ? at : null;
 }
 /** The class the editor gives a code placement's declared part through the hook its styles take (see the generator). */
@@ -77,10 +77,10 @@ export const CODE_ROOT_CLASS = 'so-code-root';
  * placement gave it (`so-part--total`). Only attributes are read.
  */
 function partIdOf(el) {
-  if (HAS_ATTRIBUTE.call(el, 'data-so-part')) return el.getAttribute('data-so-part') || '';
+  if (HAS_ATTRIBUTE.call(el, 'data-so-part')) return GET_ATTRIBUTE.call(el, 'data-so-part') || '';
   // The placement's class comes after any the code writes itself, so the last one is the part's.
   let part = '';
-  for (const c of el.classList || []) if (c.startsWith(PART_CLASS) && c.length > PART_CLASS.length) part = c.slice(PART_CLASS.length);
+  for (const c of CLASS_LIST.call(el)) if (c.startsWith(PART_CLASS) && c.length > PART_CLASS.length) part = c.slice(PART_CLASS.length);
   return part;
 }
 /**
@@ -89,8 +89,8 @@ function partIdOf(el) {
  * too), and is found as either, while a click on it names the last (partIdOf).
  */
 function marksPart(el, part) {
-  if (HAS_ATTRIBUTE.call(el, 'data-so-part')) return el.getAttribute('data-so-part') === part;
-  return !!el.classList && el.classList.contains(PART_CLASS + part);
+  if (HAS_ATTRIBUTE.call(el, 'data-so-part')) return GET_ATTRIBUTE.call(el, 'data-so-part') === part;
+  return CLASS_LIST.call(el).contains(PART_CLASS + part);
 }
 /** The attribute a code component's author marks text with, through the hook only the preview gives it (#1074). */
 export const TEXT_ATTR = 'data-so-text';
@@ -220,10 +220,10 @@ function encodeItem(id) {
   return String(id).replaceAll('%', '%25').replaceAll(',', '%2C');
 }
 /** The item (encoded) a code placement's repeated part is shown for, by the item class it carries; '' for none. */
-function partItemOf(el, owner, part) {
+export function partItemOf(el, owner, part) {
   const map = partItemsOf(owner);
   if (!map) return '';
-  for (const c of el.classList || []) {
+  for (const c of CLASS_LIST.call(el)) {
     if (!c.startsWith(ITEM_CLASS) || !Object.hasOwn(map, c)) continue;
     const entry = map[c];
     if (Array.isArray(entry) && entry[0] === part && typeof entry[1] === 'string') return encodeItem(entry[1]);
@@ -417,7 +417,8 @@ export function findAll(desc) {
     .filter((el) => el.hasAttribute('data-so-code'))
     .flatMap((el) =>
       [...el.querySelectorAll(marked)].filter(
-        (p) => !p.hasAttribute('data-so-node') && marksPart(p, part) && partOwner(p) === el && (!item || partItemOf(p, el, part) === item)
+        (p) =>
+          !HAS_ATTRIBUTE.call(p, 'data-so-node') && marksPart(p, part) && partOwner(p) === el && (!item || partItemOf(p, el, part) === item)
       )
     );
 }
@@ -650,3 +651,7 @@ export function headerBoxes() {
 
 /** Read through the prototype, as the getters in readability.js are: a form's control named "hasAttribute" would hide it. */
 export const HAS_ATTRIBUTE = Element.prototype.hasAttribute;
+const GET_ATTRIBUTE = Element.prototype.getAttribute;
+/** An element's parent and classes, read the same way: a control named "parentElement" would loop a walk up. */
+export const PARENT = Object.getOwnPropertyDescriptor(Node.prototype, 'parentElement').get;
+const CLASS_LIST = Object.getOwnPropertyDescriptor(Element.prototype, 'classList').get;

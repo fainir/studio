@@ -218,13 +218,34 @@ describe.skipIf(!browserInstalled)('design direction cards in a 320px chat colum
     expect(await page.locator('.directions').textContent()).not.toMatch(/[·•|]/);
   });
 
+  it('shows the site-wide copy and the request count before trying any directions, only counting the ones still to try', async () => {
+    await show({ cards: CARDS, actions: true });
+    const compare = page.getByRole('button', { name: 'Compare all directions', exact: true });
+    const count = compare.locator('.direction-requests');
+    expect(await page.locator('.directions').innerText()).toContain('separate copy of the whole site');
+    expect(await count.innerText()).toBe('Sends 3 AI requests');
+    expect(await compare.getAttribute('aria-description')).toContain('Sends 3 AI requests');
+    const made: Record<string, string> = {};
+    for (let i = 0; i < CARDS.length; i++) {
+      const card = page.locator('.direction').nth(i);
+      expect(await card.locator('.direction-requests').innerText()).toBe('1 AI request');
+      made[key(CARDS[i].id)] = 'c_' + i;
+      await page.evaluate(`window.__set({ branches: ${JSON.stringify(made)} })`);
+      const expected = ['Sends 2 AI requests', 'Sends 1 AI request', 'No new AI requests'][i];
+      await expect.poll(() => count.innerText()).toBe(expected);
+      expect(await compare.getAttribute('aria-description')).toContain(expected);
+      expect(await card.locator('.direction-requests').count()).toBe(0);
+    }
+    expect(await calls()).toEqual([]);
+  });
+
   it('branches one card, or every card at once, and opens a card’s branch once it has one', async () => {
     await show({ cards: CARDS, actions: true, branches: { [key('dd_craft0000')]: 'c_craft' } });
     expect(await button('Quiet Modernism').textContent()).toBe('Try this direction');
     expect(await button('Warm Craft').textContent()).toBe('Open variation');
     // Plain words on the button (#5432), and the branch it lives in named where it is told.
     expect(await button('Quiet Modernism').getAttribute('aria-description')).toBe(
-      'Try “Quiet Modernism Kaleidoscopicallyunbrokenwording” as a variation, in a branch of this conversation that starts at this reply'
+      'Sends 1 AI request to try “Quiet Modernism Kaleidoscopicallyunbrokenwording” on a copy of the whole site in a branch from this reply.'
     );
     expect(await button('Warm Craft').getAttribute('aria-description')).toBe(
       'Open the variation of “Warm Craft”, a branch of this conversation'
@@ -263,6 +284,8 @@ describe.skipIf(!browserInstalled)('design direction cards in a 320px chat colum
       'This project is open read-only here, so its directions can’t be tried.'
     );
     expect(await compare.getAttribute('aria-description')).toBe('This project is open read-only here, so its directions can’t be tried.');
+    expect(await page.locator('.directions').innerText()).toContain('This project is open read-only here');
+    expect(await page.locator('.direction-requests').count()).toBe(0);
     await button('Quiet Modernism').click({ force: true });
     await compare.click({ force: true });
     // A branch made before still opens.

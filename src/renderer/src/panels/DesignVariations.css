@@ -371,6 +371,13 @@
   }
 
   /* ---------- Choose changes from a variation (#5177): styles by kind, then pages and their sections ---------- */
+  /* The subtitle names the design that will change. Keep it legible even with two long chat titles. */
+  .modal:has(> .modal-body > .adopt) .modal-titles {
+    overflow-wrap: anywhere;
+  }
+  .modal:has(> .modal-body > .adopt) .modal-subtitle {
+    white-space: normal;
+  }
   .adopt {
     display: flex;
     flex-direction: column;

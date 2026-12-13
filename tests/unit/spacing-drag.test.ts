@@ -873,12 +873,15 @@ describe('where a padding handle is drawn (#905)', () => {
     // A handle that drags across (.x) is the same square, not resized.
     expect(css).not.toMatch(/\.ov-space-handle\.x \{[^}]*(width|height):/);
     // A bar (padding, margin, gap, a size's edge) runs LONG_HALF either side along its length, as handle placement
-    // (hitHalves) sizes it; a column divider, a max width, a grid item's span edge and a size's corner stay square.
+    // (hitHalves) sizes it; a column divider, a max width, a grid item's span edge, a size's corner and a component's
+    // edge stay square.
     expect(css).toMatch(
-      new RegExp(`\\.ov-space-handle\\.y:not\\(\\.split, \\.width, \\.span, \\.corner\\) \\{\\s+width: ${LONG_HALF * 2}px;\\s+\\}`)
+      new RegExp(`\\.ov-space-handle\\.y:not\\(\\.split, \\.width, \\.span, \\.corner, \\.edge\\) \\{\\s+width: ${LONG_HALF * 2}px;\\s+\\}`)
     );
     expect(css).toMatch(
-      new RegExp(`\\.ov-space-handle\\.x:not\\(\\.split, \\.width, \\.span, \\.corner\\) \\{\\s+height: ${LONG_HALF * 2}px;\\s+\\}`)
+      new RegExp(
+        `\\.ov-space-handle\\.x:not\\(\\.split, \\.width, \\.span, \\.corner, \\.edge\\) \\{\\s+height: ${LONG_HALF * 2}px;\\s+\\}`
+      )
     );
     expect(css).toMatch(new RegExp(`\\.ov-space-handle\\.corner \\{\\s+width: ${GRIP_HALF * 2}px;\\s+height: ${GRIP_HALF * 2}px;`));
   });

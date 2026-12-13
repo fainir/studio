@@ -15,6 +15,7 @@ import {
   Settings2,
   Type,
   ArrowRightLeft,
+  BookOpen,
   Keyboard,
   BadgeCheck,
   Bot,
@@ -28,6 +29,7 @@ import {
   Server,
   SearchCode,
   MessageSquareText,
+  MessagesSquare,
   FileQuestion,
   ShieldCheck,
   BookmarkPlus,
@@ -51,6 +53,7 @@ import {
   FileCode2,
   FileText,
   FolderOpen,
+  HardDrive,
   History,
   Library,
   Link2,
@@ -114,6 +117,7 @@ import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
 import {
   insert,
+  collectionDesignOffered,
   revealSection,
   selectPage,
   askAiAbout,
@@ -128,6 +132,7 @@ import {
   currentOwner,
   openFromMenu,
   openAddPage,
+  toggleAddCollection,
   importIntoSite,
   importReadBusy,
   openImportTool,
@@ -147,8 +152,8 @@ import { keepingPages } from '../lib/small-window-pages';
 import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { collectionPages, indexRowId } from '../lib/collection-pages';
-import { previewAddress, previewPlace } from '../lib/preview-place';
-import { openCollectionPage } from './collection-preview';
+import { pageAddress, previewPlace, readyMadeIndex } from '../lib/preview-place';
+import { selectCollectionPage } from './collection-preview';
 import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
 import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
@@ -181,6 +186,7 @@ import { VIEWPORT_PRESETS } from '@shared/styles';
  */
 const DESIGN_COMMANDS: ReadonlySet<string> = new Set([
   'newpage',
+  'newcollection',
   'newcomponent',
   'newcode',
   'styles',
@@ -199,10 +205,22 @@ const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: stri
   { command: 'delete', label: 'Delete', keywords: '', icon: <Trash2 /> }
 ];
 /** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */
-const AI_COMMANDS: ReadonlySet<string> = new Set(['ai', 'ai:new', 'ai:manage', 'ai:ask', 'ai:site', 'brief-notes']);
+const AI_COMMANDS: ReadonlySet<string> = new Set([
+  'ai',
+  'ai:new',
+  'ai:manage',
+  'ai:ask',
+  'ai:site',
+  'ai:chats',
+  'ai:guide',
+  'ai:compare',
+  'brief-notes'
+]);
 /** What a View as preview (#5206) leaves out besides the AI's: publishing, sharing, History and importing a site. */
 const PREVIEW_HELD_COMMANDS: ReadonlySet<string> = new Set([
   'export',
+  'export-files',
+  'backups',
   'publish-changes',
   'client-review',
   'share',
@@ -442,9 +460,9 @@ function TrailText({ trail, query, className }: { trail: Trail; query: string; c
 
 /** Words for the left rail's views that their labels alone don't carry (#1858). */
 const PANEL_WORDS: Record<string, string> = {
-  posts: 'collections blog posts entries external sources articles',
-  assets: 'images fonts documents media storage files uploads',
-  insert: 'components elements blocks add',
+  posts: 'collections blog posts manage entries external sources articles',
+  assets: 'image library search images fonts documents media storage files uploads',
+  insert: 'components elements blocks add new section',
   components: 'library components blocks header footer theme saved designs',
   seo: 'search engine meta titles descriptions',
   layers: 'tree structure outline'
@@ -637,7 +655,9 @@ export function CommandMenu() {
   const selection = useStore((s) => s.selection);
   const slotTarget = useStore((s) => s.slotTarget);
   const definitionId = useStore((s) => s.definitionMode?.definitionId);
-  const templateId = useStore((s) => s.templateMode?.collectionId);
+  const template = useStore((s) => s.templateMode);
+  const editIndex = useStore(collectionDesignOffered);
+  const presetIndex = useStore(readyMadeIndex);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   // Whether the arrow keys or the pointer have chosen a row since the search last changed.
@@ -676,13 +696,13 @@ export function CommandMenu() {
         verb: 'Go to ',
         label: `Go to ${p.title}`,
         detail: p.route,
-        keywords: `collection page index archive ${p.menuLabels.join(' ')}`,
+        keywords: `collection page index archive ${editIndex ? 'edit' : 'view'} ${p.menuLabels.join(' ')}`,
         group: 'Page',
         kind: 'Collection page',
-        action: 'View page in Preview',
+        action: editIndex ? 'Edit collection page' : 'View page in Preview',
         // The glyph Pages and the Inspector give a collection page.
         icon: <Library />,
-        run: () => void openCollectionPage(p.collectionId)
+        run: () => void selectCollectionPage(p.collectionId)
       })),
       // What the Insert panel offers, each saying where it would go (#174). Enter places it there again, as it is then.
       ...insertChoices(st, dev).map((e): Cmd => {
@@ -706,6 +726,15 @@ export function CommandMenu() {
         };
       }),
       { id: 'newpage', label: 'Add page…', keywords: 'new create', action: 'Add a page', group: 'Page', icon: <Plus />, run: openAddPage },
+      {
+        id: 'newcollection',
+        label: 'New collection…',
+        keywords: 'add a collection create',
+        action: 'Choose a collection starter in Content',
+        group: 'Project',
+        icon: <Library />,
+        run: () => void toggleAddCollection('open')
+      },
       // Every component of the project's own, placed or not, opens in Component Studio (issue #367): its own copy of the
       // header or footer too, and code only in Developer mode, as Insert lists it.
       ...Object.values(st.components)
@@ -773,7 +802,7 @@ export function CommandMenu() {
         id: 'ai:new',
         label: 'New AI conversation',
         keywords: 'chat assistant fresh start clear',
-        action: `Start a new AI conversation${noAi}`,
+        action: `Start with no messages on the same design${noAi}`,
         group: 'AI',
         icon: <Plus />,
         // The conversation takes focus once it opens, which can be a moment: the menu closing leaves focus on nothing
@@ -788,6 +817,33 @@ export function CommandMenu() {
         group: 'AI',
         icon: <History />,
         run: () => aiConversationCommand('manage')
+      },
+      {
+        id: 'ai:chats',
+        label: 'Switch AI chats and branches…',
+        keywords: 'conversation assistant draft drafts new branch fork copy',
+        action: 'Return to a draft or start a separate design',
+        group: 'AI',
+        icon: <MessagesSquare />,
+        run: () => (claimDialogFocus(), aiConversationCommand('chats'))
+      },
+      {
+        id: 'ai:compare',
+        label: 'Compare AI designs…',
+        keywords: 'design variations side by side',
+        action: 'Compare branches of the current conversation',
+        group: 'AI',
+        icon: <Columns2 />,
+        run: () => (claimDialogFocus(), aiConversationCommand('compare'))
+      },
+      {
+        id: 'ai:guide',
+        label: 'AI chat guide',
+        keywords: 'assistant help what can change editing scope mentions commands',
+        action: 'See what the AI can change and how to use chat',
+        group: 'AI',
+        icon: <BookOpen />,
+        run: () => (claimDialogFocus(), aiConversationCommand('guide'))
       },
       {
         id: 'ai:ask',
@@ -828,7 +884,7 @@ export function CommandMenu() {
       {
         id: 'styles',
         label: 'Site styles',
-        keywords: 'colors colours fonts typography spacing theme',
+        keywords: 'colors colours fonts typography spacing change theme',
         action: 'Open site styles',
         group: 'View',
         icon: <Palette />,
@@ -1215,6 +1271,16 @@ export function CommandMenu() {
         icon: <Upload />,
         run: () => setState({ modal: { kind: 'export' } })
       },
+      // “Export files” is the tab's name. A request for files should land there even if the last visit was to Publish.
+      {
+        id: 'export-files',
+        label: 'Open Export files…',
+        keywords: 'download folder zip handoff editable project',
+        action: 'Choose website files or an editable project',
+        group: 'Project',
+        icon: <FileDown />,
+        run: () => setState({ modal: { kind: 'export', tab: 'files' } })
+      },
       // After Publish: both start with the word, and a tie goes to the one listed first, so "Publish" + Enter opens Publish.
       {
         id: 'publish-posts-live',
@@ -1286,9 +1352,18 @@ export function CommandMenu() {
         run: () => setState({ modal: { kind: 'settings' } })
       },
       {
+        id: 'backups',
+        label: 'Backups',
+        keywords: 'back up now backup automatic schedule folder',
+        action: 'Open backup settings for this project',
+        group: 'Project',
+        icon: <HardDrive />,
+        run: () => void openProjectSettings('backups')
+      },
+      {
         id: 'history',
         label: 'Version history…',
-        keywords: 'history saved versions',
+        keywords: 'history saved versions restore rollback',
         action: 'Open Saved versions',
         group: 'Project',
         icon: <History />,
@@ -1317,7 +1392,7 @@ export function CommandMenu() {
       {
         id: 'save-version',
         label: 'Save version…',
-        keywords: 'saved versions save a version of the site restore snapshots snapshot git rollback',
+        keywords: 'saved versions save a version of the site snapshots snapshot git',
         action: 'Name a version to save',
         group: 'Project',
         icon: <BookmarkPlus />,
@@ -1326,7 +1401,8 @@ export function CommandMenu() {
       {
         id: 'health',
         label: 'Project health…',
-        keywords: 'warnings errors problems broken links contrast accessibility a11y alt text sample content seo check',
+        keywords:
+          'warnings errors problems broken links contrast accessibility a11y alt text sample content seo check review before publishing before you publish',
         action: 'Open Project health',
         group: 'Project',
         icon: <Stethoscope />,
@@ -1491,7 +1567,8 @@ export function CommandMenu() {
     slotTarget,
     pageId,
     definitionId,
-    templateId,
+    template,
+    editIndex,
     keyEdits,
     covered,
     aiOn,
@@ -1715,11 +1792,11 @@ export function CommandMenu() {
   // Assets widened over the canvas puts the page out of sight the same way (#5228).
   const assetsWide = useStore(assetsExpandedShown);
   // The page on screen: none while a workspace or Assets is in front of it, so going to the page under it is offered.
-  const at = useStore(previewAddress);
+  const at = useStore(pageAddress);
   const previewed = snap && at !== null ? previewPlace(snap.state, at) : null;
   // A collection's layout open on the canvas covers the page under it: no page is current then, as in Pages, where the
   // layout is marked under Collections instead.
-  const inLayout = useStore((s) => !!s.templateMode);
+  const inLayout = !!template;
   const pageShown =
     workspace || assetsWide
       ? null
@@ -1741,6 +1818,7 @@ export function CommandMenu() {
     if (workspace === 'site' && (c.id === 'copy' || c.id === 'paste' || c.acts || c.inserts || isPresetCommand(c.id)))
       return 'Not in Site settings';
     if (c.id === 'settings:site' && workspace === 'site') return 'Already open';
+    if (c.id === 'outline' && presetIndex) return 'This index uses a ready-made layout';
     if (workspace === 'write' && isPresetCommand(c.id)) return 'Not while writing a post';
     if (assetsWide && (c.id === 'copy' || c.id === 'paste' || c.acts || c.inserts || isPresetCommand(c.id)))
       return 'Not while Assets is expanded';
@@ -1753,7 +1831,7 @@ export function CommandMenu() {
     if (c.id === 'copy') return !editing ? 'Edit mode only' : copyable ? undefined : 'Nothing to copy';
     if (c.acts) return refusals[c.acts];
     if (c.id === 'inspector') return inspecting ? 'Already open' : undefined;
-    if ((c.id === 'newpage' || c.id === 'newcode') && readOnly) return 'Read-only';
+    if ((c.id === 'newpage' || c.id === 'newcollection' || c.id === 'newcode') && readOnly) return 'Read-only';
     // The files an import reads are the project's own computer's (#1964); one read at a time (#3691).
     if (c.id === 'import:webflow-paste' || c.id === 'import:picture-url') return readOnly ? 'Read-only' : undefined;
     if (c.id === 'import:figma' || c.id === 'import:tokens')

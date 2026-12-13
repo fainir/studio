@@ -6,8 +6,8 @@
 // server: switching to it moves both the model menu and the requests' `model` to its own model, and switching back
 // restores the first server's choice.
 // With that server stopped, Chat says so instead of offering starters, and a request fails saying nothing changed,
-// with AI settings and Try again on its card. Restarted with a model it lists but cannot chat with, Test connection
-// fails it; once the model answers, Try again sends the same request and it lands. The servers are OpenAI-compatible
+// with AI settings and Resend now on its card. Restarted with a model it lists but cannot chat with, Test connection
+// fails it; once the model answers, Resend now sends the same request and it lands. The servers are OpenAI-compatible
 // mocks in this process, the first on the preset's own port, so nothing is sent to a real model.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -415,6 +415,9 @@ try {
   await connection.filter({ hasText: 'studio-b answered a test chat request.' }).waitFor({ timeout: 15000 });
   await closeSettings();
   const firstPosts = posts().length;
+  // This conversation starts on Home again. The previous one's Whole site choice stays with that chat.
+  assert.match(await scopeChip.getAttribute('aria-label'), /^What the AI may change: Home/);
+  await chooseScope(/^Whole site/);
   second.script(
     envelopeReply('request_tools', { groups: ['brand'] }, 'Getting the brand tool'),
     envelopeReply('update_site_brand', { siteName: 'Studio B Coffee' }, 'Renaming the site'),
@@ -457,6 +460,8 @@ try {
     .filter({ hasText: 'Is your local server running?' })
     .waitFor({ timeout: 15000 });
   assert.equal(await win.locator('.suggestions').count(), 0, 'no starters are offered');
+  assert.match(await scopeChip.getAttribute('aria-label'), /^What the AI may change: Home/);
+  await chooseScope(/^Whole site/);
   // Everything the toolbar's live region says from here on: the same words twice in a row read the same.
   const listen = () =>
     win.evaluate(() => {
@@ -492,16 +497,16 @@ try {
   await eventually(async () => assert.deepEqual(await heard(), ['AI is working', 'AI request failed']));
   assert.equal(await siteName(), 'Studio B Coffee', 'the site is unchanged');
   await down.getByRole('button', { name: 'Open AI settings' }).waitFor();
-  await down.getByRole('button', { name: 'Try again', exact: true }).waitFor();
+  await down.getByRole('button', { name: 'Resend now', exact: true }).waitFor();
 
-  step('a model the server lists but that cannot chat: Test connection says so, and Try again sends the same request');
+  step('a model the server lists but that cannot chat: Test connection says so, and Resend now sends the same request');
   second = await new MockOpenAIServer().start(secondPort);
   second.models = secondModels;
   const rejection = () => ({ status: 400, body: JSON.stringify({ error: { message: 'studio-b cannot generate chat completions' } }) });
   // Refused with the compact schema, then with the same schema written out in full.
   second.script(rejection(), rejection());
   await listen();
-  await down.getByRole('button', { name: 'Try again', exact: true }).click();
+  await down.getByRole('button', { name: 'Resend now', exact: true }).click();
   await eventually(async () => assert.equal(second.requests.filter((r) => r.method === 'POST').length, 2), 30000, 200);
   assert.match(
     JSON.stringify(second.requests.find((r) => r.method === 'POST').body.messages),
@@ -526,7 +531,7 @@ try {
     .waitFor({ timeout: 15000 });
   await closeSettings();
 
-  step('once the model answers, Try again lands the same request');
+  step('once the model answers, Resend now lands the same request');
   second.script(
     envelopeReply('request_tools', { groups: ['brand'] }, 'Getting the brand tool'),
     envelopeReply('update_site_brand', { siteName: 'Harbor Tea' }, 'Renaming the site'),
@@ -536,7 +541,7 @@ try {
   const beforeRetry = second.requests.filter((r) => r.method === 'POST').length;
   // Something the author is writing meanwhile stays where it is.
   await message.fill('A note for later');
-  await rejected.getByRole('button', { name: 'Try again', exact: true }).click();
+  await rejected.getByRole('button', { name: 'Resend now', exact: true }).click();
   await eventually(
     async () => assert.match((await win.locator('.result-card').last().getAttribute('class')) ?? '', /\bcompleted\b/),
     60000,

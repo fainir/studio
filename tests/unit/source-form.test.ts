@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { droppedLinksText, sourceDocProblem, sourceEndpoint, sourceRequestChanges } from '@shared/sources';
+import { droppedLinksText, missingPicturesText, sourceDocProblem, sourceEndpoint, sourceRequestChanges } from '@shared/sources';
 import type { EditOperation } from '@shared/ops';
 import {
   addressProblem,
@@ -559,6 +559,32 @@ describe('a sync, and detaching', () => {
     );
     expect(syncSummary('Crew API', { ...base, unchanged: 2, droppedLinks: { count: 1, records: 0, titles: [] } })).toBe(
       '“Crew API” is up to date: 2 entries unchanged. The converter read a link with no address an entry can keep, so any entry given it keeps only its words. Change it at the source or in the converter if it should go somewhere.'
+    );
+  });
+
+  it('says which records were synced without a picture, the rest by how many, and that each sync tries again (#5636)', () => {
+    expect(missingPicturesText({ count: 1, records: 1, titles: ['Polytunnel'] })).toBe(
+      'A picture in “Polytunnel” could not be brought in, so its entry was synced without it. Each sync tries again: if it is still left out, check it loads at the source and is a JPEG, PNG, WebP, GIF or AVIF image.'
+    );
+    expect(missingPicturesText({ count: 5, records: 4, titles: ['Polytunnel', 'New logo', 'Seed swap'] })).toBe(
+      '5 pictures in “Polytunnel”, “New logo”, “Seed swap” and 1 more could not be brought in, so their entries were synced without them. Each sync tries again: if they are still left out, check they load at the source and are JPEG, PNG, WebP, GIF or AVIF images.'
+    );
+    // One picture two records show, and titles left out (they would spell a secret together).
+    expect(missingPicturesText({ count: 1, records: 2, titles: [] })).toBe(
+      'A picture in 2 records could not be brought in, so their entries were synced without it. Each sync tries again: if it is still left out, check it loads at the source and is a JPEG, PNG, WebP, GIF or AVIF image.'
+    );
+    expect(missingPicturesText({ count: 1, records: 1, titles: [] })).toMatch(
+      /^A picture in a record could not be brought in, so its entry was/
+    );
+    // Two pictures of one record.
+    expect(missingPicturesText({ count: 2, records: 1, titles: ['Seed swap'] })).toBe(
+      '2 pictures in “Seed swap” could not be brought in, so its entry was synced without them. Each sync tries again: if they are still left out, check they load at the source and are JPEG, PNG, WebP, GIF or AVIF images.'
+    );
+    const base = { ok: true as const, revision: 1, created: 0, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0, images: 0 };
+    expect(
+      syncSummary('Replay', { ...base, created: 15, images: 12, missingPictures: { count: 1, records: 1, titles: ['Polytunnel'] } })
+    ).toBe(
+      'Synced “Replay”: 15 added, 12 pictures added to the library. A picture in “Polytunnel” could not be brought in, so its entry was synced without it. Each sync tries again: if it is still left out, check it loads at the source and is a JPEG, PNG, WebP, GIF or AVIF image.'
     );
   });
 

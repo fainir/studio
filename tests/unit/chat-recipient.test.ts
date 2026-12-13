@@ -73,6 +73,30 @@ describe('the next message recipient', () => {
     expect(toLocal('   ').id).toBeNull();
   });
 
+  it('explains what follows a request for variations without losing a warning about earlier messages', () => {
+    const request = exchange(undefined, {
+      result: {
+        status: 'completed',
+        summary: 'Requested 2 variations.',
+        variationIds: ['a', 'b'],
+        changes: [],
+        validation: [],
+        canUndo: false
+      }
+    });
+    const hosted = nextRecipient(openai, models({}));
+    expect(switchNoticeText(switchNotice(request, toLocal('studio-a'))!)).toBe(
+      'Your next message shares the request for variations with studio-a (Local model).'
+    );
+    expect(switchNoticeText(switchNotice(request, hosted)!)).toContain('Those messages leave this computer.');
+    expect(switchNoticeText(switchNotice([...exchange(A), ...request], hosted)!)).toContain(
+      'with studio-a (Local model). Those messages leave this computer.'
+    );
+    expect(switchNoticeText(switchNotice([...exchange(), ...request], hosted)!)).toContain('recent messages from your conversation');
+    expect(switchNoticeText(chatNotice(request, hosted, true)!)).toContain('Automatic routing');
+    expect(switchNotice([...request, ...exchange(SOL)], hosted)).toBeNull();
+  });
+
   it('names the model a local server offers first when Settings leave the choice to it', () => {
     // `auto`: the server chose it, so a later turn is told apart from a pick of the same model (#3393).
     expect(nextRecipient(local, models({ local: '' }), 'studio-b')).toEqual({

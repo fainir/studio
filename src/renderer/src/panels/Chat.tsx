@@ -23,6 +23,7 @@ import {
   Component,
   Cpu,
   FileText,
+  GitBranch,
   Globe,
   ImagePlus,
   Info,
@@ -78,6 +79,7 @@ import {
   toast,
   useStore,
   confirmDialog,
+  carryChatDraft,
   selectChatDraft,
   selectChatImages,
   setChatDraft,
@@ -106,13 +108,10 @@ import {
   attachableRef,
   attachImage,
   draftFor,
+  hasChatDraft,
   imagesFor,
   MAX_CHAT_IMAGES,
   lastSentText,
-  moveDraft,
-  moveImages,
-  moveScreenshots,
-  moveTextFiles,
   screenshotsFor,
   textFilesFor,
   withDraft,
@@ -150,7 +149,6 @@ import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_LIMITS, SITEORIGIN_AI_MODEL } f
 import { localServerKey } from '@shared/local';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import {
-  carryPick,
   chatAi,
   chatModelFor,
   deviceChat,
@@ -186,6 +184,7 @@ import {
   chatContextFor,
   codeDesign,
   composerScope,
+  draftTarget,
   editScope,
   layoutName,
   seoChatView,
@@ -243,7 +242,7 @@ import {
 } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { composerKeyHint, queueKeyLabel } from '../lib/shortcut-keys';
-import { afterSendCopy, attachedCopyFor, moveAttachedCopy, withAttachedCopy } from '../lib/chatCopiedComponent';
+import { afterSendCopy, attachedCopyFor, withAttachedCopy } from '../lib/chatCopiedComponent';
 import { componentCopyHere, confirmedComponentCopy } from '../lib/clipboard';
 import {
   TOKEN_GROUP_NAMES,
@@ -258,6 +257,7 @@ import {
   mentionMenuShows,
   mentionOptions,
   mentionQuery,
+  onlyChatReferences,
   shownDraft,
   shownOffset,
   swapMentionEdit,
@@ -304,10 +304,12 @@ import {
 import { sizeToFit, FOLLOW_PX, reducedMotion, markScrolled, measureQuestion, RevealContext, FindContext, type Reveal } from './chat/layout';
 import { TranscriptFindBar, isFindKey, useTranscriptFind } from './chat/TranscriptFind';
 import { SlashMenu } from './chat/SlashMenu';
+import { ChatGuideDialog } from './chat/ChatGuide';
 import { slashArgument, slashCommand, slashMatches, type SlashCommand, type SlashCommandName } from '../lib/slashCommands';
 import { transcriptMarkdown, transcriptMatcher } from './chat/transcript';
-import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout } from './chat/scope';
+import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout, editPrompt } from './chat/scope';
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
+import { useDraftTarget } from './chat/useDraftTarget';
 import { UserMessage, AssistantMessage } from './chat/Messages';
 import { DeveloperModeOffer, offersDeveloperRetry } from './chat/TurnParts';
 import { MentionedText, MentionMarks, MentionMenu, OpenConversationContext, useMentionBox } from './chat/Mentions';
@@ -318,7 +320,7 @@ import { startDictation } from '../lib/dictation/session';
 import { CorrectionLearner } from '../lib/dictation/learning';
 import { correctionKnown, dictationNow, saveCorrection } from '../lib/dictation/words';
 import { DEFAULT_DICTATION_SETTINGS } from '@shared/dictation';
-import { contentModeOn } from '@shared/content-mode';
+import { CONTENT_MODE_UNLOCK, contentModeOn } from '@shared/content-mode';
 import { formDestinationLookup } from '@engine/form-destinations';
 import './Chat.css';
 
@@ -415,6 +417,7 @@ export function Chat() {
   const shots = useStore((s) => screenshotsFor(s.chatScreenshots, s.conversation?.id));
   // The copied component attached to the message (#3476), and the one Copy component holds, which the composer offers.
   const attachedCopy = useStore((s) => attachedCopyFor(s.chatCopiedComponent, s.conversation?.id));
+  const hasDraft = useStore((s) => !!s.conversation && hasChatDraft(s, s.conversation.id));
   const offerCopyId = useStore((s) => componentCopyHere(s)?.definitionId ?? null);
   const offerCopyLabel = useStore((s) => componentCopyHere(s)?.label ?? '');
   const selection = useStore((s) => s.selection);
@@ -445,16 +448,26 @@ export function Chat() {
   const chatVariations = useStore(variationsArmed);
   const variationsMenu = useMenu();
   const runMode = useStore((s) => shownRun(s)?.mode ?? null);
-  const askMode = chatMode === 'ask';
+  // Another copy of Builder holds the project: the agent can read it for a question. Other read-only
+  // openings (for example a missing theme) can't accept requests at all. Existing chats can still be read.
+  const askOnly = !!snap?.readOnly?.canUnlock;
+  const requestsUnavailable = !!snap?.readOnly && !askOnly;
+  const askMode = askOnly || chatMode === 'ask';
   const providers = useStore((s) => s.providers);
   const settings = useStore((s) => s.settings);
   const chatFocus = useStore((s) => s.chatFocus);
   const chatCodeAdd = useStore((s) => s.chatCodeAdd);
   const chatCodeFocus = useStore((s) => s.chatCodeFocus);
   const aiOpen = useStore((s) => s.aiOpen);
+  // A question written here stays a question if the project is unlocked before it is sent.
+  useEffect(() => {
+    if (aiOpen && askOnly && chatMode !== 'ask') setState({ chatMode: 'ask' });
+  }, [aiOpen, askOnly, chatMode]);
   // Write with AI before an AI provider is connected: the box still takes the page's copy, which waits there as the
   // conversation's draft and is sent once a provider is connected.
-  const [draftFirst, setDraftFirst] = useState(false);
+  const [draftBox, setDraftBox] = useState<'handoff' | 'manual' | null>(null);
+  const draftFirst = draftBox !== null;
+  const draftButton = useRef<HTMLButtonElement>(null);
   // What happens to files and images, folded under the empty conversation's privacy line.
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const privacyId = useId();
@@ -477,6 +490,8 @@ export function Chat() {
   const [slashShut, setSlashShut] = useState<{ conversationId: string; draft: string } | null>(null);
   const [slashActive, setSlashActive] = useState<{ key: string; i: number }>({ key: '', i: 0 });
   const slashListId = useId();
+  const [guideOpen, setGuideOpen] = useState(false);
+  const openChats = useRef<(() => void) | null>(null);
   // A drag that ends anywhere (dropped elsewhere, or cancelled) leaves the composer unhighlighted.
   useEffect(() => {
     const done = () => {
@@ -793,11 +808,17 @@ export function Chat() {
   }, [askingKey]);
   const answerText = askingKey && answerBox.key === askingKey ? answerBox.text : '';
   const composerText = asking ? answerText : draft;
+  // The shortcuts preview a prefix in the box, never a sendable or saved draft. Typing or picking a row makes
+  // it an ordinary edit. Leaving the box or pressing Escape before that leaves the conversation empty.
+  const [menuPrefix, setMenuPrefix] = useState<'' | '@' | '/'>('');
+  const boxDraft = draft || menuPrefix;
+  useEffect(() => setMenuPrefix(''), [conversation?.id, askingKey, aiOpen, draft]);
   // The box shows each mention in the draft by its name (#4187), and reads each edit back onto the draft.
   // The project a copy's mentions name items in: its folder and projectId, as an editor copy is told apart (lib/clipboard),
   // so a copy pastes back into the same project after it is opened again, and into no other.
-  const mentionBox = useMentionBox(draft, conversation?.id, snap ? `${snap.dir}\n${snap.state.manifest?.projectId ?? ''}` : null);
+  const mentionBox = useMentionBox(boxDraft, conversation?.id, snap ? `${snap.dir}\n${snap.state.manifest?.projectId ?? ''}` : null);
   const boxText = asking ? answerText : mentionBox.shown.text;
+  const needsInstructions = !asking && onlyChatReferences(mentionBox.shown);
   /**
    * Dictation into the message (#4536): the composer's microphone. Its words are written as the author's own edits of
    * the box (each one step of its Undo), and what is still being said is only painted at the caret. The edits it
@@ -1057,8 +1078,8 @@ export function Chat() {
   // undoes in order, so any later edit (manual or AI) makes an older turn's Undo fail.
   const undoableId = undoableTurn(msgs, history);
   // Work that has been undone is not continued from (its card offers a fresh attempt instead): History says which.
-  const resumable = running ? undefined : resumableId(msgs, history);
-  const retryable = running ? undefined : retryableId(msgs);
+  const resumable = running || snap?.readOnly ? undefined : resumableId(msgs, history);
+  const retryable = running || requestsUnavailable || (askOnly && !msgs.at(-1)?.result?.ask) ? undefined : retryableId(msgs);
   // The title the conversation switcher lists it by: the author's name for it, or its first request cut at a word.
   const title = conversation && (msgs.length || conversation.named) ? storedTitle(conversation) : NEW_CONVERSATION;
 
@@ -1139,9 +1160,11 @@ export function Chat() {
     if (!el) return;
     // An empty conversation reads from its top; one with turns opens on its latest. Output that arrives while the reader
     // is scrolled back fires no scroll event, so the way back is checked here too.
+    // Undo can shrink one card and grow another without a new message. Reconcile the end before a
+    // scroll from the browser's layout can be mistaken for the reader scrolling up.
     if (msgs.length === 0) el.scrollTop = lastTop.current = 0;
     else keepEnd(el);
-  }, [conversation]);
+  }, [conversation, history]);
 
   // The log also changes size without scrolling: the composer grows, the run strip, a queued follow-up or a question card
   // arrives or goes, a turn changes as History undoes it, the Jump to latest row comes or goes. A followed log stays at
@@ -1392,7 +1415,7 @@ export function Chat() {
   /** A compaction asked for and not answered yet (#4543): a second press asks nothing more. */
   const compactingNow = useRef(false);
   // Starters are offered on an empty conversation, with no draft, while a model can answer it.
-  const fresh = msgs.length === 0 && (configured || !anyConnected) && !notReady && !!conversation && !draft.trim();
+  const fresh = !requestsUnavailable && msgs.length === 0 && (configured || !anyConnected) && !notReady && !!conversation && !draft.trim();
   // The site's search findings for the starters (#599), from the project worker's report (#4300), asked for only while
   // the panel shows starters: none until it is ready, and none when the audit could not read the project, which
   // Project health reports.
@@ -1411,23 +1434,38 @@ export function Chat() {
   const forkRef = useRef<(opts: { throughMessageId?: string; title?: string }) => Promise<boolean>>(async () => false);
   const forkBusy = useRef(false);
   const turnBlocked = snap?.readOnly
-    ? 'This project is open read-only here, so its conversations can’t be forked.'
+    ? 'This project is open read-only here. You need edit access to create a branch.'
     : forking
-      ? 'A fork is being made. Try again in a moment.'
+      ? 'A branch is being created. Try again in a moment.'
       : clearingHistory
         ? 'The conversation history is being cleared.'
         : null;
   // The latest settled reply, which forks from the design as it is now (#5432): from the messages shown, so it moves on
   // the moment a reply settles, before main is asked again where the conversation can be forked from.
   const latestReply = conversation ? (settledReplies(conversation.messages).at(-1)?.id ?? null) : null;
+  const comparing = useStore(designVariationsShown);
   const turnForks = useMemo<TurnForks>(
     () => ({
       points: forkPoints,
       blocked: turnBlocked,
       latest: latestReply,
+      source: (id) => {
+        const original = conversationList?.find((c) => c.id === id);
+        return original && id !== conversation?.id ? { title: original.title, open: () => openNamed(id) } : null;
+      },
+      comparison: (messageId, ids) => {
+        const parent = conversation?.id;
+        if (comparing || !parent || !conversationList) return null;
+        // Through a copied reply, only the original parent has these children. Later forks of the same reply
+        // and variations tried since aren't part of this comparison.
+        const kept = ids.filter((id) =>
+          conversationList.some((c) => c.id === id && c.lineage?.parentId === parent && c.lineage.throughMessageId === messageId)
+        );
+        return kept.length ? () => void openDesignVariations({ select: [parent, ...kept] }) : null;
+      },
       fork: (id) => void forkRef.current({ throughMessageId: id })
     }),
-    [forkPoints, turnBlocked, latestReply]
+    [forkPoints, turnBlocked, latestReply, conversationList, conversation?.id, openNamed, comparing]
   );
   // Design directions (#5179): the branch each card of the open conversation has, from the list the head reads, and
   // the cards being branched now, by conversation (a fork's cards have the same IDs as its parent's).
@@ -1438,7 +1476,11 @@ export function Chat() {
     ? 'This project is open read-only here, so its directions can’t be tried.'
     : clearingHistory
       ? 'The conversation history is being cleared.'
-      : null;
+      : contentModeOn(snap?.state)
+        ? CONTENT_MODE_UNLOCK
+        : !configured
+          ? 'Set up an AI provider to try a direction.'
+          : null;
   // The replies a branch is counted against are settled: a new message, not each streamed word, can change what is made.
   const directionMade = useMemo(
     () => directionBranches(conversation ?? null, conversationList),
@@ -1454,7 +1496,6 @@ export function Chat() {
       open: openNamed
     };
   }, [conversation?.id, directionMade, directionsBusy, directionsBlocked, openNamed]);
-  const comparing = useStore(designVariationsShown);
   if (!snap) return null;
   const st = snap.state;
   // What the next message is about: the page, or the component edited everywhere, and the element within it.
@@ -1965,6 +2006,16 @@ export function Chat() {
       : component
         ? component.name
         : '';
+  const sharedSelection =
+    !component && scope.selection?.owner.kind === 'shell'
+      ? scope.selection.owner.id === 'footer'
+        ? 'shared footer'
+        : 'shared header'
+      : null;
+  const shellItself = sharedSelection === `shared ${selName?.toLowerCase()}`;
+  const sharedReach = shellItself ? 'Shared across pages' : `In the ${sharedSelection}, across pages`;
+  const contentOnly = contentModeOn(st);
+  const siteDescription = contentOnly ? 'Text, images, links and entries across the site' : 'Pages, menus, shared styles and collections';
   const wholeFrom: ScopeChoice[] =
     askMode || !openKey
       ? []
@@ -1972,7 +2023,7 @@ export function Chat() {
           {
             value: 'wide',
             label: 'Whole site',
-            description: 'Any page, the header and footer, styles and collections',
+            description: siteDescription,
             icon: <Globe />,
             title: `Whole site, from ${openName}`,
             chip: 'Whole site',
@@ -2015,7 +2066,7 @@ export function Chat() {
             : {
                 value: 'site' as const,
                 label: 'Whole site',
-                description: 'Any page, the header and footer, styles and collections',
+                description: siteDescription,
                 icon: <Globe />,
                 title: emptyTitle,
                 chip: 'Whole site',
@@ -2051,7 +2102,7 @@ export function Chat() {
                     {
                       value: 'selection' as const,
                       label: selLabel,
-                      description: more ? 'Only these layers' : 'Only this element',
+                      description: more ? 'These layers wherever the component is used' : 'This element wherever the component is used',
                       icon: <MousePointerClick />,
                       title: askMode ? `${groupWho}, in ${component.name}` : `Only ${groupWho}, in ${component.name} everywhere it is used`,
                       chip: selLabel,
@@ -2080,25 +2131,29 @@ export function Chat() {
                       {
                         value: 'selection' as const,
                         label: selName,
-                        description: more
-                          ? askMode
-                            ? 'The selected layers'
-                            : 'Only these layers'
-                          : askMode
-                            ? 'The selected element'
-                            : partOnly
-                              ? 'Only this part of the component'
-                              : boundary
-                                ? `The component that holds ${selLabel}`
-                                : 'Only this element',
+                        description: sharedSelection
+                          ? sharedReach
+                          : more
+                            ? askMode
+                              ? 'The selected layers'
+                              : 'Only these layers'
+                            : askMode
+                              ? 'The selected element'
+                              : partOnly
+                                ? 'Only this part of the component'
+                                : boundary
+                                  ? `The component that holds ${selLabel}`
+                                  : 'Only this element',
                         icon: <MousePointerClick />,
-                        title: askMode
-                          ? `${groupWho} on ${page.title}`
-                          : partOnly
-                            ? `Only ${boundary}`
-                            : scope.selection?.instancePath.length
-                              ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}`
-                              : `Only ${groupWho}`,
+                        title: sharedSelection
+                          ? `${selName}, ${sharedReach.toLowerCase()}`
+                          : askMode
+                            ? `${groupWho} on ${page.title}`
+                            : partOnly
+                              ? `Only ${boundary}`
+                              : scope.selection?.instancePath.length
+                                ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}`
+                                : `Only ${groupWho}`,
                         chip: selName,
                         where: page.title
                       }
@@ -2107,7 +2162,11 @@ export function Chat() {
                 {
                   value: 'page' as const,
                   label: 'This page',
-                  description: askMode ? `${page.title}, as a whole` : `${page.title}: its sections and settings`,
+                  description: askMode
+                    ? `${page.title}, as a whole`
+                    : contentOnly
+                      ? `Content on ${page.title}`
+                      : `Sections and settings on ${page.title}`,
                   icon: <FileText />,
                   title: `This page: ${page.title}`,
                   chip: page.title
@@ -2118,7 +2177,7 @@ export function Chat() {
                       {
                         value: 'site' as const,
                         label: 'Whole site',
-                        description: 'Any page, the header and footer, and styles',
+                        description: siteDescription,
                         icon: <Globe />,
                         title: `Whole site, from ${page.title}`,
                         chip: 'Whole site',
@@ -2142,16 +2201,9 @@ export function Chat() {
           : chosen;
   const found = scopeOptions.find((o) => o.value === scopeValue) ?? scopeOptions[0] ?? null;
   // A selection in the shared header or footer reaches every page, so the chip says so in words, not only in green.
-  const shell =
-    !component && found?.value === 'selection' && scope.selection?.owner.kind === 'shell'
-      ? scope.selection.owner.id === 'footer'
-        ? 'shared footer'
-        : 'shared header'
-      : null;
-  const scopeNow =
-    found && shell
-      ? { ...found, where: shell, title: askMode ? `${found.title}, in the ${shell}` : `${found.title}, in the ${shell} on every page` }
-      : found;
+  const shell = found?.value === 'selection' ? sharedSelection : null;
+  const scopeNow = found && shell ? { ...found, where: shellItself ? 'across pages' : shell } : found;
+  const [editHeading, editDetail] = editPrompt(found?.value ?? scopeValue, scope, { shell, openNoun, contentOnly, partOnly, boundary });
   // A question changes nothing, so what it is about is shown, not chosen: the element or page the next edit would
   // start from (switch to Edit to change it). Ask never rewrites the Edit choice.
   const scopeChoices = askMode ? (scopeNow ? [scopeNow] : []) : scopeOptions;
@@ -2234,22 +2286,28 @@ export function Chat() {
       askMode ? 'Your question is about' : 'What the AI may change',
       { focusLast, above: true }
     );
+  const pickMode = (v: 'edit' | 'ask') => {
+    setState({ chatMode: v });
+    saveLocal({ chatMode: v });
+    focusComposer();
+  };
   const openModeMenu = (el: HTMLElement, focusLast = false) => {
-    const pick = (v: 'edit' | 'ask') => {
-      setState({ chatMode: v });
-      saveLocal({ chatMode: v });
-      focusComposer();
-    };
     modeMenu.openAt(
       el,
       [
-        { label: 'Edit', description: 'Makes the changes you describe', icon: <Pencil />, checked: !askMode, onSelect: () => pick('edit') },
+        {
+          label: 'Edit',
+          description: 'Makes the changes you describe',
+          icon: <Pencil />,
+          checked: !askMode,
+          onSelect: () => pickMode('edit')
+        },
         {
           label: 'Ask',
           description: 'Answers without changing anything',
           icon: <MessageCircleQuestionMark />,
           checked: askMode,
-          onSelect: () => pick('ask')
+          onSelect: () => pickMode('ask')
         }
       ],
       'What your next message does',
@@ -2521,11 +2579,28 @@ export function Chat() {
     </Tooltip>
   ) : null;
   const focusComposer = () => requestAnimationFrame(() => taRef.current?.focus());
+  /** The command the composer holds, which its buttons run rather than sending. */
+  const command = slashCommand(composerText);
+  const commandLabel = command ? `Run ${composerText.trim().split(/\s/, 1)[0]}` : '';
+  const editingDraft = hasDraft && !askMode && !command && !requestsUnavailable;
+  const draftAim = editingDraft && scopeNow ? draftTarget(scope, scopeNow.value, scopeNow.chip) : null;
+  if (draftAim && !msgs.length && snap?.designOwner) draftAim.designId = snap.designOwner;
+  const changedTarget = useDraftTarget(
+    conversation?.id,
+    draftAim,
+    !workspace && !component && !scope.post && !scope.template,
+    focusComposer,
+    editingDraft ? pickMode : null,
+    msgs.length ? null : { list: conversationList, open: openNamed }
+  );
   // The box forced open for a handoff with no provider connected (#3770) goes again when its draft is cleared or the
   // author leaves for another page, project, view or the chat itself.
   const draftFirstOrigin = useRef<string | null>(null);
   const draftHadText = useRef(false);
-  const draftFirstHere = `${snap?.workspaceKey ?? ''}|${pageId ?? ''}|${workspace}|${scope.component?.id ?? ''}`;
+  const draftFirstHere =
+    draftBox === 'manual'
+      ? (conversation?.id ?? '')
+      : `${snap?.workspaceKey ?? ''}|${pageId ?? ''}|${workspace}|${scope.component?.id ?? ''}`;
   useEffect(() => {
     const hasText = !!draft.trim();
     if (!draftFirst) {
@@ -2538,18 +2613,20 @@ export function Chat() {
     draftFirstOrigin.current ??= draftFirstHere;
     if (hasText) draftHadText.current = true;
     if (
+      (draftBox === 'manual' && configured) ||
       draftFirstResets({
         forced: draftFirst,
         pending: !!chatFocus,
         origin: draftFirstOrigin.current,
         here: draftFirstHere,
         chatShown: aiOpen,
-        hadText: draftHadText.current,
+        // An author who opened the box to write can erase the last letter and keep typing.
+        hadText: draftBox !== 'manual' && draftHadText.current,
         hasText
       })
     )
-      setDraftFirst(false);
-  }, [draftFirst, draft, chatFocus, draftFirstHere, aiOpen]);
+      setDraftBox(null);
+  }, [draftBox, configured, draftFirst, draft, chatFocus, draftFirstHere, aiOpen]);
   // Write with AI's request for the message box, once the box is ready (see writePageWithAi and chatFocusStep).
   useLayoutEffect(() => {
     if (!chatFocus) return;
@@ -2565,7 +2642,7 @@ export function Chat() {
       asking: !!asking
     });
     if (step === 'drop') return void setState({ chatFocus: null });
-    if (step === 'show-box') return setDraftFirst(true);
+    if (step === 'show-box') return setDraftBox('handoff');
     if (step === 'wait' || !ta) return;
     // A request put in the box from elsewhere (Fix with AI) may run to several lines.
     sizeToFit(ta);
@@ -2630,7 +2707,7 @@ export function Chat() {
     const caretAt = at + edit.shown.length;
     answeredAt.current = 0;
     // With no AI provider connected yet the box still takes the message, as it does Write with AI's.
-    if (!configured) setDraftFirst(true);
+    if (!configured && !draftFirst) setDraftBox('handoff');
     codeCaret.current = { conversationId: conversation.id, draft: next, caret: caretAt };
     lastCaret.current = { conversationId: conversation.id, text: shownDraft(next).text, at: caretAt };
     const id = conversation.id;
@@ -2785,7 +2862,8 @@ export function Chat() {
       // Editing the message that came back makes its next Enter a deliberate send.
       answeredAt.current = 0;
       const typedAt = box.selectionStart === box.selectionEnd ? box.selectionStart : null;
-      const was = selectChatDraft(getState());
+      const was = selectChatDraft(getState()) || menuPrefix;
+      if (menuPrefix) setMenuPrefix('');
       const next = mentionBox.read(box.value, typedAt, was, input);
       // An edit by hand (dictation's own are told where it makes them): a correction of dictated words, perhaps.
       if (!dictationWriting.current)
@@ -2815,7 +2893,7 @@ export function Chat() {
 
   /** The `@` being typed and the rows its menu offers, while the message box has focus and no question waits. */
   const typedMention: MentionQuery | null =
-    !asking && conversation && boxFocused ? mentionQuery(draft, caret === null ? null : draftOffset(mentionBox.shown, caret)) : null;
+    !asking && conversation && boxFocused ? mentionQuery(boxDraft, caret === null ? null : draftOffset(mentionBox.shown, caret)) : null;
   // One put away with Escape is not searched for at all.
   const mention = typedMention && mentionShut !== typedMention.start ? typedMention : null;
   const mentionPage = scope.page?.id ?? pageId ?? null;
@@ -2844,7 +2922,7 @@ export function Chat() {
    *  box's own edit where it can be, so the box's Undo takes it out again. */
   const pickMention = (row: MentionOption | undefined) => {
     if (!row || !mention || !conversation) return;
-    const next = insertMention(draft, mention, row.mention);
+    const next = insertMention(boxDraft, mention, row.mention);
     answeredAt.current = 0;
     const before = mentionBox.shown;
     const after = shownDraft(next.text);
@@ -2855,7 +2933,7 @@ export function Chat() {
       start,
       end,
       shown: after.text.slice(start, after.text.length - (before.text.length - end)),
-      draft: next.text.slice(mention.start, next.text.length - (draft.length - mention.end))
+      draft: next.text.slice(mention.start, next.text.length - (boxDraft.length - mention.end))
     };
     const ta = taRef.current;
     if (ta && mentionBox.write(ta, edit)) {
@@ -2869,7 +2947,16 @@ export function Chat() {
   };
 
   /** The commands the `/` menu offers (#4542). A waiting question takes `/` as the start of an answer, so none then. */
-  const slashTyped = !asking && !waiting && conversation ? slashMatches(draft) : [];
+  const canLeaveChat = !!(msgs.length || conversation?.named || images.length || shots.length || textFiles.length || attachedCopy);
+  const slashTyped =
+    !asking && !waiting && conversation
+      ? slashMatches(boxDraft, {
+          hasMessages: !!msgs.length,
+          canLeave: canLeaveChat,
+          canBranch: !!latestReply && !turnBlocked,
+          canCompare: branched
+        })
+      : [];
   // Put away, it stays away only while what it was put away over is being typed after.
   const slashAway = !!slashShut && slashShut.conversationId === conversation?.id;
   if (slashAway && !draft.startsWith(slashShut.draft)) setSlashShut(null);
@@ -2877,6 +2964,17 @@ export function Chat() {
   const slashKey = `${conversation?.id}:${draft}`;
   const slashAt = slashActive.key === slashKey ? Math.min(slashActive.i, Math.max(0, slashTyped.length - 1)) : 0;
   const slashOption = (i: number) => `${slashListId}-o${i}`;
+  const openShortcut = (prefix: '@' | '/') => {
+    if (selectChatDraft(getState()) || !taRef.current) return;
+    taRef.current.focus();
+    setMentionShut(null);
+    setSlashShut(null);
+    setMentionActive({ key: '', i: 0 });
+    setSlashActive({ key: '', i: 0 });
+    caretAfterPick.current = { text: prefix, caret: 1 };
+    setCaret(1);
+    setMenuPrefix(prefix);
+  };
   /** Write the command's whole name in place of what was typed of it, as the box's own edit so its Undo takes it back. */
   const completeCommand = ({ text }: SlashCommand) => {
     if (!conversation || draft === text) return;
@@ -3161,6 +3259,9 @@ export function Chat() {
   };
   const sendOnce = async (text: string, context?: ChatContext, opts?: SendOpts): Promise<boolean> => {
     if (!text.trim() || running || sending || !conversation || cycleOpening.current) return false;
+    if (!context && changedTarget) return (changedTarget.prompt(), false);
+    const lock = getState().snapshot?.readOnly;
+    if (lock && (!lock.canUnlock || !(context ? context.mode === 'ask' : askMode))) return (toast(lock.reason, 'info'), false);
     if (!configured) return (openSettings(), false);
     // Another conversation is being opened (#5403): the message would be built on the design shown, and land on its.
     if (switchingIn(getState().snapshot?.workspaceKey))
@@ -3367,6 +3468,7 @@ export function Chat() {
    * checks it, so it can go as it is. Null, having said why, while it can't go yet.
    */
   const composerMessage = (verb: 'queue' | 'send'): { text: string; ctx: ChatContext } | null => {
+    if (changedTarget) return (changedTarget.prompt(), null);
     const fail = (message: string) => (toast(message, 'info'), null);
     if (dropping)
       return fail(`The dropped files are still being added. ${verb === 'queue' ? 'Queue' : 'Send'} your message once they show under it.`);
@@ -3413,8 +3515,14 @@ export function Chat() {
     const s = getState();
     const stopping = stoppedRun(afterRunId) || runTracked(s, afterRunId)?.status === 'stopping';
     const left = s.conversation?.id !== conversationId;
-    const item: QueuedMessage = { id: newId('queued'), text, context: ctx, recipient: destination };
-    const paused = stopping ? STOPPED : left ? 'You left this conversation before they were sent.' : undefined;
+    const item: QueuedMessage = {
+      id: newId('queued'),
+      text,
+      context: ctx,
+      recipient: destination,
+      ...(draftAim ? { target: draftAim } : {})
+    };
+    const paused = stopping ? STOPPED : left ? 'You switched conversations.' : undefined;
     setQueue(
       enqueue(s.chatQueue, { workspaceKey: snap.workspaceKey, conversationId, afterRunId, asked, ...(paused ? { paused } : {}) }, item)
     );
@@ -3568,7 +3676,7 @@ export function Chat() {
     const left = queueThread.current;
     queueThread.current = conversation?.id;
     if (!left || left === conversation?.id) return;
-    setQueue(pauseQueue(getState().chatQueue, left, 'You left this conversation before they were sent.'));
+    setQueue(pauseQueue(getState().chatQueue, left, 'You switched conversations.'));
   }, [conversation?.id]);
   // The turn of the request the queue waits for, as this conversation shows it: its questions and its result decide.
   const queuedTurn = queue ? msgs.find((m) => m.role === 'assistant' && m.runId === queue.afterRunId) : undefined;
@@ -3743,9 +3851,7 @@ export function Chat() {
   // Only the latest switch shows, and a thread whose request is still going is shown as main has it (openThread).
   const show = (
     pending: Parameters<typeof openThread>[0],
-    unsent?: (
-      c: NonNullable<typeof conversation>
-    ) => Pick<ReturnType<typeof getState>, 'chatDrafts' | 'chatImages' | 'chatTextFiles' | 'chatModels'>,
+    unsent?: Parameters<typeof openThread>[2],
     asked: Element | null = document.activeElement
   ) =>
     void openThread(pending, opening, unsent).then(
@@ -3885,20 +3991,10 @@ export function Chat() {
    * picked up in a new conversation of its own with everything attached to it and the model it was to go to.
    */
   const recoverDraft = (draftId: string) =>
-    show(
-      api.ai.newConversation(),
-      (c) => (
-        moveWidened(draftId, c.id),
-        {
-          chatDrafts: moveDraft(getState().chatDrafts, draftId, c.id),
-          chatImages: moveImages(getState().chatImages, draftId, c.id),
-          chatTextFiles: moveTextFiles(getState().chatTextFiles, draftId, c.id),
-          chatScreenshots: moveScreenshots(getState().chatScreenshots, draftId, c.id),
-          chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, draftId, c.id),
-          chatModels: carryPick(getState().chatModels, draftId, c.id)
-        }
-      )
-    );
+    show(api.ai.newConversation(), (c) => {
+      moveWidened(draftId, c.id);
+      return carryChatDraft(draftId, c.id);
+    });
   /** A Clear history being asked about, as main reads what it would lose (#5429). */
   const askingClear = useRef(false);
   /**
@@ -3976,7 +4072,36 @@ export function Chat() {
     setAnnounce('Showing the pins’ request in the conversation.');
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The Command Menu's New AI conversation and Find, rename or delete (#2057), once the chat shows in this project.
+  // A draft, even one with only attachments, can be left in the switcher and picked up later. Only a completely
+  // blank chat has nothing to put aside. The header, switcher and Command Menu share this decision.
+  // Starting a chat is local. A missing model, including a pinned model that was unloaded, only blocks sending.
+  const blank = !msgs.length && !conversation?.named && !hasDraft;
+  const newBlocked = clearingHistory
+    ? 'The conversation history is being cleared.'
+    : sending
+      ? 'Your message is still being sent.'
+      : blank
+        ? 'This conversation is new already.'
+        : null;
+  const draftLink = !configured && !draftFirst && conversation && (hasDraft || !msgs.length) && (
+    <button
+      ref={draftButton}
+      type="button"
+      className="link-btn"
+      onClick={() => {
+        setDraftBox('manual');
+        focusComposer();
+      }}
+    >
+      {hasDraft ? 'Edit unsent draft' : 'Write a draft first'}
+    </button>
+  );
+  // The editor's Command menu and the composer's / commands lead to the same local controls.
+  const showChatMenu = (name: 'guide' | 'chats') => {
+    if (name === 'chats') return openChats.current?.();
+    (taRef.current ?? chatHead.current?.querySelector<HTMLElement>('[data-conversation-switcher]'))?.focus();
+    setGuideOpen(true);
+  };
   const chatCommand = useStore((s) => s.chatCommand);
   useEffect(() => {
     if (!chatCommand) return;
@@ -3985,13 +4110,20 @@ export function Chat() {
     if (Date.now() - chatCommand.at > CHAT_FOCUS_WAIT_MS) return void setState({ chatCommand: null });
     if (!aiOpen || !conversation) return;
     setState({ chatCommand: null });
+    if (chatCommand.kind === 'guide' || chatCommand.kind === 'chats') return showChatMenu(chatCommand.kind);
+    if (chatCommand.kind === 'compare') {
+      void openDesignVariations().then((opened) => {
+        if (!opened && stillOpen()) focusTitle();
+      });
+      return;
+    }
     // The menu left focus on nothing for a new conversation to take (CommandMenu claims it): one that doesn't open
     // gives the keyboard the conversation's title, so it is still in the chat.
     if (clearingHistory || sending) return void (toast('Try again when the AI finishes.', 'info'), focusTitle());
     if (chatCommand.kind === 'new') {
       // As the New conversation button does: a draft stays with the conversation it was written in.
-      if (!configured) return void (toast('Set up an AI provider to start a conversation.', 'info'), focusTitle());
-      if (msgs.length === 0) return void focusComposer();
+      if (blank && configured) return void focusComposer();
+      if (newBlocked) return void (toast(newBlocked, 'info'), focusTitle());
       // Focus that is still on nothing once it opens is the composer's; put anywhere meanwhile, it stays there.
       return show(api.ai.newConversation(), undefined, null);
     }
@@ -4036,10 +4168,10 @@ export function Chat() {
     const shown = getState().conversation;
     if (!shown || forkBusy.current) return false;
     if (getState().snapshot?.readOnly)
-      return (toast('This project is open read-only here, so its conversations can’t be forked.', 'info'), false);
+      return (toast('This project is open read-only here. You need edit access to create a branch.', 'info'), false);
     if (clearingHistory) return (toast('The conversation history is being cleared.', 'info'), false);
     if (!throughMessageId && !settledReplies(shown.messages).length)
-      return (toast('There’s no finished reply in this conversation to fork from yet.', 'info'), false);
+      return (toast('You can start a branch after the first reply.', 'info'), false);
     forkBusy.current = true;
     setForking(true);
     const mark = navigationMark();
@@ -4056,15 +4188,15 @@ export function Chat() {
       // Moved on meanwhile, or choosing in the manager, whose opening claims the chat only once it is read: the fork
       // waits in the switcher, and the conversation the author chose stays.
       if (navigationMark() !== mark || getState().conversation?.id !== shown.id || managingNow.current || sendingNow.current) {
-        toast(`Forked into “${child.title}”. It’s in the conversation switcher.`, 'success');
+        toast(`Created “${child.title}”. It’s in the conversation switcher.`, 'success');
         return true;
       }
-      toast(`Forked into “${child.title}”.`, 'success');
+      toast(`Created “${child.title}”.`, 'success');
       show(afterEditsOpen(child.id), undefined, asked);
       return true;
     } catch (e) {
       if (!stillOpen()) return false;
-      toast(errorText(e) || 'Could not fork this conversation.', 'error');
+      toast(errorText(e) || 'Could not create a branch.', 'error');
       // Asked from the switcher, whose popover went as the fork was asked for, the keyboard goes back to the title.
       focusTitle();
       return false;
@@ -4093,6 +4225,8 @@ export function Chat() {
           // A queued follow-up goes with the messages it followed (#1998).
           replaceThread(c, {
             chatDrafts: {},
+            chatDraftSettings: {},
+            chatDraftScopes: {},
             chatImages: {},
             chatTextFiles: {},
             chatScreenshots: {},
@@ -4128,20 +4262,10 @@ export function Chat() {
           }
         : null;
     const opened = api.ai.newConversation().finally(() => (freshing.current = false));
-    show(
-      opened,
-      (c) => (
-        moveWidened(from, c.id),
-        {
-          chatDrafts: moveDraft(getState().chatDrafts, from, c.id),
-          chatImages: moveImages(getState().chatImages, from, c.id),
-          chatTextFiles: moveTextFiles(getState().chatTextFiles, from, c.id),
-          chatScreenshots: moveScreenshots(getState().chatScreenshots, from, c.id),
-          chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, from, c.id),
-          chatModels: carryPick(getState().chatModels, from, c.id, carried)
-        }
-      )
-    );
+    show(opened, (c) => {
+      moveWidened(from, c.id);
+      return carryChatDraft(from, c.id, carried);
+    });
   };
 
   /**
@@ -4149,7 +4273,7 @@ export function Chat() {
    * with the earlier one kept in the conversation switcher. When the button would not start one, or a request is still
    * running, the chat says why and the text stays in the box.
    */
-  const composerNow = useRef({ configured, clearingHistory, sending });
+  const composerNow = useRef({ clearingHistory, sending });
   /** A `/clear` being confirmed or opening its conversation: a second one meanwhile asks nothing more. */
   const clearing = useRef(false);
   const clearCommand = async () => {
@@ -4172,12 +4296,12 @@ export function Chat() {
     try {
       const ok = await confirmDialog({
         title: 'Start a new conversation?',
-        body: 'The chat is cleared so the AI starts fresh, without this conversation’s messages.',
+        body: 'The new chat starts without this conversation’s messages.',
         details: [
           { kind: 'keep', text: 'This conversation stays in the conversation list.' },
           { kind: 'keep', text: 'Changes the AI made to your site stay, and you can still undo them.' }
         ],
-        confirmLabel: 'Clear chat'
+        confirmLabel: 'Start new chat'
       });
       // Cancelled, or the project or the conversation changed while the question was open.
       if (ok !== true || !stillOpen() || getState().conversation?.id !== from) return;
@@ -4206,7 +4330,7 @@ export function Chat() {
   const modelShown = modelLines(msgs, routed ? null : next);
   useLayoutEffect(() => {
     turnActions.current = { undoTurn, reviewTurn, continueRequest, retryRequest, msgs };
-    composerNow.current = { configured, clearingHistory, sending };
+    composerNow.current = { clearingHistory, sending };
   });
   const previousRequest: (ChatMessage | undefined)[] = [];
   let lastRequest: ChatMessage | undefined;
@@ -4330,11 +4454,26 @@ export function Chat() {
     const from = shown.id;
     const question = askingKey;
     const ran = question ? getState().chatAnswer.text : draftFor(getState().chatDrafts, from);
+    // /new works like New, including while the previous chat is busy. Leave attached files with their
+    // draft and remove only the command, only after the new chat opens.
+    if (name === 'new') {
+      if (question || waiting) return toast('Answer the question or stop the request first.', 'info');
+      if (newBlocked) return toast(newBlocked, 'info');
+      if (!canLeaveChat) return toast('This conversation is new already.', 'info');
+      return show(api.ai.newConversation(), () => {
+        const drafts = getState().chatDrafts;
+        return draftFor(drafts, from) === ran ? { chatDrafts: withDraft(drafts, from, '') } : {};
+      });
+    }
     // Only the words that ran: the author may have written on, or moved to another conversation, while they did.
     const spent = () => {
       if (question) setAnswerBox((b) => (b.key === question && b.text === ran ? { key: b.key, text: '' } : b));
       else if (draftFor(getState().chatDrafts, from) === ran) setChatDraft(from, '');
     };
+    if (name === 'guide' || name === 'chats') {
+      spent();
+      return showChatMenu(name);
+    }
     // Design Variations (#5175) opens on the conversation's branches, and says why when it has none to compare.
     if (name === 'compare') return void openDesignVariations().then((opened) => opened && spent());
     // A fork of this conversation from its latest reply (#5173), named as typed after the command: the command leaves the
@@ -4349,10 +4488,9 @@ export function Chat() {
     spent();
     toast('Opened search for this conversation.', 'success');
   };
-  /** The command the composer holds, which its buttons run rather than sending. */
-  const command = slashCommand(composerText);
   /** Whether the message box holds a request that variations could be tried on (#5400): text, not a command, nothing in flight. */
-  const canFanOut = !!draft.trim() && !command && !switching && !running && !sending && !steering;
+  const canFanOut = !!draft.trim() && !command && !changedTarget && !switching && !running && !sending && !steering;
+  const tryingPair = chatVariations && !askMode && !asking && !command && !runHere && configured;
   /**
    * Why what the composer holds can't go into this conversation's running request (#4540), worked out as it is written
    * rather than once it is sent: attachments, the other mode, or another target than the request's. The box, Steer,
@@ -4377,6 +4515,18 @@ export function Chat() {
       : null;
   /** Whether Enter and Steer send the message into the request running here, rather than queue it to go after. */
   const canSteer = runHere && !waiting && !queuedHere && runStatus !== 'stopping' && !steerWhy;
+  // In a narrow chat the buttons are icons, and the key hint no longer fits between them. Once Enter
+  // changes meaning, give the hint a line of its own. A refusal already explains which key queues.
+  const followUpKeys = runHere && !waiting && !steerWhy && !command && configured;
+  const keyHint = (
+    <span className={`composer-keys${followUpKeys ? ' follow-up' : ''}`} id={`${headroomId}-keys`}>
+      <span>
+        {configured && !command
+          ? composerKeyHint(api.platform, sendOnEnter, runHere ? (waiting ? null : canSteer ? 'steer' : 'queue') : 'send')
+          : null}
+      </span>
+    </span>
+  );
 
   /**
    * Send, steer, queue or answer what the composer holds, as Enter does. While this conversation's request runs, Enter
@@ -4542,26 +4692,15 @@ export function Chat() {
           {/* The conversation and branch tree switcher (#5173): the title opens every conversation as a tree. */}
           <ConversationSwitcher
             conversation={conversation}
+            openRef={openChats}
             title={title}
             opening={opening}
             list={conversationList}
             head={chatHead}
             switchBlocked={switchBlocked}
             renameBlocked={snap.readOnly ? 'this project is read-only here.' : aiAdmitted() ? 'the AI is working.' : null}
-            forkBlocked={
-              turnBlocked ?? (settledReplies(msgs).length ? null : 'There’s no finished reply in this conversation to fork from yet.')
-            }
-            newBlocked={
-              clearingHistory
-                ? 'The conversation history is being cleared.'
-                : sending
-                  ? 'Your message is still being sent.'
-                  : !configured
-                    ? 'Set up an AI provider to start a conversation.'
-                    : msgs.length === 0
-                      ? 'This conversation is new already.'
-                      : null
-            }
+            forkBlocked={turnBlocked ?? (settledReplies(msgs).length ? null : 'You can start a branch after the first reply.')}
+            newBlocked={newBlocked}
             canCopy={msgs.length > 0}
             clearBlocked={
               // Main deletes nothing in a project open read-only here: the question would say otherwise.
@@ -4602,14 +4741,20 @@ export function Chat() {
               </button>
             </Tooltip>
           )}
-          <Tooltip label="New conversation">
+          <Tooltip
+            label="New conversation"
+            state={
+              newBlocked ??
+              (hasDraft ? 'Your draft stays in Conversations and branches.' : 'Keep the current design and start with no messages.')
+            }
+          >
             <button
-              className="icon-btn sm"
+              className="btn btn-sm btn-ghost chat-new"
               aria-label="New conversation"
-              disabled={clearingHistory || sending || !conversation || msgs.length === 0 || !configured}
+              disabled={!!newBlocked}
               onClick={() => show(api.ai.newConversation())}
             >
-              <Plus />
+              <Plus aria-hidden="true" /> New
             </button>
           </Tooltip>
         </div>
@@ -4732,7 +4877,15 @@ export function Chat() {
             else setAway(false);
           }}
         >
-          {msgs.length === 0 && (
+          {requestsUnavailable && snap.readOnly && !msgs.length && (
+            <div className="chat-empty">
+              <div className="chat-empty-head">
+                <h3>AI requests unavailable</h3>
+                <p>{snap.readOnly.reason}</p>
+              </div>
+            </div>
+          )}
+          {!requestsUnavailable && msgs.length === 0 && (
             // Quiet on purpose: it sits beside the user's own site. It starts at the top of the log, where the first
             // request will land, so nothing jumps when one is sent.
             // Once the composer is there, what leaves the computer sits at the foot, just above the box it is about, in
@@ -4746,23 +4899,33 @@ export function Chat() {
                     {waitingForDevice
                       ? 'Local model unavailable'
                       : !configured
-                        ? anyConnected && !draftFirst
+                        ? anyConnected
                           ? 'Choose another model'
                           : 'Connect an AI provider'
                         : askMode
                           ? 'Ask how your site works'
-                          : 'Describe a change to your site'}
+                          : editHeading}
                   </h3>
                   <p>
                     {waitingForDevice ??
                       (!configured
-                        ? anyConnected && !draftFirst
+                        ? anyConnected
                           ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t set up. Another provider is.`
-                          : 'Then describe a change, or ask how your site works.'
+                          : askOnly
+                            ? 'This project is open read-only. Connect a provider to ask about it.'
+                            : 'Then describe a change, or ask how your site works.'
                         : askMode
-                          ? 'The AI answers without changing anything.'
-                          : 'You can review AI edits and undo recent changes in History.')}
+                          ? askOnly
+                            ? 'This project is open read-only. New questions and answers won’t be saved.'
+                            : 'The AI answers without changing anything.'
+                          : editDetail)}
                   </p>
+                  {configured && !waitingForDevice && !askOnly && (
+                    <button type="button" className="link-btn" onClick={() => pickMode(askMode ? 'edit' : 'ask')}>
+                      {askMode ? 'Switch to Edit' : 'Ask without making changes'}
+                    </button>
+                  )}
+                  {draftLink}
                 </div>
               )}
               {!configured ? (
@@ -4770,7 +4933,7 @@ export function Chat() {
                   {/* Another provider may be set up already: switching to it is the way on, and leads; Settings follows. */}
                   {waitingForDevice ? (
                     connectedModelButton(true)
-                  ) : !draftFirst && anyConnected ? (
+                  ) : anyConnected ? (
                     <>
                       {connectedModelButton(true)}
                       <button className="btn" onClick={openSettings}>
@@ -4842,7 +5005,7 @@ export function Chat() {
                         </p>
                       )}
                       {/* What recovery there is, said as it is: AI edits are steps in History, like the author's own. */}
-                      <p className="chat-byok-note">You can review AI edits and undo recent changes in History.</p>
+                      {!askOnly && <p className="chat-byok-note">You can review AI edits and undo recent changes in History.</p>}
                       {suggestions.length > 0 && (
                         <>
                           <p className="chat-examples-label" id="chat-examples-label">
@@ -4982,7 +5145,11 @@ export function Chat() {
               {msgs.map((m, i) => (
                 <Fragment key={m.id}>
                   {m.role === 'user' ? (
-                    <UserMessage m={m} previous={previousRequest[i]} keepCaption={recoverable(msgs[i + 1])} />
+                    <UserMessage
+                      m={m}
+                      previous={previousRequest[i]}
+                      keepCaption={recoverable(msgs[i + 1]) || (i > 0 && msgs[i - 1].id === conversation?.lineage?.throughMessageId)}
+                    />
                   ) : (
                     <AssistantMessage
                       m={m}
@@ -4993,7 +5160,7 @@ export function Chat() {
                       reviewEntry={reviewEntryId(m, history, m.id === undoableId)}
                       latest={i === msgs.length - 1}
                       // Edit and try again puts a request back in the box, which waits until the current run is over.
-                      canCompose={configured && !pending && !sending}
+                      canCompose={configured && !requestsUnavailable && (!askOnly || !!m.result?.ask) && !pending && !sending}
                       asking={asking}
                       onUndo={onUndoTurn}
                       onReview={onReviewTurn}
@@ -5010,6 +5177,16 @@ export function Chat() {
                     />
                   )}
                   {compactedAfter.has(m.id) && <CompactionMarker />}
+                  {m.id === conversation?.lineage?.throughMessageId && (
+                    <div className="branch-start" data-branch-start={m.id}>
+                      <GitBranch aria-hidden="true" /> This branch starts here
+                      {branched && !comparing && (
+                        <button className="link-btn" type="button" onClick={() => void openDesignVariations()}>
+                          Compare designs
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </Fragment>
               ))}
             </FindContext.Provider>
@@ -5122,22 +5299,33 @@ export function Chat() {
       )}
       {queue && (
         // Its changes are said once each through the chat's announcer, not by reading the whole card again.
-        <div className={`scope-note queued-message${queue.paused ? ' held' : ''}`} data-queued-count={queue.items.length}>
-          <Clock />
-          <span>
+        <details
+          key={queue.conversationId}
+          open
+          className={`scope-note queued-message${queue.paused ? ' held' : ''}`}
+          data-queued-count={queue.items.length}
+        >
+          <summary>
+            <Clock aria-hidden="true" />
             <span className="queued-head">
               <strong>{queue.paused ? 'Paused' : 'Queued'}</strong>
               {queue.paused ? (
                 <span className="queued-why">: {queue.paused}</span>
               ) : queue.items.length === 1 ? (
-                ' to send if this request finishes without a problem'
+                ' until this request succeeds'
               ) : (
-                ' to send in order, each once the request before it finishes without a problem'
+                ' to send in order'
               )}
             </span>
-            {queue.paused && (
+            {queue.items.length > 1 && <span className="badge">{queue.items.length}</span>}
+            <ChevronDown className="caret" aria-hidden="true" />
+          </summary>
+          <div className="queued-body">
+            {queue.paused && queue.items.length > 1 && (
               <span className="queued-actions">
-                <Tooltip state={resumeState}>
+                <Tooltip
+                  state={resumeState ?? 'Send the first message now, then each remaining message after the previous request succeeds'}
+                >
                   <button className="link" disabled={!!resumeState} onClick={() => resumeQueue(queue)}>
                     Resume
                   </button>
@@ -5162,7 +5350,9 @@ export function Chat() {
                     {itemShots.length > 0 && <ScreenshotChips shots={itemShots} label="Screenshots in this queued message" />}
                     <span className="queued-target">{queuedTarget(item.context)}</span>
                     <span className="queued-actions">
-                      <Tooltip state={nowState}>
+                      <Tooltip
+                        state={nowState ?? (runHere ? 'Add this to the current request at its next step' : 'Send just this message now')}
+                      >
                         <button
                           className="link"
                           disabled={!!nowState}
@@ -5184,8 +5374,8 @@ export function Chat() {
                 );
               })}
             </ol>
-          </span>
-        </div>
+          </div>
+        </details>
       )}
       {configured && notice && (
         <div className={`scope-note switch-note${notice.leavesComputer ? ' danger' : ''}`} role="status">
@@ -5329,7 +5519,9 @@ export function Chat() {
           )}
         </div>
       )}
-      {configured || asking || draftFirst ? (
+      {!asking && changedTarget?.notice}
+      {askOnly && msgs.length > 0 && <p className="chat-byok-note">New messages aren’t saved in this read-only project.</p>}
+      {!requestsUnavailable && (configured || asking || draftFirst) ? (
         // One box, written in first: the text, then one row of what goes with it. Answering, it is one row: the reply
         // and its Send. Anywhere in the box that is not a control puts the caret in the text.
         <div
@@ -5442,31 +5634,37 @@ export function Chat() {
           {!asking && (
             <div className="composer-target" ref={targetRowRef}>
               {/* Edit or Ask, as one quiet menu button: the current mode is on it, the other one a click away. */}
-              <Tooltip
-                label="Change mode"
-                state={
-                  askMode
-                    ? 'Ask is a read-only question: the AI reads the site and changes nothing.'
-                    : 'Edit: the AI makes the changes you describe.'
-                }
-              >
-                <button
-                  type="button"
-                  className={`btn btn-sm btn-ghost composer-mode${askMode ? ' ask' : ''}`}
-                  aria-label={`What your next message does: ${askMode ? 'Ask, a read-only question' : 'Edit'}`}
-                  {...modeMenu.triggerProps()}
-                  onClick={(e) => openModeMenu(e.currentTarget)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                    e.preventDefault();
-                    openModeMenu(e.currentTarget, e.key === 'ArrowUp');
-                  }}
+              {askOnly ? (
+                <span className="badge">
+                  <MessageCircleQuestionMark aria-hidden="true" /> Ask only
+                </span>
+              ) : (
+                <Tooltip
+                  label="Change mode"
+                  state={
+                    askMode
+                      ? 'Ask is a read-only question: the AI reads the site and changes nothing.'
+                      : 'Edit: the AI makes the changes you describe.'
+                  }
                 >
-                  {askMode ? <MessageCircleQuestionMark /> : <Pencil />}
-                  {askMode ? 'Ask' : 'Edit'}
-                  <ChevronDown className="caret" aria-hidden="true" />
-                </button>
-              </Tooltip>
+                  <button
+                    type="button"
+                    className={`btn btn-sm btn-ghost composer-mode${askMode ? ' ask' : ''}`}
+                    aria-label={`What your next message does: ${askMode ? 'Ask, a read-only question' : 'Edit'}`}
+                    {...modeMenu.triggerProps()}
+                    onClick={(e) => openModeMenu(e.currentTarget)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                      e.preventDefault();
+                      openModeMenu(e.currentTarget, e.key === 'ArrowUp');
+                    }}
+                  >
+                    {askMode ? <MessageCircleQuestionMark /> : <Pencil />}
+                    {askMode ? 'Ask' : 'Edit'}
+                    <ChevronDown className="caret" aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              )}
               {scopeNow && (
                 <>
                   {scopeChoices.length > 1 ? (
@@ -5505,6 +5703,23 @@ export function Chat() {
                   )}
                 </>
               )}
+            </div>
+          )}
+          {tryingPair && (
+            <div className="composer-variation-note">
+              <Shuffle aria-hidden="true" />
+              <span id={`${headroomId}-variations`}>2 AI requests for 2 variations</span>
+              <button
+                type="button"
+                className="link-btn"
+                aria-label="Cancel variations"
+                onClick={() => {
+                  setState({ chatVariations: null });
+                  focusComposer();
+                }}
+              >
+                Cancel
+              </button>
             </div>
           )}
           {/* While a request runs here, a message it would not take (another target, the other mode, attachments) says so
@@ -5565,7 +5780,7 @@ export function Chat() {
                     ? 'Waiting for the question…'
                     : runHere
                       ? canSteer
-                        ? 'Steer this request, or queue a follow-up…'
+                        ? 'Steer now or queue a follow-up…'
                         : 'Queue a follow-up…'
                       : // What it applies to is named on the chip above the text, so the prompt can simply ask.
                         askMode
@@ -5580,6 +5795,8 @@ export function Chat() {
                   ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}`
                   : [
                       `${headroomId}-sends`,
+                      tryingPair ? `${headroomId}-variations` : '',
+                      needsInstructions ? `${headroomId}-instructions` : '',
                       steerWhy ? `${headroomId}-steer-why` : '',
                       `${headroomId}-keys`,
                       chipKeys ? `${headroomId}-chips` : '',
@@ -5604,6 +5821,7 @@ export function Chat() {
               }}
               onBlur={(e) => {
                 setBoxFocused(false);
+                setMenuPrefix('');
                 noteCaret(e.currentTarget);
               }}
               onSelect={(e) => {
@@ -5674,6 +5892,12 @@ export function Chat() {
                 // A key in the box is the author's: their caret, not dictation's, is where the next words go.
                 if (dictatedTo.current) dictatedTo.current.pending = false;
                 if (!asking) mentionBox.keyDown(e);
+                if (menuPrefix && e.key === 'Escape' && !isImeComposing(e)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setMenuPrefix('');
+                  return;
+                }
                 // Alt+Down at a token or component chip opens its popover, as a click on it does (#4544).
                 if (
                   !asking &&
@@ -5795,7 +6019,30 @@ export function Chat() {
                 }
               }}
             />
+            {!boxText && conversation && configured && !asking && !waiting && !runHere && !sending && !dictation.active && (
+              <div className="composer-shortcuts">
+                <Tooltip label="Mention a page, section, conversation or other item">
+                  <button type="button" aria-haspopup="listbox" onClick={() => openShortcut('@')}>
+                    @ Mention
+                  </button>
+                </Tooltip>
+                <Tooltip label="Find, copy, branch or compare chats">
+                  <button type="button" aria-haspopup="listbox" onClick={() => openShortcut('/')}>
+                    / Commands
+                  </button>
+                </Tooltip>
+              </div>
+            )}
           </div>
+          {needsInstructions && (
+            <p className="composer-instructions" id={`${headroomId}-instructions`}>
+              {askMode
+                ? 'Add your question about the design.'
+                : mentionBox.shown.mentions.length > 1
+                  ? 'Describe what to bring over from each chat.'
+                  : 'Describe what to bring over from this chat.'}
+            </p>
+          )}
           {/* What goes with the message, under it: what it applies to, then its images. While a question waits, the
               composer only answers it, and both come back afterwards. */}
           {/* What goes with the message, under its text: its images and documents, then its text files. */}
@@ -5919,22 +6166,11 @@ export function Chat() {
                 )}
               </div>
             )}
+          {followUpKeys && keyHint}
           <div className="composer-foot">
-            {!asking && !configured && !anyConnected && <span className="composer-connect-note">Connect a provider to send</span>}
-            {!asking && (configured || anyConnected) && modelButton}
-            {/* The key to learn, as the Enter choice in App settings has it. It takes only the room left over, and goes
-                whole where it does not fit. An answer's row has no room for it. */}
-            {asking ? (
-              <span className="grow" />
-            ) : (
-              <span className="composer-keys" id={`${headroomId}-keys`}>
-                <span>
-                  {configured
-                    ? composerKeyHint(api.platform, sendOnEnter, runHere ? (waiting ? null : canSteer ? 'steer' : 'queue') : 'send')
-                    : null}
-                </span>
-              </span>
-            )}
+            {!asking && !configured && draftBox === 'manual' && <span className="composer-connect-note">Draft only</span>}
+            {!asking && configured && modelButton}
+            {asking || followUpKeys ? <span className="grow" /> : keyHint}
             {!asking && meterOn && conversation && (
               <ContextMeter
                 used={meterUsed}
@@ -6014,7 +6250,70 @@ export function Chat() {
               </Tooltip>
             )}
             {!asking && conversation && <DictationButton dictation={dictation} state={dictationState} />}
-            {asking ? (
+            {!asking && !runHere && configured && !askMode && !snap.readOnly && (
+              // Try variations (#5176): two or three takes on the request, each in a conversation of its own, tried on
+              // drafts of this conversation's design while the site stays as it is.
+              <Tooltip label="Try variations" state={chatVariations ? 'Your message is tried as variations' : undefined}>
+                <button
+                  type="button"
+                  className={`icon-btn sm composer-variations${chatVariations ? ' active' : ''}`}
+                  aria-label="Try variations of this request"
+                  aria-pressed={chatVariations}
+                  disabled={switching || (!canFanOut && !chatVariations)}
+                  {...variationsMenu.triggerProps()}
+                  onClick={(e) =>
+                    variationsMenu.openAt(
+                      e.currentTarget,
+                      [
+                        // A slash command, an empty message or a request in flight is never fanned out (#5400); the armed
+                        // mode can still be cancelled then.
+                        ...(canFanOut
+                          ? [
+                              { info: true, label: 'Each variation sends a separate AI request in its own branch.' },
+                              {
+                                label: 'Try 2 variations',
+                                icon: <Shuffle />,
+                                onSelect: () => void send(undefined, undefined, { variations: 2 })
+                              },
+                              {
+                                label: 'Try 3 variations',
+                                icon: <Shuffle />,
+                                onSelect: () => void send(undefined, undefined, { variations: 3 })
+                              }
+                            ]
+                          : []),
+                        ...(chatVariations
+                          ? [
+                              ...(canFanOut ? [{ separator: true }] : []),
+                              { label: 'Send as one request instead', onSelect: () => setState({ chatVariations: null }) }
+                            ]
+                          : [])
+                      ],
+                      'Try variations'
+                    )
+                  }
+                >
+                  <Shuffle />
+                </button>
+              </Tooltip>
+            )}
+            {command ? (
+              <Tooltip label={commandLabel} state="Runs in the editor without sending a message to the AI">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  aria-label={commandLabel}
+                  disabled={switching}
+                  onClick={(e) => {
+                    if (e.detail > 1) return;
+                    dictation.cancel();
+                    runCommand(command);
+                  }}
+                >
+                  Run
+                </button>
+              </Tooltip>
+            ) : asking ? (
               <Tooltip label="Send answer">
                 <button
                   className="send-btn"
@@ -6023,7 +6322,6 @@ export function Chat() {
                   onClick={(e) => {
                     // The second click of a double click would land on Send once the question is answered.
                     if (e.detail > 1) return;
-                    if (command) return runCommand(command);
                     void answer(asking, answerText, true);
                     focusComposer();
                   }}
@@ -6038,15 +6336,18 @@ export function Chat() {
                 {/* Named in the tooltip while a narrow composer shows only the icons (#5304). */}
                 <Tooltip
                   clipped=".queue-btn-text"
-                  state={dropping ? 'Available once the dropped files are added' : 'Sends after this request, in order'}
+                  state={
+                    dropping
+                      ? 'Available once the dropped files are added'
+                      : 'Sends after this request succeeds. Switching conversations pauses the queue.'
+                  }
                 >
                   <button
                     className="send-btn queue-btn"
-                    disabled={!draft.trim() || (!command && (sending || steering || waiting || dropping))}
+                    disabled={!draft.trim() || !!changedTarget || sending || steering || waiting || dropping}
                     onClick={(e) => {
                       if (e.detail > 1) return;
                       dictation.cancel();
-                      if (command) return runCommand(command);
                       queueDraft();
                     }}
                   >
@@ -6066,16 +6367,15 @@ export function Chat() {
                             ? 'Available once this request starts'
                             : steerWhy
                               ? `Queue it instead. ${steerWhy}`
-                              : 'The AI reads it at its next step'
+                              : 'Add to the current request at the AI’s next step'
                   }
                 >
                   <button
                     className="send-btn queue-btn steer-btn"
-                    disabled={!draft.trim() || (!command && (sending || steering || dropping || !canSteer))}
+                    disabled={!draft.trim() || !!changedTarget || sending || steering || dropping || !canSteer}
                     onClick={(e) => {
                       if (e.detail > 1) return;
                       dictation.cancel();
-                      if (command) return runCommand(command);
                       void steerDraft();
                     }}
                   >
@@ -6083,76 +6383,47 @@ export function Chat() {
                   </button>
                 </Tooltip>
               </>
+            ) : !configured && draftBox === 'manual' ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-label="Done editing draft"
+                onClick={() => {
+                  setDraftBox(null);
+                  requestAnimationFrame(() => (draftButton.current ?? logRef.current)?.focus());
+                }}
+              >
+                Done
+              </button>
             ) : !configured ? (
               <button className="btn btn-sm btn-primary" onClick={openSettings}>
                 <KeyRound /> Connect to send…
               </button>
             ) : (
               <>
-                {!askMode && !snap.readOnly && (
-                  // Try variations (#5176): two or three takes on the request, each in a conversation of its own, tried on
-                  // drafts of this conversation's design while the site stays as it is.
-                  <Tooltip label="Try variations" state={chatVariations ? 'Your message is tried as variations' : undefined}>
-                    <button
-                      type="button"
-                      className={`icon-btn sm composer-variations${chatVariations ? ' active' : ''}`}
-                      aria-label="Try variations of this request"
-                      aria-pressed={chatVariations}
-                      disabled={switching || (!canFanOut && !chatVariations)}
-                      {...variationsMenu.triggerProps()}
-                      onClick={(e) =>
-                        variationsMenu.openAt(
-                          e.currentTarget,
-                          [
-                            // A slash command, an empty message or a request in flight is never fanned out (#5400); the armed
-                            // mode can still be cancelled then.
-                            ...(canFanOut
-                              ? [
-                                  {
-                                    label: 'Try 2 variations',
-                                    icon: <Shuffle />,
-                                    onSelect: () => void send(undefined, undefined, { variations: 2 })
-                                  },
-                                  {
-                                    label: 'Try 3 variations',
-                                    icon: <Shuffle />,
-                                    onSelect: () => void send(undefined, undefined, { variations: 3 })
-                                  }
-                                ]
-                              : []),
-                            ...(chatVariations
-                              ? [
-                                  ...(canFanOut ? [{ separator: true }] : []),
-                                  { label: 'Send as one request instead', onSelect: () => setState({ chatVariations: null }) }
-                                ]
-                              : [])
-                          ],
-                          'Try variations'
-                        )
-                      }
-                    >
-                      <Shuffle />
-                    </button>
-                  </Tooltip>
-                )}
                 <Tooltip
                   label={chatVariations && !askMode ? 'Try 2 variations' : 'Send'}
-                  state={running && !command ? 'You can send once the request in the other conversation finishes' : undefined}
+                  state={
+                    changedTarget
+                      ? 'Choose where to apply this draft first'
+                      : running
+                        ? 'You can send once the request in the other conversation finishes'
+                        : undefined
+                  }
                 >
                   <button
                     className="send-btn"
-                    disabled={!draft.trim() || switching || (!command && (running || sending || steering))}
+                    disabled={!draft.trim() || !!changedTarget || switching || running || sending || steering}
                     aria-label={
-                      running && !command
+                      running
                         ? 'Send (available when the other conversation’s request finishes)'
-                        : chatVariations && !askMode && !command
+                        : chatVariations && !askMode
                           ? 'Try 2 variations'
                           : 'Send'
                     }
                     onClick={(e) => {
                       if (e.detail > 1) return;
                       dictation.cancel();
-                      if (command) return runCommand(command);
                       void send(undefined, undefined, chatVariations && !askMode ? { variations: 2 } : undefined);
                     }}
                   >
@@ -6168,14 +6439,19 @@ export function Chat() {
       ) : null}
       {/* Outside the composer, so its presses never reach the composer's own (which put the caret in the message). */}
       {chipPopover}
-      {!configured && !asking && msgs.length > 0 && (
+      {requestsUnavailable && snap.readOnly && msgs.length > 0 && (
+        <div className="chat-connect" role="status">
+          <span>AI requests unavailable. {snap.readOnly.reason}</span>
+        </div>
+      )}
+      {!requestsUnavailable && !configured && !asking && msgs.length > 0 && (
         <div className="chat-connect">
           {waitingForDevice ? (
             <>
               <span>{waitingForDevice}</span>
               <span className="chat-connect-actions">{connectedModelButton(true, true)}</span>
             </>
-          ) : !draftFirst && anyConnected ? (
+          ) : anyConnected ? (
             <>
               <span>{provider?.label ?? 'This chat’s provider'} isn’t set up. Choose another model for this chat, or set it up again.</span>
               <span className="chat-connect-actions">
@@ -6195,6 +6471,7 @@ export function Chat() {
               </span>
             </>
           )}
+          {draftLink}
         </div>
       )}
       {attachMenu.node}
@@ -6202,6 +6479,7 @@ export function Chat() {
       {modeMenu.node}
       {modelMenu.node}
       {variationsMenu.node}
+      {guideOpen && <ChatGuideDialog onClose={() => setGuideOpen(false)} />}
       {createPortal(
         <div className="sr-only" role="status" aria-live="polite">
           {announce}

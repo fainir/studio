@@ -9,7 +9,7 @@ import type { RunState } from '@shared/api';
 import { afterEditsOpen, errorText, getState, openThread, setState, toast, useStore, api } from '../store';
 import { Tooltip } from '../components/Tooltip';
 import { useMenu, type MenuItem } from '../components/ui';
-import { branchName, canvasBranch, type CanvasBranch } from '../lib/canvas-branch';
+import { branchName, branchReadNote, canvasBranch, type CanvasBranch } from '../lib/canvas-branch';
 import { openDesignVariations } from '../lib/actions';
 import { isRemoteShell } from '../lib/remote-session';
 import { aiFeaturesOn } from '../lib/ai-features';
@@ -106,21 +106,28 @@ async function compareBranches(b: CanvasBranch) {
  * The rows of the branch's menu. `chatShowsIt`: the chat is open on the branch's conversation already. `ai`: AI
  * features are on, so the chat and Design Variations can be shown.
  */
-export function canvasBranchRows(b: CanvasBranch, { chatShowsIt, ai }: { chatShowsIt: boolean; ai: boolean }): MenuItem[] {
+export function canvasBranchRows(
+  b: CanvasBranch,
+  { chatShowsIt, ai, reading }: { chatShowsIt: boolean; ai: boolean; reading?: string | null }
+): MenuItem[] {
   const back = b.back;
   const backName = back?.title?.trim() ? `“${back.title.trim()}”` : back?.main ? 'the main design' : 'its parent';
   const rows: MenuItem[] = [
     back
       ? {
           id: 'back',
-          label: `Switch to ${backName}`,
-          description: back.main ? 'Puts the main design back on the canvas' : 'Puts that branch’s design back on the canvas',
-          onSelect: () => void openConversation(back.id)
+          label: reading && ai ? `Read ${backName} in chat` : `Switch to ${backName}`,
+          description: reading ?? (back.main ? 'Puts the main design back on the canvas' : 'Puts that branch’s design back on the canvas'),
+          disabled: !!reading && !ai,
+          onSelect: () =>
+            void openConversation(back.id).then((shown) => {
+              if (shown && reading && ai) setState({ aiOpen: true });
+            })
         }
       : {
           id: 'back',
           label: 'Switch to the main design',
-          description: 'The conversations this branch was forked from were deleted',
+          description: 'The chats this branch came from were deleted',
           disabled: true
         }
   ];
@@ -145,10 +152,11 @@ export function CanvasBranchStatus() {
   const branch = useCanvasBranch();
   const chatShowsIt = useStore((s) => s.aiOpen && !!branch && s.conversation?.id === branch.id);
   const ai = useStore(aiFeaturesOn);
+  const reading = useStore((s) => branchReadNote(s.snapshot));
   const menu = useMenu();
   // Read as the menu renders, so an open menu follows the branch as it is now (its list read, its parent deleted).
   const rows = useRef<() => MenuItem[]>(() => []);
-  if (branch) rows.current = () => canvasBranchRows(branch, { chatShowsIt, ai });
+  if (branch) rows.current = () => canvasBranchRows(branch, { chatShowsIt, ai, reading });
   if (!branch) return null;
   const name = branchName(branch);
   return (
@@ -157,7 +165,7 @@ export function CanvasBranchStatus() {
       <Tooltip
         side="top"
         label={`Design branch ${name}`}
-        state="The canvas shows this branch’s design: your edits, Publish and Export use it. Switch back, or compare variations"
+        state={reading ?? 'Your edits, Publish and Export use this branch’s design. Switch back or compare variations.'}
       >
         <button
           className="design-branch"
@@ -166,7 +174,7 @@ export function CanvasBranchStatus() {
           onClick={(e) => menu.openAt(e.currentTarget, () => rows.current(), `Design branch ${name}`, { above: true })}
         >
           <GitBranch aria-hidden="true" />
-          <span className="design-branch-label">Branch</span>
+          {!/^Branch\b/i.test(branch.title.trim()) && <span className="design-branch-label">Branch</span>}
           <span className="design-branch-name">{branch.title.trim() || 'Untitled'}</span>
           <ChevronRight className="go" aria-hidden="true" />
         </button>
