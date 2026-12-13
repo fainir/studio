@@ -580,6 +580,7 @@ const strapi: SourceAdapter = {
     let expected: number | null = null;
     let total: unknown;
     const seen = new Set<string>();
+    let sorted = true;
     for (let page = 1; ; page++) {
       const u = under(config.url!, `api/${encodeURIComponent(config.resource!)}`);
       // A server can leave its count of pages out unless asked (Strapi 5's rest.withCount), and only that count says the read is whole.
@@ -592,13 +593,25 @@ const strapi: SourceAdapter = {
         u.searchParams.set(k, v);
       // In the order its records were made, unless the Site address sorts them: Strapi's own order is by row, and Strapi 5
       // gives a document a new row each time it is published, so an edit would move its entry to the end of the collection.
-      if (![...u.searchParams.keys()].some((k) => k === 'sort' || k.startsWith('sort[')))
+      // A server that refuses that order (one whose createdAt is private) is read in its own.
+      const sorting = sorted && ![...u.searchParams.keys()].some((k) => k === 'sort' || k.startsWith('sort['));
+      if (sorting)
         for (const [k, v] of [
           ['sort[0]', 'createdAt:asc'],
           ['sort[1]', 'id:asc']
         ])
           u.searchParams.set(k, v);
-      const r = await transport.json(u.href, { headers });
+      let r: JsonReply;
+      try {
+        r = await transport.json(u.href, { headers });
+      } catch (e) {
+        if (page === 1 && sorting && e instanceof AdapterError && (e as { status?: unknown }).status === 400) {
+          sorted = false;
+          page = 0;
+          continue;
+        }
+        throw e;
+      }
       const items = listAt(r.body, 'data', 'data').map((x) => {
         const flat = flattenStrapi(x, origin) as Record<string, unknown>;
         const key = typeof flat.documentId === 'string' ? flat.documentId : flat.id;
@@ -617,12 +630,13 @@ const strapi: SourceAdapter = {
       if (page === 1) total = count;
       const pages = (expected ??= Number.isInteger(given) ? (given as number) : null) ?? 0;
       if (!items.length && page < pages) throw new AdapterError('failed', 'Strapi stopped before its last page');
-      // A record sent on two pages moved while they were read, and is never taken for two.
+      // A record sent on two pages moved while they were read, and is never taken for two. A document's translations
+      // share its documentId, so its locale is part of who it is.
       for (const item of items) {
         if (typeof item.$key !== 'string') continue;
-        if (seen.has(item.$key))
-          throw new AdapterError('failed', 'Strapi’s records moved between its pages while they were read. Sync again');
-        seen.add(item.$key);
+        const id = `${item.$key}\u0000${typeof item.locale === 'string' ? item.locale : ''}`;
+        if (seen.has(id)) throw new AdapterError('failed', 'Strapi’s records moved between its pages while they were read. Sync again');
+        seen.add(id);
       }
       gather(out, items);
       if (!items.length || page >= pages) {

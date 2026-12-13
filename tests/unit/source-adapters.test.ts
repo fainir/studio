@@ -1196,7 +1196,25 @@ describe('Sanity, Strapi and WordPress sources', () => {
     // A Site address that sorts its own way keeps its order, with nothing added to it.
     const own = await run({ adapter: 'strapi', config: { url: `${strapi.origin}/?sort=title:desc`, resource: 'articles' } });
     expect(own.ok).toBe(true);
-    expect([...strapi.seen[1].url.searchParams.keys()].filter((k) => k.startsWith('sort'))).toEqual(['sort']);
+    expect([...strapi.seen[1].url.searchParams.entries()].filter(([k]) => k.startsWith('sort'))).toEqual([['sort', 'title:desc']]);
+    const indexed = await run({ adapter: 'strapi', config: { url: `${strapi.origin}/?sort[0]=title:asc`, resource: 'articles' } });
+    expect(indexed.ok).toBe(true);
+    expect([...strapi.seen[2].url.searchParams.entries()].filter(([k]) => k.startsWith('sort'))).toEqual([['sort[0]', 'title:asc']]);
+  });
+
+  it('Strapi: reads in the server’s own order when it refuses to sort by when records were made', async () => {
+    // A Strapi whose createdAt is private answers 400 to a sort on it.
+    const strapi = await server((req, res) => {
+      if (req.url.searchParams.has('sort[0]')) return send(res, { error: { status: 400, message: 'Invalid key createdAt' } }, {}, 400);
+      send(res, { data: [{ id: 1, documentId: 'doc-a', title: 'One' }], meta: { pagination: { page: 1, pageCount: 1, total: 1 } } });
+    });
+    const read = await run({ adapter: 'strapi', config: { url: strapi.origin, resource: 'articles' } });
+    expect(read.ok && read.records.map((r) => r.externalId)).toEqual(['doc-a']);
+    expect(strapi.seen.map((s) => s.url.searchParams.has('sort[0]'))).toEqual([true, false]);
+    // A sort of the Site address's own that the server refuses is its answer, never read again without it.
+    const own = await run({ adapter: 'strapi', config: { url: `${strapi.origin}/?sort[0]=title`, resource: 'articles' } });
+    expect(own.ok).toBe(false);
+    expect(strapi.seen).toHaveLength(3);
   });
 
   it('Strapi: refuses a read that does not add up, rather than take records as deleted or doubled', async () => {
@@ -1205,10 +1223,22 @@ describe('Sanity, Strapi and WordPress sources', () => {
     const none = await run({ adapter: 'strapi', config: { url: empty.origin, resource: 'articles' } });
     expect(none.ok).toBe(false);
     expect(!none.ok && none.detail).toContain('another number of records than it says it has');
-    // A record sent on both pages moved while they were read.
+    // More records than the count says is no whole read either.
+    const over = await server((_req, res) =>
+      send(res, {
+        data: [
+          { id: 1, documentId: 'doc-a', title: 'One' },
+          { id: 2, documentId: 'doc-b', title: 'Two' }
+        ],
+        meta: { pagination: { page: 1, pageCount: 1, total: 1 } }
+      })
+    );
+    const more = await run({ adapter: 'strapi', config: { url: over.origin, resource: 'articles' } });
+    expect(!more.ok && more.detail).toContain('another number of records than it says it has');
+    // A document sent on both pages moved while they were read, even as a new row once it was published again.
     const repeated = await server((req, res) => {
       const page = Number(req.url.searchParams.get('pagination[page]'));
-      send(res, { data: [{ id: 1, documentId: 'doc-a', title: 'Again' }], meta: { pagination: { page, pageCount: 2, total: 2 } } });
+      send(res, { data: [{ id: page * 10, documentId: 'doc-a', title: 'Again' }], meta: { pagination: { page, pageCount: 2, total: 2 } } });
     });
     const twice = await run({ adapter: 'strapi', config: { url: repeated.origin, resource: 'articles' } });
     expect(twice.ok).toBe(false);
@@ -1224,6 +1254,29 @@ describe('Sanity, Strapi and WordPress sources', () => {
     const moved = await run({ adapter: 'strapi', config: { url: grown.origin, resource: 'articles' } });
     expect(moved.ok).toBe(false);
     expect(!moved.ok && moved.detail).toContain('changed while they were read');
+    // So does one deleted between them, on any later page.
+    const shrunk = await server((req, res) => {
+      const page = Number(req.url.searchParams.get('pagination[page]'));
+      send(res, {
+        data: [{ id: page, documentId: `doc-${page}`, title: `Post ${page}` }],
+        meta: { pagination: { page, pageCount: 3, total: page < 3 ? 3 : 2 } }
+      });
+    });
+    const gone = await run({ adapter: 'strapi', config: { url: shrunk.origin, resource: 'articles' } });
+    expect(!gone.ok && gone.detail).toContain('changed while they were read');
+    // A document's translations share its documentId, and each is its own record, never a repeat.
+    const translated = await server((_req, res) =>
+      send(res, {
+        data: [
+          { id: 1, documentId: 'doc-a', locale: 'en', title: 'Hello' },
+          { id: 2, documentId: 'doc-a', locale: 'fr', title: 'Bonjour' }
+        ],
+        meta: { pagination: { page: 1, pageCount: 1, total: 2 } }
+      })
+    );
+    const locales = await run({ adapter: 'strapi', config: { url: `${translated.origin}/?locale=*`, resource: 'articles' } });
+    // The read takes both: only a mapping that tells them apart can sync them, and the default one refuses them.
+    expect(locales).toMatchObject({ ok: false, detail: 'two records have the same ID' });
     // A count that adds up is read whole, as are records with no count.
     const counted = await server((_req, res) =>
       send(res, { data: [{ id: 1, documentId: 'doc-a', title: 'One' }], meta: { pagination: { page: 1, pageCount: 1, total: 1 } } })
