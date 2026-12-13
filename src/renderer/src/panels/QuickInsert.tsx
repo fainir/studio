@@ -9,7 +9,8 @@ import { Tooltip, quietFocus } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
 import { SectionSketch } from './InsertPanel';
 import { LucideIcon } from '../components/InsertIcon';
-import { LayoutSketch, layoutShape } from './LayoutSketch';
+import { LayoutSketch } from './LayoutSketch';
+import { layoutShape } from '../lib/layout-shape';
 
 type Box = { left: number; top: number; width: number; height: number };
 
@@ -118,6 +119,8 @@ export function QuickInsert({
   // The row Enter adds stays in view, with the reason a refusal gives it.
   useEffect(() => {
     document.getElementById(`${id}-o${active}`)?.scrollIntoView({ block: 'nearest' });
+    // A refused layout's reason is under the grid, not on its tile: brought into view with it.
+    if (refusedKey) document.getElementById(`${id}-why`)?.scrollIntoView({ block: 'nearest' });
   }, [active, q, id, refusedKey]);
   useEffect(() => {
     openMenus.count++;
@@ -372,7 +375,7 @@ export function QuickInsert({
                           </span>
                           {lit && (
                             <span className="qi-head-lit" aria-hidden="true" data-testid="quick-insert-lit">
-                              {lit.name}
+                              <bdi>{lit.name}</bdi>
                             </span>
                           )}
                         </span>
@@ -444,13 +447,18 @@ export function QuickInsert({
                       )}
                       {no ? (
                         <span className="menu-text">
-                          <span className="qi-name">{it.name}</span>
+                          <span className="qi-name">
+                            <bdi>{it.name}</bdi>
+                          </span>
                           <span className="menu-desc" id={`${id}-why`}>
                             {refused}
                           </span>
                         </span>
                       ) : (
-                        <span className="qi-name">{it.name}</span>
+                        // Isolated, so a name that mixes numbers and words ("5 / 7 split") keeps its order right to left.
+                        <span className="qi-name">
+                          <bdi>{it.name}</bdi>
+                        </span>
                       )}
                     </div>
                   );

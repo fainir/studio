@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BASICS, basicSpec } from '@shared/insert-search';
-import { layoutShape } from '../../src/renderer/src/panels/LayoutSketch';
+import { layoutShape, rowsFilled } from '../../src/renderer/src/lib/layout-shape';
 
 const shape = (id: string) => layoutShape(basicSpec(BASICS.find((b) => b.id === id)!));
 
@@ -43,7 +43,17 @@ describe('the sketch of a column layout (#5670)', () => {
   });
 
   it('draws a plain Grid as four empty cells and a Row as items side by side', () => {
-    expect(shape('grid')).toMatchObject({ kind: 'grid', columns: 2, rows: 2 });
+    expect(shape('grid')).toEqual({ kind: 'grid', columns: 2, rows: 2, cells: [1, 2, 3, 4].map(() => ({ across: 1, down: 1 })) });
+    expect(shape('columns-2')).toEqual({ kind: 'grid', columns: 2, rows: 1, cells: [1, 2].map(() => ({ across: 1, down: 1 })) });
     expect(shape('row')).toEqual({ kind: 'row' });
+  });
+
+  it('counts the rows a grid places its cells on, stepping past the tracks a tall cell still holds', () => {
+    const one = { across: 1, down: 1 };
+    // A tall cell in the first column: the third cell goes beside it, so the fourth wraps to a third row.
+    expect(rowsFilled(2, [{ across: 1, down: 2 }, one, one, one])).toBe(3);
+    expect(rowsFilled(2, [one, one, one])).toBe(2);
+    expect(rowsFilled(3, [{ across: 5, down: 1 }, one])).toBe(2);
+    expect(rowsFilled(3, [])).toBe(1);
   });
 });
