@@ -1,0 +1,116 @@
+{
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/wp-json/wp/v2/posts",
+        "query": {
+          "per_page": "100",
+          "page": "1",
+          "_embed": "1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json; charset=UTF-8",
+          "link": "<https://blog.example.com/wp-json/>; rel=\"https://api.w.org/\"",
+          "x-wp-total": "12",
+          "x-wp-totalpages": "1"
+        },
+        "body": "bodies/changed-1.json"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/wp-content/uploads/2026/12/polytunnel.jpg"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/wp-content/uploads/2026/12/compost-layers.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "etag": "\"2c18-66270d401a240\""
+        },
+        "body": "bodies/baseline-5.png"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/wp-content/uploads/2026/12/packet-tomato.jpg"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/jpeg",
+          "etag": "\"26d2-66270d410e480\""
+        },
+        "body": "bodies/baseline-6.jpg"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/wp-content/uploads/2026/12/packet-pea.webp"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/webp",
+          "etag": "\"cdc-66270d410e480\""
+        },
+        "body": "bodies/baseline-7.webp"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/wp-content/uploads/2026/12/packet-squash.png"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "image/png",
+          "etag": "\"1975-66270d410e480\""
+        },
+        "body": "bodies/baseline-8.png"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/wp-content/uploads/2026/12/packet-bean.heic"
+      },
+      "response": {
+        "status": 200
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "origin": "https://blog.example.com",
+        "path": "/wp-content/uploads/2026/12/logo.svg"
+      },
+      "response": {
+        "status": 404
+      }
+    }
+  ]
+}

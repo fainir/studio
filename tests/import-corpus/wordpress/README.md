@@ -29,3 +29,15 @@ HEIC uploads are taken. Everything else in the reference content is there: priva
 
 - **The export and the dump** link to their pictures by the site's address, which no longer serves them, so all 13 are missing.
 - **The backup** holds the uploads: 7 pictures come in, the HEIC packet as a converted copy (#5603), and 3 are missing. These are the logo in two places and the polytunnel picture, missing on purpose.
+
+## The recording
+
+`blog/` is the same site read through its REST API by `scripts/import-corpus/record.ts`, as Connect reads it, with its entry `wordpress/blog` in `../manifest.json`'s replays. The site's posts are public, so it needed no key. The recorder wrote the site's address, `http://localhost/hillside-seed`, as `https://blog.example.com`. The authors' Gravatar links are hashes of their made-up `corpus.example` addresses.
+
+- `baseline`, `changed` and `deleted` are what WordPress answered: the 12 public posts with their authors, terms and featured pictures, and the pictures their text shows, then `compost-heap` with "(updated)" added to its title, then `harvest-supper` moved to the trash, which a sync unpublishes. The changes were made with WP-CLI and put back afterwards. Each picture is a two-pixel placeholder.
+- The logo isn't in the media library, so its address answers 404. The polytunnel picture is missing on purpose, and the HEIC is a file a sync can't take. Apache names no type for it. Each is left out of its post (#5636).
+- `repeat`, `empty` and `field-type` were made by hand from the baseline, in WordPress's reply shape:
+  - `repeat`: a second page that sends the first again. It's refused as two records with the same ID.
+  - `empty`: a page with no posts whose headers still count 12. It's refused, not read as every post deleted.
+  - `field-type`: `compost-heap`'s title as an object with no `rendered` text. It's refused as having no title.
+
