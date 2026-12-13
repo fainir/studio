@@ -155,7 +155,7 @@ export function createDictation(opts: DictationOptions) {
         return {
           ok: false,
           reason: 'microphone',
-          message: 'SiteOrigin Builder isn’t allowed to use the microphone. Allow it in your system’s privacy settings, then try again.'
+          message: 'SiteOrigin Studio isn’t allowed to use the microphone. Allow it in your system’s privacy settings, then try again.'
         };
       // Removed while the system was asked about the microphone.
       const after = removedSince();

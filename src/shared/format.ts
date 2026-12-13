@@ -10,5 +10,5 @@ export const isOtherFormat = (version: unknown): version is number => typeof ver
 /** Why `subject`, in format `found`, is not read. */
 export function formatRefusal(subject: string, found: number): string {
   const newer = found > SCHEMA_VERSION;
-  return `${subject} is in format ${found}, from ${newer ? 'a newer' : 'an older'} version of SiteOrigin Builder. This version reads only format ${SCHEMA_VERSION}.${newer ? ' Update the app.' : ''}`;
+  return `${subject} is in format ${found}, from ${newer ? 'a newer' : 'an older'} version of SiteOrigin Studio. This version reads only format ${SCHEMA_VERSION}.${newer ? ' Update the app.' : ''}`;
 }

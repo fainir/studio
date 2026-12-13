@@ -107,7 +107,7 @@ as much code as it costs native. Each engine has traps the benchmark found:
 Keep native WAAPI for sequences in exported sites, and keep CSS first for everything a stylesheet can express (#5047).
 Anime.js v4 costs about 16 times the native bytes here. It buys no smoothness, and it loses the compositor, so motion
 freezes whenever the page's main thread is busy. Its timeline reads relative positions, but a seekable, retargetable
-sequence needed nearly as much code on Anime as on native, and Builder can write the native helper once for every site.
+sequence needed nearly as much code on Anime as on native, and SiteOrigin Studio can write the native helper once for every site.
 
 **Threshold.** An optional Anime.js v4 submodule may ship in exported sites only when a workload measured with this
 harness (or one extended for it) meets all four of these:

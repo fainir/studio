@@ -1,7 +1,7 @@
 /**
  * The ButtonAction helper (#5392): a button that copies text to the visitor's clipboard, or calls one of the site's own
  * API endpoints with a GET, in place of going somewhere (LinkNode.clickAction, shared/button-actions.ts). Plain Svelte
- * with no Builder runtime in it, imported only by the pages and components that show such a button, so every other
+ * with no SiteOrigin Studio runtime in it, imported only by the pages and components that show such a button, so every other
  * page stays as it was (and may still be served as plain HTML, generator/static-pages.ts).
  *
  * The editor's preview variant (`instrument`) runs an action only where a visitor would: in the canvas's Preview, which

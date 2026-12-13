@@ -26,7 +26,7 @@ export interface TierSummary {
   model: string;
   /** How the cases called tools, and the window they ran in: `mixed` and null when they differ (a scripted run plays each case's own profile). */
   toolCalling: string;
-  /** The system message the model was sent: `minimal` for a model fine-tuned for Builder (#3862). */
+  /** The system message the model was sent: `minimal` for a model fine-tuned for SiteOrigin Studio (#3862). */
   prompt: 'full' | 'minimal';
   contextWindowTokens: number | null;
   cases: number;

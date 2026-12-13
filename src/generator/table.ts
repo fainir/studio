@@ -1,7 +1,7 @@
 /**
  * The site runtime's Table helper (`src/lib/siteorigin/runtime/Table.svelte` in every generated project): a table
  * property drawn as an accessible table, for any component, a theme's or the project's own. It is ordinary site source
- * with no Builder runtime in it, written beside Link.svelte, which draws its link cells.
+ * with no SiteOrigin Studio runtime in it, written beside Link.svelte, which draws its link cells.
  */
 
 /** Where the helper sits beside the other runtime files, and the path a component imports it by. */

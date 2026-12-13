@@ -416,7 +416,7 @@ export function propRuleProblems(def: Def & Partial<Pick<ComponentDefinition, 'c
   const out: PropRuleProblem[] = [];
   if (!isRecord(def.properties)) return out;
   const say = (prop: string, site: string, message: string) => out.push({ prop, site, message });
-  // Settings the Builder reads itself, as it builds the site, keep one default: which entries a feed lists, and where a
+  // Settings SiteOrigin Studio reads itself, as it builds the site, keep one default: which entries a feed lists, and where a
   // form sends visitors' messages.
   const fixed = new Map<string, string>([
     ...(listsEntries(def) ? ENTRY_QUERY_PROPS.map((p): [string, string] => [p, 'it chooses the entries the feed lists']) : []),

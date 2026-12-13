@@ -1,11 +1,11 @@
-// What a live session promises past its roster (#1285), end to end: a host app and a second Builder app joined as its
+// What a live session promises past its roster (#1285), end to end: a host app and a second SiteOrigin Studio app joined as its
 // Collaborator, against the relay in Cloudflare's local simulator, with a viewer played over the relay's own socket.
 // With Allow AI editing on, the collaborator's request runs on the host's assistant, with a scripted model, and its
 // change lands on the host's disk as the collaborator's own History step; turning it off stops a request the host is
 // running and the host refuses the next one. The host's connection to the relay drops, and the host takes its room
 // back with its signed session key, every admitted guest still in it. A removed guest's socket closes and its preview
 // cookie is refused at once. And once the session has ended, an export of the project holds nothing of it: no live
-// code, spotlight, notes or Builder runtime.
+// code, spotlight, notes or SiteOrigin Studio runtime.
 //
 // Both apps run headless (no window shown, no focus taken) with no AI provider keys: the host's model is a local
 // OpenAI-compatible server in this process, so no paid AI call can be made.

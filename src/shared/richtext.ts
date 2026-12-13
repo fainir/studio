@@ -1235,5 +1235,5 @@ export function articleProblem(body: unknown): string | null {
     });
   return ok
     ? null
-    : 'This post’s text holds something the writer cannot show (a hand edit, or a newer version of SiteOrigin Builder), so it is not edited here. Project health says what.';
+    : 'This post’s text holds something the writer cannot show (a hand edit, or a newer version of SiteOrigin Studio), so it is not edited here. Project health says what.';
 }

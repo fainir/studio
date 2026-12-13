@@ -132,7 +132,7 @@ await eventually(async () => {
   const shown = (await choosersShown(app, errorMark)).filter((c) => c.dialog === 'message');
   assert.deepEqual(
     shown.map((c) => [c.message, c.result?.label]),
-    [['SiteOrigin Builder ran into a problem', 'Keep Working']],
+    [['SiteOrigin Studio ran into a problem', 'Keep Working']],
     'the error was reported, and closing the report kept the app running'
   );
   assert.match(shown[0].detail, /\n\nDetails: A test error in the main process$/);

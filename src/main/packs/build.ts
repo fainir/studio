@@ -177,7 +177,7 @@ export function packTokenProblems(pack: Pick<ThemePack, 'tokens' | 'baseCss' | '
 }
 
 /**
- * The site kits of a pack that name no site type (SITE_TYPES), as messages naming each kit. A theme the Builder offers
+ * The site kits of a pack that name no site type (SITE_TYPES), as messages naming each kit. A theme SiteOrigin Studio offers
  * must have none (`npm run build:packs` fails on one), so New project and the catalogue can show every kit by the kind
  * of site it is for. The pack format alone refuses only an unknown site type: a kit with none still loads.
  */

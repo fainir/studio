@@ -263,7 +263,7 @@ await shot('changes-ai-busy', '.history-step');
 await show((s) => ({
   ...s,
   readOnly: {
-    reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.',
+    reason: 'Another copy of SiteOrigin Studio took over this project, so it is read-only here. Close and reopen it to edit.',
     canUnlock: true
   },
   history: longHistory(s, 36, 0)
@@ -312,7 +312,7 @@ await shot('versions-ai-busy', '.versions-list');
 await show((s) => ({
   ...s,
   readOnly: {
-    reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.',
+    reason: 'Another copy of SiteOrigin Studio took over this project, so it is read-only here. Close and reopen it to edit.',
     canUnlock: true
   },
   versions: extra(s, 2)

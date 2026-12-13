@@ -213,7 +213,7 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
   if (seen.size !== 1) return null;
   const binding = [...seen.values()][0];
   const pictured = seen.has('image');
-  // `has` is the Builder's own only where the code takes it from there, and gives the name to nothing else.
+  // `has` is SiteOrigin Studio's own only where the code takes it from there, and gives the name to nothing else.
   const script = nodes
     .filter((m) => m.name === 'script')
     .map((m) => m.raw)

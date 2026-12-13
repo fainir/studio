@@ -266,7 +266,7 @@ describe('installing a release from the catalogue', () => {
     for (const [archive, reason, message] of [
       [unsigned, 'unsigned', /SiteOrigin did not sign it/],
       [forged, 'signature', /does not match the pack/],
-      [stranger, 'signature', /signed with the key "stranger", which this version of SiteOrigin Builder does not trust/]
+      [stranger, 'signature', /signed with the key "stranger", which this version of SiteOrigin Studio does not trust/]
     ] as const) {
       // Its record names it exactly: the archive is the one published, and only its signature is wrong.
       const { service } = await catalogueOf(index([record(archive)]));
@@ -748,7 +748,7 @@ describe('downloading a project’s missing theme (#4993)', () => {
     expect(shown).toMatchObject({
       state: 'offline',
       pinned: '1.0.0',
-      reason: expect.stringMatching(/The theme can be downloaded from the theme catalog once SiteOrigin Builder is online\.$/)
+      reason: expect.stringMatching(/The theme can be downloaded from the theme catalog once SiteOrigin Studio is online\.$/)
     });
     expect(result).toMatchObject({ ok: false });
     expect(server.requests).toEqual([]);
@@ -809,7 +809,7 @@ describe('downloading a project’s missing theme (#4993)', () => {
     expect(result).toEqual({
       ok: false,
       message: expect.stringMatching(
-        /^The theme could not be downloaded\. .* The theme can be downloaded once SiteOrigin Builder is online\.$/
+        /^The theme could not be downloaded\. .* The theme can be downloaded once SiteOrigin Studio is online\.$/
       )
     });
     expect(reopened).toEqual([]);
@@ -961,7 +961,7 @@ describe('a project whose adopted release is missing beside a newer one installe
       state: 'update',
       version: '1.1.0',
       reason: expect.stringMatching(
-        /The release it was made with can be downloaded from the theme catalog once SiteOrigin Builder is online\.$/
+        /The release it was made with can be downloaded from the theme catalog once SiteOrigin Studio is online\.$/
       )
     });
     // An older or equal release installed is no update.

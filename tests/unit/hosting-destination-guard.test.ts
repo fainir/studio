@@ -75,7 +75,7 @@ describe('the destination guard', () => {
     expect(destinationConflict(alias('One', 'fix-api'), [alias('Two', 'Fix_/API')])).not.toBeNull();
   });
 
-  it('refuses an alias the host deploys the live site from, or SiteOrigin Builder’s previews go to', () => {
+  it('refuses an alias the host deploys the live site from, or SiteOrigin Studio’s previews go to', () => {
     expect(destinationConflict(alias('Staging', 'main'), [production], { productionBranch: 'main' })).toMatch(/replace Production/);
     expect(destinationConflict(alias('Staging', 'siteorigin-preview'), [production])).toMatch(/previews/);
   });

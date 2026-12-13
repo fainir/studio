@@ -1,6 +1,6 @@
 # Live session relay
 
-The Cloudflare Worker that SiteOrigin Builder's live sessions go through. A host's Builder opens a room here; guests
+The Cloudflare Worker that SiteOrigin Studio's live sessions go through. A host's SiteOrigin Studio opens a room here; guests
 join it from an invite link; the relay passes their frames between them and tunnels the host's preview to admitted
 guests. It also holds contributor mailboxes: the sealed briefs, submissions and replies that pass between a site's owner
 and the writers and Editors the owner invites. It is this one Worker and two Durable Object classes, kept in this
@@ -54,10 +54,10 @@ The API, under `/__siteorigin/editorial/v1/mailboxes/:mailboxId` (see Contributo
 | `POST /invites/open`, `/invites/challenge`, `/invites/claim` | A link's holder fetches its sealed invitation, and binds its grant to a device. |
 | `POST /grants/register`, `/grants/revoke`, `/grants/status`, `/inbox/*`, `/lease/*`, `/decisions` | The owner's: register and revoke links, see which links were claimed, collect messages under the consumer lease, and decide. |
 | `POST /submissions`, `/decisions`, `/review/*`, `/replies/*` | A bound device's: send a submission, review what it is named to review, and read its replies. |
-| `POST /submissions/status` | A bound device's: where its own submissions are, by ID: queued (with the receipt), received once the owner's Builder acknowledged it, or unknown to it. |
+| `POST /submissions/status` | A bound device's: where its own submissions are, by ID: queued (with the receipt), received once the owner's SiteOrigin Studio acknowledged it, or unknown to it. |
 
 Every API route answers JSON with `Cache-Control: no-store`, no CORS, and only to its own origin's pages or to a client
-that sends no `Origin` (the owner's Builder). The viewer's host and every preview answer these paths with 404, and a
+that sends no `Origin` (the owner's SiteOrigin Studio). The viewer's host and every preview answer these paths with 404, and a
 preview never tunnels them to its host.
 
 ### The guest's viewer
@@ -76,7 +76,7 @@ selection, in its copy of the room and sends it to each guest it lets in or back
 reload bridge in its frame to reload the page the guest is on and put its scroll back: the viewer cannot read or
 reload a frame on another origin itself. The relay adds the bridge (a same-origin `<script src>`) only to UTF-8 HTML
 pages, error pages included, requested as the viewer's frame (`Sec-Fetch-Dest: iframe`); it asks the host for those
-pages whole and drops their validators and length, which describe the host's bytes. A collaborator is shown the invite link to open in SiteOrigin Builder.
+pages whole and drops their validators and length, which describe the host's bytes. A collaborator is shown the invite link to open in SiteOrigin Studio.
 
 ### Why every room has its own preview origin
 
@@ -106,11 +106,11 @@ A writer opens a contributor link in any up-to-date browser, with no account and
 anything else runs, claims the link for this browser with a P-256 key Web Crypto makes non-extractable, and keeps
 that key, the opened brief, the drafts and their photos in the origin's IndexedDB. Drafts save as they are typed; the
 writer can remove everything of a link from the browser on a shared computer. Sending seals the saved draft and its
-photos (JPEG, PNG or WebP, at most 8, checked from their headers as Builder checks them) for the owner and the
+photos (JPEG, PNG or WebP, at most 8, checked from their headers as SiteOrigin Studio checks them) for the owner and the
 assignment's Editors, and stores the sealed message before any of it is sent, so a closed tab or a lost connection
 resumes the upload with the same bytes; the writer can download that encrypted copy too, which the page urges in the
 mailbox's last week. The page then shows each submission as queued for the owner (with the day the mailbox lets it
-go), received in Builder, or decided on (changes requested, approved, declined), from signed decisions it opens
+go), received in SiteOrigin Studio, or decided on (changes requested, approved, declined), from signed decisions it opens
 itself. Brief kinds other than an entry show a card saying this version cannot write them.
 
 An Editor's link opens its review queue. Each sync lists the submissions waiting in the mailbox that name this
@@ -193,7 +193,7 @@ envelopes and their encrypted frames, attached photos' encrypted chunks, and dec
   one that has since signed a fresh challenge with the matching private key, may admit, decline, kick, change roles or
   access, lock, or end. A newly proven host connection replaces the old one. A host whose connection drops has the
   room's reconnect grace (`HOST_RECONNECT_GRACE_MS`, fixed when the room opens) to prove itself again; `room:ready`
-  tells the host that grace, and Builder tries to take the room back for exactly as long.
+  tells the host that grace, and SiteOrigin Studio tries to take the room back for exactly as long.
 - **Guests** wait as `pending` until the host admits them as a `viewer`, `copy-editor` or `collaborator`. Pending guests
   see nothing of the room and cannot call anything. A guest keeps its place for a short grace after its socket drops and
   takes it back with its resume token.
@@ -333,7 +333,7 @@ curl -i https://p-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.live/    # 401: the w
 
 Neither needs a live session, and neither checks the key. `npm run relay:smoke -- https://example.live` does: it
 opens a real room, admits a guest, tunnels a preview request through the host, drops and re-proves the host, and ends
-the room. Against the `workers.dev` address it skips the preview steps. For that, [point Builder at the
+the room. Against the `workers.dev` address it skips the preview steps. For that, [point SiteOrigin Studio at the
 relay](#pointing-the-app-at-a-deployed-relay), start a live session, open its invite link in a browser, admit the guest
 and see that the preview appears. This covers both kinds of host, the WebSockets and the preview cookie.
 
@@ -353,10 +353,10 @@ while. What happens next differs from room to room:
   carry on, and an unused, unexpired ticket is redeemed with the new key. An admitted guest's old cookie stops
   verifying, so its next preview request gets `401`. In a browser, **Try again**, where the viewer shows it, takes the
   guest's place back and gets a new cookie. If part of the preview just stops loading and there is no button, reload the
-  invite page in the same tab. A guest in Builder leaves the session, joins again and is admitted again; if the room is locked, the host must
+  invite page in the same tab. A guest in SiteOrigin Studio leaves the session, joins again and is admitted again; if the room is locked, the host must
   unlock it first.
 - **The room is reset before it hibernates.** Its sockets are disconnected, but the room is kept in storage. When the
-  room next wakes, the host and every guest count as having just dropped: the host's Builder reconnects and proves
+  room next wakes, the host and every guest count as having just dropped: the host's SiteOrigin Studio reconnects and proves
   itself again, and guests take their places back with their resume tokens, as after any lost connection. Each admitted
   guest that comes back is sent a fresh preview ticket, and so gets a cookie signed with the new key. A host that does
   not come back within the room's reconnect grace loses the room, as after any drop.
@@ -383,26 +383,26 @@ every room has ended or changed over. Where that matters, have the hosts end the
 
 ### Pointing the app at a deployed relay
 
-Only the **host's** Builder needs configuring. Guests use the relay named in the invite link, in a browser or in
-Builder. The app takes the first of these that is set:
+Only the **host's** SiteOrigin Studio needs configuring. Guests use the relay named in the invite link, in a browser or in
+SiteOrigin Studio. The app takes the first of these that is set:
 
 1. The `SITEORIGIN_LIVE_RELAY_URL` environment variable. From a source checkout:
    `SITEORIGIN_LIVE_RELAY_URL=https://example.live npm run dev`.
 2. `settings.liveRelayUrl` in `settings.json` in the app's user data folder (on macOS,
-   `~/Library/Application Support/SiteOrigin Builder/settings.json` by default; `SITEORIGIN_USER_DATA` moves the
-   folder). Settings has no field for it yet, so quit Builder, set `"liveRelayUrl": "https://example.live"` inside the
-   `settings` object (replacing any value there), and open Builder again. If the file does not exist yet, create it
+   `~/Library/Application Support/SiteOrigin Studio/settings.json` by default; `SITEORIGIN_USER_DATA` moves the
+   folder). Settings has no field for it yet, so quit SiteOrigin Studio, set `"liveRelayUrl": "https://example.live"` inside the
+   `settings` object (replacing any value there), and open SiteOrigin Studio again. If the file does not exist yet, create it
    containing `{"settings":{"liveRelayUrl":"https://example.live"}}`.
 3. The built-in default, `DEFAULT_RELAY_URL` in `src/shared/live/relay-url.ts`.
 
 Give the origin only, with no path. A value that is set but unusable stops a session from starting, with a message
-saying where it was set. Builder never falls back to the next one.
+saying where it was set. SiteOrigin Studio never falls back to the next one.
 
 ### Self-hosting on another domain
 
 Anyone can run their own relay on their own Cloudflare account. Follow the steps above with your own dedicated domain
 in the DNS records, both route patterns, their `zone_name` and `RELAY_ORIGIN`, generate your own signing key, and point
-the hosting Builder at your origin. No source change is needed. If your account already uses the rate limiter
+the hosting SiteOrigin Studio at your origin. No source change is needed. If your account already uses the rate limiter
 `namespace_id`s `7610` or `7611`, choose others: limiters with the same ID share their counts.
 
 ### Security and privacy
@@ -417,7 +417,7 @@ the hosting Builder at your origin. No source change is needed. If your account 
   last 30 days (SQLite point-in-time recovery), so a deleted room is gone from the relay but not at once from that
   history. A host or guest that drops without the relay hearing of it (a restart that drops every socket) is counted
   as away from when the room next wakes. Other things can outlast a session outside the relay: the host's
-  Builder saves guests' notes, with their names, alongside the project; a guest's tab can hold the name and resume token
+  SiteOrigin Studio saves guests' notes, with their names, alongside the project; a guest's tab can hold the name and resume token
   in `sessionStorage` (for instance after a lost connection); and a guest's browser can hold the preview cookie, which
   no longer opens an ended room, until its original expiry.
 - **Not end-to-end encrypted.** TLS protects traffic to and from the relay, but the Worker handles frames and preview
@@ -425,7 +425,7 @@ the hosting Builder at your origin. No source change is needed. If your account 
   carries them. The rate limiters count by client IP address.
 - **Capabilities are enforced by the host.** The host decides who gets in, with which role and for how long, and the
   relay applies that decision: it refuses calls a role does not allow. For editor calls (reading the project, editing,
-  notes, AI requests), the host's Builder checks the guest's grant again before acting, so the relay's check is not the
+  notes, AI requests), the host's SiteOrigin Studio checks the guest's grant again before acting, so the relay's check is not the
   only one. Preview requests are different: the relay alone checks the guest's grant for them, and the host answers what
   it forwards, within limits on what a preview can reach.
 - **Previews are isolated by origin**, one per room, on a domain with nothing else on it. See

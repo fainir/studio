@@ -14,7 +14,7 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://share-start-failure.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 const MISMATCH =
-  'The live session relay runs an older version of live sessions than this copy of SiteOrigin Builder. Try again later, once the relay has been updated.';
+  'The live session relay runs an older version of live sessions than this copy of SiteOrigin Studio. Try again later, once the relay has been updated.';
 
 const ENTRY = [
   `import ${renderer('styles/index.css')};`,
@@ -147,9 +147,9 @@ describe.skipIf(!browserInstalled)('a live session that fails to start (#4207)',
     await expect.poll(() => starts(p)).toBe(2);
     expect(await alert.count()).toBe(0);
     await setLive(p, starting);
-    await answer(p, { ok: false, message: 'The relay could not read a message from SiteOrigin Builder.' });
+    await answer(p, { ok: false, message: 'The relay could not read a message from SiteOrigin Studio.' });
     await setLive(p, idle);
-    await expect.poll(() => alert.innerText()).toBe('The relay could not read a message from SiteOrigin Builder.');
+    await expect.poll(() => alert.innerText()).toBe('The relay could not read a message from SiteOrigin Studio.');
     expect(await start(p).isEnabled()).toBe(true);
     expect(await toasts(p)).toEqual([]);
   });

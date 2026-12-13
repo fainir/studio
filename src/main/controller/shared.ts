@@ -162,7 +162,7 @@ function entryInside(dir: string, path: string): boolean {
 }
 
 /** A website build asked for while the website tools are being set up or reinstalled (#1395). */
-export const TOOLS_SETTING_UP = 'SiteOrigin Builder is still setting up the website tools. Wait until it finishes, then try again.';
+export const TOOLS_SETTING_UP = 'SiteOrigin Studio is still setting up the website tools. Wait until it finishes, then try again.';
 
 /** A website build asked for when the website tools are not set up and nothing is setting them up (#1395). */
 export const TOOLS_MISSING =
@@ -173,4 +173,4 @@ export const CHECKS_END_MS = 10_000;
 
 /** Why a project whose build settings changed outside the app is not built until it is closed and reopened. */
 export const TRUST_CHANGED =
-  "This project's build settings changed outside SiteOrigin Builder. Close and reopen the project to review and trust them.";
+  "This project's build settings changed outside SiteOrigin Studio. Close and reopen the project to review and trust them.";

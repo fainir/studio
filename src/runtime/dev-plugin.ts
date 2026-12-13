@@ -302,7 +302,7 @@ setAll(document.body, surround.surface);
 		setAll(main, surround.text);
 	}`
     : '';
-  return `// SiteOrigin Builder's isolated component preview. Editor-only: never part of the website.
+  return `// SiteOrigin Studio's isolated component preview. Editor-only: never part of the website.
 ${styles.map((s) => `import ${JSON.stringify(s)};`).join('\n')}
 import { flushSync, mount } from 'svelte';
 ${setAround}
@@ -344,7 +344,7 @@ const KIT_CLIENT_APP = /^\.svelte-kit\/generated\/(?:(?:dev|build)\/)?client(?:-
  */
 export function withRenderErrors(code: string): string {
   return `${code}
-// SiteOrigin Builder's preview: an error thrown while the page rendered keeps its own message for the editor to say.
+// SiteOrigin Studio's preview: an error thrown while the page rendered keeps its own message for the editor to say.
 {
 	const own = hooks.handleError;
 	const keep = (input, body) => {

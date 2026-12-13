@@ -3,7 +3,7 @@
  * folder sits in a Git repository with a remote elsewhere, or inside a cloud drive's synced folder. Neither says the
  * copy is up to date (a push or an upload may be waiting), only that one is kept there.
  *
- * Builder's own Git (the saved versions in `.siteorigin/versions.git`) and a Git publication (`.siteorigin/remote.json`,
+ * SiteOrigin Studio's own Git (the saved versions in `.siteorigin/versions.git`) and a Git publication (`.siteorigin/remote.json`,
  * which carries the website, not the editable project's drafts) are not copies of the editable project, so neither
  * counts.
  *

@@ -1,4 +1,4 @@
-/** Builder's loaded Qwen3.5 weights. A loader supplies one native generation function. This path
+/** SiteOrigin Studio's loaded Qwen3.5 weights. A loader supplies one native generation function. This path
  * never opens the optional compatible-server provider or infers readiness from a model filename. */
 import { isLocalStudent, STUDENT_PROFILE, studentModel, type LocalStudent } from '@shared/ai-students';
 import { MIN_OUTPUT_TOKENS } from './budget';

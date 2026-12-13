@@ -820,7 +820,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     // A path the workspace can never make is said at once, and nothing is asked of the project.
     await path.fill('src/lib/siteorigin/mine.ts');
     await path.press('Enter');
-    await form.getByRole('alert').filter({ hasText: 'SiteOrigin Builder makes the files in src/lib/siteorigin/' }).waitFor();
+    await form.getByRole('alert').filter({ hasText: 'SiteOrigin Studio makes the files in src/lib/siteorigin/' }).waitFor();
     expect((await calls()).some((c) => c[0] === 'create')).toBe(false);
     await form.getByRole('button', { name: 'src/lib/helpers.test.ts' }).click();
     await path.press('Enter');

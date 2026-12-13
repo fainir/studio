@@ -7,7 +7,7 @@ theme catalogue (#4976, "The theme catalogue index" below), and the app download
 it ("Installed themes"). A `.sopack` file can also be installed by hand.
 
 The two repositories pin in one direction only. builder-themes pins this repository as its `builder/` submodule and
-builds, checks and signs its releases and the catalogue index with this repository's code, so a Builder change a theme
+builds, checks and signs its releases and the catalogue index with this repository's code, so a change to this repository that a theme
 needs lands here first. This repository never pins builder-themes, so neither pin waits on the other, and nothing here
 needs builder-themes to build, test or ship (CONTRIBUTING.md, "Theme releases", says why).
 
@@ -58,7 +58,7 @@ the kind of site someone is making. A kit's `tags` stay its author's own words, 
 A kit for an architect's studio that also keeps a journal names `siteTypes: ['portfolio', 'publication']`. Each
 label is the editor message `welcome.siteType.<id>` (`src/shared/i18n/catalogs/`), translated into every editor
 language, and the English catalog fails the type check while any ID lacks one. The pack format refuses an ID outside
-the list, an empty list, and an ID named twice. A theme the Builder offers names at least one for every kit:
+the list, an empty list, and an ID named twice. A theme SiteOrigin Studio offers names at least one for every kit:
 `packKitProblems` in `src/main/packs/build.ts`, which `npm run build:packs` refuses a release on, and which
 builder-themes' release checks read through its `builder/` submodule. `startersFor` (`src/catalogue/starter-options.ts`) carries each kit's
 site types and tags to New project. A kind of site is added to the list here, with its label in every language,
@@ -84,7 +84,7 @@ Every theme defines the core tokens (`CORE_TOKEN_IDS` in `src/catalogue/pack.ts`
 (`so-btn*`, `so-section`, `so-surface`, `so-rich*`, `so-link`, `so-form*`, `so-visually-hidden`, …), so a theme's
 component may sit on a site of any theme. How it reads CSS variables is one rule, `tokenReadProblems` in
 `src/catalogue/token-reads.ts`, held the same way by `npm run build:packs` (and its `--committed` check), by placing a
-theme's component on any site, and by builder-themes through its pinned Builder:
+theme's component on any site, and by builder-themes through its pinned `builder/` submodule:
 
 - A core token, a variable the component sets itself (`--so-gap: 1rem`, `style:--so-gap`) and one the generated site
   sets (a button's colours, the header offset: `RUNTIME_VARS`) are read without a fallback.
@@ -122,8 +122,8 @@ words: pass what the component's props give it, never the default from its manif
 ## What a section declares about its code
 
 A theme's sections are Svelte code, so nothing in a definition shows what the code does with a property: a heading
-may be shown as words, or used as an accessible name, an ID or a test. Where a Builder feature needs to know, the
-section declares it in its manifest (`component.json`, authored in builder-themes), and the Builder reads it in three
+may be shown as words, or used as an accessible name, an ID or a test. Where a SiteOrigin Studio feature needs to know, the
+section declares it in its manifest (`component.json`, authored in builder-themes), and SiteOrigin Studio reads it in three
 steps, the same for every first-party theme (a release committed here, or one installed with SiteOrigin's signature,
 #4984):
 
@@ -162,7 +162,7 @@ steps, the same for every first-party theme (a release committed here, or one in
 - The host works out the grant (`copyEditableProps` in `src/engine/copy-editor.ts`) and sends it to its guests, who
   are never sent the code, and checks every edit a guest makes against it again.
 
-Foundation's sections declare exactly what the Builder listed by hand before; the test holds both of its releases to
+Foundation's sections declare exactly what SiteOrigin Studio listed by hand before; the test holds both of its releases to
 that list (`tests/unit/fixtures/foundation-copy.ts`), so changing a Foundation section's copy is a decision made in
 both repositories.
 
@@ -252,7 +252,7 @@ and declares every part it sits in (its own last), so Project health never repor
 show. Other conditions on plain text (a value worked out in the code, another list's item) can't be declared; the text
 is then read as shown whenever it has words, as Foundation's are.
 
-Foundation's sections are read by tables in the Builder instead (`FOUNDATION_OBJECT_TEXT` and `FOUNDATION_GATES` in
+Foundation's sections are read by tables in SiteOrigin Studio instead (`FOUNDATION_OBJECT_TEXT` and `FOUNDATION_GATES` in
 `src/generator/checks.ts`, and the designs that stand for their buttons in `src/generator/shipped-outlines.ts`), from
 the release's section of the same component ID. Any other bundled theme's section is read only while it renders as
 the app ships it, the editor's markers taken out or not (`bundledRendering` in `src/engine/shipped-copy.ts`), so a
@@ -299,7 +299,7 @@ shows or a slot it renders:
   that colours, sizes or hides what it reaches.
 - A section without one is read as code the check can't see into, as before.
 
-Foundation's sections declare exactly what the Builder listed by hand before; the test holds both of its releases to
+Foundation's sections declare exactly what SiteOrigin Studio listed by hand before; the test holds both of its releases to
 that list (`tests/unit/fixtures/foundation-paint.ts`), so its findings are unchanged. A refresh that changes a declared
 section's markup changes its declaration with it, and updates its entry in that fixture once the source checks pass.
 
@@ -397,7 +397,7 @@ sets it, under `variables` (`src/shared/part-variables.ts`), keyed by a stable I
 A placement sets a variable like any style of the part, by size (container widths included), in its overrides for the
 part under `var:` and its ID (`overrides.container.desktop["var:copyShare"] = 6`, or one card's in `itemOverrides` for a
 part repeated per item), and the stylesheet writes it into the part's override class under its CSS name
-(`--hero-split: 6`, `!important` like the rest); live previews do the same. The Builder never writes layout for it: the
+(`--hero-split: 6`, `!important` like the rest); live previews do the same. SiteOrigin Studio never writes layout for it: the
 section's CSS turns the number into columns. The Inspector shows each one in the part's Layout group as a slider and a
 number, with its presets as quick choices; Reset clears it with the part's other styles. The assistant reads each part's
 variables (`inspect_component`, the selected element, with their descriptions) and sets them with its style tools as the
@@ -933,7 +933,7 @@ launch reads pictures from its fixture's `images/` folder, each file named by it
 
 **App settings › Downloads** uses the same installer and queue as the gallery. Installing a theme makes its
 designs available across projects and launches. In the gallery, **On this computer** selects the installed releases
-even when the catalogue lists updates. Builder starts with that filter when disconnected and checks the catalogue
+even when the catalogue lists updates. SiteOrigin Studio starts with that filter when disconnected and checks the catalogue
 on reconnect. A design selected locally keeps its release while the author names the site.
 
 **Save previews** downloads the additional pictures the gallery uses for the installed release's digest, including
@@ -959,7 +959,7 @@ found for another, and the catalogue index takes a render in any of the release'
 release, as covers). builder-themes needs no tooling of its own for them: through its
 `builder/` submodule, its release build passes `captures: true` to the `renderPreviews` call it already makes and
 writes them with `writeCaptures` beside each archive, as it writes the covers with `writeCovers`, and its catalogue
-publishes both by digest (#5139, siteorigin/builder-themes#118). The Builder's own `npm run build:packs` draws neither,
+publishes both by digest (#5139, siteorigin/builder-themes#118). This repository's own `npm run build:packs` draws neither,
 since nothing it builds is published.
 
 - **Limits.** `CAPTURE_VIEWPORTS` (`src/catalogue/content.ts`) lays each page out on its cover's screen (1280 × 800 at

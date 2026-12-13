@@ -54,7 +54,7 @@ export interface ServerCode {
 
 export const needsServerRoutes = (code: ServerCode): boolean => !!(code.routes.length || code.pageModules?.length);
 
-/** The way SiteOrigin Builder picks for a site from what it contains (#2798): with a server while it has server code. */
+/** The way SiteOrigin Studio picks for a site from what it contains (#2798): with a server while it has server code. */
 export const pickedDeployTarget = (code: ServerCode): DeployTarget =>
   needsServerRoutes(code) || code.hook || code.forms ? 'node' : 'static';
 
@@ -67,7 +67,7 @@ export const choosesDeployTarget = (site: Pick<SiteDoc, 'shopify'>, developer: b
 
 /**
  * How Publish to web publishes the site (#2798): always with a server while a page or endpoint needs one. Where the
- * author chooses (choosesDeployTarget), as they set it under Deployment; and otherwise as SiteOrigin Builder picks from what the site
+ * author chooses (choosesDeployTarget), as they set it under Deployment; and otherwise as SiteOrigin Studio picks from what the site
  * contains (pickedDeployTarget).
  */
 export function publishDeployTarget(site: Pick<SiteDoc, 'deployTarget' | 'shopify'>, code: ServerCode, developer: boolean): DeployTarget {

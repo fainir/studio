@@ -8,7 +8,7 @@
  *
  * `resources/packs.lock.json` pins each release by version and digest (the SHA-256 of its `pack.json`, which lists the
  * hash of every other file in it and records its components checked to render the same without JavaScript) and names
- * the builder-themes commit they come from; a published release's pin also names the Builder commit it was built
+ * the builder-themes commit they come from; a published release's pin also names SiteOrigin Studio commit it was built
  * against, the key that signed it and its archive's SHA-256. `npm run build:packs` refreshes them from a builder-themes
  * checkout and the release build's output, or checks them against the lock.
  */
@@ -138,7 +138,7 @@ export const CHECKOUT_ENV = 'SITEORIGIN_BUILDER_THEMES';
 
 /** Where a published release came from: what its pin records beside its version and digest. */
 export interface PublishedPin {
-  /** The Builder commit builder-themes built it against (its pinned `builder/` submodule). */
+  /** SiteOrigin Studio commit builder-themes built it against (its pinned `builder/` submodule). */
   builderCommit: string;
   /** The ID of the trusted key that signed it (TRUSTED_PACK_KEYS). */
   keyId: string;
@@ -176,7 +176,7 @@ export function readLock(root: string, releases: readonly LockedRelease[] = LOCK
       throw new Error(`${LOCK_FILE}: ${id} is a development fixture, built here and never published, so it names no published release.`);
     if (!devOnly && !isPublishedPin(p.release))
       throw new Error(
-        `${LOCK_FILE}: ${id} must name the published release it is (the Builder commit it was built against, the key that signed it and its archive's SHA-256). Refresh it from builder-themes' release build (CONTRIBUTING.md, "Theme releases").`
+        `${LOCK_FILE}: ${id} must name the published release it is (SiteOrigin Studio commit it was built against, the key that signed it and its archive's SHA-256). Refresh it from builder-themes' release build (CONTRIBUTING.md, "Theme releases").`
       );
   }
   return lock;

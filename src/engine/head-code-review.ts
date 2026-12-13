@@ -27,7 +27,7 @@ const stored = (state: ProjectState): string => (typeof state.site.headCode === 
 /**
  * The head code as the review shows it: the author's markup, then the tags of any integration served from an address
  * of the author's own (a self-hosted Plausible, Umami, Rybbit or GoatCounter, shared/integrations.ts), which load code from,
- * or report visitors to, an origin Builder does not know just as head code would. A service's own address (plausible.io,
+ * or report visitors to, an origin SiteOrigin Studio does not know just as head code would. A service's own address (plausible.io,
  * Google's) is no such change.
  */
 const shown = (state: ProjectState): string => [stored(state), ...ownAddressTags(state.site)].filter(Boolean).join('\n');

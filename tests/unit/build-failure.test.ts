@@ -408,7 +408,7 @@ describe('explaining a failed production build', () => {
     const r = explainBuildFailure(state(), { error: 'Prerendering failed', logs: [] }, ctx);
     expect(r.message).toBe('The production build failed.');
     expect(r.warnings).toEqual(['The build did not say what went wrong. The technical details list everything it printed.']);
-    expect(r.details).toContain('SiteOrigin Builder 1.2.3 on darwin arm64');
+    expect(r.details).toContain('SiteOrigin Studio 1.2.3 on darwin arm64');
     expect(r.details).toContain('Prerendering failed');
   });
 
@@ -431,7 +431,7 @@ describe('explaining a failed production build', () => {
           stack:
             'Error: Prerendering failed\n    at run (file:///var/folders/ab/T/export-1/project/node_modules/@sveltejs/kit/src/a.js:1:1)',
           cause: {
-            message: '\x1b[31mfailed\x1b[39m reading /Users/ada/Library/Application Support/Builder/x.json',
+            message: '\x1b[31mfailed\x1b[39m reading /Users/ada/Library/Application Support/SiteOrigin Studio/x.json',
             loc: { file: '/var/folders/ab/T/export-1/project/src/lib/A.svelte', line: 1 }
           }
         },
@@ -442,7 +442,7 @@ describe('explaining a failed production build', () => {
     const everything = JSON.stringify([r.message, r.warnings, r.details]);
     expect(everything).not.toMatch(/\/var\/folders|\/Users\/ada|\x1b|\\u001b/);
     expect(r.details).toContain('<project>/node_modules/@sveltejs/kit/src/a.js:1:1');
-    expect(r.details).toContain('~/Library/Application Support/Builder/x.json');
+    expect(r.details).toContain('~/Library/Application Support/SiteOrigin Studio/x.json');
     expect(r.details).toContain('<temp>/.svelte-kit');
   });
 
@@ -900,6 +900,6 @@ describe('explaining a failed production build', () => {
     expect(r.message).toMatch(/a link goes to a section its page does not have/);
     expect(r.warnings[0]).toBe(line);
     expect(r.details).toContain(line);
-    expect(r.details.startsWith('SiteOrigin Builder 1.2.3 on darwin arm64\nThe production build failed because a link goes')).toBe(true);
+    expect(r.details.startsWith('SiteOrigin Studio 1.2.3 on darwin arm64\nThe production build failed because a link goes')).toBe(true);
   });
 });

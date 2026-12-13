@@ -131,7 +131,7 @@ const UNFINISHED: Partial<Record<RunStatus, Unfinished>> = {
     label: 'Needs your review',
     tone: ' amber',
     said: 'the AI’s request in this branch needs your review',
-    why: 'A file changed outside SiteOrigin Builder, so the AI’s changes were kept for review in its chat.'
+    why: 'A file changed outside SiteOrigin Studio, so the AI’s changes were kept for review in its chat.'
   }
 };
 /** A request that changed nothing and left what was asked unfinished: the chat's Not finished. */

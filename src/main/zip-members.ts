@@ -9,7 +9,7 @@
  * folder, or collides with another once normalised, refuses the whole archive. A name that only can't be used safely on
  * this computer (one ending in a dot, as a WordPress installed by wp-cli keeps, #4105) leaves its member out of the list,
  * since an import writes nothing under a member's name: what it reads by name is then not there, and the rest reads as
- * ever. Its bytes still count where the archive's members are checked against each other. Links are listed, never read. Encrypted members, and members compressed in ways Builder cannot read, are listed as such and
+ * ever. Its bytes still count where the archive's members are checked against each other. Links are listed, never read. Encrypted members, and members compressed in ways SiteOrigin Studio cannot read, are listed as such and
  * refused only when read. Open Project's reader (unzip.ts) and its limits are separate and unchanged.
  *
  * An archive opened with a password (a Duplicator backup protected by one, #3711) reads its WinZip AES members too:
@@ -65,7 +65,7 @@ const WINDOW = 1024 ** 2;
 const CHUNK = 256 * 1024;
 
 const DAMAGED = 'That ZIP file is damaged or incomplete, so it was not opened. Download or copy it again, then try again.';
-const TOO_MANY = 'That ZIP file holds more files than SiteOrigin Builder can read, so it was not opened.';
+const TOO_MANY = 'That ZIP file holds more files than SiteOrigin Studio can read, so it was not opened.';
 const SPLIT = 'That ZIP file is split into several parts. Join them into one ZIP file, then try again.';
 const quote = (path: string) => JSON.stringify(path.slice(0, 120));
 const damagedMember = (path: string) =>
@@ -125,7 +125,7 @@ export interface ZipArchive {
    */
   locate?(path: string, offset: number): Promise<ZipMember | undefined>;
   /**
-   * Why a member cannot be read (it is a folder, a link, encrypted, or compressed in a way Builder cannot read), in
+   * Why a member cannot be read (it is a folder, a link, encrypted, or compressed in a way SiteOrigin Studio cannot read), in
    * words for the author, or null when it can be.
    */
   unreadable(member: ZipMember): string | null;
@@ -535,11 +535,11 @@ export async function readZipArchive(
     if (!placements.has(member)) return 'That file is not in this ZIP file.';
     const name = quote(member.path);
     if (member.directory) return `${name} in that ZIP file is a folder, not a file.`;
-    if (member.special) return `${name} in that ZIP file is a link, which SiteOrigin Builder does not read.`;
+    if (member.special) return `${name} in that ZIP file is a link, which SiteOrigin Studio does not read.`;
     if (member.encrypted && !opens(member, placements.get(member)))
       return `${name} in that ZIP file is encrypted, so it could not be read.`;
     if (member.method !== 0 && member.method !== 8)
-      return `${name} in that ZIP file uses a kind of compression SiteOrigin Builder cannot read.`;
+      return `${name} in that ZIP file uses a kind of compression SiteOrigin Studio cannot read.`;
     return null;
   };
 

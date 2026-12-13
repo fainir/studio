@@ -704,7 +704,7 @@ export function NetlifyPanel({
                 ? undefined
                 : signIn
                   ? 'Or connect with a personal access token instead, in three steps.'
-                  : 'Connect your Netlify account in three steps. A token lets SiteOrigin Builder publish there for you.'
+                  : 'Connect your Netlify account in three steps. A token lets SiteOrigin Studio publish there for you.'
           }
           input={
             <input

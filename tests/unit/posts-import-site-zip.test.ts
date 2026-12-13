@@ -103,7 +103,7 @@ describe('extracting a website’s ZIP file for its review (#5391)', () => {
     expect(filesIn(got.dir)).toEqual(['index.html', 'secret.html']);
     expect(got.skipped).toEqual([
       '1 link in the ZIP file: links are not followed.',
-      '1 file in the ZIP file that can’t be read, protected by a password or compressed in a way SiteOrigin Builder can’t read (locked.png).'
+      '1 file in the ZIP file that can’t be read, protected by a password or compressed in a way SiteOrigin Studio can’t read (locked.png).'
     ]);
   });
 

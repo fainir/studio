@@ -20,12 +20,10 @@ describe('the main process log (#887)', () => {
   it('appends timestamped entries to a file it makes, errors with their stack', () => {
     const file = join(scratch(), 'logs', 'main.log');
     const log = createMainLog({ file, now });
-    log.write('start', 'SiteOrigin Builder 0.1.0 (a1b2c3d, built 2026-11-26 14:03 UTC)');
+    log.write('start', 'SiteOrigin Studio 0.1.0 (a1b2c3d, built 2026-11-26 14:03 UTC)');
     log.write('error', 'The window could not be opened:', new Error('boom'));
     const lines = readFileSync(file, 'utf8');
-    expect(lines.startsWith('2026-11-26T14:03:27.512Z [start] SiteOrigin Builder 0.1.0 (a1b2c3d, built 2026-11-26 14:03 UTC)\n')).toBe(
-      true
-    );
+    expect(lines.startsWith('2026-11-26T14:03:27.512Z [start] SiteOrigin Studio 0.1.0 (a1b2c3d, built 2026-11-26 14:03 UTC)\n')).toBe(true);
     expect(lines).toContain('2026-11-26T14:03:27.512Z [error] The window could not be opened: Error: boom\n    at ');
   });
 
@@ -46,14 +44,14 @@ describe('the main process log (#887)', () => {
 
   it('moves the file aside past its cap, keeping one earlier file, and cuts an overlong entry', () => {
     const file = join(scratch(), 'main.log');
-    const log = createMainLog({ file, now, maxBytes: 120, maxEntry: 50, header: () => 'SiteOrigin Builder 0.1.0 (a1b2c3d)' });
+    const log = createMainLog({ file, now, maxBytes: 120, maxEntry: 50, header: () => 'SiteOrigin Studio 0.1.0 (a1b2c3d)' });
     log.write('error', `${'x'.repeat(49)}z${'x'.repeat(450)}`);
     expect(readFileSync(file, 'utf8')).toBe(`2026-11-26T14:03:27.512Z [error] ${'x'.repeat(49)}z… (450 more characters)\n`);
     log.write('error', 'second');
     expect(readFileSync(`${file}.1`, 'utf8')).toContain('more characters');
     // The file started past the cap names the build first.
     expect(readFileSync(file, 'utf8')).toBe(
-      '2026-11-26T14:03:27.512Z [build] SiteOrigin Builder 0.1.0 (a1b2c3d)\n2026-11-26T14:03:27.512Z [error] second\n'
+      '2026-11-26T14:03:27.512Z [build] SiteOrigin Studio 0.1.0 (a1b2c3d)\n2026-11-26T14:03:27.512Z [error] second\n'
     );
     log.write('error', 'y'.repeat(200));
     expect(readFileSync(`${file}.1`, 'utf8')).toMatch(/\[error\] second\n$/);

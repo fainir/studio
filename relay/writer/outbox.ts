@@ -30,7 +30,7 @@ import { submissionBody, submissionTitle } from './drafts';
  * chunks it still lacks, or a fresh upload. Only a receipt says the submission is queued for the owner.
  *
  * After that the page asks the mailbox where each submission is (`submissions/status`: received once the owner's
- * Builder has collected it) and reads the decisions sealed to the writer's grant (`replies/*`), each opened and checked
+ * SiteOrigin Studio has collected it) and reads the decisions sealed to the writer's grant (`replies/*`), each opened and checked
  * against the submission it names, as this browser sealed it.
  */
 
@@ -270,7 +270,7 @@ export async function send(
   });
 }
 
-/** Ask the mailbox where this grant's queued submissions are now: still queued, received by Builder, or expired. */
+/** Ask the mailbox where this grant's queued submissions are now: still queued, received by SiteOrigin Studio, or expired. */
 export async function refreshDelivery(client: MailboxClient, grant: GrantRecord): Promise<SubmissionRecord[]> {
   const waiting = (await all('outbox', { name: 'grantKey', value: grant.key })).filter((s) => s.receipt && s.state === 'queued');
   const changed: SubmissionRecord[] = [];
@@ -400,7 +400,7 @@ async function openReply(
 }
 
 /**
- * The writer's encrypted copy of a submission: what the owner's Builder can check and open as if it came from the
+ * The writer's encrypted copy of a submission: what the owner's SiteOrigin Studio can check and open as if it came from the
  * mailbox. It carries no key and nothing in the clear.
  */
 export function submissionPackage(grant: GrantRecord, record: SubmissionRecord, sealed: SealedRecord): SubmissionPackage {

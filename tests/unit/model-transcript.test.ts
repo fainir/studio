@@ -56,7 +56,7 @@ describe('the model-driven smoke test’s transcript (issue #498)', () => {
     expect(redactText('ordinary words, Lantern Lane Kitchen, stay', hide, 'ada')).toBe('ordinary words, Lantern Lane Kitchen, stay');
   });
 
-  it('counts only the Builder server’s tools, and names every other tool the model used or tried', () => {
+  it('counts only SiteOrigin Studio server’s tools, and names every other tool the model used or tried', () => {
     const events = [
       { type: 'thread.started' },
       { type: 'item.completed', item: { type: 'reasoning', text: 'Looking.' } },

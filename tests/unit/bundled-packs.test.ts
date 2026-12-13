@@ -167,7 +167,7 @@ describe('a third bundled pack', () => {
     // The fixture is a pack the app does not declare.
     expect(BUNDLED_PACK_IDS).not.toContain(THIRD);
     const root = tmp();
-    // builder-themes lists its bundled themes in an order of its own: the Builder's declaration orders them.
+    // builder-themes lists its bundled themes in an order of its own: SiteOrigin Studio's declaration orders them.
     const themes = [authored('foundation-alt'), authored(THIRD), authored('foundation')];
     const staged = await refreshReleases(root, COMMIT, themes, stage, RELEASES);
     expect(staged.map((s) => s.pack.id)).toEqual(IDS);

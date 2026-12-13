@@ -182,7 +182,7 @@ describe('a change the watch reports', () => {
     await s.reloadChanged([page(s.state.site.homePageId)]);
     expect(held).toHaveBeenCalledTimes(1);
     held.mockRestore();
-    // Put back as SiteOrigin Builder had it: the file now holds what the app has for it, and that settles the conflict.
+    // Put back as SiteOrigin Studio had it: the file now holds what the app has for it, and that settles the conflict.
     writeFileSync(join(dir, SITE), original);
     const full = fullReads(s);
     expect((await s.reloadChanged([SITE])).ok).toBe(true);

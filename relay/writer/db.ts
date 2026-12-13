@@ -29,7 +29,7 @@ export type { WriterDraft } from './drafts';
  *   the ciphertext.
  * - `reviews`: for an Editor's link, each submission it opened to review (review.ts), by `<grant key>/<submission
  *   ID>`: what the writer sent, in the clear, once its signature, its writer's grant and its brief all checked out, so
- *   it can still be read and compared with a later revision after the owner's Builder has collected it from the
+ *   it can still be read and compared with a later revision after the owner's SiteOrigin Studio has collected it from the
  *   mailbox; and the Editor's sealed decision about it, kept before it is sent so a retry sends the same decision.
  * - `reviewPhotos`: each of those submissions' photos, by `<review key>/<attachment ID>`, apart from the review so
  *   listing the queue never loads every photo.

@@ -176,7 +176,7 @@ export function refuseAppPending(dir: string): void {
   if (existsSync(join(dir, LOCAL_DIR, 'journal.json')) || existsSync(join(dir, LOCAL_DIR, 'sessions', 'active-run.json')))
     throw new CliError(
       'INTERRUPTED',
-      'SiteOrigin Builder has an interrupted save to finish in this project, so nothing was changed. Open the project in SiteOrigin Builder, then close it and try again.'
+      'SiteOrigin Studio has an interrupted save to finish in this project, so nothing was changed. Open the project in SiteOrigin Studio, then close it and try again.'
     );
 }
 
@@ -461,7 +461,7 @@ export async function planUndo(dir: string): Promise<UndoPlan> {
   if (contentModeOn(current.state) && !entry.contentMode)
     throw new CliError(
       'REFUSED',
-      'Content mode was turned on after this change was made, so it cannot be undone. Turn Content mode off in SiteOrigin Builder first.'
+      'Content mode was turned on after this change was made, so it cannot be undone. Turn Content mode off in SiteOrigin Studio first.'
     );
   // Put back, the project must still pass the save gate: a later change (in the app, say) may have come to need what
   // the undo would take away, such as a component the CLI made that a page now places. The bytes put back are ones the

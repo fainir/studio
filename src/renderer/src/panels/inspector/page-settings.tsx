@@ -156,7 +156,7 @@ function PageStaticHtml({ page, state, upd }: { page: PageDoc; state: ProjectSta
       <Field
         label="Page scripts"
         hint={hint}
-        info="Builder prebuilds pages by default. Automatic keeps your site’s entrance effects and loads SvelteKit only for features that need it. Prefer plain HTML also skips site-wide entrances when possible. Your own head code and integrations still load. The editor preview always runs scripts."
+        info="SiteOrigin Studio prebuilds pages by default. Automatic keeps your site’s entrance effects and loads SvelteKit only for features that need it. Prefer plain HTML also skips site-wide entrances when possible. Your own head code and integrations still load. The editor preview always runs scripts."
       >
         <select
           className="select"

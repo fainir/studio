@@ -32,7 +32,7 @@ import { openRepo, type RepoOptions } from '../../src/main/git/repo';
 import { GitError, VERSIONS_BRANCH, type FileInput, type Identity } from '../../src/main/git/protocol';
 import { HOST, type FaultPoint } from '../../src/main/git/fs';
 
-const APP: Identity = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
+const APP: Identity = { name: 'SiteOrigin Studio', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 const PUBLISH = 'refs/heads/siteorigin-publish';
 /** A restarted worker: the stopped one's process is gone. */
 const RESTARTED: RepoOptions = { processAlive: () => false };

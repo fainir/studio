@@ -35,7 +35,7 @@ describe('which build is running (#887)', () => {
 
   it('copies the build, Electron and the operating system as plain lines for a report', () => {
     const text = buildDetailsText({
-      name: 'SiteOrigin Builder',
+      name: 'SiteOrigin Studio',
       version: '0.1.0',
       commit: 'a1b2c3d4e5',
       builtAt: '2026-11-26T14:03:27.512Z',
@@ -44,6 +44,6 @@ describe('which build is running (#887)', () => {
       arch: 'arm64',
       osRelease: '25.4.0'
     });
-    expect(text).toBe('SiteOrigin Builder 0.1.0 (a1b2c3d4e5, built 2026-11-26 14:03 UTC)\nElectron 45.4.1\ndarwin arm64 25.4.0');
+    expect(text).toBe('SiteOrigin Studio 0.1.0 (a1b2c3d4e5, built 2026-11-26 14:03 UTC)\nElectron 45.4.1\ndarwin arm64 25.4.0');
   });
 });

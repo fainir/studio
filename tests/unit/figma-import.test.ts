@@ -1,6 +1,6 @@
 /**
  * Insert's Import from Figma (#5377): a saved Figma node export becomes editable Stacks, Rows, headings and paragraphs
- * with their gap, padding and solid fills, in one batch with one Undo, leaving out (and naming) what Builder can't edit
+ * with their gap, padding and solid fills, in one batch with one Undo, leaving out (and naming) what SiteOrigin Studio can't edit
  * yet, and exports as plain Svelte and CSS.
  */
 import { afterAll, describe, expect, it } from 'vitest';
@@ -227,7 +227,7 @@ describe('inserting a Figma frame', () => {
       mixed: ['Body']
     });
     expect(figmaFeedback(plan)).toBe(
-      'Imported “Hero” from Figma. Left out 3 layers Builder can’t edit yet: “Logo” (a vector); “Badge” (positioned freely over the others); “Dot” (an ellipse). ' +
+      'Imported “Hero” from Figma. Left out 3 layers SiteOrigin Studio can’t edit yet: “Logo” (a vector); “Badge” (positioned freely over the others); “Dot” (an ellipse). ' +
         '“Card two” has no Auto Layout, so its layers are stacked in order. “Cards” overlapped its layers, which now have no gap. ' +
         'Image fills on “Card two” come in only when a frame is imported by its link, so they were left out. Mixed text styling in “Body” was left out.'
     );
@@ -464,7 +464,7 @@ describe('inserting a Figma frame', () => {
     });
     const four = imported(vectors(4)).plan;
     expect(figmaFeedback(four)).toBe(
-      'Imported “Icons” from Figma. Left out 4 layers Builder can’t edit yet: “V1”, “V2”, “V3” and “V4” (a vector).'
+      'Imported “Icons” from Figma. Left out 4 layers SiteOrigin Studio can’t edit yet: “V1”, “V2”, “V3” and “V4” (a vector).'
     );
     const many = imported(vectors(22)).plan;
     expect(figmaFeedback(many)).toContain('“V19”, “V20” and 2 more (a vector).');

@@ -308,9 +308,9 @@ describe('starting', () => {
     answerStart = () => new Promise((r) => (answer = r));
     const again = live.startLive('30m');
     expect(store.getState().shareStartFailure).toBeNull();
-    answer({ ok: false, message: 'The relay could not read a message from SiteOrigin Builder.' });
+    answer({ ok: false, message: 'The relay could not read a message from SiteOrigin Studio.' });
     expect(await again).toBe(false);
-    expect(store.getState().shareStartFailure).toBe('The relay could not read a message from SiteOrigin Builder.');
+    expect(store.getState().shareStartFailure).toBe('The relay could not read a message from SiteOrigin Studio.');
     answerStart = () => Promise.reject(new Error('IPC gone'));
     expect(await live.startLive('30m')).toBe(false);
     expect(store.getState().shareStartFailure).toBe('The live session could not start: IPC gone');
@@ -326,9 +326,9 @@ describe('starting', () => {
     answers[0]({ ok: false, message: 'The live session was stopped before it started.' });
     expect(await first).toBe(false);
     expect(store.getState().shareStartFailure).toBeNull();
-    answers[1]({ ok: false, message: 'The relay could not read a message from SiteOrigin Builder.' });
+    answers[1]({ ok: false, message: 'The relay could not read a message from SiteOrigin Studio.' });
     expect(await second).toBe(false);
-    expect(store.getState().shareStartFailure).toBe('The relay could not read a message from SiteOrigin Builder.');
+    expect(store.getState().shareStartFailure).toBe('The relay could not read a message from SiteOrigin Studio.');
     expect(store.getState().toasts).toEqual([]);
   });
 

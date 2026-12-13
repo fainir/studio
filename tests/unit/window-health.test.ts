@@ -610,14 +610,14 @@ describe('the recovery screen (#4570)', () => {
       ],
       projectOpen: true,
       reloadHref: recoveryReloadUrl('tok"en'),
-      build: 'SiteOrigin Builder 1.0.0'
+      build: 'SiteOrigin Studio 1.0.0'
     });
     expect(html).toContain('<h1>The editor stopped working</h1>');
     expect(html).toContain('href="app://recovery/reload?t=tok%22en"');
     expect(html).toContain('1. The editor could not be loaded (&lt;script&gt;alert(1)&lt;/script&gt;, error -2).');
     expect(html).toContain('2. The editor&#39;s page ran out of memory (oom, exit code 5).');
     expect(html).toContain('3. The editor stopped responding for 30 seconds.');
-    expect(html).toContain('Build: SiteOrigin Builder 1.0.0');
+    expect(html).toContain('Build: SiteOrigin Studio 1.0.0');
     expect(html).toContain('Your work is safe.');
     expect(html).not.toContain('<script');
     expect(html).toContain('default-src &#39;none&#39;');

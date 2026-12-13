@@ -490,7 +490,7 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
       'Deprecated. Use date-fns',
       'Very new. First published less than 14 days ago.',
       'Few downloads. Downloaded fewer than 500 times last week.',
-      'Runs install scripts. It asks npm to run scripts as it installs. SiteOrigin Builder blocks install scripts by default, so it may not work as it expects.'
+      'Runs install scripts. It asks npm to run scripts as it installs. SiteOrigin Studio blocks install scripts by default, so it may not work as it expects.'
     ]);
     await results.locator('[data-result="date-fns"]').getByText('25,000,000 last week').waitFor();
     expect(await results.locator('[data-result="date-fns"] .packages-cautions').count()).toBe(0);

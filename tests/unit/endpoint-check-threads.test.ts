@@ -137,7 +137,7 @@ describe('endpoint checks on the task threads', () => {
       "import { defineParams } from '@sveltejs/kit/params';\nexport const params = defineParams({ integer: (p) => Number(p) });\n";
     await writeFile(join(dir, 'src', 'params.ts'), define + `// ${'x'.repeat(MAX_ENDPOINT_BYTES)}\n`);
     expect(await endpointMatcherProblem(dir, '/api/posts/[id=integer]')).toMatch(
-      /^src\/params\.ts is larger than Builder reads to look for matchers \(512 KB\), so \/api\/posts\/\[id=integer\] cannot be checked for the matcher integer: add this endpoint by hand/
+      /^src\/params\.ts is larger than SiteOrigin Studio reads to look for matchers \(512 KB\), so \/api\/posts\/\[id=integer\] cannot be checked for the matcher integer: add this endpoint by hand/
     );
     expect(asked).toEqual([]);
     // A params folder that is a link is not the site's: it is never followed.

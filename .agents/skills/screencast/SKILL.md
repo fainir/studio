@@ -1,11 +1,11 @@
 ---
 name: screencast
-description: Record repeatable 4K 30fps product screencasts of SiteOrigin Builder for demos, feature walkthroughs, tutorials, and DaVinci Resolve editing. Prepare a controlled demo scene, drive the headless Electron app through scripts/director.mjs, verify the visible action and result, and validate the finished ProRes editing master before delivery.
+description: Record repeatable 4K 30fps product screencasts of SiteOrigin Studio for demos, feature walkthroughs, tutorials, and DaVinci Resolve editing. Prepare a controlled demo scene, drive the headless Electron app through scripts/director.mjs, verify the visible action and result, and validate the finished ProRes editing master before delivery.
 ---
 
-# SiteOrigin Builder Screencast Skill
+# SiteOrigin Studio Screencast Skill
 
-Records silent, headless editing footage of the built SiteOrigin Builder Electron app into **30 fps**, **4K (`3840×2160`)** (`1920×1080` logical @ `2x` integer DPR, 16:9) **Apple ProRes 422 LT (`.mov`)** masters for DaVinci Resolve, using `scripts/director.mjs`. Keeps the full 3-pane interface as the default framing and uses **spotlight highlighting** (`spotlightLocator` / `dismissSpotlight`) instead of automatic zooming.
+Records silent, headless editing footage of the built SiteOrigin Studio Electron app into **30 fps**, **4K (`3840×2160`)** (`1920×1080` logical @ `2x` integer DPR, 16:9) **Apple ProRes 422 LT (`.mov`)** masters for DaVinci Resolve, using `scripts/director.mjs`. Keeps the full 3-pane interface as the default framing and uses **spotlight highlighting** (`spotlightLocator` / `dismissSpotlight`) instead of automatic zooming.
 
 ## Required constraints & project defaults
 

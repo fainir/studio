@@ -48,7 +48,7 @@ const STATE_WORDS: Record<ContributorLink['state'], { label: string; tone: strin
 };
 
 const CLOSED_COPY =
-  'While Builder is closed, what writers send waits at the relay, encrypted, for up to 30 days. Nothing is accepted or published until you open this project again.';
+  'While SiteOrigin Studio is closed, what writers send waits at the relay, encrypted, for up to 30 days. Nothing is accepted or published until you open this project again.';
 
 const day = (at: number) => new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -445,7 +445,7 @@ function LinkRow({
   const revoke = async () => {
     const ok = await confirmDialog({
       title: `Revoke ${link.name}’s link?`,
-      body: 'Builder takes nothing more from it at once, and the relay stops it as soon as Builder can tell it. What it sent that you have not reviewed yet is never applied on its own.',
+      body: 'SiteOrigin Studio takes nothing more from it at once, and the relay stops it as soon as SiteOrigin Studio can tell it. What it sent that you have not reviewed yet is never applied on its own.',
       confirmLabel: 'Revoke link',
       danger: true
     });
@@ -509,7 +509,7 @@ function LinkRow({
               hint={
                 deploysElsewhere
                   ? 'It was on for a host this project no longer publishes to, so nothing is deployed. Turn it on to deploy here.'
-                  : 'Only when what is live is exactly what Builder last published. Otherwise it waits for your next publish.'
+                  : 'Only when what is live is exactly what SiteOrigin Studio last published. Otherwise it waits for your next publish.'
               }
               onChange={(on) => setTrust({ autoAccept: true, autoDeploy: on ? host.bindingId : null })}
             />
@@ -732,7 +732,7 @@ function NewLinkForm({
               hint={
                 pairing && room < 2
                   ? 'The Editor’s link takes a second link’s room, and this project has room for one more. Revoke a link to make room.'
-                  : 'Optional. Builder makes a second link for them: they read what this writer sends and recommend what to do. You decide, and Auto-accept can still accept the writer’s work before they read it.'
+                  : 'Optional. SiteOrigin Studio makes a second link for them: they read what this writer sends and recommend what to do. You decide, and Auto-accept can still accept the writer’s work before they read it.'
               }
             >
               <input
@@ -892,7 +892,7 @@ function NewLinkForm({
               label="Their work"
               hint={
                 autoAccept
-                  ? 'Applied as soon as Builder receives it, when nothing else changed the same place. Anything else waits for your review.'
+                  ? 'Applied as soon as SiteOrigin Studio receives it, when nothing else changed the same place. Anything else waits for your review.'
                   : 'Waits for you to review it.'
               }
             >
@@ -917,7 +917,7 @@ function NewLinkForm({
               checked={autoDeploy}
               onChange={(on) => setDeployTo(on ? host.bindingId : null)}
               label={`Auto-deploy to ${host.label} when the site has no other changes`}
-              hint="Only when what is live is exactly what Builder last published. Otherwise it waits for your next publish."
+              hint="Only when what is live is exactly what SiteOrigin Studio last published. Otherwise it waits for your next publish."
             />
           )}
           {trusted && <p className="muted small">{CLOSED_COPY}</p>}

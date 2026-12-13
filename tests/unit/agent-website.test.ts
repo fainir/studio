@@ -329,7 +329,7 @@ describe('inspect_website in a run (#3273)', () => {
     const learning = new LearningRecorder({
       dir,
       labels: {},
-      app: { name: 'SiteOrigin Builder', version: '0.1.0', commit: 'a1b2c3d4e5' },
+      app: { name: 'SiteOrigin Studio', version: '0.1.0', commit: 'a1b2c3d4e5' },
       warn: () => undefined
     });
     const env = await setup([() => calls(['w1', 'inspect_website', { url: 'https://kloof.example.com' }]), () => finish('Ok.')], {

@@ -219,8 +219,8 @@ const MANY_NOTES = 2;
 const UNEXPECTED_FAILURE = 'The export could not be completed.';
 /** Why the website card waits while the website tools are set up (#1395), said in the dialog and announced. */
 const TOOLS_NOTE =
-  'SiteOrigin Builder is still setting up the website tools. The website can be exported once they are ready; the editable project can be exported now.';
-const TOOLS_NOTE_SHORT = 'SiteOrigin Builder is still setting up the website tools. The website can be exported once they are ready.';
+  'SiteOrigin Studio is still setting up the website tools. The website can be exported once they are ready; the editable project can be exported now.';
+const TOOLS_NOTE_SHORT = 'SiteOrigin Studio is still setting up the website tools. The website can be exported once they are ready.';
 const NOT_STARTED = 'The export didn’t start, because a change isn’t saved yet. Save or discard it, then export again.';
 let reports = 0;
 /** A new export report's id: unique for this editor's lifetime, across every opening of the dialog. */
@@ -1279,8 +1279,8 @@ export function ExportModal() {
     missingCode && !deletedCode && !conflicts
       ? missingCode
       : deletedCode
-        ? `The file of the code component “${deletedCode}” was deleted outside SiteOrigin Builder. Put it back or remove the component in Project health first.`
-        : 'A project file changed outside SiteOrigin Builder. Resolve it in Project health first.';
+        ? `The file of the code component “${deletedCode}” was deleted outside SiteOrigin Studio. Put it back or remove the component in Project health first.`
+        : 'A project file changed outside SiteOrigin Studio. Resolve it in Project health first.';
   // Kept by the project, not this dialog: closing and reopening it still shows what was handed off.
   const recent = useStore((s) => s.snapshot?.recentExports ?? NO_EXPORTS);
   // What the website has that its last export from this computer left out (#2137), kept across openings.
@@ -1743,7 +1743,7 @@ export function ExportModal() {
       : heldBack
         ? deletedCode || !conflicts
           ? conflictText
-          : 'A project file changed outside SiteOrigin Builder. Resolve it in Project health before exporting.'
+          : 'A project file changed outside SiteOrigin Studio. Resolve it in Project health before exporting.'
         : draftsStopWebsite
           ? publishedOnly
             ? 'Neither the website nor the published content can be exported until the links to drafts are changed.'
@@ -2083,7 +2083,7 @@ export function ExportModal() {
   // The way it publishes, changed here as Site settings › Deployment changes it: an edit like any other, undone and kept
   // in versions as one (#2525). Not while the project can't be edited, or its design is protected (Content mode).
   const modeOff = readOnly || aiBusy || contentOn;
-  // `picked`: brought into line with the way SiteOrigin Builder picked (#2798), rather than chosen by a developer: a
+  // `picked`: brought into line with the way SiteOrigin Studio picked (#2798), rather than chosen by a developer: a
   // static site goes back to being picked each time (no deployTarget), and the change is said in the tab.
   // Whether the edit was asked for: false when a check on the way (a later scan, the project moved on) stopped it first.
   const changeMode = async (next: HostingPublishMode, picked = false): Promise<boolean> => {
@@ -2662,7 +2662,7 @@ export function ExportModal() {
               {publishedOnly ? (
                 <>
                   <span className="export-card-line">
-                    Your site’s published pages and entries as an editable project, {formatWords}. Edit visually in SiteOrigin Builder, or
+                    Your site’s published pages and entries as an editable project, {formatWords}. Edit visually in SiteOrigin Studio, or
                     edit and build the source code with standard developer tools. Drafts, unused library files and the originals of cropped
                     images are left out.
                   </span>
@@ -2674,7 +2674,7 @@ export function ExportModal() {
               ) : (
                 <>
                   <span className="export-card-line">
-                    Your site’s editable project, {formatWords}. Edit visually in SiteOrigin Builder, or edit and build the source code with
+                    Your site’s editable project, {formatWords}. Edit visually in SiteOrigin Studio, or edit and build the source code with
                     standard developer tools.
                   </span>
                   {extrasText && (

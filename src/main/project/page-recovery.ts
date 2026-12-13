@@ -131,7 +131,7 @@ async function makeRoom(dir: string, kept: KeptCopy[], pageId: string): Promise<
 /**
  * Keep one page's file as it is on disk. The copy is written and flushed first, room is made next, and only then is
  * the copy put in place: one a full disk refuses costs none of the copies kept before it, and the folder never holds
- * more than its bounds. `previous` is the page's document as SiteOrigin Builder last wrote it, kept instead when the
+ * more than its bounds. `previous` is the page's document as SiteOrigin Studio last wrote it, kept instead when the
  * file on disk is no longer that.
  */
 async function keepPageCopy(dir: string, path: string, pageId: string, previous: string, now: number): Promise<void> {
@@ -152,7 +152,7 @@ async function keepPageCopy(dir: string, path: string, pageId: string, previous:
 
 /**
  * Keep a recovery copy of each page in `pages` (wipedPages) before a save wipes it, one after another. `docs` holds each
- * page's document as SiteOrigin Builder last wrote it. A copy that cannot be kept is logged, and never throws.
+ * page's document as SiteOrigin Studio last wrote it. A copy that cannot be kept is logged, and never throws.
  */
 export async function keepPageCopies(
   dir: string,

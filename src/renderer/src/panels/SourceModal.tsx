@@ -341,7 +341,7 @@ export function useFocusKeeper(
 /** The views of a code component's editor: its Svelte source, its Properties, and the Reference (Developer mode). */
 type EditorTab = 'source' | 'manifest' | 'reference';
 
-/** The Reference tab (#4121), when it is shown: what the Builder's conventions are, and the site's variables. */
+/** The Reference tab (#4121), when it is shown: what SiteOrigin Studio's conventions are, and the site's variables. */
 const referenceTab = (shown: boolean) =>
   shown ? [{ value: 'reference' as const, label: 'Reference', panel: () => <CodeReference /> }] : [];
 

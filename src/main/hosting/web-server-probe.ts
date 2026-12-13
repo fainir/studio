@@ -68,7 +68,7 @@ export interface HostCheck {
 /** What the probe found: the facts and the verdict they come to, and what the report says beside them. */
 export interface HostProbe {
   report: WebServerNodeReport;
-  /** The server software as it named itself, when the name is one of a server Builder knows. */
+  /** The server software as it named itself, when the name is one of a server SiteOrigin Studio knows. */
   software: string | null;
   checks: HostCheck[];
   /** Apps the selector listed that could not be read, and those past the most a report keeps. */
@@ -608,8 +608,8 @@ export function hostReportText(
   /** What the server named: without a credential, and nothing that can turn the text around or break a line. */
   const said = (text: string) => own(own(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ''));
   const out = [
-    'SiteOrigin Builder host report',
-    `Builder: ${made.builder}`,
+    'SiteOrigin Studio host report',
+    `App version: ${made.builder}`,
     `Made: ${made.at.toISOString().replace(/\.\d+Z$/, 'Z')}`,
     `Protocol: ${facts.protocol.toUpperCase()}`,
     `Server software: ${probe.software ? said(probe.software) : 'not recognized'}`,

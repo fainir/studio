@@ -84,7 +84,7 @@ export function themeCatalogueSource(
   if (named?.toLowerCase() === CATALOGUE_OFF)
     return { kind: 'off', reason: `The theme catalog is turned off: ${CATALOGUE_ENV.url} is "${CATALOGUE_OFF}".` };
   if (!named || named === 'production') {
-    if (!production) return { kind: 'off', reason: 'This version of SiteOrigin Builder has no theme catalog to fetch yet.' };
+    if (!production) return { kind: 'off', reason: 'This version of SiteOrigin Studio has no theme catalog to fetch yet.' };
     const at = catalogueIndexUrl(production);
     return at.ok ? { kind: 'remote', url: at.url } : { kind: 'off', reason: at.reason };
   }

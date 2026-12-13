@@ -126,7 +126,7 @@ export function installProgressText(
 
 /**
  * Where an installed theme came from: the theme catalogue or a file a person chose (as its install recorded it), a
- * development folder the launch named, or a release committed to SiteOrigin Builder's repository (Foundation and its
+ * development folder the launch named, or a release committed to SiteOrigin Studio's repository (Foundation and its
  * test fixtures), which no installer carries once themes come from the catalogue (#4976). An installed theme whose
  * record can't be read says so rather than guess.
  */

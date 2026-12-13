@@ -484,7 +484,7 @@ describe('a project that cannot be generated or read', () => {
       expect((await c.trustAndOpen(dir)).ok).toBe(true);
       // Never switched to it by opening, nor refused as another design.
       expect(c.session?.readOnly?.reason).toMatch(
-        /"foundation" 0\.1\.0, which is not on this computer: this copy of SiteOrigin Builder has the newer 0\.1\.2/
+        /"foundation" 0\.1\.0, which is not on this computer: this copy of SiteOrigin Studio has the newer 0\.1\.2/
       );
       expect(c.session?.readOnly?.reason).not.toMatch(/different design/);
       expect(c.session?.readOnly?.themeMissing).toBe(true);
@@ -532,7 +532,7 @@ describe('a project that cannot be generated or read', () => {
       lockByAnother(dir);
       expect(await c.reopenWithTheme(opening)).toMatchObject({
         ok: false,
-        message: expect.stringMatching(/already open in SiteOrigin Builder/)
+        message: expect.stringMatching(/already open in SiteOrigin Studio/)
       });
       expect(c.session).toBe(was);
       expect(c.missingThemeProject()?.opening).toBe(opening);

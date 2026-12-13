@@ -843,11 +843,11 @@ function recordsText(d: HostingDomain, host: string, dns: DnsManager | null): st
   const records = one ? 'this record' : 'these records';
   const where = !d.cloudflareDns
     ? d.dnsAction?.kind === 'allow'
-      ? `${whereToAdd(d.name, records, dns)} Or allow DNS Write: if its zone is on this Cloudflare account, SiteOrigin Builder can then add the CNAME record itself.`
+      ? `${whereToAdd(d.name, records, dns)} Or allow DNS Write: if its zone is on this Cloudflare account, SiteOrigin Studio can then add the CNAME record itself.`
       : whereToAdd(d.name, records, dns)
     : d.dnsAction?.kind === 'add'
-      ? `SiteOrigin Builder can add ${records} in the Cloudflare DNS of ${d.cloudflareDns.zone} (${d.cloudflareDns.account}), or you can add ${one ? 'it' : 'them'} there yourself.`
-      : `Add ${records} in the Cloudflare DNS of ${d.cloudflareDns.zone} (${d.cloudflareDns.account}): SiteOrigin Builder can’t change the DNS there.`;
+      ? `SiteOrigin Studio can add ${records} in the Cloudflare DNS of ${d.cloudflareDns.zone} (${d.cloudflareDns.account}), or you can add ${one ? 'it' : 'them'} there yourself.`
+      : `Add ${records} in the Cloudflare DNS of ${d.cloudflareDns.zone} (${d.cloudflareDns.account}): SiteOrigin Studio can’t change the DNS there.`;
   return `${where} If ${one ? 'it’s' : 'they’re'} already there, ${host} can take up to 48 hours to see ${one ? 'it' : 'them'}.`;
 }
 
@@ -1167,7 +1167,7 @@ function ManagedDnsChoices({
     <div className="publish-domain-managed" data-testid="publish-domain-managed" role="group" aria-label={`Ways to connect ${name}`}>
       <p className="publish-domain-text">
         {/* A refusal has just said the first part. */}
-        {attached && `To use ${name} itself, ${host} needs to manage its DNS. `}SiteOrigin Builder never changes your nameservers.
+        {attached && `To use ${name} itself, ${host} needs to manage its DNS. `}SiteOrigin Studio never changes your nameservers.
       </p>
       {www && (
         <Segmented
@@ -2070,22 +2070,22 @@ export function PublishDomainsSection({
         kind: 'note',
         text:
           dns.record === 'made'
-            ? `The DNS record SiteOrigin Builder added for ${d.name} is removed as well.`
+            ? `The DNS record SiteOrigin Studio added for ${d.name} is removed as well.`
             : dns.record === 'kept'
               ? `Manage its DNS records separately in your DNS settings. A CNAME record for ${d.name} that points at this project stops working.`
-              : `Its DNS records could not be checked. If SiteOrigin Builder added one in Cloudflare${dns.www === 'unknown' && !d.name.startsWith('www.') ? `, or a redirect from www.${d.name}` : ''}, it tries to remove that too, and says so if it can’t. Manage any others separately in your DNS settings.`
+              : `Its DNS records could not be checked. If SiteOrigin Studio added one in Cloudflare${dns.www === 'unknown' && !d.name.startsWith('www.') ? `, or a redirect from www.${d.name}` : ''}, it tries to remove that too, and says so if it can’t. Manage any others separately in your DNS settings.`
       });
       // The redirect from its www (#3328): said apart from its own record, unless neither could be checked, which that says.
-      // Only what SiteOrigin Builder added goes: a record of the author's that the redirect used stays.
+      // Only what SiteOrigin Studio added goes: a record of the author's that the redirect used stays.
       if (dns.www === 'made')
         details.push({
           kind: 'note',
-          text: `The redirect from www.${d.name} that SiteOrigin Builder added with it is removed as well, with any DNS record it added for that.`
+          text: `The redirect from www.${d.name} that SiteOrigin Studio added with it is removed as well, with any DNS record it added for that.`
         });
       else if (dns.www === 'unknown' && dns.record !== 'unknown' && !d.name.startsWith('www.'))
         details.push({
           kind: 'note',
-          text: `Whether SiteOrigin Builder sent www.${d.name} here could not be checked. If it did, it tries to remove that redirect too, and says so if it can’t.`
+          text: `Whether SiteOrigin Studio sent www.${d.name} here could not be checked. If it did, it tries to remove that redirect too, and says so if it can’t.`
         });
     }
     details.push({
@@ -2164,7 +2164,7 @@ export function PublishDomainsSection({
         { kind: 'lose', text: `${one ? 'It is' : 'They are'} deleted from the Cloudflare DNS of ${zone}: ${dnsRecordsInWords(records)}.` },
         {
           kind: 'note',
-          text: `SiteOrigin Builder adds the CNAME record that points ${asked.name} at the ${binding.siteName} Pages project in ${one ? 'its' : 'their'} place.`
+          text: `SiteOrigin Studio adds the CNAME record that points ${asked.name} at the ${binding.siteName} Pages project in ${one ? 'its' : 'their'} place.`
         },
         { kind: 'undo', text: `Removing ${asked.name} from the project later offers to put ${one ? 'it' : 'them'} back.` }
       ],
@@ -2364,7 +2364,7 @@ export function PublishDomainsSection({
         )}
         {fieldShown && list.length === 0 && (
           <p className="publish-env-intro">
-            Use an address you own. SiteOrigin Builder shows the DNS records to add to connect it to {host}.
+            Use an address you own. SiteOrigin Studio shows the DNS records to add to connect it to {host}.
           </p>
         )}
         {writable && fieldShown && (

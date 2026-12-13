@@ -101,7 +101,7 @@ export class DiskConflictError extends Error {
     public path: string,
     public untouched = false
   ) {
-    super(`${path} was changed outside SiteOrigin Builder. Your edit was not saved so the external change is kept.`);
+    super(`${path} was changed outside SiteOrigin Studio. Your edit was not saved so the external change is kept.`);
   }
 }
 
@@ -120,7 +120,7 @@ export const FATAL_CODES = new Set([
   'DEF_MISSING'
 ]);
 
-/** A held conflict is settled when the file on disk is Builder's version again: present or absent alike. */
+/** A held conflict is settled when the file on disk is SiteOrigin Studio's version again: present or absent alike. */
 export function settledOnDisk(path: string, disk: string | null, builder: string | null): boolean {
   return (disk === null) === (builder === null) && sameContent(path, disk, builder);
 }

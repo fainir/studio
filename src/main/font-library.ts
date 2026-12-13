@@ -510,15 +510,15 @@ export function readBundledLibrary(dir: string): Promise<BundledLibrary> {
 export async function bundledFamily(dir: string, id: string): Promise<{ family: string; category?: FontCategory; files: AcquiredFile[] }> {
   const family = libraryFamily(id);
   const entry = family && (await readBundledLibrary(dir).catch(() => null))?.[id];
-  if (!family || !entry) throw new FontLibraryError('That font is not in the font library. Reinstall SiteOrigin Builder to restore it.');
+  if (!family || !entry) throw new FontLibraryError('That font is not in the font library. Reinstall SiteOrigin Studio to restore it.');
   const notice = await fs.readFile(join(dir, id, 'LICENSE'), 'utf8').catch(() => '');
   const files: AcquiredFile[] = [];
   for (const face of entry.faces) {
     if (!WOFF2_NAME.test(face.file))
-      throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
+      throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Studio to restore it.`);
     const bytes = await fs.readFile(join(dir, id, face.file)).catch(() => null);
     if (!bytes || sha(bytes) !== face.sha256 || !notice.trim())
-      throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
+      throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Studio to restore it.`);
     files.push({ name: face.file, bytes, fontSource: sourceOf(entry, notice, face) });
   }
   return { family: family.name, category: family.category, files };
@@ -738,7 +738,7 @@ export async function previewFamily(
         ? await savedFontFile(saved.dir, ref.id, face)
         : await fs.readFile(join(dir, ref.id, face.file)).catch(() => null);
       if (!bytes || sha(bytes) !== face.sha256)
-        throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
+        throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Studio to restore it.`);
       files.push({ file: face.file, bytes, ...range(face) });
     }
     return {

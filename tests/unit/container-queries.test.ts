@@ -473,7 +473,7 @@ describe('the stylesheet', () => {
     expect(narrow.body).toMatch(new RegExp(`\\.${cls} \\{\\s*display: flex;\\s*flex-direction: column;\\s*\\}`));
     // After the desktop rule it beats, in the same stylesheet.
     expect(narrow.at).toBeGreaterThan(desktop.at);
-    // No Builder runtime and no script: plain CSS only.
+    // No SiteOrigin Studio runtime and no script: plain CSS only.
     expect(css).not.toMatch(/@container[^{]*\bso-/);
   });
 

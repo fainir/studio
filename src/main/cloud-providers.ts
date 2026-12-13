@@ -22,7 +22,7 @@ const NAMES: Record<CloudProvider, string> = { openai: 'OpenAI', anthropic: 'Ant
 
 /** What a provider that could not be loaded says, in place of an answer. */
 export function unloadable(provider: CloudProvider, error: unknown): string {
-  return `The ${NAMES[provider]} connection could not be loaded, so nothing was sent. Reinstalling SiteOrigin Builder puts it back. Details: ${errorText(error)}`;
+  return `The ${NAMES[provider]} connection could not be loaded, so nothing was sent. Reinstalling SiteOrigin Studio puts it back. Details: ${errorText(error)}`;
 }
 
 export function createCloudProviders(modules: CloudModules = IMPORTS) {

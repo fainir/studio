@@ -501,7 +501,7 @@ const HOSTING_BRIDGE = `
         const app = request.mode === 'full';
         window.__bind({ id: app ? 'hb_5a5a5a5a5a5a5a5a5a5a5a5a' : 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: app ? 'app' : 'folder', siteId: app ? request.appRoot : request.folder, siteName: request.publicUrl.replace('https://', ''), mode: app ? 'full' : 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: app && request.folder.endsWith('/') ? request.folder.slice(0, -1) : request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null }, ...(app ? { app: { root: request.appRoot, startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: { confirmed: false }, nodeUnavailable: null } } : {}) });
         // What the server can run (#3336), with the host report to copy.
-        return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite, hostReport: window.__hostReport ?? { status: 'unknown', reason: 'no-commands', text: 'SiteOrigin Builder host report\\nProtocol: ' + request.protocol.toUpperCase() + '\\nFolder: ' + request.folder + '\\n' } };
+        return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite, hostReport: window.__hostReport ?? { status: 'unknown', reason: 'no-commands', text: 'SiteOrigin Studio host report\\nProtocol: ' + request.protocol.toUpperCase() + '\\nFolder: ' + request.folder + '\\n' } };
       }
     // Its folders (#2660): each browse is answered by window.__browseAnswer(request), held while window.__browseHold is set.
     : key === 'hostingBrowseWebServer' ? async (request) => {
@@ -4052,7 +4052,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await open();
     const note = page.getByTestId('publish-lock-in');
     expect(await note.isVisible()).toBe(true);
-    expect(await note.innerText()).toBe('Your published website keeps working if you stop using or uninstall SiteOrigin Builder.');
+    expect(await note.innerText()).toBe('Your published website keeps working if you stop using or uninstall SiteOrigin Studio.');
     expect(await page.evaluate(`document.querySelector('.publish-panel').lastElementChild.dataset.testid`)).toBe('publish-lock-in');
     // No intro: the tab opens straight on what the website publishes to.
     await expect.poll(() => page.getByRole('tabpanel', { name: 'Publish to web' }).innerText()).toMatch(/^Publishes to test-studio /);
@@ -4062,7 +4062,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       'Save your website files for hosting, or an editable project for backup or handoff.'
     );
     const card = page.locator('.export-card.secondary');
-    const line = 'Edit visually in SiteOrigin Builder, or edit and build the source code with standard developer tools.';
+    const line = 'Edit visually in SiteOrigin Studio, or edit and build the source code with standard developer tools.';
     expect(await card.innerText()).toMatch(new RegExp(`Your site’s editable project, [^.]+\\. ${line.replace(/\./g, '\\.')}`));
     await page.getByRole('switch', { name: 'Published content only' }).click();
     expect(await card.innerText()).toMatch(
@@ -4248,7 +4248,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const key = 'SHA256:' + 'h'.repeat(43);
     // Test and connect (#3161): the server's host key is asked about first, and a wrong password is said at the sign-in fields.
     await open({
-      setup: `window.__binding = null; window.__setAnswer = (r) => !r.trustedFingerprint ? { ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 is new to Builder.', identity: { kind: 'host-key', fingerprint: '${key}', changed: false } } : r.password === 'wrong' ? { ok: false, code: 'auth-rejected', message: 'The server at ftp.example.com:22 refused the username, password or key.' } : null;`
+      setup: `window.__binding = null; window.__setAnswer = (r) => !r.trustedFingerprint ? { ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 is new to SiteOrigin Studio.', identity: { kind: 'host-key', fingerprint: '${key}', changed: false } } : r.password === 'wrong' ? { ok: false, code: 'auth-rejected', message: 'The server at ftp.example.com:22 refused the username, password or key.' } : null;`
     });
     await chooseDestination(page, 'Web server');
     const panel = page.getByTestId('web-server-host');
@@ -4344,7 +4344,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const card = page.getByTestId('publish-target');
     const report = card.getByTestId('web-server-host-report');
     await report.getByRole('button', { name: 'Copy host report' }).click();
-    await expect.poll(() => page.evaluate('window.__copied')).toBe('SiteOrigin Builder host report\nProtocol: SFTP\nFolder: public_html\n');
+    await expect.poll(() => page.evaluate('window.__copied')).toBe('SiteOrigin Studio host report\nProtocol: SFTP\nFolder: public_html\n');
     await expect.poll(() => report.getByRole('status').innerText()).toBe('Copied.');
     expect(await report.getByRole('status').isVisible()).toBe(true);
     expect(await report.getByRole('button').innerText()).toBe('Copy host report for support');
@@ -4370,7 +4370,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await report.getByRole('button', { name: 'Copy host report' }).click();
     await expect.poll(() => report.getByRole('status').innerText()).toBe('Couldn’t copy it. Select the report below and copy it instead.');
     expect(await report.getByRole('textbox', { name: 'Host report' }).inputValue()).toBe(
-      'SiteOrigin Builder host report\nProtocol: SFTP\nFolder: public_html\n'
+      'SiteOrigin Studio host report\nProtocol: SFTP\nFolder: public_html\n'
     );
     await page.evaluate('navigator.clipboard.writeText = async (text) => void (window.__copied = text)');
 
@@ -4379,7 +4379,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const fingerprint = 'SHA256:' + 'k'.repeat(43);
     await page.evaluate(
-      `window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 is new to Builder.', identity: { kind: 'host-key', fingerprint: '${fingerprint}', changed: false }, warnings: [] })`
+      `window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 is new to SiteOrigin Studio.', identity: { kind: 'host-key', fingerprint: '${fingerprint}', changed: false }, warnings: [] })`
     );
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('trust');
@@ -4815,7 +4815,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     state.site.deployTarget = 'node';
     await open({
       state,
-      setup: `window.__binding = null; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.folder === 'apps/gone' ? { ok: false, code: 'not-found', message: 'SiteOrigin Builder can’t open the app’s folder apps/gone with this connection.' } : null;`
+      setup: `window.__binding = null; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.folder === 'apps/gone' ? { ok: false, code: 'not-found', message: 'SiteOrigin Studio can’t open the app’s folder apps/gone with this connection.' } : null;`
     });
     await chooseDestination(page, 'Web server');
     const panel = page.getByTestId('web-server-host');
@@ -4854,7 +4854,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await draft.getByRole('button', { name: 'Copy Application URL path' }).count()).toBe(0);
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.co.za on Web server');
-    // Saved where Builder can't run commands: the card shows the step until the author says it is done, and Publish waits.
+    // Saved where SiteOrigin Studio can't run commands: the card shows the step until the author says it is done, and Publish waits.
     const card = page.getByTestId('publish-target');
     const setup = card.getByTestId('web-server-app-setup');
     await expect.poll(() => fields(setup)).toEqual(ROOT_APP_FIELDS);
@@ -4936,7 +4936,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       }
     };
     await open({
-      setup: `window.__binding = null; window.__bind(${JSON.stringify(folder)}); window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.folder === 'apps/gone' ? { ok: false, code: 'not-found', message: 'SiteOrigin Builder can’t open the app’s folder apps/gone with this connection.', canMakeFolder: true } : null;`
+      setup: `window.__binding = null; window.__bind(${JSON.stringify(folder)}); window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.folder === 'apps/gone' ? { ok: false, code: 'not-found', message: 'SiteOrigin Studio can’t open the app’s folder apps/gone with this connection.', canMakeFolder: true } : null;`
     });
     const panel = page.getByTestId('web-server-host');
     await expect.poll(() => panel.innerText()).toContain('SFTP to ftp.example.com, folder public_html');
@@ -5019,7 +5019,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     state.site.deployTarget = 'node';
     await open({
       state,
-      setup: `window.__binding = null; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.username === 'nonode' ? { ok: false, code: 'unsupported-target', message: 'A site with a server can’t be published to this server: it has no Setup Node.js App (CloudLinux’s Node.js selector) to run a Node.js app.', hostReport: { status: 'unavailable', reason: 'no-selector', text: 'SiteOrigin Builder host report' } } : null;`
+      setup: `window.__binding = null; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.username === 'nonode' ? { ok: false, code: 'unsupported-target', message: 'A site with a server can’t be published to this server: it has no Setup Node.js App (CloudLinux’s Node.js selector) to run a Node.js app.', hostReport: { status: 'unavailable', reason: 'no-selector', text: 'SiteOrigin Studio host report' } } : null;`
     });
     await chooseDestination(page, 'Web server');
     const panel = page.getByTestId('web-server-host');
@@ -5123,7 +5123,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       .toMatch(/it has no Setup Node\.js App.*Save changes checks it again\.$/);
     // A test that finds Node.js apps running there, through SFTP at another port: said no more there, nor over FTPS,
     // which the latest test of that account answers for; at the first port, which may be another machine, still said.
-    await page.evaluate("window.__hostReport = { status: 'available', reason: null, text: 'SiteOrigin Builder host report' }");
+    await page.evaluate("window.__hostReport = { status: 'available', reason: null, text: 'SiteOrigin Studio host report' }");
     await panel.getByLabel('Port', { exact: true }).fill('2222');
     await panel.getByRole('button', { name: 'Save changes' }).click();
     await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(3);
@@ -5386,7 +5386,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
     // An identity accepted on one port is not sent for another.
     await page.evaluate(
-      `window.__browseHold = false; window.__browseAnswer = (r) => !r.trustedFingerprint ? { ok: false, code: 'untrusted-server', message: 'New to Builder.', identity: { kind: 'certificate', fingerprint: '${fingerprint}', changed: false } } : { ok: true, directory: r.directory, folders: [], truncated: false };`
+      `window.__browseHold = false; window.__browseAnswer = (r) => !r.trustedFingerprint ? { ok: false, code: 'untrusted-server', message: 'New to SiteOrigin Studio.', identity: { kind: 'certificate', fingerprint: '${fingerprint}', changed: false } } : { ok: true, directory: r.directory, folders: [], truncated: false };`
     );
     await panel.getByRole('button', { name: 'Browse…' }).click();
     await panel.getByTestId('web-server-browser').getByRole('button', { name: 'Trust this server' }).click();
@@ -5428,7 +5428,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     const fingerprint = 'SHA256:' + 'k'.repeat(43);
     await page.evaluate(
-      `window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 is new to Builder.', identity: { kind: 'host-key', fingerprint: '${fingerprint}', changed: false }, warnings: [] })`
+      `window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 is new to SiteOrigin Studio.', identity: { kind: 'host-key', fingerprint: '${fingerprint}', changed: false }, warnings: [] })`
     );
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('trust');
@@ -6505,7 +6505,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const ID = 'hc_0f0123456789abcdef012345';
       const need = { feature: 'workers', permissions: ['Workers Scripts Write'], connectionId: ID };
       const said =
-        'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to publish to Cloudflare Workers. Sign in again and allow Workers Scripts Write.';
+        'The Cloudflare sign-in doesn’t allow SiteOrigin Studio to publish to Cloudflare Workers. Sign in again and allow Workers Scripts Write.';
       await open({
         state: full(),
         setup: `${ENV} window.__connected = ['cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__signIn = ['cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } }; window.__binding = { ...window.__binding, connectionId: '${ID}', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full' }; window.__envAnswer = { ok: false, code: 'permission-required', message: ${JSON.stringify(said)}, permission: ${JSON.stringify(need)} };`
@@ -6932,7 +6932,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const section = () => page.getByTestId('publish-env');
     const row = (name: string) => section().locator(`[data-name="${name}"]`);
 
-    it('names each variable and says to add it under the app in cPanel’s Setup Node.js App where SiteOrigin Builder can’t set it, and publishes without asking', async () => {
+    it('names each variable and says to add it under the app in cPanel’s Setup Node.js App where SiteOrigin Studio can’t set it, and publishes without asking', async () => {
       await open({
         state: full(),
         setup: `${APP} window.__envAnswer = { ok: true, setup: 'cpanel', names: ['API_KEY', 'PUBLIC_MAP_KEY'] };`
@@ -6940,7 +6940,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => section().getAttribute('data-setup')).toBe('cpanel');
       expect(await section().locator('h4').innerText()).toBe('Variables on your web server');
       expect(await section().getByTestId('publish-env-setup').innerText()).toBe(
-        'The site’s code reads these. SiteOrigin Builder can’t set them on this server: add each one under the app in cPanel’s Setup Node.js App, then restart the app there.'
+        'The site’s code reads these. SiteOrigin Studio can’t set them on this server: add each one under the app in cPanel’s Setup Node.js App, then restart the app there.'
       );
       expect(await section().getByTestId('publish-env-setup').locator('strong').innerText()).toBe('Setup Node.js App');
       expect(
@@ -6980,7 +6980,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await open({ state: full(), setup: `${APP} window.__envAnswer = { ok: true, setup: 'publish-first', names: ['API_KEY'] };` });
       await expect.poll(() => section().getAttribute('data-setup')).toBe('publish-first');
       expect(await section().getByTestId('publish-env-setup').innerText()).toBe(
-        'The site’s code reads these. SiteOrigin Builder sets them on the app once it has published the site to it: publish the site, then set them here.'
+        'The site’s code reads these. SiteOrigin Studio sets them on the app once it has published the site to it: publish the site, then set them here.'
       );
       expect(await section().getByRole('button').count()).toBe(0);
       // Published since: read again, its rows take the place of the words.
@@ -7033,7 +7033,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.getByRole('menuitem', { name: 'Remove API_KEY from your web server' }).click();
       const question = page.getByRole('dialog', { name: 'Remove API_KEY from your web server?' });
       await question.waitFor();
-      expect(await question.innerText()).toContain('SiteOrigin Builder restarts the app without it straight away.');
+      expect(await question.innerText()).toContain('SiteOrigin Studio restarts the app without it straight away.');
       await question.getByRole('button', { name: 'Remove variable' }).click();
       await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('none');
 
@@ -7043,7 +7043,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await row('MAIL_KEY').getByLabel('Value for MAIL_KEY on your web server').fill('mail-secret');
       await row('MAIL_KEY').getByRole('button', { name: 'Save on your web server' }).click();
       const notice =
-        'MAIL_KEY is set on the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.';
+        'MAIL_KEY is set on the server, but SiteOrigin Studio couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.';
       await page.evaluate(
         `window.__env[1].host = true; window.__setHold = false; window.__settleSet({ ok: true, variable: { name: 'MAIL_KEY', host: true, local: false }, notice: ${JSON.stringify(notice)} })`
       );
@@ -7234,12 +7234,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // Cloudflare can't take it, so another host is shown and the move is said; Cloudflare's card can't be chosen while Full site is.
     await expect
       .poll(() => page.getByTestId('publish-host-moved').innerText())
-      .toMatch(/^Cloudflare takes a static site only from SiteOrigin Builder for now, so (Netlify|Vercel) is shown instead\.$/);
+      .toMatch(/^Cloudflare takes a static site only from SiteOrigin Studio for now, so (Netlify|Vercel) is shown instead\.$/);
     const cloudflare = destinationOption(page, 'Cloudflare');
     expect(await cloudflare.getAttribute('aria-disabled')).toBe('true');
     // Its reason is the option's own line, listed under Not for a site with a server (#2866).
     expect(await cloudflare.locator('.option-select-detail').textContent()).toBe(
-      'Takes a static site only from SiteOrigin Builder for now.'
+      'Takes a static site only from SiteOrigin Studio for now.'
     );
     expect(await destinationOption(page, 'Cloudflare').getAttribute('aria-selected')).toBe('false');
   });
@@ -8217,7 +8217,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await publishButton().click();
       await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
       const said =
-        'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to publish to Cloudflare Pages. Sign in again and allow Pages Write.';
+        'The Cloudflare sign-in doesn’t allow SiteOrigin Studio to publish to Cloudflare Pages. Sign in again and allow Pages Write.';
       await page.evaluate(
         `window.__settlePublish({ ok: false, code: 'permission-required', message: ${JSON.stringify(said)}, warnings: [], permission: { feature: 'pages', permissions: ['Pages Write'], connectionId: '${ID}' } })`
       );
@@ -9771,7 +9771,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
       // Making a site a sign-in turns out not to allow: what to allow, beside what Cloudflare said.
       await page.evaluate(
-        `window.__cf.createAnswer = { ok: false, code: 'permission-required', message: 'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to publish to Cloudflare Pages. Sign in again and allow Pages Write.', permission: { feature: 'pages', permissions: ['Pages Write'], connectionId: '${id}' } }`
+        `window.__cf.createAnswer = { ok: false, code: 'permission-required', message: 'The Cloudflare sign-in doesn’t allow SiteOrigin Studio to publish to Cloudflare Pages. Sign in again and allow Pages Write.', permission: { feature: 'pages', permissions: ['Pages Write'], connectionId: '${id}' } }`
       );
       await cf.getByLabel('Your website’s address').fill('shop');
       await cf.getByRole('button', { name: 'Create site' }).click();
@@ -9836,7 +9836,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     });
 
     it('says Cloudflare may still list the app after signing out, and opens Connected Applications (#4427)', async () => {
-      const warning = 'Signed out of Cloudflare. Cloudflare may still list SiteOrigin Builder.';
+      const warning = 'Signed out of Cloudflare. Cloudflare may still list SiteOrigin Studio.';
       const url = 'https://dash.cloudflare.com/profile/access-management/authorization';
       await open({
         setup: `window.__binding = null; window.__connected = ['cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__signIn = ['cloudflare']; window.__signOutWarning = ${JSON.stringify(warning)}; window.__revokeUrl = ${JSON.stringify(url)};`
@@ -10627,7 +10627,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect
         .poll(() => text('shop.test-studio.org'))
         .toMatch(
-          /^Add this record in the Cloudflare DNS of test-studio\.org \(Agency Co\): SiteOrigin Builder can’t change the DNS there\. If it’s already there/
+          /^Add this record in the Cloudflare DNS of test-studio\.org \(Agency Co\): SiteOrigin Studio can’t change the DNS there\. If it’s already there/
         );
       expect(await text('shop.test-studio.org')).not.toContain('Namecheap');
       // No other company is asked about, or offered as help, and the names are entered under the Cloudflare zone.
@@ -10650,7 +10650,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect
         .poll(() => text('shop.test-studio.org'))
         .toContain(
-          'Or allow DNS Write: if its zone is on this Cloudflare account, SiteOrigin Builder can then add the CNAME record itself.'
+          'Or allow DNS Write: if its zone is on this Cloudflare account, SiteOrigin Studio can then add the CNAME record itself.'
         );
       await row.getByRole('button', { name: 'Allow DNS Write' }).click();
       await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
@@ -10672,7 +10672,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // Read again with what the sign-in allows now.
       expect(await page.evaluate<number>("window.__calls.filter((c) => c[0] === 'domains').length")).toBeGreaterThan(readsBefore);
       expect(await text('shop.test-studio.org')).toMatch(
-        /^SiteOrigin Builder can add this record in the Cloudflare DNS of test-studio\.org \(Studio\), or you can add it there yourself\./
+        /^SiteOrigin Studio can add this record in the Cloudflare DNS of test-studio\.org \(Studio\), or you can add it there yourself\./
       );
       expect(await row.getByRole('button', { name: 'Allow DNS Write' }).count()).toBe(0);
       // Added: the same domain, with no www asked for, and the offer gone with the record in place.
@@ -11301,7 +11301,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         ['domainDns', { bindingId: 'hb_0123456789abcdef01234567', name: 'www.test-studio.org' }]
       ]);
       const said = await question('www.test-studio.org').innerText();
-      expect(said).toContain('The DNS record SiteOrigin Builder added for www.test-studio.org is removed as well.');
+      expect(said).toContain('The DNS record SiteOrigin Studio added for www.test-studio.org is removed as well.');
       expect(said).not.toContain('Manage its DNS records separately');
 
       await question('www.test-studio.org').getByRole('button', { name: 'Cancel' }).click();
@@ -11491,7 +11491,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         if (inWay && r.replace !== confirm) return { ok: false, code: 'dns-conflict', message: r.name + ' already has ' + (inWay.length === 1 ? 'a DNS record' : inWay.length + ' DNS records') + ' in the Cloudflare DNS of test-studio.org that send' + (inWay.length === 1 ? 's' : '') + ' visitors somewhere else.', zone: 'test-studio.org', records: inWay, confirm };
         const d = { name: r.name, status: 'verifying', records: [], needsManagedDns: false };
         window.__domains = [...window.__domains, d];
-        return { ok: true, domain: d, ...(r.name === 'cart.test-studio.org' ? { note: 'Adding cart.test-studio.org replaced a CNAME record pointing at old-host.example.net, but SiteOrigin Builder could not keep it with this project.' } : {}) };
+        return { ok: true, domain: d, ...(r.name === 'cart.test-studio.org' ? { note: 'Adding cart.test-studio.org replaced a CNAME record pointing at old-host.example.net, but SiteOrigin Studio could not keep it with this project.' } : {}) };
       };`;
       await open({ setup: `${PAGES} ${answer}` });
       const offer = section().getByTestId('publish-domain-failure');
@@ -11569,7 +11569,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect
         .poll(() => note.innerText())
         .toContain(
-          'Adding cart.test-studio.org replaced a CNAME record pointing at old-host.example.net, but SiteOrigin Builder could not keep it with this project.'
+          'Adding cart.test-studio.org replaced a CNAME record pointing at old-host.example.net, but SiteOrigin Studio could not keep it with this project.'
         );
 
       // Removed later, leaving its CNAME: said first, and the note of what it replaced stays, as nothing else holds it.
@@ -11747,7 +11747,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const question = page.getByRole('dialog', { name: 'Remove test-studio.org?' });
       await question.waitFor();
       expect(await question.innerText()).toContain(
-        'The redirect from www.test-studio.org that SiteOrigin Builder added with it is removed as well, with any DNS record it added for that.'
+        'The redirect from www.test-studio.org that SiteOrigin Studio added with it is removed as well, with any DNS record it added for that.'
       );
       await question.getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => domain('test-studio.org').count()).toBe(0);
@@ -11755,16 +11755,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await choose('studio-three.org', 'Remove…');
       const unsure = page.getByRole('dialog', { name: 'Remove studio-three.org?' });
       await unsure.waitFor();
-      expect(await unsure.innerText()).toContain('Whether SiteOrigin Builder sent www.studio-three.org here could not be checked.');
+      expect(await unsure.innerText()).toContain('Whether SiteOrigin Studio sent www.studio-three.org here could not be checked.');
       await unsure.getByRole('button', { name: 'Cancel' }).click();
       // Nothing checked at all: the one note says the redirect may go too.
       await page.evaluate("window.__dnsOf = { 'studio-three.org': { record: 'unknown', www: 'unknown' } }");
       await choose('studio-three.org', 'Remove…');
       await unsure.waitFor();
       expect(await unsure.innerText()).toContain(
-        'If SiteOrigin Builder added one in Cloudflare, or a redirect from www.studio-three.org, it tries to remove that too'
+        'If SiteOrigin Studio added one in Cloudflare, or a redirect from www.studio-three.org, it tries to remove that too'
       );
-      expect(await unsure.innerText()).not.toContain('Whether SiteOrigin Builder sent');
+      expect(await unsure.innerText()).not.toContain('Whether SiteOrigin Studio sent');
       await unsure.getByRole('button', { name: 'Cancel' }).click();
 
       // A Netlify site is never offered it.
@@ -11781,7 +11781,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const need = (feature: string, permissions: string[]) => ({ feature, permissions, connectionId: ID });
       const DNS = need('pages-dns', ['DNS Write']);
       const DNS_SAID =
-        'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to add DNS records in Cloudflare. Sign in again and allow DNS Write.';
+        'The Cloudflare sign-in doesn’t allow SiteOrigin Studio to add DNS records in Cloudflare. Sign in again and allow DNS Write.';
       const ANSWER = `window.__addAnswer = (request) => { if (window.__refuseAdd) return window.__refuseAdd; const d = window.__makeDomain(request.name); window.__domains = [...window.__domains.filter((x) => x.name !== d.name), d]; return { ok: true, domain: structuredClone(d), ...(window.__wwwAnswer ? { www: window.__wwwAnswer } : {}) }; };`;
       await open({ setup: `${PAGES} ${ANSWER} window.__signIn = ['cloudflare'];` });
       await openDomains();

@@ -505,7 +505,7 @@ describe('exporting a project with a draft', () => {
       const c = await open(dir);
       expect(c.snapshot()!.state.themeLock.theme).toMatchObject({ id: 'foundation-alt', version: '1.2.0' });
       const note =
-        'This project uses the installed theme Harbour Studio (foundation-alt) 1.2.0. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of 1.2.0, or the project opens read-only until they download that release or update the project to a newer one: send them a copy of the theme pack with it.';
+        'This project uses the installed theme Harbour Studio (foundation-alt) 1.2.0. Anyone who opens it in SiteOrigin Studio needs that theme installed first, the same copy of 1.2.0, or the project opens read-only until they download that release or update the project to a newer one: send them a copy of the theme pack with it.';
       const r = await c.exportSourceTo(join(temp('out'), 'handoff'));
       expect(r.ok).toBe(true);
       expect(r.warnings).toContain(note);
@@ -831,14 +831,14 @@ describe('exporting a project with a draft', () => {
     const r = await c.buildStaticTo(dest);
     expect(r).toMatchObject({
       ok: false,
-      message: expect.stringMatching(/^static\/404\.html takes the place of the not-found page SiteOrigin Builder generates/)
+      message: expect.stringMatching(/^static\/404\.html takes the place of the not-found page SiteOrigin Studio generates/)
     });
     expect(env.builds).toBe(1);
     expect(existsSync(dest)).toBe(false);
     const source = await c.exportSourceTo(join(temp('out'), 'handoff'));
     expect(source.ok).toBe(true);
     expect(source.warnings).toContain(
-      'static/404.html takes the place of the not-found page SiteOrigin Builder generates, so a build of the exported project fails until it is deleted or renamed.'
+      'static/404.html takes the place of the not-found page SiteOrigin Studio generates, so a build of the exported project fails until it is deleted or renamed.'
     );
   });
 
@@ -876,14 +876,14 @@ describe('exporting a project with a draft', () => {
     const r = await c.exportSourceTo(out);
     expect(r.ok).toBe(true);
     expect(r.warnings).toContain(
-      'The draft Winter stock preview is kept in the project to edit in SiteOrigin Builder, and left out of its website build.'
+      'The draft Winter stock preview is kept in the project to edit in SiteOrigin Studio, and left out of its website build.'
     );
     expect(existsSync(join(out, 'siteorigin/pages/pg_winter01.json'))).toBe(true);
     // A developer's ordinary build of the handoff has no page for the draft.
     expect(existsSync(join(out, 'src/routes/winter-stock-preview/+page.svelte'))).toBe(false);
     expect(existsSync(join(out, 'src/routes/about/+page.svelte'))).toBe(true);
     expect(await editedGeneratedFile(out)).toBeNull();
-    // Opened in SiteOrigin Builder, the draft is back to edit and preview, with nothing taken for an outside edit.
+    // Opened in SiteOrigin Studio, the draft is back to edit and preview, with nothing taken for an outside edit.
     await c.close();
     const reopened = await open(out);
     const snap = reopened.snapshot()!;
@@ -996,12 +996,12 @@ describe('exporting a project with a draft', () => {
     // They are kept beside the documents instead, and the export and the README say so.
     expect(filesIn(join(out, 'siteorigin/draft-assets')).sort()).toEqual(['winter-prices-2b3c4d5e.pdf', 'winter-sketch-1a2b3c4d.svg']);
     expect(r.warnings).toContain(
-      'Files only drafts use are kept in siteorigin/draft-assets/ rather than static/assets/, so a build of the exported project leaves them out: Winter prices and Winter sketch. Opening the project in SiteOrigin Builder puts them back.'
+      'Files only drafts use are kept in siteorigin/draft-assets/ rather than static/assets/, so a build of the exported project leaves them out: Winter prices and Winter sketch. Opening the project in SiteOrigin Studio puts them back.'
     );
     expect(readFileSync(join(out, 'README.md'), 'utf8')).toContain(
       'kept in `siteorigin/draft-assets/` rather than `static/assets/`, so the build leaves those out too.'
     );
-    // Opened in SiteOrigin Builder, the draft has its files back, exactly as they were, and nothing is missing.
+    // Opened in SiteOrigin Studio, the draft has its files back, exactly as they were, and nothing is missing.
     await c.close();
     const reopened = await open(out);
     for (const rel of [sketch, prices, menu]) expect(readFileSync(join(out, rel)), rel).toEqual(bytes[rel]);

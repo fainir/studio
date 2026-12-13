@@ -244,7 +244,7 @@ describe('validating rules with the whole definition', () => {
     expect(propRuleProblems(listed)[0].message).toMatch(/only a property has/);
   });
 
-  it('keeps one default for a setting the Builder reads as it builds the site: a feed’s query, a form’s service', () => {
+  it('keeps one default for a setting SiteOrigin Studio reads as it builds the site: a feed’s query, a form’s service', () => {
     const feed: Def = {
       properties: {
         posts: { type: 'list', label: 'Posts', feed: 'entries', fields: {}, default: [] },

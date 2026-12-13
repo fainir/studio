@@ -46,7 +46,7 @@ async function heldSite(addPage = false) {
   return { dir, s };
 }
 
-/** Builder's version of site.json with a description of its own, laid out as no save of the app's would be. */
+/** SiteOrigin Studio's version of site.json with a description of its own, laid out as no save of the app's would be. */
 function mergedSite(s: ProjectSession, description: string) {
   const site = JSON.parse((s as unknown as { pending: Map<string, string> }).pending.get(SITE)!);
   site.description = description;
@@ -65,7 +65,7 @@ describe('merging a conflict difference by difference (#4624)', () => {
     expect(s.state.site.description).toBe('Merged by hand');
     expect(s.state.site.name).toBe('Persist');
     expect(s.conflicts).toEqual([]);
-    // The file on disk, SiteOrigin Builder's version and what the AI request tried to save, each kept as it was.
+    // The file on disk, SiteOrigin Studio's version and what the AI request tried to save, each kept as it was.
     const copies = s.savedCopies.filter((c) => c.path === SITE);
     expect(copies.map((c) => c.side).sort()).toEqual(['attempted', 'builder', 'external']);
     expect(bytes(dir, copies.find((c) => c.side === 'external')!.file).equals(disk)).toBe(true);

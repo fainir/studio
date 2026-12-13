@@ -266,19 +266,19 @@ export function themePinProblem(
       ? `This project uses the theme "${id}" ${lock!.version}, which is not installed. Install it, then open the project again to edit it.`
       : lock?.digest
         ? `This project uses the theme "${id}"${typeof lock.version === 'string' ? ` ${lock.version}` : ''}, which is not installed, and its theme lock does not record a release it can be matched to. ${RESTORE_LOCK}`
-        : `This project uses the theme "${id}"${lock ? ` ${lock.version}` : ''}, which is not on this computer, and its theme lock does not record which copy. Open the project in the copy of SiteOrigin Builder it was made with to edit it.`;
+        : `This project uses the theme "${id}"${lock ? ` ${lock.version}` : ''}, which is not on this computer, and its theme lock does not record which copy. Open the project in the copy of SiteOrigin Studio it was made with to edit it.`;
   // An installed pack is only used with the exact release the project recorded (theme.apply records it).
   if (pack.source === 'user' && !lock?.digest)
     return `This project uses the installed theme "${id}", but its theme lock does not record which copy. Switch to the theme again in a version of the project that records it, or restore siteorigin/theme-lock.json.`;
   // A development release (#3781) loaded under the ID of the installed theme a project was made with is not that copy.
   if (lock?.digest && pack.source === 'dev')
-    return `This project uses the installed theme "${id}" ${lock.version}, but a development release with that ID is loaded in its place. Start SiteOrigin Builder without the development folder that has it, with the theme installed, to edit the project.`;
+    return `This project uses the installed theme "${id}" ${lock.version}, but a development release with that ID is loaded in its place. Start SiteOrigin Studio without the development folder that has it, with the theme installed, to edit the project.`;
   // A project made with an installed pack whose ID a release this copy was built with now has: that release is
   // another design under the same name, so it never stands in for the installed one, unless it is that very release
   // (#4981), or another release SiteOrigin signed of the same theme (#5459): a checkout's committed release of a
   // SiteOrigin theme is byte for byte the signed release published from it.
   if (lock?.digest && pack.source !== 'user' && !signedCommitted(pack) && pack.digest !== lock.digest)
-    return `This project uses an installed theme "${id}" ${lock.version}, but this copy of SiteOrigin Builder has its own release with that ID, which is a different design. Open the project in the version of SiteOrigin Builder it was made with and switch it to another theme to edit it here.`;
+    return `This project uses an installed theme "${id}" ${lock.version}, but this copy of SiteOrigin Studio has its own release with that ID, which is a different design. Open the project in the version of SiteOrigin Studio it was made with and switch it to another theme to edit it here.`;
   if (!lock?.digest) return null;
   if (typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version))
     return `This project uses the theme "${id}", but its theme lock records "${lock.version}", which is not a release version. Restore siteorigin/theme-lock.json from the copy the site was made with to edit it here.`;
@@ -291,11 +291,11 @@ export function themePinProblem(
     if (!recordsRelease(lock))
       return `This project uses the theme "${id}" ${lock.version}, but its theme lock does not record a release it can be matched to. ${RESTORE_LOCK}`;
     if (order === 0)
-      return `This project uses the theme "${id}" ${lock.version}, but the release with that version this copy of SiteOrigin Builder has is a different copy. Open the project where the copy it was made with is installed to edit it.`;
+      return `This project uses the theme "${id}" ${lock.version}, but the release with that version this copy of SiteOrigin Studio has is a different copy. Open the project where the copy it was made with is installed to edit it.`;
     if (order < 0)
-      return `This project needs "${id}" ${lock.version} or newer, but this copy of SiteOrigin Builder has ${pack.version}, an older release. Open the project where ${lock.version} is installed to edit it.`;
+      return `This project needs "${id}" ${lock.version} or newer, but this copy of SiteOrigin Studio has ${pack.version}, an older release. Open the project where ${lock.version} is installed to edit it.`;
     if (opts.newer) return null;
-    return `This project uses the theme "${id}" ${lock.version}, which is not on this computer: this copy of SiteOrigin Builder has the newer ${pack.version}. Update the project to ${pack.version} to edit it.`;
+    return `This project uses the theme "${id}" ${lock.version}, which is not on this computer: this copy of SiteOrigin Studio has the newer ${pack.version}. Update the project to ${pack.version} to edit it.`;
   }
   if (order === 0 && pack.digest !== lock.digest)
     return `This project uses the theme "${id}" ${lock.version}, but the installed pack with that version is a different copy. Reinstall the copy the site was made with, or a newer version, then open the project again to edit it.`;
@@ -307,7 +307,7 @@ export function themePinProblem(
 }
 
 /**
- * The installed theme someone needs before they can edit this project in SiteOrigin Builder (#1477): its name, ID
+ * The installed theme someone needs before they can edit this project in SiteOrigin Studio (#1477): its name, ID
  * and the release the project's theme lock records. Null for a release this copy was built with, or a development
  * release, which no installed release stands in for.
  */
@@ -324,7 +324,7 @@ export function installedThemeRequirement(state: OnTheme): { id: string; name: s
 
 /** What the author is told about the installed theme an editable export needs, once it is exported. */
 export function installedThemeNote(theme: { id: string; name: string; version: string }): string {
-  return `This project uses the installed theme ${theme.name} (${theme.id}) ${theme.version}. Anyone who opens it in SiteOrigin Builder needs that theme installed first, the same copy of ${theme.version}, or the project opens read-only until they download that release or update the project to a newer one: send them a copy of the theme pack with it.`;
+  return `This project uses the installed theme ${theme.name} (${theme.id}) ${theme.version}. Anyone who opens it in SiteOrigin Studio needs that theme installed first, the same copy of ${theme.version}, or the project opens read-only until they download that release or update the project to a newer one: send them a copy of the theme pack with it.`;
 }
 
 /** The pack a catalogue lookup reads: the theme with this ID, or a project's theme as the release it adopted (siteTheme). */

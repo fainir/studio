@@ -252,7 +252,7 @@ try {
   // branch read as moved ahead (pull offered) rather than as history of its own.
   // Written as a raw object: the stock Git helper's environment names its own committer, which beats any -c setting.
   const tree = hostGit('rev-parse', `${tip}^{tree}`);
-  const who = 'SiteOrigin Builder <publish@siteorigin.invalid> 1790000600 +0000';
+  const who = 'SiteOrigin Studio <publish@siteorigin.invalid> 1790000600 +0000';
   const ahead = git
     .git(
       ['hash-object', '-t', 'commit', '-w', '--stdin'],

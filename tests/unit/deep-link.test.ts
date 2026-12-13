@@ -264,7 +264,7 @@ describe('parseDeepLink: each rule on its own', () => {
   });
 
   it('refuses a repository link for a newer version', () => {
-    expect(why(repo('https://github.com/o/r.git', '&v=2'))).toBe('The link is for a newer version of SiteOrigin Builder.');
+    expect(why(repo('https://github.com/o/r.git', '&v=2'))).toBe('The link is for a newer version of SiteOrigin Studio.');
   });
 
   it('refuses every local network suffix', () => {

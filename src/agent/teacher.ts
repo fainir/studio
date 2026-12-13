@@ -1,5 +1,5 @@
 /**
- * Teacher mode (#4919): a frontier model answers chats as one of Builder's students would receive them, so
+ * Teacher mode (#4919): a frontier model answers chats as one of SiteOrigin Studio's students would receive them, so
  * learning mode (#1566) records turns to fine-tune that model on. The run is held to the chosen student's contract: its
  * capabilities (window, output cap, no pictures, and the fine-tuned profile's tools in their short descriptions with
  * an editor context written without indentation), request_tools for its domains, and the budget its requests are
@@ -40,7 +40,7 @@ export function teacherCapabilities(target: TeacherTarget): ModelCapabilities {
 /**
  * The tools a request offers, as one digest: SHA-256 of the canonical JSON (object keys sorted, absent values left
  * out) of each tool's `[name, description, parameters]`, in the order they were offered. It describes the request as
- * Builder made it, before a provider's adapter writes the schemas in its own form.
+ * SiteOrigin Studio made it, before a provider's adapter writes the schemas in its own form.
  */
 export function toolsDigest(tools: readonly ToolDefinition[]): string {
   return `sha256:${sha256Hex(canonicalJson(tools.map((t) => [t.name, t.description, t.parameters])))}`;

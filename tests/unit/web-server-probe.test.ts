@@ -456,8 +456,8 @@ describe('the host report (#3336)', () => {
     const { probe } = await probed(answers({ stdout: shellSays('found') }, { stdout: SELECTOR_WITH_APPS }));
     expect(hostReportText(probe, at)).toBe(
       [
-        'SiteOrigin Builder host report',
-        'Builder: 1.4.0',
+        'SiteOrigin Studio host report',
+        'App version: 1.4.0',
         'Made: 2026-12-03T09:30:00Z',
         'Protocol: SFTP',
         'Server software: SSH server OpenSSH_8.0',

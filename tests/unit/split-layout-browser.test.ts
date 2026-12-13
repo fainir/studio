@@ -159,7 +159,7 @@ describe('Split layout (#669)', () => {
     expect(exported(p.state()).page).not.toContain('variant_side="start"');
   });
 
-  it('exports both columns as plain elements with no Builder runtime, and marks empty slots only in the editor', async () => {
+  it('exports both columns as plain elements with no SiteOrigin Studio runtime, and marks empty slots only in the editor', async () => {
     for (const themeId of ['foundation', 'foundation-alt']) {
       const p = placed(themeId);
       const dev = [...generateProject(p.state(), { instrument: true }).values()].join('\n');

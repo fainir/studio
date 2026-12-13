@@ -1,9 +1,9 @@
 /**
- * A raw HTML snippet, made into Builder elements (#5512): markup copied from a website's source, a prototype or a design
+ * A raw HTML snippet, made into SiteOrigin Studio elements (#5512): markup copied from a website's source, a prototype or a design
  * tool, pasted through Insert's Paste HTML or with ⌘V on the canvas. Its sections, containers, headings, paragraphs,
  * lists, quotes, figures, buttons, links, images and rules become the same blocks a Webflow copy does
  * (engine/webflow-paste), so they go in through the same insert, as one change; each keeps the styles of its own `style`
- * attribute that Builder has controls for, read as a Webflow class's are (engine/webflow-styles). A paragraph with links
+ * attribute that SiteOrigin Studio has controls for, read as a Webflow class's are (engine/webflow-styles). A paragraph with links
  * in it becomes rich text, so its links keep going where they went.
  *
  * Nothing in it runs or is fetched: scripts, frames, objects, embeds, media and forms are taken out as it is read, with

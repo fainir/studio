@@ -70,7 +70,7 @@ describe('contact form service settings', () => {
     expect(FORM_SERVICES.endpoint.setup).toMatch(/Make a free form at Formspree or Basin, then paste the address the service gives/);
     expect(FORM_SERVICES.web3forms.setup).toMatch(/at Web3Forms, and it emails you an access key/);
     expect(FORM_SERVICES.netlify.setup).toMatch(/hosted on Netlify.*form detection.*deploy/);
-    expect(FORM_SERVICES.netlify.setup).toMatch(/publishing to Netlify from SiteOrigin Builder turns it on/);
+    expect(FORM_SERVICES.netlify.setup).toMatch(/publishing to Netlify from SiteOrigin Studio turns it on/);
   });
 
   it('links each service its setup names to the service’s own site (#4052)', () => {

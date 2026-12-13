@@ -114,7 +114,7 @@ describe('siteorigin.mjs', () => {
     const absent = run(['doctor', '--project', dir]);
     expect(absent.status).toBe(3);
     expect(absent.stdout).toContain(
-      'This project uses the theme "studio" 1.0.0, so the siteorigin CLI cannot check or change it. It is not installed in SiteOrigin Builder.'
+      'This project uses the theme "studio" 1.0.0, so the siteorigin CLI cannot check or change it. It is not installed in SiteOrigin Studio.'
     );
   });
 

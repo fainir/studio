@@ -233,7 +233,7 @@ export class MaintenanceBuildError extends Error {}
 
 const unexpected = (what: string) =>
   new MaintenanceBuildError(
-    `Maintenance is on, but the website’s ${what} is not built as SiteOrigin Builder expects, so it could not be set to answer HTTP 503, and nothing was delivered. Try again.`
+    `Maintenance is on, but the website’s ${what} is not built as SiteOrigin Studio expects, so it could not be set to answer HTTP 503, and nothing was delivered. Try again.`
   );
 
 async function readText(file: string): Promise<string | null> {

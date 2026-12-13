@@ -25,7 +25,7 @@ export async function setAiFeatures(enabled: boolean): Promise<boolean> {
     retire();
     unsaved = toastWithId(
       now === enabled
-        ? `AI features are ${enabled ? 'on' : 'off'} for now, but the change couldn’t be saved, so they’ll be ${enabled ? 'off' : 'on'} again when SiteOrigin Builder next opens. ${reason}`
+        ? `AI features are ${enabled ? 'on' : 'off'} for now, but the change couldn’t be saved, so they’ll be ${enabled ? 'off' : 'on'} again when SiteOrigin Studio next opens. ${reason}`
         : `AI features couldn’t be turned ${enabled ? 'on' : 'off'}. ${reason}`,
       'error',
       { label: 'Try again', run: () => void setAiFeatures(enabled) },

@@ -4239,7 +4239,7 @@ const retries = new Map<string, Promise<RetrySaveResult>>();
 /**
  * Retry, in Project health, of a save that did not finish (#3840): main finishes it as reopening the project would, and
  * saving goes on. An edit held because of it (whose save stopped, or one refused meanwhile) is let go once the project
- * holds all it writes (where a file was changed outside the app meanwhile, as SiteOrigin Builder's version Project health
+ * holds all it writes (where a file was changed outside the app meanwhile, as SiteOrigin Studio's version Project health
  * holds); any other can be saved again from its row, never on its own. What finishing it found to tell is told, as
  * reopening tells of it, in the project it was asked in.
  */

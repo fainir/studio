@@ -1,6 +1,6 @@
 # AI chat usability audit
 
-SiteOrigin Builder desktop editor, 12 December 2026
+SiteOrigin Studio desktop editor, 12 December 2026
 
 The highest-risk moment was **returning to unfinished work**. I wrote a request for a heading, switched chats, selected the shared header and came back. The message still said “Make this heading read ‘Let’s talk’”. The Send button was ready to change the header across pages. The [revised chat][target-choice] stops there and offers both targets.
 
@@ -69,7 +69,7 @@ Repeated branches used to acquire identical names. [Sibling branches][siblings] 
 
 ## Four live prompts
 
-I checked the available OpenAI models and used **GPT-6 Luna** (`gpt-6-luna`), the smaller option already offered by Builder. The four prompts ran against disposable projects. A single prompt can take several model calls. Timings describe these runs only.
+I checked the available OpenAI models and used **GPT-6 Luna** (`gpt-6-luna`), the smaller option already offered by SiteOrigin Studio. The four prompts ran against disposable projects. A single prompt can take several model calls. Timings describe these runs only.
 
 | Task                                                                                      | Observed result                                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

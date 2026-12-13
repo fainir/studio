@@ -4,7 +4,7 @@ import { STORE_FOLDER } from '../../src/main/runtime/tools-store';
 
 /**
  * Keep projects and installs outside the checkout when timing a preview. SvelteKit looks for optional packages up
- * the tree: under the checkout it finds Builder's TypeScript and writes route types for projects that have none.
+ * the tree: under the checkout it finds SiteOrigin Studio's TypeScript and writes route types for projects that have none.
  */
 export function isolatedPerfDir(folder: string): string {
   const root = realpathSync(folder);

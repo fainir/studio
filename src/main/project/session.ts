@@ -803,7 +803,7 @@ export class ProjectSession extends EventEmitter {
     return this.conflictsBeforeOpen ?? this.conflicts;
   }
   /**
-   * For each canonical document in conflict, the version SiteOrigin Builder holds (null = the document should not
+   * For each canonical document in conflict, the version SiteOrigin Studio holds (null = the document should not
    * exist). The in-memory state uses these versions; the external version stays on disk until the user chooses.
    */
   private pending = new Map<string, string | null>();
@@ -1902,7 +1902,7 @@ export class ProjectSession extends EventEmitter {
           }
         }
         await this.recoverInterruptedRun(true);
-        // As opening reads it: files still in conflict as SiteOrigin Builder's version, found sound before anything is
+        // As opening reads it: files still in conflict as SiteOrigin Studio's version, found sound before anything is
         // generated from it. Its History, revision and generated manifest are read as they are, or not at all: one
         // that cannot be read now is never taken for none.
         const read = await readProject(this.dir, { overlay: this.pending });
@@ -1994,7 +1994,7 @@ export class ProjectSession extends EventEmitter {
 
   /**
    * The project's holds as a reopen reads them back (loadConflicts), before Retry finishes a save: those on record, less
-   * any whose file has since been put back to SiteOrigin Builder's version. A hold made only in memory (by a Retry that
+   * any whose file has since been put back to SiteOrigin Studio's version. A hold made only in memory (by a Retry that
    * then failed before recording it) is decided again by the replay, as a reopen decides it, one on record that a failed
    * Retry let go of in memory alone is held again, and a file whose hold was settled since is the journal's to write
    * again. A record that cannot be read just now fails the Retry, with the holds as they were.
@@ -2645,7 +2645,7 @@ export class ProjectSession extends EventEmitter {
             return {
               ok: false,
               revision: rev(),
-              error: { code: 'SCOPE_MISMATCH', message: 'Only SiteOrigin Builder writes alt text automatically.', recoverable: true }
+              error: { code: 'SCOPE_MISMATCH', message: 'Only SiteOrigin Studio writes alt text automatically.', recoverable: true }
             };
           // Alt text a bulk run wrote is the author's to accept, in its review (#4266).
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.fillAlt'))

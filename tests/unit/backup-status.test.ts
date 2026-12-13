@@ -203,7 +203,7 @@ describe('a Git remote elsewhere', () => {
     expect(await gitRemoteHost(join(linked, 'site'))).toBe('github.com');
   });
 
-  it('is not Builder’s own Git of saved versions inside the project, nor where the website is published', async () => {
+  it('is not SiteOrigin Studio’s own Git of saved versions inside the project, nor where the website is published', async () => {
     const project = temp();
     mkdir(project, '.siteorigin', 'versions.git');
     writeFileSync(join(project, '.siteorigin', 'versions.git', 'config'), '[remote "origin"]\n\turl = https://github.com/acme/site.git\n');

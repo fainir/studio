@@ -1028,7 +1028,7 @@ describe('redirects in the project session', () => {
     const conflict = s.conflicts.find((c) => c.path === VERCEL_CONFIG_FILE)!;
     expect(conflict).toMatchObject({ kind: 'generated', builderMissing: true });
     expect(conflict.reason).toMatch(
-      /^This vercel\.json was edited outside SiteOrigin Builder, and the website, now built as a Node\.js server, no longer has one/
+      /^This vercel\.json was edited outside SiteOrigin Studio, and the website, now built as a Node\.js server, no longer has one/
     );
     await s.close();
   });
@@ -1064,7 +1064,7 @@ describe('vercel.json in an exported website', () => {
     expect(readFileSync(join(out, VERCEL_CONFIG_FILE), 'utf8')).toBe('{"redirects":[]}\n');
     writeFileSync(join(out, VERCEL_CONFIG_FILE), '{"own":true}');
     expect(await deliverVercelConfig(project, out, live)).toBe(
-      'static/vercel.json takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then export again.'
+      'static/vercel.json takes the place of the redirect and caching rules SiteOrigin Studio writes for Vercel. Delete or rename it, then export again.'
     );
     expect(readFileSync(join(out, VERCEL_CONFIG_FILE), 'utf8')).toBe('{"own":true}');
   });

@@ -728,7 +728,7 @@ describe('the loaded context window', () => {
   });
 
   /**
-   * A code run's first request as Builder builds it for a 13,312-token window, untrimmed: the profile guesses that size
+   * A code run's first request as SiteOrigin Studio builds it for a 13,312-token window, untrimmed: the profile guesses that size
    * and nothing sets or reports it, so the request goes out whole, with no refusal and nothing cut to fit.
    */
   const untrimmedCodeRequest = async () => {
@@ -2139,7 +2139,7 @@ describe('the open page in the first request (#513)', () => {
   );
 });
 
-describe('a model fine-tuned for Builder (#3862)', () => {
+describe('a model fine-tuned for SiteOrigin Studio (#3862)', () => {
   const chatPosts = () => server.requests.filter((r) => r.method === 'POST');
   const minimal = { profile: { ...DEFAULT_LOCAL_PROFILE, prompt: 'minimal' as const } };
   /** The first request of a page run on this endpoint and profile, with what it was sent. */
@@ -2173,7 +2173,7 @@ describe('a model fine-tuned for Builder (#3862)', () => {
       expect(full.system).toContain(text);
       expect(lean.system).not.toContain(text);
     }
-    expect(lean.system).toMatch(/^You are SiteOrigin Builder's assistant\./);
+    expect(lean.system).toMatch(/^You are SiteOrigin Studio's assistant\./);
     expect(lean.system).toContain('allowedScope');
     expect(lean.system).not.toMatch(/Content mode|locked: true|read-only/);
     expect(lean.system).toContain('When the user asks only for advice or ideas, give them in chat and change nothing.');
@@ -2232,7 +2232,7 @@ describe('a model fine-tuned for Builder (#3862)', () => {
     expect(at).toBeGreaterThan(0);
     const base = system.slice(0, system.lastIndexOf('\n\n', at));
     const signatures = system.slice(base.length);
-    expect(base).toMatch(/^You are SiteOrigin Builder's assistant\./);
+    expect(base).toMatch(/^You are SiteOrigin Studio's assistant\./);
     expect(estimateTokens(base)).toBeLessThanOrEqual(256);
     expect(signatures).toMatch(/- upsert_page_with_sections /);
     for (const text of GENERIC) expect(system).not.toContain(text);
@@ -2267,7 +2267,7 @@ describe('a model fine-tuned for Builder (#3862)', () => {
     const { system } = await pageRun({ toolMode: 'native', contextWindow: 32_768 }, minimal, undefined, 'ask');
     const { system: general } = await pageRun({ toolMode: 'native', contextWindow: 32_768 }, {}, undefined, 'ask');
     expect(estimateTokens(system)).toBeLessThan(estimateTokens(general) / 2);
-    expect(system).toMatch(/^You are SiteOrigin Builder's assistant\./);
+    expect(system).toMatch(/^You are SiteOrigin Studio's assistant\./);
     expect(system).toContain('This is a read-only question');
     expect(system).toMatch(/compatible server/);
     expect(system).not.toContain('Finish with one or two plain sentences');

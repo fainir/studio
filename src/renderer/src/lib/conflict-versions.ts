@@ -16,7 +16,7 @@ export interface VersionPane {
 
 /**
  * The panes Compare shows for a conflict. A conflict an AI request's rollback left shows three: the version from before
- * the request (the one SiteOrigin Builder puts back), the file on disk now, and what the request tried to save, which
+ * the request (the one SiteOrigin Studio puts back), the file on disk now, and what the request tried to save, which
  * is there to look at only. Every other conflict shows the two it always has.
  */
 export function conflictPanes(kind: 'canonical' | 'generated', v: ConflictVersions): VersionPane[] {
@@ -24,10 +24,10 @@ export function conflictPanes(kind: 'canonical' | 'generated', v: ConflictVersio
   const gone = v.disk?.state === 'missing';
   if (v.attempted !== undefined)
     return [
-      { key: 'builder', label: 'SiteOrigin Builder’s version, from before the AI request', version: v.builder },
+      { key: 'builder', label: 'SiteOrigin Studio’s version, from before the AI request', version: v.builder },
       {
         key: 'disk',
-        label: gone ? 'The file on disk, deleted outside SiteOrigin Builder' : 'The file on disk now, edited outside SiteOrigin Builder',
+        label: gone ? 'The file on disk, deleted outside SiteOrigin Studio' : 'The file on disk now, edited outside SiteOrigin Studio',
         version: v.disk
       },
       { key: 'attempted', label: 'The version the AI request tried to save (shown only, not a choice)', version: v.attempted }
@@ -35,12 +35,12 @@ export function conflictPanes(kind: 'canonical' | 'generated', v: ConflictVersio
   return [
     {
       key: 'builder',
-      label: kind === 'generated' ? 'SiteOrigin Builder’s version, made from your pages' : 'SiteOrigin Builder’s version',
+      label: kind === 'generated' ? 'SiteOrigin Studio’s version, made from your pages' : 'SiteOrigin Studio’s version',
       version: v.builder
     },
     {
       key: 'disk',
-      label: gone ? 'The file on disk, deleted outside SiteOrigin Builder' : 'The file on disk, edited outside SiteOrigin Builder',
+      label: gone ? 'The file on disk, deleted outside SiteOrigin Studio' : 'The file on disk, edited outside SiteOrigin Studio',
       version: v.disk
     }
   ];
@@ -60,7 +60,7 @@ export function sameVersions(shown: ConflictVersions, now: ConflictVersions): bo
 export function savedCopyLabel(copy: Pick<SavedCopy, 'side' | 'removed'>): string {
   if (copy.side === 'attempted')
     return copy.removed ? 'The AI request’s attempted version, which removed the file' : 'The AI request’s attempted version';
-  return copy.side === 'external' ? 'The file as edited outside SiteOrigin Builder' : 'SiteOrigin Builder’s version';
+  return copy.side === 'external' ? 'The file as edited outside SiteOrigin Studio' : 'SiteOrigin Studio’s version';
 }
 
 /** Past this many line pairs to weigh, the lines between the shared start and end are all marked as changed. */
@@ -185,7 +185,7 @@ export function hunkStarts(d: PairDiff, key: 'a' | 'b', lineCount: number): numb
   return d.hunks.map((h) => Math.max(0, Math.min(h[key], lineCount - 1)));
 }
 
-/** Which version one difference of a merge takes: SiteOrigin Builder's lines, the file on disk's, or both, Builder's first. */
+/** Which version one difference of a merge takes: SiteOrigin Studio's lines, the file on disk's, or both, SiteOrigin Studio's first. */
 export type MergePick = 'builder' | 'disk' | 'both';
 
 /** One line of a version being merged: its text, and what ends it (a newline, CR and newline, or nothing: the last line). */
@@ -195,8 +195,8 @@ export interface MergeLine {
 }
 
 /**
- * The differences between SiteOrigin Builder's version and the file on disk that a merge chooses between, one by one
- * (#4624): each version's lines, and the differences in order (`a`: Builder's lines, `b`: the disk's). Lines are matched
+ * The differences between SiteOrigin Studio's version and the file on disk that a merge chooses between, one by one
+ * (#4624): each version's lines, and the differences in order (`a`: SiteOrigin Studio's lines, `b`: the disk's). Lines are matched
  * by their text alone, so a file whose lines end in CR and newline is merged line by line with one whose lines end in a
  * newline, and each line chosen brings its own ending.
  */
@@ -258,9 +258,9 @@ function joinLines(lines: readonly MergeLine[]): string {
 }
 
 /**
- * The file a merge makes, from each difference's pick (one without a pick takes SiteOrigin Builder's lines). Taking
+ * The file a merge makes, from each difference's pick (one without a pick takes SiteOrigin Studio's lines). Taking
  * every difference from one side gives that version exactly. Otherwise the lines the two share are the file on disk's,
- * each line chosen keeps its own ending, and Both puts Builder's lines before the disk's.
+ * each line chosen keeps its own ending, and Both puts SiteOrigin Studio's lines before the disk's.
  */
 export function mergedText(d: MergeDiff, picks: readonly MergePick[]): string {
   const pick = (k: number) => picks[k] ?? 'builder';

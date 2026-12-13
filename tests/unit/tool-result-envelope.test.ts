@@ -1522,7 +1522,7 @@ const libraryOf = (session: ProjectSession, design: string): AgentLibrary => ({
   ],
   save: async (definitionId) => ({ ok: true, id: 'saved_hero', name: session.state.components[definitionId].name, replaced: false }),
   insert: async (runId, _id, _digest, place, revision) => {
-    const { pkg } = await buildComponentPackage(session.dir, session.state, design, 'SiteOrigin Builder test');
+    const { pkg } = await buildComponentPackage(session.dir, session.state, design, 'SiteOrigin Studio test');
     const prepared = await preparePackageImport(session.dir, session.state, pkg, { codeAllowed: true });
     prepared.input.place = { ...place, role: 'section', nodeId: 'n_saved01' };
     const ops: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];

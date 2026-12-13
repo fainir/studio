@@ -319,7 +319,7 @@ export interface RunOptions {
   model: string;
   /** The provider the orchestrator is told it runs, which sets its time limit. Scripted runs count as OpenAI. */
   provider?: ProviderId;
-  /** Pin the run to Builder's own weights, including the editor's recipient and tool checks. */
+  /** Pin the run to SiteOrigin Studio's own weights, including the editor's recipient and tool checks. */
   onDevice?: LocalStudent;
   /** Builds the adapter for one case. The fake adapter uses the case's script. */
   adapter(c: EvalCase, state: () => ProjectState): AgentModelAdapter;

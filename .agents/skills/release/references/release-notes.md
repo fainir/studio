@@ -68,7 +68,7 @@ Anything that makes a user, a theme pack author or an MCP client change what the
 - Work a normal user can't reach in this build: gated off by default with no setting, dev-only, development theme-pack fixtures (`resources/packs-dev`), test fixtures.
 - Internal-only: tests, CI, build scripts, refactors, docs, skills, lint and budget baselines, unless a user can observe the result (a faster cold start from a refactor is Performance).
 
-Plumbing that an external surface really exposes (MCP tools) is listed even when SiteOrigin Builder's own use of it is unreleased, framed by what the external caller gets.
+Plumbing that an external surface really exposes (MCP tools) is listed even when SiteOrigin Studio's own use of it is unreleased, framed by what the external caller gets.
 
 ## Calibrating size
 

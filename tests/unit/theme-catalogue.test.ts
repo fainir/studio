@@ -430,7 +430,7 @@ describe('checking the catalogue', () => {
     const view = await service.view();
     expect(view).toMatchObject({ state: 'unavailable', index: null, themes: [] });
     expect(view.unanswered).toBeUndefined();
-    expect(view.state === 'unavailable' && view.reason).toMatch(/"someone-else", which this version of SiteOrigin Builder does not trust/);
+    expect(view.state === 'unavailable' && view.reason).toMatch(/"someone-else", which this version of SiteOrigin Studio does not trust/);
     expect(store.record).toBeNull();
     published.status = 503;
     await service.check();

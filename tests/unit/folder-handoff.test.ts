@@ -22,8 +22,8 @@ describe('folderInArgs', () => {
     const root = tmp();
     const cafe = join(root, 'cafe');
     mkdirSync(cafe);
-    expect(folderInArgs({ argv: ['/Apps/SiteOrigin Builder', cafe], defaultApp: false, cwd: '/' })).toBe(cafe);
-    expect(folderInArgs({ argv: ['C:\\Apps\\SiteOrigin Builder.exe', 'cafe'], defaultApp: false, cwd: root })).toBe(cafe);
+    expect(folderInArgs({ argv: ['/Apps/SiteOrigin Studio', cafe], defaultApp: false, cwd: '/' })).toBe(cafe);
+    expect(folderInArgs({ argv: ['C:\\Apps\\SiteOrigin Studio.exe', 'cafe'], defaultApp: false, cwd: root })).toBe(cafe);
     // Chromium's switches around it, as a second instance's arguments can carry them.
     expect(
       folderInArgs({
@@ -56,7 +56,7 @@ describe('folderInArgs', () => {
     mkdirSync(a);
     mkdirSync(b);
     writeFileSync(join(root, 'notes.txt'), 'x');
-    const app = '/Apps/SiteOrigin Builder';
+    const app = '/Apps/SiteOrigin Studio';
     expect(folderInArgs({ argv: [app, 'siteorigin://open?repo=x'], defaultApp: false, cwd: root })).toBeNull();
     expect(folderInArgs({ argv: [app, join(root, 'notes.txt')], defaultApp: false, cwd: root })).toBeNull();
     expect(folderInArgs({ argv: [app, join(root, 'gone')], defaultApp: false, cwd: root })).toBeNull();

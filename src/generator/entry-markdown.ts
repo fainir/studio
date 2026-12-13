@@ -4,7 +4,7 @@
  * import reads (main/posts-import/folder.ts), then its text. Importing the copy into the same site credits the same
  * people, the site's authors among them, in the same order.
  *
- * It is text first. A link inside the site is written as the site's path ("/blog/hello/"), never as the Builder's own
+ * It is text first. A link inside the site is written as the site's path ("/blog/hello/"), never as SiteOrigin Studio's own
  * target or the preview's address; a picture is written as its caption or description, since its file is not in the
  * copy, and `mediaOmitted` says so.
  */

@@ -5,7 +5,7 @@
  * ticked) writes each theme into a folder of its own in its output (the `sopack-release` artifact, or `dist/sopack/`):
  *
  *   <id>/release.json            the archive's size and SHA-256, the manifest digest, the key it was signed with,
- *                                whether it is publishable, and the builder-themes and Builder commits it was built from
+ *                                whether it is publishable, and the builder-themes and SiteOrigin Studio commits it was built from
  *   <id>/<id>-<version>.sopack   the release
  *
  * stagePublishedRelease checks the archive against its record, unpacks it exactly as it was signed (`pack.json`,
@@ -145,7 +145,7 @@ export async function stagePublishedRelease(releaseDir: string, id: string, dir:
     writeFileSync(file, bytes);
     const entries = await readZipEntries(file);
     if (entries.some((e) => e.special)) throw new Error(`${where} holds a link or another file that is not a plain file.`);
-    // builder-themes' archive holds files alone, none of them executable (the Builder's deterministic ZIP, zip.ts): a
+    // builder-themes' archive holds files alone, none of them executable (SiteOrigin Studio's deterministic ZIP, zip.ts): a
     // folder entry or an executable one is not the published archive's.
     if (entries.some((e) => e.directory || e.executable))
       throw new Error(`${where} holds a folder entry or an executable file, which a published release's archive never does.`);
@@ -204,7 +204,7 @@ export async function stagePublishedRelease(releaseDir: string, id: string, dir:
       pack,
       digest: record.manifestDigest,
       release,
-      line: `${id} ${pack.version}: the published release, signed with ${record.keyId}, built against Builder ${record.source.builder.slice(0, 12)}, archive ${record.archive.sha256.slice(0, 12)}, digest ${record.manifestDigest.slice(0, 12)}`
+      line: `${id} ${pack.version}: the published release, signed with ${record.keyId}, built against SiteOrigin Studio ${record.source.builder.slice(0, 12)}, archive ${record.archive.sha256.slice(0, 12)}, digest ${record.manifestDigest.slice(0, 12)}`
     };
   } catch (e) {
     rmSync(staged, { recursive: true, force: true });

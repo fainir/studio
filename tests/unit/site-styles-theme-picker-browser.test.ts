@@ -452,7 +452,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Change theme (#4992)', { time
 
   it('offers only redesigned copies on a site open read-only, checking nothing', async () => {
     await open([foundation, SISTER, STUDIO], fresh([]), {
-      readOnly: { reason: 'Another copy of SiteOrigin Builder has this project open.' }
+      readOnly: { reason: 'Another copy of SiteOrigin Studio has this project open.' }
     });
     await expect.poll(listed).toEqual(['Foundation: Current', 'Sister: New copy', 'Studio: New copy']);
     await choose('Sister');

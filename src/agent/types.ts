@@ -16,7 +16,7 @@ export interface ModelCapabilities {
   sharedSchemas?: boolean;
   /** The model takes a picture beside a tool's result and can see it (#3273): a tool asks for none otherwise. */
   vision?: boolean;
-  /** `minimal`: the model was fine-tuned for Builder and gets the short system message (PromptProfile, #3862). */
+  /** `minimal`: the model was fine-tuned for SiteOrigin Studio and gets the short system message (PromptProfile, #3862). */
   prompt?: PromptProfile;
   /**
    * Which tools start open. A compact model gets single-field edits even with a large context window.

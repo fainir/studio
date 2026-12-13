@@ -1,7 +1,7 @@
 /**
  * The analytics services Site settings sets up (#1946) beside Fathom: Plausible (by domain or script ID, on
  * plausible.io or the author's own address), Umami, Cloudflare Web Analytics and Google Analytics. What `site.update`
- * keeps and refuses, the tags the published website gets, what Builder's hidden windows leave out, and the consent
+ * keeps and refuses, the tags the published website gets, what SiteOrigin Studio's hidden windows leave out, and the consent
  * banner a site can ask with: what waits for it, and where the layout puts it.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -476,7 +476,7 @@ describe('the analytics services', () => {
       ['integrations.umami', expect.stringContaining('Collector address: Umami’s script sends visits to an address ending /api/send')]
     ]);
     expect(integrationHead(proxied.site)).toBe('');
-    // A misspelt setting is never guessed at, nor an integration Builder does not have.
+    // A misspelt setting is never guessed at, nor an integration SiteOrigin Studio does not have.
     const typo = fresh();
     typo.site.integrations = { umami: { websiteId: UUID, hots: 'https://umami.example.com' }, ummami: { websiteId: UUID } } as never;
     expect(integrationSettings(typo.site, 'umami')).toBeNull();
@@ -485,7 +485,7 @@ describe('the analytics services', () => {
         .filter((d) => d.code === 'INTEGRATION_INVALID')
         .map((d) => [d.site, d.message])
     ).toEqual([
-      ['integrations.ummami', expect.stringMatching(/^“ummami” is not an integration Builder has/)],
+      ['integrations.ummami', expect.stringMatching(/^“ummami” is not an integration SiteOrigin Studio has/)],
       ['integrations.umami', expect.stringMatching(/“hots” is not one of its settings \(websiteId, host, script, collector\)/)]
     ]);
   });
@@ -610,7 +610,7 @@ describe('GoatCounter (#3621)', () => {
     expect(projectSummary(add('mycode'), 1).site).toHaveProperty('integrations', { goatcounter: { site: 'mycode' } });
   });
 
-  it('is left out of Builder’s hidden windows, and asks the author before the AI sends visits to their own address', () => {
+  it('is left out of SiteOrigin Studio’s hidden windows, and asks the author before the AI sends visits to their own address', () => {
     expect(quietRequest('https://gc.zgo.at/count.js', 'script')).toBe(true);
     expect(quietRequest('https://mycode.goatcounter.com/count?p=/', 'image')).toBe(true);
     expect(quietRequest('https://stats.example.com/count?p=/', 'image')).toBe(false);
@@ -1083,7 +1083,7 @@ describe('Google Ads (#3623)', () => {
     expect(integrationSettings(s.site, 'googleAds')).toEqual({ conversionId: AW, label: LABEL });
   });
 
-  it('is never in the editor’s preview, and Builder’s hidden windows send nothing to it', () => {
+  it('is never in the editor’s preview, and SiteOrigin Studio’s hidden windows send nothing to it', () => {
     const s = run(fresh(), ads());
     expect(generateProject(s).get(LAYOUT)).toContain(AW);
     const preview = generateProject(s, { instrument: true }).get(LAYOUT)!;
@@ -1098,7 +1098,7 @@ describe('Google Ads (#3623)', () => {
   });
 });
 
-describe('Builder’s hidden windows', () => {
+describe('SiteOrigin Studio’s hidden windows', () => {
   beforeEach(forgetOwnIntegrations);
   afterEach(forgetOwnIntegrations);
 

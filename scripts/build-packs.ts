@@ -7,7 +7,7 @@
  * and any other declared there) are authored in siteorigin/builder-themes and committed here, pinned by
  * `resources/packs.lock.json` (scripts/packs/locked-releases.ts). A shipped theme's committed release is the one
  * builder-themes published (scripts/packs/published-release.ts): the signed `.sopack` its release build made, against
- * its pinned Builder, unpacked as it was signed, so the tests run against what people download. A development fixture
+ * its pinned SiteOrigin Studio, unpacked as it was signed, so the tests run against what people download. A development fixture
  * is never published: it is built from the builder-themes checkout against this checkout's own code. A refresh takes
  * both from one builder-themes commit, the one the release was built from: the checkout (named by
  * SITEORIGIN_BUILDER_THEMES, or a `builder-themes` folder beside this checkout or the main one) must be at it.
@@ -188,7 +188,7 @@ if (args.includes('--check-catalogue')) {
   // SITEORIGIN_CATALOGUE_URL names, which a person's packaged app would not read.
   const named = args.find((a) => a.startsWith('--catalogue-url='))?.slice('--catalogue-url='.length);
   const source = themeCatalogueSource(named ? { [CATALOGUE_ENV.url]: named } : {}, { automated: false });
-  console.log(`Checking ${ids} against ${source.kind === 'remote' ? source.url : 'the theme catalog'}, for SiteOrigin Builder ${version}.`);
+  console.log(`Checking ${ids} against ${source.kind === 'remote' ? source.url : 'the theme catalog'}, for SiteOrigin Studio ${version}.`);
   const problems = await catalogueCheckProblems(root, {
     source,
     fetch: safeFetch,
@@ -200,7 +200,7 @@ if (args.includes('--check-catalogue')) {
     );
     process.exit(1);
   }
-  console.log(`The live catalogue offers SiteOrigin Builder ${version} exactly the committed releases, and it installs them.`);
+  console.log(`The live catalogue offers SiteOrigin Studio ${version} exactly the committed releases, and it installs them.`);
   process.exit(0);
 }
 

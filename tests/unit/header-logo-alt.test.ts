@@ -133,7 +133,7 @@ describe('the shared header’s logo and its description (#4081)', () => {
     // A document where the logo goes shows no picture either.
     s.assets.assets.as_menu = asset('as_menu', 'document');
     expect(headerLogoBesideName(s, def, { ...node.props, logo: { assetId: 'as_menu', alt: '' } })).toBe(false);
-    // A picture the library no longer has (deleted outside Builder) is said to be missing, as anywhere else.
+    // A picture the library no longer has (deleted outside SiteOrigin Studio) is said to be missing, as anywhere else.
     delete s.assets.assets.as_mark;
     expect(headerLogoBesideName(s, def, node.props)).toBe(false);
     expect(validateState(s).some((d) => d.code === 'ASSET_MISSING' && d.nodeId === nodeId)).toBe(true);

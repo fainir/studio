@@ -425,7 +425,7 @@ export function WebServerPanel({
     requestAnimationFrame(() => folderRef.current?.focus());
   };
   // The same user on the same server signing in the same way keeps its password or key, over SFTP or FTPS and at any
-  // port (#3294): those change only how Builder connects.
+  // port (#3294): those change only how SiteOrigin Studio connects.
   // The other way's is kept for the very same sign-in alone (#3339), as the main process keeps it.
   const typedCredential = draft.auth === 'password' ? !!draft.password : !!draft.privateKey.trim();
   const keepsCredential =
@@ -783,9 +783,9 @@ export function WebServerPanel({
       </HostHead>
       {app && !server && !noNode && (
         <p className="web-server-note" data-testid="web-server-app-note">
-          A site with a server goes to a Node.js app, which Builder restarts each time you publish. Over SFTP, where your account can run
-          commands and has CloudLinux’s Node.js selector, Builder sets the app up itself; otherwise create it first in cPanel’s Setup
-          Node.js App, with Node.js {NODE_SERVER_MIN_VERSION} or newer.
+          A site with a server goes to a Node.js app, which SiteOrigin Studio restarts each time you publish. Over SFTP, where your account
+          can run commands and has CloudLinux’s Node.js selector, SiteOrigin Studio sets the app up itself; otherwise create it first in
+          cPanel’s Setup Node.js App, with Node.js {NODE_SERVER_MIN_VERSION} or newer.
         </p>
       )}
       {/* One line each: what the save set, then what the first publish will ask. */}
@@ -826,7 +826,7 @@ export function WebServerPanel({
                 {draft.protocol === 'ftps'
                   ? 'Encrypted FTP, used by most cPanel hosting. Your host’s welcome email lists the server.'
                   : app
-                    ? 'Needs SSH access turned on for your account. With it, Builder can set the Node.js app up itself.'
+                    ? 'Needs SSH access turned on for your account. With it, SiteOrigin Studio can set the Node.js app up itself.'
                     : 'Needs SSH access turned on for your account. Most cPanel hosting uses FTPS instead.'}{' '}
                 {/* Port's own description: its placeholder already shows the default. */}
                 <span className="sr-only" id={`${ids}-port-hint`}>
@@ -1062,7 +1062,7 @@ export function WebServerPanel({
               <span className="field-hint" id={`${ids}-folder-hint`}>
                 {app
                   ? draft.protocol === 'sftp'
-                    ? 'The app’s Application root in cPanel’s Setup Node.js App, or a new folder for Builder to set the app up in.'
+                    ? 'The app’s Application root in cPanel’s Setup Node.js App, or a new folder for SiteOrigin Studio to set the app up in.'
                     : 'The app’s Application root in cPanel’s Setup Node.js App.'
                   : draft.folder.trim() === '.'
                     ? 'The account’s home folder, written as a dot.'
@@ -1220,7 +1220,7 @@ export function WebServerPanel({
                   <WebServerAppSetupSteps values={setupValues} />
                 </>
               ) : (
-                // Over SFTP Builder sets the app up itself: cPanel's steps are the way round, folded until wanted.
+                // Over SFTP SiteOrigin Studio sets the app up itself: cPanel's steps are the way round, folded until wanted.
                 <Disclosure summary="Set the app up in cPanel instead">
                   <WebServerAppSetupSteps values={setupValues} />
                 </Disclosure>
@@ -1244,7 +1244,7 @@ export function WebServerPanel({
 }
 
 /**
- * A server whose identity Builder hasn't seen (or that shows another one), met browsing or by Test and connect: the
+ * A server whose identity SiteOrigin Studio hasn't seen (or that shows another one), met browsing or by Test and connect: the
  * fingerprint to check, and the author's word before the password is sent.
  */
 function TrustPrompt({
@@ -1338,7 +1338,7 @@ function TrustPrompt({
 /**
  * The server's folders, one folder at a time (#2660): its subfolders to open, the folder above, and the button that
  * picks the one shown. At the account's home, public_html (where cPanel serves a website from) is suggested. A server
- * whose identity Builder hasn't seen asks for the author's word first, with the fingerprint to check.
+ * whose identity SiteOrigin Studio hasn't seen asks for the author's word first, with the fingerprint to check.
  */
 function FolderBrowser({
   id,

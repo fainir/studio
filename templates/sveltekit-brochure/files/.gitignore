@@ -14,7 +14,7 @@ node_modules
 .[dD][eE][vV].[vV][aA][rR][sS].*
 vite.config.js.timestamp-*
 
-# SiteOrigin Builder local state (history, saved versions, conversations, caches)
+# SiteOrigin Studio local state (history, saved versions, conversations, caches)
 /.siteorigin
 /.siteorigin-handover
 
@@ -42,7 +42,7 @@ vite.config.js.timestamp-*
 *.[aA][sS][cC]
 *.[gG][pP][gG]
 
-# SiteOrigin Builder's own credential files, should one be copied here, with any copy an editor or a file manager
+# SiteOrigin Studio's own credential files, should one be copied here, with any copy an editor or a file manager
 # makes of them. Broad on purpose: a public file named after them is left out too, rather than a copy slip in.
 *[sS][oO][uU][rR][cC][eE]-[sS][eE][cC][rR][eE][tT][sS]*.[jJ][sS][oO][nN]*
 *[aA][pP][iI]-[kK][eE][yY][sS]*.[jJ][sS][oO][nN]*

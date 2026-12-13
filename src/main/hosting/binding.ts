@@ -261,7 +261,7 @@ const CNAME_TARGET_LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
 const ZONE_ID_RE = /^[A-Za-z0-9]{1,64}$/;
 
 /**
- * Whether `v` is a DNS record SiteOrigin Builder replaced (#3327), as it keeps one: an A record's IPv4 address, an AAAA
+ * Whether `v` is a DNS record SiteOrigin Studio replaced (#3327), as it keeps one: an A record's IPv4 address, an AAAA
  * record's IPv6 address, or a CNAME record's host name in lower case, whether it was proxied, and its TTL (1, the
  * host's automatic one, or 30 seconds to a day).
  */

@@ -128,10 +128,10 @@ const NO_FORMS_WORKER =
   'The website’s forms send to its form handler, but the website was built without it for Cloudflare Pages, so nothing was published. Publish again.';
 /** Password protected (#2619): a project that would serve its files without the check once the account's requests run out. */
 const FAIL_CLOSED_NEEDED =
-  'Password protected is on, but Cloudflare didn’t let SiteOrigin Builder set the Pages project to fail closed, so once the account’s free Workers requests ran out it would show the site without asking for the password. Nothing was published. Set the project to Fail closed in its settings at Cloudflare, then publish again.';
+  'Password protected is on, but Cloudflare didn’t let SiteOrigin Studio set the Pages project to fail closed, so once the account’s free Workers requests ran out it would show the site without asking for the password. Nothing was published. Set the project to Fail closed in its settings at Cloudflare, then publish again.';
 /** Password protected pages (#5516): as FAIL_CLOSED_NEEDED, for a project whose protected pages the check guards. */
 const ROUTE_FAIL_CLOSED_NEEDED =
-  'Some pages are password protected, but Cloudflare didn’t let SiteOrigin Builder set the Pages project to fail closed, so once the account’s free Workers requests ran out it would show those pages without asking for the password. Nothing was published. Set the project to Fail closed in its settings at Cloudflare, then publish again.';
+  'Some pages are password protected, but Cloudflare didn’t let SiteOrigin Studio set the Pages project to fail closed, so once the account’s free Workers requests ran out it would show those pages without asking for the password. Nothing was published. Set the project to Fail closed in its settings at Cloudflare, then publish again.';
 /**
  * A `_worker.js` as `wrangler pages deploy` uploads one: a Worker upload of its own, serialized as a multipart body (its
  * metadata naming the module as the main one, and the module itself).
@@ -574,7 +574,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       for (const file of files) {
         if (signal.aborted) throw new Stopped();
         if (SERVER_FILE_RE.test(file.path)) {
-          // What Builder wrote for Pages, and only that, is what Pages runs: the password check in front of a protected
+          // What SiteOrigin Studio wrote for Pages, and only that, is what Pages runs: the password check in front of a protected
           // website (with its form handler inside, #5509), or the form handler alone, with the routes that send only
           // its address to it.
           if (file.path === PAGES_GATE_FILE && (gated || request.pagesForms)) {
@@ -619,7 +619,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         assets.push({ file, key });
       }
       // The form handler's routes name its address, and nothing else: one that sent any other address to it, or none,
-      // is no file Builder wrote.
+      // is no file SiteOrigin Studio wrote.
       if (routes && (!gate || !pagesFormRoutesFit((await bytesOf(gate)).toString('utf8'), (await bytesOf(routes)).toString('utf8'))))
         throw new HostingError(
           'unsupported-target',

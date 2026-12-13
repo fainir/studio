@@ -815,7 +815,7 @@ describe('Publish changes', () => {
         expect(store.getState().modal, JSON.stringify(waits)).toEqual({ kind: 'export', focus: 'target' });
       }
       expect(host.publishes).toHaveLength(0);
-      // Set up, as the author said, or found to run where Builder can tell: published in one click.
+      // Set up, as the author said, or found to run where SiteOrigin Studio can tell: published in one click.
       for (const [i, ready] of [{ manualSetup: { confirmed: true } }, { manualSetup: null }].entries()) {
         open(node);
         host.binding = app(ready);

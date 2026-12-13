@@ -219,8 +219,8 @@ describe('joining', () => {
   it('is turned away by a relay on another protocol version with which side to update, never the schema’s text (#4207)', async () => {
     const cases = [
       { relay: LIVE_PROTOCOL_VERSION - 1, says: 'Try again later, once the relay has been updated.' },
-      { relay: LIVE_PROTOCOL_VERSION + 1, says: 'Update SiteOrigin Builder, then try again.' },
-      { relay: null, says: 'Check for an update to SiteOrigin Builder, or try again later.' }
+      { relay: LIVE_PROTOCOL_VERSION + 1, says: 'Update SiteOrigin Studio, then try again.' },
+      { relay: null, says: 'Check for an update to SiteOrigin Studio, or try again later.' }
     ];
     for (const { relay, says } of cases) {
       const g = guest();
@@ -258,7 +258,7 @@ describe('joining', () => {
     });
     expect(g.manager.state).toEqual({
       phase: 'idle',
-      ended: { reason: 'refused', message: expect.stringContaining('Update SiteOrigin Builder') }
+      ended: { reason: 'refused', message: expect.stringContaining('Update SiteOrigin Studio') }
     });
   });
 
@@ -625,11 +625,11 @@ describe('editing the host’s project', () => {
     const cases = [
       ['FORBIDDEN', 'PERMISSION_DENIED', 'The relay did not allow that in this live session.'],
       ['RATE_LIMITED', 'BUSY', 'Too many requests reached the relay. Wait a moment, then try again.'],
-      ['INVALID_FRAME', 'INTERNAL', 'The relay could not read a message from SiteOrigin Builder.'],
+      ['INVALID_FRAME', 'INTERNAL', 'The relay could not read a message from SiteOrigin Studio.'],
       [
         'UNSUPPORTED_VERSION',
         'INTERNAL',
-        'The live session relay and this copy of SiteOrigin Builder run different versions of live sessions. Check for an update to SiteOrigin Builder, or try again later.'
+        'The live session relay and this copy of SiteOrigin Studio run different versions of live sessions. Check for an update to SiteOrigin Studio, or try again later.'
       ]
     ] as const;
     for (const [relayCode, code, message] of cases) {

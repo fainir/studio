@@ -1,6 +1,6 @@
 /**
  * A full site's environment variables on the Node.js app it is published to on the author's own web server (#3342).
- * Where Builder sets the app up itself through CloudLinux's Node.js selector over SSH (#3341), the selector keeps the
+ * Where SiteOrigin Studio sets the app up itself through CloudLinux's Node.js selector over SSH (#3341), the selector keeps the
  * app's variables: they are read from its list of apps (`cloudlinux-selector get`), and set or removed with one `set
  * --env-vars` that sends the app's whole set, as the selector takes it, then read back to check the set is just as sent,
  * values and all, and the app restarted so it runs with them. Only this project's app (ownApp) is changed. Anywhere
@@ -10,7 +10,7 @@
  *
  * The values are the account's secrets, the app's other variables' as much as the one changed: none reaches the log,
  * an error's message or anything returned. The connection is never one the log watches, as a refused command would be
- * written there whole, and the log is told what happens in Builder's own words only. The selector is never trusted to
+ * written there whole, and the log is told what happens in SiteOrigin Studio's own words only. The selector is never trusted to
  * replace the set rather than add to it (CloudLinux doesn't say which), nor to restart the app: what it lists after a
  * change is what happened.
  */
@@ -156,12 +156,12 @@ export function readAppEnv(
   return found;
 }
 
-/** Why a command gave no answer, in a few words of Builder's own. */
+/** Why a command gave no answer, in a few words of SiteOrigin Studio's own. */
 const unanswered = (e: unknown): string =>
   e instanceof CommandTimedOut ? 'no answer in time' : e instanceof CommandRefused ? 'the server refused to run it' : 'it failed';
 
 /**
- * What signing in to the server for its app's variables came to, in Builder's own words alone: the connector's words
+ * What signing in to the server for its app's variables came to, in SiteOrigin Studio's own words alone: the connector's words
  * can carry what the server said as it closed the connection, which may be anything, a value it holds included.
  */
 function signInFailed(e: unknown): HostingError {
@@ -179,12 +179,12 @@ function signInFailed(e: unknown): HostingError {
     );
   return new HostingError(
     'failed',
-    'SiteOrigin Builder couldn’t sign in to the web server. Try again, or check it under Web server with Test and connect.',
+    'SiteOrigin Studio couldn’t sign in to the web server. Try again, or check it under Web server with Test and connect.',
     { remedy: true }
   );
 }
 
-/** Sign in for `work`, and close the connection once it is done, or as `at.signal` stops it. Signing in is said in the log in Builder's own words. */
+/** Sign in for `work`, and close the connection once it is done, or as `at.signal` stops it. Signing in is said in the log in SiteOrigin Studio's own words. */
 async function connected<T>(at: WebServerEnvAt, work: (remote: RemoteFolder) => Promise<T>): Promise<T> {
   if (at.signal.aborted) throw new HostingError('cancelled', 'Canceled.');
   const signIn = at.log?.stage('sign in');
@@ -231,7 +231,7 @@ async function varsNow(remote: RemoteFolder, at: WebServerEnvAt, homes: readonly
 const unreadVars = (doing: string) =>
   new HostingError(
     'failed',
-    `The server’s Node.js selector didn’t list the app’s variables in a way SiteOrigin Builder could read, so ${doing}. Try again, or see them under the app in cPanel’s Setup Node.js App.`,
+    `The server’s Node.js selector didn’t list the app’s variables in a way SiteOrigin Studio could read, so ${doing}. Try again, or see them under the app in cPanel’s Setup Node.js App.`,
     { remedy: true }
   );
 
@@ -253,7 +253,7 @@ async function appFound(
   );
   if (!host.managed) {
     if (host.unsure)
-      throw new HostingError('failed', `SiteOrigin Builder couldn’t find out what the web server runs this time, so ${doing}. Try again.`, {
+      throw new HostingError('failed', `SiteOrigin Studio couldn’t find out what the web server runs this time, so ${doing}. Try again.`, {
         remedy: true
       });
     return { setup: 'cpanel' };
@@ -272,7 +272,7 @@ async function appFound(
 const gaveOut = (e: unknown): boolean => e instanceof ConnectionLost || !(e instanceof HostingError);
 
 /**
- * Which of `names` the app has (#3342): only names, never a value. Where Builder can't read them, where the author
+ * Which of `names` the app has (#3342): only names, never a value. Where SiteOrigin Studio can't read them, where the author
  * sets them. Throws HostingError: `cancelled` once stopped, else `failed` in words the editor may show.
  */
 export async function listWebServerEnv(

@@ -266,7 +266,7 @@ describe('from the damaged project dialog', () => {
     const r = await c.repairDamaged(dir, one);
     expect(r.ok).toBe(false);
     expect(!r.ok && r.message).toMatch(
-      /already open in SiteOrigin Builder on this computer\. Close it there, then restore it\. Nothing was changed\.$/
+      /already open in SiteOrigin Studio on this computer\. Close it there, then restore it\. Nothing was changed\.$/
     );
     expect(readFileSync(join(dir, SITE), 'utf8')).toBe(DAMAGED);
   });

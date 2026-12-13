@@ -11,9 +11,9 @@ import { identifyImport, wordpressHead, type ImportKind } from './import-kind';
 import { decodeXmlHead } from './posts-import/xml-encoding';
 
 /** What Welcome takes, said whenever something given to it is neither. */
-export const WELCOME_TAKES = `Welcome opens a SiteOrigin Builder project (its folder or ZIP file), and starts a new project from ${WORDPRESS_SOURCE_KINDS}.`;
+export const WELCOME_TAKES = `Welcome opens a SiteOrigin Studio project (its folder or ZIP file), and starts a new project from ${WORDPRESS_SOURCE_KINDS}.`;
 /** A ZIP file dropped on Welcome that is neither a project nor a WordPress site. */
-export const NEITHER_ZIP = `That ZIP file is neither a SiteOrigin Builder project nor a WordPress site. ${WELCOME_TAKES}`;
+export const NEITHER_ZIP = `That ZIP file is neither a SiteOrigin Studio project nor a WordPress site. ${WELCOME_TAKES}`;
 
 /** Whether Import reads a file of `kind` as a WordPress site. */
 export const isWordPressSource = (kind: ImportKind): kind is Extract<ImportKind, { kind: 'wordpress' }> => kind.kind === 'wordpress';

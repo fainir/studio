@@ -8,7 +8,7 @@
  * corner radii become radii; text layers become headings and paragraphs. A frame fetched by its link brings its
  * pictures (#5383): a rectangle or ellipse filled with an image becomes an Image, and a frame's image fill its
  * background picture, each showing the library Asset the picture was downloaded into (figmaImageRefs says which). What
- * Builder can't edit yet (vectors and other shapes, freely positioned layers, gradient and video fills) is left out and
+ * SiteOrigin Studio can't edit yet (vectors and other shapes, freely positioned layers, gradient and video fills) is left out and
  * named in what the import says, never failing the frame around it. Reading the envelope is apart from the walk, so a
  * frame fetched from Figma's API takes the same path.
  */
@@ -97,7 +97,7 @@ export type FigmaNode = {
 /** Node types that hold other layers and become a Stack or a Row. */
 const CONTAINERS = new Set(['FRAME', 'GROUP', 'COMPONENT', 'COMPONENT_SET', 'INSTANCE', 'SECTION']);
 
-/** What each layer Builder can't edit yet is, in words. */
+/** What each layer SiteOrigin Studio can't edit yet is, in words. */
 const KIND_WORDS: Record<string, string> = {
   VECTOR: 'a vector',
   BOOLEAN_OPERATION: 'a combined shape',
@@ -180,17 +180,17 @@ export type FigmaNotes = {
   grids: string[];
   /** Frames whose negative spacing (overlapping layers) became no gap. */
   overlap: string[];
-  /** Layers with a fill Builder doesn't take (a gradient or a video, say), or fills beyond those it takes, by kind. */
+  /** Layers with a fill SiteOrigin Studio doesn't take (a gradient or a video, say), or fills beyond those it takes, by kind. */
   fills: Array<{ name: string; kind: FigmaFillKind }>;
   /** Layers whose image fill didn't come in, and why: a saved file holds no picture, Figma didn't send it, or the frame has more than MAX_FIGMA_IMAGES. */
   images: Array<{ name: string; why: 'file' | 'missing' | 'limit' }>;
-  /** Layers whose stroke Builder doesn't take (an image or a gradient), or whose strokes beyond the first were left. */
+  /** Layers whose stroke SiteOrigin Studio doesn't take (an image or a gradient), or whose strokes beyond the first were left. */
   strokes: string[];
   /** Text layers whose mixed styling was left for their own style. */
   mixed: string[];
 };
 
-/** A kind of fill left out: one Builder can't show yet, or one beyond those a layer takes. */
+/** A kind of fill left out: one SiteOrigin Studio can't show yet, or one beyond those a layer takes. */
 export type FigmaFillKind = 'gradient' | 'video' | 'emoji' | 'pattern' | 'translucent' | 'text' | 'extra' | 'other';
 
 export type FigmaImport =
@@ -210,7 +210,7 @@ export type FigmaImport =
 
 /** The most a gap or padding comes in as, so no length is written in a form CSS can't read (1e+25px). */
 const MAX_LENGTH = 10000;
-/** A CSS length in pixels, never negative (Builder takes no negative gap or padding), nor past `MAX_LENGTH`. */
+/** A CSS length in pixels, never negative (SiteOrigin Studio takes no negative gap or padding), nor past `MAX_LENGTH`. */
 const px = (n: number) => `${Math.round(Math.min(MAX_LENGTH, Math.max(0, n)) * 100) / 100}px`;
 const channel = (v: unknown) => Math.round(Math.min(1, Math.max(0, num(v) ?? 0)) * 255);
 
@@ -375,7 +375,7 @@ function tracksOf(count: number, sizes: unknown, sizing: unknown, axis: 'columns
 }
 
 function tracksIn(count: number, sizes: unknown, sizing: unknown, axis: 'columns' | 'rows', equal: boolean): string | null {
-  // The REST API's own form: CSS track sizes in one string, used when Builder reads them as that many tracks.
+  // The REST API's own form: CSS track sizes in one string, used when SiteOrigin Studio reads them as that many tracks.
   if (typeof sizing === 'string' && sizing.trim()) {
     const parsed = parseGridTemplate(sizing, axis);
     if (typeof parsed !== 'string' && parsed.css !== 'none' && parsed.fr.length === count && !/auto-(fit|fill)/i.test(parsed.css))
@@ -386,7 +386,7 @@ function tracksIn(count: number, sizes: unknown, sizing: unknown, axis: 'columns
   return equal ? `repeat(${count}, 1fr)` : null;
 }
 
-/** Whether a frame is a grid with a column count Builder can write (an explicit simple grid). */
+/** Whether a frame is a grid with a column count SiteOrigin Studio can write (an explicit simple grid). */
 const gridColumns = (n: FigmaNode): number | null => {
   const c = num(n.gridColumnCount);
   return n.layoutMode === 'GRID' && c !== undefined && Number.isInteger(c) && c >= 1 && c <= MAX_GRID_TRACKS ? c : null;
@@ -675,7 +675,7 @@ export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource 
 
   const rootId = walk(frame.node, at, 1, false);
   if (refusal) return { ok: false, message: refusal };
-  if (!rootId) return { ok: false, message: 'That frame holds nothing Builder can edit yet.' };
+  if (!rootId) return { ok: false, message: 'That frame holds nothing SiteOrigin Studio can edit yet.' };
   return {
     ok: true,
     ops,
@@ -716,7 +716,7 @@ const FILL_KINDS: Array<[FigmaFillKind, (names: string) => string]> = [
   ['pattern', (names) => `pattern fills on ${names}`],
   ['translucent', (names) => `see-through image fills on ${names}`],
   ['text', (names) => `image fills on the text ${names}`],
-  ['other', (names) => `fills Builder can’t show yet on ${names}`],
+  ['other', (names) => `fills SiteOrigin Studio can’t show yet on ${names}`],
   ['extra', (names) => `extra fills on ${names}`]
 ];
 
@@ -733,7 +733,7 @@ export function figmaFeedback(imp: Extract<FigmaImport, { ok: true }>): string {
     }
     const parts = [...byWhy].map(([why, names]) => `${namesIn(names)} (${why})`);
     lines.push(
-      `Left out ${notes.skipped.length === 1 ? 'a layer' : `${notes.skipped.length} layers`} Builder can’t edit yet: ${parts.join('; ')}.`
+      `Left out ${notes.skipped.length === 1 ? 'a layer' : `${notes.skipped.length} layers`} SiteOrigin Studio can’t edit yet: ${parts.join('; ')}.`
     );
   }
   if (notes.stacked.length)

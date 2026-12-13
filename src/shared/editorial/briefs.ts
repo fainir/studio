@@ -171,7 +171,7 @@ export const DOCUMENT_PAGE_BRIEF_SCHEMA = z
 export type DocumentPageBrief = z.infer<typeof DOCUMENT_PAGE_BRIEF_SCHEMA>;
 
 /**
- * Where a page-copy field lives, so the owner's Builder puts a change back where it came from however the page has
+ * Where a page-copy field lives, so the owner's SiteOrigin Studio puts a change back where it came from however the page has
  * moved on: a text element, a component's property, a field of one item of a component's list, one cell or column
  * name of a table (by its property, a placement may hold two, and the table's own row and column IDs), or the page's
  * search title or description. Never an index

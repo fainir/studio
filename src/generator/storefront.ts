@@ -8,7 +8,7 @@
  * website asks with the public token alone: while it is built, for the pages of the products and collections
  * vite.config.js found, and in the visitor's browser for every other, and for what may have changed since.
  *
- * Everything written here is the site's own code: nothing in it needs SiteOrigin Builder to run.
+ * Everything written here is the site's own code: nothing in it needs SiteOrigin Studio to run.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { CatalogueKind } from '@shared/storefront/routes';

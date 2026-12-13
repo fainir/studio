@@ -97,6 +97,6 @@ describe('the main process’s compiled scripts (boot.ts)', () => {
 
   it('are not kept from an AppImage, which Linux mounts somewhere new each launch', () => {
     expect(keepsMainCode({})).toBe(true);
-    expect(keepsMainCode({ APPIMAGE: '/home/a/SiteOrigin Builder.AppImage' })).toBe(false);
+    expect(keepsMainCode({ APPIMAGE: '/home/a/SiteOrigin Studio.AppImage' })).toBe(false);
   });
 });

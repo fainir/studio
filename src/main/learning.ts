@@ -22,7 +22,7 @@ import { stableHash } from '@shared/ids';
  * with the labels, the app's version and commit, and the time. Files are only ever appended to: never rotated,
  * truncated, overwritten or deleted.
  *
- * A folder inside any Builder project is never written to: the recordings would be in that project, where an export
+ * A folder inside any SiteOrigin Studio project is never written to: the recordings would be in that project, where an export
  * could carry them or clearing its chat history could delete them.
  *
  * A record is turned into its line as it is recorded, so a request whose items grow afterwards is kept as it was sent,
@@ -209,7 +209,7 @@ export function fileKey(conversationId: string): string {
 const fileStamp = (d: Date) => d.toISOString().replace(/[-:.]/g, '');
 
 /**
- * The file at the root of every Builder project (main/project/documents.ts MANIFEST_FILE): a folder with one in it or
+ * The file at the root of every SiteOrigin Studio project (main/project/documents.ts MANIFEST_FILE): a folder with one in it or
  * above it is in a project.
  */
 export const PROJECT_MARKER = 'siteorigin.project.json';
@@ -225,7 +225,7 @@ function realPath(path: string): string {
   }
 }
 
-/** The project folder that holds `path` (it, or a folder above it, is a Builder project), or null when none does. */
+/** The project folder that holds `path` (it, or a folder above it, is a SiteOrigin Studio project), or null when none does. */
 export function projectHolding(path: string): string | null {
   for (let at = realPath(path); ;) {
     try {

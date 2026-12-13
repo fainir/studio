@@ -1,6 +1,6 @@
 /**
  * Offline validation and export of teacher-mode recordings (#4922): learning mode's JSONL files (#1566, #4919,
- * docs/learning-mode.md) read back and turned into fine-tuning examples for a chosen Builder student's native
+ * docs/learning-mode.md) read back and turned into fine-tuning examples for a chosen SiteOrigin Studio student's native
  * tool calling (student-wire.ts, chat messages with function tools).
  *
  * One example per teacher request the model answered well: the student's system message and tools recorded beside the

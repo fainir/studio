@@ -1,5 +1,5 @@
 /**
- * The SiteOrigin Builder icon, drawn once for every place it appears: the macOS app icon, the Windows and Linux
+ * The SiteOrigin Studio icon, drawn once for every place it appears: the macOS app icon, the Windows and Linux
  * icons, and the app's own mark (AppMark.tsx). scripts/app-icon/build.mjs writes the packaged files from it.
  *
  * It is SiteOrigin's mark as the brand draws it: Addo, the elephant, in the brand charcoal on white. The drawing is on

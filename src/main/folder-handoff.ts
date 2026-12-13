@@ -1,5 +1,5 @@
 /**
- * A folder the system hands to the app (#4563): named when it is started (`SiteOrigin Builder ~/Sites/cafe` on Windows
+ * A folder the system hands to the app (#4563): named when it is started (`SiteOrigin Studio ~/Sites/cafe` on Windows
  * and Linux, or the app started again with one while it runs), or dropped on its Dock icon on macOS (`open-file`,
  * early-links.ts). Each is opened by the screen on show as a folder dropped on its window is: a project opens, a
  * website starts a new project, and a folder of them offers them to choose from.

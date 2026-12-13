@@ -74,7 +74,7 @@ const SIZE_STATS = 16;
 
 export const VERSIONS_UNREADABLE =
   'The list of saved versions could not be read, so versions can’t be saved or deleted. It was left as it is.';
-export const VERSIONS_NEWER = 'The saved versions were made by a newer version of SiteOrigin Builder. Update the app to use them.';
+export const VERSIONS_NEWER = 'The saved versions were made by a newer version of SiteOrigin Studio. Update the app to use them.';
 export const VERSION_DAMAGED = 'Part of this saved version is missing or damaged, so it can’t be restored.';
 export const VERSIONS_LINKED =
   'The saved versions folder in .siteorigin is a link rather than a folder of its own, so versions can’t be saved there.';

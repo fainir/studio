@@ -260,7 +260,7 @@ export async function loadSettings(): Promise<SettingsFile> {
     if (!isFrontierProvider(cache.settings.ai.frontier)) cache.settings.ai.frontier = null;
     // A share of the window that is not one Settings offers is no choice: a small window compacts at its default (#5306).
     if (!isAutoCompactSetting(cache.settings.ai.autoCompact)) cache.settings.ai.autoCompact = null;
-    // An opt-in that names no model Builder knows is off (#4269).
+    // An opt-in that names no model SiteOrigin Studio knows is off (#4269).
     cache.settings.ai.autoAltText = autoAltRoute(cache.settings.ai.autoAltText);
     // A relay address that is not text is none. Text that is not a usable address is kept, so starting a live session
     // reports it rather than quietly using the production relay.
@@ -391,7 +391,7 @@ export function settingsPatch(raw: unknown): SettingsPatch {
     take(raw.ai, ai, 'setupAcknowledged', bool);
     take(raw.ai, ai, 'askToKeepChanges', bool);
     take(raw.ai, ai, 'autoCompact', isAutoCompactSetting);
-    // Off (null), or on for the model it names (#4269): one that names none Builder knows is left out.
+    // Off (null), or on for the model it names (#4269): one that names none SiteOrigin Studio knows is left out.
     if (Object.hasOwn(raw.ai, 'autoAltText') && (raw.ai.autoAltText === null || autoAltRoute(raw.ai.autoAltText)))
       ai.autoAltText = raw.ai.autoAltText === null ? null : autoAltRoute(raw.ai.autoAltText);
     if (isRecord(raw.ai.models)) {
@@ -424,7 +424,7 @@ export function askedShortcut(patch: SettingsPatch): string | undefined {
   if (!patch.shortcuts || !('askAi' in patch.shortcuts)) return undefined;
   const askAi = normalShortcut(patch.shortcuts.askAi);
   const problem = shortcutConflict(askAi ?? '', process.platform);
-  if (problem || !askAi) throw new Error(problem ?? 'That is not a shortcut SiteOrigin Builder can use.');
+  if (problem || !askAi) throw new Error(problem ?? 'That is not a shortcut SiteOrigin Studio can use.');
   return askAi;
 }
 
@@ -1081,7 +1081,7 @@ const unsavedUntrust = new Set<string>();
  */
 export async function untrust(dir: string) {
   const s = await loadSettings();
-  if (unread) throw new Error('SiteOrigin Builder could not read its settings when it started. Restart it, then try again.');
+  if (unread) throw new Error('SiteOrigin Studio could not read its settings when it started. Restart it, then try again.');
   if (!(dir in s.trusted) && !unsavedUntrust.has(dir)) return;
   delete s.trusted[dir];
   unsavedUntrust.add(dir);
@@ -1095,7 +1095,7 @@ export async function untrust(dir: string) {
  */
 export async function untrustWithin(dir: string) {
   const s = await loadSettings();
-  if (unread) throw new Error('SiteOrigin Builder could not read its settings when it started. Restart it, then try again.');
+  if (unread) throw new Error('SiteOrigin Studio could not read its settings when it started. Restart it, then try again.');
   const inside = (k: string) => k === dir || k.startsWith(dir.endsWith(sep) ? dir : dir + sep);
   for (const k of [...Object.keys(s.trusted).filter(inside), ...[...unsavedUntrust].filter(inside)]) await untrust(k);
 }

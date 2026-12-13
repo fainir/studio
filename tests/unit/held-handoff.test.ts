@@ -1717,7 +1717,7 @@ describe('a field changed somewhere else while it was typed (#82)', () => {
     expect(readFileSync(pageFile(dir, home), 'utf8')).toBe('{ not json');
     const held = store.getState().heldEdits[0];
     expect(held).toMatchObject({ phase: 'failed', cause: 'elsewhere', text: 'Typed in the inspector' });
-    expect(held.note).toMatch(/changed outside SiteOrigin Builder/);
+    expect(held.note).toMatch(/changed outside SiteOrigin Studio/);
     expect(session.state.pages[home].seo.description).not.toBe('Typed in the inspector');
   });
 });
@@ -2060,7 +2060,7 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     const home = session.state.site.homePageId;
     const base = store.getState().snapshot;
     const message =
-      'A file was changed outside SiteOrigin Builder while this change was being saved, so the save did not finish. Choose Retry in Project health, or close and reopen the project, to finish it: Project health then shows the file in conflict.';
+      'A file was changed outside SiteOrigin Studio while this change was being saved, so the save did not finish. Choose Retry in Project health, or close and reopen the project, to finish it: Project health then shows the file in conflict.';
     const restore = bridgeApply(() =>
       Promise.resolve({
         ok: false,

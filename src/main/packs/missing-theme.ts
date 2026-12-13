@@ -77,7 +77,7 @@ export function missingThemeOffer(
     if (update?.committed && !revoked(update.digest))
       return {
         ...update,
-        reason: `This copy of SiteOrigin Builder uses its own release of ${update.name} in place of any other, so ${update.name} ${pinned}, the release the project was made with, can’t be downloaded here.`
+        reason: `This copy of SiteOrigin Studio uses its own release of ${update.name} in place of any other, so ${update.name} ${pinned}, the release the project was made with, can’t be downloaded here.`
       };
     // Said, rather than nothing offered, when the project was told to look here: its update is withdrawn, or a
     // development release stands in for the committed one (themeRepairable).
@@ -86,7 +86,7 @@ export function missingThemeOffer(
         state: 'unavailable',
         theme,
         pinned,
-        reason: `SiteOrigin withdrew ${update.name} ${update.version}, the release this copy of SiteOrigin Builder has, so the project can’t be updated to it, and ${update.name} ${pinned} can’t be downloaded here. Open the project where ${pinned} is installed to edit it.`
+        reason: `SiteOrigin withdrew ${update.name} ${update.version}, the release this copy of SiteOrigin Studio has, so the project can’t be updated to it, and ${update.name} ${pinned} can’t be downloaded here. Open the project where ${pinned} is installed to edit it.`
       };
     const problem = themePinProblem(state);
     return findTheme(theme)?.source === 'dev' && problem ? { state: 'unavailable', theme, pinned, reason: problem } : null;
@@ -102,7 +102,7 @@ export function missingThemeOffer(
       reason: found.ok
         ? found.instead
         : found.code === 'no-catalog'
-          ? `${found.reason} The release it was made with can be downloaded from the theme catalog once SiteOrigin Builder is online.`
+          ? `${found.reason} The release it was made with can be downloaded from the theme catalog once SiteOrigin Studio is online.`
           : found.reason
     };
   if (found.ok) return downloadOffer(theme, pinned, found);
@@ -111,7 +111,7 @@ export function missingThemeOffer(
       state: 'offline',
       theme,
       pinned,
-      reason: `${found.reason} The theme can be downloaded from the theme catalog once SiteOrigin Builder is online.`
+      reason: `${found.reason} The theme can be downloaded from the theme catalog once SiteOrigin Studio is online.`
     };
   return { state: 'unavailable', theme, pinned, reason: found.reason };
 }
@@ -295,7 +295,7 @@ export async function installMissingTheme(
     if ('canceled' in done) return { ok: false, canceled: true, message: done.message };
     // Most often the network: the project stays read-only, and the theme can be downloaded once it is back.
     if (done.reason === 'download' || done.reason === 'no-catalog')
-      return { ok: false, message: `${done.message} The theme can be downloaded once SiteOrigin Builder is online.` };
+      return { ok: false, message: `${done.message} The theme can be downloaded once SiteOrigin Studio is online.` };
     return { ok: false, message: done.message };
   }
   // A newer release downloaded in its place is the update the author chose (#5350): the project's theme lock moves to it.

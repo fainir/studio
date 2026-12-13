@@ -283,7 +283,7 @@ describe('siteorigin theme fetch (#5063)', () => {
         error: {
           code: 'REFUSED',
           message:
-            'SiteOrigin Builder has release 0.9.0 of "studio" installed already, which the siteorigin CLI does not replace. Install 1.0.0 in SiteOrigin Builder, or fetch it into a folder of its own with --themes-dir <folder>.'
+            'SiteOrigin Studio has release 0.9.0 of "studio" installed already, which the siteorigin CLI does not replace. Install 1.0.0 in SiteOrigin Studio, or fetch it into a folder of its own with --themes-dir <folder>.'
         }
       }
     });
@@ -514,7 +514,7 @@ describe('siteorigin theme fetch (#5063)', () => {
     });
     const other = machine();
     const none = await cli(['theme', 'fetch', '--project', other.project], other.userData, offline, {
-      source: { kind: 'off', reason: 'This version of SiteOrigin Builder has no theme catalog to fetch yet.' }
+      source: { kind: 'off', reason: 'This version of SiteOrigin Studio has no theme catalog to fetch yet.' }
     });
     expect(none).toMatchObject({ code: EXIT.INTERNAL, env: { error: { code: 'CATALOG_UNAVAILABLE' } } });
     // With nothing named, the CLI reads SiteOrigin's catalogue (#4998).

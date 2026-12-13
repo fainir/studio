@@ -557,7 +557,7 @@ describe('signing in to Cloudflare through the browser', () => {
     expect(out).toMatchObject({
       ok: true,
       connection: { connected: false },
-      warning: expect.stringMatching(/access has ended\. Cloudflare may still list SiteOrigin Builder under Connected Applications/),
+      warning: expect.stringMatching(/access has ended\. Cloudflare may still list SiteOrigin Studio under Connected Applications/),
       revokeUrl: 'https://dash.cloudflare.com/profile/access-management/authorization'
     });
     expect(oauth.revoked).toEqual([
@@ -848,7 +848,7 @@ describe('asking Cloudflare for the least each workflow needs (#2637)', () => {
       ok: false,
       code: 'permission-required',
       message:
-        'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to publish to Cloudflare Pages. Sign in again and allow Pages Write.',
+        'The Cloudflare sign-in doesn’t allow SiteOrigin Studio to publish to Cloudflare Pages. Sign in again and allow Pages Write.',
       permission: { feature: 'pages', permissions: ['Pages Write'], connectionId: (r as { connectionId: string }).connectionId }
     });
     expect(oauth.api.requests.filter((x) => x.method === 'POST')).toEqual([]);
@@ -1132,7 +1132,7 @@ describe('browser sign-in as shipped', () => {
     expect(`${url.origin}${url.pathname}`).toBe('https://dash.cloudflare.com/profile/api-tokens');
     expect(url.searchParams.get('accountId')).toBe('*');
     expect(url.searchParams.get('zoneId')).toBe('all');
-    expect(url.searchParams.get('name')).toBe('SiteOrigin Builder');
+    expect(url.searchParams.get('name')).toBe('SiteOrigin Studio');
     for (const k of ['permissionGroupKeys', 'accountId', 'zoneId', 'name']) expect(url.searchParams.getAll(k)).toHaveLength(1);
     expect([...url.searchParams.keys()].sort()).toEqual(['accountId', 'name', 'permissionGroupKeys', 'zoneId']);
     expect(JSON.parse(url.searchParams.get('permissionGroupKeys')!)).toEqual([

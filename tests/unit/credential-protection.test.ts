@@ -255,7 +255,7 @@ describe('turning protection on and off', () => {
     await saveAll();
     const before = raw();
     await expect(setCredentialProtection(env.userData, true)).rejects.toThrow(
-      /^Nothing was changed: .*didn’t give SiteOrigin Builder its key/
+      /^Nothing was changed: .*didn’t give SiteOrigin Studio its key/
     );
     expect(raw()).toEqual(before);
     expect(existsSync(at(PROTECTION_MARKER))).toBe(false);

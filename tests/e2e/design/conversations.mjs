@@ -235,7 +235,7 @@ await openManager();
 await showSnapshot({
   ...real,
   readOnly: {
-    reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.',
+    reason: 'Another copy of SiteOrigin Studio took over this project, so it is read-only here. Close and reopen it to edit.',
     canUnlock: true
   }
 });

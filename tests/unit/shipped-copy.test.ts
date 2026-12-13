@@ -5,7 +5,7 @@
  * only tested for being set (fixtures/svelte-copy-uses.ts), but for the few uses REVIEWED names in Foundation's
  * releases, each read by someone and found to be copy all the same. A release that starts using one some other way
  * fails here, and so does one that shows copy its declarations leave out, so a refreshed release's copy is a decision
- * someone makes. Foundation's releases declare exactly what the Builder listed by hand before (fixtures/foundation-copy.ts).
+ * someone makes. Foundation's releases declare exactly what SiteOrigin Studio listed by hand before (fixtures/foundation-copy.ts).
  */
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, PropSchema } from '@shared/types';
@@ -246,7 +246,7 @@ describe('the copy a bundled theme’s sections declare for a copy editor', () =
     expect(sorted(declared(id))).toEqual(sorted(found));
   });
 
-  it.each(PACKS)('grants on %s exactly the copy the Builder listed by hand before the release declared it', (id) => {
+  it.each(PACKS)('grants on %s exactly the copy SiteOrigin Studio listed by hand before the release declared it', (id) => {
     expect(sorted(declared(id))).toEqual(sorted(FOUNDATION_COPY));
   });
 

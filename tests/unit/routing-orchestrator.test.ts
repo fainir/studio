@@ -596,7 +596,7 @@ describe('automatic routing through the orchestrator (#3866)', () => {
       expect(r).not.toHaveProperty('teacher');
       expect(r).not.toHaveProperty('student');
     }
-    expect(env.top.requests[0].system).not.toMatch(/^You are SiteOrigin Builder's assistant\. The user's message ends/);
+    expect(env.top.requests[0].system).not.toMatch(/^You are SiteOrigin Studio's assistant\. The user's message ends/);
     expect(JSON.stringify(env.top.requests[0].items)).toContain('earlierAttempt');
   });
 

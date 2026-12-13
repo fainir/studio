@@ -384,7 +384,7 @@ describe('what the website publishes', () => {
   it('writes the drafts into the exported README, and still knows it as its own', () => {
     const readme = projectReadme('Bookshop', true);
     expect(readme).toContain('## Draft pages\n\nThis project has draft pages.');
-    expect(readme).toContain('Opening the project in SiteOrigin Builder writes their files back');
+    expect(readme).toContain('Opening the project in SiteOrigin Studio writes their files back');
     expect(isGeneratedReadme(readme)).toBe(true);
     expect(projectReadme('Bookshop', false)).toBe(projectReadme('Bookshop'));
     expect(projectReadme('Bookshop')).not.toContain('## Draft pages');
@@ -431,7 +431,7 @@ describe('a staged copy without its drafts', () => {
     expect(existsSync(join(dir, 'src/routes/shop/+page.svelte'))).toBe(false);
     expect(existsSync(join(dir, 'src/routes/winter-preview'))).toBe(false);
     expect(existsSync(join(dir, 'src/routes/shop/books/+page.svelte'))).toBe(true);
-    // Files SiteOrigin Builder did not generate stay where they are.
+    // Files SiteOrigin Studio did not generate stay where they are.
     expect(readFileSync(join(dir, 'src/routes/shop/gallery/notes.txt'), 'utf8')).toBe('my own file');
     // The canonical documents keep the draft, so it can be opened and edited again.
     expect(existsSync(join(dir, 'siteorigin', 'pages', `${draft}.json`))).toBe(true);
@@ -489,7 +489,7 @@ describe('a staged copy without its drafts', () => {
     );
     expect(await editedGeneratedFile(dir)).toBeNull();
     expect(draftSourceNotes(s)[0]).toBe(
-      'The draft About is kept in the project to edit in SiteOrigin Builder, and left out of its website build.'
+      'The draft About is kept in the project to edit in SiteOrigin Studio, and left out of its website build.'
     );
   });
 

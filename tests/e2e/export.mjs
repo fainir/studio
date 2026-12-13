@@ -2226,7 +2226,7 @@ if (BUILD) {
   step('I07: npm ci && npm run build in the exported source, outside the app');
   // A plain environment: nothing from the app or this repository's npm configuration leaks in.
   // npm scripts put this repository's node_modules/.bin first on PATH; drop it so the export cannot borrow
-  // Builder's own vite or svelte-kit.
+  // SiteOrigin Studio's own vite or svelte-kit.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(npm_|SITEORIGIN_|ELECTRON_)/i.test(k)));
   const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
   env[pathKey] = env[pathKey]

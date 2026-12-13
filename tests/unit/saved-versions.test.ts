@@ -1278,7 +1278,7 @@ describe('saved versions in Git (#1153)', () => {
     expect(commit.tree).toBe(two.git!.tree);
     for (const c of [commit, await repo.readCommit(one.git!.commit)]) {
       expect(c.author).toEqual({
-        name: 'SiteOrigin Builder',
+        name: 'SiteOrigin Studio',
         email: 'versions@siteorigin.invalid',
         timestamp: expect.any(Number),
         timezoneOffset: 0
@@ -1759,7 +1759,7 @@ describe('restoring with Git snapshots on (#1155)', () => {
     expect(c.tree).toBe(row.git!.tree);
     expect(c.message).toBe(`Restored version\n\nSiteOrigin-Version: ${row.id}\n`);
     expect(c.author).toEqual({
-      name: 'SiteOrigin Builder',
+      name: 'SiteOrigin Studio',
       email: 'versions@siteorigin.invalid',
       timestamp: expect.any(Number),
       timezoneOffset: 0
@@ -2376,7 +2376,7 @@ describe('restoring with Git snapshots on (#1155)', () => {
   });
 
   it.runIf(!caseSensitive)(
-    'names a version’s hand-written file that Builder has taken over since under another spelling (#1396)',
+    'names a version’s hand-written file that SiteOrigin Studio has taken over since under another spelling (#1396)',
     async () => {
       git.enabled = true;
       const { dir, s } = await make();
@@ -2418,7 +2418,7 @@ describe('restoring with Git snapshots on (#1155)', () => {
     expect(s.state.site.description).not.toBe('Later');
   });
 
-  it('compares the files a restore never copies, written by hand on either side, and not Builder’s own (#1396)', async () => {
+  it('compares the files a restore never copies, written by hand on either side, and not SiteOrigin Studio’s own (#1396)', async () => {
     git.enabled = true;
     const { dir, s } = await make();
     const put = (rel: string, text: string) => {
@@ -2608,7 +2608,7 @@ describe('the saved version wording', () => {
     expect(describeReview({ ...base, documents: true, site: true, other: true, others: ['src/routes/extra/+page.svelte'] })).toEqual([
       'Changes site settings: the name, header, footer or page order',
       'Changes other project settings',
-      'Doesn’t copy 1 other file from it, which stays as it is now, or as Builder generates it (removed if it no longer does): src/routes/extra/+page.svelte'
+      'Doesn’t copy 1 other file from it, which stays as it is now, or as SiteOrigin Studio generates it (removed if it no longer does): src/routes/extra/+page.svelte'
     ]);
   });
 
@@ -2639,11 +2639,11 @@ describe('the saved version wording', () => {
       describeReview({ ...base, pages: { back: [], gone: [], changed: ['Home'] }, others: ['src/routes/volunteer/+page.svelte'] })
     ).toEqual([
       'Changes 1 page: “Home”',
-      'Doesn’t copy 1 other file from it, which stays as it is now, or as Builder generates it (removed if it no longer does): src/routes/volunteer/+page.svelte'
+      'Doesn’t copy 1 other file from it, which stays as it is now, or as SiteOrigin Studio generates it (removed if it no longer does): src/routes/volunteer/+page.svelte'
     ]);
     // A review names every one of them; a notice at most four.
     expect(describeReview({ ...base, others: routes })).toEqual([
-      `Doesn’t copy 5 other files from it, which stay as they are now, or as Builder generates them (removed where it no longer does): ${routes.join(', ')}`
+      `Doesn’t copy 5 other files from it, which stay as they are now, or as SiteOrigin Studio generates them (removed where it no longer does): ${routes.join(', ')}`
     ]);
     expect(othersOnly(['package.json'])).toEqual([
       'Your pages, settings and media already match this version.',

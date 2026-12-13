@@ -106,7 +106,7 @@ describe('Page tools for compact models', () => {
       ],
       compact
     );
-    await env.run('Can I remove Builder?', { mode: 'ask' });
+    await env.run('Can I remove SiteOrigin Studio?', { mode: 'ask' });
     const [first, answer, more] = env.adapter.requests;
     const names = (r: CanonicalModelRequest) => r.tools.map((t) => t.name);
     expect(names(first)).toContain('read_builder_help');

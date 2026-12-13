@@ -1,4 +1,4 @@
-// The Builder assistant exercised as a user, through the test driver (issue #495). One isolated session with a
+// SiteOrigin Studio assistant exercised as a user, through the test driver (issue #495). One isolated session with a
 // scripted model behind the app's real local adapter and orchestrator; every step a person takes goes through the
 // driver's actions on the chat panel (the composer, the mode menu, the image picker, the scope and question controls,
 // Stop, the result card and the conversation history), and every check reads `assistant.observe` and `assistant.wait`

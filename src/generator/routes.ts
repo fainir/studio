@@ -462,7 +462,7 @@ export function generateIsolatedInstance(state: ProjectState, file: string, node
   // A placement on a page shows that page's breadcrumb, as the page does.
   const crumbs = pageId ? breadcrumbContext(state, ectx.tree, (s) => documentTrail(s, { kind: 'page', pageId })) : null;
   const imports = [renderImports(ectx.imports), crumbs?.imports ?? ''].filter(Boolean).join('\n');
-  return `<!-- SiteOrigin Builder's isolated preview of one component. Editor-only: never part of the website. -->\n<script>\n${imports}\n${crumbs ? `${crumbs.script}\n` : ''}${editingState(ectx)}</script>\n\n<main id="main">\n${markup}\n</main>\n`;
+  return `<!-- SiteOrigin Studio's isolated preview of one component. Editor-only: never part of the website. -->\n<script>\n${imports}\n${crumbs ? `${crumbs.script}\n` : ''}${editingState(ectx)}</script>\n\n<main id="main">\n${markup}\n</main>\n`;
 }
 
 /**
@@ -521,7 +521,7 @@ export function generateSavedPageView(state: ProjectState, file: string, page: P
   const speaks = languagesByRoute(state).length
     ? `\timport { speak } from ${js(relImport(file, `${RUNTIME_DIR}/${VISITOR_TEXT_FILE}`))};\n\tspeak(() => ${js(language)});\n`
     : '';
-  return `<!-- SiteOrigin Builder's view of a page of a saved version. Editor-only: never part of the website. -->\n<script>\n${renderImports(hctx.imports)}\n${speaks}${editingState(hctx)}</script>\n\n<div style="display: contents">\n${header ? `${header}\n` : ''}<main id="main">\n\t<SoSavedPage />\n</main>\n${footer ? `${footer}\n` : ''}</div>\n`;
+  return `<!-- SiteOrigin Studio's view of a page of a saved version. Editor-only: never part of the website. -->\n<script>\n${renderImports(hctx.imports)}\n${speaks}${editingState(hctx)}</script>\n\n<div style="display: contents">\n${header ? `${header}\n` : ''}<main id="main">\n\t<SoSavedPage />\n</main>\n${footer ? `${footer}\n` : ''}</div>\n`;
 }
 
 /**

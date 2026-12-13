@@ -6,7 +6,7 @@ import { DEFAULT_LOCAL_CONTEXT_WINDOW } from './local';
 
 /**
  * How much instruction a model's system message carries (#3862). `full`: the whole instructional prompt, for a general
- * model. `minimal`: a model fine-tuned for Builder, which has its conventions in its weights, gets a few lines of identity,
+ * model. `minimal`: a model fine-tuned for SiteOrigin Studio, which has its conventions in its weights, gets a few lines of identity,
  * scope and the rules the request's state calls for (read-only, Content mode, locks), beside the editor context and the
  * run's tools, as their short descriptions.
  */
@@ -19,7 +19,7 @@ export interface LocalModelProfile {
   contextWindow: number;
   maxOutput: number;
   temperature: number;
-  /** The system message the model is sent: `full` unless the model was fine-tuned for Builder (see PromptProfile). */
+  /** The system message the model is sent: `full` unless the model was fine-tuned for SiteOrigin Studio (see PromptProfile). */
   prompt: PromptProfile;
   /** Parameter count and context length are independent. Even a wide-window small model gets single-field edits. */
   toolSelection?: 'compact';
@@ -45,7 +45,7 @@ export const DEFAULT_LOCAL_PROFILE: LocalModelProfile = {
 // has not reported its actual context. The reply allowance follows Qwen's guidance for general use.
 const SMALL_QWEN = { contextWindow: 131_072, maxOutput: 32_768, toolSelection: 'compact' } as const;
 
-/** Per-model overrides for compatible servers, first match wins. Builder's own loader reports its profile directly. */
+/** Per-model overrides for compatible servers, first match wins. SiteOrigin Studio's own loader reports its profile directly. */
 export const LOCAL_MODEL_PROFILES: Array<{ match: RegExp; profile: Partial<LocalModelProfile> }> = [
   // Qwen3.5 models take pictures as well as text.
   // Qwen3.5-2B, as servers name it: a repository or alias, a GGUF file name with its quantization, or Ollama's

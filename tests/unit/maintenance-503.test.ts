@@ -209,7 +209,7 @@ describe('a Node.js server in Maintenance', () => {
     ]) {
       put(join(out, 'adapter-node.js'), settings.replace(named, named.replace('export', 'exports')));
       await expect(answerMaintenanceOnNode(out, '/shop')).rejects.toThrow(
-        /Maintenance is on, but the website’s Node\.js server is not built as SiteOrigin Builder expects/
+        /Maintenance is on, but the website’s Node\.js server is not built as SiteOrigin Studio expects/
       );
       expect(existsSync(join(out, NODE_SITE_MODULE))).toBe(false);
     }

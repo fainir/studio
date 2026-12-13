@@ -609,7 +609,7 @@ export function VercelHost({
                   ? undefined
                   : signIn
                     ? 'Or connect with an access token instead, in three steps.'
-                    : 'Connect your Vercel account in three steps. An access token lets SiteOrigin Builder publish there for you.'
+                    : 'Connect your Vercel account in three steps. An access token lets SiteOrigin Studio publish there for you.'
             }
             input={
               <input
@@ -713,7 +713,7 @@ export function VercelHost({
               }
             >
               {method === 'oauth'
-                ? 'This sign-in reaches no account or team. Sign out, then sign in again, allowing SiteOrigin Builder the account or team to publish to.'
+                ? 'This sign-in reaches no account or team. Sign out, then sign in again, allowing SiteOrigin Studio the account or team to publish to.'
                 : 'This token reaches no account or team. Replace it with one whose Scope includes the account or team to publish to.'}
             </HostBlocked>
           )}

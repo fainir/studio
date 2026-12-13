@@ -791,7 +791,7 @@ export function SettingsModal() {
     /ENOSPC/i.test(m)
       ? 'This computer’s disk is full. Free some space, then try again.'
       : /EACCES|EPERM|EROFS/i.test(m)
-        ? 'SiteOrigin Builder isn’t allowed to write to its settings folder. Check that folder’s permissions, then try again.'
+        ? 'SiteOrigin Studio isn’t allowed to write to its settings folder. Check that folder’s permissions, then try again.'
         : /locked/i.test(m)
           ? `${m} Then try again.`
           : `This computer couldn’t write it (${m}). Try again.`;
@@ -1927,7 +1927,7 @@ export function SettingsModal() {
                     title: `${label} key saved`,
                     detail: savedUnchecked[provider]
                       ? `Saved without a check. Test the connection once ${label} can be reached.`
-                      : `${keyFromEnvironment ? 'Read from your environment. ' : ''}Not checked since SiteOrigin Builder started.`,
+                      : `${keyFromEnvironment ? 'Read from your environment. ' : ''}Not checked since SiteOrigin Studio started.`,
                     actions: [checkButton('Test connection')]
                   };
   const savedKeyRow = (

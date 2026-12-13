@@ -25,12 +25,12 @@ export function HostPlan({
   /** The plan as a reminder once the host is chosen (hostingReadyLine): Publish's ready card. */ brief?: boolean;
   /** The plan's words, for the control they describe (Publish, on the ready card). */ id?: string;
 }) {
-  // The author's own web server (#2659): hosting they already pay for, with no plan of Builder's to choose.
+  // The author's own web server (#2659): hosting they already pay for, with no plan of SiteOrigin Studio's to choose.
   if (provider === 'web-server')
     return (
       <p className="host-plan" data-testid="host-plan">
         <span id={id}>
-          Use the web hosting you already have, such as cPanel. SiteOrigin Builder uploads the website into one folder and only ever deletes
+          Use the web hosting you already have, such as cPanel. SiteOrigin Studio uploads the website into one folder and only ever deletes
           files it put there.
         </span>
       </p>

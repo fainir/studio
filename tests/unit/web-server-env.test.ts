@@ -2,7 +2,7 @@
  * A full site's environment variables on the Node.js app the selector keeps for it (#3342), against a local SFTP server
  * whose account answers the selector's commands as a stateful fake (fixtures/cloudlinux-selector.ts, recorded output):
  * names are listed and never values, a variable is set, changed and removed by sending the app's whole set and reading
- * it back, the app is restarted once it is so, and what can't be confirmed is said so. Where Builder can't run the
+ * it back, the app is restarted once it is so, and what can't be confirmed is said so. Where SiteOrigin Studio can't run the
  * selector, or hasn't published the app yet, only where the author sets them is said. No value reaches the log.
  */
 import { spawnSync } from 'node:child_process';
@@ -320,16 +320,16 @@ describe('a full site’s variables on the app the selector keeps (#3342)', () =
         : selector.exec(command);
     expect(await failure(listWebServerEnv(at(), ['API_KEY']))).toMatchObject({
       code: 'failed',
-      message: expect.stringContaining('didn’t list the app’s variables in a way SiteOrigin Builder could read')
+      message: expect.stringContaining('didn’t list the app’s variables in a way SiteOrigin Studio could read')
     });
     expect(gets).toBe(2);
   });
 
   it('says why it couldn’t sign in in its own words alone, never the server’s, which may hold a value', async () => {
     const { selector, at, log } = await account();
-    const said = `Builder could not connect to 127.0.0.1:22: Disconnected by server: ${APP_SECRETS[0]} ${AWKWARD}.`;
+    const said = `SiteOrigin Studio could not connect to 127.0.0.1:22: Disconnected by server: ${APP_SECRETS[0]} ${AWKWARD}.`;
     const refusing: WebServerConnector = () => Promise.reject(new WebServerError('failed', said, 'connect'));
-    const message = 'SiteOrigin Builder couldn’t sign in to the web server. Try again, or check it under Web server with Test and connect.';
+    const message = 'SiteOrigin Studio couldn’t sign in to the web server. Try again, or check it under Web server with Test and connect.';
     expect(await failure(listWebServerEnv(at({ connect: refusing }), ['API_KEY']))).toMatchObject({
       code: 'failed',
       remedy: true,
@@ -368,13 +368,13 @@ describe('a full site’s variables on the app the selector keeps (#3342)', () =
     app()!.env = { COUNT: 3 as unknown as string };
     expect(await failure(changeWebServerEnv(at(), 'API_KEY', 'sk_live'))).toMatchObject({
       code: 'failed',
-      message: expect.stringContaining('didn’t list the app’s variables in a way SiteOrigin Builder could read')
+      message: expect.stringContaining('didn’t list the app’s variables in a way SiteOrigin Studio could read')
     });
     expect(await failure(listWebServerEnv(at(), ['API_KEY']))).toMatchObject({ code: 'failed' });
     expect(selector.changes()).toEqual([]);
   });
 
-  it('says where the author sets them where Builder can’t run the selector: over FTPS, with no commands, or no selector', async () => {
+  it('says where the author sets them where SiteOrigin Studio can’t run the selector: over FTPS, with no commands, or no selector', async () => {
     let tried = 0;
     const ftps: WebServerEnvAt = {
       target: { protocol: 'ftps', host: 'ftp.books.co.za', username: 'books', password: PASSWORD, folder: APP },

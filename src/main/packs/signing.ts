@@ -83,7 +83,7 @@ export function checkPackSignature(
   if (!key)
     return {
       ok: false,
-      reason: `${PACK_SIGNATURE} is signed with the key "${sig.keyId.slice(0, 40)}", which this version of SiteOrigin Builder does not trust.`
+      reason: `${PACK_SIGNATURE} is signed with the key "${sig.keyId.slice(0, 40)}", which this version of SiteOrigin Studio does not trust.`
     };
   let good = false;
   try {

@@ -229,7 +229,7 @@ function isMailboxHost(url: URL, origin: string | null): boolean {
  * The mailbox origin's routes: the browser writer's page and files (writerRoute), and the mailbox API: a mailbox (PUT
  * creates it) or one of its operations (POST), checked as far as can be without the mailbox (its host, origin, method,
  * type and size) and passed to the mailbox's own object. Anything else on this host is not found. The API's answers
- * are JSON for the owner's Builder and the browser writer, never a page.
+ * are JSON for the owner's SiteOrigin Studio and the browser writer, never a page.
  */
 async function mailboxRoute(request: Request, env: Env, url: URL): Promise<Response> {
   const writer = writerRoute(request, env, url);
@@ -306,7 +306,7 @@ function writerRoute(request: Request, env: Env, url: URL): Promise<Response> | 
 /**
  * Whether a browser's request to the mailbox came from anywhere but the mailbox origin's own pages. A browser always
  * names the page asking (Origin on a POST or PUT, and Fetch Metadata), so a preview's site code or any other page is
- * refused before its request reaches a mailbox. The owner's Builder sends neither, and proves itself by signature.
+ * refused before its request reaches a mailbox. The owner's SiteOrigin Studio sends neither, and proves itself by signature.
  */
 function mailboxProblem(headers: Headers, own: string): boolean {
   const origin = headers.get('origin');

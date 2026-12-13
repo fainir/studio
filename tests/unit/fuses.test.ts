@@ -115,7 +115,7 @@ describe('checking a packaged app', () => {
 
   // Info.plist is read with macOS's own plutil.
   it.runIf(process.platform === 'darwin')('checks a macOS app’s fuses and the app.asar hash in its Info.plist', async () => {
-    const app = join(dir, 'Builder.app');
+    const app = join(dir, 'SiteOrigin Studio.app');
     const framework = join(app, 'Contents', 'Frameworks', 'Electron Framework.framework');
     mkdirSync(framework, { recursive: true });
     writeFileSync(join(framework, 'Electron Framework'), binary(SHIPPED));
@@ -127,7 +127,10 @@ describe('checking a packaged app', () => {
       const file = join(app, 'Contents', 'Info.plist');
       writeFileSync(
         file,
-        JSON.stringify({ CFBundleName: 'Builder', ElectronAsarIntegrity: { 'Resources/app.asar': { algorithm: 'SHA256', hash } } })
+        JSON.stringify({
+          CFBundleName: 'SiteOrigin Studio',
+          ElectronAsarIntegrity: { 'Resources/app.asar': { algorithm: 'SHA256', hash } }
+        })
       );
       execFileSync('/usr/bin/plutil', ['-convert', 'xml1', file]);
     };

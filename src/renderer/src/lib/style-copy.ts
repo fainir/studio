@@ -484,7 +484,7 @@ function prepare(
   inState: StyleState | undefined,
   inContainer = false
 ): { value: StyleValue; stored: StyleValue } | { error: string } {
-  if (!isStyleValue(v)) return { error: 'The copied value isn’t one the builder can paste.' };
+  if (!isStyleValue(v)) return { error: 'The copied value isn’t one SiteOrigin Studio can paste.' };
   // A hand-edited document can hold a state value the builder never writes, or a container width's.
   if (inState && !isStateStyleProp(property, inState)) return { error: stateStyleError(property, inState)! };
   const containerError = inContainer ? containerStyleError(property) : null;
@@ -704,7 +704,7 @@ export function planStylePaste(
             ? `${destination.kind === 'section' ? `${destination.label}’s ${target.label.toLowerCase()}` : destination.label} has no ${property} of its own.`
             : `${property} belongs to the ${set.label.toLowerCase()} of the component it was copied from, so it goes only onto that part of the same component.`
         );
-      else if (!def && !variable) skip('This version of the builder doesn’t know this style.');
+      else if (!def && !variable) skip('This version of SiteOrigin Studio doesn’t know this style.');
       else if (property === 'customCss') skip('Custom CSS can set several properties at once, so it isn’t pasted. Copy it by hand.');
       // A placement takes spans and Order whatever its design lists: they place it in the box around it. Whether that box
       // is a grid or stack can change with this same paste, and outside one they do nothing. (An element's own set offers them.)

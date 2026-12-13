@@ -1,6 +1,6 @@
 /**
  * The copy each of Foundation's sections declares for a live session's Copy Editor (`copyFields`, docs/themes.md),
- * written out here as it stood when the Builder listed it by hand (#1344, #2191), before the release declared it
+ * written out here as it stood when SiteOrigin Studio listed it by hand (#1344, #2191), before the release declared it
  * (#3805). tests/unit/shipped-copy.test.ts holds both of Foundation's releases to exactly this, so a release that
  * grants a copy editor more or less is a decision someone makes here too.
  */

@@ -118,7 +118,7 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     await deleteOutside(o);
     expect(conflictOf(session, path)).toMatchObject({
       kind: 'canonical',
-      reason: 'Deleted outside SiteOrigin Builder.',
+      reason: 'Deleted outside SiteOrigin Studio.',
       deletedCode: { definitionId: def.id }
     });
     expect(session.state.components[def.id].source).toBe(SOURCE);
@@ -265,7 +265,7 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     writeFileSync(join(o.dir, o.path), '<p>Other</p>\n');
     o.tell(o.path);
     await vi.waitFor(() => expect(conflictOf(o.session, o.path)?.deletedCode).toBeUndefined(), { timeout: 5000, interval: 20 });
-    expect(conflictOf(o.session, o.path)).toMatchObject({ reason: 'Changed outside SiteOrigin Builder.' });
+    expect(conflictOf(o.session, o.path)).toMatchObject({ reason: 'Changed outside SiteOrigin Studio.' });
     expect(o.session.state.components[o.def.id].source).toBe(SOURCE);
     // Deleted again, it is a deleted file again: Keep is refused, and the choices are back.
     unlinkSync(join(o.dir, o.path));
@@ -290,7 +290,7 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     writeFileSync(join(o.dir, o.path), '<p>Other</p>\n');
     const again = await ProjectSession.open(o.dir, 'this-window');
     sessions.push(again);
-    expect(conflictOf(again, o.path)).toMatchObject({ reason: 'Changed outside SiteOrigin Builder.' });
+    expect(conflictOf(again, o.path)).toMatchObject({ reason: 'Changed outside SiteOrigin Studio.' });
     expect(conflictOf(again, o.path)?.deletedCode).toBeUndefined();
     expect(again.state.components[o.def.id].source).toBe(SOURCE);
   });
@@ -307,7 +307,7 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     const again = await ProjectSession.open(o.dir, 'this-window');
     sessions.push(again);
     expect(conflictOf(again, o.path)).toMatchObject({
-      reason: 'Deleted outside SiteOrigin Builder.',
+      reason: 'Deleted outside SiteOrigin Studio.',
       deletedCode: { definitionId: o.def.id }
     });
     expect(await again.resolveConflict(o.path, 'remove')).toEqual({ ok: true });

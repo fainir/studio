@@ -592,7 +592,7 @@ describe('the AI', () => {
   });
 });
 
-describe('Builder’s own hidden windows', () => {
+describe('SiteOrigin Studio’s own hidden windows', () => {
   it('load no integration’s code and send no beacon, and everything else', () => {
     expect(quietRequest('https://cdn.usefathom.com/script.js', 'script')).toBe(true);
     expect(quietRequest('https://cdn.usefathom.com/?h=x', 'image')).toBe(true);

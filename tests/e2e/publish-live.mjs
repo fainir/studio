@@ -12,7 +12,7 @@
 //
 // SITEORIGIN_LIVE_NETLIFY_SIGNIN=1 does the same for Netlify (#3397): one sign-in, which has no scopes, serves both
 // sites, and the Netlify token (of the same account) only deletes what was made. The app cannot revoke a Netlify
-// sign-in: afterwards, remove SiteOrigin Builder from the account's authorized applications in Netlify.
+// sign-in: afterwards, remove SiteOrigin Studio from the account's authorized applications in Netlify.
 //
 // A host without a token is skipped. SITEORIGIN_LIVE_<HOST>_ACCOUNT picks the account (Vercel team ID, Netlify account
 // ID, Cloudflare account ID) when a token reaches several; otherwise the first the app lists is used. Use a test

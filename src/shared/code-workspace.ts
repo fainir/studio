@@ -69,7 +69,7 @@ export function codePathProblem(path: unknown): string | null {
   if (parts.some((part) => part.startsWith('.') || part === 'node_modules'))
     return 'The workspace does not open hidden files or installed packages.';
   if (isAppCodePath(path))
-    return 'SiteOrigin Builder makes the files in src/lib/siteorigin/: edit a code component from its own entry instead.';
+    return 'SiteOrigin Studio makes the files in src/lib/siteorigin/: edit a code component from its own entry instead.';
   if (!codeLanguage(path)) return 'The workspace opens Svelte, JavaScript, TypeScript, CSS and JSON files.';
   return null;
 }

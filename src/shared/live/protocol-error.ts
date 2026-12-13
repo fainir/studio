@@ -24,15 +24,15 @@ export function relayProtocolVersion(message: string): number | null {
 export function versionMismatchMessage(relayMessage: string): string {
   const relay = relayProtocolVersion(relayMessage);
   if (relay !== null && relay < LIVE_PROTOCOL_VERSION)
-    return 'The live session relay runs an older version of live sessions than this copy of SiteOrigin Builder. Try again later, once the relay has been updated.';
+    return 'The live session relay runs an older version of live sessions than this copy of SiteOrigin Studio. Try again later, once the relay has been updated.';
   if (relay !== null && relay > LIVE_PROTOCOL_VERSION)
-    return 'The live session relay runs a newer version of live sessions than this copy of SiteOrigin Builder. Update SiteOrigin Builder, then try again.';
-  return 'The live session relay and this copy of SiteOrigin Builder run different versions of live sessions. Check for an update to SiteOrigin Builder, or try again later.';
+    return 'The live session relay runs a newer version of live sessions than this copy of SiteOrigin Studio. Update SiteOrigin Studio, then try again.';
+  return 'The live session relay and this copy of SiteOrigin Studio run different versions of live sessions. Check for an update to SiteOrigin Studio, or try again later.';
 }
 
 /** What each refusal from the relay tells the author. The relay's own message is for its logs, never the UI. */
 const REFUSALS: Readonly<Record<Exclude<ProtocolErrorCode, 'UNSUPPORTED_VERSION'>, string>> = {
-  INVALID_FRAME: 'The relay could not read a message from SiteOrigin Builder.',
+  INVALID_FRAME: 'The relay could not read a message from SiteOrigin Studio.',
   TOO_LARGE: 'The relay refused a message that was too large.',
   WRONG_STATE: 'The relay could not do that at this point in the live session.',
   AUTH_FAILED: 'The relay could not confirm this connection to the live session.',

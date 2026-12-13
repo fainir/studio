@@ -28,7 +28,7 @@ Launch every analyst in a single message so they run concurrently (`Agent`, `sub
 The analyst brief, filled in per chunk:
 
 ```
-You are one of several analysts drafting release notes for SiteOrigin Builder vX.Y.Z (repo: <abs path>, read-only:
+You are one of several analysts drafting release notes for SiteOrigin Studio vX.Y.Z (repo: <abs path>, read-only:
 do not edit, commit or push). Read <W>/changes/chunk-NN.json: about 40 PRs merged to develop since
 <last tag>, each with title, body, files and closing issues. Also read
 .agents/skills/release/references/release-notes.md: it defines what belongs in the notes and how
@@ -59,7 +59,7 @@ one object. Then reply with five lines at most: counts by kind and the two most 
 When every analysis file exists, launch one editor agent:
 
 ```
-You are the editor for SiteOrigin Builder vX.Y.Z's release notes (repo: <abs path>, read-only except <W>).
+You are the editor for SiteOrigin Studio vX.Y.Z's release notes (repo: <abs path>, read-only except <W>).
 Inputs: every <W>/analysis/chunk-*.json, <W>/changes/direct.json, <W>/changes/summary.json, the
 `## [Unreleased]` section of CHANGELOG.md if present, the top three released sections of CHANGELOG.md
 (calibration), and .agents/skills/release/references/release-notes.md (the rules).
@@ -82,7 +82,7 @@ Reply with the section's bullet counts per section and the intro paragraph.
 Then one more agent, which sees the draft and not the analysts' reasoning:
 
 ```
-Adversarially check the draft release notes in <W>/draft.md for SiteOrigin Builder vX.Y.Z against the code
+Adversarially check the draft release notes in <W>/draft.md for SiteOrigin Studio vX.Y.Z against the code
 (repo: <abs path>, read-only except <W>). The draft was written from PR descriptions; your job is to
 find where it is wrong about the product as it exists at <RELEASE_SHA>.
 
@@ -114,7 +114,7 @@ Under about 60 PRs, skip the editor and verifier agents: run the analysts (or re
 
 With no earlier tag there is nothing to diff against and every PR in the history is "new", so skip collect, the analysts, the editor and the verifier. Write the section yourself:
 
-- The `## [X.Y.Z] - YYYY-MM-DD` heading and an intro paragraph that says what SiteOrigin Builder is and does, from `README.md`'s opening and feature sections, in the register `release-notes.md` sets (concrete, no marketing words).
+- The `## [X.Y.Z] - YYYY-MM-DD` heading and an intro paragraph that says what SiteOrigin Studio is and does, from `README.md`'s opening and feature sections, in the register `release-notes.md` sets (concrete, no marketing words).
 - One `### Features` section of about 10 to 20 lines, grouped by area, each naming a capability a user gets, with no PR references. Draw them from the README's feature list and check each against the code at `RELEASE_SHA`: describe what the release build does, not what the README hoped.
 - Say which platforms the release ships for and how each is signed (macOS signed and notarized; Windows and Linux not yet signed), under `### Other Changes`.
 

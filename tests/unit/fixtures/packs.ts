@@ -11,7 +11,7 @@
  * - `testPack` and `registerBeside` make a small pack of the test's own designs and register it beside the releases,
  *   for a test that needs one in the catalogue (Insert, installing by component ID, a theme switch).
  *
- * A test of the release that fails because Builder, or the release itself, does not yet do something it promises is
+ * A test of the release that fails because SiteOrigin Studio, or the release itself, does not yet do something it promises is
  * written as `it.fails`, under a `// Release gap: …` comment naming what is missing, with only that promise in it: the
  * rest of what the test checked stays in a test that must pass. Once the gap is closed the test fails, and goes back
  * to `it`.
@@ -131,7 +131,7 @@ export const releaseAs = (kind: ReleaseKind): Pick<ThemePack, 'source' | 'signed
  * Another theme, made of Foundation's own sections named in `componentIds` under its identity
  * (`<id>.<componentId>`), each through `change` (to drop or alter what it declares), and reaching the app as `kind`
  * (committed with it by default): for a test that a feature reads what any first-party theme's sections declare, with
- * nothing in the Builder naming the theme. Register it beside the releases (`registerPacks([...listThemes(), pack])`),
+ * nothing in SiteOrigin Studio naming the theme. Register it beside the releases (`registerPacks([...listThemes(), pack])`),
  * and the releases alone again after.
  */
 export function foundationAs(id: string, componentIds: readonly string[], change: (c: ComponentDefinition) => ComponentDefinition = (c) => c, kind: ReleaseKind = 'committed'): ThemePack {

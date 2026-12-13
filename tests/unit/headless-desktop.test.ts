@@ -54,7 +54,7 @@ const IMAGES = {
   filters: [{ name: 'Images', extensions: ['jpg', 'png'] }]
 };
 const OPEN_PROJECT_MAC = {
-  title: 'Open a SiteOrigin Builder project',
+  title: 'Open a SiteOrigin Studio project',
   properties: ['openDirectory', 'openFile'],
   filters: [{ name: 'SiteOrigin project or ZIP file', extensions: ['json', 'zip'] }]
 };

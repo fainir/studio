@@ -146,7 +146,7 @@ describe('a release committed to a checkout that SiteOrigin signed (#5459)', () 
   it('never tells someone to install a theme that would not open a project whose lock records no release', () => {
     registerPacks([]);
     const problem = themePinProblem({ site: { themeId: 'foundation' }, themeLock: { theme: { id: 'foundation', version: '0.1.0' } } });
-    expect(problem).toMatch(/"foundation" 0\.1\.0, .*Open the project in the copy of SiteOrigin Builder it was made with to edit it\.$/);
+    expect(problem).toMatch(/"foundation" 0\.1\.0, .*Open the project in the copy of SiteOrigin Studio it was made with to edit it\.$/);
     expect(problem).not.toMatch(/install/i);
     // Nor one whose lock records a copy by something that is not a release digest, which no download could match.
     const damaged = {
@@ -234,8 +234,8 @@ describe('a release committed to a checkout that SiteOrigin signed (#5459)', () 
   it('offers nothing to download, and says nothing of installing, beside an older or another copy of the committed release', () => {
     const state = madeInCheckout();
     for (const [version, problem] of [
-      ['0.0.9', /needs "foundation" 0\.1\.0 or newer, but this copy of SiteOrigin Builder has 0\.0\.9/],
-      ['0.1.0', /the release with that version this copy of SiteOrigin Builder has is a different copy/]
+      ['0.0.9', /needs "foundation" 0\.1\.0 or newer, but this copy of SiteOrigin Studio has 0\.0\.9/],
+      ['0.1.0', /the release with that version this copy of SiteOrigin Studio has is a different copy/]
     ] as const) {
       registerPacks([{ ...committed(), version, digest: 'c'.repeat(64) }]);
       expect(themePinProblem(state), version).toMatch(problem);

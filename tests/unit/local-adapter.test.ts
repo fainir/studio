@@ -1258,7 +1258,7 @@ describe('capability profiles', () => {
     expect(localModelProfile('other', profiles)).toEqual(DEFAULT_LOCAL_PROFILE);
   });
 
-  it('says a model fine-tuned for Builder takes the short system message, whatever its tool mode (#3862)', () => {
+  it('says a model fine-tuned for SiteOrigin Studio takes the short system message, whatever its tool mode (#3862)', () => {
     expect(DEFAULT_LOCAL_PROFILE.prompt).toBe('full');
     expect(adapter().capabilities().prompt).toBeUndefined();
     const tuned = { ...DEFAULT_LOCAL_PROFILE, prompt: 'minimal' as const };

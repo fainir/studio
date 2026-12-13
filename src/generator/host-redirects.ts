@@ -286,7 +286,7 @@ export function hostRuleMessages(state: ProjectState): string[] {
 }
 
 /**
- * Builder's own files in a web server's target folder (src/main/hosting/web-server.ts), as mod_rewrite patterns
+ * SiteOrigin Studio's own files in a web server's target folder (src/main/hosting/web-server.ts), as mod_rewrite patterns
  * relative to the folder the `.htaccess` is in, which is that folder: the upload record (`.siteorigin-publish.json`)
  * and its `.part` and `.old` at the root, and each file's `.so-part` and `.so-old` beside it in any folder, named with
  * the upload's 16-hex id, with any path info after them (a host with `AcceptPathInfo On` would serve the file for
@@ -297,7 +297,7 @@ export const UPLOAD_TEMP_PATTERN = '(^|/)\\.[^/]+\\.[0-9a-f]{16}\\.so-(part|old)
 
 /**
  * The site's `.htaccess` (see the top of this file), null for a Node.js server: its home page ahead of
- * an `index.php` left in the folder (an old WordPress site's, which Builder never deletes, #2659), its not-found page
+ * an `index.php` left in the folder (an old WordPress site's, which SiteOrigin Studio never deletes, #2659), its not-found page
  * as the 404 error document, under its sub-path when it has one, and a rule for each old address it keeps, in their
  * order. `index.php` stays in the list, so another app's folder below it with only an index.php still opens.
  */

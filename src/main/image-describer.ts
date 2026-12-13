@@ -137,7 +137,7 @@ export function describeTarget(state: ProjectState, dir: string, raw: unknown): 
   };
 }
 
-/** A request's route (#4266): undefined when it names none, null when what it names is no model Builder knows. */
+/** A request's route (#4266): undefined when it names none, null when what it names is no model SiteOrigin Studio knows. */
 export function describeRoute(raw: unknown): DescriberRoute | null | undefined {
   if (raw === undefined) return undefined;
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof DescriberRoute, unknown>>;

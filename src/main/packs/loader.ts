@@ -494,7 +494,7 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
       // development folder the launch named (dev-packs.ts).
       if (source === 'user' && !signed && !reviewed.has(def.source!))
         refuse(
-          `${where} has code of its own, which an installed pack may not bring. Make it a managed component, or reuse a code component SiteOrigin Builder ships, unchanged.`
+          `${where} has code of its own, which an installed pack may not bring. Make it a managed component, or reuse a code component SiteOrigin Studio ships, unchanged.`
         );
       // Reused code under a manifest of the pack's own must take exactly what that manifest declares (a bundled pack's
       // code is held to its manifest when the pack is built; a development build may not have been, so it is here).
@@ -1183,7 +1183,7 @@ export function resolvePacks(found: readonly FoundPack[], bundledIds: readonly s
     else if (!pack.signed && reserved.has(pack.id))
       refuseKept(`"${pack.id}" is the ID of a theme SiteOrigin publishes, so only a release SiteOrigin signed is kept with it.`);
     else if (committed.has(pack.id))
-      refuseKept(`The release of "${pack.id}" committed to this copy of SiteOrigin Builder is used in its place.`);
+      refuseKept(`The release of "${pack.id}" committed to this copy of SiteOrigin Studio is used in its place.`);
     else kept.push(f.loaded!);
   }
   // The app's own packs and the installed ones first, as a launch without development folders loads them.
@@ -1204,7 +1204,7 @@ export function resolvePacks(found: readonly FoundPack[], bundledIds: readonly s
       refused.push({
         dir: f.dir,
         packId: id,
-        reason: `The release of "${id}" committed to this copy of SiteOrigin Builder is used in its place.`
+        reason: `The release of "${id}" committed to this copy of SiteOrigin Studio is used in its place.`
       });
     else if (f.root.source === 'user' && userCount.get(id)! > 1)
       refused.push({ dir: f.dir, packId: id, reason: `More than one installed pack has the ID "${id}". Remove all but one.` });

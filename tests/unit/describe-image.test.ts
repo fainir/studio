@@ -138,7 +138,7 @@ describe('which model describes an image', () => {
     expect(describerPlan(facts({ models: { ...facts().models, openai: 'my-deployment' } }))).toEqual({
       unavailable: 'custom-model',
       message:
-        'Builder can’t tell whether my-deployment can see images, so it can’t describe them with OpenAI. Choose one of the listed OpenAI models in Settings.'
+        'SiteOrigin Studio can’t tell whether my-deployment can see images, so it can’t describe them with OpenAI. Choose one of the listed OpenAI models in Settings.'
     });
     expect(
       describerPlan(facts({ routing: 'automatic', frontier: 'anthropic', models: { ...facts().models, anthropic: 'claude-x' } }))

@@ -296,15 +296,15 @@ await closeHealth();
 
 // ---- A damaged project: every kind of problem at once ----
 const conflictsIn = (s) => [
-  { path: `siteorigin/pages/${pageNamed(s, 'About').id}.json`, reason: 'Changed outside SiteOrigin Builder.', kind: 'canonical' },
+  { path: `siteorigin/pages/${pageNamed(s, 'About').id}.json`, reason: 'Changed outside SiteOrigin Studio.', kind: 'canonical' },
   {
     path: 'siteorigin/components/custom.harbour-lane-testimonial-carousel-with-a-long-name/component.json',
-    reason: 'Changed outside SiteOrigin Builder during an AI run.',
+    reason: 'Changed outside SiteOrigin Studio during an AI run.',
     kind: 'canonical'
   },
   {
     path: 'src/routes/about/+page.svelte',
-    reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.',
+    reason: 'Generated file was edited outside SiteOrigin Studio. Restore it to resume generation.',
     kind: 'generated'
   }
 ];

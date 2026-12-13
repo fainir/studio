@@ -1,4 +1,4 @@
-// SiteOrigin Builder preview bridge.
+// SiteOrigin Studio preview bridge.
 // Injected only into the editor's in-memory development session; never written to project source.
 // It reports selection, geometry and diagnostics and accepts a fixed set of editor commands.
 //

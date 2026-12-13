@@ -1,4 +1,4 @@
-// A second SiteOrigin Builder joining a live session as a Collaborator (#1284), end to end: two real apps against the
+// A second SiteOrigin Studio joining a live session as a Collaborator (#1284), end to end: two real apps against the
 // relay in Cloudflare's local simulator. The host starts a session from Share; the second app, at its Welcome screen,
 // joins through the invite link the host shows and becomes a remote shell over the host's project once the host lets
 // it in and makes it a Collaborator. Its selection shows as an outline on the host's canvas, and its pointer, shown at

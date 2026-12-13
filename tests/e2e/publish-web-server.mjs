@@ -195,7 +195,7 @@ try {
   assert.match(await outcome.getByTestId('publish-backup').innerText(), /The 2 files it replaced were backed up first/);
   assert.notEqual(readFileSync(join(served, 'index.html'), 'utf8'), '<h1>The old site</h1>');
   assert.match(readFileSync(join(served, '.htaccess'), 'utf8'), /ErrorDocument 404/);
-  assert.equal(existsSync(join(served, RECORD)), true, 'Builder keeps its record in the folder');
+  assert.equal(existsSync(join(served, RECORD)), true, 'SiteOrigin Studio keeps its record in the folder');
   const first = digests(served);
   const firstSent = sentFrom(0);
   assert.ok(firstSent.includes('index.html') && firstSent.length > 3, 'the whole website went up');

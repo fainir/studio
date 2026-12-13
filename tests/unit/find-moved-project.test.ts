@@ -252,7 +252,7 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     writeFileSync(join(moved, 'siteorigin.project.json'), JSON.stringify({ ...manifest, schemaVersion: SCHEMA_VERSION + 1 }));
     expect(await c.trustAndOpen(moved, { replaces: original })).toMatchObject({
       ok: false,
-      message: expect.stringContaining('from a newer version of SiteOrigin Builder')
+      message: expect.stringContaining('from a newer version of SiteOrigin Studio')
     });
     expect(c.session).toBeFalsy();
     expect((await listed(root)).map((r) => [r.dir, r.missing])).toEqual([

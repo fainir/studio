@@ -104,7 +104,7 @@ describe('easing grammar', () => {
     expect(parseEasing('cubic-bezier(1.2, 0, 0, 1)', true)).toEqual({ kind: 'curve', points: [1, 0, 0, 1] });
   });
 
-  it('writes CSS’s own keywords as they are, and the Builder’s names and every curve as cubic-bezier()', () => {
+  it('writes CSS’s own keywords as they are, and SiteOrigin Studio’s names and every curve as cubic-bezier()', () => {
     expect(easingCss('ease-in-out')).toBe('ease-in-out');
     expect(easingCss('smooth')).toBe('cubic-bezier(0.2, 0, 0, 1)');
     expect(easingCss('overshoot')).toBe('cubic-bezier(0.34, 1.56, 0.64, 1)');

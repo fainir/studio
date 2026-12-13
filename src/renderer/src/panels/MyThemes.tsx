@@ -1,5 +1,5 @@
 /**
- * Settings → Themes: the themes installed in this copy of SiteOrigin Builder (from the theme catalog, a .sopack file, a
+ * Settings → Themes: the themes installed in this copy of SiteOrigin Studio (from the theme catalog, a .sopack file, a
  * development folder named at launch, or the releases committed to its repository), none at all on a fresh install
  * (#5060), with what each brings and where it came from, the update the theme catalog offers for each and whether it
  * withdrew the release installed (#4997). Installing from a file, removing themes and reloading development themes are
@@ -270,9 +270,9 @@ function DevThemes({ dirs }: { dirs: string[] }) {
               <code>{d}</code>
             </span>
           ))}
-          , as SITEORIGIN_DEV_PACKS named when SiteOrigin Builder started. Their releases may bring code of their own, and one with the ID
-          of a repository release takes its place in projects you make or edit now. A theme installed here keeps its place. After you
-          rebuild a release, reload them here.
+          , as SITEORIGIN_DEV_PACKS named when SiteOrigin Studio started. Their releases may bring code of their own, and one with the ID of
+          a repository release takes its place in projects you make or edit now. A theme installed here keeps its place. After you rebuild a
+          release, reload them here.
         </span>
       </div>
       {refused.length > 0 && (

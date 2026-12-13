@@ -1675,7 +1675,7 @@ export class MailboxStore {
 
   /**
    * Where each of a writer's own submissions is now, for the browser writer to tell its writer the truth: queued for
-   * the owner, received (the owner's Builder acknowledged it, `host_acked_at`), or expired uncollected. Only receipts
+   * the owner, received (the owner's SiteOrigin Studio acknowledged it, `host_acked_at`), or expired uncollected. Only receipts
    * of submissions sent under the asking device's grant and generation are read, by the proof's own identity; any
    * other ID, an upload not yet committed and a receipt already forgotten all answer `unknown` alike, so a device
    * learns nothing of submissions that are not its own. Spends the request's challenge; reads no ciphertext.

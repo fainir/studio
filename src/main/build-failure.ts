@@ -396,7 +396,7 @@ export function readBuildFailure(state: ProjectState, build: BuildReport, ctx: B
 
   const report = (headline: string): string => {
     const head = [
-      `SiteOrigin Builder ${ctx.appVersion ?? 'unknown version'} on ${ctx.platform ?? 'an unknown system'}`,
+      `SiteOrigin Studio ${ctx.appVersion ?? 'unknown version'} on ${ctx.platform ?? 'an unknown system'}`,
       headline,
       page ? `Page: ${pageTitle(page)} (${route})` : route ? `Route: ${route}` : '',
       file ? `File: ${file}${line ? `, line ${line}` : ''}${component ? ` (the “${component}” component)` : ''}` : ''

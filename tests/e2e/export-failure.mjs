@@ -85,7 +85,7 @@ try {
   const report = await text.innerText();
   console.log(`\n--- the technical details ---\n${report}\n---`);
   assert.ok(report.includes(CAUSE), 'the report holds the underlying error');
-  assert.match(report, /SiteOrigin Builder .* on /, 'the report says which app and system it came from');
+  assert.match(report, /SiteOrigin Studio .* on /, 'the report says which app and system it came from');
   assert.match(report, /Build output/, 'the report holds what the build printed');
   assert.ok(!report.includes(WORK) && !report.includes(homedir()), `the report shows no absolute path from this machine:\n${report}`);
   await details.getByRole('button', { name: 'Copy details' }).click();

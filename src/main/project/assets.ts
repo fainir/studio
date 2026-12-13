@@ -1261,7 +1261,7 @@ export async function restoreFontFile(
   const name = record.name.trim() || 'This font';
   if (typeof record.file !== 'string' || !FONT_FILE_RE.test(record.file))
     throw new Error(
-      `${name} has a file name SiteOrigin Builder did not give it, so its file cannot be put back. Add the font again as a font of its own.`
+      `${name} has a file name SiteOrigin Studio did not give it, so its file cannot be put back. Add the font again as a font of its own.`
     );
   if (sha(buf) !== record.hash) throw new Error(`That file is not the one ${name} was made from.`);
   if (await isFile(safeJoin(projectDir, record.file))) return false;
@@ -1692,7 +1692,7 @@ export async function restoreAssetFiles(
   const name = record.name.trim() || (document ? `This ${noun}` : 'This image');
   if (!LIBRARY_FILE.test(record.file))
     throw new Error(
-      `${name} has a file name SiteOrigin Builder did not give it, so it cannot be restored. Choose another ${document ? 'file' : 'image'} instead.`
+      `${name} has a file name SiteOrigin Studio did not give it, so it cannot be restored. Choose another ${document ? 'file' : 'image'} instead.`
     );
   const at = safeJoin(projectDir, record.file);
   const files: PendingFile[] = [];

@@ -556,7 +556,7 @@ describe('checking a full site at the host', () => {
       expect(receiptOk({ ...receipt, digest })).toBe(false);
     const { digest: _digest, ...undigested } = receipt;
     expect(receiptOk(undigested)).toBe(true);
-    // A password-protected static website is checked at the host too, behind the check SiteOrigin Builder builds for
+    // A password-protected static website is checked at the host too, behind the check SiteOrigin Studio builds for
     // Cloudflare (#2619) or the host's own password protection (#2620).
     expect(receiptOk({ ...receipt, mode: 'static', smoke })).toBe(true);
     expect(receiptOk({ ...receipt, mode: 'static', smoke: { ...smoke, status: 'fine' } })).toBe(false);

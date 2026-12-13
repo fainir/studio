@@ -6,15 +6,15 @@ import { DOC_DIR, MANIFEST_FILE } from './project/documents';
 
 /** A folder that is no project, when the author knows nothing about how a project is laid out on disk. */
 export const NOT_A_PROJECT =
-  'That folder is not a SiteOrigin Builder project. Choose the folder the project was saved in, the one named after it when it was created.';
+  'That folder is not a SiteOrigin Studio project. Choose the folder the project was saved in, the one named after it when it was created.';
 
 /** A finished website (exported, or downloaded from its host): what visitors see, not something to edit. */
 export const WEBSITE_FOLDER =
-  'That folder holds an exported website: the finished pages for visitors, which SiteOrigin Builder cannot edit. Open the project it was exported from instead.';
+  'That folder holds an exported website: the finished pages for visitors, which SiteOrigin Studio cannot edit. Open the project it was exported from instead.';
 
 /** A chosen folder that cannot be looked into. */
 export const FOLDER_DENIED =
-  'SiteOrigin Builder does not have permission to look in that folder. Choose the project’s own folder, or give SiteOrigin Builder access to this one and try again.';
+  'SiteOrigin Studio does not have permission to look in that folder. Choose the project’s own folder, or give SiteOrigin Studio access to this one and try again.';
 
 /** How many of a folder's entries are looked through for projects one level down: a chosen home folder is never walked whole. */
 const MAX_CHILDREN = 500;

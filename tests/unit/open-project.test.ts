@@ -116,7 +116,7 @@ describe('opening a received project', () => {
     expect((await new Controller(() => null).open(file)).message).toBe(
       `The project folder ${file} was not found. It may have been moved, renamed or deleted.`
     );
-    for (const m of [r.message, e.message]) expect(m).not.toMatch(/not a SiteOrigin Builder project|Choose a folder/);
+    for (const m of [r.message, e.message]) expect(m).not.toMatch(/not a SiteOrigin Studio project|Choose a folder/);
   });
 
   // #4146: chosen from Open Recent, a listed folder that has gone is found with Find folder…, never said to be gone or
@@ -278,7 +278,7 @@ describe('readManifestSummary', () => {
 });
 
 describe('opening a project ZIP file (#263)', () => {
-  /** An editable project exported as a ZIP file the way Builder exports one: under one `cafe-source/` folder. */
+  /** An editable project exported as a ZIP file the way SiteOrigin Studio exports one: under one `cafe-source/` folder. */
   async function editableZip(name = 'Cafe') {
     const src = tmp('so-zip-src-');
     writeFileSync(join(src, 'siteorigin.project.json'), JSON.stringify({ schemaVersion: 1, projectId: 'p_abc', name }));
@@ -714,7 +714,7 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     await zipDirectory(other, zip);
     const c = new Controller(() => null);
     expect(await c.open(zip, { dropped: true })).toEqual({ ok: false, message: NEITHER_ZIP });
-    expect(NEITHER_ZIP).toMatch(/SiteOrigin Builder project \(its folder or ZIP file\)/);
+    expect(NEITHER_ZIP).toMatch(/SiteOrigin Studio project \(its folder or ZIP file\)/);
     expect(NEITHER_ZIP).toMatch(/new project from a WordPress export/);
     expect(await c.open(zip)).toEqual({ ok: false, message: NOT_A_PROJECT_ZIP });
     expect(dialog.showOpenDialog).not.toHaveBeenCalled();
@@ -808,13 +808,13 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     answer([join(dir, 'cafe.zip')]);
     expect(await c.chooseWordPress()).toEqual({
       ok: false,
-      message: '“cafe.zip” is a SiteOrigin Builder project ZIP file. To open it, choose File › Open Project….'
+      message: '“cafe.zip” is a SiteOrigin Studio project ZIP file. To open it, choose File › Open Project….'
     });
     answer([join(dir, 'cafe.bak')]);
     expect(await c.chooseWordPress()).toEqual({
       ok: false,
       message:
-        '“cafe.bak” is a SiteOrigin Builder project ZIP file. To open it, choose File › Open Project…. Rename it to end in .zip first.'
+        '“cafe.bak” is a SiteOrigin Studio project ZIP file. To open it, choose File › Open Project…. Rename it to end in .zip first.'
     });
     // Welcome has no Assets: Import's pointer there is left out of the refusal (#4201).
     answer([join(dir, 'notes.pdf')]);
@@ -839,7 +839,7 @@ describe('starting a new project from a website folder given to Welcome (#4562)'
     return dir;
   };
 
-  it('answers a website’s folder dropped on Welcome as one to start a project from, never one SiteOrigin Builder exported', async () => {
+  it('answers a website’s folder dropped on Welcome as one to start a project from, never one SiteOrigin Studio exported', async () => {
     const dir = website();
     const c = new Controller(() => null);
     expect(await c.open(dir, { dropped: true })).toEqual({
@@ -855,7 +855,7 @@ describe('starting a new project from a website folder given to Welcome (#4562)'
       ok: false,
       website: { path: untitled, folder: basename(untitled), siteName: null }
     });
-    // A website SiteOrigin Builder exported is said to be one: its project is opened instead.
+    // A website SiteOrigin Studio exported is said to be one: its project is opened instead.
     mkdirSync(join(dir, '_app'));
     expect(await c.open(dir, { dropped: true })).toEqual({ ok: false, message: WEBSITE_FOLDER });
     expect(dialog.showOpenDialog).not.toHaveBeenCalled();
@@ -869,7 +869,7 @@ describe('starting a new project from a website folder given to Welcome (#4562)'
     const cafe = join(holder, 'cafe');
     mkdirSync(cafe);
     writeFileSync(join(cafe, 'siteorigin.project.json'), JSON.stringify({ name: 'Cafe' }));
-    // A website SiteOrigin Builder exported is never offered.
+    // A website SiteOrigin Studio exported is never offered.
     const exported = join(holder, 'build');
     mkdirSync(join(exported, '_app'), { recursive: true });
     writeFileSync(join(exported, 'index.html'), '<p>Built</p>');

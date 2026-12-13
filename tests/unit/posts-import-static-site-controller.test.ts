@@ -229,13 +229,13 @@ describe('importing a plain website’s folder through the controller (#4562)', 
         chmodSync(dir, 0o555);
         expect(await c.checkCreateDestination('Harbour Lane Studio', parent)).toMatchObject({
           about: 'location',
-          message: 'Builder can’t save here. Choose a folder you can write to.'
+          message: 'SiteOrigin Studio can’t save here. Choose a folder you can write to.'
         });
         // One that can't be looked inside can't be shown to be empty: the check fails rather than passing it.
         chmodSync(dir, 0o000);
         expect(await c.checkCreateDestination('Harbour Lane Studio', parent)).toMatchObject({
           about: 'location',
-          message: `Builder can’t look inside ${dir}. Choose another name or folder.`
+          message: `SiteOrigin Studio can’t look inside ${dir}. Choose another name or folder.`
         });
         // Once it can be written again, it passes.
         chmodSync(dir, 0o755);

@@ -4,6 +4,7 @@
  * letter or a digit. Alt is never part of one: Option changes the letter a Mac reports, and Ctrl+Alt is AltGr, which
  * types characters, on many Windows layouts.
  */
+import { APP_NAME } from './app-name';
 
 export interface ShortcutSettings {
   askAi: string;
@@ -206,7 +207,7 @@ function menuKeys(platform: string): Record<string, string> {
     'Mod+Shift+R': 'Force Reload',
     'Mod+0': 'Reset App Zoom'
   };
-  if (platform === 'darwin') return { ...everywhere, 'Mod+Q': 'Quit', 'Mod+H': 'Hide SiteOrigin Builder' };
+  if (platform === 'darwin') return { ...everywhere, 'Mod+Q': 'Quit', 'Mod+H': `Hide ${APP_NAME}` };
   // Windows has no key for Quit; Linux keeps Ctrl+Q for it.
   return { ...everywhere, 'Mod+Shift+I': 'Developer Tools', ...(platform === 'win32' ? {} : { 'Mod+Q': 'Quit' }) };
 }
@@ -238,7 +239,7 @@ export const MAC_SYSTEM_HINT = 'macOS keeps ⇧⌘3 to ⇧⌘6 and ⇧⌘Q for i
  */
 export function shortcutConflict(binding: string, platform: string): string | null {
   const b = normalShortcut(binding);
-  if (!b) return 'That is not a shortcut SiteOrigin Builder can use.';
+  if (!b) return 'That is not a shortcut SiteOrigin Studio can use.';
   const editor = EDITOR[b] ?? (platform === 'darwin' ? undefined : TEXT_KEYS[b]) ?? PLATFORM_TEXT_KEYS[platform]?.[b];
   if (editor) return `It’s already the shortcut for ${editor}.`;
   const menu = menuKeys(platform)[b];

@@ -261,7 +261,7 @@ function elsewhere(href: string): boolean {
 /**
  * Whether an element of head markup waits for the visitor's consent while the site asks for it: every script but
  * structured data and import maps (classic and module scripts, speculation rules, which fetch pages, and any type
- * Builder does not know), links that connect to or fetch from another
+ * SiteOrigin Studio does not know), links that connect to or fetch from another
  * server early (preconnect, dns-prefetch, prefetch, any preload but a stylesheet's or a font's, modulepreload),
  * stylesheets and style or font preloads from another server, which learns the visitor's IP address (see elsewhere),
  * any element with an event handler, and a <noscript> with anything but <meta> in it, so a visitor who says no sends

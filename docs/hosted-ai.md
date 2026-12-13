@@ -1,6 +1,6 @@
 # The free SiteOrigin AI tier: service contract
 
-SiteOrigin Builder targets a hosted, fine-tuned Qwen4-35B-A3B for its free tier. The author needs no API key. This is the proposed contract between Builder (`src/agent/siteorigin.ts`, `src/main/siteorigin-session.ts`) and the service. Before enabling the service, check its model ID, output budget and tool protocol against this document. The app's unit tests and `tests/e2e/ai-hosted.mjs` exercise the contract with a simulated service.
+SiteOrigin Studio targets a hosted, fine-tuned Qwen4-35B-A3B for its free tier. The author needs no API key. This is the proposed contract between SiteOrigin Studio (`src/agent/siteorigin.ts`, `src/main/siteorigin-session.ts`) and the service. Before enabling the service, check its model ID, output budget and tool protocol against this document. The app's unit tests and `tests/e2e/ai-hosted.mjs` exercise the contract with a simulated service.
 
 See the [assistant audit](ai-audit.md) for the local runtime, routing and tool profiles.
 
@@ -20,10 +20,10 @@ See the [assistant audit](ai-audit.md) for the local runtime, routing and tool p
 | Maximum final output | 131,072 tokens, bounded by the space left in the context |
 | Input | Text only (`vision: false`): pictures from tools are left out |
 | Tool calls | Native, streamed, parallel |
-| Prompt profile | `minimal` (the `prompt` capability): the short system message and tool descriptions, for a model fine-tuned on Builder's work |
+| Prompt profile | `minimal` (the `prompt` capability): the short system message and tool descriptions, for a model fine-tuned on SiteOrigin Studio's work |
 | Tool selection | `progressive` with the authorized editor operations available by group |
 
-The [Qwen4-35B-A3B model card](https://huggingface.co/Qwen/Qwen4-35B-A3B) gives the native context size and recommends a separate final response budget for agentic tasks. The service contract uses that budget for the text and tool calls returned to Builder. The server manages any internal reasoning. Builder can ask for less when a long input leaves less room. The base model supports vision, while this service accepts text only.
+The [Qwen4-35B-A3B model card](https://huggingface.co/Qwen/Qwen4-35B-A3B) gives the native context size and recommends a separate final response budget for agentic tasks. The service contract uses that budget for the text and tool calls returned to SiteOrigin Studio. The server manages any internal reasoning. SiteOrigin Studio can ask for less when a long input leaves less room. The base model supports vision, while this service accepts text only.
 
 ## Sessions
 
@@ -67,7 +67,7 @@ Content-Type: application/json
 Accept: text/event-stream
 ```
 
-Builder uses the Chat Completions JSON format. In both directions, `function.arguments` carries JSON text.
+SiteOrigin Studio uses the Chat Completions JSON format. In both directions, `function.arguments` carries JSON text.
 Before applying the [Qwen4 template](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/tokenizer-compat/chat_template.jinja),
 the service must decode this outer layer to an object, including `{}` for a call without fields. Keep
 string-valued fields exactly as supplied, including numeric text and embedded JSON. Tool results remain text.

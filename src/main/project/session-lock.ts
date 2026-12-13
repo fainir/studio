@@ -190,7 +190,7 @@ export async function acquireLock(
     if (!seen) continue; // released meanwhile
     const verdict = strict ? strictLockVerdict(lockPath, seen, instanceId) : judgeLock(lockPath, seen, instanceId, force);
     if (!verdict.stale)
-      return new ProjectLockedError(`This project is already open in SiteOrigin Builder on ${verdict.owner.host}.`, verdict.owner);
+      return new ProjectLockedError(`This project is already open in SiteOrigin Studio on ${verdict.owner.host}.`, verdict.owner);
     const claim = await claimLock(lockPath, verdict.generation, {
       holder: token,
       waitMs: Math.max(0, deadline - performance.now()),
@@ -341,7 +341,7 @@ export async function checkLock(session: LockHost, claimed = !!session.fence?.cl
     session.lockToken = null;
     session.readOnly = {
       reason: seen
-        ? 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.'
+        ? 'Another copy of SiteOrigin Studio took over this project, so it is read-only here. Close and reopen it to edit.'
         : 'This project’s lock was removed, so it is read-only here. Unlock it to edit.',
       canUnlock: true,
       lockToken: seen ? lockGeneration(seen) : NO_LOCK

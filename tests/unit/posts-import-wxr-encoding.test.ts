@@ -97,7 +97,7 @@ describe.each([
 
   it('says so when its declaration names an encoding no reader knows', async () => {
     const note =
-      'The export says its text is written in “x-made-up-8”, an encoding SiteOrigin Builder can’t read, so it was read as UTF-8 and some of its letters may have come out wrong. Check the imported text, or export the site again from WordPress.';
+      'The export says its text is written in “x-made-up-8”, an encoding SiteOrigin Studio can’t read, so it was read as UTF-8 and some of its letters may have come out wrong. Check the imported text, or export the site again from WordPress.';
     // Named whether its bytes happen to be UTF-8 or not: either way, they may not be what it says.
     for (const encoding of ['latin1', 'utf8', 'ascii'] as const) {
       const source = await read(Buffer.from(exportXml('x-made-up-8', encoding === 'ascii' ? 'Cafe' : TITLE), encoding));
@@ -145,7 +145,7 @@ describe('an XML document’s text, in the encoding it says it is written in (#5
     });
     // A name no decoder knows, under a byte order mark, is named too.
     expect(decodeXml(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), xml(' encoding="x-made-up-8"', 'Café')])).note).toMatch(
-      /“x-made-up-8”, an encoding SiteOrigin Builder can’t read, so it was read as UTF-8/
+      /“x-made-up-8”, an encoding SiteOrigin Studio can’t read, so it was read as UTF-8/
     );
   });
 
@@ -223,7 +223,7 @@ describe('an XML document’s text, in the encoding it says it is written in (#5
   it('reads an unknown encoding’s bytes as UTF-8, and names it', () => {
     const { text, note } = decodeXml(xml(' encoding="x-mac-klingon"', 'Café'));
     expect(text).toContain('Café');
-    expect(note).toMatch(/^The export says its text is written in “x-mac-klingon”, an encoding SiteOrigin Builder can’t read/);
+    expect(note).toMatch(/^The export says its text is written in “x-mac-klingon”, an encoding SiteOrigin Studio can’t read/);
   });
 });
 

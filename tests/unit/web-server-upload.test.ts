@@ -1,6 +1,6 @@
 /**
  * Uploading a built site to the author's own web server (#2658), against local SFTP and FTPS servers: the first upload,
- * a changed one sending only what changed, resuming after a dropped connection, deletion limited to Builder's record,
+ * a changed one sending only what changed, resuming after a dropped connection, deletion limited to SiteOrigin Studio's record,
  * the host key and certificate checks, and plain FTP refused.
  */
 import { createHash } from 'node:crypto';
@@ -231,14 +231,14 @@ describe.each(protocols)('uploading a site over $server', ({ protocol, start }) 
     mkdirSync(served(host), { recursive: true });
     for (const p of others) {
       mkdirSync(join(served(host), p, '..'), { recursive: true });
-      writeFileSync(join(served(host), p), `not Builder's: ${p}`);
+      writeFileSync(join(served(host), p), `not SiteOrigin Studio's: ${p}`);
     }
     await upload(host, build(v1));
     const { 'about/index.html': _gone, ...v2 } = v1;
     const result = await upload(host, build(v2));
     expect(result).toEqual({ uploaded: 0, unchanged: 2, deleted: 1, kept: [] });
     expect(existsSync(join(served(host), 'about/index.html'))).toBe(false);
-    for (const p of others) expect(readFileSync(join(served(host), p), 'utf8')).toBe(`not Builder's: ${p}`);
+    for (const p of others) expect(readFileSync(join(served(host), p), 'utf8')).toBe(`not SiteOrigin Studio's: ${p}`);
     expect(Object.keys(record(host).files).sort()).toEqual(['assets/site.css', 'index.html']);
   });
 
@@ -469,8 +469,8 @@ describe.runIf(FTPS_HOST_AVAILABLE)('a first publish into folders that aren’t 
     expect((await publish()).uploaded).toBe(1);
     expect(readdirSync(join(host.root, 'public_html')).filter((n) => n.startsWith('siteorigin-write-test-'))).toEqual([]);
     // A test file a dropped connection left there goes with the next publish.
-    writeFileSync(join(host.root, 'public_html/siteorigin-write-test-0123456789abcdef'), 'SiteOrigin Builder checked');
-    // One with other bytes is not Builder's, whatever its name.
+    writeFileSync(join(host.root, 'public_html/siteorigin-write-test-0123456789abcdef'), 'SiteOrigin Studio checked');
+    // One with other bytes is not SiteOrigin Studio's, whatever its name.
     writeFileSync(join(host.root, 'public_html/siteorigin-write-test-fedcba9876543210'), 'mine');
     await publish();
     expect(readdirSync(join(host.root, 'public_html')).sort()).toEqual([
@@ -800,7 +800,7 @@ describe('the upload against a folder in memory', () => {
     expect(m.removed).not.toContain('docs/guide.html');
   });
 
-  it('refuses a build that uses a name Builder keeps for itself anywhere in a path', async () => {
+  it('refuses a build that uses a name SiteOrigin Studio keeps for itself anywhere in a path', async () => {
     const m = memoryFolder();
     for (const path of [`${PUBLISH_RECORD}.part/page.html`, 'about/.index.html.0123456789abcdef.so-part', PUBLISH_RECORD]) {
       const e = (await run(m.remote, build({ [path]: 'x' })).catch((x: unknown) => x)) as WebServerError;
@@ -1310,7 +1310,7 @@ describe('inParallel (#3290)', () => {
 
 /**
  * A full site's build going to a Node.js app already set up in cPanel's Setup Node.js App (#3339): into the app's folder
- * as any upload goes, never making that folder, then the app asked to restart by its restart file, once Builder's
+ * as any upload goes, never making that folder, then the app asked to restart by its restart file, once SiteOrigin Studio's
  * record of the files is final. What cPanel keeps in the folder is left alone.
  */
 describe('a Node.js app’s folder', () => {
@@ -1352,7 +1352,7 @@ describe('a Node.js app’s folder', () => {
 
   it('puts the build in the app’s folder, then asks the app to restart, after its record is final', async () => {
     const m = appFolder();
-    // Builder's record as it is when the restart file is written: every file of the build, and no upload under way.
+    // SiteOrigin Studio's record as it is when the restart file is written: every file of the build, and no upload under way.
     let recordAtRestart: { files: Record<string, unknown>; pending?: unknown } | null = null;
     await send(
       {
@@ -1387,7 +1387,7 @@ describe('a Node.js app’s folder', () => {
     expect(restart).toBe(m.requests.length - 1);
     expect(m.requests.lastIndexOf(`rename ${at(PUBLISH_RECORD)}`)).toBeLessThan(restart);
     expect(m.requests.findLastIndex((r) => r.startsWith('rename ') && !r.endsWith(PUBLISH_RECORD))).toBeLessThan(restart);
-    // Never Builder's: its record lists the build alone.
+    // Never SiteOrigin Studio's: its record lists the build alone.
     expect(Object.keys(JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()).files)).not.toContain(NODE_APP_RESTART_FILE);
   });
 
@@ -1415,7 +1415,7 @@ describe('a Node.js app’s folder', () => {
     const wrote = m.requests.indexOf(`write ${releaseFile}`);
     expect(wrote).toBeGreaterThan(m.requests.lastIndexOf(`rename ${at(PUBLISH_RECORD)}`));
     expect(m.requests.indexOf(`write ${restartFile}`)).toBe(wrote + 1);
-    // Never Builder's file of the build: its record lists the build alone.
+    // Never SiteOrigin Studio's file of the build: its record lists the build alone.
     expect(Object.keys(JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()).files)).not.toContain(NODE_APP_RELEASE_FILE);
 
     // Again with nothing changed: the record names the new publish, then its release, with the same key.
@@ -1630,7 +1630,7 @@ describe('a Node.js app’s folder', () => {
     const e = (await send(failing, appBuild()).catch((x: unknown) => x)) as WebServerError;
     expect(connections).toBe(2);
     expect(e).toMatchObject({ code: 'failed', step: 'restart', live: true });
-    expect(e.message).toMatch(/^The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart \(.*Failure/);
+    expect(e.message).toMatch(/^The new version is on the server, but SiteOrigin Studio couldn’t ask the app to restart \(.*Failure/);
   });
 
   it('says the new version is on the server when the app can’t be asked to restart', async () => {
@@ -1640,7 +1640,7 @@ describe('a Node.js app’s folder', () => {
     expect(e).toBeInstanceOf(WebServerError);
     expect(e).toMatchObject({ code: 'failed', step: 'restart', live: true });
     expect(e.message).toMatch(
-      /^The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart \(tmp in the app’s folder is not a plain folder\).*restart the app in cPanel’s Setup Node\.js App\.$/
+      /^The new version is on the server, but SiteOrigin Studio couldn’t ask the app to restart \(tmp in the app’s folder is not a plain folder\).*restart the app in cPanel’s Setup Node\.js App\.$/
     );
     expect(m.files.get(at('prerendered/index.html'))?.bytes.toString()).toBe('<h1>Home</h1>');
 
@@ -1689,7 +1689,7 @@ describe('a Node.js app’s folder', () => {
     expect(looked).toMatchObject({ code: 'not-found', message: appFolderMissingMessage(APP) });
     expect(m.requests.filter((r) => /^(write|mkdir|rename|remove) /.test(r))).toEqual([]);
     expect(looked.message).toBe(
-      'SiteOrigin Builder can’t open the app’s folder apps/books with this connection. Check it is the Application root cPanel’s Setup Node.js App shows for the app. An FTP account limited to one folder can’t reach an app outside that folder: sign in with your cPanel account’s own user name instead.'
+      'SiteOrigin Studio can’t open the app’s folder apps/books with this connection. Check it is the Application root cPanel’s Setup Node.js App shows for the app. An FTP account limited to one folder can’t reach an app outside that folder: sign in with your cPanel account’s own user name instead.'
     );
 
     // Not made either below a folder that is there, where a static site's folder would be.
@@ -1814,7 +1814,7 @@ describe('a Node.js app’s folder', () => {
     expect(e).toBeInstanceOf(ExistingSiteError);
     expect(e.found).toEqual(['package.json']);
     expect(e.message).toBe(
-      'The app’s folder apps/books on the server already holds an app of its own (package.json), so nothing was uploaded. Replace it to publish there: Builder backs up the files it replaces first, and leaves the rest of the folder as it is.'
+      'The app’s folder apps/books on the server already holds an app of its own (package.json), so nothing was uploaded. Replace it to publish there: SiteOrigin Studio backs up the files it replaces first, and leaves the rest of the folder as it is.'
     );
     expect(own.files.has(restartFile)).toBe(false);
     // At the author's word: its package.json backed up and replaced, its own files left as they are.

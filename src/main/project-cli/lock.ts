@@ -45,7 +45,7 @@ async function readOwnLock(path: string): Promise<LockSeen | null> {
 }
 
 const lockedMessage = (host: string) =>
-  `The project is open in SiteOrigin Builder or being changed by another command on ${host}, so nothing was changed. Close it there, then try again.`;
+  `The project is open in SiteOrigin Studio or being changed by another command on ${host}, so nothing was changed. Close it there, then try again.`;
 
 /** A lock this process holds, with its generation's claim. */
 interface Held {

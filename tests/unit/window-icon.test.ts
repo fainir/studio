@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { aboutIcon, windowIcon } from '../../src/main/window-icon';
 
 const here = join('/app', 'out', 'main');
-const resourcesPath = join('/opt', 'SiteOrigin Builder', 'resources');
+const resourcesPath = join('/opt', 'SiteOrigin Studio', 'resources');
 const devIcon = join('/app', 'build', 'icon-flat.png');
 const shippedIcon = join(resourcesPath, 'icon.png');
 const all = () => true;

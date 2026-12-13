@@ -8,9 +8,9 @@ import { TEXT_LIMITS } from '../../src/shared/text-limits';
 import { blockRuns, cleanRichText, normalizeRun, runText } from '../../src/shared/editorial/runs';
 
 /**
- * What the owner's Builder takes from a prose page or a page's copy (engine/editorial-pages.ts applies them, and
+ * What the owner's SiteOrigin Studio takes from a prose page or a page's copy (engine/editorial-pages.ts applies them, and
  * engine/copy-editor.ts holds a page's copy to a Copy Editor's rules), held here so the writer says what will not go
- * before it is sealed, rather than the owner finding a proposal that cannot be applied. The owner's Builder still checks
+ * before it is sealed, rather than the owner finding a proposal that cannot be applied. The owner's SiteOrigin Studio still checks
  * everything against the project as it is then; these are the rules a draft can be held to without the project.
  */
 
@@ -81,10 +81,10 @@ export function pageTextProblem(blocks: EditorialRichText, options: { sectionHea
 // Prose pages
 // ---------------------------------------------------------------------------
 
-/** What a new prose page's suggested address becomes: `/` for none, which leaves the address to the owner's Builder. */
+/** What a new prose page's suggested address becomes: `/` for none, which leaves the address to the owner's SiteOrigin Studio. */
 export const suggestedRoute = (typed: string): string => (typed.trim() ? normalizeRoute(typed) : '/');
 
-/** Why a suggested address cannot be one, or null. Whether it is free is the owner's Builder's to say. */
+/** Why a suggested address cannot be one, or null. Whether it is free is for the owner's copy of SiteOrigin Studio to say. */
 export function routeProblem(route: string): string | null {
   if (route === '/') return null;
   // The protocol's own pattern (briefs.ts ROUTE_HINT_SCHEMA): plain lowercase letters, digits and hyphens.
@@ -203,7 +203,7 @@ export function richFixtures(blocks: EditorialRichText): unknown[] {
 export const runLinks = (run: EditorialRun): unknown[] => normalizeRun(run).flatMap((s) => (s.link && visible(s.text) ? [s.link] : []));
 
 /**
- * Why a field of a worksheet cannot take `value`, or null: what the owner's Builder holds a page's copy to. Copy on
+ * Why a field of a worksheet cannot take `value`, or null: what the owner's SiteOrigin Studio holds a page's copy to. Copy on
  * the page (an element's words, a component's, a list item's) is reworded, never cleared; rich text keeps its links,
  * headings, quotes and checklists; a picture is replaced, keeping its description and whether it is decorative; a
  * cell keeps its links and its length, and a column keeps a name. The page's search text may be left blank.

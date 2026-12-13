@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { aiChanging, aiRunning, projectBlock, readOnlyBlock } from '../../src/renderer/src/lib/blocked';
 
-const reason = 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.';
+const reason = 'Another copy of SiteOrigin Studio took over this project, so it is read-only here. Close and reopen it to edit.';
 
 describe('blocked notes', () => {
   it('says a read-only project in the session’s own words, with nothing added', () => {

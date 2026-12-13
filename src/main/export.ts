@@ -469,10 +469,10 @@ export async function exportedSourcesProblem(dir: string, state: ProjectState, v
     const code = mine?.converter ? await readSettingsFile(join(dir, 'siteorigin', 'sources', d, CONVERTER_FILE)) : null;
     const sameCode = code !== UNREADABLE && code === (mine?.converter?.code ?? null);
     if (disk !== UNREADABLE && same(disk, mine && storedSourceDoc(mine)) && !sameCode && isSourceId(d))
-      return `${converterDocPath(d)} was changed outside SiteOrigin Builder. Open the project again to load it, or put it back, then export again.`;
+      return `${converterDocPath(d)} was changed outside SiteOrigin Studio. Open the project again to load it, or put it back, then export again.`;
     if (disk !== UNREADABLE && same(disk, mine && storedSourceDoc(mine)) && sameCode) continue;
     // Named only when it is a source's own name: a folder may be called anything, a credential included.
-    return `${isSourceId(d) ? sourceDocPath(d) : 'An external source’s settings'} ${isSourceId(d) ? 'was' : 'were'} changed outside SiteOrigin Builder. Open the project again to load ${isSourceId(d) ? 'it' : 'them'}, or put ${isSourceId(d) ? 'it' : 'them'} back, then export again.`;
+    return `${isSourceId(d) ? sourceDocPath(d) : 'An external source’s settings'} ${isSourceId(d) ? 'was' : 'were'} changed outside SiteOrigin Studio. Open the project again to load ${isSourceId(d) ? 'it' : 'them'}, or put ${isSourceId(d) ? 'it' : 'them'} back, then export again.`;
   }
   if (holdsSecretValue(JSON.stringify(held), values))
     return 'An external source’s settings hold one of your secrets. Take it out of the source’s settings, then export again.';
@@ -1144,7 +1144,7 @@ export function heldEditSourcesNote(state: ProjectState, files: readonly string[
       )
     )
   ].sort((a, b) => a.localeCompare(b));
-  return `The originals of cropped or rotated images are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Builder puts them back.`;
+  return `The originals of cropped or rotated images are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Studio puts them back.`;
 }
 
 /** The export's notes on cropped or turned pictures (#1932) whose sources are not in the staged editable project: they can't be cropped again or restored there. */
@@ -1170,7 +1170,7 @@ export function heldDraftAssetsNote(state: ProjectState, files: readonly string[
   if (!files.length) return null;
   const byFile = assetsByFile(state);
   const names = [...new Set(files.map((f) => byFile.get(f)?.name ?? basename(f)))].sort((a, b) => a.localeCompare(b));
-  return `Files only drafts use are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Builder puts them back.`;
+  return `Files only drafts use are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Studio puts them back.`;
 }
 
 export interface MissingInExport {
@@ -1703,7 +1703,7 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState, di
 /**
  * The staged RSS feeds' enclosures (#2207), the site's and each collection's, with each library recording's size as the website ships it, after
  * cleanWebsiteMedia: a recording cleaned of what recorded it is smaller than the library says, and a podcast app reads
- * the size the feed gives. Only a feed SiteOrigin Builder wrote, as it wrote it (its generated-manifest.json hash), is
+ * the size the feed gives. Only a feed SiteOrigin Studio wrote, as it wrote it (its generated-manifest.json hash), is
  * changed, and the manifest then lists it as the copy has it, so the copy reopens without conflicts.
  */
 export async function shipFeedSizes(dir: string, state: ProjectState): Promise<void> {
@@ -2110,8 +2110,8 @@ function replacedServerHook(dir: string): boolean {
  * Leave the drafts out of a staged copy of the project. The generated files become the published site's: a draft has
  * no page file and no old address leading to it, links to drafts are left unlinked, and the layout, styles and sitemap
  * carry no trace of them. generated-manifest.json then lists what the copy has, so it reopens without conflicts and
- * SiteOrigin Builder writes the drafts' files back. The canonical documents keep every page, so the drafts are still
- * there to edit. Only files the manifest says SiteOrigin Builder generated are touched. With `live`, the generated files
+ * SiteOrigin Studio writes the drafts' files back. The canonical documents keep every page, so the drafts are still
+ * there to edit. Only files the manifest says SiteOrigin Studio generated are touched. With `live`, the generated files
  * of `state` become those of `live` instead (a publication's state, which leaves out more, #1154). With `drafts`, each
  * generated file the drafts make or add to is put there with the text it has with them (by path), for
  * draftOnlyAssetFiles.
@@ -2164,7 +2164,7 @@ export async function restageGenerated(dir: string, path: string, content: strin
 
 /**
  * Make a staged copy's generated files, made as `full`, those of `published` instead: only files its manifest says
- * SiteOrigin Builder generated, listed there again as they are written (leaveOutDrafts).
+ * SiteOrigin Studio generated, listed there again as they are written (leaveOutDrafts).
  */
 async function regenerateStaged(dir: string, full: Map<string, string>, published: Map<string, string>, drafts?: Map<string, string>) {
   const manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as {
@@ -2236,7 +2236,7 @@ export async function leaveOutOwnPages(dir: string, website: ProjectState): Prom
  * own source, the generated file a theme's code is written to, and the copy of a contact form's code that declares
  * its WebMCP tool. Each is cleaned as the copy holds it, after leaveOutDrafts, so what the generator added (link
  * relationships, the form's tool) stays. A generated file is then listed in generated-manifest.json as it is cleaned,
- * so the copy reopens without conflicts and SiteOrigin Builder writes the markers back from the canonical documents;
+ * so the copy reopens without conflicts and SiteOrigin Studio writes the markers back from the canonical documents;
  * a project component's own source is its canonical code, so the copy keeps no markers there. The editable project
  * keeps all of them.
  */
@@ -2396,7 +2396,7 @@ const ROUTE_MODULE = /^\+(?:page|layout|server)(?:@[^.]*)?(?:\.server)?\.(?:svel
  * A file of the author's own at an address the website keeps back from a draft but answers at with a page of its own
  * (withheldRoutes' `answered`: an old address kept working there, say), in the staged copy `dir`: a copy of the page in
  * static/, or a route module beside or around the generated page there (a layout, a load, an endpoint) that
- * generated-manifest.json does not list as SiteOrigin Builder's. Built with the website's page, it would publish what
+ * generated-manifest.json does not list as SiteOrigin Studio's. Built with the website's page, it would publish what
  * the author kept back. Null when there is none.
  */
 export async function answeredAddressFile(
@@ -2433,7 +2433,7 @@ export function draftSourceNotes(state: ProjectState): string[] {
   ];
   if (!names.length) return [];
   const notes = [
-    `${names.length === 1 ? `The draft ${names[0]} is` : `The drafts ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} are`} kept in the project to edit in SiteOrigin Builder, and left out of its website build.`
+    `${names.length === 1 ? `The draft ${names[0]} is` : `The drafts ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} are`} kept in the project to edit in SiteOrigin Studio, and left out of its website build.`
   ];
   if (draftLinks.length)
     notes.push(
@@ -2585,7 +2585,7 @@ export async function projectInventory(
 /**
  * Puts the staged project's vercel.json (its redirect and caching rules for Vercel, the redirects already without the
  * drafts) at the root of the built website, where Vercel reads it when that folder is deployed: in every website export
- * (#3101), and in a publish straight to Vercel (`provider`), never to another host. Only the one SiteOrigin Builder
+ * (#3101), and in a publish straight to Vercel (`provider`), never to another host. Only the one SiteOrigin Studio
  * generated goes (a vercel.json of the author's own beside package.json configures their project, not the website). A
  * file of the author's own already in the website (from static/) is never replaced: the reason the export stops is
  * returned.
@@ -2605,7 +2605,7 @@ export async function deliverVercelConfig(
     const there = join(out, VERCEL_CONFIG_FILE);
     if (existsSync(there) && tunesCachingOnly(made)) return null;
     if (existsSync(there))
-      return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then publish again.`;
+      return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Studio writes for Vercel. Delete or rename it, then publish again.`;
     await fs.writeFile(there, made);
     return null;
   }
@@ -2625,7 +2625,7 @@ export async function deliverVercelConfig(
   // One of the author's own (from static/) takes the place of a vercel.json that only tunes caching.
   if (existsSync(there) && tunesCachingOnly(config.toString('utf8'))) return null;
   if (existsSync(there))
-    return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then export again.`;
+    return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Studio writes for Vercel. Delete or rename it, then export again.`;
   await fs.writeFile(there, config);
   return null;
 }
@@ -2655,7 +2655,7 @@ export async function hostRulesStop(project: string, live: ProjectState, provide
     staged !== null &&
     (Object.hasOwn(manifest.files ?? {}, file) || (Object.hasOwn(manifest.pending ?? {}, file) && manifest.pending![file] === sha(staged)));
   if (ours) return null;
-  return `The website has its own ${file}, which would take the place of the redirect rules SiteOrigin Builder writes for ${host}, so nothing was published. ${provider === 'web-server' ? 'Delete or rename it (moving the lines you need into the host’s own settings)' : 'Delete or rename it'}, then publish again.`;
+  return `The website has its own ${file}, which would take the place of the redirect rules SiteOrigin Studio writes for ${host}, so nothing was published. ${provider === 'web-server' ? 'Delete or rename it (moving the lines you need into the host’s own settings)' : 'Delete or rename it'}, then publish again.`;
 }
 
 /** Where an exported project's sync script is (#680), and the package script that runs it. */
@@ -2805,7 +2805,7 @@ function namesAnywhere(value: unknown, name: string): boolean {
 /**
  * Name an editable project handed over after its site as it is called now (#2755), so a project reused for another
  * client and renamed carries nothing of the first one's name in its own files: siteorigin.project.json's name, and
- * package.json's with its lockfile's while they still have the name SiteOrigin Builder gave them. A package name of
+ * package.json's with its lockfile's while they still have the name SiteOrigin Studio gave them. A package name of
  * the developer's own stays, the lockfile following it, and the record of the app's goes. The author's own name for
  * the working copy is theirs alone, as a publication leaves it out. The name the Business starter wrote its sample
  * text with is kept only while the project handed on still names it (in anything but the private brief and to-do
@@ -2907,7 +2907,7 @@ export const SAMPLE_PICTURES_NOTICE_FILE = 'SAMPLE-PICTURES-NOTICE.md';
 /** What it says: true of every first-party theme's pictures, because the loader takes no other licence for them. */
 export const SAMPLE_PICTURES_NOTICE = `# Sample pictures
 
-The sample pictures in this project that came with SiteOrigin Builder's themes are original, fictional, AI-generated images. They do not depict real people or real places.
+The sample pictures in this project that came with SiteOrigin Studio's themes are original, fictional, AI-generated images. They do not depict real people or real places.
 
 They are dedicated to the public domain under CC0 1.0 Universal (${BUNDLED_SAMPLE_LICENSE}): https://creativecommons.org/publicdomain/zero/1.0/. Anyone may copy, change, publish and use them for any purpose, without asking permission or giving credit.
 `;
@@ -3000,7 +3000,7 @@ export function stockPhotoCredits(photos: readonly AssetRecord[]): string {
   });
   return `# Stock photo credits
 
-These photos were added with SiteOrigin Builder's stock photo search, from Openverse (https://openverse.org). Each was offered free to use: dedicated to the public domain under CC0 1.0, or marked with the Public Domain Mark 1.0 as free of known copyright restrictions. Neither asks for credit. The credits are kept here as a record, and as a courtesy to the people who made them.
+These photos were added with SiteOrigin Studio's stock photo search, from Openverse (https://openverse.org). Each was offered free to use: dedicated to the public domain under CC0 1.0, or marked with the Public Domain Mark 1.0 as free of known copyright restrictions. Neither asks for credit. The credits are kept here as a record, and as a courtesy to the people who made them.
 
 ${lines.join('\n')}
 `;
@@ -3075,9 +3075,9 @@ export async function listFiles(dir: string, base = ''): Promise<string[]> {
   return out;
 }
 
-const README_INTRO = 'This website was created with [SiteOrigin Builder](https://siteorigin.com).';
+const README_INTRO = 'This website was created with [SiteOrigin Studio](https://siteorigin.com).';
 
-/** The command that adds `host`'s build tools at the versions SiteOrigin Builder adds them at (#3823). */
+/** The command that adds `host`'s build tools at the versions SiteOrigin Studio adds them at (#3823). */
 const hostToolsInstall = (host: HostToolsHost) =>
   `npm install --save-dev --save-exact ${Object.entries(HOST_TOOL_VERSIONS[host] as Record<string, string>)
     .map(([name, version]) => `${name}@${version}`)
@@ -3085,10 +3085,10 @@ const hostToolsInstall = (host: HostToolsHost) =>
 
 /**
  * What a site with a server needs for each host's build (#3820): that host's adapter in package.json, which SiteOrigin
- * Builder adds before its first build for that host, and which a build elsewhere adds the same way. A new project has
+ * Studio adds before its first build for that host, and which a build elsewhere adds the same way. A new project has
  * none of them (#3823).
  */
-const HOST_TOOLS_NOTE = `Each host's build needs that host's SvelteKit adapter in \`package.json\`, which a new project doesn't have. SiteOrigin Builder adds it the first time the site is published to that host; to build for a host whose adapter is not listed there yet, add it first and commit \`package.json\` and \`package-lock.json\`: \`${hostToolsInstall('vercel')}\` for Vercel, \`${hostToolsInstall('netlify')}\` for Netlify, or \`${hostToolsInstall('cloudflare')}\` for Cloudflare.`;
+const HOST_TOOLS_NOTE = `Each host's build needs that host's SvelteKit adapter in \`package.json\`, which a new project doesn't have. SiteOrigin Studio adds it the first time the site is published to that host; to build for a host whose adapter is not listed there yet, add it first and commit \`package.json\` and \`package-lock.json\`: \`${hostToolsInstall('vercel')}\` for Vercel, \`${hostToolsInstall('netlify')}\` for Netlify, or \`${hostToolsInstall('cloudflare')}\` for Cloudflare.`;
 
 /** The import steps of each host that builds a website from its Git repository, which the starter's vite.config.js tells apart. */
 const hostedBuilds = (node: boolean) => `### When a host builds from the repository
@@ -3108,13 +3108,13 @@ ${hostedBuilds(false)}
 `;
 
 /** How it says a website built as a Node.js server is (shared/deploy-target.ts). */
-const NODE_DEPLOYING = `The website is built as a Node.js server with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node), chosen under Deployment in SiteOrigin Builder's Site settings and read from \`src/lib/siteorigin/paths.json\`. Its content pages are prerendered. The server answers live pages, the site's own API endpoints (\`src/routes/**/+server.js\` or \`.ts\`), and each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301), or a temporary one (302), to where it leads now, keeping the query of a move within the site unless the redirect names its own, so the host needs no redirect rules. Start it on any host with Node.js 22.17 or newer:
+const NODE_DEPLOYING = `The website is built as a Node.js server with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node), chosen under Deployment in SiteOrigin Studio's Site settings and read from \`src/lib/siteorigin/paths.json\`. Its content pages are prerendered. The server answers live pages, the site's own API endpoints (\`src/routes/**/+server.js\` or \`.ts\`), and each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301), or a temporary one (302), to where it leads now, keeping the query of a move within the site unless the redirect names its own, so the host needs no redirect rules. Start it on any host with Node.js 22.17 or newer:
 
 \`\`\`sh
 node build/index.js
 \`\`\`
 
-It listens on port 3000 unless \`PORT\` names another. Set \`ORIGIN\` to the address it is published at, and set the environment variables its endpoints read (declared in \`src/env.js\`) on the host. The \`.env\` file SiteOrigin Builder keeps their local values in is never exported.
+It listens on port 3000 unless \`PORT\` names another. Set \`ORIGIN\` to the address it is published at, and set the environment variables its endpoints read (declared in \`src/env.js\`) on the host. The \`.env\` file SiteOrigin Studio keeps their local values in is never exported.
 
 ### Building for Vercel, Netlify or Cloudflare
 
@@ -3130,9 +3130,9 @@ In Windows PowerShell, set it first (\`$env:SITEORIGIN_ADAPTER = "vercel"\`) and
 
 ### Serving prebuilt and live pages
 
-The same routes are prebuilt on every host. Cloudflare Workers serves matching [static assets](https://developers.cloudflare.com/workers/static-assets/) first. Vercel uses [Build Output routes](https://vercel.com/docs/build-output-api/configuration) to reach prebuilt files. Builder supplies the site's baseline headers for both. Keep custom headers needed on prebuilt files in the host configuration too. A server load's \`setHeaders\` only applies when the server runs.
+The same routes are prebuilt on every host. Cloudflare Workers serves matching [static assets](https://developers.cloudflare.com/workers/static-assets/) first. Vercel uses [Build Output routes](https://vercel.com/docs/build-output-api/configuration) to reach prebuilt files. SiteOrigin Studio supplies the site's baseline headers for both. Keep custom headers needed on prebuilt files in the host configuration too. A server load's \`setHeaders\` only applies when the server runs.
 
-Only share a cached server response when it is identical for every visitor. Keep personal data, responses that set cookies, live searches and errors out of shared caches. Builder leaves that decision to the route author.
+Only share a cached server response when it is identical for every visitor. Keep personal data, responses that set cookies, live searches and errors out of shared caches. SiteOrigin Studio leaves that decision to the route author.
 
 - [Vercel](https://vercel.com/docs/caching/cache-control-headers) supports \`Vercel-CDN-Cache-Control\` on function responses.
 - [Cloudflare](https://developers.cloudflare.com/workers/runtime-apis/cache/) lets a Worker use the Cache API. Include a deploy version in custom cache keys or purge them when publishing.
@@ -3168,7 +3168,7 @@ export function isGeneratedReadme(text: string): boolean {
   // The installed theme it names is whatever the project used when it was written, installed here or not: read back
   // from the section, which is the app's only when it says exactly what the app would for that theme.
   const named = normalized.match(
-    /\n## Editing in SiteOrigin Builder\n\nThis project uses the installed theme (.+) \(`([^`\n]+)`\) ([^\s,]+), /
+    /\n## Editing in SiteOrigin Studio\n\nThis project uses the installed theme (.+) \(`([^`\n]+)`\) ([^\s,]+), /
   );
   const theme = named ? { name: named[1], id: named[2], version: named[3] } : null;
   return notices
@@ -3188,42 +3188,42 @@ export function isGeneratedReadme(text: string): boolean {
     .includes(normalized);
 }
 
-/** What a README says about the installed theme its project needs to be edited in SiteOrigin Builder (#1477). */
+/** What a README says about the installed theme its project needs to be edited in SiteOrigin Studio (#1477). */
 function installedThemeSection(theme: { id: string; name: string; version: string }): string {
-  return `## Editing in SiteOrigin Builder
+  return `## Editing in SiteOrigin Studio
 
-This project uses the installed theme ${theme.name} (\`${theme.id}\`) ${theme.version}, which SiteOrigin Builder needs to edit the project. Install that theme first: the same copy of ${theme.version} the project was made with, then open the project. Ask whoever sent you the project for the theme pack. Without it, SiteOrigin Builder opens the project read-only, and offers to download ${theme.version} or to update the project to a newer release that is installed. Running and building the project with the commands above does not need the theme.
+This project uses the installed theme ${theme.name} (\`${theme.id}\`) ${theme.version}, which SiteOrigin Studio needs to edit the project. Install that theme first: the same copy of ${theme.version} the project was made with, then open the project. Ask whoever sent you the project for the theme pack. Without it, SiteOrigin Studio opens the project read-only, and offers to download ${theme.version} or to update the project to a newer release that is installed. Running and building the project with the commands above does not need the theme.
 
 `;
 }
 
-/** Why a README's build leaves pages out, and what opening the project in SiteOrigin Builder changes about that. */
+/** Why a README's build leaves pages out, and what opening the project in SiteOrigin Studio changes about that. */
 const DRAFTS_SECTION = `## Draft pages
 
-This project has draft pages. Their documents are in \`siteorigin/pages/\`, but this export has no page files for them, so \`npm run build\` leaves them out. Pictures and documents from the asset library that only drafts use are kept in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so the build leaves those out too. Opening the project in SiteOrigin Builder writes their files back for editing and previewing, with those pictures and documents back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Builder to publish without drafts.
+This project has draft pages. Their documents are in \`siteorigin/pages/\`, but this export has no page files for them, so \`npm run build\` leaves them out. Pictures and documents from the asset library that only drafts use are kept in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so the build leaves those out too. Opening the project in SiteOrigin Studio writes their files back for editing and previewing, with those pictures and documents back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Studio to publish without drafts.
 
 `;
 
 /** Where an export keeps the pictures cropped or rotated images were made from (#1932), and what opening the project changes about that. */
 const ORIGINALS_SECTION = `## Originals of cropped images
 
-Some images in the asset library were cropped or rotated in SiteOrigin Builder, which keeps each one's original so the crop can be changed or undone. This export keeps those originals in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so \`npm run build\` leaves them out. Opening the project in SiteOrigin Builder puts them back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Builder to publish only the pictures the site shows.
+Some images in the asset library were cropped or rotated in SiteOrigin Studio, which keeps each one's original so the crop can be changed or undone. This export keeps those originals in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so \`npm run build\` leaves them out. Opening the project in SiteOrigin Studio puts them back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Studio to publish only the pictures the site shows.
 
 `;
 
 /** The same for draft collection entries, whose documents live with their collections. */
 const DRAFT_ENTRIES_SECTION = `## Draft entries
 
-This project has draft collection entries. Their documents are in \`siteorigin/collections/\`, but this export has no page files for them, so \`npm run build\` leaves them out. Pictures and documents from the asset library that only drafts use are kept in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so the build leaves those out too. Opening the project in SiteOrigin Builder writes their files back for editing and previewing, with those pictures and documents back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Builder to publish without drafts.
+This project has draft collection entries. Their documents are in \`siteorigin/collections/\`, but this export has no page files for them, so \`npm run build\` leaves them out. Pictures and documents from the asset library that only drafts use are kept in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so the build leaves those out too. Opening the project in SiteOrigin Studio writes their files back for editing and previewing, with those pictures and documents back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Studio to publish without drafts.
 
 `;
 
 /** What an exported project with external sources says about syncing them without the app (#680). */
 const SOURCES_SECTION = `## External sources
 
-This project's collections are synced from external sources (their settings are in \`siteorigin/sources/\`). \`npm run sync\` syncs them without SiteOrigin Builder, as Sync now does in it, into the entries in \`siteorigin/collections/\` and the images in \`static/assets/\`: run it in CI, or when a source tells you it has changed. It reads each secret a source's settings name from an environment variable of the same name in capitals, with hyphens as underscores (\`\${secret:contentful-token}\` is \`CONTENTFUL_TOKEN\`), and writes no secret anywhere. A sync writes every file or none. Run one sync at a time in a folder.
+This project's collections are synced from external sources (their settings are in \`siteorigin/sources/\`). \`npm run sync\` syncs them without SiteOrigin Studio, as Sync now does in it, into the entries in \`siteorigin/collections/\` and the images in \`static/assets/\`: run it in CI, or when a source tells you it has changed. It reads each secret a source's settings name from an environment variable of the same name in capitals, with hyphens as underscores (\`\${secret:contentful-token}\` is \`CONTENTFUL_TOKEN\`), and writes no secret anywhere. A sync writes every file or none. Run one sync at a time in a folder.
 
-A sync also writes again the website's files those entries change, as SiteOrigin Builder would: their pages, the collections' index and archive pages, and, where the site has them, \`static/sitemap.xml\`, \`static/rss.xml\`, \`static/llms.txt\`, \`static/llms-full.txt\` and the Markdown copies of pages, so \`npm run sync && npm run build\` builds the synced site. A file SiteOrigin Builder generated that was changed outside it stops the sync with nothing written, when the sync would replace or remove it; a file of your own where a generated file goes is kept, and the sync says so. New pictures go into pages at their full size until the project is next opened in SiteOrigin Builder, which makes smaller copies of those it can.
+A sync also writes again the website's files those entries change, as SiteOrigin Studio would: their pages, the collections' index and archive pages, and, where the site has them, \`static/sitemap.xml\`, \`static/rss.xml\`, \`static/llms.txt\`, \`static/llms-full.txt\` and the Markdown copies of pages, so \`npm run sync && npm run build\` builds the synced site. A file SiteOrigin Studio generated that was changed outside it stops the sync with nothing written, when the sync would replace or remove it; a file of your own where a generated file goes is kept, and the sync says so. New pictures go into pages at their full size until the project is next opened in SiteOrigin Studio, which makes smaller copies of those it can.
 
 `;
 
@@ -3262,7 +3262,7 @@ export function themeNotice(theme: { name: string; license: string }, files: Not
     files.served &&
       '`static/font-licenses.txt` gives the license of every font the website serves, and the build publishes it with the site.',
     files.samples &&
-      `The sample pictures that came with SiteOrigin Builder's themes are in the public domain (${BUNDLED_SAMPLE_LICENSE}), as ${SAMPLE_PICTURES_NOTICE_FILE} says.`
+      `The sample pictures that came with SiteOrigin Studio's themes are in the public domain (${BUNDLED_SAMPLE_LICENSE}), as ${SAMPLE_PICTURES_NOTICE_FILE} says.`
   ]
     .filter(Boolean)
     .join(' ');
@@ -3327,7 +3327,7 @@ export function projectReadme(
 ): string {
   return `# ${name}
 
-${README_INTRO} It is a normal [SvelteKit](https://svelte.dev/docs/kit) project and does not need SiteOrigin Builder to run or build.
+${README_INTRO} It is a normal [SvelteKit](https://svelte.dev/docs/kit) project and does not need SiteOrigin Studio to run or build.
 
 ## Requirements
 
@@ -3344,7 +3344,7 @@ npm run preview # preview the production build
 
 ## How pages load
 
-SvelteKit builds the site's pages, posts and archives ahead of time. A page can still run JavaScript for a form, gallery or search. Builder skips SvelteKit's browser runtime for content it can verify works without it. In the editor, Page settings > Performance lets you change that choice. Your own route files and client hooks take precedence.
+SvelteKit builds the site's pages, posts and archives ahead of time. A page can still run JavaScript for a form, gallery or search. SiteOrigin Studio skips SvelteKit's browser runtime for content it can verify works without it. In the editor, Page settings > Performance lets you change that choice. Your own route files and client hooks take precedence.
 
 After a production build, inspect \`.svelte-kit/site-performance.json\`. It lists prebuilt pages with their uncompressed HTML size and module preload count, static files to warm, and the route patterns left on the server. A route that prebuilds some paths and renders the rest can appear in both lists. The report stays outside the public website.
 
@@ -3394,13 +3394,13 @@ ${
     ? `- \`_headers\`: the baseline security headers (and \`X-Robots-Tag: noindex\` while the site is hidden from search engines) for the files the host serves as they are. SvelteKit's Cloudflare and Netlify adapters copy it into the build; the server hook sends the same headers with every page and answer the server makes.
 `
     : ''
-}- \`siteorigin/\` and \`siteorigin.project.json\`: SiteOrigin Builder's editable documents. Keep them if you want to keep editing visually.
+}- \`siteorigin/\` and \`siteorigin.project.json\`: SiteOrigin Studio's editable documents. Keep them if you want to keep editing visually.
 
-Files generated by SiteOrigin Builder start with a comment. If you edit them by hand, SiteOrigin Builder keeps your version and asks before regenerating them.
+Files generated by SiteOrigin Studio start with a comment. If you edit them by hand, SiteOrigin Studio keeps your version and asks before regenerating them.
 
 ## Server hook
 
-\`${SERVER_HOOK_FILE}\` is generated. It runs the site's own server hook, \`${SITE_HANDLE}\` in \`${RUNTIME_DIR}/${SITE_HANDLE_FILE}\`, which makes the not-found page work at any address, gives each page written in another language its own \`<html lang>\`, and on a live server adds the site's baseline security headers to each answer that does not set them itself. To run a server hook of your own as well (sign-in, other headers, search), create \`src/hooks.server.ts\` in its place and run the site's first, with SvelteKit's \`sequence()\`. SiteOrigin Builder then stops writing \`${SERVER_HOOK_FILE}\`; delete it if it is still there, since SvelteKit runs only one server hook.
+\`${SERVER_HOOK_FILE}\` is generated. It runs the site's own server hook, \`${SITE_HANDLE}\` in \`${RUNTIME_DIR}/${SITE_HANDLE_FILE}\`, which makes the not-found page work at any address, gives each page written in another language its own \`<html lang>\`, and on a live server adds the site's baseline security headers to each answer that does not set them itself. To run a server hook of your own as well (sign-in, other headers, search), create \`src/hooks.server.ts\` in its place and run the site's first, with SvelteKit's \`sequence()\`. SiteOrigin Studio then stops writing \`${SERVER_HOOK_FILE}\`; delete it if it is still there, since SvelteKit runs only one server hook.
 
 \`\`\`ts
 ${SITE_HANDLE_USAGE}
@@ -4103,7 +4103,7 @@ function stringsIn(value: unknown, out: Set<string>, depth = 0): void {
  * one whose own <img> or <source> leaves it out; and the 100vw the picture helper writes for one that shows a picture
  * through it without one.
  *
- * Anything else (a theme's section, an element, an archive, an article) is SiteOrigin Builder's markup, and names
+ * Anything else (a theme's section, an element, an archive, an article) is SiteOrigin Studio's markup, and names
  * nobody. So does a value the website's own markup (its generated files, made from `live` only when a value needs
  * checking) or a theme's code could have written too, wherever it is: the picture can't be told apart from one of those,
  * and is never said to be the author's when it may not be. A sizes a component builds from parts it does not write whole
@@ -4442,14 +4442,14 @@ function ownNotFoundFile(project: string): boolean {
 /** Why a project cannot build its website because of a not-found page of its own in static/, or null. */
 export function ownNotFoundFileStop(project: string): string | null {
   return ownNotFoundFile(project)
-    ? `static/${NOT_FOUND_FILE} takes the place of the not-found page SiteOrigin Builder generates, and the website cannot have both. Delete or rename static/${NOT_FOUND_FILE} (the page's wording is set in Site settings, under Visitor text and not-found page › Not-found page), then export again.`
+    ? `static/${NOT_FOUND_FILE} takes the place of the not-found page SiteOrigin Studio generates, and the website cannot have both. Delete or rename static/${NOT_FOUND_FILE} (the page's wording is set in Site settings, under Visitor text and not-found page › Not-found page), then export again.`
     : null;
 }
 
 /** The note for an editable project whose build would fail on a not-found page of its own in static/, or null. */
 export function ownNotFoundFileNote(project: string): string | null {
   return ownNotFoundFile(project)
-    ? `static/${NOT_FOUND_FILE} takes the place of the not-found page SiteOrigin Builder generates, so a build of the exported project fails until it is deleted or renamed.`
+    ? `static/${NOT_FOUND_FILE} takes the place of the not-found page SiteOrigin Studio generates, so a build of the exported project fails until it is deleted or renamed.`
     : null;
 }
 
@@ -4534,7 +4534,7 @@ function rootPlacementNote(base: string, files: string[]): string {
   // Apache reads .htaccess in the folder the website is in, so it needs no moving.
   const rules = files.filter((name) => name === '_headers' || name === '_redirects');
   const parts: string[] = [];
-  const named = `the rules SiteOrigin Builder writes there already name ${base}/`;
+  const named = `the rules SiteOrigin Studio writes there already name ${base}/`;
   if (rules.length) {
     const one = rules.length === 1;
     parts.push(

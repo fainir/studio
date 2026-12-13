@@ -1083,12 +1083,12 @@ describe('exporting the not-found page', () => {
       'Crawlers read robots.txt only at the root of the domain (/robots.txt): put it there, or merge its lines into the domain’s own robots.txt and give each crawler group the domain’s own rules for that crawler too.';
     const headers = notFoundHostNote('/handbook', [], ['_headers', 'robots.txt']);
     expect(headers).toContain(
-      ` Cloudflare Pages and Netlify read _headers only at the root of what they publish: when the website goes into /handbook/ there, move it up to that root, or add its lines to the file already there, ahead of any catch-all rule (the rules SiteOrigin Builder writes there already name /handbook/). ${robots} On cPanel hosting,`
+      ` Cloudflare Pages and Netlify read _headers only at the root of what they publish: when the website goes into /handbook/ there, move it up to that root, or add its lines to the file already there, ahead of any catch-all rule (the rules SiteOrigin Studio writes there already name /handbook/). ${robots} On cPanel hosting,`
     );
     // _redirects is named only when the site keeps old addresses, so only when the build has it.
     const both = notFoundHostNote('/docs/handbook', [], ['_headers', '_redirects']);
     expect(both).toContain(
-      'Cloudflare Pages and Netlify read _headers and _redirects only at the root of what they publish: when the website goes into /docs/handbook/ there, move them up to that root, or add their lines to the files already there, ahead of any catch-all rule (the rules SiteOrigin Builder writes there already name /docs/handbook/).'
+      'Cloudflare Pages and Netlify read _headers and _redirects only at the root of what they publish: when the website goes into /docs/handbook/ there, move them up to that root, or add their lines to the files already there, ahead of any catch-all rule (the rules SiteOrigin Studio writes there already name /docs/handbook/).'
     );
     expect(both).not.toContain('robots.txt');
     expect(both).not.toContain('vercel.json');
@@ -1136,7 +1136,7 @@ describe('exporting the not-found page', () => {
     mkdirSync(join(project, 'static'));
     writeFileSync(join(project, 'static/404.html'), '<p>Mine</p>');
     expect(ownNotFoundFileStop(project)).toBe(
-      "static/404.html takes the place of the not-found page SiteOrigin Builder generates, and the website cannot have both. Delete or rename static/404.html (the page's wording is set in Site settings, under Visitor text and not-found page › Not-found page), then export again."
+      "static/404.html takes the place of the not-found page SiteOrigin Studio generates, and the website cannot have both. Delete or rename static/404.html (the page's wording is set in Site settings, under Visitor text and not-found page › Not-found page), then export again."
     );
   });
 
@@ -1238,7 +1238,7 @@ describe('a project with a server hook of its own', () => {
     }
   });
 
-  it('never replaces a src/hooks.server.js that SiteOrigin Builder did not write', async () => {
+  it('never replaces a src/hooks.server.js that SiteOrigin Studio did not write', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-not-found-own-'));
     roots.push(dir);
     const first = await ProjectSession.create(dir, fresh());

@@ -17,7 +17,7 @@ export interface Spring {
 
 export type Easing = { kind: 'keyword'; name: string } | { kind: 'curve'; points: Bezier } | { kind: 'spring'; spring: Spring };
 
-/** The named easings and the curve each draws: CSS's own keywords, and two of the Builder's. */
+/** The named easings and the curve each draws: CSS's own keywords, and two of SiteOrigin Studio's. */
 export const EASING_KEYWORDS: Record<string, Bezier> = {
   ease: [0.25, 0.1, 0.25, 1],
   'ease-out': [0, 0, 0.58, 1],
@@ -274,7 +274,7 @@ export function easingSamples(value: unknown): number[] | null {
 }
 
 /**
- * CSS's own timing function for an easing: its keyword, or the curve the Builder's names stand for, or for a spring its
+ * CSS's own timing function for an easing: its keyword, or the curve SiteOrigin Studio's names stand for, or for a spring its
  * `linear()` samples; null when unreadable.
  */
 export function easingCss(value: unknown): string | null {

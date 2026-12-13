@@ -633,7 +633,7 @@ describe('Cloudflare Pages custom domains', () => {
     cf.dnsReadOnly.add(cf.zones[0].id);
     const left = (await adapter.removeDomain(TOKEN, TARGET, 'www.example.com'))?.left;
     expect(left).toMatch(
-      /CNAME record SiteOrigin Builder added for it, pointing at bookshop-4xk\.pages\.dev, is still in the Cloudflare DNS of example\.com.*Zone › DNS › Edit permission for example\.com.*Delete it/
+      /CNAME record SiteOrigin Studio added for it, pointing at bookshop-4xk\.pages\.dev, is still in the Cloudflare DNS of example\.com.*Zone › DNS › Edit permission for example\.com.*Delete it/
     );
     expect(attached()).toEqual([]);
     expect(cf.zones[0].records).toHaveLength(1);
@@ -657,7 +657,7 @@ describe('Cloudflare Pages custom domains', () => {
       return undefined;
     };
     expect((await adapter.removeDomain(TOKEN, TARGET, 'www.example.com', stop.signal))?.left).toMatch(
-      /www\.example\.com was removed from the project, but SiteOrigin Builder could not check/
+      /www\.example\.com was removed from the project, but SiteOrigin Studio could not check/
     );
     expect(attached()).toEqual([]);
     expect(cf.zones[0].records).toHaveLength(1);
@@ -1498,7 +1498,7 @@ describe('Cloudflare Pages: replacing the records in a domain’s way, and putti
     // Still the project's: what adding it replaced stays kept (`listed`), for when it is removed again.
     expect(said).toEqual({
       left: expect.stringMatching(
-        /^The project lists shop\.example\.com again, so the CNAME record SiteOrigin Builder added for it.* was kept.* The DNS records it replaced were not put back: removing shop\.example\.com again offers to\.$/
+        /^The project lists shop\.example\.com again, so the CNAME record SiteOrigin Studio added for it.* was kept.* The DNS records it replaced were not put back: removing shop\.example\.com again offers to\.$/
       ),
       listed: true
     });
@@ -1769,7 +1769,7 @@ describe('Cloudflare Pages: a domain whose zone is on another Cloudflare account
     cf.hook = (req) => (req.auth === OTHER && req.path.startsWith('/zones?') ? refusal(503, 0, 'Service unavailable') : undefined);
     expect(await adapter.domainDns(TOKEN, TARGET, 'shop.example.com', undefined, dns)).toEqual({ record: 'unknown', www: 'unknown' });
     expect((await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns))?.left).toMatch(
-      /^shop\.example\.com was removed from the project, but SiteOrigin Builder could not check its DNS records in Cloudflare\./
+      /^shop\.example\.com was removed from the project, but SiteOrigin Studio could not check its DNS records in Cloudflare\./
     );
     expect(attached()).toEqual([]);
     expect(zone.records).toHaveLength(1);
@@ -2001,7 +2001,7 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     [
       'an address record',
       { type: 'A', content: '192.0.2.10', proxied: true },
-      /already has an A record in the Cloudflare DNS of example\.com, pointing at 192\.0\.2\.10, which SiteOrigin Builder leaves as it is/
+      /already has an A record in the Cloudflare DNS of example\.com, pointing at 192\.0\.2\.10, which SiteOrigin Studio leaves as it is/
     ],
     [
       'a CNAME elsewhere',
@@ -2108,7 +2108,7 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     await adapter.redirectWww(TOKEN, TARGET, 'example.com');
     const e = await failure(adapter.addDomain(TOKEN, TARGET, 'www.example.com'));
     expect(e.message).toMatch(
-      /^www\.example\.com is sent to example\.com by the redirect SiteOrigin Builder added with example\.com\. .*remove example\.com from the project first/
+      /^www\.example\.com is sent to example\.com by the redirect SiteOrigin Studio added with example\.com\. .*remove example\.com from the project first/
     );
     expect(attached()).toEqual(['example.com']);
     expect(cf.zones[0].records).toHaveLength(2);
@@ -2127,7 +2127,7 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
       /could not check the redirect rules of example\.com: checking them takes the Zone › Single Redirect › Edit permission for example\.com\. If the redirect rule from www\.example\.com .*described “Sends www to the custom domain of the Cloudflare Pages project\.”, is there, delete it/
     );
     // The placeholder stays with the rule that may still run: it shows whose the rule is, and keeps a wildcard record from taking www.
-    expect(left).toMatch(/The AAAA record SiteOrigin Builder added at www\.example\.com .* was kept until that rule is gone/);
+    expect(left).toMatch(/The AAAA record SiteOrigin Studio added at www\.example\.com .* was kept until that rule is gone/);
     expect(attached()).toEqual([]);
     expect(zone.records.map((r) => r.type)).toEqual(['AAAA']);
     expect(ownRules(zone)).toHaveLength(1);
@@ -2173,7 +2173,7 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
     const again = (await adapter.removeDomain(TOKEN, TARGET, 'example.com'))?.left;
     expect(again).toMatch(
-      /^The AAAA record SiteOrigin Builder added at www\.example\.com for that redirect, .* is still in the Cloudflare DNS of example\.com, as the API token does not have the Zone › DNS › Edit permission/
+      /^The AAAA record SiteOrigin Studio added at www\.example\.com for that redirect, .* is still in the Cloudflare DNS of example\.com, as the API token does not have the Zone › DNS › Edit permission/
     );
     expect(zone.redirects!.rules).toEqual([]);
     expect(zone.records.map((r) => r.type)).toEqual(['AAAA']);
@@ -2203,7 +2203,7 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     cf.hook = (req) => (req.path.includes('/rulesets/') ? refusal(500, 10000, 'Internal error') : undefined);
     expect(await adapter.domainDns(TOKEN, TARGET, 'example.com')).toEqual({ record: 'kept', www: 'unknown' });
     expect((await adapter.removeDomain(TOKEN, TARGET, 'example.com'))?.left).toMatch(
-      /^SiteOrigin Builder could not check the redirect rules of example\.com\. If the redirect rule/
+      /^SiteOrigin Studio could not check the redirect rules of example\.com\. If the redirect rule/
     );
     // A request Cloudflare could not route is not a zone without redirect rules.
     cf.hook = (req) =>
@@ -2240,7 +2240,7 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({
       status: 'skipped',
       reason: expect.stringMatching(
-        /already has an A record .*pointing at 192\.0\.2\.44, not proxied, which SiteOrigin Builder leaves as it is/
+        /already has an A record .*pointing at 192\.0\.2\.44, not proxied, which SiteOrigin Studio leaves as it is/
       )
     });
     expect(zone.records.filter((r) => r.name === 'www.example.com').map((r) => r.id)).toEqual(['rec-origin']);
@@ -2257,7 +2257,7 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({
       status: 'skipped',
       reason: expect.stringMatching(
-        /already has an A record .*The AAAA record SiteOrigin Builder added at www\.example\.com, .* may still be there: delete it in Cloudflare’s DNS settings\.$/
+        /already has an A record .*The AAAA record SiteOrigin Studio added at www\.example\.com, .* may still be there: delete it in Cloudflare’s DNS settings\.$/
       )
     });
     expect(zone.redirects!.rules).toEqual([]);
@@ -2373,8 +2373,7 @@ describe('Cloudflare Pages custom domains with a browser sign-in (#2637)', () =>
     expect(e).toMatchObject({
       code: 'permission-required',
       need: { feature: 'pages-dns', permissions: ['DNS Write'], connectionId: CONNECTION },
-      message:
-        'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to add DNS records in Cloudflare. Sign in again and allow DNS Write.'
+      message: 'The Cloudflare sign-in doesn’t allow SiteOrigin Studio to add DNS records in Cloudflare. Sign in again and allow DNS Write.'
     });
     expect(e.message).not.toMatch(/API token/);
     expect(cf.requests.filter((r) => r.method !== 'GET')).toEqual([]);

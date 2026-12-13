@@ -22,7 +22,7 @@ mkdirSync(OUT, { recursive: true });
 const BOTH = ['light', 'dark'];
 const LIGHT = ['light'];
 const READ_ONLY = {
-  reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.',
+  reason: 'Another copy of SiteOrigin Studio took over this project, so it is read-only here. Close and reopen it to edit.',
   canUnlock: true
 };
 const DESCRIPTION =

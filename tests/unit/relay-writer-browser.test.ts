@@ -1,7 +1,7 @@
 /**
  * The browser writer (relay/writer/) in a real headless browser, against the relay in Cloudflare's local simulator: a
  * writer opens a contributor link with no account, writes the entry its brief asks for, attaches a photo, and sends
- * it, while the test plays the site owner's Builder from here over the mailbox's own protocol: it registers the link,
+ * it, while the test plays the site owner's SiteOrigin Studio from here over the mailbox's own protocol: it registers the link,
  * collects and opens the submission, acknowledges it and asks for changes. An Editor opens its own link in another
  * browser, reviews what the writer sent and decides on it. The page is on the mailbox origin,
  * `w.relay.localhost:<port>`, which Chromium treats as secure, as it treats the real `w.` origin over HTTPS.
@@ -54,7 +54,7 @@ afterAll(async () => {
   await relay?.dispose();
 }, 60_000);
 
-/** The site owner's Builder, speaking to its mailbox on the browser's mailbox origin. */
+/** The site owner's SiteOrigin Studio, speaking to its mailbox on the browser's mailbox origin. */
 class Owner {
   constructor(readonly world: World) {}
 
@@ -118,7 +118,7 @@ async function tab(context?: BrowserContext): Promise<{ page: Page; context: Bro
 
 const badge = (page: Page, label: string) => page.locator(`.badge[data-status="${label}"]`).first().waitFor({ timeout: 20_000 });
 
-/** The owner's Builder collects the latest submission and opens it, as the writer's device signed it. */
+/** The owner's SiteOrigin Studio collects the latest submission and opens it, as the writer's device signed it. */
 async function collectLatest(owner: Owner, world: World) {
   const listed = await owner.as('inbox/list', { after: 0 });
   const receipt = listed.body.items.at(-1);
@@ -206,7 +206,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await page.getByRole('button', { name: 'Send to the site owner' }).click();
       await badge(page, 'Queued for owner');
 
-      // The owner's Builder collects it and opens it: what the writer wrote, the photo exactly as chosen.
+      // The owner's SiteOrigin Studio collects it and opens it: what the writer wrote, the photo exactly as chosen.
       const listed = await owner.as('inbox/list', { after: 0 });
       expect(listed.body.items).toHaveLength(1);
       const [receipt] = listed.body.items;
@@ -254,7 +254,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       expect(Buffer.from(opened.value.attachments[0].bytes).equals(readFileSync(PHOTO))).toBe(true);
       expect(envelope.attachments[0].totalChunks).toBeGreaterThan(1);
 
-      // Collected: the writer sees it received once the owner's Builder acknowledges it.
+      // Collected: the writer sees it received once the owner's SiteOrigin Studio acknowledges it.
       const lease = (await owner.as('lease/acquire', { holderId: newId() })).body.lease;
       expect((await owner.as('inbox/ack', { lease, seq: receipt.seq, messageId: receipt.messageId, digest: receipt.digest })).status).toBe(
         204
@@ -282,7 +282,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       ]);
       const copy = JSON.parse(readFileSync((await download.path())!, 'utf8'));
       expect(copy).toMatchObject({ format: 'siteorigin-editorial-submission', mailboxId: world.mailboxId, envelope });
-      // With the proof the owner's Builder checks the writer's device by.
+      // With the proof the owner's SiteOrigin Studio checks the writer's device by.
       expect(copy.signer).toEqual(message.signer);
       // Every part of the body and the photo, exactly as the mailbox holds them.
       expect(copy.body).toEqual(message.body);
@@ -779,7 +779,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await editor.page.getByRole('button', { name: 'Request changes' }).click();
       await editor.page.locator('.decision .badge[data-status="Changes requested"]').waitFor({ timeout: 20_000 });
 
-      // The owner's Builder collects revision 1: the mailbox lets its ciphertext go, and the Editor keeps its own copy.
+      // The owner's SiteOrigin Studio collects revision 1: the mailbox lets its ciphertext go, and the Editor keeps its own copy.
       const [firstListed] = ((await owner.as('inbox/list', { after: 0 })).body.items as Receipt[]).filter((i) => i.kind === 'submission');
       const first = (await owner.as('inbox/fetch', { seq: firstListed.seq })).body;
       const lease = (await owner.as('lease/acquire', { holderId: newId() })).body.lease;
@@ -818,7 +818,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await editor.page.getByText('The writer sent a newer revision since this one.').waitFor();
       expect(await editor.page.getByRole('button', { name: 'Approve this revision' }).count()).toBe(0);
 
-      // The owner's Builder opens the Editor's approval: signed by its device, about revision 2 and nothing else.
+      // The owner's SiteOrigin Studio opens the Editor's approval: signed by its device, about revision 2 and nothing else.
       const items = (await owner.as('inbox/list', { after: 0 })).body.items as Receipt[];
       expect(items.map((i) => i.kind)).toEqual(['decision', 'submission', 'decision']);
       const second = (await owner.as('inbox/fetch', { seq: items[1].seq })).body;
@@ -996,7 +996,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       const full = editor.page.getByText('One submission could not be kept in this browser');
       await readAgain(full, 1);
 
-      // The owner's Builder collects revision 2, so the mailbox lists it to the Editor no more: revision 1 still waits.
+      // The owner's SiteOrigin Studio collects revision 2, so the mailbox lists it to the Editor no more: revision 1 still waits.
       const second = ((await owner.as('inbox/list', { after: 0 })).body.items as Receipt[]).filter((i) => i.kind === 'submission')[1];
       await owner.as('inbox/fetch', { seq: second.seq });
       const lease = (await owner.as('lease/acquire', { holderId: newId() })).body.lease;

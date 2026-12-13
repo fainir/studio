@@ -1,6 +1,6 @@
 /**
  * How a code component's Svelte source uses one of its properties, read from the parsed source, for the check that
- * the copy Builder lets a live session's Copy Editor change on Foundation's code sections (src/engine/shipped-copy.ts)
+ * the copy SiteOrigin Studio lets a live session's Copy Editor change on Foundation's code sections (src/engine/shipped-copy.ts)
  * is copy in the release's own markup. Strict on purpose: any use it does not know is a problem, so a release that
  * starts using a property some other way fails the check until someone looks.
  *

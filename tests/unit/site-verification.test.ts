@@ -268,7 +268,7 @@ describe('the website', () => {
       ).toEqual(['verification']);
     }
     expect(validateState(verified()).filter((d) => d.code === 'VERIFICATION_INVALID')).toEqual([]);
-    // A service Builder does not offer (a misspelt key) is reported, since it writes no tag.
+    // A service SiteOrigin Studio does not offer (a misspelt key) is reported, since it writes no tag.
     const misspelt = fresh();
     misspelt.site.verification = { googel: GOOGLE } as never;
     expect(verificationHead(misspelt.site)).toBe('');
@@ -276,7 +276,7 @@ describe('the website', () => {
       validateState(misspelt)
         .filter((d) => d.code === 'VERIFICATION_INVALID')
         .map((d) => [d.site, d.message])
-    ).toEqual([['verification.googel', expect.stringMatching(/^“googel” is not a search engine Builder verifies with/)]]);
+    ).toEqual([['verification.googel', expect.stringMatching(/^“googel” is not a search engine SiteOrigin Studio verifies with/)]]);
     // Each warning leads to the section where the code is corrected.
     expect(destinationForDiagnostic(s, found[0])).toEqual({ kind: 'site', field: 'verification' });
   });

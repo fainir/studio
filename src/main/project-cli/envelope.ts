@@ -22,7 +22,7 @@ export const EXIT = {
   REFUSED: 4,
   /** A file changed between reading the project and writing it, or since the change being undone. */
   CONFLICT: 5,
-  /** The project is open in SiteOrigin Builder, or another CLI is writing it. */
+  /** The project is open in SiteOrigin Studio, or another CLI is writing it. */
   LOCKED: 6,
   /** A change was cut short part way: `undo --apply` puts the files back first. */
   INTERRUPTED: 7,

@@ -150,12 +150,12 @@ export function verificationProblems(site: Pick<SiteDoc, 'verification'>): Array
       field: `verification.${id}`,
       message: `${verificationService(id).name} has no verification code it can use, so the website is built without it. Enter its code in Site settings.`
     }));
-  // A service Builder does not offer (a misspelt key) writes no tag.
+  // A service SiteOrigin Studio does not offer (a misspelt key) writes no tag.
   const unknown = Object.keys(v)
     .filter((k) => !VERIFICATION_SERVICES.some((s) => s.id === k))
     .map((k) => ({
       field: `verification.${k}`,
-      message: `“${k}” is not a search engine Builder verifies with, so the website writes no tag for it. Search engine verification takes ${VERIFICATION_SERVICES.map((s) => s.name).join(' and ')}.`
+      message: `“${k}” is not a search engine SiteOrigin Studio verifies with, so the website writes no tag for it. Search engine verification takes ${VERIFICATION_SERVICES.map((s) => s.name).join(' and ')}.`
     }));
   return [...unusable, ...unknown];
 }

@@ -253,7 +253,7 @@ describe('exporting the website while its tools are set up', () => {
     // Said before the folder is chosen, and by the build itself.
     for (const r of [await c.exportStatic('folder'), await c.buildStaticTo(join(temp('out'), 'site'))]) {
       expect(r.ok).toBe(false);
-      expect(r.message).toMatch(/build settings changed outside SiteOrigin Builder\. (Close and reopen|Reopen) the project/);
+      expect(r.message).toMatch(/build settings changed outside SiteOrigin Studio\. (Close and reopen|Reopen) the project/);
       expect(r.message).not.toMatch(/Reinstall/);
     }
     expect(picker.asked).toBe(0);

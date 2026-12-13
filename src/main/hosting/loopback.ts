@@ -156,13 +156,13 @@ export async function startLoopback(o: LoopbackOptions): Promise<Loopback> {
     if (url.pathname !== o.path) return plain(res, 404);
     if (req.method !== 'GET') return plain(res, 405, { Allow: 'GET' });
     const host = o.hostLabel;
-    const again = `You can close this tab, then start signing in to ${host} again from SiteOrigin Builder.`;
+    const again = `You can close this tab, then start signing in to ${host} again from SiteOrigin Studio.`;
     if (done)
       return page(res, 410, {
         title: `${host} sign-in ended`,
         heading: `This ${host} sign-in has already ended`,
         text: 'This link was already used, or the sign-in it belongs to has finished.',
-        next: `Check your ${host} connection in SiteOrigin Builder. If it isn’t connected, start signing in again there.`,
+        next: `Check your ${host} connection in SiteOrigin Studio. If it isn’t connected, start signing in again there.`,
         icon: 'clock'
       });
     const params = url.searchParams;
@@ -172,8 +172,8 @@ export async function startLoopback(o: LoopbackOptions): Promise<Loopback> {
       return page(res, 400, {
         title: `${host} sign-in link doesn’t match`,
         heading: `This link doesn’t match your ${host} sign-in`,
-        text: 'It isn’t the one SiteOrigin Builder is waiting for, so nothing was connected.',
-        next: `If ${host}’s sign-in page is still open, finish there. Return to SiteOrigin Builder to start again if it isn’t.`,
+        text: 'It isn’t the one SiteOrigin Studio is waiting for, so nothing was connected.',
+        next: `If ${host}’s sign-in page is still open, finish there. Return to SiteOrigin Studio to start again if it isn’t.`,
         icon: 'unlink',
         tone: 'amber'
       });
@@ -188,7 +188,7 @@ export async function startLoopback(o: LoopbackOptions): Promise<Loopback> {
           ? {
               title: `${host} access declined`,
               heading: `Access to ${host} was declined`,
-              text: `SiteOrigin Builder wasn’t given access to your ${host} account, so nothing was connected.`,
+              text: `SiteOrigin Studio wasn’t given access to your ${host} account, so nothing was connected.`,
               next: again,
               icon: 'alert',
               tone: 'amber'
@@ -218,8 +218,8 @@ export async function startLoopback(o: LoopbackOptions): Promise<Loopback> {
     page(res, 200, {
       title: `${host} sign-in received`,
       heading: `${host} sign-in received`,
-      text: `SiteOrigin Builder is now connecting your ${host} account.`,
-      next: 'You can close this tab and return to SiteOrigin Builder to see the result.',
+      text: `SiteOrigin Studio is now connecting your ${host} account.`,
+      next: 'You can close this tab and return to SiteOrigin Studio to see the result.',
       icon: 'signin',
       tone: 'green'
     });

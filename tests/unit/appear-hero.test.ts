@@ -66,7 +66,7 @@ describe.each(HEROES)("Foundation's %s heading entrance", (componentId) => {
     expect(def.properties.headingEntrance.description).toMatch(/one after another/);
     const detail = componentDetail(def) as { properties: Record<string, unknown> };
     expect(detail.properties.headingEntrance).toMatchObject({ type: 'enum', label: 'Heading entrance', options: ['none', 'words'] });
-    // The gate the Builder reads per placement, on the heading itself, and nothing that shows an entrance always.
+    // The gate SiteOrigin Studio reads per placement, on the heading itself, and nothing that shows an entrance always.
     expect(def.source).toContain(GATE);
     expect(codeEntrances(def)).toMatchObject({ always: false, gates: [{ prop: 'headingEntrance', preset: 'words' }] });
   });

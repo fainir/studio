@@ -49,7 +49,7 @@ export const endpointHash = (text: string): string => createHash('sha256').updat
 /** A path as the disk compares it: without case on macOS and Windows, where another spelling is the same file. */
 const folded = (rel: string) => (process.platform === 'darwin' || process.platform === 'win32' ? rel.toLowerCase() : rel);
 
-/** The files generated-manifest.json lists as SiteOrigin Builder's, as the disk compares them (folded). */
+/** The files generated-manifest.json lists as SiteOrigin Studio's, as the disk compares them (folded). */
 async function generatedFiles(dir: string): Promise<Set<string>> {
   try {
     const manifest = JSON.parse(await fs.readFile(join(dir, MANIFEST_PATH), 'utf8')) as { files?: Record<string, unknown> };
@@ -389,7 +389,7 @@ export async function endpointDigests(dir: string, kept?: (abs: string) => boole
 /** Why `file` cannot be read or written as an endpoint of the project's, or null. */
 export async function endpointRefusal(dir: string, file: string): Promise<string | null> {
   if (!isEndpointFile(file)) return 'That is not an endpoint file: endpoints are +server.js or +server.ts files in src/routes.';
-  if ((await generatedFiles(dir)).has(folded(file))) return 'That file is SiteOrigin Builder’s own, not an endpoint of yours.';
+  if ((await generatedFiles(dir)).has(folded(file))) return 'That file is SiteOrigin Studio’s own, not an endpoint of yours.';
   return null;
 }
 
@@ -482,13 +482,13 @@ export async function saveEndpoint(
       const { abs } = plainFile(dir, file);
       const now = await readEndpointText(dir, file).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
       if (now === null) {
-        outcome = { ok: false, message: `${file} was removed outside SiteOrigin Builder.`, conflict: true };
+        outcome = { ok: false, message: `${file} was removed outside SiteOrigin Studio.`, conflict: true };
         return;
       }
       if (endpointHash(now) !== expected) {
         outcome = {
           ok: false,
-          message: `${file} changed outside SiteOrigin Builder since it was opened. Open it again to see the change.`,
+          message: `${file} changed outside SiteOrigin Studio since it was opened. Open it again to see the change.`,
           conflict: true
         };
         return;
@@ -502,7 +502,7 @@ export async function saveEndpoint(
       if (!written) {
         outcome = {
           ok: false,
-          message: `${file} changed outside SiteOrigin Builder while it was being saved. Open it again to see the change.`,
+          message: `${file} changed outside SiteOrigin Studio while it was being saved. Open it again to see the change.`,
           conflict: true
         };
         return;
@@ -647,10 +647,10 @@ export async function deleteEndpoint(
       const { abs } = plainFile(dir, file);
       const now = await readEndpointText(dir, file).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
       if (now === null) {
-        outcome = { ok: false, message: `${file} was removed outside SiteOrigin Builder.`, conflict: true };
+        outcome = { ok: false, message: `${file} was removed outside SiteOrigin Studio.`, conflict: true };
         return;
       }
-      const changed = `${file} changed outside SiteOrigin Builder since it was opened. Open it again to see the change.`;
+      const changed = `${file} changed outside SiteOrigin Studio since it was opened. Open it again to see the change.`;
       if (endpointHash(now) !== expected) {
         outcome = { ok: false, message: changed, conflict: true };
         return;

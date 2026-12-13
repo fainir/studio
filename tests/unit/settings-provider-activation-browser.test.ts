@@ -471,7 +471,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await mount([free(), hosted('openai', false), { ...hosted('anthropic', true), keyHint: 'Ab3d' }, local()], 'anthropic', 'anthropic');
     const status = page.locator('.settings-status');
     // Nothing is checked on open: a saved key is just saved until asked.
-    await status.filter({ hasText: 'Not checked since SiteOrigin Builder started.' }).waitFor();
+    await status.filter({ hasText: 'Not checked since SiteOrigin Studio started.' }).waitFor();
     await page.locator('.settings-key-saved').filter({ hasText: 'Anthropic key, ending in Ab3d' }).waitFor();
     expect(await asked('ai.testProvider')).toBe(0);
 

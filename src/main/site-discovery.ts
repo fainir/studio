@@ -1,12 +1,12 @@
 /**
  * The sites a folder holds further down (#4563): a folder dropped on the window, or handed to the app by the system,
- * that is neither a project nor a website itself is looked through for the SiteOrigin Builder projects and plain static
+ * that is neither a project nor a website itself is looked through for the SiteOrigin Studio projects and plain static
  * websites (#4562) inside it, for the author to choose one. The walk is bounded, by depth, by how many folders and
  * entries it reads and by time, so a home folder or a whole disk is never read through: when a limit is reached, or a
  * folder can't be read, the answer says that only part of the folder was looked through. Nothing is changed.
  *
  * A project or a website found is not looked inside (a project's own pages, or a website's sections, are not sites of
- * their own), nor is a website SiteOrigin Builder exported (its `_app` beside its home page), whose every section is
+ * their own), nor is a website SiteOrigin Studio exported (its `_app` beside its home page), whose every section is
  * a folder with a home page in it. Hidden folders and installed packages are passed over.
  */
 import { promises as fs } from 'node:fs';
@@ -171,7 +171,7 @@ async function readTop(dir: string, max: number): Promise<Top> {
 
 /**
  * What the folder at `dir`, whose top holds `names`, is: a project or a website, with its name; `export` for a website
- * SiteOrigin Builder exported, or `unknown` when a project's manifest there can't be read; null for any other folder,
+ * SiteOrigin Studio exported, or `unknown` when a project's manifest there can't be read; null for any other folder,
  * which is looked into.
  */
 async function siteAt(dir: string, names: string[], complete: boolean): Promise<DiscoveredSite | 'export' | 'unknown' | null> {

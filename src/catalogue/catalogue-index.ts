@@ -416,7 +416,7 @@ export function catalogueRelease(
   if (revoked) return withdrawn(revoked);
   if (!t || !release) return { ok: false, code: 'missing', reason: `The theme catalog has no release ${want.version} of "${want.theme}".` };
   if (!runsIn(release, app))
-    return { ok: false, code: 'incompatible', reason: `${label} does not run in this version of SiteOrigin Builder.` };
+    return { ok: false, code: 'incompatible', reason: `${label} does not run in this version of SiteOrigin Studio.` };
   return { ok: true, theme: t, release };
 }
 
@@ -455,7 +455,7 @@ export function releaseForPin(
     .sort((a, b) => comparePackVersions(b.version, a.version))[0];
   if (t && newer) return { ok: true, theme: t, release: newer, exact: false, instead: exact.reason };
   const name = t?.name ?? `"${pin.theme}"`;
-  // A newer release built for another version of the app: updating SiteOrigin Builder may bring one in reach.
+  // A newer release built for another version of the app: updating SiteOrigin Studio may bring one in reach.
   const later = t?.releases.some(
     (r) =>
       r.status === 'listed' &&
@@ -464,7 +464,7 @@ export function releaseForPin(
       (r.compatibility.app.below === undefined || comparePackVersions(app.version, r.compatibility.app.below) < 0)
   );
   const what = later
-    ? `No newer release of ${name} runs in this version of SiteOrigin Builder either: update SiteOrigin Builder, then download it.`
+    ? `No newer release of ${name} runs in this version of SiteOrigin Studio either: update SiteOrigin Studio, then download it.`
     : `The theme catalog has no newer release of ${name}: open the project where ${name} is installed and switch it to another theme to edit it here.`;
   return { ok: false, code: exact.code, reason: `${exact.reason} ${what}` };
 }

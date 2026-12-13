@@ -460,7 +460,7 @@ export type HostingSignInFeature = (typeof HOSTING_SIGNIN_FEATURES)[number];
 export const isHostingSignInFeature = (v: unknown): v is HostingSignInFeature =>
   typeof v === 'string' && (HOSTING_SIGNIN_FEATURES as readonly string[]).includes(v);
 
-/** What each feature lets SiteOrigin Builder do, worded to follow "allow SiteOrigin Builder to". */
+/** What each feature lets SiteOrigin Studio do, worded to follow "allow SiteOrigin Studio to". */
 export const HOSTING_SIGNIN_FEATURE_DOING: Readonly<Record<HostingSignInFeature, string>> = {
   pages: 'publish to Cloudflare Pages',
   workers: 'publish to Cloudflare Workers',
@@ -509,7 +509,7 @@ export const NETLIFY_AUTHORIZED_APPS_URL = 'https://app.netlify.com/user/applica
 export const CLOUDFLARE_CONNECTED_APPS_URL = 'https://dash.cloudflare.com/profile/access-management/authorization';
 /** What the author is told before signing in to Netlify through the browser: its OAuth tokens have no scopes (#2633). */
 export const NETLIFY_SIGNIN_NOTICE =
-  'Signing in gives SiteOrigin Builder access to your whole Netlify account, not only the sites you publish, until you remove the app from your authorized applications in Netlify.';
+  'Signing in gives SiteOrigin Studio access to your whole Netlify account, not only the sites you publish, until you remove the app from your authorized applications in Netlify.';
 
 /**
  * The Cloudflare permissions publishing needs, as the dashboard's prefilled API-token page names them: reading the
@@ -533,7 +533,7 @@ export const CLOUDFLARE_TOKEN_PERMISSIONS = [
  * Cloudflare's API-token page with a token for publishing filled in, for every account and zone (#2632): the way to
  * connect Cloudflare when browser sign-in is off, or the loopback ports it comes back to are all taken.
  */
-export const CLOUDFLARE_TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(CLOUDFLARE_TOKEN_PERMISSIONS), accountId: '*', zoneId: 'all', name: 'SiteOrigin Builder' }).toString()}`;
+export const CLOUDFLARE_TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(CLOUDFLARE_TOKEN_PERMISSIONS), accountId: '*', zoneId: 'all', name: 'SiteOrigin Studio' }).toString()}`;
 
 /** The account `connectionId` names among `connection`'s, or undefined when it is no longer connected. */
 export const connectedAccount = (
@@ -729,7 +729,7 @@ export interface HostingTarget {
   connectionId?: string;
 }
 
-/** How Builder reaches the author's own web server (#2658): SFTP, or FTP with explicit TLS (FTPS). Never plain FTP. */
+/** How SiteOrigin Studio reaches the author's own web server (#2658): SFTP, or FTP with explicit TLS (FTPS). Never plain FTP. */
 export type WebServerProtocol = 'sftp' | 'ftps';
 export const WEB_SERVER_PROTOCOLS: readonly WebServerProtocol[] = ['sftp', 'ftps'];
 export const WEB_SERVER_PROTOCOL_LABELS: Record<WebServerProtocol, string> = { sftp: 'SFTP', ftps: 'FTPS' };
@@ -868,7 +868,7 @@ export const webServerSiteName = (f: Pick<WebServerFolder, 'publicUrl'>): string
 /** The kinds of record that send a name to an address, and so are replaced by the one a domain needs (#3327). */
 export type HostingReplacedDnsType = 'A' | 'AAAA' | 'CNAME';
 
-/** A DNS record SiteOrigin Builder replaced, as it was: enough to make it again. */
+/** A DNS record SiteOrigin Studio replaced, as it was: enough to make it again. */
 export interface HostingReplacedDnsRecord {
   type: HostingReplacedDnsType;
   /** Exactly what it held: an IPv4 or IPv6 address, or a host name. */
@@ -939,7 +939,7 @@ export interface HostingBinding extends HostingTarget {
   connectionId: string;
   receipt: HostingReceipt | null;
   /**
-   * The deployment live at the target when it was chosen, which the author agreed to replace (#2656): one Builder did
+   * The deployment live at the target when it was chosen, which the author agreed to replace (#2656): one SiteOrigin Studio did
    * not put there, or the placeholder a new target was made with. Null when nothing was live. A publish goes over it
    * without asking again; any other deployment live there, without a receipt naming it, is asked about first.
    */
@@ -957,7 +957,7 @@ export interface HostingBinding extends HostingTarget {
   app?: WebServerNodeApp;
   /**
    * The records each of the author's own domains replaced when it was added (#3327), by domain: only a Cloudflare
-   * Pages project's, and only until the domain is removed, when they can be put back. Builder keeps no other list of
+   * Pages project's, and only until the domain is removed, when they can be put back. SiteOrigin Studio keeps no other list of
    * domains, so they go with the target.
    */
   replacedDns?: Record<string, HostingReplacedDns>;
@@ -1062,7 +1062,7 @@ export type HostingErrorCode =
   | 'auth-rejected'
   /** A web server's identity (its SSH host key, or a certificate that doesn't verify) needs the author's word first. */
   | 'untrusted-server'
-  /** The web server folder already holds a website Builder didn't put there (#2659): the author decides first. */
+  /** The web server folder already holds a website SiteOrigin Studio didn't put there (#2659): the author decides first. */
   | 'existing-site'
   /** The project has no deployment target. */
   | 'not-bound'
@@ -1194,7 +1194,7 @@ export interface WebServerMissingFolderFailure {
 }
 
 /**
- * A web server folder that already holds a website Builder didn't put there (#2659), found before its first upload:
+ * A web server folder that already holds a website SiteOrigin Studio didn't put there (#2659), found before its first upload:
  * `found`, what showed it (`index.php`, `wp-config.php`, `index.html`). Nothing was changed. The author publishes into
  * a subfolder instead, or confirms replacing it (HostingPublishRequest.replaceSite), which first backs up the files it
  * would replace and the folder's `.htaccess`.
@@ -1254,7 +1254,7 @@ export interface WebServerBindingRequest {
 
 /**
  * Saving a web server folder (#3161), which first signs in, checks the folder is there and puts a file in it and
- * deletes it again. `existingSite`: the folder holds a website Builder didn't put there, which the first publish asks
+ * deletes it again. `existingSite`: the folder holds a website SiteOrigin Studio didn't put there, which the first publish asks
  * about. `hostReport`: what the server was found to run (#3336), with the host report to copy. `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it, and
  * nothing was saved; saving again with its fingerprint accepts it.
  */
@@ -1665,8 +1665,8 @@ export interface HostingEnvVariable {
 }
 
 /**
- * Where the author sets a full site's variables when Builder can't on its web server's Node.js app (#3342): under the
- * app in cPanel's Setup Node.js App (`cpanel`: no commands run there, or no selector Builder can ask), or from here once
+ * Where the author sets a full site's variables when SiteOrigin Studio can't on its web server's Node.js app (#3342): under the
+ * app in cPanel's Setup Node.js App (`cpanel`: no commands run there, or no selector SiteOrigin Studio can ask), or from here once
  * the first publish has set the app up (`publish-first`).
  */
 export type HostingEnvSetup = 'cpanel' | 'publish-first';
@@ -1818,7 +1818,7 @@ export type HostingDomainResult =
   | HostingDomainConflictFailure;
 
 /**
- * Whether removing a domain takes something SiteOrigin Builder made with it (#3326), read before the author confirms:
+ * Whether removing a domain takes something SiteOrigin Studio made with it (#3326), read before the author confirms:
  * `made`, it is there, and goes with the domain; `kept`, there is none (its DNS is kept elsewhere, or what is there is
  * someone else's), so the DNS stays as it is; `unknown`, the host did not say.
  */
@@ -1837,7 +1837,7 @@ export type HostingDomainDnsResult =
   { ok: true; dns: HostingDomainDns; restore?: HostingDnsRecordInWay[]; confirm?: string } | HostingFailure;
 
 /**
- * What removing a domain came to. `left`: the domain is off the target, but the DNS record SiteOrigin Builder made for it
+ * What removing a domain came to. `left`: the domain is off the target, but the DNS record SiteOrigin Studio made for it
  * is still there, or could not be looked for: which record, why, and what the author does about it.
  */
 export type HostingRemoveDomainResult = { ok: true; left?: string } | HostingFailure;

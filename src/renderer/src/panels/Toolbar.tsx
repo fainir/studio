@@ -543,7 +543,7 @@ export function Toolbar() {
           kind: 'error',
           icon: <CircleAlert />,
           text: 'File conflict',
-          title: 'A project file was changed outside SiteOrigin Builder. Review it in Project health'
+          title: 'A project file was changed outside SiteOrigin Studio. Review it in Project health'
         }
       : !aiOn && (phase || stoppingForEdit)
         ? {

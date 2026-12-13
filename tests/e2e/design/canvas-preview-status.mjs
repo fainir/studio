@@ -292,7 +292,7 @@ await shot('status-paused', '.canvas-state .status-card');
 await status({
   state: 'unavailable',
   message:
-    'This project was made with a newer version of SiteOrigin Builder, which is needed to show its preview. Update the app to see and edit the site.'
+    'This project was made with a newer version of SiteOrigin Studio, which is needed to show its preview. Update the app to see and edit the site.'
 });
 await pause(300);
 await shot('status-unavailable', '.canvas-state .status-card');

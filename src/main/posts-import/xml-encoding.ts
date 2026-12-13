@@ -79,7 +79,7 @@ function xmlDecoding(bytes: Uint8Array): { label: string; said: boolean; ascii?:
     return {
       label: shows ?? 'utf-8',
       said: !!signed,
-      note: `The export says its text is written in ${shown(declared)}, an encoding SiteOrigin Builder can’t read, so it was read as ${named(shows ?? 'utf-8')} and some of its letters may have come out wrong. Check the imported text, or export the site again from WordPress.`
+      note: `The export says its text is written in ${shown(declared)}, an encoding SiteOrigin Studio can’t read, so it was read as ${named(shows ?? 'utf-8')} and some of its letters may have come out wrong. Check the imported text, or export the site again from WordPress.`
     };
   // UTF-16 by any name agrees with either byte order, unless the name says the other.
   if (shows && known && known !== shows && !(isUtf16(known) && isUtf16(shows) && !ORDERED_UTF16.test(declared!)))

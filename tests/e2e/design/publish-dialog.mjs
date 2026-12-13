@@ -270,7 +270,7 @@ await dialog.getByTestId('publish-mode').getByRole('radio', { name: 'Static site
 await eventually(async () => {
   if ((await dialog.getByTestId('publish-mode').getAttribute('data-mode')) !== 'static') throw new Error('not static yet');
 }, 60000);
-// The choice as most developers leave it: Static site, the way SiteOrigin Builder picks for a site with no server code.
+// The choice as most developers leave it: Static site, the way SiteOrigin Studio picks for a site with no server code.
 await shot('site-type', '.modal [data-testid="publish-mode"][data-mode="static"]', BOTH, { reveal: true });
 await devMode(false);
 await host('Cloudflare').click();

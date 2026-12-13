@@ -109,7 +109,7 @@ describe('the sign-in loopback listener', () => {
     // Received, not signed in: the app has yet to trade the code.
     expect(ok.body).toMatch(/sign-in received/);
     expect(ok.body).not.toMatch(/Signed in/);
-    expect(ok.body).toMatch(/return to SiteOrigin Builder/);
+    expect(ok.body).toMatch(/return to SiteOrigin Studio/);
     // Nothing from anywhere else: no script, stylesheet, image or font, and a policy that allows none. The app's mark is
     // drawn in the page, its fills referring only to its own definitions (`url(#…)`).
     expect(ok.body).not.toMatch(/<script|<link|<img|src=|url\((?!#)/i);
@@ -135,7 +135,7 @@ describe('the sign-in loopback listener', () => {
     ]) {
       const r = await get(a, `${PATH}?${q}`);
       expect(r.status).toBe(400);
-      expect(r.body).toMatch(/Return to SiteOrigin Builder/);
+      expect(r.body).toMatch(/Return to SiteOrigin Studio/);
       // The refusal is the app's own page too: nothing loaded from anywhere.
       expect(r.body).not.toMatch(/<script|<link|<img|src=|url\((?!#)/i);
       expect(r.headers['content-security-policy']).toMatch(/default-src 'none'/);

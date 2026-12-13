@@ -151,7 +151,7 @@ async function signIn(
       welcome = typeof said?.message === 'string' ? said.message : null;
     } catch (e) {
       heard('connect', e);
-      throw new WebServerError('failed', `Builder could not connect to ${where}: ${reasonOf(e, secrets)}.`, 'connect');
+      throw new WebServerError('failed', `SiteOrigin Studio could not connect to ${where}: ${reasonOf(e, secrets)}.`, 'connect');
     }
     try {
       await race(client.useTLS(options));
@@ -160,11 +160,15 @@ async function signIn(
       if (e instanceof basicFtp().FTPError && !DROPPED.has(e.code)) {
         throw new WebServerError(
           'unsupported-target',
-          `The server at ${where} offers only plain FTP, which sends the password unencrypted, so Builder did not sign in. Turn on FTPS (FTP over TLS) or SFTP for the account at your host.`,
+          `The server at ${where} offers only plain FTP, which sends the password unencrypted, so SiteOrigin Studio did not sign in. Turn on FTPS (FTP over TLS) or SFTP for the account at your host.`,
           'connect'
         );
       }
-      throw new WebServerError('failed', `Builder could not make an encrypted connection to ${where}: ${reasonOf(e, secrets)}.`, 'connect');
+      throw new WebServerError(
+        'failed',
+        `SiteOrigin Studio could not make an encrypted connection to ${where}: ${reasonOf(e, secrets)}.`,
+        'connect'
+      );
     }
     return client.ftp.socket as TLSSocket;
   };
@@ -185,7 +189,7 @@ async function signIn(
       const socket = await encrypted({ ...base, rejectUnauthorized: false });
       const cert: PeerCertificate | undefined = socket.getPeerCertificate();
       if (!cert?.raw)
-        throw new WebServerError('failed', `The server at ${where} sent no certificate, so Builder did not sign in.`, 'connect');
+        throw new WebServerError('failed', `The server at ${where} sent no certificate, so SiteOrigin Studio did not sign in.`, 'connect');
       const fingerprint = certificateFingerprint(cert.raw);
       log?.note(
         `certificate ${fingerprint} ${socket.authorized ? 'verifies' : `does not verify (${String(socket.authorizationError ?? 'UNABLE_TO_VERIFY')}), and is ${target.trustedFingerprint === fingerprint ? 'the one accepted' : target.trustedFingerprint ? 'not the one accepted' : 'not accepted yet'}`}`
@@ -196,7 +200,7 @@ async function signIn(
         if (OUT_OF_DATE.has(reason)) {
           throw new WebServerError(
             'failed',
-            `The certificate of the server at ${where} is ${reason === 'CERT_HAS_EXPIRED' ? 'out of date' : 'not valid yet'}, so Builder did not sign in. Ask your host to renew it.`,
+            `The certificate of the server at ${where} is ${reason === 'CERT_HAS_EXPIRED' ? 'out of date' : 'not valid yet'}, so SiteOrigin Studio did not sign in. Ask your host to renew it.`,
             'connect'
           );
         }
@@ -205,7 +209,7 @@ async function signIn(
           throw new WebServerError(
             'untrusted-server',
             changed
-              ? `The server at ${where} shows a different certificate from the one accepted for it, and it does not verify, so Builder did not sign in.`
+              ? `The server at ${where} shows a different certificate from the one accepted for it, and it does not verify, so SiteOrigin Studio did not sign in.`
               : untrustedCertificateMessage(where, target.host, reason, cert),
             'connect',
             { kind: 'certificate', fingerprint, changed, reason }
@@ -257,7 +261,11 @@ async function signIn(
       await race(client.useDefaultSettings());
     } catch (e) {
       heard('settings', e);
-      throw new WebServerError('failed', `The server at ${where} did not take Builder's settings: ${reasonOf(e, secrets)}.`, 'connect');
+      throw new WebServerError(
+        'failed',
+        `The server at ${where} did not take SiteOrigin Studio's settings: ${reasonOf(e, secrets)}.`,
+        'connect'
+      );
     }
     staged?.();
     return { client, verified, welcome };
@@ -265,7 +273,7 @@ async function signIn(
     client.close();
     if (signal.aborted) throw new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect');
     if (e instanceof WebServerError) throw e;
-    throw new WebServerError('failed', `Builder could not connect to ${where}: ${reasonOf(e, secrets)}.`, 'connect');
+    throw new WebServerError('failed', `SiteOrigin Studio could not connect to ${where}: ${reasonOf(e, secrets)}.`, 'connect');
   } finally {
     clearTimeout(deadline);
     signal.removeEventListener('abort', onAbort);
@@ -278,7 +286,7 @@ async function signIn(
  * together). A spare that can't be opened (the server allows no more, say) leaves the upload to those it has. Any
  * connection found gone ends the folder, as the one connection going did before, and the upload picks up from its
  * record: no request starts after it, and every one waiting is told, but those already under way on other connections
- * finish first, so none of their files is cut off part way by Builder itself. Closing the folder ends them all at once.
+ * finish first, so none of their files is cut off part way by SiteOrigin Studio itself. Closing the folder ends them all at once.
  */
 export function ftpsFolder(
   first: Client,

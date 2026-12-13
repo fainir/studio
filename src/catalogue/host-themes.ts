@@ -12,7 +12,7 @@
  * - `update`: an older first-party release of it is installed, which the host's would replace as any update does;
  * - `clash`: another release of it is loaded that the host's cannot or should not replace, and why: a newer one (the
  *   guest's own projects may need it, and the installer refuses a downgrade), another copy of the same version, the
- *   release committed to this copy of SiteOrigin Builder, a development build, an unsigned copy someone chose, or a
+ *   release committed to this copy of SiteOrigin Studio, a development build, an unsigned copy someone chose, or a
  *   copy installed here that did not load.
  * A newer release never stands in for the host's: it is not the release the host vouches for.
  *
@@ -133,7 +133,7 @@ export function hostThemeClashText(need: Extract<HostThemeNeed, { kind: 'clash' 
     case 'other-copy':
       return `This app has another copy of ${name} ${installed}, not the one the host uses.`;
     case 'committed':
-      return `This copy of SiteOrigin Builder comes with its own ${name} ${installed}, used in place of the host’s ${version}.`;
+      return `This copy of SiteOrigin Studio comes with its own ${name} ${installed}, used in place of the host’s ${version}.`;
     case 'dev':
       return `A development build of ${name} ${installed} is loaded here in place of the host’s ${version}.`;
     case 'unsigned':

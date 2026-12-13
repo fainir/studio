@@ -434,10 +434,10 @@ await win.waitForSelector('.welcome');
     local('conflicts.json'),
     JSON.stringify({
       conflicts: [
-        { path: ABOUT_DOC, reason: 'Changed outside SiteOrigin Builder while a save was interrupted.', builder: builderAbout },
+        { path: ABOUT_DOC, reason: 'Changed outside SiteOrigin Studio while a save was interrupted.', builder: builderAbout },
         {
           path: CONTACT_DOC,
-          reason: 'Changed outside SiteOrigin Builder during an AI run.',
+          reason: 'Changed outside SiteOrigin Studio during an AI run.',
           builder: builderContact,
           aiRun: true,
           attempted
@@ -583,7 +583,7 @@ await releaseHandler('project:resolveConflict');
 await pause(500);
 // One more settled, so the list has today's copies above the older ones.
 await row('website file')
-  .getByRole('button', { name: /Use SiteOrigin Builder/ })
+  .getByRole('button', { name: /Use SiteOrigin Studio/ })
   .click();
 await eventually(async () => (await snapshot()).conflicts.length === 2, 'the About file restored');
 await pause(600);
@@ -649,8 +649,8 @@ await win.locator('.status-bar .read-only').waitFor();
 {
   const snap = await snapshot();
   snap.conflicts = [
-    { path: CONTACT_DOC, reason: 'Changed outside SiteOrigin Builder during an AI run.', kind: 'canonical', aiRun: true },
-    { path: HERO_FILE, reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' }
+    { path: CONTACT_DOC, reason: 'Changed outside SiteOrigin Studio during an AI run.', kind: 'canonical', aiRun: true },
+    { path: HERO_FILE, reason: 'Generated file was edited outside SiteOrigin Studio. Restore it to resume generation.', kind: 'generated' }
   ];
   snap.diagnostics = [
     ...snap.diagnostics,
@@ -673,12 +673,12 @@ await reopen(dir);
 
 // ---- Everything settled: only the saved copies are left ----
 await openHealth();
-// Whatever is left, each put back to SiteOrigin Builder's version.
+// Whatever is left, each put back to SiteOrigin Studio's version.
 for (let left = 4; left > 0 && (await snapshot()).conflicts.length; left--) {
   const before = (await snapshot()).conflicts.length;
   await dialog()
     .locator('[data-group="problems"] .health-row')
-    .getByRole('button', { name: /Use SiteOrigin Builder/ })
+    .getByRole('button', { name: /Use SiteOrigin Studio/ })
     .first()
     .click();
   await eventually(async () => (await snapshot()).conflicts.length < before, 'a conflict settled');

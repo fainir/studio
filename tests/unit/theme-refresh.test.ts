@@ -237,7 +237,7 @@ describe('theme component updates', () => {
       const r = await s.apply({ operations: [op] }, { label: op.type });
       expect(r.ok, op.type).toBe(false);
       expect(r.error).toMatchObject({ code: 'CONFLICT', recoverable: true });
-      expect(r.error!.message).toMatch(new RegExp(`^${codeFile} was changed outside SiteOrigin Builder`));
+      expect(r.error!.message).toMatch(new RegExp(`^${codeFile} was changed outside SiteOrigin Studio`));
     }
     expect(readFileSync(join(dir, heroFile), 'utf8')).toBe(before.hero);
     expect(readFileSync(join(dir, 'siteorigin/theme-lock.json'), 'utf8')).toBe(before.lock);
@@ -248,7 +248,7 @@ describe('theme component updates', () => {
     const sourceFile = code.sourcePath!;
     writeFileSync(join(dir, sourceFile), readFileSync(join(dir, sourceFile), 'utf8') + '\n<!-- edited outside -->\n');
     const r = await s.apply({ operations: [{ type: 'theme.apply', themeId: 'foundation-alt' }] }, { label: 'switch' });
-    expect(r.error?.message).toMatch(new RegExp(`^${sourceFile} was changed outside SiteOrigin Builder`));
+    expect(r.error?.message).toMatch(new RegExp(`^${sourceFile} was changed outside SiteOrigin Studio`));
     expect(s.state.site.themeId).toBe('foundation');
   });
 

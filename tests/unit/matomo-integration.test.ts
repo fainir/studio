@@ -1,7 +1,7 @@
 /**
  * Matomo (#3622): added from its site ID and the address of a Matomo Cloud or a self-hosted Matomo (which may be under a
  * path), with or without cookies. What `site.update` keeps and refuses, the tags the published website gets and the
- * page changes it hands on, the cookies a withdrawal expires, what Builder's hidden windows leave out, and when the
+ * page changes it hands on, the cookies a withdrawal expires, what SiteOrigin Studio's hidden windows leave out, and when the
  * assistant needs the author's say.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -231,7 +231,7 @@ describe('Matomo on the published website', () => {
   });
 });
 
-describe('Matomo and Builder’s hidden windows', () => {
+describe('Matomo and SiteOrigin Studio’s hidden windows', () => {
   beforeEach(forgetOwnIntegrations);
   afterEach(forgetOwnIntegrations);
 

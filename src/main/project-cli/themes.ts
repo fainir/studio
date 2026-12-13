@@ -116,14 +116,14 @@ export function missingThemeText(id: string, release: string | undefined, record
   const refusal = loaded?.refused.find((r) => r.packId === id || (!r.packId && basename(r.dir) === id));
   const theme = `the theme "${id}"${release ? ` ${release}` : ''}`;
   if (!recorded)
-    return `This project uses ${theme}, so the siteorigin CLI cannot check or change it. Its theme lock does not record a release of the theme by its version and digest, so no installed release opens it: open the project in the copy of SiteOrigin Builder it was made with.`;
+    return `This project uses ${theme}, so the siteorigin CLI cannot check or change it. Its theme lock does not record a release of the theme by its version and digest, so no installed release opens it: open the project in the copy of SiteOrigin Studio it was made with.`;
   const want = release ? `${release} or a newer release of "${id}"` : `the theme "${id}"`;
-  const where = loaded?.named ? `in ${loaded.installed}, the folder named with --themes-dir` : 'installed in SiteOrigin Builder';
+  const where = loaded?.named ? `in ${loaded.installed}, the folder named with --themes-dir` : 'installed in SiteOrigin Studio';
   const why = refusal
     ? `The release in ${refusal.dir} could not be loaded: ${refusal.reason}`
     : loaded?.aside.has(id)
-      ? `SiteOrigin Builder is part way through installing a release of it, or was stopped while it did: open SiteOrigin Builder, which finishes or undoes that install, and run the command again.`
+      ? `SiteOrigin Studio is part way through installing a release of it, or was stopped while it did: open SiteOrigin Studio, which finishes or undoes that install, and run the command again.`
       : `It is not ${where}.`;
   if (!refusal && loaded?.aside.has(id)) return `This project uses ${theme}, so the siteorigin CLI cannot check or change it. ${why}`;
-  return `This project uses ${theme}, so the siteorigin CLI cannot check or change it. ${why} Install ${want} in SiteOrigin Builder, or name a folder that holds it with --themes-dir <folder>, and run the command again.`;
+  return `This project uses ${theme}, so the siteorigin CLI cannot check or change it. ${why} Install ${want} in SiteOrigin Studio, or name a folder that holds it with --themes-dir <folder>, and run the command again.`;
 }

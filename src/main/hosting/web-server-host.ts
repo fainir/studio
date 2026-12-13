@@ -7,7 +7,7 @@
  * list, no deployments to read back, and the address visitors reach is the Public URL the author gave for the folder.
  *
  * What only a web server asks of the author is kept on the adapter for the caller to say: an identity to accept (its
- * SSH host key, or an FTPS certificate that does not verify), or a website already in the folder that Builder didn't
+ * SSH host key, or an FTPS certificate that does not verify), or a website already in the folder that SiteOrigin Studio didn't
  * put there. With the author's word to replace that website, the files the upload replaces are backed up first
  * (web-server-backup.ts), and the backup is kept on the adapter too, whatever the upload comes to.
  */
@@ -34,7 +34,7 @@ import { newRelease, type AppRelease } from './web-server-release';
 
 /**
  * What a web server takes: a static site, in a folder; a full site, in a Node.js app the author set up in cPanel (#3339),
- * whose variables are read and set through the server's Node.js selector where Builder sets the app up, and named for
+ * whose variables are read and set through the server's Node.js selector where SiteOrigin Studio sets the app up, and named for
  * the author to set in cPanel anywhere else (#3342).
  */
 export const WEB_SERVER_CAPABILITIES: HostingCapabilities = {
@@ -73,7 +73,7 @@ export interface WebServerHostAdapter extends HostingProviderAdapter {
   readonly secrets: string[];
   /** What the server asked of the author, as the last connection found it. */
   question: WebServerQuestion | null;
-  /** The files the upload replaced that Builder didn't put there, backed up first. */
+  /** The files the upload replaced that SiteOrigin Studio didn't put there, backed up first. */
   backup: WebServerBackup | null;
   /**
    * The release a full site's publish named in the app's folder (#3340), once the app was asked to restart: what the
@@ -197,7 +197,7 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
       // The password check is not built for a web server: never put live without it (the controller stops it first).
       if (request.passwordGate)
         return Promise.reject(
-          new HostingError('unsupported-target', 'SiteOrigin Builder can’t check a password on a web server yet, so nothing was published.')
+          new HostingError('unsupported-target', 'SiteOrigin Studio can’t check a password on a web server yet, so nothing was published.')
         );
       // Its parts are in the app's own folder (node-server-layout.ts), so every file goes where its path says.
       const { assets, server, config } = request.artifact;

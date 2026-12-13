@@ -539,7 +539,7 @@ export function convertEditedDesign(
   source: string
 ): { definitionId: string; sourcePath: string } {
   const def = own(state.components, definitionId);
-  if (!def || def.kind !== 'managed' || !def.tree) return fail('That file is not a component design SiteOrigin Builder makes.');
+  if (!def || def.kind !== 'managed' || !def.tree) return fail('That file is not a component design SiteOrigin Studio makes.');
   const name = `${def.name} (code)`;
   let id = projectDefId(name, 'code');
   // Compared case-folded: on a case-insensitive disk two such names are one file.

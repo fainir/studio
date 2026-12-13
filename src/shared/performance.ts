@@ -249,7 +249,7 @@ const quotedNames = (names: readonly string[]) => {
  * A page's part of the report from what its visit downloaded and showed. `assetFor` names the library picture a file
  * of the website's is (or is a copy of), so a finding can say which picture to change. `sizesBy` names the project's
  * own code components that write a picture's `sizes` (null: none written) for the file `url`, for the author to change (#2341). Every other
- * picture's sizes is written by SiteOrigin Builder (a theme's section, an element, an archive, an article), which
+ * picture's sizes is written by SiteOrigin Studio (a theme's section, an element, an archive, an article), which
  * neither the author nor the assistant can change, so a mismatch there is not reported, and its file, chosen by that
  * sizes, is not blamed either.
  */

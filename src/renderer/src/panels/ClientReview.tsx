@@ -123,7 +123,7 @@ function MissingPictures({ missing }: { missing: readonly ReviewMissingPicture[]
 /**
  * Client review pages in the Export dialog (#1133, #1134): pictures of chosen pages at a desktop and a phone width,
  * kept in the project as a dated edition, and any edition saved as one HTML file a client opens from Downloads with no
- * Builder, server or network. Folded until opened, so the dialog's exports stay first. Capturing builds the website, so
+ * SiteOrigin Studio, server or network. Folded until opened, so the dialog's exports stay first. Capturing builds the website, so
  * it waits on what stops an export (`blocked`); saving an edition only reads the project and is always offered. An
  * edition can be deleted, once the author confirms it, unless the project is `readOnly`.
  */
@@ -408,7 +408,7 @@ export function ClientReview({
       </h3>
       <div className="client-review-body" id={bodyId} hidden={!open}>
         <p className="client-review-intro">
-          Picture chosen pages at the widths you choose, then save them as one file a client can open without SiteOrigin Builder or the
+          Picture chosen pages at the widths you choose, then save them as one file a client can open without SiteOrigin Studio or the
           internet. Links, menus and forms need a live preview. A draft chosen here is shown in the review only, and stays out of the
           website until it is published.
         </p>

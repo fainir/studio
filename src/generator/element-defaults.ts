@@ -9,7 +9,7 @@
  *   given to the rich text wins; its own headings take a heading's text style where the theme sets one for them (the
  *   theme's `.so-rich h3`), and their colour at a bare tag's weight. An element of the page placed in rich text keeps
  *   its own styles.
- * - Links: Builder's text links (`.so-link`) and the links in rich text (`.so-rich a`), each at the weight of the
+ * - Links: SiteOrigin Studio's text links (`.so-link`) and the links in rich text (`.so-rich a`), each at the weight of the
  *   theme's own rule for it. Never a bare anchor: the header's navigation, a logo or a card keeps the theme's look.
  *   A rich text's links keep the colour of the words around them, as the theme draws them (`.so-rich a { color:
  *   inherit }`), so a colour given to the rich text still reaches its links. A link in running text (rich text, a

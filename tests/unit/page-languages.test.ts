@@ -1251,7 +1251,7 @@ describe('page languages in the website', () => {
     await settleServerHook(dir);
     expect(readFileSync(join(dir, SERVER_HOOK_FILE), 'utf8')).toBe(generateServerHook());
     rmSync(join(dir, 'siteorigin'), { recursive: true });
-    // A hook at the generated path is the project's own unless SiteOrigin Builder wrote it there.
+    // A hook at the generated path is the project's own unless SiteOrigin Studio wrote it there.
     writeFileSync(join(dir, SERVER_HOOK_FILE), 'export const handle = ({ event, resolve }) => resolve(event);\n');
     expect(ownServerHook(dir, false)).toBe(SERVER_HOOK_FILE);
     expect(ownServerHook(dir, true)).toBeUndefined();

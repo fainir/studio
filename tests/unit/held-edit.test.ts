@@ -537,9 +537,9 @@ describe('held edit row', () => {
     ]);
     expect(heldPrompt({ phase: 'changed', text: 'Typed', currentText: 'x', cause: 'elsewhere' }, true).message).not.toMatch(/AI/);
     expect(
-      heldPrompt({ phase: 'failed', text: 'Typed', note: 'home.json was changed outside SiteOrigin Builder.', cause: 'elsewhere' }, false)
+      heldPrompt({ phase: 'failed', text: 'Typed', note: 'home.json was changed outside SiteOrigin Studio.', cause: 'elsewhere' }, false)
     ).toEqual({
-      message: 'Not saved: home.json was changed outside SiteOrigin Builder.',
+      message: 'Not saved: home.json was changed outside SiteOrigin Studio.',
       actions: ['retry', 'copy', 'discard']
     });
     // A target removed meanwhile reads the same whatever removed it.
@@ -646,7 +646,7 @@ describe('toolbar save state', () => {
     );
     expect(saveAnnouncement('checking', 'held', { run: null, edit: 'held' })).toBe('Your edit was not applied. Review it below');
     expect(saveAnnouncement('checking', 'saved', { run: 'conflicted' })).toBe(
-      'AI stopped. A file changed outside SiteOrigin Builder, so its changes were kept for review'
+      'AI stopped. A file changed outside SiteOrigin Studio, so its changes were kept for review'
     );
     expect(saveAnnouncement('saved', 'checking', null)).toBe('AI is checking its changes');
     // "Apply my edit" after the AI had finished: a save of the author's edit, not an AI check.

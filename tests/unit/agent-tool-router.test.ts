@@ -13,7 +13,7 @@ import { call, finish, setup, useTempDirs, type SetupOptions, type Turn } from '
 
 useTempDirs();
 
-/** Builder's own student, as on-device.ts declares it: native tool calls and the compact tool set. */
+/** SiteOrigin Studio's own student, as on-device.ts declares it: native tool calls and the compact tool set. */
 const STUDENT = { toolSelection: 'compact', toolCalling: 'native', contextWindowTokens: 262_144, prompt: 'minimal' } as const;
 const SEO_REQUEST = 'Améliore le référencement de la page d’accueil.';
 const SEO = { scope: 'site' } as const;

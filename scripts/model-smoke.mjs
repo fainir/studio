@@ -1,20 +1,20 @@
 // The model-driven smoke test (issue #498): an external model, Codex, with the test driver's published MCP tools
 // (tests/driver/mcp.ts) and no knowledge of this repository, explores a fresh session of the built app and takes the
-// principal journey: creates a site, edits it, asks the Builder assistant a question, asks it for an edit, allows its
+// principal journey: creates a site, edits it, asks the SiteOrigin Studio assistant a question, asks it for an edit, allows its
 // request to change more, looks at the answer and the preview, undoes and redoes, exports, and checks what was saved.
 //
 // It costs Codex usage, so it is never part of `npm test` or `npm run test:e2e`: run it on purpose, after `npm run build`.
 //
 //   npm run test:model-smoke                # the journey (MODEL=gpt-6.2-sol EFFORT=medium by default)
-//   npm run test:model-smoke -- --probe     # only checks that Codex starts with the Builder tools and calls one
+//   npm run test:model-smoke -- --probe     # only checks that Codex starts with SiteOrigin Studio tools and calls one
 //   npm run test:model-smoke -- --no-replay # the journey without replaying its record (the verdict says so)
 //   npm run test:model-smoke -- --keep-screens  # also keep the session's closing screenshots (pixels are not redacted)
 //
 // Codex runs in an empty folder in the OS temporary folder, outside any repository, with a read-only sandbox, no user
 // configuration, rules or project documents, its shell, browser, image, app, plugin and sub-agent tools turned off, and
-// one MCP server: the Builder driver, whose tools are approved (they reach only the disposable session). Codex cannot list
+// one MCP server: SiteOrigin Studio driver, whose tools are approved (they reach only the disposable session). Codex cannot list
 // what it was given, so the transcript is the check: the verdict never trusts what the model says it did.
-// - The transcript must hold only Builder tool calls (any other tool, even an attempt, fails the run) and be read whole.
+// - The transcript must hold only SiteOrigin Studio tool calls (any other tool, even an attempt, fails the run) and be read whole.
 // - The session's own record (replay.json) must prove the journey with this run's expected text and names
 //   (tests/coverage/journey-proof.ts), the same check tests/e2e/journeys.mjs holds the deterministic journey to.
 // - The record is replayed from Node in a fresh session (tests/driver/replay.ts), which must end with the edit saved and
@@ -26,7 +26,7 @@
 // session's replay.json and app.log, redacted the same way), proof.txt and summary.json. No screenshot is kept unless
 // asked for (--keep-screens): pixels cannot be redacted, and a dialog can show a folder path.
 //
-// The Builder tools can do whatever a person can in the app. Developer mode, where the app runs code a person writes with
+// SiteOrigin Studio tools can do whatever a person can in the app. Developer mode, where the app runs code a person writes with
 // the permissions of whoever runs it, is locked off in every session the server starts (SITEORIGIN_DEVELOPER_MODE); the
 // model is also told to leave it alone, and a record that shows it reached for it fails the run and is not replayed.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -65,7 +65,7 @@ const SERVER = 'siteorigin_builder';
 // The replay's own session (started here, not by the MCP server) has Developer mode locked off too.
 process.env.SITEORIGIN_DEVELOPER_MODE = 'locked-off';
 
-/** Codex's own tools that could read or change anything outside the Builder session: all turned off. */
+/** Codex's own tools that could read or change anything outside SiteOrigin Studio session: all turned off. */
 const DISABLED = [
   'shell_tool',
   'unified_exec',
@@ -108,7 +108,7 @@ const EXPECT = { edit: HEADING, oldName: NAME, newName: NEW_NAME, answer: ANSWER
 
 const PROMPT = PROBE
   ? `You have MCP tools from a server called ${SERVER}. Call its session_describe tool once, then reply with the word DONE and the number of ${SERVER} tools you can see. Do not call any other tool.`
-  : `You are testing SiteOrigin Builder, a desktop website builder, through the ${SERVER} MCP tools. They drive a disposable, headless copy of the app as a person would. Use only those tools: no shell, no files, no web. Discover what you need from the tools' descriptions and from what the app shows you (ui_snapshot, ui_locate), and act on the controls a person would use, by the refs those observations give (not by screenshot pixels), so the run can be replayed.
+  : `You are testing SiteOrigin Studio, a desktop website builder, through the ${SERVER} MCP tools. They drive a disposable, headless copy of the app as a person would. Use only those tools: no shell, no files, no web. Discover what you need from the tools' descriptions and from what the app shows you (ui_snapshot, ui_locate), and act on the controls a person would use, by the refs those observations give (not by screenshot pixels), so the run can be replayed.
 
 Do not turn on Developer mode or open the app's settings for it: this test does not need it.
 
@@ -350,13 +350,13 @@ try {
   const final = events.filter((e) => e.item?.type === 'agent_message').at(-1)?.item?.text ?? '';
   writeFileSync(join(RUN, 'report.md'), `${final}\n`);
   if (code !== 0) console.error(`model-smoke: Codex exited ${code}\n${stderrTail}`);
-  if (foreign.length) console.error(`model-smoke: the model used tools other than the Builder's: ${foreign.map(text).join('; ')}`);
+  if (foreign.length) console.error(`model-smoke: the model used tools other than SiteOrigin Studio's: ${foreign.map(text).join('; ')}`);
   checks.transcript = code === 0 && !foreign.length && !unreadable && !interrupted;
 
   if (PROBE) {
     checks.probe = started === 1 && calls.length === 1 && calls[0].tool === 'session_describe' && calls[0].ok;
     console.log(
-      `model-smoke probe: ${checks.probe && checks.transcript ? 'Codex called the one Builder tool asked for, and nothing else' : 'FAILED'}\n${final}`
+      `model-smoke probe: ${checks.probe && checks.transcript ? 'Codex called the one SiteOrigin Studio tool asked for, and nothing else' : 'FAILED'}\n${final}`
     );
   } else {
     const kept = records();

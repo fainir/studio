@@ -61,7 +61,7 @@ import { codeTakesBlocks } from '@shared/component-props';
 
 /**
  * A property's stored value as generated code. A copyright line that says `{year}` reads the year when the site is
- * built or shown (#828): plain JavaScript in the property's value, so the site needs nothing of the Builder for it.
+ * built or shown (#828): plain JavaScript in the property's value, so the site needs nothing of SiteOrigin Studio for it.
  */
 export function valueExpr(propName: string, schema: PropSchema, value: unknown, ctx: ResolveContext): string {
   const parts = propName === COPYRIGHT_PROP && schema.type === 'string' && typeof value === 'string' ? copyrightYearParts(value) : null;

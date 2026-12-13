@@ -153,7 +153,7 @@ const recordOf = (folder: string) =>
     files: Record<string, unknown>;
   };
 const unconfirmed =
-  'SiteOrigin Builder asked the server’s Node.js selector to set up the app, but had no answer it could read, so nothing was published. Publish again: SiteOrigin Builder looks for the app first, and goes on with it if it was set up.';
+  'SiteOrigin Studio asked the server’s Node.js selector to set up the app, but had no answer it could read, so nothing was published. Publish again: SiteOrigin Studio looks for the app first, and goes on with it if it was set up.';
 
 describe('the selector’s commands and answers', () => {
   it('gives every value of the app’s as a single-quoted --flag=value word, and refuses one the shell would change', () => {
@@ -248,7 +248,7 @@ describe('what a publish does about the app', () => {
     const refused = planNodeApp(host([other]), wanted);
     expect(refused).toMatchObject({ do: 'refuse' });
     expect(refused.do === 'refuse' && refused.message).toBe(
-      'books.co.za is already the address of another app on the server, in the folder apps/old (Node.js 18.20.8, starting from server.mjs, at books.co.za, production), so nothing was published. Choose another address, set the App folder to apps/old to publish to that app instead (SiteOrigin Builder asks before changing it), or remove that app in cPanel’s Setup Node.js App first.'
+      'books.co.za is already the address of another app on the server, in the folder apps/old (Node.js 18.20.8, starting from server.mjs, at books.co.za, production), so nothing was published. Choose another address, set the App folder to apps/old to publish to that app instead (SiteOrigin Studio asks before changing it), or remove that app in cPanel’s Setup Node.js App first.'
     );
     // The same address on another domain, or a path below it, is another address.
     expect(
@@ -348,7 +348,7 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     const { host, selector, publish, wanted } = await account(fakeSelector({ versions: { '22.18.0': 'enabled', '24.5.0': 'disabled' } }));
     await publish();
     expect(selector.apps.get(APP)).toMatchObject({ version: '22.18.0' });
-    // The host enables Node.js 24, and a later Builder's build needs it, starts from another file, and answers at another path.
+    // The host enables Node.js 24, and a later SiteOrigin Studio's build needs it, starts from another file, and answers at another path.
     selector.versions['24.5.0'] = 'enabled';
     const later = { ...wanted, minNode: '24.0.0', startupFile: 'start.cjs', path: 'v2' };
     const before = host.requests.length;
@@ -386,7 +386,7 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     const asked = await failure(publish());
     expect(asked).toBeInstanceOf(ExistingSiteError);
     expect(asked.message).toBe(
-      'The folder apps/books on the server is already an app in cPanel’s Setup Node.js App (Node.js 20.19.0, starting from server.js, at books.co.za, development), so nothing was published. Replace it to publish there: SiteOrigin Builder changes the app to Node.js 24, starting from app.cjs, publishes the site into it and restarts it, and backs up the files it replaces first.'
+      'The folder apps/books on the server is already an app in cPanel’s Setup Node.js App (Node.js 20.19.0, starting from server.js, at books.co.za, development), so nothing was published. Replace it to publish there: SiteOrigin Studio changes the app to Node.js 24, starting from app.cjs, publishes the site into it and restarts it, and backs up the files it replaces first.'
     );
     expect(selector.changes()).toEqual([]);
     expect(host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r))).toEqual([]);
@@ -406,7 +406,7 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     const asked = await failure(publish());
     expect(asked).toBeInstanceOf(ExistingSiteError);
     expect(asked.message).toBe(
-      'The folder apps/books on the server is already an app in cPanel’s Setup Node.js App (Node.js 22.18.0, starting from app.cjs, at books.co.za, production), so nothing was published. Replace it to publish there: SiteOrigin Builder publishes the site into it and restarts it, and backs up the files it replaces first.'
+      'The folder apps/books on the server is already an app in cPanel’s Setup Node.js App (Node.js 22.18.0, starting from app.cjs, at books.co.za, production), so nothing was published. Replace it to publish there: SiteOrigin Studio publishes the site into it and restarts it, and backs up the files it replaces first.'
     );
     expect(selector.changes()).toEqual([]);
     expect(host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r))).toEqual([]);
@@ -628,7 +628,7 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     const e = await failure(publish());
     expect(e).toMatchObject({ code: 'failed', step: 'restart', live: true });
     expect(e.message).toBe(
-      'The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart (the server’s Node.js selector: it answered with an error (exit status 1)), so it may still be running the old one. Publish again to restart it, or restart the app in cPanel’s Setup Node.js App.'
+      'The new version is on the server, but SiteOrigin Studio couldn’t ask the app to restart (the server’s Node.js selector: it answered with an error (exit status 1)), so it may still be running the old one. Publish again to restart it, or restart the app in cPanel’s Setup Node.js App.'
     );
 
     selector.next.set = { instead: { stdout: '{"result": "Permission denied"}', code: 1 } };
@@ -665,7 +665,7 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     expect(selector.changes('restart')).toEqual([]);
   });
 
-  it('never goes on with an app put in the folder as the create’s connection dropped, unless it is just as Builder creates it', async () => {
+  it('never goes on with an app put in the folder as the create’s connection dropped, unless it is just as SiteOrigin Studio creates it', async () => {
     const selector = fakeSelector();
     const { host, publish } = await account(selector);
     // The connection dropped before the create was done; meanwhile an app was set up there by hand on Node.js 22, in development.
@@ -679,7 +679,7 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     };
     expect(await failure(publish({ reconnects: 1 }))).toBeInstanceOf(ExistingSiteError);
     expect(selector.changes('restart')).toEqual([]);
-    // Nor on the next publish, by the folder's claim: Builder would have created it on Node.js 24, in production.
+    // Nor on the next publish, by the folder's claim: SiteOrigin Studio would have created it on Node.js 24, in production.
     host.exec = exec;
     expect(await failure(publish())).toBeInstanceOf(ExistingSiteError);
   });
@@ -737,9 +737,7 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     host.exec = (command) => (command === SELECTOR_COMMAND ? { stdout: 'The selector is busy, try again later\n' } : exec(command));
     const e = await failure(publish({ sure: false }));
     expect(e).toMatchObject({ code: 'failed', step: 'app' });
-    expect(e.message).toMatch(
-      /^SiteOrigin Builder couldn’t set up the app this time: its Node\.js selector gave no answer it could read\./
-    );
+    expect(e.message).toMatch(/^SiteOrigin Studio couldn’t set up the app this time: its Node\.js selector gave no answer it could read\./);
     expect(existsSync(join(folder, NODE_APP_RESTART_FILE))).toBe(false);
     expect(readFileSync(join(folder, WEB_SERVER_STARTUP_FILE), 'utf8')).toBe("import('./index.js');\n");
   });
@@ -839,7 +837,7 @@ describe('looking at an app the selector sets up, before anything is built (#334
         const e = await failure(publish());
         expect(e).toMatchObject({ code: 'failed', step: 'app' });
         expect(e.message).toMatch(
-          /^SiteOrigin Builder couldn’t make the app’s folder apps on the server \(.+\), so nothing was published\./
+          /^SiteOrigin Studio couldn’t make the app’s folder apps on the server \(.+\), so nothing was published\./
         );
         expect(e.message).not.toContain(PASSWORD);
       } finally {
@@ -890,7 +888,7 @@ describe('looking at an app the selector sets up, before anything is built (#334
     ).toMatchObject({
       code: 'failed',
       step: 'app',
-      message: expect.stringMatching(/^The app’s folder isn’t there yet, and SiteOrigin Builder couldn’t find out this time whether/)
+      message: expect.stringMatching(/^The app’s folder isn’t there yet, and SiteOrigin Studio couldn’t find out this time whether/)
     });
     // Read at publish: set up through the selector.
     const read = fakeSelector();
@@ -932,7 +930,7 @@ describe('looking at an app the selector sets up, before anything is built (#334
       true,
       matching.wanted
     );
-    expect(asked.change?.message).toMatch(/Replace it to publish there: SiteOrigin Builder publishes the site into it and restarts it/);
+    expect(asked.change?.message).toMatch(/Replace it to publish there: SiteOrigin Studio publishes the site into it and restarts it/);
     expect(asked.change?.app).toBe(JSON.stringify([APP, 'books.co.za', '', '22.18.0', WEB_SERVER_STARTUP_FILE, 'production']));
     expect(matching.selector.changes()).toEqual([]);
     // Elsewhere than the home folder: cPanel's own setup, and its folder must be there.

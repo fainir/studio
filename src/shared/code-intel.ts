@@ -1,7 +1,7 @@
 /**
  * TypeScript code intelligence for the code workspace (#4627): what the editor asks about one of the project's own
  * JavaScript or TypeScript files, and what it is told. The main process answers from a TypeScript language service in a
- * utility process of its own (src/main/code-intel/), run on SiteOrigin Builder's own copy of TypeScript, never the
+ * utility process of its own (src/main/code-intel/), run on SiteOrigin Studio's own copy of TypeScript, never the
  * project's: nothing the project installed is ever loaded or run to answer.
  *
  * Offsets are UTF-16 code units into the file's text, as the editor counts them.

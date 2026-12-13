@@ -14,7 +14,7 @@ export const isTeacherTarget = (v: unknown): v is TeacherTarget => typeof v === 
 export const studentModel = (target: TeacherTarget): string => STUDENT_MODELS[target];
 
 /**
- * How Builder's own students take a request, wherever they run on this computer (on-device.ts, the composer's meter):
+ * How SiteOrigin Studio's own students take a request, wherever they run on this computer (on-device.ts, the composer's meter):
  * native tool calls, the short instructions their fine-tune needs and the compact tool set (#3862).
  */
 export const STUDENT_PROFILE = { toolCalling: 'native', prompt: 'minimal', toolSelection: 'compact' } as const;

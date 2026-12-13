@@ -260,13 +260,13 @@ describe('starting', () => {
     socket.receive({ type: 'protocol:error', code: 'INVALID_FRAME', message: 'publicKey: Invalid input' });
     socket.drop(LIVE_CLOSE_CODES.POLICY);
     expect(await starting).toEqual({ ok: false, message: protocolErrorMessage({ code: 'INVALID_FRAME', message: '' }) });
-    expect(h.manager.state).toEqual({ phase: 'idle', lastError: 'The relay could not read a message from SiteOrigin Builder.' });
+    expect(h.manager.state).toEqual({ phase: 'idle', lastError: 'The relay could not read a message from SiteOrigin Studio.' });
   });
 
   it('fails a start against a relay on another protocol version with which side to update, never the schema’s text (#4207)', async () => {
     const cases = [
       { relay: LIVE_PROTOCOL_VERSION - 1, says: 'Try again later, once the relay has been updated.' },
-      { relay: LIVE_PROTOCOL_VERSION + 1, says: 'Update SiteOrigin Builder, then try again.' }
+      { relay: LIVE_PROTOCOL_VERSION + 1, says: 'Update SiteOrigin Studio, then try again.' }
     ];
     for (const { relay, says } of cases) {
       const h = host();
@@ -516,7 +516,7 @@ describe('taking the room back', () => {
 
   it('ends the session when the relay it reconnects to has moved to another protocol version', async () => {
     for (const [relay, says] of [
-      [LIVE_PROTOCOL_VERSION + 1, 'Update SiteOrigin Builder, then try again.'],
+      [LIVE_PROTOCOL_VERSION + 1, 'Update SiteOrigin Studio, then try again.'],
       [LIVE_PROTOCOL_VERSION - 1, 'Try again later, once the relay has been updated.']
     ] as const) {
       const h = host();

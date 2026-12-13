@@ -61,7 +61,7 @@ export function modelPickerRows(
   listing: LocalListing,
   /** The chat routes automatically (#3866): Automatic is ticked, and no one model. */
   routed = false,
-  /** Distinguish Builder's weights from a separate model server in the same menu. */
+  /** Distinguish SiteOrigin Studio's weights from a separate model server in the same menu. */
   device?: 'available' | 'selected'
 ): ModelPickerRow[] {
   const rows: ModelPickerRow[] = [];

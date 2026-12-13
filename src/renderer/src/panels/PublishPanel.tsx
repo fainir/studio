@@ -238,7 +238,7 @@ export function listEndpointRoutes(routes: string[]): string {
 }
 
 /**
- * Why the site publishes the way SiteOrigin Builder picked for it (#2798), in one line from what it contains: its API
+ * Why the site publishes the way SiteOrigin Studio picked for it (#2798), in one line from what it contains: its API
  * endpoints, page modules and server hook. `chosen`, in Developer mode, where the developer
  * chooses: the pick is then said as the recommendation, first, whichever way is chosen. It is said only here, in
  * words under the choice, never as a tag on a segment (#4003).
@@ -280,7 +280,7 @@ export function fullSiteUnavailable(
       : `Checking whether ${host} takes a site with a server…`;
   if (!connection.available) return `Site with server isn’t available at ${host}: publishing to ${host} isn’t available in this version.`;
   if (!HOSTING_PROVIDER_KINDS[provider].some((kind) => hostingCan(connection.capabilities, kind, 'full')))
-    return `Site with server isn’t available at ${host}: it takes a static site only from SiteOrigin Builder for now.`;
+    return `Site with server isn’t available at ${host}: it takes a static site only from SiteOrigin Studio for now.`;
   return null;
 }
 
@@ -1210,7 +1210,7 @@ export interface PublishModeChoice {
   saving: boolean;
   /** The live routes a static build would stop at (main/project/endpoints.ts): Static site is unavailable while there are any. */
   staticRoutes: string[];
-  /** Developer mode is on: the choice shows, the way SiteOrigin Builder picks marked on it (#2798). Otherwise it is only said. */
+  /** Developer mode is on: the choice shows, the way SiteOrigin Studio picks marked on it (#2798). Otherwise it is only said. */
   developer: boolean;
   /** The site's own server code, once a scan could look everywhere: what the pick, and the line saying why, are made from. */
   code: ServerCode | null;
@@ -1472,7 +1472,7 @@ export function PublishPanel({
               ? // The refusal itself is said once, in the host's account row, with what fixes it (#3073).
                 `Publishing waits until ${HOSTING_PROVIDER_LABELS[binding.provider]} accepts the account again.`
               : !hostingCan(bound.capabilities, binding.kind, mode)
-                ? `${label} can’t take a ${modeSite(mode)} in a ${hostingKindNoun(binding.kind)} from SiteOrigin Builder yet.`
+                ? `${label} can’t take a ${modeSite(mode)} in a ${hostingKindNoun(binding.kind)} from SiteOrigin Studio yet.`
                 : binding.app?.nodeUnavailable
                   ? // Said with why on the card, below (#3343).
                     'This server runs no Node.js apps, so the site with a server can’t be published there.'
@@ -1651,7 +1651,7 @@ export function PublishPanel({
     if (p === 'web-server') return undefined;
     return !connections ? 'Checking…' : c?.connected ? 'Connected' : undefined;
   };
-  // The way SiteOrigin Builder picks from what the site contains (#2798), and why, in one line; the change since the
+  // The way SiteOrigin Studio picks from what the site contains (#2798), and why, in one line; the change since the
   // site was last set, with where Publish goes now.
   const picked: HostingPublishMode | null = choice.code ? (pickedDeployTarget(choice.code) === 'node' ? 'full' : 'static') : null;
   const pickedText = choice.code ? pickedModeText(choice.code, choice.developer ? mode : undefined) : null;
@@ -1666,7 +1666,7 @@ export function PublishPanel({
         icon: <HostMark provider={p} size={16} decorative />,
         // The host recommended for the way it publishes is said so in words, first in its line (#4003).
         detail: hostOff(p)
-          ? 'Takes a static site only from SiteOrigin Builder for now.'
+          ? 'Takes a static site only from SiteOrigin Studio for now.'
           : p === RECOMMENDED_STATIC_HOST && mode === 'static'
             ? `${RECOMMENDED_HOST_NOTE} ${hostingSummary(p, mode)}`
             : hostingSummary(p, mode),
@@ -1693,7 +1693,7 @@ export function PublishPanel({
   // nobody has to open the list to learn it.
   // The web server needs nothing connected, so it always counts as connected: it doesn't make a first run a later one.
   const firstRun = !binding && !connections?.some((c) => c.connected && c.provider !== 'web-server') && !gitConnected;
-  // What the way it publishes now means; the way SiteOrigin Builder picks is said under it, as the recommendation.
+  // What the way it publishes now means; the way SiteOrigin Studio picks is said under it, as the recommendation.
   const modeAbout = DEPLOY_TARGET_DETAILS[mode === 'full' ? 'node' : 'static'];
   // Only a developer can add server code, so only a developer has a choice to make (#2798). Outside Developer mode the
   // way it publishes is picked from what the site contains and Deployment follows it: a static site says nothing, and
@@ -2562,7 +2562,7 @@ export function PublishPanel({
               <p className="publish-dest-note" data-testid="publish-host-moved">
                 <Info aria-hidden />{' '}
                 <span>
-                  {HOSTING_PROVIDER_LABELS[movedFrom]} takes a static site only from SiteOrigin Builder for now, so{' '}
+                  {HOSTING_PROVIDER_LABELS[movedFrom]} takes a static site only from SiteOrigin Studio for now, so{' '}
                   {HOSTING_PROVIDER_LABELS[shown]} is shown instead.
                 </span>
               </p>
@@ -2711,7 +2711,7 @@ export function PublishPanel({
           to say. */}
       {!modeChoice && modeSection}
       <p className="publish-lock-in" data-testid="publish-lock-in" hidden={hosting.busy}>
-        Your published website keeps working if you stop using or uninstall SiteOrigin Builder.
+        Your published website keeps working if you stop using or uninstall SiteOrigin Studio.
       </p>
     </div>
   );

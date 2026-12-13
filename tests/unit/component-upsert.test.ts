@@ -1231,7 +1231,7 @@ describe('component.upsert: building a managed component in one operation (#358)
     next.properties = { ...next.properties, heading: { type: 'string', label: 'Heading', default: 'Our plans' } };
     const r = await s.apply({ operations: [next] }, { label: 'Rebuild' });
     expect(r.error).toMatchObject({ code: 'CONFLICT' });
-    expect(r.error!.message).toMatch(new RegExp(`^${file} was changed outside SiteOrigin Builder`));
+    expect(r.error!.message).toMatch(new RegExp(`^${file} was changed outside SiteOrigin Studio`));
   });
 
   it('checks what components placing this one pass it, and leaves their own UI state reads alone', () => {

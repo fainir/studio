@@ -207,7 +207,7 @@ await pause(500);
   writeFileSync(join(dir, rel), `${JSON.stringify(changed, null, 2)}\n`);
   writeFileSync(
     join(dir, '.siteorigin', 'conflicts.json'),
-    JSON.stringify({ conflicts: [{ path: rel, reason: 'Changed outside SiteOrigin Builder.', builder: hash }] })
+    JSON.stringify({ conflicts: [{ path: rel, reason: 'Changed outside SiteOrigin Studio.', builder: hash }] })
   );
   const reopened = await win.evaluate((d) => window.builder.projects.open(d), dir);
   if (!reopened?.ok) throw new Error(`the project did not reopen: ${JSON.stringify(reopened)}`);

@@ -3340,7 +3340,7 @@ export class Orchestrator extends ConversationStore {
     /** The model reads its tools as signatures in the prompt and answers in grammar-constrained JSON. */
     const constrainedJson = capabilities.toolCalling === 'constrained-json';
     /**
-     * The model was fine-tuned for Builder (#3862): it gets the short system message, its tools with their short
+     * The model was fine-tuned for SiteOrigin Studio (#3862): it gets the short system message, its tools with their short
      * descriptions and no parameter descriptions (#5499), and an editor context with no examples or indentation.
      */
     const minimal = capabilities.prompt === 'minimal';
@@ -6246,7 +6246,7 @@ export class Orchestrator extends ConversationStore {
             : v.kind === 'run'
               ? `The model's ${size} filled up while it worked on this request${stepped || restored ? '' : ', before anything changed'}. Try a smaller request, or load the model with a larger context.`
               : `The request is too long for this model's context. If this conversation is long, start a new one. If a new conversation fails too, the model needs a larger context: ${needs} ${help}`;
-      // Only the compatible server's window is set in Settings. Builder's loader owns the device allocation.
+      // Only the compatible server's window is set in Settings. SiteOrigin Studio's loader owns the device allocation.
       await revertAndFinish(
         'failed',
         summary,

@@ -127,7 +127,7 @@ async function readSources(samples: readonly SampleSource[], read: boolean): Pro
         ? null
         : await fs.readFile(path).catch(() => null);
     if (bytes && sha256 && sha(bytes) !== sha256)
-      throw new Error(`The sample photo ${path} changed after its theme was loaded. Restart SiteOrigin Builder to load the theme again.`);
+      throw new Error(`The sample photo ${path} changed after its theme was loaded. Restart SiteOrigin Studio to load the theme again.`);
     out.push({ asset, path, bytes: read ? bytes : null, ...(sha256 ? { sha256 } : {}) });
   }
   return out;

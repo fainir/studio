@@ -59,5 +59,5 @@ export class DeviceModels implements BundledModelRuntime {
   }
 }
 
-/** Builder's loader calls attach once the weights are ready and the returned cleanup on release. */
+/** SiteOrigin Studio's loader calls attach once the weights are ready and the returned cleanup on release. */
 export const onDeviceModels = new DeviceModels();

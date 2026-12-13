@@ -21,7 +21,7 @@ import { detectSystemGit } from '../../src/main/git/system-git';
 
 const found = await detectSystemGit();
 const GIT = found.status === 'present' ? found.path : null;
-const APP: Identity = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
+const APP: Identity = { name: 'SiteOrigin Studio', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 const SMALL: Partial<CompactionLimits> = { looseThreshold: 8, batchObjects: 1000, batchBytes: 4 * 1024 * 1024, maxObjectBytes: 64 * 1024 };
 
 let root: string;

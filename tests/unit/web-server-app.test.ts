@@ -128,7 +128,7 @@ describe('a full site’s target on a web server', () => {
       ['a minimum without its release', webServerAppBinding({}, { minNode: '22' })],
       ['an absolute root', webServerAppBinding({}, { root: '/home/books/apps/books' })]
     ];
-    // A target saved by a Builder whose build needed an older Node.js stays one: publishing sets the app up for the build it makes now (#3341).
+    // A target saved by a SiteOrigin Studio whose build needed an older Node.js stays one: publishing sets the app up for the build it makes now (#3341).
     expect(
       [app, folder, SUBPATH_APP_BINDING, JAILED_APP_BINDING, { ...app, receipt }, webServerAppBinding({}, { minNode: '20.0.0' })].map(
         bindingOk

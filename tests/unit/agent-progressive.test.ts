@@ -382,7 +382,7 @@ describe('Frontier tool disclosure', () => {
     expect(topics).toEqual(expect.arrayContaining([...lookup]));
     const answer = (req: CanonicalModelRequest) => {
       const item = req.items.at(-1);
-      if (item?.kind !== 'tool_result' || item.isError) throw new Error('Expected an answer from Builder');
+      if (item?.kind !== 'tool_result' || item.isError) throw new Error('Expected an answer from SiteOrigin Studio');
       return JSON.parse(item.content).answer as string;
     };
     expect(answer(theme)).toContain(siteTheme(state).name);
@@ -412,7 +412,7 @@ describe('Frontier tool disclosure', () => {
     await env.run('Does New make a copy? How do I try a second design and get back?', { mode: 'ask' });
     const replies = env.adapter.requests.slice(1).map((request) => {
       const result = request.items.at(-1);
-      if (result?.kind !== 'tool_result' || result.isError) throw new Error('Expected Builder help');
+      if (result?.kind !== 'tool_result' || result.isError) throw new Error('Expected SiteOrigin Studio help');
       return JSON.parse(result.content).answer as string;
     });
     expect(replies).toHaveLength(2);
@@ -449,7 +449,7 @@ describe('Frontier tool disclosure', () => {
     ['progressive', 'full'],
     ['progressive', 'minimal'],
     ['compact', 'full']
-  ] as const)('looks up one Builder topic on demand for %s questions with a %s prompt', async (toolSelection, prompt) => {
+  ] as const)('looks up one SiteOrigin Studio topic on demand for %s questions with a %s prompt', async (toolSelection, prompt) => {
     const env = await setup(
       [
         () => [call('read', 'read_builder_help', { topic: 'sharing' })],

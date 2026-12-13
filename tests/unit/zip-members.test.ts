@@ -301,7 +301,7 @@ describe('reading members of a ZIP file in place', () => {
     }
   });
 
-  it('reads the ZIP files Builder itself writes', async () => {
+  it('reads the ZIP files SiteOrigin Studio itself writes', async () => {
     const archive = await openZipArchive(
       tempFile(
         await zipEntries([
@@ -821,7 +821,7 @@ describe('damage and refusals', () => {
       { name: 'b.txt', data: 'b' }
     ]);
     try {
-      expect(() => archive.open(archive.members[0])).toThrow(/compression SiteOrigin Builder cannot read/);
+      expect(() => archive.open(archive.members[0])).toThrow(/compression SiteOrigin Studio cannot read/);
       expect(await archive.readText(archive.members[1], { maxBytes: 10 })).toBe('b');
     } finally {
       await archive.close();

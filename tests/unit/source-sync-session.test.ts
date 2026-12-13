@@ -951,7 +951,7 @@ describe('a source’s settings in the project', () => {
     writeFileSync(join(dir, 'static/deep/api-keys (1).json'), SECRET);
     writeFileSync(join(dir, 'static/deep/source-secrets copy.json'), SECRET);
     // An export stops rather than carry a source's settings other than the project holds them.
-    expect(await exportedSourcesProblem(dir, s.state, [SECRET])).toMatch(/source\.json was changed outside SiteOrigin Builder/);
+    expect(await exportedSourcesProblem(dir, s.state, [SECRET])).toMatch(/source\.json was changed outside SiteOrigin Studio/);
     const dest = join(temp('so-export-'), 'project');
     await copyProjectSource(dir, dest);
     await writeExportedSources(dest, s.state, { keep: true });
@@ -979,7 +979,7 @@ describe('a source’s settings in the project', () => {
     if (process.platform !== 'win32') {
       rmSync(file);
       execFileSync('mkfifo', [file]);
-      expect(await exportedSourcesProblem(dir, s.state, [])).toMatch(/changed outside SiteOrigin Builder/);
+      expect(await exportedSourcesProblem(dir, s.state, [])).toMatch(/changed outside SiteOrigin Studio/);
     }
     // A website build carries no source at all.
     await writeExportedSources(dest, s.state, { keep: false });

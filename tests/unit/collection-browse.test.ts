@@ -705,7 +705,7 @@ describe('the index page', () => {
       expect(other.slice(other.indexOf('so-archive__count'), other.indexOf('<SoBrowse')), later).not.toContain('</section>');
       expect(svelteWarnings(other, `src/routes${later}+page.svelte`), later).toEqual([]);
     }
-    // Nothing the site ships names the Builder's own code.
+    // Nothing the site ships names SiteOrigin Studio's own code.
     for (const f of [page, index, files.get(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`)!, browseJs()])
       expect(f).not.toMatch(/@shared|@generator|siteorigin\/cache/);
   });

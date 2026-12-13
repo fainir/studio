@@ -231,7 +231,7 @@ export async function installPackFile(
     if (committed?.has(pack.id))
       return refuse(
         'refused',
-        `The theme was not installed: the release of "${pack.id}" committed to this copy of SiteOrigin Builder is used in place of an installed one.`
+        `The theme was not installed: the release of "${pack.id}" committed to this copy of SiteOrigin Studio is used in place of an installed one.`
       );
     // Only the files the (signed) manifest lists are kept: anything else the archive carried goes.
     // Compared without case: on a volume that ignores it, the loader read a listed file under its own spelling.
@@ -353,7 +353,7 @@ export async function installPackFile(
     if (placed)
       return refuse(
         'failed',
-        `${placed.name} ${placed.version} was installed, but the themes could not be loaded again: ${(e as Error).message} Restart SiteOrigin Builder to use it.`
+        `${placed.name} ${placed.version} was installed, but the themes could not be loaded again: ${(e as Error).message} Restart SiteOrigin Studio to use it.`
       );
     return refuse('failed', `The theme could not be installed: ${(e as Error).message}`);
   } finally {

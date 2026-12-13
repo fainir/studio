@@ -93,7 +93,7 @@ export function reachProblem(folder: string, e: unknown): string {
   if (code === 'ENOENT' || code === 'ENOTDIR')
     return `The backup folder ${folder} can’t be found. Connect the drive it is on, or choose another folder.`;
   if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
-    return `SiteOrigin Builder can’t write to the backup folder ${folder}. Choose another folder.`;
+    return `SiteOrigin Studio can’t write to the backup folder ${folder}. Choose another folder.`;
   if (code === 'ENOSPC') return `The backup folder ${folder} is full. Free up some space or choose another folder.`;
   return `The backup couldn’t be written to ${folder}: ${(e as Error)?.message ?? String(e)}`;
 }

@@ -643,7 +643,7 @@ describe("the context ring's estimate (#4543)", () => {
       tokens: qwen.profile.contextWindow,
       assumed: true
     });
-    // The free SiteOrigin tier is fine-tuned for Builder: its requests take the compact page tool (#5494).
+    // The free SiteOrigin tier is fine-tuned for SiteOrigin Studio: its requests take the compact page tool (#5494).
     const siteorigin = { models: [{ id: SITEORIGIN_AI_MODEL.id, label: 'Qwen', contextWindow: SITEORIGIN_AI_MODEL.contextWindow }] };
     expect(meterWindow({ provider: 'siteorigin', id: SITEORIGIN_AI_MODEL.id }, siteorigin, local, null)).toEqual({
       tokens: SITEORIGIN_AI_MODEL.contextWindow,
@@ -652,7 +652,7 @@ describe("the context ring's estimate (#4543)", () => {
       prompt: 'minimal',
       toolSelection: 'progressive'
     });
-    // A local model fine-tuned for Builder, by its profile (#5494).
+    // A local model fine-tuned for SiteOrigin Studio, by its profile (#5494).
     const entry = { match: /^tuned-meter$/, profile: { toolCalling: 'native' as const, prompt: 'minimal' as const } };
     LOCAL_MODEL_PROFILES.push(entry);
     try {

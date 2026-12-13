@@ -20,7 +20,7 @@ const isFile = (path: string) => {
 
 /**
  * A server hook of the project's own, if it has one: under another name than the generated hook, or at its path
- * when SiteOrigin Builder did not write it there (`claimed` says whether it did). SvelteKit runs only one server hook,
+ * when SiteOrigin Studio did not write it there (`claimed` says whether it did). SvelteKit runs only one server hook,
  * so the generated one is never written beside it: the project's own runs the site's (SITE_HANDLE) beside its own.
  */
 export function ownServerHook(dir: string, claimed: boolean): string | undefined {

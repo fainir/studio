@@ -1,7 +1,7 @@
 /**
  * Publishing scheduled entries from the Git repository (#5510): a publication whose connection opts in carries the
  * approved scheduled entries' documents (never a draft's), holds their pictures out of static/, and carries the sync
- * script, its theme and a GitHub Actions workflow. The script's `--due` run, with nothing of SiteOrigin Builder
+ * script, its theme and a GitHub Actions workflow. The script's `--due` run, with nothing of SiteOrigin Studio
  * installed, writes nothing until an entry's time comes, then puts it on every surface at once: its page, the blog's
  * list, the sitemap, the feed, llms.txt and the search index.
  */

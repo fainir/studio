@@ -2087,7 +2087,7 @@ export function codeContractNamesNow(source: string): CodeContractNames | null {
 /** What a code component's markup can give a part's class to, or mark as a part: an element or a component it places. */
 const PART_HOSTS = new Set(['RegularElement', 'SvelteElement', 'Component', 'SvelteComponent', 'SvelteSelf']);
 /**
- * The Builder's own components that put what they are given on one element where they are placed: their class, their
+ * SiteOrigin Studio's own components that put what they are given on one element where they are placed: their class, their
  * other attributes and their children (Link), or their value (RichText). The rest may show it anywhere, or not at all.
  */
 const IN_PLACE = /^(?:\.\.|#lib\/siteorigin)\/runtime\/(?:Link|RichText)\.svelte$/;
@@ -2198,7 +2198,7 @@ const ELEMENTS = new Set(['RegularElement', 'SvelteElement', 'Component', 'Svelt
  * them stays inside the part. A part's own elements are those its hook is given to whatever the code works out (not
  * one of a choice, `flip ? so_o?.tip : so_o?.actions`, nor worked into another class, nor on an element whose spread may
  * replace its class or whose tag is chosen as it runs). Between the two, and on the inner part's element, only the
- * markup's own elements and the Builder's runtime components that keep what they are given in place count: a snippet,
+ * markup's own elements and SiteOrigin Studio's runtime components that keep what they are given in place count: a snippet,
  * a component that may render its content or its class anywhere, or an element its code may move (an action, an
  * attachment, a spread, `bind:this`), there or anywhere around them, or by an event handler of its own or of an
  * element between the two, does not. Nor does a tag chosen as it runs (`<svelte:element>`) anywhere around it, which
@@ -2362,7 +2362,7 @@ function nestedParts(ast: Node, source: string): Map<string, string[]> {
  * any other way.
  *
  * Code that changes anything as it runs (an assignment, an `$effect` writing state, a two-way binding) may copy a text
- * anywhere, so none of its parts is given any. Nor is text in a component other than the Builder's own, which may show
+ * anywhere, so none of its parts is given any. Nor is text in a component other than SiteOrigin Studio's own, which may show
  * it anywhere, or in a snippet, which may be rendered anywhere, or a list's field marked in a list repeated inside
  * another, which shows the same items in every outer item. Null when the code cannot be parsed.
  */
@@ -2416,7 +2416,7 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
   );
   if (whole || moduleCode) return withParts({});
   const script = (ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? [];
-  // The Builder's own components, and its `has`, by the names the script imports them under.
+  // SiteOrigin Studio's own components, and its `has`, by the names the script imports them under.
   const inPlace = new Set<string>();
   let has: string | null = null;
   for (const st of script) {
@@ -2433,8 +2433,8 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
         has = local;
     }
   }
-  // A name the code binds again for something else is not the Builder's: a `has` then says nothing of presence, and a
-  // component named like the Builder's own may show what it is given anywhere.
+  // A name the code binds again for something else is not SiteOrigin Studio's: a `has` then says nothing of presence, and a
+  // component named like SiteOrigin Studio's own may show what it is given anywhere.
   const bound = new Set<string>();
   for (const root of [ast.instance, ast.fragment])
     walkAst(root, (n, around) => {
@@ -2658,7 +2658,7 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
   });
   /**
    * Whether a node sits in one of the part's elements (or on one), with nothing around it that could show it elsewhere
-   * too: a snippet, or a component other than the Builder's own, around the node or around the part itself.
+   * too: a snippet, or a component other than SiteOrigin Studio's own, around the node or around the part itself.
    */
   const opaque = (a: Node) =>
     a.type === 'SnippetBlock' ||

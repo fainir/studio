@@ -767,7 +767,7 @@ export function cloudflareDomains(
     if (zone && name.startsWith('www.') && others.some((r) => placeholder(r, name)))
       throw new HostingError(
         'failed',
-        `${name} is sent to ${bare} by the redirect SiteOrigin Builder added with ${bare}. To add ${name} as a domain of its own, remove ${bare} from the project first, or delete that redirect rule in Cloudflare’s Rules settings and the AAAA record at ${name}, then add ${name} again.`
+        `${name} is sent to ${bare} by the redirect SiteOrigin Studio added with ${bare}. To add ${name} as a domain of its own, remove ${bare} from the project first, or delete that redirect rule in Cloudflare’s Rules settings and the AAAA record at ${name}, then add ${name} again.`
       );
     const conflict = zone ? inWay(zone.token, name, zone, others) : null;
     if (conflict && !(await replace?.(conflict))) throw conflict;
@@ -1242,8 +1242,8 @@ export function cloudflareDomains(
    */
   async function removeWww(t: Tokens, path: string, zone: Zone, name: string, signal?: AbortSignal): Promise<string> {
     const www = `www.${name}`;
-    const rule = `the redirect rule from ${www} that SiteOrigin Builder added with ${name}, described “${WWW_RULE}”,`;
-    const record = `the AAAA record SiteOrigin Builder added at ${www} for that redirect, with the comment “${WWW_COMMENT}”,`;
+    const rule = `the redirect rule from ${www} that SiteOrigin Studio added with ${name}, described “${WWW_RULE}”,`;
+    const record = `the AAAA record SiteOrigin Studio added at ${www} for that redirect, with the comment “${WWW_COMMENT}”,`;
     const said: string[] = [];
     let footing: Awaited<ReturnType<typeof wwwFooting>> | null = null;
     try {
@@ -1266,7 +1266,7 @@ export function cloudflareDomains(
     const again = () =>
       deleted
         ? `The project lists ${name} again, so ${record} was kept in ${zone.name}, but the redirect from ${www} was deleted already. Add ${name} again to send ${www} to it once more.`
-        : `The project lists ${name} again, so the redirect from ${www} that SiteOrigin Builder added with it was kept in ${zone.name}.`;
+        : `The project lists ${name} again, so the redirect from ${www} that SiteOrigin Studio added with it was kept in ${zone.name}.`;
     for (const r of own) {
       const done = await deleteOwn(
         t.own,
@@ -1297,7 +1297,7 @@ export function cloudflareDomains(
           : `: checking them takes the ${REDIRECT_EDIT_PERMISSION} permission for ${zone.name}`
         : '';
       said.push(
-        `SiteOrigin Builder could not check the redirect rules of ${zone.name}${needs}. If ${rule} is there, delete it in Cloudflare’s Rules settings.`
+        `SiteOrigin Studio could not check the redirect rules of ${zone.name}${needs}. If ${rule} is there, delete it in Cloudflare’s Rules settings.`
       );
     }
     let ruleGone = !unread && deleted === own.length;
@@ -1310,7 +1310,7 @@ export function cloudflareDomains(
     if (!footing) {
       if (own.length || unread)
         said.push(
-          `SiteOrigin Builder could not check the DNS records of ${www}. Once the redirect from it is gone, delete ${record} in Cloudflare’s DNS settings, if it is there.`
+          `SiteOrigin Studio could not check the DNS records of ${www}. Once the redirect from it is gone, delete ${record} in Cloudflare’s DNS settings, if it is there.`
         );
       return said.join(' ');
     }
@@ -1400,7 +1400,7 @@ export function cloudflareDomains(
         ? ''
         : ` If it sent www.${name} to it, delete that redirect too, described “${WWW_RULE}” in Cloudflare’s Rules settings, and then the AAAA record at www.${name} with the comment “${WWW_COMMENT}”.`;
       return {
-        left: `${name} was removed from the project, but SiteOrigin Builder could not check its DNS records in Cloudflare.${needs} If ${name} is not added to the project again, look in Cloudflare’s DNS settings for a CNAME record for it that points at this project’s pages.dev address and has the comment “${MADE_COMMENT}”, and delete that one, or visitors get an error.${notBack('')}${www}`
+        left: `${name} was removed from the project, but SiteOrigin Studio could not check its DNS records in Cloudflare.${needs} If ${name} is not added to the project again, look in Cloudflare’s DNS settings for a CNAME record for it that points at this project’s pages.dev address and has the comment “${MADE_COMMENT}”, and delete that one, or visitors get an error.${notBack('')}${www}`
       };
     }
     /** The domain's own record, and the records adding it replaced (#3327): what is left to say of them, if anything. */
@@ -1413,7 +1413,7 @@ export function cloudflareDomains(
       const done = moved ? { left: `${name} was removed from the project.${moved}` } : undefined;
       if (!at || (!made.length && !restoring)) return done;
       const { zone, pagesHost } = at;
-      const record = `the CNAME record SiteOrigin Builder added for it, pointing at ${pagesHost},`;
+      const record = `the CNAME record SiteOrigin Studio added for it, pointing at ${pagesHost},`;
       const remedy = `If ${name} is no longer on the project, delete it in Cloudflare’s DNS settings, or visitors get an error.`;
       // Cloudflare has one CNAME at a name: the one matched here is the only one ever deleted, by its ID. Each try looks at
       // the name again (the CNAME repointed or commented on since is the author's own, and stays; another record there
@@ -1572,7 +1572,7 @@ export function cloudflareDomains(
             : e instanceof HostingError
               ? ` ${e.message}`
               : '';
-      return skipped(`SiteOrigin Builder could not ${doing}.${why} Add ${name} again to try once more.`);
+      return skipped(`SiteOrigin Studio could not ${doing}.${why} Add ${name} again to try once more.`);
     };
     /**
      * A refusal of what the redirect needs in `zone`: for a pasted token, the permission `tokenPermission` it lacks (and
@@ -1597,7 +1597,7 @@ export function cloudflareDomains(
       !placeholder(r, www) && !(r.type === 'CNAME' && r.content === name && r.proxied);
     const occupied = (zone: string, other: { type: string; said: string; proxied: boolean }, after = '') =>
       skipped(
-        `it already has ${withArticle(other.type)} record in the Cloudflare DNS of ${zone}${other.said ? `, pointing at ${other.said}` : ''}${other.proxied ? '' : ', not proxied'}, which SiteOrigin Builder leaves as it is. To send ${www} to ${name}, delete that record in Cloudflare’s DNS settings, then add ${name} again.${after}`
+        `it already has ${withArticle(other.type)} record in the Cloudflare DNS of ${zone}${other.said ? `, pointing at ${other.said}` : ''}${other.proxied ? '' : ', not proxied'}, which SiteOrigin Studio leaves as it is. To send ${www} to ${name}, delete that record in Cloudflare’s DNS settings, then add ${name} again.${after}`
       );
 
     let where: Place;
@@ -1630,14 +1630,14 @@ export function cloudflareDomains(
       if (cancelled(e)) throw new HostingError('cancelled', 'Canceled.');
       return e instanceof HostingError && (e.code === 'auth-rejected' || e.code === 'permission-required')
         ? lacking(DNS_EDIT_PERMISSION, zone.name)
-        : skipped(`SiteOrigin Builder could not read the DNS records of ${www}. Add ${name} again to try once more.`);
+        : skipped(`SiteOrigin Studio could not read the DNS records of ${www}. Add ${name} again to try once more.`);
     }
     const other = there.find(foreign);
     if (other) return occupied(zone.name, other);
     // The app's placeholder with its proxy turned off: Cloudflare does not answer for www, so no rule of its would run.
     if (there.some((r) => placeholder(r, www) && !r.proxied))
       return skipped(
-        `the AAAA record SiteOrigin Builder added at ${www} for the redirect is not proxied, so Cloudflare does not answer for ${www}. Turn its proxy on in Cloudflare’s DNS settings, or delete it, then add ${name} again.`
+        `the AAAA record SiteOrigin Studio added at ${www} for the redirect is not proxied, so Cloudflare does not answer for ${www}. Turn its proxy on in Cloudflare’s DNS settings, or delete it, then add ${name} again.`
       );
 
     /** What a zone's rules say of www: the app's rule to use, a reason to skip, or nothing there for it yet. */
@@ -1646,12 +1646,12 @@ export function cloudflareDomains(
     ): { use: { ruleset: string; id: string } } | { skip: HostingWwwRedirect } | null => {
       // An author's rule naming www may run before the app's: theirs is left to send www, whatever the app's says.
       if (now?.rules.some((r) => r.enabled && !r.own(name) && names(r.expression, www)))
-        return { skip: skipped(`a redirect rule of ${zone.name} already names ${www}, which SiteOrigin Builder leaves as it is.`) };
+        return { skip: skipped(`a redirect rule of ${zone.name} already names ${www}, which SiteOrigin Studio leaves as it is.`) };
       const mine = now?.rules.find((r) => r.own(name));
       if (mine && !mine.enabled)
         return {
           skip: skipped(
-            `the redirect SiteOrigin Builder added for it in ${zone.name} is turned off in Cloudflare’s Rules settings. Turn it on there, or delete it and add ${name} again.`
+            `the redirect SiteOrigin Studio added for it in ${zone.name} is turned off in Cloudflare’s Rules settings. Turn it on there, or delete it and add ${name} again.`
           )
         };
       if (mine) return { use: { ruleset: now!.id, id: mine.id } };
@@ -1770,10 +1770,10 @@ export function cloudflareDomains(
         : false;
       return [
         ruleKept
-          ? ` The redirect rule SiteOrigin Builder added for it stays in ${zone.name} until ${name} is removed from the project.`
+          ? ` The redirect rule SiteOrigin Studio added for it stays in ${zone.name} until ${name} is removed from the project.`
           : '',
         recordKept
-          ? ` The AAAA record SiteOrigin Builder added at ${www}, with the comment “${WWW_COMMENT}”, may still be there: delete it in Cloudflare’s DNS settings.`
+          ? ` The AAAA record SiteOrigin Studio added at ${www}, with the comment “${WWW_COMMENT}”, may still be there: delete it in Cloudflare’s DNS settings.`
           : ''
       ].join('');
     };
@@ -1805,11 +1805,11 @@ export function cloudflareDomains(
             placed === false
               ? await undo(null)
               : rule
-                ? ` The redirect rule SiteOrigin Builder added for it stays in ${zone.name} until ${name} is removed from the project.`
+                ? ` The redirect rule SiteOrigin Studio added for it stays in ${zone.name} until ${name} is removed from the project.`
                 : '';
           if (deniedHere(e)) return lacking(DNS_EDIT_PERMISSION, zone.name, `, which the record at ${www} takes`, left);
           return skipped(
-            `SiteOrigin Builder could not add the record at ${www} that the redirect needs.${saidOf(e)} Add ${name} again to try once more.${left}`
+            `SiteOrigin Studio could not add the record at ${www} that the redirect needs.${saidOf(e)} Add ${name} again to try once more.${left}`
           );
         }
       }

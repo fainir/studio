@@ -155,7 +155,7 @@ describe.skipIf(!browserInstalled)('the stock photo search (#5205)', { timeout: 
   it('shows each photo’s credit and licence before it is added, and hands the chosen photo’s file on', async () => {
     await open();
     // Says where the photos come from, as Openverse asks, before anything is searched.
-    await expect.poll(() => page.locator('.modal').textContent()).toContain('Openverse doesn’t endorse or certify SiteOrigin Builder');
+    await expect.poll(() => page.locator('.modal').textContent()).toContain('Openverse doesn’t endorse or certify SiteOrigin Studio');
     expect(await page.getByTestId('stock-add').isDisabled()).toBe(true);
     await searchFor('  coffee ');
     await expect.poll(tiles).toEqual(['A cup of coffee on a wooden table, by Ana Ruiz', 'Photo from Flickr']);

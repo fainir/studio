@@ -6,7 +6,7 @@
 import type { DescriberChoice, DescriberRoute } from './api';
 import { PROVIDER_LABELS } from './turn-model';
 
-/** The model a saved or sent opt-in names, or null when it names none Builder knows (off). */
+/** The model a saved or sent opt-in names, or null when it names none SiteOrigin Studio knows (off). */
 export function autoAltRoute(raw: unknown): DescriberRoute | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = raw as Partial<Record<keyof DescriberRoute, unknown>>;

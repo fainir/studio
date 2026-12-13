@@ -350,7 +350,7 @@ describe('a message with code from the code editor (#4545)', () => {
     // A follow-up names nothing, but the code it asks about is still in what the model hears.
     expect(await env.send('And why is it there?', env.base)).toMatchObject({ ok: true });
     expect(env.adapter.requests.at(-1)!.system).toContain(CODE_MENTION_GUIDANCE.trim());
-    // A model fine-tuned for Builder gets the short system message, with the rule in a line.
+    // A model fine-tuned for SiteOrigin Studio gets the short system message, with the rule in a line.
     const caps = env.adapter.capabilities();
     env.adapter.capabilities = () => ({ ...caps, prompt: 'minimal' }) as typeof caps;
     expect(await env.send(text, { ...env.base, mentions: messageMentions(text) })).toMatchObject({ ok: true });

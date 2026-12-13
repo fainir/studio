@@ -2,7 +2,7 @@
  * A website built as a server, built for each host with that host's own SvelteKit adapter (#2523,
  * shared/deploy-target.ts): the starter's vite.config.js reads SITEORIGIN_ADAPTER for one build. One fixture site,
  * installed from the starter's own lock as a new project is, with every host's build tools then added at the versions
- * SiteOrigin Builder adds them at (#3820, #3823), is built for Vercel, Netlify and Cloudflare, then for Node.js again
+ * SiteOrigin Studio adds them at (#3820, #3823), is built for Vercel, Netlify and Cloudflare, then for Node.js again
  * without the variable. Each output must hold the prerendered page as a static file and the endpoint,
  * the server hook and the old address's redirect as server code; the Vercel and Netlify functions are called in Node,
  * and the Cloudflare one is checked as a Worker with static assets (it runs only in workerd).
@@ -344,7 +344,7 @@ beforeAll(async () => {
   );
   expect(code, out).toBe(0);
   for (const name of Object.keys(HOST_TOOL_PINS)) expect(existsSync(join(site, 'node_modules', name)), name).toBe(false);
-  // Then every host's build tools, as SiteOrigin Builder adds them before the site's first build for that host (#3820):
+  // Then every host's build tools, as SiteOrigin Studio adds them before the site's first build for that host (#3820):
   // npm starts from the project's lock seeded with the reference's packages.
   const reference = readFileSync(join(STARTER, '../host-tools/package-lock.json'), 'utf8');
   writeFileSync(join(site, 'package-lock.json'), seededHostToolsLock(readFileSync(join(site, 'package-lock.json'), 'utf8'), reference));
@@ -959,7 +959,7 @@ describe('a Node.js server for a web server, started as Passenger starts it (#33
 });
 
 describe('a host’s build tools, added to a new project before its first build for that host (#3820, #3823)', () => {
-  // As SiteOrigin Builder works them out: from the starter's lock seeded with the reference's packages, npm adds that
+  // As SiteOrigin Studio works them out: from the starter's lock seeded with the reference's packages, npm adds that
   // host's tools with exactly the packages they were tested with, and nothing of another host's.
   it.each(['vercel', 'netlify', 'cloudflare'] as const)(
     'adds %s’s with the reference’s packages and no other host’s',

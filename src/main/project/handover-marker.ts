@@ -1,5 +1,5 @@
 /**
- * The mark of a project handed over (#2405): a small file at the top of an editable export, and of a folder Builder
+ * The mark of a project handed over (#2405): a small file at the top of an editable export, and of a folder SiteOrigin Studio
  * has just unpacked from a project ZIP file. The first writable opening saves the project as it was delivered, pinned,
  * and removes the mark. No copy of the project (an export, Duplicate project) ever takes it along, and no saved
  * version holds it.
@@ -14,7 +14,7 @@ import { atomicWrite, sha } from './fsutil';
 
 export const HANDOVER_MARKER = '.siteorigin-handover';
 
-const TEXT = 'SiteOrigin Builder saves this project as it was handed over, then removes this file, the first time it opens it.\n';
+const TEXT = 'SiteOrigin Studio saves this project as it was handed over, then removes this file, the first time it opens it.\n';
 
 /** Mark the project in `dir` as just delivered: a mark that came with it, and what it noted, is replaced. */
 export async function markHandover(dir: string): Promise<void> {

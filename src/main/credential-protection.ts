@@ -36,7 +36,7 @@ export class CredentialsLockedError extends Error {}
 /** What to do when the key didn't unlock `files`, however many there are. */
 const keyAdvice = (files: string[]): string => {
   const names = files.length > 1 ? `${files.slice(0, -1).join(', ')} and ${files.at(-1)}` : files[0];
-  return `They are encrypted with a key kept by ${keyPlace}, which didn’t unlock them. Quit SiteOrigin Builder, open it again, and allow access if you’re asked. If that key is gone for good, remove ${names} from the app’s data folder to start again.`;
+  return `They are encrypted with a key kept by ${keyPlace}, which didn’t unlock them. Quit SiteOrigin Studio, open it again, and allow access if you’re asked. If that key is gone for good, remove ${names} from the app’s data folder to start again.`;
 };
 /** Encrypted, and the key kept by the system did not unlock it: `file` is what to remove when that key is gone for good. */
 class KeyDidNotUnlockError extends CredentialsLockedError {
@@ -134,8 +134,8 @@ async function encrypt(bytes: Buffer, kept: string): Promise<Buffer> {
   } catch (e) {
     const why =
       e instanceof NoKeyringError
-        ? 'no keyring answered on this desktop. Install or unlock GNOME Keyring or KWallet, then open SiteOrigin Builder again.'
-        : `${keyPlace} didn’t give SiteOrigin Builder its key. Quit SiteOrigin Builder, open it again, and allow access if you’re asked.`;
+        ? 'no keyring answered on this desktop. Install or unlock GNOME Keyring or KWallet, then open SiteOrigin Studio again.'
+        : `${keyPlace} didn’t give SiteOrigin Studio its key. Quit SiteOrigin Studio, open it again, and allow access if you’re asked.`;
     throw new CredentialsLockedError(`${kept}: ${why}`, { cause: e });
   }
 }
@@ -249,7 +249,7 @@ async function convert(dir: string, on: boolean, files = filesIn(dir)): Promise<
     if (undone && !was) await undo(unmark());
     const outcome = undone
       ? 'so they stay as they were'
-      : 'and some may be encrypted while others are not. SiteOrigin Builder can still read all of them';
+      : 'and some may be encrypted while others are not. SiteOrigin Studio can still read all of them';
     throw new Error(
       `Your saved credentials could not all be rewritten, ${outcome}. Check that this computer has free space, then try again.`,
       { cause: e }
@@ -296,7 +296,7 @@ async function problemWith(
     if (data) await unlock(file, data);
     // What a crash during a change left, where the launch after it could not finish (resumeCredentialProtection).
     else if (on && bytes?.length)
-      return { text: `${label} are not encrypted yet. Quit SiteOrigin Builder, open it again, and allow access if you’re asked.` };
+      return { text: `${label} are not encrypted yet. Quit SiteOrigin Studio, open it again, and allow access if you’re asked.` };
     return null;
   } catch (e) {
     return { text: unreadableCredentials(label, e), ...(e instanceof KeyDidNotUnlockError ? { lost: e.file } : {}) };
@@ -331,12 +331,12 @@ export async function credentialProtection(dir: string): Promise<CredentialProte
     if (lost.length > 1) texts.unshift(`Your saved credentials are locked. ${keyAdvice(lost)}`);
     else if (lost.length) texts.unshift(found.find((p) => p.lost)!.text);
     problem = texts.join(' ') || null;
-    if (!problem && on && !stray) problem = 'SiteOrigin Builder couldn’t check for temporary copies of your saved credentials.';
+    if (!problem && on && !stray) problem = 'SiteOrigin Studio couldn’t check for temporary copies of your saved credentials.';
     if (!problem && on && stray?.length)
-      problem = `A temporary copy of your saved credentials could not be removed. Quit SiteOrigin Builder and delete ${basename(stray[0]!)} from the app’s data folder.`;
+      problem = `A temporary copy of your saved credentials could not be removed. Quit SiteOrigin Studio and delete ${basename(stray[0]!)} from the app’s data folder.`;
     return { on, available: !!keys, problem };
   } catch {
-    return { on: false, available: false, problem: 'SiteOrigin Builder couldn’t tell whether your saved credentials are encrypted.' };
+    return { on: false, available: false, problem: 'SiteOrigin Studio couldn’t tell whether your saved credentials are encrypted.' };
   }
 }
 
@@ -347,7 +347,7 @@ export async function setCredentialProtection(dir: string, on: boolean): Promise
   changing = (async () => {
     if (on) {
       // Asked before anything waits for it: the system may be asking the person to allow it.
-      const sample = Buffer.from('SiteOrigin Builder');
+      const sample = Buffer.from('SiteOrigin Studio');
       const data = await encrypt(sample, 'Nothing was changed');
       if (!(await unlock(PROTECTION_MARKER, data).catch(() => null))?.equals(sample))
         throw new Error(`Nothing was changed: ${keyPlace} didn’t give back what it was given.`);

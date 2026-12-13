@@ -12,7 +12,7 @@ import { createGitService } from '../../src/main/git/service';
 import { gitRuntimeStatus } from '../../src/main/git/runtime';
 import { GIT_LIMITS, PUBLISH_BRANCH, VERSIONS_BRANCH, type GitReply, type GitRequest, type Identity } from '../../src/main/git/protocol';
 
-const APP: Identity = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
+const APP: Identity = { name: 'SiteOrigin Studio', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 const ROOT = '/project';
 const BUNDLED = (JSON.parse(readFileSync('package.json', 'utf8')) as { dependencies: Record<string, string> }).dependencies[
   'isomorphic-git'

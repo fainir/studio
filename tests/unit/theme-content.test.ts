@@ -225,7 +225,7 @@ describe('site kits', () => {
     expect(starterProblem('missing', 'foundation')).toMatch(/no starting point/);
   });
 
-  it('each name a kind of site in a theme the Builder offers, or the release is refused, naming the kit (#5057)', () => {
+  it('each name a kind of site in a theme SiteOrigin Studio offers, or the release is refused, naming the kit (#5057)', () => {
     const kit = (id: string, siteTypes?: SiteKit['siteTypes']) => ({ id, name: id.toUpperCase(), siteTypes });
     expect(packKitProblems({})).toEqual([]);
     expect(packKitProblems({ siteKits: [kit('a', ['business']), kit('b', ['other', 'personal'])] })).toEqual([]);

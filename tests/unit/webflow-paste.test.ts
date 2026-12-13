@@ -1,6 +1,6 @@
 /**
  * A section copied in Webflow's Designer, pasted through Insert (#5385): the clipboard payload is checked whole (its
- * references, nesting and loops), its containers, headings and paragraphs become editable Builder elements in one
+ * references, nesting and loops), its containers, headings and paragraphs become editable SiteOrigin Studio elements in one
  * change that one Undo takes back, what can't come across is counted for the author, and the exported site carries
  * nothing of Webflow's.
  */
@@ -731,7 +731,7 @@ describe('mapping a Webflow class’s base styles (#5389)', () => {
     expect(webflowLook('border-radius: calc(24px / 2)', none).styles).toEqual({ radius: 'calc(24px / 2)' });
   });
 
-  it('leaves out Webflow variables, raw text, important values and properties Builder has no control for', () => {
+  it('leaves out Webflow variables, raw text, important values and properties SiteOrigin Studio has no control for', () => {
     expect(
       webflowLook(
         'color: @var_variable-1a2b; background-color: var(--brand); padding-top: @raw<|1px|>; margin-top: 4px; font-family: Inter, sans-serif; position: absolute; font-size: 12px !important',

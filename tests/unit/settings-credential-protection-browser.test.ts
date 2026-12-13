@@ -207,7 +207,7 @@ describe.skipIf(!browserInstalled)('encrypting saved credentials, from Settings 
   });
 
   it('says in the AI assistant tab that saved keys are locked, and takes no new key meanwhile', async () => {
-    const locked = { keysProblem: 'Your API keys are locked. Quit SiteOrigin Builder, open it again.' };
+    const locked = { keysProblem: 'Your API keys are locked. Quit SiteOrigin Studio, open it again.' };
     await mount({ tab: 'ai', providers: [provider('openai', locked), provider('anthropic', locked)] });
     // The closed row says so, and its setup says why (#3393).
     await page.locator('#settings-provider-openai-toggle').filter({ hasText: 'Key can’t be read' }).click();

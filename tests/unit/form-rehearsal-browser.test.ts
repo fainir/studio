@@ -476,7 +476,7 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       await preview();
       service.status = 400;
       const reply = `const r = await REQUEST; return r.status + ' ' + (await r.text());`;
-      const json = `JSON.stringify({ email: new FormData(form).get('q'), topic: 'Builder demo' })`;
+      const json = `JSON.stringify({ email: new FormData(form).get('q'), topic: 'SiteOrigin Studio demo' })`;
       // By fetch, from a form that posts to the endpoint and from one with no method or action, as a code component's is.
       await addCustomForm(
         'own',

@@ -27,8 +27,8 @@ import {
 import { Collector } from '../../scripts/perf/results';
 
 const MiB = 2 ** 20;
-const APP = '/apps/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder';
-const HELPER = '/apps/SiteOrigin Builder.app/Contents/Frameworks/SiteOrigin Builder Helper.app/Contents/MacOS/SiteOrigin Builder Helper';
+const APP = '/apps/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio';
+const HELPER = '/apps/SiteOrigin Studio.app/Contents/Frameworks/SiteOrigin Studio Helper.app/Contents/MacOS/SiteOrigin Studio Helper';
 const row = (pid: number, ppid: number, mib: number, command = HELPER, started = `t${pid}`): MemoryRow => ({
   pid,
   ppid,
@@ -76,7 +76,7 @@ const roles = (r: MemoryRow[], f = known(facts, r), remembered?: Map<string, str
 describe('the process table with memory', () => {
   it('read RSS in KiB as bytes, a start time of five words, and an executable with spaces, on macOS and Linux', () => {
     const text = [
-      '  101     1   101 194560 Wed Nov 26 20:41:00 2026 /apps/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder',
+      '  101     1   101 194560 Wed Nov 26 20:41:00 2026 /apps/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio',
       '  102   101   101  83200 Thu Nov  6 09:01:02 2026 /apps/X.app/Contents/Frameworks/Electron Helper (GPU).app/Contents/MacOS/Electron Helper (GPU)',
       '  103   101   101      0 Thu Nov  6 09:01:02 2026 esbuild',
       'garbage line',
@@ -89,7 +89,7 @@ describe('the process table with memory', () => {
         pgid: 101,
         bytes: 194560 * 1024,
         started: 'Wed Nov 26 20:41:00 2026',
-        command: '/apps/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder'
+        command: '/apps/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio'
       },
       {
         pid: 102,
@@ -152,12 +152,12 @@ describe('the process table with memory', () => {
   it('read the working set in bytes and no group on Windows, skipping a row without its start', () => {
     expect(
       parseMemoryTable(
-        '4 0 1024 638000000000000000 System\r\n2200 2100 199229440 638123456789012345 SiteOrigin Builder.exe\r\n2300 2200 1024  \r\n',
+        '4 0 1024 638000000000000000 System\r\n2200 2100 199229440 638123456789012345 SiteOrigin Studio.exe\r\n2300 2200 1024  \r\n',
         'win32'
       )
     ).toEqual([
       { pid: 4, ppid: 0, bytes: 1024, started: '638000000000000000', command: 'System' },
-      { pid: 2200, ppid: 2100, bytes: 199229440, started: '638123456789012345', command: 'SiteOrigin Builder.exe' }
+      { pid: 2200, ppid: 2100, bytes: 199229440, started: '638123456789012345', command: 'SiteOrigin Studio.exe' }
     ]);
   });
 });
@@ -254,7 +254,7 @@ describe('process roles', () => {
     // ps gives whole seconds: a creation within them is the same process.
     expect(roles(two, mergeFacts([{ facts: media(at + 900), rows: two }]))).toEqual(['main', 'media']);
     // A worker created a minute later is another process that the pid now names.
-    expect(roles(two, mergeFacts([{ facts: media(at + 60_000), rows: two }]))).toEqual(['main', 'main.siteoriginBuilderHelper']);
+    expect(roles(two, mergeFacts([{ facts: media(at + 60_000), rows: two }]))).toEqual(['main', 'main.siteoriginStudioHelper']);
     // The pid's old process and its replacement were both sampled before the answer came: it goes to the one it
     // describes, or, when both started within the time ps gives starts to, to neither.
     const old = row(7, 1, 70, HELPER, started);
@@ -265,15 +265,15 @@ describe('process roles', () => {
     const roleOf = (r: MemoryRow, f: ReturnType<typeof mergeFacts>) => attribute([main, r], f).find((p) => p.pid === 7)!.role;
     expect([roleOf(old, answered(at + 900, [old, next])), roleOf(next, answered(at + 900, [old, next]))]).toEqual([
       'media',
-      'main.siteoriginBuilderHelper'
+      'main.siteoriginStudioHelper'
     ]);
     expect([roleOf(old, answered(at + 5000, [old, next])), roleOf(next, answered(at + 5000, [old, next]))]).toEqual([
-      'main.siteoriginBuilderHelper',
+      'main.siteoriginStudioHelper',
       'media'
     ]);
     expect([roleOf(old, answered(at + 900, [old, near])), roleOf(near, answered(at + 900, [old, near]))]).toEqual([
-      'main.siteoriginBuilderHelper',
-      'main.siteoriginBuilderHelper'
+      'main.siteoriginStudioHelper',
+      'main.siteoriginStudioHelper'
     ]);
   });
 
@@ -390,7 +390,7 @@ describe('process roles', () => {
       { facts: { ...facts, editor: null, preview: null, windows: [] }, rows: before },
       { facts: { ...facts, editor: null, preview: null, windows: [], processes: [{ pid: 1, type: 'Browser', label: null }] }, rows: after }
     ]);
-    expect(attribute(after, merged).map((p) => p.role)).toEqual(['main', 'main.siteoriginBuilderHelper']);
+    expect(attribute(after, merged).map((p) => p.role)).toEqual(['main', 'main.siteoriginStudioHelper']);
     expect(attribute(before, merged).map((p) => p.role)).toEqual(['main', 'media']);
   });
 });

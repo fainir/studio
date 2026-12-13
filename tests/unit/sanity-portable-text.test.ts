@@ -1,5 +1,5 @@
 /**
- * A Sanity document's text (Portable Text) edited from Builder (#4652): read as runs of words between the blocks kept as
+ * A Sanity document's text (Portable Text) edited from SiteOrigin Studio (#4652): read as runs of words between the blocks kept as
  * they are, and written back against the blocks it was read from, so nothing the editor does not show is lost.
  */
 import { describe, expect, it } from 'vitest';

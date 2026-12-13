@@ -1,5 +1,5 @@
 /**
- * The Reference tab of a code component's editor (#4121): the Builder's own conventions a Svelte component follows to
+ * The Reference tab of a code component's editor (#4121): SiteOrigin Studio's own conventions a Svelte component follows to
  * work with the visual editor, each with a small example, and the CSS variables this site defines. Shown in New code
  * component and in a code component's editor, in Developer mode only.
  */
