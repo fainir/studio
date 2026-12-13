@@ -309,8 +309,12 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     expect(errors).toEqual([]);
   });
 
-  async function open({ catalogue = view(), checked }: { catalogue?: ThemeCatalogueView; checked?: ThemeCatalogueView } = {}) {
-    context = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: 'reduce' });
+  async function open({
+    catalogue = view(),
+    checked,
+    viewport = { width: 1280, height: 860 }
+  }: { catalogue?: ThemeCatalogueView; checked?: ThemeCatalogueView; viewport?: { width: number; height: number } } = {}) {
+    context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
@@ -757,5 +761,83 @@ describe.skipIf(!browserInstalled)('Recommended designs in the design finder (#5
     await expect.poll(() => cafe.locator('.finder-rec-status').innerText()).toContain('This design is no longer available.');
     expect(await cafe.innerText()).toContain(CAFE.rationale);
     expect(await cafe.getByRole('button').count()).toBe(0);
+  });
+
+  /**
+   * Browse themes beside the rail, with the finder open or hidden (#5669): a card is never under 252px, just over the
+   * 248px where its name line gives up its badge's icon and its Preview label, so a laptop's window shows three a row
+   * beside the finder and four without it rather than four or five covers too small to judge.
+   */
+  describe('the gallery’s columns beside the rail and the finder (#5669)', () => {
+    const CARD_MIN = 252;
+    /** The gallery's columns, and its narrowest card (a column's width when the row has no card in it). The card is the
+     *  button its name line's container queries measure, not the list item around it. */
+    const grid = () =>
+      page.evaluate<{ columns: number; narrowest: number }>(`(() => {
+        const grid = document.querySelector('.themes-view .design-grid');
+        const tracks = getComputedStyle(grid).gridTemplateColumns.split(' ').map(parseFloat);
+        const cards = [...grid.querySelectorAll(':scope > li .design-card')].map((c) => c.getBoundingClientRect().width);
+        return { columns: tracks.length, narrowest: Math.min(...tracks, ...cards) };
+      })()`);
+    const finderShown = () => page.locator('.welcome.finder-open').count();
+    async function browse(viewport: { width: number; height: number }) {
+      await open({ viewport });
+      await page.getByRole('navigation', { name: 'Welcome' }).getByRole('button', { name: 'Browse themes', exact: true }).click();
+      await page.locator('.themes-view .design-grid > li .design-card').first().waitFor();
+    }
+    async function hideFinder() {
+      await finder().getByRole('button', { name: 'Hide the AI panel' }).click();
+      await expect.poll(finderShown).toBe(0);
+    }
+    async function at(width: number, height = 900) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => page.evaluate<number>('window.innerWidth')).toBe(width);
+      return grid();
+    }
+
+    it('shows three a row on a 16-inch MacBook Pro beside the finder, four with it hidden', async () => {
+      await browse({ width: 1728, height: 1117 });
+      expect(await finderShown()).toBe(1);
+      const open16 = await grid();
+      expect(open16.columns).toBe(3);
+      expect(open16.narrowest).toBeGreaterThanOrEqual(CARD_MIN);
+      // A 13-inch MacBook Air's window too, and a 13-inch MacBook Pro's, the narrowest the gallery keeps three at.
+      expect(await at(1470, 956)).toMatchObject({ columns: 3 });
+      const open13 = await at(1440, 900);
+      expect(open13.columns).toBe(3);
+      expect(open13.narrowest).toBeGreaterThanOrEqual(CARD_MIN);
+      await at(1728, 1117);
+      await hideFinder();
+      const hidden16 = await grid();
+      expect(hidden16.columns).toBe(4);
+      expect(hidden16.narrowest).toBeGreaterThanOrEqual(CARD_MIN);
+      expect(await at(1470, 956)).toMatchObject({ columns: 4 });
+    });
+
+    it('shows five a row on a wide external display, with or without the finder', async () => {
+      await browse({ width: 2560, height: 1440 });
+      expect(await finderShown()).toBe(1);
+      expect(await grid()).toMatchObject({ columns: 5 });
+      await hideFinder();
+      expect(await grid()).toMatchObject({ columns: 5 });
+    });
+
+    it('only gains columns as the window widens, never with a card under its floor', async () => {
+      await browse({ width: 1200, height: 900 });
+      for (const shown of [true, false]) {
+        if (!shown) await hideFinder();
+        expect(await finderShown()).toBe(shown ? 1 : 0);
+        let last = 0;
+        for (let width = 1200; width <= 2560; width += 40) {
+          const { columns, narrowest } = await at(width);
+          expect(narrowest, `${width}px, finder ${shown ? 'shown' : 'hidden'}`).toBeGreaterThanOrEqual(CARD_MIN);
+          expect(columns, `${width}px, finder ${shown ? 'shown' : 'hidden'}`).toBeGreaterThanOrEqual(last);
+          expect(columns).toBeLessThanOrEqual(5);
+          last = columns;
+        }
+        expect(last).toBe(5);
+        await at(1200);
+      }
+    });
   });
 });
