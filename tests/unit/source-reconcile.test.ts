@@ -299,6 +299,12 @@ describe('planning a sync', () => {
     const refielded = planSourceSync(edited, edited.sources!.people, records, LATER, missing);
     expect(refielded.updates.map((u) => u.record.externalId)).toEqual(['1']);
     expect(refielded.unchanged).toBe(1);
+    // Made a draft while its record was gone, and back with the same picture left out: published again, written whole.
+    const drafted = structuredClone(s);
+    drafted.collections.team.entries[id1].draft = true;
+    const back = planSourceSync(drafted, drafted.sources!.people, records, LATER, missing);
+    expect(back.updates.map((u) => [u.entryId, u.record.externalId])).toEqual([[id1, '1']]);
+    expect(back.unchanged).toBe(1);
     const again = planSourceSync(s, s.sources!.people, records, LATER);
     expect(again.updates.map((u) => u.record.externalId)).toEqual(['1']);
     expect(again.unchanged).toBe(1);
