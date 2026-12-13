@@ -4,6 +4,7 @@
  * letter or a digit. Alt is never part of one: Option changes the letter a Mac reports, and Ctrl+Alt is AltGr, which
  * types characters, on many Windows layouts.
  */
+import { APP_NAME } from './app-name';
 
 export interface ShortcutSettings {
   askAi: string;
@@ -206,7 +207,7 @@ function menuKeys(platform: string): Record<string, string> {
     'Mod+Shift+R': 'Force Reload',
     'Mod+0': 'Reset App Zoom'
   };
-  if (platform === 'darwin') return { ...everywhere, 'Mod+Q': 'Quit', 'Mod+H': 'Hide' };
+  if (platform === 'darwin') return { ...everywhere, 'Mod+Q': 'Quit', 'Mod+H': `Hide ${APP_NAME}` };
   // Windows has no key for Quit; Linux keeps Ctrl+Q for it.
   return { ...everywhere, 'Mod+Shift+I': 'Developer Tools', ...(platform === 'win32' ? {} : { 'Mod+Q': 'Quit' }) };
 }

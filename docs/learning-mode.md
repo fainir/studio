@@ -24,7 +24,7 @@ For example, on macOS:
 
 ```sh
 SITEORIGIN_LEARNING=1 SITEORIGIN_LEARNING_LABELS=experiment=sol-baseline,prompt=v3 \
-  "/Applications/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder"
+  "/Applications/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio"
 ```
 
 The main log (Help > Show Log File) says at launch that learning mode is on and where it is writing.
@@ -52,7 +52,7 @@ Choose `--learning-teacher=<target>` on the command line. Set `SITEORIGIN_LEARNI
 
 ```sh
 SITEORIGIN_LEARNING=1 SITEORIGIN_LEARNING_DIR=/data/teacher/run-1 SITEORIGIN_LEARNING_LABELS=experiment=teacher-v1 \
-  "/Applications/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder" --learning-teacher=siteorigin
+  "/Applications/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio" --learning-teacher=siteorigin
 ```
 
 It works the same in an automated launch (a Playwright run, or `SITEORIGIN_HEADLESS=1`), which is otherwise never
