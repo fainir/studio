@@ -205,12 +205,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2026-02-01",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "February 1, 2026",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "February 1, 2026",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -329,12 +343,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2026-07-14",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "July 14, 2026",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "July 14, 2026",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -464,12 +492,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2026-06-02",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "June 2, 2026",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "June 2, 2026",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -612,12 +654,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2025-09-27",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "September 27, 2025",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "September 27, 2025",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -742,12 +798,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2026-01-18",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "January 18, 2026",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "January 18, 2026",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -872,12 +942,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2026-08-09",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "August 9, 2026",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "August 9, 2026",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -996,12 +1080,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2026-10-05",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "October 5, 2026",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "October 5, 2026",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -1126,12 +1224,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2026-05-20",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "May 20, 2026",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "May 20, 2026",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -1256,12 +1368,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2025-10-02",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "October 2, 2025",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "October 2, 2025",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -1391,12 +1517,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2025-11-15",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "November 15, 2025",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "November 15, 2025",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -1549,12 +1689,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2026-04-12",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "April 12, 2026",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "April 12, 2026",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -1712,12 +1866,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2027-03-01",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "March 1, 2027",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "March 1, 2027",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -1842,12 +2010,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2026-11-30",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "November 30, 2026",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "November 30, 2026",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
@@ -1972,12 +2154,26 @@
         },
         "Date": {
           "id": "K%60CG",
-          "type": "date",
-          "date": {
-            "start": "2026-03-28",
-            "end": null,
-            "time_zone": null
-          }
+          "type": "rich_text",
+          "rich_text": [
+            {
+              "type": "text",
+              "text": {
+                "content": "March 28, 2026",
+                "link": null
+              },
+              "annotations": {
+                "bold": false,
+                "italic": false,
+                "strikethrough": false,
+                "underline": false,
+                "code": false,
+                "color": "default"
+              },
+              "plain_text": "March 28, 2026",
+              "href": null
+            }
+          ]
         },
         "Excerpt": {
           "id": "YOQP",
