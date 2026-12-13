@@ -136,7 +136,7 @@ import {
 } from '../../scripts/perf/scenarios';
 import { SYNC_PHOTO_COUNT, syncPhotoName } from '../../scripts/perf/photos';
 import { pictureName } from '../../src/main/sources/sync';
-import { keptEdits, KEPT_EDITS } from '../../scripts/perf/scenarios';
+import { cpuDelta, editingResources, keptEdits, KEPT_EDITS } from '../../scripts/perf/scenarios';
 import { publishSite, publishAgain, publishStatus, PUBLISH_STATUS_FOCUSES } from '../../scripts/perf/scenarios';
 import {
   measureInspectorPreview,
@@ -3514,6 +3514,84 @@ describe('memory', () => {
     expect(() => chainFor(['memory', 'nope'])).toThrow('Unknown scenario "nope"');
     // A timing chain never makes a memory probe.
     expect(chainFor(['launch', 'open', 'edit', 'panels']).some((s) => s.memory)).toBe(false);
+  });
+
+  it('subtracts cumulative CPU by process identity and counts a newly opened window from zero', () => {
+    const before = {
+      main: '1@30',
+      editor: '2@10',
+      processes: new Map([
+        ['1@30', 10],
+        ['2@10', 20],
+        ['3@30', 40]
+      ])
+    };
+    const after = {
+      ...before,
+      processes: new Map([
+        ['2@10', 35],
+        ['3@30', 40],
+        ['1@30', 12],
+        ['4@90', 50]
+      ])
+    };
+    expect(cpuDelta(before, after)).toEqual({ main: 2, editor: 15, total: 67 });
+    expect(() => cpuDelta(before, { ...after, editor: '4@90' })).toThrow('changed processes');
+    after.processes.set('3@30', 39);
+    expect(() => cpuDelta(before, after)).toThrow('counter went backwards');
+    after.processes.delete('3@30');
+    after.processes.set('3@70', 80);
+    expect(() => cpuDelta(before, after)).toThrow('process exited');
+  });
+
+  it('measures idle and active CPU separately, requiring a preview and a picture for each edit before the memory reading', () => {
+    expect(chainFor(['editingResources']).map((s) => s.name)).toEqual(['launch', 'open', 'editingResources']);
+    const attrs = { scenario: 'editingResources' };
+    const records = [
+      m('scenario.start', 10, { attrs }),
+      m('editingResources.idle', 8010, { attrs: { ...attrs, main: 14, editor: 3, total: 20 }, c: { 'kept.shots': 1 } }),
+      ...Array.from({ length: KEPT_EDITS }, (_, k) => {
+        const t = 8100 + 4000 * k;
+        const revision = 6 + k;
+        return [
+          r('edit.requested', t, { attrs: { revision: revision - 1 } }),
+          r('canvas.revisionApplied', t + 150 + k, { attrs: { revision } }),
+          span('kept.shoot', t + 500, 310 + k, { attrs: { revision } }),
+          m('kept.kept', t + 600, { attrs: { revision } })
+        ];
+      }).flat(),
+      m('scenario.end', 40010, {
+        attrs: { ...attrs, main: 80, editor: 100, total: 901 },
+        c: { 'kept.shots': 1 + KEPT_EDITS, 'hiddenPage.windows': 1 }
+      }),
+      m('kept.kept', 41000, { attrs: { revision: 6 } })
+    ];
+    const run = (rs: PerfRecord[]) => editingResources.measure(new Trace(rs), facts, [reading('edited', 150, 'rest', { editor: 100 })]);
+    const got = run(records);
+    expect(got.missing).toEqual([]);
+    expect(got.metrics).toMatchObject({
+      'editingResources.idle.main': { value: 14, unit: 'ms' },
+      'editingResources.idle.editor': { value: 3 },
+      'editingResources.idle.total': { value: 20 },
+      'editingResources.editing.main': { value: 80 },
+      'editingResources.editing.editor': { value: 100 },
+      'editingResources.editing.total': { value: 901 },
+      'editingResources.idleElapsed': { value: 8000 },
+      'editingResources.editingElapsed': { value: 32000 },
+      'editingResources.previewApplied': { value: 153.5 },
+      'editingResources.shoot': { value: 313.5 },
+      'editingResources.kept.shots': { value: KEPT_EDITS },
+      'editingResources.hiddenPage.windows': { value: 1 },
+      'memory.edited.total': { value: 250 * MiB, unit: 'memory' }
+    });
+    expect(run(records.filter((x) => x.name !== 'kept.kept' || x.t !== 8700)).missing).toContain('picture of revision 6');
+    expect(run(records.filter((x) => x.name !== 'canvas.revisionApplied' || x.attrs?.revision !== 7)).missing).toContain(
+      'canvas revision 7'
+    );
+    expect(run(records.map((x) => (x.name === 'editingResources.idle' ? { ...x, attrs } : x))).missing).toContain(
+      'editingResources.idle.main (a finite time)'
+    );
+    expect(editingResources.measure(new Trace(records), facts).missing).toContain('memory reading edited');
   });
 
   it('report every reading and both growths, and a reading not taken as missing', () => {

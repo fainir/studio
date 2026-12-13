@@ -296,6 +296,16 @@ edits with their pauses and waits for the last picture, with the same checks. Re
 edits, the `keptEdits` peak over them (a picture's hidden window is a `thumbnails` process: it cannot take focus), and
 `keptEdited` at rest after them.
 
+**`editingResources`** (a memory scenario, after `open`): with the hero selected in the Inspector, leave the opening
+4 s to settle, then measure CPU over 8 s without input and again over the eight edits and pauses of `keptEdits`,
+including the final settle. The same checks apply, with a picture required for every revision. Each window
+(`idle`, `editing`) reports CPU milliseconds for `main`, `editor` and `total` across Electron's processes. These are
+differences of `app.getAppMetrics()` cumulative CPU seconds by process and creation time. A process new at the end
+counts from zero. A missing counter, a process lost between readings or an editor that changes processes fails the run.
+Helpers Electron does not list or that start and exit entirely between readings are outside this total. Elapsed times,
+median edit to preview and picture capture times, longest main-process stall, pictures and windows are guards.
+Only after both CPU windows, read the memory of *all* processes at rest (`edited`, as in `memory`).
+
 **`batch`** (after `open`): in the AI panel, in Edit mode limited to the home page (This page), ask for a change that the
 scripted model (no live provider) makes as one `apply_operations` call of 30 operations, the most one call may carry:
 `instance.setProp` on the home page's text properties in turn (each placement's string properties; one set twice keeps
