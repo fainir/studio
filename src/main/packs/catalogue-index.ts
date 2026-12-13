@@ -12,7 +12,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign as cryptoSign, verify as cryptoVerify, type KeyObject } from 'node:crypto';
 import { z } from 'zod';
 import { COLLECTION_KINDS } from '@shared/types';
-import { SITE_TYPES } from '@catalogue/content';
+import { SITE_TYPES, heightAtWidth } from '@catalogue/content';
 import { PACK_ID_RE, PACK_VERSION_RE, comparePackVersions } from '@catalogue/pack';
 import {
   CATALOGUE_INDEX_FORMAT,
@@ -194,17 +194,30 @@ const picture = {
   ...file,
   alt: text(400).min(1)
 };
+/**
+ * A picture's smaller sizes (#5652), each a file of `weight` bytes at most: narrowest first and no width twice. That
+ * each is its main picture smaller (narrower, and as tall as its width makes it) is checked with the picture (offers).
+ * A picture published at its full size alone leaves them out; an empty list is refused.
+ */
+const sizesOf = (weight: z.ZodNumber) =>
+  z
+    .array(z.strictObject({ ...file, size: weight, width: z.number().int().positive(), height: z.number().int().positive() }))
+    .min(1)
+    .max(8)
+    .refine((sizes) => sizes.every((s, i) => i === 0 || s.width > sizes[i - 1].width), 'are not narrowest first, each width once');
 const cover = z.strictObject({
   ...picture,
   width: z.number().int().positive().max(10000),
-  height: z.number().int().positive().max(10000)
+  height: z.number().int().positive().max(10000),
+  sizes: sizesOf(file.size).optional()
 });
 /** A whole page (#5139): within the limits the picture fetcher reads, so the index never lists one too heavy to fetch. */
 const render = z.strictObject({
   ...picture,
   size: z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.bytes),
   width: z.number().int().positive(),
-  height: z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.renderHeight)
+  height: z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.renderHeight),
+  sizes: sizesOf(z.number().int().positive().max(CATALOGUE_PICTURE_LIMITS.bytes)).optional()
 });
 
 const offers = z
@@ -258,15 +271,25 @@ const offers = z
         if (seen.has(at))
           problem(`is a second ${c.viewport} ${what} of that page${variation === undefined ? '' : ' in that style'}`, [list, i]);
         seen.add(at);
+        // One file is one width: a digest listed at two would be drawn as if it were the wider.
+        const files = new Set([c.sha256]);
+        c.sizes?.forEach((s, n) => {
+          if (s.width >= c.width)
+            problem(`is ${s.width} pixels wide, not narrower than the ${c.width} of its ${what}`, [list, i, 'sizes', n, 'width']);
+          else if (s.height !== heightAtWidth(c, s.width))
+            problem(`is ${s.width} by ${s.height} pixels, not its ${what}'s shape`, [list, i, 'sizes', n, 'height']);
+          else if (files.has(s.sha256)) problem(`is the file of another width of its ${what}`, [list, i, 'sizes', n, 'sha256']);
+          files.add(s.sha256);
+        });
       });
       return seen;
     };
-    const covered = pictures('covers', 'cover');
-    pictures('renders', 'render');
     o.renders?.forEach((r, i) => {
       const width = CATALOGUE_PICTURE_LIMITS.renderWidth[r.viewport];
       if (r.width !== width) problem(`is ${r.width} pixels wide; a ${r.viewport} render is ${width}`, ['renders', i, 'width']);
     });
+    const covered = pictures('covers', 'cover');
+    pictures('renders', 'render');
     // A kit drawn in another style is drawn whole in it: every page on both screens, as the loader asks of a pack, so a
     // picker that shows the style has a picture of each page to show (#5133).
     const styled = new Map<string, Set<string>>();

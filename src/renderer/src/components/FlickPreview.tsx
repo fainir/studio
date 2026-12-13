@@ -1,31 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
+import type { PictureWidth } from '@catalogue/kit-covers';
 import { requestCataloguePicture } from '../lib/catalogue-image';
+import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { flickScroll } from '../lib/flick-scroll';
 
 /** Download on entry, but skip the decode for a card the pointer just crosses. */
 const HOVER_MS = 120;
 
 /** Pixels of the page to a CSS pixel: at least two, which keep the site's small type sharp between pixels mid-swipe. */
-const samples = () => Math.max(2, window.devicePixelRatio || 1);
+const samples = (ratio: number) => Math.max(2, ratio);
 
-function loadPreview(sha256: string, canvas: HTMLCanvasElement, draw: (bitmap: ImageBitmap) => void) {
+function loadPreview(widths: readonly PictureWidth[], canvas: HTMLCanvasElement, density: number, draw: (bitmap: ImageBitmap) => void) {
   const start = performance.now();
   let timer: number | undefined;
   let worker: Worker | undefined;
-  function resize(blob: Blob) {
-    const width = Math.ceil(canvas.getBoundingClientRect().width * samples());
-    if (!width) return;
+  const width = Math.ceil(canvas.getBoundingClientRect().width * density);
+  if (!width) return () => undefined;
+  function resize(blob: Blob, from: number) {
     worker = new Worker(new URL('../lib/flick-preview.worker.ts', import.meta.url), { type: 'module', name: 'flick-preview' });
     worker.onmessage = ({ data }: MessageEvent<ImageBitmap | null>) => {
       worker?.terminate();
       worker = undefined;
       if (data) draw(data);
     };
-    worker.postMessage({ blob, width });
+    worker.postMessage({ blob, from, width });
   }
-  const cancel = requestCataloguePicture(sha256, (blob) => {
+  const cancel = requestCataloguePicture(widths, width, (blob, from) => {
     const remaining = HOVER_MS - (performance.now() - start);
-    timer = window.setTimeout(() => resize(blob), Math.max(0, remaining));
+    timer = window.setTimeout(() => resize(blob, from), Math.max(0, remaining));
   });
   return () => {
     cancel();
@@ -41,7 +43,10 @@ function loadPreview(sha256: string, canvas: HTMLCanvasElement, draw: (bitmap: I
  * Keep the cover underneath throughout, including when the rest of the page can't be loaded. On leaving, keep
  * only a picture already on show, just long enough to dissolve back to the cover. A quick return resumes the swipe.
  */
-export function FlickPreview({ sha256, screens, hovered }: { sha256: string; screens: number; hovered: boolean }) {
+export function FlickPreview({ widths, screens, hovered }: { widths: readonly PictureWidth[]; screens: number; hovered: boolean }) {
+  const sha256 = widths[widths.length - 1].sha256;
+  const latest = useRef(widths);
+  latest.current = widths;
   const [drawn, setDrawn] = useState(false);
   const active = hovered || drawn;
   const box = useRef<HTMLSpanElement>(null);
@@ -50,6 +55,8 @@ export function FlickPreview({ sha256, screens, hovered }: { sha256: string; scr
   // The card resized under the pointer (the window did): the swipe drawn for the old width stops, the cover shows,
   // and the page is drawn again for the new width once the size has held for a moment (HOVER_MS, loadPreview).
   const [fit, setFit] = useState(0);
+  // Likewise when the window moves to a display of another density.
+  const ratio = useDevicePixelRatio();
   useEffect(() => {
     const frame = box.current;
     if (!active || !frame) return;
@@ -75,14 +82,14 @@ export function FlickPreview({ sha256, screens, hovered }: { sha256: string; scr
     const context = canvas.getContext('2d');
     if (!context) return;
     const animations: Animation[] = [];
-    const cancel = loadPreview(sha256, canvas, (bitmap) => {
+    const density = samples(ratio);
+    const cancel = loadPreview(latest.current, canvas, density, (bitmap) => {
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
-      // Shown at exactly its own pixels (SAMPLES of them to a CSS pixel), never stretched by the fraction of a pixel a
+      // Shown at exactly its own pixels (`density` of them to a CSS pixel, as it was made), never stretched by the fraction of a pixel a
       // card's width rounds to: a stretch that small blurs every line of the page's type.
-      const ratio = window.devicePixelRatio || 1;
-      const height = bitmap.height / samples();
-      canvas.style.width = `${bitmap.width / samples()}px`;
+      const height = bitmap.height / density;
+      canvas.style.width = `${bitmap.width / density}px`;
       canvas.style.height = `${height}px`;
       // Draw once and release the pixels. Only the canvas transform changes as the page scrolls.
       context.drawImage(bitmap, 0, 0);
@@ -100,7 +107,7 @@ export function FlickPreview({ sha256, screens, hovered }: { sha256: string; scr
       canvas.style.width = '';
       canvas.style.height = '';
     };
-  }, [active, screens, sha256, fit]);
+  }, [active, screens, sha256, fit, ratio]);
   if (!active) return null;
   return (
     <span ref={box} className="kit-flick" data-visible={(hovered && drawn) || undefined}>

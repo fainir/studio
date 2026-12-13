@@ -22,7 +22,6 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CATALOGUE_PICTURE_LIMITS, type CatalogueFile } from '@catalogue/catalogue-index';
-import { COVER_VIEWPORTS } from '@catalogue/content';
 import type { CatalogueImage, CatalogueImagePriority } from '@catalogue/theme-catalogue';
 import { atomicWrite } from '../project/fsutil';
 import { sniff, type SafeFetch, type SafeFetchErrorCode, type Sniffed } from '../safe-fetch';
@@ -31,13 +30,20 @@ import { FIXTURE_IMAGES_DIR, type ThemeCatalogueSource } from './theme-catalogue
 /** The folder in `userData` the pictures are kept in. */
 export const CATALOGUE_IMAGES_DIR = 'catalog-images';
 /**
- * The most the kept pictures may add up to: past it, the ones used longest ago are let go of. Room for a catalogue of
- * 150 site kits of nine pages each, every page's desktop and phone cover at the most the pack build lets one weigh
- * (COVER_VIEWPORTS), 506 MB (#5144). Real covers weigh far less, so kits of more pages fit too.
+ * The most the kept pictures may add up to: past it, the ones used longest ago are let go of. A picture is fetched at
+ * the width its place fills (#5652), so this is room for what a person looks at (CATALOGUE_IMAGES_SIZED_FOR), not for
+ * the whole catalogue in every size: one let go of is fetched again when it is next looked at.
  */
 export const CATALOGUE_IMAGES_MAX_BYTES = 512 * 1024 * 1024;
-/** What the cap is sized for: 150 kits of nine pages, each cover at its largest. */
-export const CATALOGUE_IMAGES_SIZED_FOR = 150 * 9 * (COVER_VIEWPORTS.desktop.maxBytes + COVER_VIEWPORTS.phone.maxBytes);
+/**
+ * What the cap is sized for, 388 MB: on a 2× screen, where everything is fetched at its heaviest, a gallery of 150 site
+ * kits with each kit's card seen in four styles (640 pixels wide, 16 KB each) and swiped through (its whole page at 640,
+ * 57 KB), and 50 of the kits opened on the stage, all nine pages of each looked at whole on both screens at the full
+ * size: a desktop's cover and whole page (109 and 412 KB), and a phone's (54 and 268 KB). Each weight is the average of
+ * Foundation's eleven kit pages as the pack build draws them; the 2,824 covers and as many whole pages published in
+ * December 2026 averaged much the same at the full size (80 and 298 KB over both screens).
+ */
+export const CATALOGUE_IMAGES_SIZED_FOR = (150 * (4 * 16 + 57) + 50 * 9 * (109 + 412 + 54 + 268)) * 1024;
 /**
  * The largest picture fetched, a cover or a render: one larger is refused before any of it is fetched. The index's own
  * limit (CATALOGUE_PICTURE_LIMITS), so a render the index accepts is never too heavy for this to fetch.

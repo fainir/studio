@@ -178,8 +178,11 @@ describe('view_design_cover', () => {
     const outcome = ok(await call(tool({ cataloguePicture, packFile }), { themeId: 'harbor', kitId: 'restaurant' }));
     expect(packFile).not.toHaveBeenCalled();
     const asked = cataloguePicture.mock.calls[0][0];
-    const listed = index.themes[0].releases[0].offers.covers.find((c) => c.sha256 === asked)!;
-    expect(listed).toMatchObject({ kit: 'restaurant', page: 'home', viewport: 'desktop' });
+    const cover = index.themes[0].releases[0].offers.covers.find((c) => c.sizes?.some((s) => s.sha256 === asked))!;
+    expect(cover).toMatchObject({ kit: 'restaurant', page: 'home', viewport: 'desktop' });
+    // The smallest the model's copy can be made from without enlarging it, not the full 2,560 pixels (#5652).
+    const listed = cover.sizes!.find((s) => s.sha256 === asked)!;
+    expect(listed.width).toBe(1280);
     expect(listed.url).toMatch(/\.png$/);
     const { image, meta } = await jpegOf(outcome);
     expect({ width: image.width, height: image.height }).toEqual({ width: 1024, height: 640 });

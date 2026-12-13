@@ -15,12 +15,13 @@ import { join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compile, compileModule } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
-import sharp from 'sharp';
+import sharp, { type Sharp } from 'sharp';
 import type { Browser, Page } from 'playwright';
 import type { GraphNode, ProjectState } from '@shared/types';
 import { SHOP_SLOTS } from '@catalogue/showcase';
 import { registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
+import { CATALOGUE_PICTURE_LIMITS } from '@catalogue/catalogue-index';
 import { previewFile, previewFiles, type ComponentPreviews, type ThemePack } from '@catalogue/pack';
 import { kitSheetCases, type SheetSection } from '@catalogue/kit-sheets';
 import { installComponent, makeInstance } from '@engine/install';
@@ -30,13 +31,16 @@ import {
   CAPTURE_VIEWPORTS,
   COVER_SCALE,
   COVER_VIEWPORTS,
+  PICTURE_WIDTHS,
   captureFile,
   coverFile,
   coverPixels,
+  smallerSizes,
   type CoverViewport,
   type KitCapture,
   type KitCover,
   type KitPage,
+  type KitPictureSize,
   type SiteKit
 } from '@catalogue/content';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
@@ -428,15 +432,15 @@ const COVER_SITE_NAME = 'Studio';
 export const coverSiteName = (kit: Pick<SiteKit, 'sampleSiteName'>): string => kit.sampleSiteName?.trim() || COVER_SITE_NAME;
 /**
  * Part of every cover's cache key, so a change to how covers are drawn draws them all again: v2 draws them at
- * COVER_SCALE (#5210).
+ * COVER_SCALE (#5210), and v3 encodes each at the first quality, whatever it weighs.
  */
-const COVER_RENDERER = 'cover-v2';
+const COVER_RENDERER = 'cover-v3';
 /** How a cover is encoded: one setting for every cover, so the same page always makes the same bytes. */
 const COVER_WEBP = { quality: 80, effort: 6 } as const;
 /**
- * The WebP qualities a cover is encoded at, in turn, until one is within its screen's weight (#5210): a page whose
- * first screen is one large photograph, drawn at COVER_SCALE, can weigh more than its budget at the first, and one
- * heavy cover would leave its kit with none.
+ * The WebP qualities a cover, and every smaller size of a cover or a capture (#5652), is encoded at, in turn, until one
+ * is within what the app fetches for one picture (CATALOGUE_PICTURE_LIMITS). The first is the one a cover has: a detailed photograph weighs what it weighs, and only a
+ * picture the app would refuse is encoded again.
  */
 const COVER_QUALITIES = [COVER_WEBP.quality, 72, 64, 56] as const;
 /** Where the site's own head files are asked for; a cover has none of the site's icons to show, and needs none. */
@@ -584,6 +588,27 @@ function writeWhole(file: string, bytes: Buffer): void {
   }
 }
 
+/** `draw`'s picture as WebP, at the first of `qualities` that keeps it within `maxBytes`; at the last when none does. */
+async function encodeWithin(draw: () => Sharp, qualities: readonly number[], maxBytes: number): Promise<Buffer> {
+  let webp = Buffer.alloc(0);
+  for (const quality of qualities) {
+    webp = await draw().webp({ quality, effort: COVER_WEBP.effort }).toBuffer();
+    if (webp.length <= maxBytes) break;
+  }
+  return webp;
+}
+
+/**
+ * The picture `draw` makes, `main` pixels in size, at each of its smaller sizes (smallerSizes, #5652), narrowest first:
+ * resized from the same drawing its full size is encoded from, never from that encoding, and encoded as a cover is.
+ */
+const encodeSmaller = (draw: () => Sharp, viewport: CoverViewport, main: { width: number; height: number }): Promise<Buffer[]> =>
+  Promise.all(
+    smallerSizes(viewport, main).map(({ width, height }) =>
+      encodeWithin(() => draw().resize({ width, height, fit: 'fill', kernel: 'lanczos3' }), COVER_QUALITIES, CATALOGUE_PICTURE_LIMITS.bytes)
+    )
+  );
+
 /** What was measured of a capture: how tall it is, and how tall the page it shows is, in CSS pixels. */
 interface CaptureMeasure {
   height: number;
@@ -593,56 +618,76 @@ interface CaptureMeasure {
 const sha256Of = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 /**
- * A capture as it is kept in the cache: one file, what was measured of it and its WebP's SHA-256 on its first line and
- * the WebP after it, written whole (writeWhole), so a capture is never found with a measure that is not its own.
+ * A capture as it is kept in the cache: one file, with what was measured of it, how many bytes each of its WebPs is and
+ * the SHA-256 of them all on its first line, and the WebPs after it, its full size and then the smaller ones (#5652),
+ * written whole (writeWhole), so a capture is never found with a measure or a smaller size that is not its own.
  */
-function captureCacheFile(webp: Buffer, measure: CaptureMeasure): Buffer {
-  const line = JSON.stringify({ height: measure.height, pageHeight: measure.pageHeight, sha256: sha256Of(webp) });
-  return Buffer.concat([Buffer.from(`${line}\n`), webp]);
+function captureCacheFile({ webp, smaller, height, pageHeight }: PageCapture): Buffer {
+  const pictures = [webp, ...smaller];
+  const body = Buffer.concat(pictures);
+  const line = JSON.stringify({ height, pageHeight, lengths: pictures.map((p) => p.length), sha256: sha256Of(body) });
+  return Buffer.concat([Buffer.from(`${line}\n`), body]);
 }
 
 /**
- * A capture found in the cache (captureCacheFile), or null when there is none, or what is there is not one whole, or
- * is not one `screen` may have (drawn under other limits): it is drawn again.
+ * A capture on `viewport` found in the cache (captureCacheFile), or null when there is none, or what is there is not one
+ * whole, or is not one its screen may have (drawn under other limits, or without every smaller size): it is drawn again.
  */
-function cachedCapture(file: string, screen: { maxHeight: number; maxBytes: number }): { webp: Buffer; measured: CaptureMeasure } | null {
+function cachedCapture(file: string, viewport: CoverViewport): PageCapture | null {
+  const screen = CAPTURE_VIEWPORTS[viewport];
   try {
     const bytes = readFileSync(file);
     const line = bytes.indexOf(10);
     if (line <= 0) return null;
-    const measured = JSON.parse(bytes.subarray(0, line).toString('utf8')) as CaptureMeasure & { sha256?: unknown };
-    const webp = bytes.subarray(line + 1);
+    const measured = JSON.parse(bytes.subarray(0, line).toString('utf8')) as CaptureMeasure & {
+      lengths?: unknown;
+      sha256?: unknown;
+    };
+    const body = bytes.subarray(line + 1);
     const whole = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0;
     const ok =
       whole(measured.height) &&
       whole(measured.pageHeight) &&
       measured.height <= measured.pageHeight &&
       measured.height <= screen.maxHeight &&
-      webp.length <= screen.maxBytes &&
-      measured.sha256 === sha256Of(webp);
-    return ok ? { webp, measured: { height: measured.height, pageHeight: measured.pageHeight } } : null;
+      measured.sha256 === sha256Of(body);
+    const lengths = measured.lengths;
+    if (!ok || !Array.isArray(lengths) || !lengths.every(whole)) return null;
+    if (lengths.length !== 1 + PICTURE_WIDTHS[viewport].length || lengths.reduce((n, l) => n + l, 0) !== body.length) return null;
+    let at = 0;
+    const [webp, ...smaller] = lengths.map((length) => body.subarray(at, (at += length)));
+    if (webp.length > screen.maxBytes || smaller.some((s) => s.length > CATALOGUE_PICTURE_LIMITS.bytes)) return null;
+    return { webp, smaller, height: measured.height, pageHeight: measured.pageHeight };
   } catch {
     return null;
   }
 }
 
+/** Where a cover cached at `cached` keeps its smaller size `width` pixels wide (#5652). */
+const coverSizeCached = (cached: string, width: number) => cached.replace(/\.cover\.webp$/, `.cover-${width}w.webp`);
+
 /**
- * Whether the cover cached at `file` can be reused for one on `viewport`: a WebP picture exactly the size a cover is
- * drawn at (coverPixels). One that isn't (damaged, or not the build's) is deleted, so it is drawn again and never
+ * Whether the cover cached at `file` can be reused for one on `viewport`: WebP pictures exactly the size a cover is
+ * drawn at (coverPixels) and each of its smaller sizes (#5652). One that isn't (damaged, or not the build's) is deleted, so it is drawn again and never
  * listed beside a release under a size it doesn't have: nothing loads a cover after the build to catch it, now that
  * covers travel beside the release rather than in it. Its weight is checked as the kit's covers are gathered.
  */
 async function cachedCover(file: string, viewport: CoverViewport): Promise<boolean> {
   if (!existsSync(file)) return false;
-  const { width, height } = coverPixels(viewport);
-  const good = await sharp(file)
-    .metadata()
-    .then(
-      (m) => m.format === 'webp' && m.width === width && m.height === height,
-      () => false
-    );
-  if (!good) rmSync(file, { force: true });
-  return good;
+  const full = coverPixels(viewport);
+  const pictures = [{ file, ...full }, ...smallerSizes(viewport, full).map((s) => ({ file: coverSizeCached(file, s.width), ...s }))];
+  for (const { file: picture, width, height } of pictures) {
+    const good = await sharp(picture)
+      .metadata()
+      .then(
+        (m) => m.format === 'webp' && m.width === width && m.height === height,
+        () => false
+      );
+    if (good) continue;
+    rmSync(file, { force: true });
+    return false;
+  }
+  return true;
 }
 
 /** Part of every capture's cache key, so a change to how captures are drawn draws them all again. */
@@ -685,11 +730,12 @@ export function cutAt(height: number, ends: readonly number[], max: number): num
 }
 
 /**
- * A capture of a page: its WebP, how tall it is, and how tall the page it shows is, both in CSS pixels; the picture is
+ * A capture of a page: its WebP, the same picture at each smaller size (smallerSizes, narrowest first, #5652), how tall it is, and how tall the page it shows is, both in CSS pixels; the picture is
  * its screen's `deviceScaleFactor` times as many pixels each way.
  */
 export interface PageCapture {
   webp: Buffer;
+  smaller: Buffer[];
   height: number;
   pageHeight: number;
 }
@@ -699,11 +745,13 @@ export interface PageCapture {
  * as the screen stays that tall) and drawn at the page's own pixel density, which must be `screen.deviceScaleFactor`
  * (#5211). It is cut (cutAt) to at most `screen.maxHeight` CSS pixels and to `screen.maxBytes` of WebP: each height is
  * encoded at every one of CAPTURE_QUALITIES before a shorter one is tried, a quarter shorter each time, down to the
- * first screen. A page whose first screen is heavier still is refused.
+ * first screen. A page whose first screen is heavier still is refused. Its smaller sizes on `viewport` (#5652) are made
+ * from the picture kept, so they show exactly as much of the page.
  */
 export async function capturePage(
   page: Page,
-  screen: { width: number; height: number; deviceScaleFactor: number; maxHeight: number; maxBytes: number }
+  screen: { width: number; height: number; deviceScaleFactor: number; maxHeight: number; maxBytes: number },
+  viewport: CoverViewport
 ): Promise<PageCapture> {
   const scale = screen.deviceScaleFactor;
   const density = (await page.evaluate('window.devicePixelRatio')) as number;
@@ -721,12 +769,11 @@ export async function capturePage(
       `the page changed size while it was captured (${screen.width * scale} by ${height * scale} pixels measured, ${taken.width} by ${taken.height} drawn).`
     );
   for (;;) {
-    for (const quality of CAPTURE_QUALITIES) {
-      const cropped =
-        height === shot ? sharp(png) : sharp(png).extract({ left: 0, top: 0, width: screen.width * scale, height: height * scale });
-      const webp = await cropped.webp({ quality, effort: COVER_WEBP.effort }).toBuffer();
-      if (webp.length <= screen.maxBytes) return { webp, height, pageHeight };
-    }
+    const size = { width: screen.width * scale, height: height * scale };
+    const draw = () => (height === shot ? sharp(png) : sharp(png).extract({ left: 0, top: 0, ...size }));
+    const webp = await encodeWithin(draw, CAPTURE_QUALITIES, screen.maxBytes);
+    const smaller = webp.length <= screen.maxBytes ? await encodeSmaller(draw, viewport, size) : null;
+    if (smaller?.every((s) => s.length <= CATALOGUE_PICTURE_LIMITS.bytes)) return { webp, smaller, height, pageHeight };
     if (height <= screen.height)
       throw new Error(`its first screen weighs more than the ${Math.floor(screen.maxBytes / 1024)} KB a capture may, at every quality.`);
     height = Math.max(screen.height, cutAt(height, ends, Math.floor(height * 0.75)));
@@ -786,17 +833,13 @@ async function drawKitPages(
               const want = coverPixels(viewport);
               if (drawn.width !== want.width || drawn.height !== want.height)
                 throw new Error(`its cover was drawn ${drawn.width}×${drawn.height}, not ${want.width}×${want.height}.`);
-              // The first quality within the screen's weight; past the last, the lightest, which the build then refuses.
-              let webp = Buffer.alloc(0);
-              for (const quality of COVER_QUALITIES) {
-                webp = await sharp(png).webp({ quality, effort: COVER_WEBP.effort }).toBuffer();
-                if (webp.length <= COVER_VIEWPORTS[viewport].maxBytes) break;
-              }
+              // The first quality the app would fetch; past the last, the lightest, which the build then refuses.
+              const webp = await encodeWithin(() => sharp(png), COVER_QUALITIES, CATALOGUE_PICTURE_LIMITS.bytes);
+              const smaller = await encodeSmaller(() => sharp(png), viewport, want);
+              // The full size last: a cover is found in the cache by it.
+              smallerSizes(viewport, want).forEach((s, i) => writeWhole(coverSizeCached(shot.cached, s.width), smaller[i]));
               writeWhole(shot.cached, webp);
-            } else {
-              const { webp, height: drawn, pageHeight } = await capturePage(page, CAPTURE_VIEWPORTS[viewport]);
-              writeWhole(shot.cached, captureCacheFile(webp, { height: drawn, pageHeight }));
-            }
+            } else writeWhole(shot.cached, captureCacheFile(await capturePage(page, CAPTURE_VIEWPORTS[viewport], viewport)));
           } catch (error) {
             failed.set(shot.file, `${coverName(d)}: ${error instanceof Error ? error.message : String(error)}`);
           } finally {
@@ -898,12 +941,13 @@ async function launchFor(pack: ThemePack, count: number, what: [string, string],
 /** A pack's site kits with the covers drawn of them, and the cover files by release path. */
 /**
  * The covers of a pack's site kits' pages, which travel beside its release rather than in it, as its captures do
- * (writeCovers): what each shows, in kit, style, page and screen order, and their files by name (coverFile).
+ * (writeCovers): what each shows, in kit, style, page and screen order, and their files by name (coverFile), each
+ * cover's smaller sizes (#5652) among them.
  */
 export interface RenderedCovers {
   list: KitCover[];
   bytes: Map<string, Buffer>;
-  /** How many covers there are, what they weigh together in bytes, and how many were drawn rather than found in the cache. */
+  /** How many covers there are, what they weigh together in bytes in every size, and how many were drawn rather than found in the cache. */
   count: number;
   weight: number;
   drawn: number;
@@ -911,12 +955,13 @@ export interface RenderedCovers {
 
 /**
  * The full-length captures of a pack's site kits' pages, which travel beside its release rather than in it
- * (CAPTURE_VIEWPORTS): what each shows, in kit, style, page and screen order, and their files by name (captureFile).
+ * (CAPTURE_VIEWPORTS): what each shows, in kit, style, page and screen order, and their files by name (captureFile),
+ * each capture's smaller sizes (#5652) among them.
  */
 export interface RenderedCaptures {
   list: KitCapture[];
   bytes: Map<string, Buffer>;
-  /** How many captures there are, what they weigh together in bytes, and how many were drawn rather than found in the cache. */
+  /** How many captures there are, what they weigh together in bytes in every size, and how many were drawn rather than found in the cache. */
   count: number;
   weight: number;
   drawn: number;
@@ -945,12 +990,25 @@ export function captureAlt(
 
 /**
  * The part of a cover's cache key on `viewport` that says how covers are drawn: its screen's size, how densely it is
- * drawn (`scale`), and the weight it may have, which picks the quality it is encoded at. A cover drawn another way is
- * never found in the cache under this key (#5210).
+ * drawn (`scale`), the smaller widths it is made at (PICTURE_WIDTHS, #5652), and the most the app fetches for one
+ * picture, which bounds the quality it is encoded at. A cover drawn another way is never found in the cache under this
+ * key (#5210).
  */
 export function coverCacheSettings(viewport: CoverViewport, scale: number = COVER_SCALE): string {
+  const { width, height } = COVER_VIEWPORTS[viewport];
   return createHash('sha256')
-    .update(JSON.stringify([COVER_RENDERER, COVER_VIEWPORTS[viewport], scale, COVER_QUALITIES, COVER_WEBP.effort]))
+    .update(
+      JSON.stringify([
+        COVER_RENDERER,
+        width,
+        height,
+        scale,
+        PICTURE_WIDTHS[viewport],
+        COVER_QUALITIES,
+        COVER_WEBP.effort,
+        CATALOGUE_PICTURE_LIMITS.bytes
+      ])
+    )
     .digest('hex');
 }
 
@@ -976,7 +1034,17 @@ export async function renderKitPictures(
   const captureSettings = (viewport: CoverViewport) =>
     createHash('sha256')
       .update(
-        JSON.stringify([CAPTURE_RENDERER, CAPTURE_VIEWPORTS[viewport], CAPTURE_QUALITIES, COVER_WEBP.effort, MEASURE_PAGE, String(cutAt)])
+        JSON.stringify([
+          CAPTURE_RENDERER,
+          CAPTURE_VIEWPORTS[viewport],
+          PICTURE_WIDTHS[viewport],
+          CAPTURE_QUALITIES,
+          COVER_QUALITIES,
+          COVER_WEBP.effort,
+          CATALOGUE_PICTURE_LIMITS.bytes,
+          MEASURE_PAGE,
+          String(cutAt)
+        ])
       )
       .digest('hex');
   // The html is the page in its style, its tokens and fonts included, so a style that draws it differently has a key of
@@ -1028,7 +1096,7 @@ export async function renderKitPictures(
   const reusable = await Promise.all(docs.map((d) => (d.cover ? cachedCover(d.cover.cached, d.viewport) : true)));
   const missing = docs.flatMap((d, i) => {
     const cover = d.cover && !reusable[i] ? d.cover : undefined;
-    const capture = d.capture && !cachedCapture(d.capture.cached, CAPTURE_VIEWPORTS[d.viewport]) ? d.capture : undefined;
+    const capture = d.capture && !cachedCapture(d.capture.cached, d.viewport) ? d.capture : undefined;
     return cover || capture ? [{ ...d, cover, capture }] : [];
   });
   const what: [string, string] = opts.captures ? ['site kit picture', 'site kit pictures'] : ['site kit cover', 'site kit covers'];
@@ -1060,6 +1128,20 @@ export async function renderKitPictures(
     return true;
   };
 
+  /** The record of each of a picture's smaller sizes (#5652), each with its file named by `file` and its bytes put in `own`. */
+  const listSizes = (
+    d: KitPageDoc,
+    main: { width: number; height: number },
+    file: typeof coverFile,
+    bytesOf: (width: number, i: number) => Buffer,
+    own: Map<string, Buffer>
+  ): KitPictureSize[] =>
+    smallerSizes(d.viewport, main).map((size, i) => {
+      const name = file(d.kit.id, d.page.key, d.viewport, d.variation, size.width);
+      own.set(name, bytesOf(size.width, i));
+      return { file: name, ...size };
+    });
+
   let covers: RenderedCovers | null = null;
   if (opts.covers !== false) {
     const list: KitCover[] = [];
@@ -1076,15 +1158,20 @@ export async function renderKitPictures(
           continue;
         }
         const webp = readFileSync(shot.cached);
-        const { maxBytes } = COVER_VIEWPORTS[d.viewport];
+        const maxBytes = CATALOGUE_PICTURE_LIMITS.bytes;
         // Its real size in pixels, which the release's record of it gives and the loader and the catalogue check.
         const { width, height } = coverPixels(d.viewport);
-        if (webp.length > maxBytes) {
+        const files = new Map([[shot.file, webp]]);
+        const sizes = listSizes(d, { width, height }, coverFile, (w) => readFileSync(coverSizeCached(shot.cached, w)), files);
+        // In every size (#5652): the app refuses any one too heavy, whichever it asks for.
+        const heaviest = Math.max(...[...files.values()].map((f) => f.length));
+        if (heaviest > maxBytes) {
           problems.push(
-            `${coverName(d)} weighs ${Math.ceil(webp.length / 1024)} KB, more than the ${maxBytes / 1024} KB a ${d.viewport} cover may.`
+            `${coverName(d)} weighs ${Math.ceil(heaviest / 1024)} KB, more than the ${maxBytes / 1024} KB the app fetches for one picture.`
           );
           continue;
         }
+        for (const [file, picture] of files) own.set(file, picture);
         made.push({
           kit: kit.id,
           page: d.page.key,
@@ -1093,9 +1180,9 @@ export async function renderKitPictures(
           file: shot.file,
           width,
           height,
+          sizes,
           alt: coverAlt(pack, kit, d.page, d.viewport, d.variation)
         });
-        own.set(shot.file, webp);
       }
       if (kitProblems(kit, problems, 'covers')) continue;
       list.push(...made);
@@ -1118,33 +1205,29 @@ export async function renderKitPictures(
       const own = new Map<string, Buffer>();
       for (const d of docs.filter((x) => x.kit === kit && x.capture)) {
         const shot = d.capture!;
-        const found = failed.has(shot.file) ? null : cachedCapture(shot.cached, CAPTURE_VIEWPORTS[d.viewport]);
+        const found = failed.has(shot.file) ? null : cachedCapture(shot.cached, d.viewport);
         if (!found) {
           problems.push(failed.get(shot.file) ?? `${coverName(d)} was not captured.`);
           continue;
         }
-        const { webp, measured } = found;
-        const { width, deviceScaleFactor, maxHeight, maxBytes } = CAPTURE_VIEWPORTS[d.viewport];
-        if (webp.length > maxBytes || measured.height > maxHeight) {
-          problems.push(
-            `${coverName(d)} is captured ${measured.height} CSS pixels tall, weighing ${Math.ceil(webp.length / 1024)} KB: more than the ${maxHeight} CSS pixels and ${maxBytes / 1024} KB a ${d.viewport} capture may.`
-          );
-          continue;
-        }
-        const cut = measured.height < measured.pageHeight;
+        // Within its screen's limits, or it would not have been found (cachedCapture).
+        const { webp, smaller, height, pageHeight } = found;
+        const { width, deviceScaleFactor } = CAPTURE_VIEWPORTS[d.viewport];
+        // The picture's own size, in pixels: its screen's density times the CSS pixels it shows (#5211).
+        const size = { width: width * deviceScaleFactor, height: height * deviceScaleFactor };
+        const cut = height < pageHeight;
+        own.set(shot.file, webp);
         made.push({
           kit: kit.id,
           page: d.page.key,
           viewport: d.viewport,
           ...(d.variation ? { variation: d.variation } : {}),
           file: shot.file,
-          // The picture's own size, in pixels: its screen's density times the CSS pixels it shows (#5211).
-          width: width * deviceScaleFactor,
-          height: measured.height * deviceScaleFactor,
+          ...size,
+          sizes: listSizes(d, size, captureFile, (_, i) => smaller[i], own),
           cut,
           alt: captureAlt(pack, kit, d.page, d.viewport, cut, d.variation)
         });
-        own.set(shot.file, webp);
       }
       if (kitProblems(kit, problems, 'captures')) continue;
       list.push(...made);
@@ -1184,9 +1267,9 @@ export const COVERS_INDEX = 'covers.json';
  * itself: each picture at its file (`<folder>/…`, replacing whatever an earlier build left there), and `index`, which
  * names the release they show (its theme, version and manifest digest, so a catalogue never pairs them with another)
  * and lists every one under `key`, in kit, style, page and screen order, with its style (`variation`), size and
- * SHA-256. The same pictures make the same files.
+ * SHA-256, and each of its smaller `sizes` (#5652) with its own. The same pictures make the same files.
  */
-function writeKitPictures<T extends { file: string }>(
+function writeKitPictures<T extends { file: string; sizes: KitPictureSize[] }>(
   dir: string,
   folder: 'covers' | 'captures',
   index: string,
@@ -1197,12 +1280,13 @@ function writeKitPictures<T extends { file: string }>(
   rmSync(join(dir, index), { force: true });
   rmSync(join(dir, folder), { recursive: true, force: true });
   mkdirSync(join(dir, folder), { recursive: true });
-  const listed = pictures.list.map((c) => {
-    const bytes = pictures.bytes.get(c.file);
-    if (!bytes) throw new Error(`${release.id}: the ${folder === 'covers' ? 'cover' : 'capture'} ${c.file} has no picture to write.`);
-    writeWhole(join(dir, c.file), bytes);
-    return { ...c, size: bytes.length, sha256: sha256Of(bytes) };
-  });
+  const written = <P extends { file: string }>(picture: P) => {
+    const bytes = pictures.bytes.get(picture.file);
+    if (!bytes) throw new Error(`${release.id}: the ${folder === 'covers' ? 'cover' : 'capture'} ${picture.file} has no picture to write.`);
+    writeWhole(join(dir, picture.file), bytes);
+    return { ...picture, size: bytes.length, sha256: sha256Of(bytes) };
+  };
+  const listed = pictures.list.map((c) => written({ ...c, sizes: c.sizes.map(written) }));
   const body = { theme: release.id, version: release.version, digest: release.digest, [folder]: listed };
   writeWhole(join(dir, index), Buffer.from(`${JSON.stringify(body, null, 2)}\n`));
 }

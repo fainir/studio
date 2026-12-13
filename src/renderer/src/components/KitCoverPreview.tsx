@@ -17,20 +17,14 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { KitCoverPage, KitCoverShot } from '@catalogue/kit-covers';
-import {
-  coverSourceKey,
-  installedKitCovers,
-  leadCover,
-  withFirstScreens,
-  type KitCoverSource,
-  type StageDevice
-} from '@catalogue/kit-covers';
+import { coverSourceKey, installedKitCovers, leadCover, pictureWidths, withFirstScreens, type StageDevice } from '@catalogue/kit-covers';
 import type { CatalogueOffers } from '@catalogue/catalogue-index';
 import { CAPTURE_VIEWPORTS } from '@catalogue/content';
 import type { ThemePack } from '@catalogue/pack';
 import { prefetchCatalogueImage, useCatalogueImage } from '../lib/catalogue-image';
+import { useNeededWidth } from '../lib/catalogue-image-width';
 import { usePackPreviewState, warmPackPreview } from './PackPreview';
-import type { CatalogueImageState } from '../lib/catalogue-image-shown';
+import { fillingWidth, type CatalogueImageState } from '../lib/catalogue-image-shown';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { flickPicture } from '../lib/flick-scroll';
 import { FlickPreview } from './FlickPreview';
@@ -90,19 +84,24 @@ interface CoverProps {
 }
 
 /**
- * One cover's picture as it stands, from wherever its source names (#5301): the catalogue's, asked for as `active` and
- * `priority` say (useCatalogueImage), or the installed release's own file, read from main as `active` says
+ * One picture as it stands, from wherever its source names (#5301): the catalogue's, at the width that fills `place`
+ * (#5652), both ways for a cover cut to its frame (`cut`), and asked for as `active` and `priority` say (useCatalogueImage); or the installed release's own file, read from main as `active` says
  * (usePackPreviewState), with no Try again: a release's files never change.
  */
-function useCoverImage(source: KitCoverSource, active: boolean | null, priority: 'gallery' | 'open'): CoverState & { retry?: () => void } {
-  const sha256 = 'sha256' in source ? source.sha256 : null;
-  const file = 'sha256' in source ? null : source;
-  const catalogue = useCatalogueImage(sha256, sha256 ? active : false, priority);
+function useCoverImage(
+  shot: KitCoverShot,
+  place: RefObject<HTMLElement | null>,
+  { cut, active, priority }: { cut: boolean; active: boolean | null; priority: 'gallery' | 'open' }
+): CoverState & { retry?: () => void } {
+  const widths = pictureWidths(shot);
+  const file = 'sha256' in shot.source ? null : shot.source;
+  const need = useNeededWidth(place, widths, cut ? shot : undefined);
+  const catalogue = useCatalogueImage(widths, need, widths ? active : false, priority);
   // A gallery card's is read only once it is near the screen, as a catalogue picture is asked for; one already read is
   // drawn at once.
   const own = usePackPreviewState(file?.pack, file?.file, active === true);
   if (!file) return catalogue;
-  if (own.state === 'ready') return { state: 'ready', url: own.url };
+  if (own.state === 'ready') return { state: 'ready', url: own.url, first: own.url };
   if (own.state === 'loading') return { state: 'loading' };
   return { state: 'failed', reason: 'The theme’s own picture of this page couldn’t be read.' };
 }
@@ -113,11 +112,14 @@ function useCoverImage(source: KitCoverSource, active: boolean | null, priority:
  * has is drawn as soon as the card mounts, before it is placed. Inspected, it is asked for at once.
  */
 function Cover(props: CoverProps) {
-  const { source } = props.shot;
   const frame = useRef<HTMLSpanElement>(null);
   const near = useNearView(frame, !!props.card);
   // A gallery card's picture waits behind the open design's (#5144).
-  const { retry, ...cover } = useCoverImage(source, props.card ? near : true, props.card && !props.open ? 'gallery' : 'open');
+  const { retry, ...cover } = useCoverImage(props.shot, frame, {
+    cut: true,
+    active: props.card ? near : true,
+    priority: props.card && !props.open ? 'gallery' : 'open'
+  });
   return <CoverFrame {...props} cover={cover} retry={retry} frameRef={frame} />;
 }
 
@@ -252,7 +254,7 @@ export function KitCoverCard({
   const lead = leadCover(pages);
   if (!lead) return <>{fallback}</>;
   const full = flick !== undefined && flickPicture(lead.page);
-  const preview = full && <FlickPreview key={full.sha256} {...full} hovered={!!flick} />;
+  const preview = full && <FlickPreview key={full.widths[full.widths.length - 1].sha256} {...full} hovered={!!flick} />;
   // Keyed by the picture, so one that couldn't be drawn is never held against the next kit's.
   return <Cover key={coverKey(lead.shot)} shot={lead.shot} viewport="desktop" card={{ className, variation, preview }} open={open} />;
 }
@@ -329,37 +331,83 @@ export function KitCoverInspector({
 }
 
 /** Every cover of the kit's pages: the first screens, which the stage fetches as it opens. */
-const coverShots = (pages: readonly KitCoverPage[]) => pages.flatMap((p) => [p.desktop, p.phone].filter((s): s is KitCoverShot => !!s));
+const coverShots = (pages: readonly KitCoverPage[]) =>
+  pages.flatMap((p) =>
+    (['desktop', 'phone'] as const).flatMap((viewport) => {
+      const shot = p[viewport];
+      return shot ? [{ shot, viewport, whole: !!p.full?.[viewport] }] : [];
+    })
+  );
 
 /**
- * Fetch the first screen of every page, so choosing another page draws it at once (#5147): into the editor's cache of
- * covers, behind the pictures on show (which are asked for as the open design's). Let go of (asks not yet sent
+ * How many CSS pixels wide the stage, `room` in size, draws `shot`, a page's cover on `viewport`, as KitCoverPreview.css
+ * lays it out: in its column when both screens are shown, as wide as the whole page it stands in for when the page has
+ * one (`whole`), else fitted to the pane above its caption and never wider than its pixels fill. A screen not on show is
+ * reckoned as if it were shown alone.
+ */
+function stagedWidth(
+  shot: KitCoverShot,
+  viewport: 'desktop' | 'phone',
+  whole: boolean,
+  stage: { room: { width: number; height: number }; device: StageDevice; captioned: boolean; dpr: number }
+): number {
+  const { room, device, captioned, dpr } = stage;
+  const both = device === 'both';
+  const column = both ? ((room.width - 16) * (viewport === 'desktop' ? 3.47 : 1)) / 4.47 : room.width;
+  if (whole) return Math.min(column - 12, CAPTURE_VIEWPORTS[viewport].width);
+  const height = room.height - (captioned ? (both ? 46 : 30) : 0);
+  return Math.min(column, (height * shot.width) / shot.height, shot.width / dpr);
+}
+
+/**
+ * Fetch the first screen of every page, so choosing another page draws it at once (#5147), at the width the stage `ref`
+ * holds draws it (#5652), and wider should it grow: into the editor's cache of covers, behind the pictures on show (which are asked for as the open design's). Let go of (asks not yet sent
  * dropped) when the pages change or the stage closes. Renders are fetched only as they are shown: they are a whole page
  * each, and the page's cover stands in while one comes.
  */
-function useWarmCovers(pages: readonly KitCoverPage[]) {
+function useWarmCovers(ref: RefObject<HTMLElement | null>, pages: readonly KitCoverPage[], device: StageDevice, captioned: boolean) {
+  const dpr = useDevicePixelRatio();
   const shots = coverShots(pages);
-  const key = shots.map(coverKey).join('\n');
+  const key = shots.map((s) => `${coverKey(s.shot)} ${s.whole}`).join('\n');
   const latest = useRef(shots);
   latest.current = shots;
   useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
     const all = latest.current;
-    const cancels = all.map((s) => {
-      if ('sha256' in s.source) return prefetchCatalogueImage(s.source.sha256);
-      // A release's own cover is read from disk, and kept by the release it came from: nothing to let go of.
-      void warmPackPreview(s.source.pack, s.source.file);
-      return () => undefined;
-    });
-    return () => {
-      for (const cancel of cancels) cancel();
+    // A release's own cover is read from disk, and kept by the release it came from: nothing to let go of.
+    for (const { shot } of all) if ('pack' in shot.source) void warmPackPreview(shot.source.pack, shot.source.file);
+    let asked = '';
+    let cancels: (() => void)[] = [];
+    const cancel = () => {
+      for (const c of cancels) c();
     };
-  }, [key]);
-}
-
-/** The state of one picture as the stage shows it, handed to `children`. */
-function ShotState({ shot, children }: { shot: KitCoverShot; children: (cover: CoverState, retry?: () => void) => ReactNode }) {
-  const { retry, ...cover } = useCoverImage(shot.source, true, 'open');
-  return <>{children(cover, retry)}</>;
+    const warm = () => {
+      const room = { width: el.clientWidth, height: el.clientHeight };
+      if (!room.width || !room.height) return;
+      const wanted = all.flatMap(({ shot, viewport, whole }) => {
+        const widths = pictureWidths(shot);
+        if (!widths) return [];
+        // Its frame as the stage will measure it, so the same width is chosen (fillingWidth).
+        const width = stagedWidth(shot, viewport, whole, { room, device, captioned, dpr });
+        const box = { width: Math.round(width), height: Math.round((width * shot.height) / shot.width) };
+        return [{ widths, picked: fillingWidth(widths, box, dpr, shot) }];
+      });
+      // Asked again only once another width is needed, not for every pixel a window is dragged.
+      const now = wanted.map((w) => w.picked.sha256).join(' ');
+      if (now === asked) return;
+      asked = now;
+      cancel();
+      cancels = wanted.map((w) => prefetchCatalogueImage(w.widths, w.picked.width));
+    };
+    warm();
+    const seen = new ResizeObserver(warm);
+    seen.observe(el);
+    return () => {
+      seen.disconnect();
+      cancel();
+    };
+  }, [ref, key, device, captioned, dpr]);
 }
 
 const deviceWords = (viewport: 'desktop' | 'phone') => (viewport === 'phone' ? 'a phone' : 'a desktop');
@@ -436,20 +484,15 @@ function StageScreen({
       // drawn where the whole page will be, at its width, so the swap moves none of the pixels they share (#5519).
       style={{ '--shot-w': CAPTURE_VIEWPORTS[viewport].width } as CSSProperties}
     >
-      <ShotState key={coverKey(full)} shot={full}>
-        {(state, retry) => (
-          <FullPage
-            shot={full}
-            cover={cover}
-            state={state}
-            retry={retry}
-            viewport={viewport}
-            onDrawn={settled}
-            onStandIn={standing}
-            onPending={pending}
-          />
-        )}
-      </ShotState>
+      <FullPage
+        key={coverKey(full)}
+        shot={full}
+        cover={cover}
+        viewport={viewport}
+        onDrawn={settled}
+        onStandIn={standing}
+        onPending={pending}
+      />
     </div>
   );
 }
@@ -464,13 +507,12 @@ const lessMotion = () => typeof matchMedia === 'function' && matchMedia('(prefer
  * A full-length render as it stands, in the sheet its pane scrolls: drawn once it is, with the page's cover above a
  * note while it can't be. The cover stands in until the whole page has loaded and decoded underneath it, out of sight
  * and adding nothing to the scroll, so the stage never shows neither (#5519); then the whole page takes its place in
- * one commit, the cover held over its top while the rest fades in below it (at once, with less motion).
+ * one commit, the cover held over its top while the rest fades in below it (at once, with less motion). A sharper copy
+ * of it (#5652) comes decoded, and takes its place where it is, with nothing faded or scrolled again.
  */
 function FullPage({
   shot,
   cover,
-  state: given,
-  retry,
   viewport,
   onDrawn,
   onStandIn,
@@ -478,8 +520,6 @@ function FullPage({
 }: {
   shot: KitCoverShot;
   cover: KitCoverShot | undefined;
-  state: CoverState;
-  retry?: () => void;
   viewport: 'desktop' | 'phone';
   /** Called once the whole page is drawn, or a note says it can't be. */
   onDrawn: () => void;
@@ -488,6 +528,8 @@ function FullPage({
   /** Called while there is nothing drawn yet: the whole page and its cover both on their way. */
   onPending: () => void;
 }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const { retry, ...given } = useCoverImage(shot, sheet, { cut: false, active: true, priority: 'open' });
   const [broken, setBroken] = useState<string | null>(null);
   const state: CoverState =
     given.state === 'ready' && given.url === broken ? { state: 'failed', reason: 'The picture couldn’t be drawn.' } : given;
@@ -496,13 +538,15 @@ function FullPage({
   const coverLoaded = useCallback(() => setCoverDrawn(true), []);
   const coverPending = useCallback(() => setCoverDrawn(false), []);
   // The whole page's picture once it has loaded and decoded (not merely arrived), and whether its cover, drawn when it
-  // did, stays over its top while the rest fades in.
-  const [arrived, setArrived] = useState<{ url: string; fade: boolean } | null>(null);
+  // did, stays over its top while the rest fades in. A sharper copy of it is the same picture: both go by the URL it
+  // was first drawn from.
+  const [arrived, setArrived] = useState<{ first: string; fade: boolean } | null>(null);
   // The picture whose fade has run its course.
   const [faded, setFaded] = useState<string | null>(null);
   const url = state.state === 'ready' ? state.url : null;
-  const loaded = url !== null && arrived?.url === url;
-  const fading = loaded && !!arrived?.fade && faded !== url;
+  const first = state.state === 'ready' ? state.first : null;
+  const loaded = first !== null && arrived?.first === first;
+  const fading = loaded && !!arrived?.fade && faded !== first;
   // How far the screen is drawn: the whole page once its picture has loaded; its cover standing in while it comes, or
   // the cover and a note when it can't be had; nothing until that cover is drawn.
   const coming = state.state === 'loading' || (url !== null && !loaded);
@@ -522,15 +566,17 @@ function FullPage({
   const current = useRef(url);
   current.current = url;
   const arrive = (img: HTMLImageElement, src: string) => {
+    // A sharper copy in the place of one already shown: there is nothing to bring in.
+    if (loaded) return;
     // Taken in place of its cover only once decoded, so its first frame on show is drawn; one that can't be decoded is
     // a picture that couldn't be drawn, its cover kept with a note. Its cover's picture, drawn by then, stays over its
     // top while the rest fades in; a cover still loading, or a note in its place, is let go of at once.
     const decoded = typeof img.decode === 'function' ? img.decode() : Promise.resolve();
     decoded.then(
       () => {
-        if (current.current !== src) return;
+        if (current.current !== src || first === null) return;
         const standing = img.parentElement?.querySelector<HTMLImageElement>(':scope > .kit-cover > img');
-        setArrived({ url: src, fade: !!standing?.complete && standing.naturalWidth > 0 && !lessMotion() });
+        setArrived({ first, fade: !!standing?.complete && standing.naturalWidth > 0 && !lessMotion() });
       },
       () => {
         if (current.current === src) setBroken(src);
@@ -539,10 +585,10 @@ function FullPage({
   };
   // The cover let go of once the fade has run, or as long after as it would have, should the animation never end.
   useEffect(() => {
-    if (!fading || url === null) return;
-    const t = setTimeout(() => setFaded(url), STAGE_FADE_MS + 100);
+    if (!fading || first === null) return;
+    const t = setTimeout(() => setFaded(first), STAGE_FADE_MS + 100);
     return () => clearTimeout(t);
-  }, [fading, url]);
+  }, [fading, first]);
   const missed = state.state === 'offline' || state.state === 'failed' ? state : null;
   const note = missed && (
     <span className="kit-stage-full-note" role="status">
@@ -581,7 +627,7 @@ function FullPage({
       </span>
     );
   return (
-    <div className="kit-stage-sheet" data-fading={fading || undefined}>
+    <div ref={sheet} className="kit-stage-sheet" data-fading={fading || undefined}>
       {standIn}
       {url !== null && (
         // The same picture throughout, out of sight while it comes (`kit-stage-coming`) and then shown: never fetched,
@@ -597,7 +643,7 @@ function FullPage({
           draggable={false}
           onLoad={(e) => arrive(e.currentTarget, url)}
           onError={() => setBroken(url)}
-          onAnimationEnd={() => setFaded(url)}
+          onAnimationEnd={() => setFaded(first)}
         />
       )}
       {cover && note}
@@ -720,7 +766,8 @@ export function KitStage({
   /** Said under each screen that shows a picture of the page's top alone. */
   caption?: (viewport: 'desktop' | 'phone') => string;
 }) {
-  useWarmCovers(pages);
+  const stage = useRef<HTMLDivElement>(null);
+  useWarmCovers(stage, pages, device, !!caption);
   const wanted: Shown = { key: layerKey(page), page, device, ready: false };
   const [shown, setShown] = useState<Shown>(wanted);
   const held = shown.key !== wanted.key && shown.ready === 'settled' && pages.some((p) => layerKey(p) === shown.key);
@@ -744,7 +791,7 @@ export function KitStage({
     });
   const layers = held ? [shown, wanted] : [wanted];
   return (
-    <div className="kit-stage">
+    <div ref={stage} className="kit-stage">
       {layers.map((l) => (
         <StageLayer key={l.key} page={l.page} device={l.device} hidden={held && l === wanted} caption={caption} onReady={drawn(l.key)} />
       ))}

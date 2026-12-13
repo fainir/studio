@@ -14,11 +14,18 @@
 import type { CatalogueOffers, CataloguePicture } from './catalogue-index';
 import type { CoverViewport, KitCover } from './content';
 
+/** One width a catalogue picture is published in: its own digest, and how many pixels wide it is. */
+export interface PictureWidth {
+  sha256: string;
+  width: number;
+}
+
 /**
- * Where one cover's picture comes from: the catalogue picture of this SHA-256, or a file of the installed release
- * `pack` (its `covers/` folder), which main reads from the release itself (#5301).
+ * Where one cover's picture comes from: the catalogue picture of this SHA-256 at its full size, with the smaller widths
+ * it is also published in, narrowest first (#5652); or a file of the installed release `pack` (its `covers/` folder),
+ * which main reads from the release itself (#5301), in its one size.
  */
-export type KitCoverSource = { sha256: string } | { pack: string; file: string };
+export type KitCoverSource = { sha256: string; sizes: PictureWidth[] } | { pack: string; file: string };
 
 /** One cover's picture, named so two of them are told apart: its digest, or its release's file. */
 export const coverSourceKey = (source: KitCoverSource) => ('sha256' in source ? source.sha256 : `${source.pack}\n${source.file}`);
@@ -29,6 +36,21 @@ export interface KitCoverShot {
   width: number;
   height: number;
   alt: string;
+}
+
+/** Every width a catalogue picture can be fetched at, narrowest first, its full size last; null for a release's own file. */
+export function pictureWidths(shot: Pick<KitCoverShot, 'source' | 'width'>): PictureWidth[] | null {
+  return 'sha256' in shot.source ? [...shot.source.sizes, { sha256: shot.source.sha256, width: shot.width }] : null;
+}
+
+/**
+ * Which of a picture's `widths` (narrowest first) to draw where `need` device pixels are to be filled (#5652): the
+ * narrowest that fills them without being enlarged, else the widest there is. One wide enough that is `held` already is
+ * drawn rather than another fetched.
+ */
+export function pickWidth(widths: readonly PictureWidth[], need: number, held: (sha256: string) => boolean = () => false): PictureWidth {
+  const enough = widths.filter((w) => w.width >= need);
+  return enough.find((w) => held(w.sha256)) ?? enough[0] ?? widths[widths.length - 1];
 }
 
 /** The two screens a kit's pages are pictured on. */
@@ -74,7 +96,10 @@ export function catalogueKitCovers(
   return ordered.flatMap((p) => {
     const shot = (from: readonly CataloguePicture[], viewport: CoverViewport): KitCoverShot | undefined => {
       const c = from.find((x) => x.page === p.key && x.viewport === viewport && x.variation === variation);
-      return c && { source: { sha256: c.sha256 }, width: c.width, height: c.height, alt: c.alt };
+      if (!c) return undefined;
+      // Published at its full size alone: that is the one width there is to pick.
+      const sizes = (c.sizes ?? []).map(({ sha256, width }) => ({ sha256, width }));
+      return { source: { sha256: c.sha256, sizes }, width: c.width, height: c.height, alt: c.alt };
     };
     const desktop = shot(covers, 'desktop');
     const phone = shot(covers, 'phone');
@@ -100,7 +125,7 @@ export interface InstalledCoverKit {
   id: string;
   variation?: string;
   pages: readonly { key: string; title?: string; route?: string }[];
-  covers?: readonly Omit<KitCover, 'kit'>[];
+  covers?: readonly Omit<KitCover, 'kit' | 'sizes'>[];
 }
 
 /**

@@ -13,14 +13,14 @@
  */
 import { z } from 'zod';
 import { designCovers, designInventory } from '@catalogue/design-inventory';
-import { withFirstScreens, type KitCoverPage, type KitCoverShot, type KitViewport } from '@catalogue/kit-covers';
+import { pickWidth, pictureWidths, withFirstScreens, type KitCoverPage, type KitCoverShot, type KitViewport } from '@catalogue/kit-covers';
 import type { ThemePack } from '@catalogue/pack';
 import { fold, type CatalogueImage, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import { toolError, type ToolOutcome } from '@agent/result';
 import { findStartupDesign } from '@agent/startup-design-tools';
 import { cutAtWord } from '@agent/turn-name';
 import type { ToolImage } from '@agent/types';
-import type { CoverCopyResult } from './project/media-client';
+import { COVER_COPY_EDGE, type CoverCopyResult } from './project/media-client';
 import type { StartupChatTool } from './startup-chat';
 
 export const VIEW_DESIGN_COVER = 'view_design_cover';
@@ -212,7 +212,9 @@ export function designCoverTool(deps: DesignCoverDeps): StartupChatTool {
     }
     let got: CatalogueImage;
     try {
-      got = await deps.cataloguePicture(shot.source.sha256);
+      // The width its copy for the model is made from, no more (#5652).
+      const need = (COVER_COPY_EDGE * shot.width) / Math.max(shot.width, shot.height);
+      got = await deps.cataloguePicture(pickWidth(pictureWidths(shot)!, need).sha256);
     } catch {
       return unavailable(UNREADABLE);
     }

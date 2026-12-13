@@ -207,7 +207,16 @@ export interface CatalogueVariation {
   swatches: string[];
 }
 
-/** A picture of one of a kit's pages on a viewport, with its size in pixels and what it shows, in words. */
+/** One of the smaller sizes a picture is published in (#5652): its own file, and its size in pixels. */
+export interface CataloguePictureSize extends CatalogueFile {
+  width: number;
+  height: number;
+}
+
+/**
+ * A picture of one of a kit's pages on a viewport, with its size in pixels and what it shows, in words. Its own file is
+ * the full size; `sizes` are the same picture smaller, so a place fetches the width it fills (kit-covers.ts pickWidth).
+ */
 export interface CataloguePicture extends CatalogueFile {
   kit: string;
   page: string;
@@ -219,6 +228,12 @@ export interface CataloguePicture extends CatalogueFile {
   variation?: string;
   width: number;
   height: number;
+  /**
+   * The same picture at each smaller width it is published in, narrowest first, at least one: each narrower than
+   * `width`, and as tall as that makes it (heightAtWidth). Absent when it is published at its full size alone, as every
+   * release published before pictures came in sizes is.
+   */
+  sizes?: CataloguePictureSize[];
   alt: string;
 }
 

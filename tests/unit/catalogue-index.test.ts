@@ -3,8 +3,16 @@
  * from the release keys, and the revocation rules a verified index sets.
  */
 import { describe, expect, it } from 'vitest';
-import { createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto';
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  sign as cryptoSign,
+  verify as cryptoVerify
+} from 'node:crypto';
 import { SCHEMA_VERSION, type ComponentDefinition } from '@shared/types';
+import { smallerSizes } from '@catalogue/content';
 import { PACK_FORMAT, type ThemePack } from '@catalogue/pack';
 import {
   CATALOGUE_PICTURE_LIMITS,
@@ -85,6 +93,15 @@ function release(version: string, digest: string, over: Partial<CatalogueRelease
           sha256: digestOf('f'),
           width: 1280,
           height: 800,
+          sizes: [
+            {
+              url: 'https://themes.example.com/aurora/covers/business-home-desktop-640.webp',
+              size: 9000,
+              sha256: digestOf('0'),
+              width: 640,
+              height: 400
+            }
+          ],
           alt: 'The Business kit home page'
         }
       ]
@@ -478,6 +495,14 @@ describe('the verifier refuses', () => {
 });
 
 describe('discovery details (#5139)', () => {
+  /** A smaller size of a render (#5652). */
+  const smaller = (width: number, height: number) => ({
+    url: `https://themes.example.com/aurora/renders/${width}.webp`,
+    size: 20_000,
+    sha256: digestOf('3'),
+    width,
+    height
+  });
   const render = (over: Partial<CatalogueRender> = {}): CatalogueRender => ({
     kit: 'business',
     page: 'about',
@@ -488,6 +513,7 @@ describe('discovery details (#5139)', () => {
     // Twice the phone's CSS width, as a capture is drawn (#5211).
     width: 780,
     height: 9000,
+    sizes: [{ ...smaller(390, 4500), sha256: digestOf('4') }],
     alt: 'The Business kit about page on a phone screen, the whole page',
     ...over
   });
@@ -507,7 +533,9 @@ describe('discovery details (#5139)', () => {
         sha256: digestOf('8'),
         size: CATALOGUE_PICTURE_LIMITS.bytes,
         width: CATALOGUE_PICTURE_LIMITS.renderWidth.desktop,
-        height: CATALOGUE_PICTURE_LIMITS.renderHeight
+        height: CATALOGUE_PICTURE_LIMITS.renderHeight,
+        // Each as tall as its width makes it, to the nearest pixel.
+        sizes: [smaller(640, 4096), { ...smaller(1280, 8192), sha256: digestOf('2') }]
       }),
       render()
     ];
@@ -635,6 +663,114 @@ describe('discovery details (#5139)', () => {
       expect(v?.reason, path).toMatch(why);
       expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID), path).toThrow(v!.reason);
     }
+  });
+
+  it('list a picture’s smaller sizes narrowest first and in its shape, and are refused with an empty list or one that isn’t (#5652)', () => {
+    const at = 'themes.0.releases.1.offers';
+    const [render0, cover0] = [(i: CatalogueIndex) => newest(i).renders![0], (i: CatalogueIndex) => newest(i).covers[0]];
+    const cases: [CatalogueIndex, string, RegExp][] = [
+      [edit((i) => (cover0(i).sizes = [])), `${at}.covers.0.sizes`, />=1 items/],
+      [edit((i) => render0(i).sizes!.reverse()), `${at}.renders.0.sizes`, /not narrowest first, each width once/],
+      [edit((i) => render0(i).sizes!.splice(1, 1, render0(i).sizes![0])), `${at}.renders.0.sizes`, /not narrowest first, each width once/],
+      // The full size again, or wider than it.
+      [
+        edit((i) => render0(i).sizes!.push(smaller(2560, 16383))),
+        `${at}.renders.0.sizes.2.width`,
+        /2560 pixels wide, not narrower than the 2560/
+      ],
+      [
+        edit((i) => (cover0(i).sizes = [smaller(1920, 1200)])),
+        `${at}.covers.0.sizes.0.width`,
+        /1920 pixels wide, not narrower than the 1280/
+      ],
+      // Less of the page than its main picture shows.
+      [edit((i) => (render0(i).sizes![0].height = 4000)), `${at}.renders.0.sizes.0.height`, /640 by 4000 pixels, not its render's shape/],
+      [edit((i) => (cover0(i).sizes![0].height = 401)), `${at}.covers.0.sizes.0.height`, /640 by 401 pixels, not its cover's shape/],
+      [edit((i) => (render0(i).sizes![0].size = CATALOGUE_PICTURE_LIMITS.bytes + 1)), `${at}.renders.0.sizes.0.size`, /<=4194304/],
+      [edit((i) => (cover0(i).sizes![0].url = 'http://themes.example.com/c.webp')), `${at}.covers.0.sizes.0.url`, /not an https URL/],
+      [edit((i) => (cover0(i).sizes![0].sha256 = 'abc')), `${at}.covers.0.sizes.0.sha256`, /pattern/],
+      // One file listed as two widths: the full size's, or another smaller one's.
+      [
+        edit((i) => (cover0(i).sizes![0].sha256 = cover0(i).sha256)),
+        `${at}.covers.0.sizes.0.sha256`,
+        /is the file of another width of its cover/
+      ],
+      [
+        edit((i) => (render0(i).sizes![1].sha256 = render0(i).sizes![0].sha256)),
+        `${at}.renders.0.sizes.1.sha256`,
+        /is the file of another width of its render/
+      ],
+      [edit((i) => Object.assign(cover0(i).sizes![0], { alt: 'Home' })), `${at}.covers.0.sizes.0`, /Unrecognized key/]
+    ];
+    for (const [i, path, why] of cases) {
+      const v = refusal(verify(signedRaw(Buffer.from(canonical(i)))));
+      expect(v?.code, path).toBe('malformed');
+      expect(v?.reason, path).toMatch(new RegExp(`^The theme catalog index is malformed at ${path.replace(/\./g, '\\.')}: `));
+      expect(v?.reason, path).toMatch(why);
+    }
+  });
+
+  it('may list a picture without smaller sizes, as a release published before them does, beside one with them (#5652)', () => {
+    const without = edit((i) => {
+      for (const t of i.themes)
+        for (const r of t.releases) for (const p of [...r.offers.covers, ...(r.offers.renders ?? [])]) delete p.sizes;
+    });
+    expect(verify(signed(without))).toMatchObject({ ok: true, index: without });
+    const mixed = edit((i) => {
+      delete i.themes[0].releases[0].offers.covers[0].sizes;
+      delete newest(i).renders![0].sizes;
+    });
+    expect(newest(mixed).covers[0].sizes).toHaveLength(1);
+    expect(verify(signed(mixed))).toMatchObject({ ok: true, index: mixed });
+  });
+
+  it('fit an index with twice the pictures published today, each in every size (#5652)', () => {
+    // 14 themes list 2,824 covers and as many renders: here, twice that, at digests and addresses as long as real ones.
+    const i = index();
+    const own = i.themes[0].releases[1];
+    i.themes = Array.from({ length: 14 }, (_, t) => {
+      const pages = Array.from({ length: 51 }, (_, p) => ({ key: `page-${p}`, title: `Page ${p}` }));
+      const styles = Array.from({ length: 3 }, (_, s) => ({ id: `style-${s}`, name: `Style ${s}`, swatches: ['#000000'] }));
+      const list = (folder: string, height: { desktop: number; phone: number }) =>
+        [undefined, ...styles.map((s) => s.id)].flatMap((variation) =>
+          pages.flatMap((p) =>
+            (['desktop', 'phone'] as const).map((viewport): CatalogueRender => {
+              const at = (width: number) => {
+                const sha = createHash('sha256').update(`${t} ${folder} ${variation} ${p.key} ${viewport} ${width}`).digest('hex');
+                return { url: `https://themes.siteorigin.com/${folder}/${sha}.webp`, size: 123_456, sha256: sha };
+              };
+              const full = { width: viewport === 'desktop' ? 2560 : 780, height: height[viewport] };
+              return {
+                kit: 'business',
+                page: p.key,
+                viewport,
+                ...(variation ? { variation } : {}),
+                ...at(full.width),
+                ...full,
+                sizes: smallerSizes(viewport, full).map((s) => ({ ...at(s.width), ...s })),
+                alt: `Theme ${t}: the whole ${p.title} page of its Business site kit in its ${variation} style, at desktop width.`
+              };
+            })
+          )
+        );
+      const { variation: _own, ...kit } = own.offers.siteKits[0];
+      const offers = {
+        ...own.offers,
+        siteKits: [{ ...kit, pages, home: 'page-0' }],
+        styleVariations: styles,
+        covers: list('covers', { desktop: 1600, phone: 1688 }),
+        renders: list('renders', { desktop: 12_000, phone: 15_000 })
+      };
+      const digest = createHash('sha256').update(`theme ${t}`).digest('hex');
+      return { ...i.themes[0], id: `theme-${t}`, releases: [{ ...own, digest, offers }] };
+    });
+    const listed = i.themes.reduce((n, t) => n + t.releases[0].offers.covers.length + t.releases[0].offers.renders!.length, 0);
+    expect(listed).toBeGreaterThan(2 * 2 * 2824);
+    const payload = canonical(i);
+    const marks = payload.replace(/"[^"]*"/g, '').replace(/[^{[,:]/g, '').length;
+    expect((payload.length * 4) / 3).toBeLessThan(CATALOGUE_INDEX_LIMITS.bytes);
+    expect(marks).toBeLessThan(CATALOGUE_INDEX_LIMITS.marks / 2);
+    expect(verify(signed(i)).ok).toBe(true);
   });
 
   it('leave covers as they were: one heavier than the picture fetcher reads still verifies, so its revocations still apply', () => {

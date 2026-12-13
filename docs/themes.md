@@ -717,7 +717,7 @@ catalogue at `https://themes.siteorigin.com/`:
   an older release falls back to the newest one that runs here (`releaseForPin`).
 - **Everything else is named by its SHA-256** and never changes, so it is cached for a year: archives at
   `releases/<id>/<version>/<sha256>.sopack`, covers at `covers/<sha256>.webp` and full-length captures at
-  `renders/<sha256>.webp`. A file the index stops naming is deleted 14 days later, so an app holding a slightly older
+  `renders/<sha256>.webp`, each size of either (#5652) a file of its own. A file the index stops naming is deleted 14 days later, so an app holding a slightly older
   index can still fetch it.
 - **A release can gain pictures and counts but never lose them.** Publishing the same release again may add counts and
   captures it lacked. It never changes the archive or the covers, and never replaces a capture already listed.
@@ -750,7 +750,7 @@ optional, and an index with none of them verifies as before:
   components (shell parts aside, as Settings → Themes counts an installed theme's), page layouts and patterns, within
   the caps the release manifest sets (400, 400 and 800). Absent means unknown; a zero is a count.
 - **Full-length page renders**: a release's `offers.renders`, a list shaped like `offers.covers` (kit, page, viewport,
-  style variation when not the kit's own, URL, size, SHA-256, width, height and alt text), at most 4,096 of them (as
+  style variation when not the kit's own, URL, size, SHA-256, width, height, smaller `sizes` when it has them and alt text), at most 4,096 of them (as
   covers, #5283), at most one of each page on each viewport in each style, each of a kit, page and style the release
   has. A page may have a cover, a render, both or neither. The limits are `CATALOGUE_PICTURE_LIMITS`
   (`src/catalogue/catalogue-index.ts`): a render is exactly as wide as its viewport's capture in pixels, twice its CSS
@@ -759,6 +759,14 @@ optional, and an index with none of them verifies as before:
   served only as one of the picture types the fetcher takes (AVIF, WebP, PNG or JPEG). Covers keep their own
   rules: a cover heavier than 4 MB still verifies, so an index that lists one still brings its revocations, and the
   fetcher refuses it when it is asked for.
+- **Smaller sizes** (#5652): a cover or a render may list `sizes`, the same picture at each smaller width it is
+  published in, narrowest first: each `{ url, size, sha256, width, height }`, narrower than the picture itself and as
+  tall as its width makes it, to the nearest pixel (`heightAtWidth`), so it shows exactly as much of the page. At least
+  one and at most eight, no width twice, each a file of its own (no digest at two widths), and a render's each at most 4 MB. Absent, the picture is published at its full
+  size alone, and that is fetched wherever it is shown: so it is for a release published before pictures came in sizes,
+  until its theme's next one. One index can list both kinds. An empty list, or one out of order or out of shape, refuses
+  the index whole, and an app from before them refuses an index that lists any. With all of them the index holds about two and a half entries for each picture: one with twice the 5,648 pictures published in
+  December 2026 still fits its limits (`CATALOGUE_INDEX_LIMITS`).
 
 The editor's catalogue view carries them as the index gives them (`ThemeCatalogueView`, below): each theme's
 `firstPublishedAt`, `kitDebuts` and `rating`, each release's `offers` as listed, and the view's `featured`, which is empty when
@@ -856,7 +864,7 @@ Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-sourc
 The gallery's tests share one large fixture (#5139), `tests/unit/fixtures/gallery-catalogue.ts`: eight themes and 37
 site kits on offer, some with each discovery detail and some without, featured designs of both kinds and one no
 release on offer has, an archived release offering a kit the newest dropped, a withdrawn release, and a real PNG for
-every cover and render it lists. Its dates are set from the time it is written,
+every cover and render it lists, in each of its sizes. Its dates are set from the time it is written,
 so it is always current and some of its designs are always new, and it is signed with a key made for it. A unit test
 writes it with `writeGalleryCatalogue(dir, now)`; an end-to-end script writes it with
 `tsx --tsconfig tsconfig.node.json tests/e2e/fixtures/gallery-catalogue.ts <dir>` and launches with
@@ -874,7 +882,9 @@ shows a kit in the style chosen for it: New project's Style choice, and the vari
 `covers`, and `writeCovers(dir, covers, { id, version, digest })` writes them into a folder of the build's output:
 `covers/<viewport>.<kit>.<page>.webp` in the kit's own style and `covers/<viewport>-style.<kit>.<page>.<variation>.webp`
 in another (`coverFile`), and `covers.json`, which names the release they show (theme, version and manifest digest) and
-lists each cover with its kit, page, screen, style, size in pixels, alt text, size in bytes and SHA-256. The catalogue
+lists each cover with its kit, page, screen, style, size in pixels, alt text, size in bytes and SHA-256, and its smaller
+`sizes` (below). A cover is WebP at quality 80 whatever it weighs: only one heavier than the 4 MB the app fetches for one
+picture (`CATALOGUE_PICTURE_LIMITS`) is encoded at a lower one. The catalogue
 publishes them by digest and lists them in its index (`offers.covers`), and the app shows every kit picture from there,
 **whether the theme is installed or not**. An installed theme is pictured by what the catalogue lists of its release
 (`installedReleaseOffers`, `src/catalogue/theme-catalogue.ts`): the release with its manifest digest, else, since the
@@ -884,15 +894,35 @@ its drawn starters and section thumbnails instead. A kit's `covers` in `pack.jso
 left them list (Foundation's committed 0.1.0): the loader still checks them, nothing reads them, and the field goes once
 no committed release has any.
 
+**Each picture comes in several sizes** (#5652), so a gallery card never downloads, keeps and decodes what the stage
+needs. Beside its full size (2,560 pixels wide for a desktop, 780 for a phone) each cover and each full-length capture is
+made at the widths in `PICTURE_WIDTHS` (`src/catalogue/content.ts`): 640 and 1,280 for a desktop, 390 for a phone. All
+are resized from the one drawing and encoded at the same quality, and a picture's file name gains its width:
+`covers/desktop.<kit>.<page>.640w.webp`, `captures/phone-style.<kit>.<page>.<variation>.390w.webp`. `covers.json` and
+`captures.json` list them under the picture's `sizes`, narrowest first, each `{ file, width, height, size, sha256 }`, and
+the catalogue's index lists each with its address, for every release built with them. The widths are part of a picture's cache key, so changing them draws
+it again. A cover carried inside a release has its one file.
+
+The editor fetches a picture at the narrowest width that fills its place in device pixels without being enlarged
+(`useNeededWidth` in `src/renderer/src/lib/catalogue-image-width.ts`, `pickWidth` in `src/catalogue/kit-covers.ts`), or
+draws a wider one it holds already. A gallery card up to 320 CSS pixels wide on a 2× display takes the 640, and so does
+its hover swipe; the stage takes the 1,280 on a 1× display and the full size on a 2× one. A larger window or a denser
+display fetches a wider copy, which takes the old one's place once it has decoded; a smaller one changes nothing, and a
+wider copy that can't be had leaves the picture as it is. The stage fetches the first screens of a kit's other pages at
+the width it would draw them, chosen by the same function (`fillingWidth`), which allows a CSS pixel for a frame's
+rounding so that neither asks for the next width over a fraction of one. A picture the index lists without sizes has the one width, so every place draws that.
+
 The pickers show a release's covers (`offers.covers`) and its full-length renders (`offers.renders`) for a detail view
 to show; the editor gets either only from the main process (#5062,
 `src/main/packs/catalogue-images.ts`): `app.catalogueImage(sha256)` names a picture by its digest alone, never an
-address, and only a cover or render a release the catalogue offers now lists is served
+address, and only a cover or render, in any of its sizes, that a release the catalogue offers now lists is served
 (`ThemeCatalogue.offeredPicture`); a digest listed at two sizes, as covers, renders or one of each, is served as
 neither. A picture is fetched when first asked for, through `safeFetch` over https, and refused unless its size and
 SHA-256 are the index's; one that isn't is discarded. Accepted pictures are kept by digest in `catalog-images/` in
-`userData`, checked again each time they are read, within 64 MB in all (`CATALOGUE_PICTURE_LIMITS.bytes`, 4 MB, at
-most each, which the index holds every render to), and the ones used longest ago are removed first. The answer is `ready` with the bytes, `offline` when the server couldn't
+`userData`, checked again each time they are read, within 512 MB in all (`CATALOGUE_PICTURE_LIMITS.bytes`, 4 MB, at
+most each, which the index holds every render to), and the ones used longest ago are removed first. The cap is sized for
+what a person looks at (`CATALOGUE_IMAGES_SIZED_FOR`): 150 kits browsed as cards and 50 of them looked at whole on a 2×
+display, 388 MB at what pictures weigh on average. The answer is `ready` with the bytes, `offline` when the server couldn't
 be reached and no copy is kept, or `failed` with the reason; `useCatalogueImage`
 (`src/renderer/src/lib/catalogue-image.ts`) adds the loading state and owns the blob URL a picker draws. An automated
 launch reads pictures from its fixture's `images/` folder, each file named by its SHA-256, and fetches and keeps nothing.
@@ -908,7 +938,7 @@ folder of the build's output: `captures/<viewport>.<kit>.<page>.webp` in the kit
 `captures/<viewport>-style.<kit>.<page>.<variation>.webp` in another (`captureFile`, named as `coverFile` names covers),
 and `captures.json`, which names the release they show (theme, version and manifest digest) and lists each capture
 with its kit, page, screen, style (`variation`, absent for the kit's own), size in pixels, whether it was cut, its alt
-text, its size in bytes and its SHA-256. A capture's cache key names its style, so one drawn in one style is never
+text, its size in bytes, its SHA-256 and its smaller `sizes` (above). A capture's cache key names its style, so one drawn in one style is never
 found for another, and the catalogue index takes a render in any of the release's styles (`variation`, up to 4,096 a
 release, as covers). builder-themes needs no tooling of its own for them: through its
 `builder/` submodule, its release build passes `captures: true` to the `renderPreviews` call it already makes and
@@ -921,11 +951,11 @@ since nothing it builds is published.
   to each CSS pixel (`deviceScaleFactor`, #5211), so the Themes stage, which shows a page at its own CSS width, has a
   pixel of the picture for each pixel of a 2× screen. A capture's entry gives the picture's own size (2,560 pixels wide
   at desktop width, 780 on a phone), and the stage takes the page's CSS width from its screen, never from the
-  picture. Its cap is in CSS pixels: 8,000 tall and 1.5 MB at desktop width, and 8,191 and 768 KB on a phone, so the
-  picture is never taller than the 16,383 pixels a WebP can be (the index's `renderHeight`), and never heavier than
-  the 4 MB the picture fetcher reads. Foundation's 22 captures, built from its committed release, are 2,068 to 8,114
-  CSS pixels tall (4,136 to 16,228 pixels) and weigh 7.3 MB together, 885 KB at most, none of them cut, in their
-  kits' own styles; each further style adds as many again.
+  picture. Its cap is in CSS pixels: 8,000 tall at desktop width and 8,191 on a phone, so the picture is never taller
+  than the 16,383 pixels a WebP can be (the index's `renderHeight`), and 4 MB on either, the most the picture fetcher
+  reads, so like a cover it is drawn at full quality whatever it weighs within that. Foundation's 22 captures, built from its committed release, are 2,068 to 8,114
+  CSS pixels tall (4,136 to 16,228 pixels) and weigh 7.3 MB together at their full size, 885 KB at most, and 3.6 MB
+  more in their smaller ones, none of them cut, in their kits' own styles; each further style adds as many again.
 - **Cut, not refused.** A page taller than its cap is cut at the end of the last section that ends in the final quarter
   above the cap, or at the cap itself when none does (`cutAt`), and its entry says `cut`. A capture heavier than its
   weight is encoded at lower WebP qualities (80, 72, 64, 56) before it is cut a quarter shorter at a time, never below

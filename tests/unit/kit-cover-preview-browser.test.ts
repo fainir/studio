@@ -48,16 +48,24 @@ const ENTRY = [
   "  return h(KitCoverInspector, { label: 'Styled', pages: catalogueKitCovers(window.__offers, 'styled', style), variation: catalogueVariation('Harbor', window.__offers, style) });",
   '}',
   "const products = catalogueKitCovers(window.__offers, 'shop').filter((p) => p.key === 'products');",
+  'function Flicked() {',
+  '  const [hovered, setHovered] = useState(false);',
+  '  window.__hover = (on) => flushSync(() => setHovered(on));',
+  "  return h(KitCoverCard, { pages: catalogueKitCovers(window.__offers, 'shop'), fallback, flick: hovered });",
+  '}',
   // The catalogue kit on a stage (#5147), its page and device set by `window.__stage`, only when a test asks for it.
   'function Staged() {',
-  "  const [shown, setShown] = useState({ page: 'home', device: 'desktop' });",
+  "  const [shown, setShown] = useState({ page: 'home', device: 'desktop', ...window.__stageAt });",
   '  window.__stage = (s) => flushSync(() => setShown((was) => ({ ...was, ...s })));',
   "  const pages = catalogueKitCovers(window.__offers, 'shop');",
-  '  return h(KitStage, { pages, page: pages.find((p) => p.key === shown.page), device: shown.device });',
+  "  return h(KitStage, { pages, page: pages.find((p) => p.key === shown.page), device: shown.device, caption: window.__stageAt?.caption && (() => 'The top of this page.') });",
   '}',
-  "if (window.__staged) flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'stage', style: { width: '900px', height: '500px' } }, h(Staged))));",
+  "if (window.__staged) flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'stage', style: { width: window.__stageWidth, height: window.__stageHeight } }, h(Staged))));",
   'else',
   'flushSync(() => createRoot(document.getElementById("root")).render(h("div", null,',
+  // A card of Home, whose whole page is browsed while `window.__hover` says it is hovered.
+  "  window.__cards === 'flick' && h('div', { id: 'flick-card', style: { width: '300px', height: '188px', display: 'flex' } }, h(Flicked)),",
+
   // A card of the catalogue kit's Products page, in a gallery or as the design chosen (#5144), only
   // when a test asks for one: the inspector asks for Home's covers alone, so the card's is its own ask.
   "  window.__cards === 'gallery' && h('div', { id: 'gallery-card', style: { width: '240px', height: '160px', display: 'flex' } }, h(KitCoverCard, { className: 'frame', pages: products, fallback })),",
@@ -97,8 +105,10 @@ const BRIDGE = `
   // A whole page (#5147) is tall, and drawn at twice its screen's CSS width (#5211); a cover is a first screen.
   const picture = (text) => {
     const full = text.includes('-full');
-    const w = full ? (text.includes('phone') ? 780 : 2560) : 1280;
-    const h = full ? 8000 : 800;
+    const main = full ? (text.includes('phone') ? 780 : 2560) : 1280;
+    // A smaller size names its width (#5652).
+    const w = Number(/-(\\d+)w/.exec(text)?.[1] ?? main);
+    const h = Math.round(((full ? 8000 : 800) * w) / main);
     return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"><desc>' + text + '</desc><rect width="' + w + '" height="' + h + '" fill="#dddddd"/></svg>';
   };
   const any = (path) => new Proxy(function () {}, {
@@ -196,7 +206,13 @@ const offers = {
         alt: 'Shop’s Products page on a desktop.',
         sha: 'products-desktop'
       }
-    ].map(({ sha: name, ...c }) => ({ ...c, kit: 'shop', url: `https://themes.example/${name}.webp`, size: 100, sha256: sha(name) })),
+    ].map(({ sha: name, ...c }) => ({
+      ...c,
+      kit: 'shop',
+      url: `https://themes.example/${name}.webp`,
+      size: 100,
+      sha256: sha(name)
+    })),
     ...[undefined, 'dusk', 'ember'].flatMap((v) => [
       styledCover('home', 'desktop', v),
       styledCover('home', 'phone', v),
@@ -215,7 +231,13 @@ const offers = {
       sha: 'home-desktop-full'
     },
     { page: 'about', viewport: 'phone', width: 780, height: 8000, alt: 'All of Shop’s About page on a phone.', sha: 'about-phone-full' }
-  ].map(({ sha: name, ...r }) => ({ ...r, kit: 'shop', url: `https://themes.example/${name}.webp`, size: 100, sha256: sha(name) }))
+  ].map(({ sha: name, ...r }) => ({
+    ...r,
+    kit: 'shop',
+    url: `https://themes.example/${name}.webp`,
+    size: 100,
+    sha256: sha(name)
+  }))
 };
 
 /**
@@ -301,7 +323,8 @@ async function bundle(): Promise<string> {
         ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
       )
     },
-    define: { 'process.env.NODE_ENV': '"development"' },
+    // The swipe's worker is named by the module's address, which this one script has none of.
+    define: { 'process.env.NODE_ENV': '"development"', 'import.meta.url': JSON.stringify(`${SITE}/app.js`) },
     plugins: [
       {
         name: 'kit-cover-preview',
@@ -350,12 +373,19 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     {
       cards,
       staged,
+      stageWidth = '900px',
+      stageHeight = '500px',
+      stageAt,
       scale = 1,
       catalogue = offers,
       motion = 'no-preference'
     }: {
-      cards?: 'gallery' | 'chosen';
+      cards?: 'gallery' | 'chosen' | 'flick';
       staged?: boolean;
+      stageWidth?: string;
+      stageHeight?: string;
+      /** The page and device the stage opens on, and whether its pictures are captioned. */
+      stageAt?: { page?: string; device?: 'desktop' | 'phone' | 'both'; caption?: boolean };
       scale?: number;
       catalogue?: typeof offers;
       motion?: 'reduce' | 'no-preference';
@@ -372,7 +402,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data({ ...installedAnswers(foundation), ...answers })};window.__packs = ${data([foundation])};window.__release = ${data(release)};window.__installed = ${data(installedOffers(foundation))};window.__offers = ${data(catalogue)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css} .frame { flex: 1; }</style><body><div id="root"></div><script>${BRIDGE}window.__answers = ${data({ ...installedAnswers(foundation), ...answers })};window.__packs = ${data([foundation])};window.__release = ${data(release)};window.__installed = ${data(installedOffers(foundation))};window.__offers = ${data(catalogue)};window.__cards = ${data(cards ?? null)};window.__staged = ${!!staged};window.__stageWidth = ${data(stageWidth)};window.__stageHeight = ${data(stageHeight)};window.__stageAt = ${data(stageAt ?? {})};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -854,6 +884,287 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
       .toBe(sha('home-phone'));
     await expect.poll(() => page.locator('#stage').locator('.kit-stage-layer').count()).toBe(1);
     expect(await covers('#stage .kit-stage-pane[data-viewport="phone"] .kit-cover')).toEqual({ width: 231, height: 500 });
+  });
+
+  /** Shop's pictures as a release publishes them: drawn at twice their screen's pixels, and smaller beside that (#5652). */
+  const inSizes = {
+    ...offers,
+    covers: offers.covers.map((c) => (c.kit === 'shop' ? sized({ ...c, width: c.width * 2, height: c.height * 2 }) : c)),
+    renders: offers.renders.map(sized)
+  };
+  function sized<P extends { width: number; height: number; sha256: string; url: string; size: number; viewport: string }>(picture: P): P {
+    const name = picture.sha256.replace(/0+$/, '');
+    const sizes = (picture.viewport === 'desktop' ? [640, 1280] : [390]).map((width) => ({
+      url: `https://themes.example/${name}-${width}w.webp`,
+      size: 50,
+      sha256: sha(`${name}-${width}w`),
+      width,
+      height: Math.round((picture.height * width) / picture.width)
+    }));
+    return { ...picture, sizes };
+  }
+  /** What was asked of the catalogue for Shop's pictures, in turn. */
+  const asksFor = (name: string) =>
+    page.evaluate<string[]>(`window.__catalogueAsks.filter((s) => s.startsWith(${JSON.stringify(name)})).map((s) => s.replace(/0+$/, ''))`);
+  const answer = (name: string, as: object = { state: 'ready' }) =>
+    page.evaluate<boolean>(`window.__answer(${JSON.stringify(sha(name))}, ${JSON.stringify(as)})`);
+  // Names end in a letter, so the zeros a digest is padded with are never taken for its name's.
+  const frames = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  const stageWide = (width: number) => page.evaluate(`document.getElementById('stage').style.width = '${width}px'`);
+
+  it('asks for a card’s cover at the width that fills it on this display, never the full size (#5652)', async () => {
+    // A card 240 pixels wide: 240 pixels on a 1× screen, 720 on a 3× one, past the smallest size.
+    await open({}, { cards: 'gallery', catalogue: inSizes });
+    await expect.poll(() => asksFor('products-desktop')).toEqual(['products-desktop-640w']);
+    await context.close();
+    await open({}, { cards: 'gallery', catalogue: inSizes, scale: 3 });
+    await expect.poll(() => asksFor('products-desktop')).toEqual(['products-desktop-1280w']);
+  });
+
+  it('draws a picture published in sizes beside one published at its full size alone (#5652)', async () => {
+    const full = (p: { page: string }) => p.page === 'products';
+    const mixed = {
+      ...inSizes,
+      covers: inSizes.covers.map((c, i) => (full(c) ? offers.covers[i] : c)),
+      renders: inSizes.renders.map((r, i) => (full(r) ? offers.renders[i] : r))
+    };
+    const ready = [{ state: 'ready' }];
+    await open(
+      { [sha('home-desktop-1280w')]: ready, [sha('home-desktop-full-1280w')]: ready, [sha('products-desktop')]: ready },
+      { staged: true, catalogue: mixed }
+    );
+    await expect.poll(() => named('#stage .kit-stage-full')).toBe(sha('home-desktop-full-1280w'));
+    // Products is warmed, and drawn, from the one picture there is.
+    await expect.poll(() => asksFor('products-desktop')).toEqual(['products-desktop']);
+    await page.evaluate(`window.__stage({ page: 'products' })`);
+    await expect.poll(() => named('#stage .kit-stage-layer:not([data-hidden]) img')).toBe(sha('products-desktop'));
+    // However wide its place, there is nothing more to ask for.
+    await stageWide(1100);
+    await frames();
+    expect(await asksFor('products-desktop')).toEqual(['products-desktop']);
+    await context.close();
+
+    // A card, whose page is swiped through on hover, too.
+    await open({}, { cards: 'gallery', catalogue: mixed });
+    await expect.poll(() => asksFor('products-desktop')).toEqual(['products-desktop']);
+  });
+
+  it('asks for a wider copy only as the stage needs one, keeps the old drawn until it has come, and never goes back to a smaller (#5652)', async () => {
+    const ready = [{ state: 'ready' }];
+    await open({ [sha('home-desktop-1280w')]: ready, [sha('home-desktop-full-1280w')]: ready }, { staged: true, catalogue: inSizes });
+    // A stage 900 pixels wide draws the page 888 wide on a 1× screen. Every other page's cover is fetched at the width
+    // it will be drawn at: a phone's at its own 390, Products' desktop fitted 800 wide.
+    await expect.poll(() => named('#stage .kit-stage-full')).toBe(sha('home-desktop-full-1280w'));
+    expect(await asksFor('home-desktop')).toEqual(['home-desktop-1280w', 'home-desktop-full-1280w']);
+    expect(await asksFor('home-phone')).toEqual(['home-phone-390w']);
+    expect(await asksFor('products-desktop')).toEqual(['products-desktop-1280w']);
+    await expect.poll(() => page.locator('#stage .kit-stage-sheet .kit-cover').count()).toBe(0);
+    await page.evaluate(`document.querySelector('#stage .kit-stage-pane').scrollTo(0, 600)`);
+
+    // Narrower, and back: nothing is asked for, and the page stays as it is drawn.
+    await stageWide(500);
+    await frames();
+    await stageWide(900);
+    await frames();
+    expect(await asksFor('home-desktop-full')).toEqual(['home-desktop-full-1280w']);
+
+    // Answered, so each of the cache's turns is free again.
+    await answer('home-phone-390w');
+    await answer('products-desktop-1280w');
+
+    // On a 2× display: the full size is asked for, and the page stays drawn, where it was scrolled to, until it comes.
+    const cdp = await context.newCDPSession(page);
+    // A pixel taller each time: Chromium lays an emulated screen out anew, and says its density changed, only with its size.
+    const density = (deviceScaleFactor: number) =>
+      cdp.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 2000 + deviceScaleFactor, deviceScaleFactor, mobile: false });
+    await density(2);
+    await expect.poll(() => asksFor('home-desktop-full')).toEqual(['home-desktop-full-1280w', 'home-desktop-full']);
+    await page.evaluate(`(() => {
+      window.__gaps = 0;
+      window.__ticks = 0;
+      const tick = () => {
+        const img = document.querySelector('#stage .kit-stage-full');
+        window.__ticks++;
+        if (!img || !img.complete || !img.naturalWidth || img.getAttribute('aria-hidden')) window.__gaps++;
+        if (document.querySelector('#stage .kit-stage-sheet .kit-cover')) window.__gaps++;
+        if (!window.__stopTicks) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    })()`);
+    await frames();
+    expect(await named('#stage .kit-stage-full')).toBe(sha('home-desktop-full-1280w'));
+    // The first screens not on show are fetched for the new display too.
+    await expect.poll(() => asksFor('home-phone')).toEqual(['home-phone-390w', 'home-phone']);
+    expect(await answer('home-desktop-full')).toBe(true);
+    await expect.poll(() => named('#stage .kit-stage-full')).toBe(sha('home-desktop-full'));
+    await frames();
+    expect(await page.evaluate<number>('window.__ticks')).toBeGreaterThan(3);
+    expect(await page.evaluate<number>('window.__gaps')).toBe(0);
+    await page.evaluate('window.__stopTicks = true');
+    expect(await page.evaluate<number>(`document.querySelector('#stage .kit-stage-pane').scrollTop`)).toBe(600);
+
+    // Back on a 1× display, the full size stays: it is the same picture, only sharper than it needs to be.
+    const asked = await page.evaluate<number>('window.__catalogueAsks.length');
+    await density(1);
+    await frames();
+    await frames();
+    expect(await named('#stage .kit-stage-full')).toBe(sha('home-desktop-full'));
+    expect(await page.evaluate<number>('window.__catalogueAsks.length')).toBe(asked);
+  });
+
+  it('keeps what it has drawn when a wider copy can’t be had or can’t be drawn (#5652)', async () => {
+    const ready = [{ state: 'ready' }];
+    const small = ['home-desktop-640w', 'home-desktop-full-640w', 'home-phone-390w', 'products-desktop-640w'];
+    await open(Object.fromEntries(small.map((name) => [sha(name), ready])), { staged: true, stageWidth: '500px', catalogue: inSizes });
+    await page.evaluate(`window.__stage({ page: 'products' })`);
+    const shown = '#stage .kit-stage-layer:not([data-hidden]) img';
+    await expect.poll(() => named(shown)).toBe(sha('products-desktop-640w'));
+    const kept = async () => {
+      await page.evaluate('new Promise((r) => setTimeout(r, 100))');
+      expect(await named(shown)).toBe(sha('products-desktop-640w'));
+      expect(await page.locator('#stage .kit-cover-note').count()).toBe(0);
+    };
+    // Wide enough for the next size, which can't be had.
+    await stageWide(900);
+    await expect.poll(() => asksFor('products-desktop')).toContain('products-desktop-1280w');
+    await answer('products-desktop-1280w', { state: 'offline', reason: 'Offline.' });
+    await kept();
+    // Nor when it comes as bytes the browser can't draw.
+    await context.close();
+    await open(Object.fromEntries(small.map((name) => [sha(name), ready])), { staged: true, stageWidth: '500px', catalogue: inSizes });
+    await page.evaluate(`window.__stage({ page: 'products' })`);
+    await expect.poll(() => named(shown)).toBe(sha('products-desktop-640w'));
+    await stageWide(900);
+    await expect.poll(() => asksFor('products-desktop')).toContain('products-desktop-1280w');
+    await answer('products-desktop-1280w', { state: 'broken' });
+    await kept();
+  });
+
+  it('asks for a copy between the two once a place whose wider one failed needs only that (#5652)', async () => {
+    const ready = [{ state: 'ready' }];
+    const small = ['home-desktop-640w', 'home-desktop-full-640w', 'home-phone-390w'];
+    await open(Object.fromEntries(small.map((name) => [sha(name), ready])), { staged: true, stageWidth: '500px', catalogue: inSizes });
+    const whole = () => named('#stage .kit-stage-full');
+    await expect.poll(whole).toBe(sha('home-desktop-full-640w'));
+    await answer('products-desktop-640w');
+    const cdp = await context.newCDPSession(page);
+    const density = (deviceScaleFactor: number) =>
+      cdp.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 2000 + deviceScaleFactor, deviceScaleFactor, mobile: false });
+    // 488 CSS pixels at 3×: the full size, which can't be had, in either way it can fail.
+    for (const as of [{ state: 'offline', reason: 'Offline.' }, { state: 'broken' }]) {
+      await density(3);
+      await expect.poll(() => answer('home-desktop-full', as)).toBe(true);
+      await page.evaluate('new Promise((r) => setTimeout(r, 100))');
+      expect(await whole()).toBe(sha('home-desktop-full-640w'));
+      await density(1);
+      await frames();
+    }
+    expect(await asksFor('home-desktop-full-1280w')).toEqual([]);
+    await density(2);
+    await expect.poll(() => answer('home-desktop-full-1280w')).toBe(true);
+    await expect.poll(whole).toBe(sha('home-desktop-full-1280w'));
+  });
+
+  it('asks again for the copy that couldn’t be drawn, not the wider one on its way (#5652)', async () => {
+    // Every other picture answered, so each of the cache's turns is free.
+    const others = ['home-desktop-640w', 'home-desktop-1280w', 'home-desktop-full-640w', 'home-phone-390w'];
+    await open(Object.fromEntries(others.map((name) => [sha(name), [{ state: 'ready' }]])), {
+      staged: true,
+      stageWidth: '500px',
+      catalogue: inSizes
+    });
+    await page.evaluate(`window.__stage({ page: 'products' })`);
+    await expect.poll(() => answer('products-desktop-640w', { state: 'broken' })).toBe(true);
+    const again = page.locator('#stage .kit-cover-note button');
+    await again.waitFor();
+    await stageWide(900);
+    await expect.poll(() => asksFor('products-desktop')).toEqual(['products-desktop-640w', 'products-desktop-1280w']);
+    await stageWide(500);
+    await frames();
+    await again.click();
+    await expect
+      .poll(() => asksFor('products-desktop'))
+      .toEqual(['products-desktop-640w', 'products-desktop-1280w', 'products-desktop-640w']);
+    await answer('products-desktop-640w');
+    await expect.poll(() => named('#stage .kit-stage-layer:not([data-hidden]) .kit-cover img')).toBe(sha('products-desktop-640w'));
+  });
+
+  it('fetches ahead the very width the stage then draws, however its frame is rounded (#5652)', async () => {
+    const ready = [{ state: 'ready' }];
+    const every = Object.fromEntries(
+      ['home-desktop', 'home-phone', 'products-desktop', 'home-desktop-full'].flatMap((name) =>
+        [name, `${name}-390w`, `${name}-640w`, `${name}-1280w`].map((n) => [sha(n), ready])
+      )
+    );
+    // Heights whose fitted phone cover is about 195 pixels wide, 390 on a 2× display: just under, and just over.
+    for (const [height, width] of [
+      [467, 390],
+      [469, 390],
+      [475, 780]
+    ]) {
+      await open(every, {
+        staged: true,
+        scale: 2,
+        stageWidth: '1000px',
+        stageHeight: `${height}px`,
+        stageAt: { page: 'products', device: 'both', caption: true },
+        catalogue: inSizes
+      });
+      const phone = width === 390 ? 'home-phone-390w' : 'home-phone';
+      await expect.poll(() => asksFor('home-phone'), { message: `${height}` }).toEqual([phone]);
+      await page.evaluate(`window.__stage({ page: 'home' })`);
+      await expect
+        .poll(() => named('#stage .kit-stage-layer:not([data-hidden]) .kit-stage-pane[data-viewport="phone"] img'), {
+          message: `${height}`
+        })
+        .toBe(sha(phone));
+      await frames();
+      expect(await asksFor('home-phone'), `${height}`).toEqual([phone]);
+      if (height !== 475) await context.close();
+    }
+  });
+
+  it('draws a card’s swipe again for the display the window moves to as it loads (#5652)', async () => {
+    await open(
+      { [sha('home-desktop-full-640w')]: [{ state: 'ready' }], [sha('home-desktop-full-1280w')]: [{ state: 'ready' }] },
+      {
+        cards: 'flick',
+        scale: 2,
+        catalogue: inSizes
+      }
+    );
+    // The resampling done on the page, each held until it is let go.
+    await page.evaluate(`(() => {
+      window.__made = [];
+      window.Worker = class {
+        postMessage({ width }) {
+          const canvas = new OffscreenCanvas(width, width * 3);
+          canvas.getContext('2d');
+          window.__made.push({ width, done: () => this.onmessage?.({ data: canvas.transferToImageBitmap() }) });
+        }
+        terminate() {}
+      };
+      window.__hover(true);
+    })()`);
+    const made = () => page.evaluate<number[]>('window.__made.map((m) => m.width)');
+    await expect.poll(made).toEqual([600]);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 2001, deviceScaleFactor: 3, mobile: false });
+    await expect.poll(made).toEqual([600, 900]);
+    await page.evaluate('window.__made.forEach((m) => m.done())');
+    await page.locator('#flick-card .kit-flick[data-visible]').waitFor();
+    expect(await page.evaluate(`document.querySelector('#flick-card canvas').getBoundingClientRect().width`)).toBe(300);
+  });
+
+  it('draws a wider copy the editor holds already rather than fetching the smaller one (#5652)', async () => {
+    await open({ [sha('home-desktop-1280w')]: [{ state: 'ready' }] }, { staged: true, catalogue: inSizes });
+    await expect.poll(() => named('#stage .kit-cover img')).toBe(sha('home-desktop-1280w'));
+    await stageWide(400);
+    // Another page and back, so Home's cover is drawn anew in a stage the smallest size would fill.
+    await page.evaluate(`window.__stage({ page: 'about', device: 'phone' })`);
+    await page.evaluate(`window.__stage({ page: 'home', device: 'desktop' })`);
+    await expect.poll(() => named('#stage .kit-stage-layer:not([data-hidden]) .kit-cover img')).toBe(sha('home-desktop-1280w'));
+    expect(await asksFor('home-desktop-640w')).toEqual([]);
   });
 
   it('follows the style chosen, keeping the page chosen, and never shows another style’s picture under its name (#5133)', async () => {

@@ -5,8 +5,11 @@
  */
 import { CAPTURE_VIEWPORTS } from '@catalogue/content';
 
-async function preview(blob: Blob, width: number) {
-  let page = await createImageBitmap(blob, { resizeWidth: CAPTURE_VIEWPORTS.desktop.width, resizeQuality: 'low' });
+/** `blob`, a picture `from` pixels wide, at `width` pixels. */
+async function preview(blob: Blob, from: number, width: number) {
+  // Never enlarged on the way: a picture published no wider than the page's own width (#5652) starts at its own.
+  const start = Math.min(from, Math.max(width, CAPTURE_VIEWPORTS.desktop.width));
+  let page = await createImageBitmap(blob, { resizeWidth: start, resizeQuality: 'low' });
   while (page.width > width) {
     const previous = page;
     const next = Math.max(width, Math.ceil(previous.width / 2));
@@ -20,8 +23,8 @@ async function preview(blob: Blob, width: number) {
   return page;
 }
 
-self.onmessage = ({ data }: MessageEvent<{ blob: Blob; width: number }>) => {
-  void preview(data.blob, data.width).then(
+self.onmessage = ({ data }: MessageEvent<{ blob: Blob; from: number; width: number }>) => {
+  void preview(data.blob, data.from, data.width).then(
     (bitmap) => postMessage(bitmap, { transfer: [bitmap] }),
     () => postMessage(null)
   );

@@ -3,7 +3,7 @@
  * checked without waiting on published themes: eight themes and 37 site kits on offer, some with each of the index's
  * discovery details (when each theme and kit first appeared, content counts, full-length page renders) and some
  * without, a featured order that names some of each and a kit no release on offer has, an archived release offering
- * a kit the newest dropped, a withdrawn release, and a picture for every cover and render it lists.
+ * a kit the newest dropped, a withdrawn release, and a picture for every cover and render it lists, in each of its sizes.
  *
  * Its dates are set from `now`, so a fixture written for a run is current for it and never expires under it, and some
  * of its designs are new at `now` and some are not. It is signed with a key made for it, under the key ID a fixture
@@ -20,7 +20,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { constants as zlibConstants, deflateSync } from 'node:zlib';
 import { SCHEMA_VERSION } from '@shared/types';
-import type { SiteType } from '@catalogue/content';
+import { smallerSizes, type SiteType } from '@catalogue/content';
 import { PACK_FORMAT } from '@catalogue/pack';
 import type {
   CatalogueCover,
@@ -42,8 +42,8 @@ const VIEWPORTS = {
   phone: { width: 390, screen: 844 }
 } as const;
 type Viewport = keyof typeof VIEWPORTS;
-/** How many pixels a render holds to each CSS pixel of its page, each way (CAPTURE_VIEWPORTS `deviceScaleFactor`). */
-const RENDER_DENSITY = 2;
+/** How many pixels a cover and a render hold to each CSS pixel of the page, each way, as a release draws them (#5210, #5211). */
+const DENSITY = 2;
 
 type Rgb = readonly [number, number, number];
 
@@ -306,6 +306,19 @@ function pageBands(hue: number, kitIndex: number, pageIndex: number, viewport: V
   return bands;
 }
 
+/** `bands` drawn at `scale` pixels to a CSS pixel, each edge on a whole pixel, the last reaching down to `height`. */
+function scaled(bands: readonly { height: number; colour: Rgb }[], scale: number, height: number): { height: number; colour: Rgb }[] {
+  let css = 0;
+  let drawn = 0;
+  return bands.map((b, i) => {
+    css += b.height;
+    const end = i === bands.length - 1 ? Math.max(drawn, height) : Math.round(css * scale);
+    const band = { height: end - drawn, colour: b.colour };
+    drawn = end;
+    return band;
+  });
+}
+
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 /** Drawn pictures by what they show, so a test that builds the catalogue again draws nothing twice. */
@@ -337,6 +350,26 @@ export function galleryCatalogue(now: Date = new Date()): GalleryCatalogue {
     pictures.set(sha, bytes);
     return { url: `${BASE_URL}${theme}/pictures/${name}.png`, size: bytes.length, sha256: sha };
   };
+  /** The top `height` CSS pixels of a page `width` CSS pixels wide, in every size a release publishes it in, as the index lists them. */
+  const published = (
+    theme: string,
+    name: string,
+    viewport: Viewport,
+    bands: readonly { height: number; colour: Rgb }[],
+    height: number
+  ) => {
+    const { width } = VIEWPORTS[viewport];
+    const at = (size: { width: number; height: number }, file: string) => ({
+      ...listed(
+        theme,
+        file,
+        picture(`${theme}/${file}`, () => bandsPng(size.width, size.height, scaled(bands, size.width / width, size.height)))
+      ),
+      ...size
+    });
+    const full = { width: width * DENSITY, height: height * DENSITY };
+    return { ...at(full, name), sizes: smallerSizes(viewport, full).map((size) => at(size, `${name}-${size.width}w`)) };
+  };
   const digest = (theme: string, version: string) => sha256(Buffer.from(`gallery-catalogue ${theme}@${version}`));
 
   const themes: CatalogueTheme[] = THEMES.map((t, themeIndex) => {
@@ -354,35 +387,26 @@ export function galleryCatalogue(now: Date = new Date()): GalleryCatalogue {
         const pages = k.pages.map((title) => ({ key: slug(title), title }));
         for (const [pageIndex, page] of pages.entries())
           for (const viewport of ['desktop', 'phone'] as const) {
-            const { width, screen } = VIEWPORTS[viewport];
             const bands = pageBands(t.hue, kitIndex, pageIndex, viewport);
             const name = `${k.id}-${page.key}-${viewport}`;
             const where = `${t.name} ${k.name}, ${page.title} page, on a ${viewport === 'desktop' ? 'desktop' : 'phone'} screen`;
             // Covers of Home for every kit, and of every page for the first theme's kits.
             if (pageIndex === 0 || themeIndex === 0) {
-              const bytes = picture(`${t.id}/${name}/cover`, () => bandsPng(width, screen, bands));
               covers.push({
                 kit: k.id,
                 page: page.key,
                 viewport,
-                ...listed(t.id, `${name}-cover`, bytes),
-                width,
-                height: screen,
+                ...published(t.id, `${name}-cover`, viewport, bands, VIEWPORTS[viewport].screen),
                 alt: where
               });
             }
-            // A render holds RENDER_DENSITY pixels to each of the page's CSS pixels, as a release draws one (#5211).
             if (newest && k.renders) {
-              const height = bands.reduce((sum, b) => sum + b.height, 0) * RENDER_DENSITY;
-              const dense = bands.map((b) => ({ ...b, height: b.height * RENDER_DENSITY }));
-              const bytes = picture(`${t.id}/${name}/render`, () => bandsPng(width * RENDER_DENSITY, height, dense));
+              const height = bands.reduce((sum, b) => sum + b.height, 0);
               renders.push({
                 kit: k.id,
                 page: page.key,
                 viewport,
-                ...listed(t.id, `${name}-full`, bytes),
-                width: width * RENDER_DENSITY,
-                height,
+                ...published(t.id, `${name}-full`, viewport, bands, height),
                 alt: `${where}, the whole page`
               });
             }

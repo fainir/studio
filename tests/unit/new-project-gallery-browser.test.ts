@@ -279,7 +279,8 @@ const foundationShot = (kit: string, page: string, viewport: 'desktop' | 'phone'
 
 /**
  * A large catalogue (#5143): three themes of fifty site kits each, every kit with a desktop cover of its own, signed
- * with a test key and read back as the app reads an index, so the gallery shows what main would offer from it.
+ * with a test key and read back as the app reads an index, so the gallery shows what main would offer from it. `coverOf`
+ * is the digest a kit's card asks for: its cover's 640-pixel size, which fills a card (#5652).
  */
 function largeCatalogue(): { themes: ThemeCatalogueEntry[]; coverOf: Map<string, string> } {
   const keys = newPackKeyPair();
@@ -294,9 +295,10 @@ function largeCatalogue(): { themes: ThemeCatalogueEntry[]; coverOf: Map<string,
       const kits = Array.from({ length: 50 }, (_, k) => ({
         id: `kit-${k}`,
         name: `Kit ${t * 50 + k + 1}`,
-        sha256: HASH(1000 + t * 50 + k)
+        sha256: HASH(1000 + t * 50 + k),
+        card: HASH(2000 + t * 50 + k)
       }));
-      for (const k of kits) coverOf.set(k.name, k.sha256);
+      for (const k of kits) coverOf.set(k.name, k.card);
       return {
         id: `large-${t}`,
         name: `Large ${t + 1}`,
@@ -335,6 +337,9 @@ function largeCatalogue(): { themes: ThemeCatalogueEntry[]; coverOf: Map<string,
                 sha256: k.sha256,
                 width: 1440,
                 height: 900,
+                sizes: [
+                  { url: `https://themes.example.test/large-${t}/${k.id}-640w.webp`, size: 1, sha256: k.card, width: 640, height: 400 }
+                ],
                 alt: `${k.name} home page`
               }))
             }
