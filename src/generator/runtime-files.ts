@@ -2141,7 +2141,7 @@ function startFromRoot(script, base) {
  * "/my-site"), and links to the sections listed ({ pricing: "/" }) sent to the page that has each.
  */
 export function publishNotFound(html, base, sections) {
-	// The sub-path as vite.config.js and SiteOrigin Builder accept it; anything else is the root.
+	// The sub-path as vite.config.js and SiteOrigin Studio accept it; anything else is the root.
 	const root = typeof base === 'string' && /^(\/[\w.-]+)*$/.test(base) && !base.split('/').some((s) => s === '.' || s === '..') ? base : '';
 	const jumps = sections && typeof sections === 'object' ? sections : {};
 	// The sections the page has: the IDs its start tags carry.

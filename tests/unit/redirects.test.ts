@@ -346,7 +346,7 @@ describe('following redirects', () => {
     expect(files.get(HOST_REDIRECTS_FILE)).toBe(
       [
         '# Old addresses of this website, each sent on to where it is now with a permanent redirect (HTTP 301).',
-        '# Written for Cloudflare Pages and Netlify by SiteOrigin Builder from siteorigin/site.json. Netlify follows the',
+        '# Written for Cloudflare Pages and Netlify by SiteOrigin Studio from siteorigin/site.json. Netlify follows the',
         '# first rule that matches, a forced one (301!) ahead of any page there; Cloudflare Pages skips those and reads',
         '# the plain ones after them.',
         '/old-winter/ /blog/winter-workshop/ 301!',
@@ -446,7 +446,7 @@ describe('host redirect rules', () => {
   it('writes one _redirects for Cloudflare Pages and Netlify: every forced rule first, then both forms of each address, escaped as browsers send them', () => {
     const text = generateHostRedirects(withPage(moved()))!;
     expect(text.split('\n')[1]).toBe(
-      '# Written for Cloudflare Pages and Netlify by SiteOrigin Builder from siteorigin/site.json. Netlify follows the'
+      '# Written for Cloudflare Pages and Netlify by SiteOrigin Studio from siteorigin/site.json. Netlify follows the'
     );
     expect(text.split('\n').filter((l) => l && !l.startsWith('#'))).toEqual([
       '/team/ /about/ 301!',

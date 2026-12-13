@@ -8,7 +8,7 @@ import staticAdapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
-// How the site is published, written by SiteOrigin Builder from Site settings: the sub-path it lives under (for example
+// How the site is published, written by SiteOrigin Studio from Site settings: the sub-path it lives under (for example
 // "/my-site" on GitHub Pages), from its public URL, and whether it is built as a static website or a Node.js server.
 function published() {
 	try {
@@ -78,7 +78,7 @@ function buildVersion(day, catalog) {
 	};
 	walk('');
 	// The public variables the build is given in its environment, which a static website has built in as it does those
-	// its .env files set: SiteOrigin Builder gives a static website's this way, from .env on its own computer.
+	// its .env files set: SiteOrigin Studio gives a static website's this way, from .env on its own computer.
 	for (const name of Object.keys(process.env).filter((n) => n.startsWith('PUBLIC_')).sort()) hash.update(`env\0${name}\0${process.env[name]}\0`);
 	// The store's products and collections are part of what is built, and no file of the project names them.
 	if (catalog.digest) hash.update(`catalog\0${catalog.digest}\0`);
@@ -225,7 +225,7 @@ async function storefrontShell(builder, folder, base) {
 // The hosts a server can be built for, named by SITEORIGIN_ADAPTER for one build (`node` when it is not set).
 const SERVER_ADAPTERS = ['node', 'vercel', 'netlify', 'cloudflare'];
 
-// Set by a host while it builds the website from its Git repository. SiteOrigin Builder's own builds never carry them.
+// Set by a host while it builds the website from its Git repository. SiteOrigin Studio's own builds never carry them.
 const HOST_VARIABLES = [
 	['WORKERS_CI', 'workers'],
 	['CF_PAGES', 'pages'],
@@ -546,7 +546,7 @@ async function adapter(settings, build) {
 }
 
 // A host's adapter is not among the website's own packages until the site is first built for that host (SiteOrigin
-// Builder adds it then), so it is imported by a name worked out here: Vite looks for no package the preview never needs.
+// Studio adds it then), so it is imported by a name worked out here: Vite looks for no package the preview never needs.
 async function hostAdapter(target) {
 	const name = `@sveltejs/adapter-${target}`;
 	try {
@@ -562,7 +562,7 @@ const HOST_NAMES = { vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudfla
 
 export default defineConfig(async ({ command, mode, isPreview }) => {
 	const settings = command === 'build' || isPreview ? published() : {};
-	// The project's tests (npm test, which runs Vitest in its own "test" mode; SiteOrigin Builder adds Vitest with a
+	// The project's tests (npm test, which runs Vitest in its own "test" mode; SiteOrigin Studio adds Vitest with a
 	// project's first test) keep SvelteKit's generated files apart from the preview's, which may be running at the same time.
 	const testing = mode === 'test';
 	// A publish may name the day to build for (SITEORIGIN_BUILD_DAY): a preview's, so publishing it live builds the very

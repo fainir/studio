@@ -43,7 +43,7 @@ export const PAGES_GATE_FILE = '_worker.js';
 export const WORKER_SITE_MODULE = 'siteorigin-site.js';
 /** The first line of every check this module writes: how a host's publish knows the gate from a file of the site's own. */
 export const WORKER_GATE_NOTE =
-  '// Written by SiteOrigin Builder: Password protected is on, so every address asks for the password first.\n';
+  '// Written by SiteOrigin Studio: Password protected is on, so every address asks for the password first.\n';
 /** The files at the root of a static website that would take the gate's place, or route requests around it. */
 export const PAGES_SERVER_FILES = ['_worker.js', '_worker.bundle', '_routes.json'] as const;
 
@@ -52,7 +52,7 @@ export const PAGES_SERVER_FILES = ['_worker.js', '_worker.bundle', '_routes.json
  * password protected (#5515, #5516): it asks for the password at their addresses alone.
  */
 export const PAGES_ROUTE_GATE_NOTE =
-  '// Written by SiteOrigin Builder: some pages are password protected, so their addresses ask for the password first.\n';
+  '// Written by SiteOrigin Studio: some pages are password protected, so their addresses ask for the password first.\n';
 
 /** Whether `text` is a check this module wrote for a whole site. */
 export const isWorkerGate = (text: string): boolean => text.startsWith(WORKER_GATE_NOTE);

@@ -18,7 +18,7 @@ export const ENV_DECLARATIONS_FILE = 'src/env.js';
 export const LOCAL_ENV_FILE = '.env';
 
 /** The first line of a `src/env.js` the panel wrote: any other is the developer's own, and is never replaced. */
-export const ENV_DECLARATIONS_MARK = '// Written by SiteOrigin Builder from src/env-names.json (Endpoints panel).';
+export const ENV_DECLARATIONS_MARK = '// Written by SiteOrigin Studio from src/env-names.json (Endpoints panel).';
 
 /** The prefix of a public variable's name: its value goes to the browser, read from `$app/env/public`. */
 export const PUBLIC_ENV_PREFIX = 'PUBLIC_';
@@ -37,8 +37,8 @@ export const ENV_DECLARATIONS = `${ENV_DECLARATIONS_MARK}
 // Every other is private: only the server's code (the endpoints) reads it, from $app/env/private, and it never reaches
 // the browser. Each is optional: code checks for one it needs. Values come from .env on the computer you edit on, which
 // is never exported, and where the site runs from its host's environment; a static website has its public ones built
-// in from the environment it is built in. To validate one, replace this file with your own declarations: SiteOrigin
-// Builder then leaves it as it is.
+// in from the environment it is built in. To validate one, replace this file with your own declarations:
+// SiteOrigin Studio then leaves it as it is.
 import { defineEnvVars } from '@sveltejs/kit/env';
 import names from './env-names.json';
 
