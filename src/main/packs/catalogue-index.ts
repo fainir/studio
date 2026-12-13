@@ -271,11 +271,15 @@ const offers = z
         if (seen.has(at))
           problem(`is a second ${c.viewport} ${what} of that page${variation === undefined ? '' : ' in that style'}`, [list, i]);
         seen.add(at);
+        // One file is one width: a digest listed at two would be drawn as if it were the wider.
+        const files = new Set([c.sha256]);
         c.sizes?.forEach((s, n) => {
           if (s.width >= c.width)
             problem(`is ${s.width} pixels wide, not narrower than the ${c.width} of its ${what}`, [list, i, 'sizes', n, 'width']);
           else if (s.height !== heightAtWidth(c, s.width))
             problem(`is ${s.width} by ${s.height} pixels, not its ${what}'s shape`, [list, i, 'sizes', n, 'height']);
+          else if (files.has(s.sha256)) problem(`is the file of another width of its ${what}`, [list, i, 'sizes', n, 'sha256']);
+          files.add(s.sha256);
         });
       });
       return seen;

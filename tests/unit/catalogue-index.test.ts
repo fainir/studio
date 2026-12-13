@@ -689,6 +689,17 @@ describe('discovery details (#5139)', () => {
       [edit((i) => (render0(i).sizes![0].size = CATALOGUE_PICTURE_LIMITS.bytes + 1)), `${at}.renders.0.sizes.0.size`, /<=4194304/],
       [edit((i) => (cover0(i).sizes![0].url = 'http://themes.example.com/c.webp')), `${at}.covers.0.sizes.0.url`, /not an https URL/],
       [edit((i) => (cover0(i).sizes![0].sha256 = 'abc')), `${at}.covers.0.sizes.0.sha256`, /pattern/],
+      // One file listed as two widths: the full size's, or another smaller one's.
+      [
+        edit((i) => (cover0(i).sizes![0].sha256 = cover0(i).sha256)),
+        `${at}.covers.0.sizes.0.sha256`,
+        /is the file of another width of its cover/
+      ],
+      [
+        edit((i) => (render0(i).sizes![1].sha256 = render0(i).sizes![0].sha256)),
+        `${at}.renders.0.sizes.1.sha256`,
+        /is the file of another width of its render/
+      ],
       [edit((i) => Object.assign(cover0(i).sizes![0], { alt: 'Home' })), `${at}.covers.0.sizes.0`, /Unrecognized key/]
     ];
     for (const [i, path, why] of cases) {
@@ -724,17 +735,19 @@ describe('discovery details (#5139)', () => {
         [undefined, ...styles.map((s) => s.id)].flatMap((variation) =>
           pages.flatMap((p) =>
             (['desktop', 'phone'] as const).map((viewport): CatalogueRender => {
-              const sha = createHash('sha256').update(`${t} ${folder} ${variation} ${p.key} ${viewport}`).digest('hex');
-              const at = { url: `https://themes.siteorigin.com/${folder}/${sha}.webp`, size: 123_456, sha256: sha };
+              const at = (width: number) => {
+                const sha = createHash('sha256').update(`${t} ${folder} ${variation} ${p.key} ${viewport} ${width}`).digest('hex');
+                return { url: `https://themes.siteorigin.com/${folder}/${sha}.webp`, size: 123_456, sha256: sha };
+              };
               const full = { width: viewport === 'desktop' ? 2560 : 780, height: height[viewport] };
               return {
                 kit: 'business',
                 page: p.key,
                 viewport,
                 ...(variation ? { variation } : {}),
-                ...at,
+                ...at(full.width),
                 ...full,
-                sizes: smallerSizes(viewport, full).map((s) => ({ ...at, ...s })),
+                sizes: smallerSizes(viewport, full).map((s) => ({ ...at(s.width), ...s })),
                 alt: `Theme ${t}: the whole ${p.title} page of its Business site kit in its ${variation} style, at desktop width.`
               };
             })

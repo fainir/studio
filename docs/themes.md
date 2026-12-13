@@ -762,7 +762,7 @@ optional, and an index with none of them verifies as before:
 - **Smaller sizes** (#5652): a cover or a render may list `sizes`, the same picture at each smaller width it is
   published in, narrowest first: each `{ url, size, sha256, width, height }`, narrower than the picture itself and as
   tall as its width makes it, to the nearest pixel (`heightAtWidth`), so it shows exactly as much of the page. At least
-  one and at most eight, no width twice, and a render's each at most 4 MB. Absent, the picture is published at its full
+  one and at most eight, no width twice, each a file of its own (no digest at two widths), and a render's each at most 4 MB. Absent, the picture is published at its full
   size alone, and that is fetched wherever it is shown: so it is for a release published before pictures came in sizes,
   until its theme's next one. One index can list both kinds. An empty list, or one out of order or out of shape, refuses
   the index whole, and an app from before them refuses an index that lists any. With all of them the index holds about two and a half entries for each picture: one with twice the 5,648 pictures published in
@@ -909,7 +909,8 @@ draws a wider one it holds already. A gallery card up to 320 CSS pixels wide on 
 its hover swipe; the stage takes the 1,280 on a 1× display and the full size on a 2× one. A larger window or a denser
 display fetches a wider copy, which takes the old one's place once it has decoded; a smaller one changes nothing, and a
 wider copy that can't be had leaves the picture as it is. The stage fetches the first screens of a kit's other pages at
-the width it would draw them. A picture the index lists without sizes has the one width, so every place draws that.
+the width it would draw them, chosen by the same function (`fillingWidth`), which allows a CSS pixel for a frame's
+rounding so that neither asks for the next width over a fraction of one. A picture the index lists without sizes has the one width, so every place draws that.
 
 The pickers show a release's covers (`offers.covers`) and its full-length renders (`offers.renders`) for a detail view
 to show; the editor gets either only from the main process (#5062,

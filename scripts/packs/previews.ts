@@ -772,7 +772,8 @@ export async function capturePage(
     const size = { width: screen.width * scale, height: height * scale };
     const draw = () => (height === shot ? sharp(png) : sharp(png).extract({ left: 0, top: 0, ...size }));
     const webp = await encodeWithin(draw, CAPTURE_QUALITIES, screen.maxBytes);
-    if (webp.length <= screen.maxBytes) return { webp, smaller: await encodeSmaller(draw, viewport, size), height, pageHeight };
+    const smaller = webp.length <= screen.maxBytes ? await encodeSmaller(draw, viewport, size) : null;
+    if (smaller?.every((s) => s.length <= CATALOGUE_PICTURE_LIMITS.bytes)) return { webp, smaller, height, pageHeight };
     if (height <= screen.height)
       throw new Error(`its first screen weighs more than the ${Math.floor(screen.maxBytes / 1024)} KB a capture may, at every quality.`);
     height = Math.max(screen.height, cutAt(height, ends, Math.floor(height * 0.75)));
@@ -1160,13 +1161,17 @@ export async function renderKitPictures(
         const maxBytes = CATALOGUE_PICTURE_LIMITS.bytes;
         // Its real size in pixels, which the release's record of it gives and the loader and the catalogue check.
         const { width, height } = coverPixels(d.viewport);
-        if (webp.length > maxBytes) {
+        const files = new Map([[shot.file, webp]]);
+        const sizes = listSizes(d, { width, height }, coverFile, (w) => readFileSync(coverSizeCached(shot.cached, w)), files);
+        // In every size (#5652): the app refuses any one too heavy, whichever it asks for.
+        const heaviest = Math.max(...[...files.values()].map((f) => f.length));
+        if (heaviest > maxBytes) {
           problems.push(
-            `${coverName(d)} weighs ${Math.ceil(webp.length / 1024)} KB, more than the ${maxBytes / 1024} KB the app fetches for one picture.`
+            `${coverName(d)} weighs ${Math.ceil(heaviest / 1024)} KB, more than the ${maxBytes / 1024} KB the app fetches for one picture.`
           );
           continue;
         }
-        own.set(shot.file, webp);
+        for (const [file, picture] of files) own.set(file, picture);
         made.push({
           kit: kit.id,
           page: d.page.key,
@@ -1175,7 +1180,7 @@ export async function renderKitPictures(
           file: shot.file,
           width,
           height,
-          sizes: listSizes(d, { width, height }, coverFile, (w) => readFileSync(coverSizeCached(shot.cached, w)), own),
+          sizes,
           alt: coverAlt(pack, kit, d.page, d.viewport, d.variation)
         });
       }

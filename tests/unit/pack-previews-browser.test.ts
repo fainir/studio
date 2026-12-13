@@ -408,6 +408,13 @@ describe.skipIf(!browserInstalled)('site kit covers (#5058)', () => {
       expect(whole.drawn).toBe(1);
       for (const f of covers.flatMap(filesOf)) expect(whole.bytes.get(f)!.equals(drawn.bytes.get(f)!), f).toBe(true);
     }
+    // Nor is a smaller size listed that the app would refuse to serve, though it is a picture of the right size.
+    const good = readFileSync(small);
+    writeFileSync(small, Buffer.concat([good, Buffer.alloc(CATALOGUE_PICTURE_LIMITS.bytes + 1 - good.length)]));
+    await expect(renderCovers(pack, files, cache, { require: true, media })).rejects.toThrow(
+      /weighs 4097 KB, more than the 4096 KB the app fetches for one picture\./
+    );
+    writeFileSync(small, good);
     // Other widths are drawn again, whole, rather than found in the cache as drawn for these (#5652).
     const widths = PICTURE_WIDTHS as unknown as Record<'desktop' | 'phone', number[]>;
     const wide = widths.desktop;
