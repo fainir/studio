@@ -74,6 +74,7 @@ let cookie = '';
 /** The address Ghost is configured with, which it checks every Admin API request's origin against. */
 let origin = url;
 
+// oxlint-disable-next-line typescript/no-explicit-any -- the seeding script reads loose JSON from the CMS's own API
 async function admin(path: string, init: { method?: string; json?: unknown; form?: FormData; token?: string } = {}): Promise<any> {
   const method = init.method ?? (init.json !== undefined || init.form ? 'POST' : 'GET');
   const headers: Record<string, string> = { origin, 'accept-version': 'v6.0' };

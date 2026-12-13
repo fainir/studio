@@ -167,6 +167,7 @@ function schema(): void {
 // ---------------------------------------------------------------------------------------------------------------------
 // Strapi's APIs.
 
+// oxlint-disable-next-line typescript/no-explicit-any -- the seeding script reads loose JSON from the CMS's own API
 async function call(path: string, init: { method?: string; json?: unknown; form?: FormData; token?: string } = {}): Promise<any> {
   const headers: Record<string, string> = {};
   if (init.token) headers.authorization = `Bearer ${init.token}`;
