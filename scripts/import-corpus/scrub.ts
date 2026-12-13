@@ -186,7 +186,10 @@ export interface Scrubber {
   text(t: string): string;
   /** A JSON value with every string and key in it scrubbed as text, and an address a reply says expires without its query. */
   json<T>(v: T): T;
-  /** An address as a request asked it, before it is split into its parts: one a reply said expires as it was written there. */
+  /**
+   * An address as a request asked it, before it is split into its parts: one a reply said expires as it was written
+   * there, and a `replace` that starts it written over, a path and all.
+   */
   url(u: string): string;
   /** The recording account's own values it found and was given, to check that none is left in a form it missed. */
   personal(): string[];
@@ -270,7 +273,17 @@ export function scrubber(opts: ScrubOptions): Scrubber {
   rebuild();
 
   const text = (t: string) => (isNumber(t) && personal.has(t) ? personal.get(t)! : unexpiringText(replaceAll(expiring.get(t) ?? t, pairs)));
-  const url = (u: string) => expiring.get(u) ?? unexpiring(u);
+  /**
+   * An address with a `replace` written over where it starts it, whole: a source read below its site's root
+   * (`http://localhost/blog`) is asked at that address and the paths under it, which the request's origin and path,
+   * written over apart, would each leave as they were.
+   */
+  const leading = (u: string) => {
+    for (const [from, to] of opts.replace ?? [])
+      if (u === from || (u.startsWith(from) && '/?#'.includes(u.charAt(from.length)))) return `${to}${u.slice(from.length)}`;
+    return u;
+  };
+  const url = (u: string) => leading(expiring.get(u) ?? unexpiring(u));
   const json = <T>(v: T): T => {
     const walk = (x: unknown): unknown =>
       typeof x === 'string'

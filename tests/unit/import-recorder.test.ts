@@ -198,11 +198,13 @@ describe('recording a connected source’s replies', () => {
   });
 
   it('keeps a picture refused for its type as the reply it was, so the set replays the sync that left it out', async () => {
-    // A local Ghost's SVG logo, and a HEIC on GitHub, which sends it untyped: each refused by its first bytes, which a
-    // sync takes neither of, and given no status by safe-fetch.
-    const posts = [
+    // A local Ghost's SVG logo, a HEIC on GitHub, which sends it untyped, and one from Apache, which names no type for
+    // it: each refused by its first bytes, which a sync takes neither of, and given no status by safe-fetch.
+    const heic = Buffer.from('000000186674797068656963', 'hex');
+    const posts: Array<{ image: string; type?: string; bytes: Buffer }> = [
       { image: '/content/images/logo.svg', type: 'image/svg+xml', bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
-      { image: '/pictures/packet-bean.heic', type: 'application/octet-stream', bytes: Buffer.from('000000186674797068656963', 'hex') }
+      { image: '/pictures/packet-bean.heic', type: 'application/octet-stream', bytes: heic },
+      { image: '/wp-content/uploads/packet-pea.heic', bytes: heic }
     ];
     const server = createServer((req: IncomingMessage, res) => {
       const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -229,7 +231,7 @@ describe('recording a connected source’s replies', () => {
         );
       }
       const p = posts.find((x) => x.image === url.pathname);
-      if (p) return void res.writeHead(200, { 'content-type': p.type }).end(p.bytes);
+      if (p) return void res.writeHead(200, p.type ? { 'content-type': p.type } : {}).end(p.bytes);
       res.writeHead(404).end();
     });
     servers.push(server);
@@ -243,17 +245,17 @@ describe('recording a connected source’s replies', () => {
       fetch: globalThis.fetch as unknown as Fetch,
       safeFetch: testNetwork({ port }).fetch
     });
-    expect(recorded[0].result).toMatchObject({ ok: true, created: 2 });
+    expect(recorded[0].result).toMatchObject({ ok: true, created: 3 });
     const scrub = scrubber({ secrets: { 'ghost-key': KEY }, replace: [[`http://127.0.0.1:${port}`, STAND_IN]] });
     const dir = tempDir('refused-pictures-');
     for (const [file, bytes] of await replySetFiles(recorded, scrub)) {
       mkdirSync(dirname(join(dir, file)), { recursive: true });
       writeFileSync(join(dir, file), bytes);
     }
-    // Each asked once and answered with its type and no body, since none of it was used.
+    // Each asked once and answered with its type, or none where it was sent none, and no body, since none of it was used.
     const pictures = capture(dir, 'baseline.json').exchanges.filter((x) => String(x.request.path) !== '/ghost/api/content/posts/');
     expect(pictures.map((x) => [x.request.path, x.response])).toEqual(
-      posts.map((p) => [p.image, { status: 200, headers: { 'content-type': p.type } }])
+      posts.map((p) => [p.image, p.type ? { status: 200, headers: { 'content-type': p.type } } : { status: 200 }])
     );
     const draft = manifestDraft('ghost/refused', settings, recorded, scrub);
     expect((await replayProblems(dir, draft, recorded)).problems).toEqual([]);
@@ -439,6 +441,21 @@ describe('recording a connected source’s replies', () => {
     // Two pixels square: a placeholder holds nothing of what the source sent.
     for (const p of saved) expect(await sharp(p).metadata()).toMatchObject({ width: 2, height: 2 });
     expect(saved.some((p) => p.equals(a) || p.equals(b) || p.equals(c))).toBe(false);
+  });
+
+  it('writes over a source read below its site’s root, path and all, in the address each request asked', () => {
+    // A WordPress site in a folder of a local server: asked at the folder and the paths under it.
+    const scrub = scrubber({ secrets: {}, replace: [['http://localhost/hillside-seed', STAND_IN]] });
+    expect(scrub.url('http://localhost/hillside-seed/wp-json/wp/v2/posts?per_page=100&page=1')).toBe(
+      `${STAND_IN}/wp-json/wp/v2/posts?per_page=100&page=1`
+    );
+    expect(scrub.url('http://localhost/hillside-seed')).toBe(STAND_IN);
+    expect(scrub.url('http://localhost/hillside-seed?rest_route=/')).toBe(`${STAND_IN}?rest_route=/`);
+    // Only where it starts the address, and only as a whole: another folder, or one that starts the same, is left.
+    expect(scrub.url('http://localhost/hillside-seedling/a.png')).toBe('http://localhost/hillside-seedling/a.png');
+    expect(scrub.url('https://cdn.example.com/?from=http://localhost/hillside-seed/')).toBe(
+      'https://cdn.example.com/?from=http://localhost/hillside-seed/'
+    );
   });
 
   it('writes each replacement once, never over text another wrote', () => {

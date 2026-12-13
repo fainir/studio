@@ -1683,6 +1683,18 @@ describe('Sanity, Strapi and WordPress sources', () => {
     });
   });
 
+  it('WordPress: a page with no posts, where the site counts some, is refused, never read as every post deleted', async () => {
+    const empty = await server((_req, res) => send(res, [], { 'x-wp-total': '12', 'x-wp-totalpages': '1' }));
+    expect(await run({ adapter: 'wordpress', config: { url: empty.origin } })).toMatchObject({
+      ok: false,
+      code: 'failed',
+      detail: 'the site sent no posts where it says it has 12. Sync again'
+    });
+    // A site that has no posts says so, and is read as having none.
+    const none = await server((_req, res) => send(res, [], { 'x-wp-total': '0', 'x-wp-totalpages': '0' }));
+    expect(await run({ adapter: 'wordpress', config: { url: none.origin } })).toMatchObject({ ok: true, records: [] });
+  });
+
   it('WordPress: a post is dated by its site’s own day, never moved across midnight by GMT (#1428)', async () => {
     const posts = [
       // UTC+2: just after local midnight is the evening before in GMT.
