@@ -4,11 +4,17 @@ The reference posts (`../reference/`) in an Airtable base, the source the Airtab
 
 ## Making the base
 
-1. Make a personal access token at **airtable.com/create/tokens** with the `data.records:read`, `data.records:write`, `schema.bases:read` and `schema.bases:write` scopes, and access to a workspace with nothing else in it. Save it to `.tmp/airtable-seed/token` (mode 0600). Never paste it anywhere else. Airtable shows it once, in the dialog after you make it.
-2. Make and fill the base. The workspace's ID (`wsp…`) is in the address of its page. This makes a base with a Posts table and a record for each post, one at a time in the reference manifest's order, and attaches the pictures:
+1. Make a personal access token at **airtable.com/create/tokens** with the `data.records:read`, `data.records:write`, `schema.bases:read` and `schema.bases:write` scopes, and access to a workspace with nothing else in it where you have creator access, which making a base needs. Save it to `.tmp/airtable-seed/token` (mode 0600; `mkdir -p .tmp/airtable-seed` first). Never paste it anywhere else. Airtable shows it once, in the dialog after you make it.
+2. Make and fill the base. Put the workspace's ID (`wsp…`, in the address of its page) in `AIRTABLE_WORKSPACE_ID` in your shell. This makes a base with a Posts table and a record for each post, one every two seconds in the reference manifest's order, so each has a `createdTime` of its own and a sync reads them in that order, and attaches the pictures:
 
    ```sh
-   npx tsx scripts/import-corpus/airtable-seed.ts fill --workspace <wsp…>
+   npx tsx scripts/import-corpus/airtable-seed.ts fill --workspace "$AIRTABLE_WORKSPACE_ID"
+   ```
+
+   The base's ID is kept in `.tmp/airtable-seed/state.json`, which the other commands read. Put it in `AIRTABLE_BASE_ID` for the recorder:
+
+   ```sh
+   AIRTABLE_BASE_ID=$(node -p "require('./.tmp/airtable-seed/state.json').base")
    ```
 
    | Field | Type |
@@ -26,13 +32,13 @@ The reference posts (`../reference/`) in an Airtable base, the source the Airtab
 
    ```sh
    AIRTABLE_PAT=$(cat .tmp/airtable-seed/token) npx tsx --tsconfig tsconfig.node.json scripts/import-corpus/record.ts --adapter airtable --set blog \
-     --config '{"baseId":"<app…>","table":"Posts","credentials":{"token":{"$secret":"airtable-token"}}}' \
-     --secret airtable-token=AIRTABLE_PAT --replace <app…>=appHillsideNote01 \
+     --config '{"baseId":"'"$AIRTABLE_BASE_ID"'","table":"Posts","credentials":{"token":{"$secret":"airtable-token"}}}' \
+     --secret airtable-token=AIRTABLE_PAT --replace "$AIRTABLE_BASE_ID=appHillsideNote01" \
      --mapping '{"slug":"fields.Slug","publishedAt":"fields.Published","draft":"fields.Draft","excerpt":"fields.Excerpt","author":"fields.Authors.0","featuredImageUrl":"fields.Featured image","body":"fields.Body","bodyFormat":"markdown"}' \
      --captures baseline,changed,deleted
    ```
 
-   When it asks for the `changed` capture, run `airtable-seed.ts change`, which adds "(updated)" to `compost-heap`'s Name. When it asks for the `deleted` capture, run `airtable-seed.ts delete`, which deletes `harvest-supper`'s record. Afterwards, `airtable-seed.ts restore` puts both back. A deleted record comes back as a new one, with a new ID.
+   When it asks for the `changed` capture, run `airtable-seed.ts change`, which adds "(updated)" to `compost-heap`'s Name. When it asks for the `deleted` capture, run `airtable-seed.ts delete`, which deletes `harvest-supper`'s record. Afterwards, `airtable-seed.ts restore` puts both back. A deleted record comes back as a new one, with a new ID, and its pictures are uploaded again from the reference. A restore that stops partway, or follows a delete that failed, can be run again: it finishes the record that's there rather than making another.
 
 4. Delete the token, and delete `.tmp/airtable-seed/`.
 
@@ -41,6 +47,7 @@ The reference posts (`../reference/`) in an Airtable base, the source the Airtab
 `blog/` is the Posts table's records, with its entry `airtable/blog` in `../manifest.json`'s replays. The base's ID is written as `appHillsideNote01`, and each attachment's signed address as a stand-in on `signed-files.example.com`, the same one for an attachment however often Airtable signs it.
 
 - `baseline`, `changed` and `deleted` are what Airtable answered: all 15 records, the 3 that aren't published with their Draft box ticked, and the two featured pictures, each a two-pixel placeholder. Then `compost-heap` renamed, then `harvest-supper` deleted, which a sync unpublishes.
+- The records were made a quarter of a second apart, before the fill spaced them out, so three pairs share a `createdTime` and a sync reads each pair in the order of its IDs, which isn't always the manifest's.
 - The polytunnel post has no featured image: Airtable keeps a copy of every file it is given, so an attachment can't go missing as a link to a deleted file does.
 - The Gallery holds the pictures each post shows in its text, the SVG logo and the HEIC seed packet among them. A sync doesn't fill a gallery yet, so the mapping leaves it out, and the replay never fetches them.
 - `repeat`, `empty` and `field-type` were made by hand from the baseline. Airtable's reply is a page of records with no count:

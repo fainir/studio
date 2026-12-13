@@ -11,7 +11,9 @@
  * The token is read from `<state>/token` (made at airtable.com/create/tokens with the data.records and schema.bases
  * scopes and access to the workspace, and deleted there after). `fill` makes a base with a Posts table and creates a
  * record for each post, in the manifest's order, attaching its pictures. Airtable has no drafts: a post that isn't
- * published has its Draft box ticked. tests/import-corpus/airtable/README.md says what Airtable can't hold.
+ * published has its Draft box ticked. `delete` keeps the record's fields, and its attachments by name, so `restore` can
+ * make it again, uploading its pictures from the reference. A restore can be run again after one that stopped partway,
+ * or after a delete that failed. tests/import-corpus/airtable/README.md says what Airtable can't hold.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -46,42 +48,60 @@ type Manifest = {
 type AirRecord = { id: string; createdTime: string; fields: Record<string, unknown> };
 type State = { base: string; deleted?: Record<string, unknown> };
 
-const args = process.argv.slice(2);
-const option = (name: string, fallback?: string) => {
-  const at = args.indexOf(`--${name}`);
-  return at > 0 && args[at + 1] ? args[at + 1]! : fallback;
-};
-const stateDir = resolve(option('state', '.tmp/airtable-seed')!);
-const stateFile = join(stateDir, 'state.json');
-const token = () => {
-  const file = join(stateDir, 'token');
+type Command = 'fill' | 'change' | 'delete' | 'restore';
+/** The options each command takes. Any other, or one given twice or without a value, is refused before a request. */
+const OPTIONS: Record<Command, string[]> = { fill: ['workspace', 'state'], change: ['state'], delete: ['state'], restore: ['state'] };
+const USAGE = 'Usage: airtable-seed.ts fill --workspace <wsp…> | change | delete | restore [--state .tmp/airtable-seed]';
+
+/** The command and its options, as `--name value` or `--name=value`, or what's wrong with them. */
+export function parseArgs(argv: string[]): { command: Command; options: Record<string, string> } | { error: string } {
+  const command = argv[0] as Command;
+  if (!Object.hasOwn(OPTIONS, command ?? '')) return { error: USAGE };
+  const options: Record<string, string> = {};
+  for (let i = 1; i < argv.length; i++) {
+    const m = argv[i]!.match(/^--([a-z]+)(?:=(.*))?$/s);
+    if (!m || !OPTIONS[command].includes(m[1]!)) return { error: `${command} takes no ${argv[i]}. ${USAGE}` };
+    const value = m[2] ?? argv[++i];
+    if (!value || value.startsWith('--')) return { error: `--${m[1]} needs a value.` };
+    if (Object.hasOwn(options, m[1]!)) return { error: `--${m[1]} is given twice.` };
+    options[m[1]!] = value;
+  }
+  return { command, options };
+}
+
+/** Where a run keeps the token and the base it made. */
+type Seed = { stateDir: string };
+const stateFile = (seed: Seed) => join(seed.stateDir, 'state.json');
+const token = (seed: Seed) => {
+  const file = join(seed.stateDir, 'token');
   if (!existsSync(file)) throw new Error(`No ${file}: save a personal access token there first.`);
   return readFileSync(file, 'utf8').trim();
 };
-const state = (): State => {
-  if (!existsSync(stateFile)) throw new Error(`No ${stateFile}: run fill first.`);
-  const s = JSON.parse(readFileSync(stateFile, 'utf8')) as State;
+const state = (seed: Seed): State => {
+  if (!existsSync(stateFile(seed))) throw new Error(`No ${stateFile(seed)}: run fill first.`);
+  const s = JSON.parse(readFileSync(stateFile(seed), 'utf8')) as State;
   if (!/^app[A-Za-z0-9]{14}$/.test(s.base)) throw new Error(`${s.base} isn't an Airtable base ID.`);
   return s;
 };
-const save = (s: State) => writeFileSync(stateFile, JSON.stringify(s, null, 2));
+const save = (seed: Seed, s: State) => writeFileSync(stateFile(seed), JSON.stringify(s, null, 2));
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A Web API request with the token, its reply's JSON given the shape `T` the caller knows the endpoint answers with. */
-async function call<T>(method: string, url: string, json?: unknown): Promise<T> {
+async function call<T>(seed: Seed, method: string, url: string, json?: unknown): Promise<T> {
   // Airtable answers more than five requests a second for a base with 429: wait and ask again.
   for (let tries = 0; ; tries++) {
     const res = await fetch(url, {
       method,
-      headers: { authorization: `Bearer ${token()}`, ...(json !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: { authorization: `Bearer ${token(seed)}`, ...(json !== undefined ? { 'content-type': 'application/json' } : {}) },
       body: json !== undefined ? JSON.stringify(json) : undefined
     });
     const text = await res.text();
     if (res.status === 429 && tries < 6) {
-      await new Promise((r) => setTimeout(r, 31000));
+      await pause(31000);
       continue;
     }
     if (!res.ok) throw new Error(`${method} ${new URL(url).pathname}: ${res.status} ${text.slice(0, 600)}`);
-    await new Promise((r) => setTimeout(r, 250));
+    await pause(250);
     return (text ? JSON.parse(text) : {}) as T;
   }
 }
@@ -101,22 +121,26 @@ const TYPE_OF: Record<string, string> = {
   '.heic': 'image/heic'
 };
 
+const PICTURES = join(REF, 'posts/pictures');
+
 /** Attaches one picture to a record's attachment field, as Airtable's uploader does, by its bytes. */
-async function attach(base: string, record: string, field: string, name: string) {
-  const bytes = readFileSync(join(REF, 'posts/pictures', name));
-  await call('POST', `${CONTENT}/${base}/${record}/${encodeURIComponent(field)}/uploadAttachment`, {
+async function attach(seed: Seed, base: string, record: string, field: string, name: string) {
+  const bytes = readFileSync(join(PICTURES, name));
+  await call(seed, 'POST', `${CONTENT}/${base}/${record}/${encodeURIComponent(field)}/uploadAttachment`, {
     contentType: TYPE_OF[name.slice(name.lastIndexOf('.'))],
     file: bytes.toString('base64'),
     filename: name
   });
 }
 
-async function fill(): Promise<void> {
-  const workspace = option('workspace');
+/** How far apart records are made: Airtable's `createdTime` counts whole seconds, and a sync reads records in that order. */
+const CREATE_GAP = 2000;
+
+async function fill(seed: Seed, workspace: string | undefined): Promise<void> {
   if (!workspace || !/^wsp[A-Za-z0-9]{14}$/.test(workspace)) throw new Error('fill needs --workspace <wsp…>.');
   const manifest = JSON.parse(readFileSync(join(REF, 'manifest.json'), 'utf8')) as Manifest;
   const choices = (names: string[]) => ({ choices: [...new Set(names)].map((name) => ({ name })) });
-  const made = await call<{ id: string }>('POST', `${API}/meta/bases`, {
+  const made = await call<{ id: string }>(seed, 'POST', `${API}/meta/bases`, {
     name: 'Import corpus seed',
     workspaceId: workspace,
     tables: [
@@ -140,19 +164,22 @@ async function fill(): Promise<void> {
     ]
   });
   const s: State = { base: made.id };
-  save(s);
-  console.log('Made the base.');
+  save(seed, s);
+  console.log(`Made the base ${s.base}, kept in ${stateFile(seed)}.`);
 
   const STATUS: Record<string, string> = { published: 'Published', draft: 'Draft', scheduled: 'Scheduled', private: 'Private' };
   const present = new Set(manifest.pictures.present);
+  let last = 0;
   for (const p of manifest.posts) {
     const { front, body } = read(p.file);
     const { markdown, pictures } = toAirtableMarkdown(body);
     const published = p.status === 'published';
-    // One record a request, so each is made after the one before it and `createdTime` keeps the manifest's order.
+    // One record a request, each in a later second than the one before it, so `createdTime` keeps the manifest's order.
+    await pause(Math.max(0, last + CREATE_GAP - Date.now()));
+    last = Date.now();
     const {
       records: [rec]
-    } = await call<{ records: AirRecord[] }>('POST', records(s.base), {
+    } = await call<{ records: AirRecord[] }>(seed, 'POST', records(s.base), {
       records: [
         {
           fields: {
@@ -172,64 +199,102 @@ async function fill(): Promise<void> {
     });
     // A missing picture can't be attached: Airtable keeps a copy of every file it is given.
     const featured = front.image ? basename(front.image) : null;
-    if (featured && present.has(featured)) await attach(s.base, rec!.id, 'Featured image', featured);
-    for (const src of pictures) if (present.has(basename(src))) await attach(s.base, rec!.id, 'Gallery', basename(src));
+    if (featured && present.has(featured)) await attach(seed, s.base, rec!.id, 'Featured image', featured);
+    for (const src of pictures) if (present.has(basename(src))) await attach(seed, s.base, rec!.id, 'Gallery', basename(src));
     console.log(`Made ${p.slug}${published ? '' : ' as a draft'}.`);
   }
 }
 
-/** The record whose Slug is `slug`. */
-async function bySlug(base: string, slug: string): Promise<AirRecord> {
+/** A formula matching the records whose Slug is `slug`, as a string literal Airtable reads back to `slug`. */
+export const slugFormula = (slug: string) => `{Slug} = '${slug.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+
+/** The records whose Slug is `slug`. */
+async function withSlug(seed: Seed, base: string, slug: string): Promise<AirRecord[]> {
   const u = new URL(records(base));
-  u.searchParams.set('filterByFormula', `{Slug} = '${slug.replace(/'/g, "\\'")}'`);
-  const { records: found } = await call<{ records: AirRecord[] }>('GET', u.href);
+  u.searchParams.set('filterByFormula', slugFormula(slug));
+  return (await call<{ records: AirRecord[] }>(seed, 'GET', u.href)).records;
+}
+
+/** The one record whose Slug is `slug`. */
+async function bySlug(seed: Seed, base: string, slug: string): Promise<AirRecord> {
+  const found = await withSlug(seed, base, slug);
   if (found.length !== 1) throw new Error(`${found.length} records have the slug ${slug}.`);
   return found[0]!;
 }
 
-const run: Record<string, () => Promise<void>> = {
-  fill,
-  async change() {
-    const s = state();
-    const r = await bySlug(s.base, CHANGED);
+type Attachment = { filename: string };
+const isAttachments = (v: unknown): v is Attachment[] =>
+  Array.isArray(v) && v.length > 0 && v.every((a) => a && typeof a === 'object' && 'filename' in a && 'url' in a);
+
+/** Attachments as `delete` keeps them: by name alone. */
+const isKeptAttachments = (v: unknown): v is Attachment[] =>
+  Array.isArray(v) &&
+  v.length > 0 &&
+  v.every((a) => a && typeof a === 'object' && Object.keys(a).length === 1 && typeof (a as Attachment).filename === 'string');
+
+const run: Record<Command, (seed: Seed, options: Record<string, string>) => Promise<void>> = {
+  fill: (seed, options) => fill(seed, options.workspace),
+  async change(seed) {
+    const s = state(seed);
+    const r = await bySlug(seed, s.base, CHANGED);
     const title = String(r.fields.Name).replace(/ \(updated\)$/, '');
-    await call('PATCH', records(s.base), { records: [{ id: r.id, fields: { Name: `${title} (updated)` } }] });
+    await call(seed, 'PATCH', records(s.base), { records: [{ id: r.id, fields: { Name: `${title} (updated)` } }] });
     console.log(`Changed ${CHANGED}'s title.`);
   },
-  async delete() {
-    const s = state();
-    const r = await bySlug(s.base, DELETED);
-    // Kept first, so it can be made again: a deleted record comes back as a new one, with a new ID.
-    save({ ...s, deleted: r.fields });
-    await call('DELETE', `${records(s.base)}/${r.id}`);
+  async delete(seed) {
+    const s = state(seed);
+    if (s.deleted) throw new Error(`${DELETED} is deleted already: run restore first.`);
+    const r = await bySlug(seed, s.base, DELETED);
+    // Kept first, so it can be made again: a deleted record comes back as a new one, with a new ID. Its attachments are
+    // kept by name, to be uploaded again from the reference pictures, since the signed addresses Airtable gives expire.
+    const kept: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(r.fields)) {
+      if (!isAttachments(v)) kept[k] = v;
+      else if (v.every((a) => existsSync(join(PICTURES, basename(a.filename))))) kept[k] = v.map((a) => ({ filename: a.filename }));
+      else throw new Error(`${DELETED}'s ${k} holds a file that isn't a reference picture, so it couldn't be restored.`);
+    }
+    save(seed, { ...s, deleted: kept });
+    await call(seed, 'DELETE', `${records(s.base)}/${r.id}`);
     console.log(`Deleted ${DELETED}.`);
   },
-  async restore() {
-    const s = state();
+  async restore(seed) {
+    const s = state(seed);
     if (s.deleted) {
-      // Its attachments by the addresses they had, which Airtable copies again while they still answer.
-      const fields = Object.fromEntries(
-        Object.entries(s.deleted).map(([k, v]) =>
-          Array.isArray(v) && v.every((a) => a && typeof a === 'object' && 'url' in a)
-            ? [k, v.map((a: { url: string; filename?: string }) => ({ url: a.url, filename: a.filename }))]
-            : [k, v]
-        )
-      );
-      await call('POST', records(s.base), { records: [{ fields }] });
-      save({ base: s.base });
+      const fields = Object.fromEntries(Object.entries(s.deleted).filter(([, v]) => !isKeptAttachments(v)));
+      // A delete that failed, or a restore that stopped partway, left the record there: finish it rather than make another.
+      const found = await withSlug(seed, s.base, DELETED);
+      if (found.length > 1) throw new Error(`${found.length} records have the slug ${DELETED}.`);
+      const rec = found[0] ?? (await call<{ records: AirRecord[] }>(seed, 'POST', records(s.base), { records: [{ fields }] })).records[0]!;
+      for (const [k, v] of Object.entries(s.deleted)) {
+        if (!isKeptAttachments(v)) continue;
+        const has = new Set((Array.isArray(rec.fields[k]) ? (rec.fields[k] as Attachment[]) : []).map((a) => a.filename));
+        for (const a of v) if (!has.has(a.filename)) await attach(seed, s.base, rec.id, k, basename(a.filename));
+      }
+      save(seed, { base: s.base });
     }
-    const r = await bySlug(s.base, CHANGED);
-    await call('PATCH', records(s.base), { records: [{ id: r.id, fields: { Name: String(r.fields.Name).replace(/ \(updated\)$/, '') } }] });
+    const r = await bySlug(seed, s.base, CHANGED);
+    await call(seed, 'PATCH', records(s.base), {
+      records: [{ id: r.id, fields: { Name: String(r.fields.Name).replace(/ \(updated\)$/, '') } }]
+    });
     console.log('Restored both.');
   }
 };
 
-const command = Object.hasOwn(run, args[0] ?? '') ? run[args[0]!] : undefined;
-if (!command) {
-  console.error('Usage: airtable-seed.ts fill --workspace <wsp…> | change | delete | restore [--state .tmp/airtable-seed]');
-  process.exit(2);
+/** Runs the command `argv` names, and answers with the exit code. */
+export async function main(argv: string[]): Promise<number> {
+  const parsed = parseArgs(argv);
+  if ('error' in parsed) {
+    console.error(parsed.error);
+    return 2;
+  }
+  try {
+    await run[parsed.command]({ stateDir: resolve(parsed.options.state ?? '.tmp/airtable-seed') }, parsed.options);
+    return 0;
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : e);
+    return 1;
+  }
 }
-command().catch((e: unknown) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
-});
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url)))
+  void main(process.argv.slice(2)).then((code) => process.exit(code));
