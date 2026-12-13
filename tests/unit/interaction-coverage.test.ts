@@ -51,7 +51,7 @@ describe('what the readers find in the app', () => {
     expect(menu.get('menu:File > New Project…')).toEqual(['darwin', 'win32', 'linux']);
     expect(menu.get('menu:File > Open Project Folder…')).toEqual(['win32', 'linux']);
     expect(menu.get('menu:Edit > Undo')).toEqual(['darwin', 'win32', 'linux']);
-    expect(menu.get('menu:SiteOrigin Builder > Settings…')).toEqual(['darwin']);
+    expect(menu.get('menu:SiteOrigin Studio > Settings…')).toEqual(['darwin']);
     expect(menu.get('menu:File > Settings…')).toEqual(['win32', 'linux']);
     expect(menu.get('menu:Help > SiteOrigin Website')).toEqual(['darwin', 'win32', 'linux']);
     for (const label of ['Sidebar', 'Right Panel', 'AI Assistant', 'Edit', 'Preview']) {

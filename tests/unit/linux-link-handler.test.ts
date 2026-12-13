@@ -49,7 +49,7 @@ function fakeXdg({ handler = '', code = 0, startError = null as NodeJS.ErrnoExce
 
 describe('the Exec line of the desktop entry', () => {
   it('quotes the AppImage’s path as the Desktop Entry specification asks', () => {
-    expect(desktopExecArg('/home/sam/Apps/SiteOrigin Builder.AppImage')).toBe('"/home/sam/Apps/SiteOrigin Builder.AppImage"');
+    expect(desktopExecArg('/home/sam/Apps/SiteOrigin Studio.AppImage')).toBe('"/home/sam/Apps/SiteOrigin Studio.AppImage"');
     // ", `, $ and \ escaped in the quotes, the backslashes escaped again for the string, % doubled.
     expect(desktopExecArg('/home/sam/a"b`c$d\\e%f')).toBe('"/home/sam/a\\\\"b\\\\`c\\\\$d\\\\\\\\e%%f"');
     for (const bad of ['/home/sam/new\nline', '/home/sam/carriage\rreturn', '/home/sam/tab\tbed', '/home/sam/del\u007fete'])
@@ -61,7 +61,7 @@ describe('the Exec line of the desktop entry', () => {
       [
         '[Desktop Entry]',
         'Type=Application',
-        'Name=SiteOrigin Builder',
+        'Name=SiteOrigin Studio',
         'Exec="/opt/SiteOrigin.AppImage" %U',
         'Terminal=false',
         'NoDisplay=true',
@@ -81,6 +81,7 @@ describe('registering an AppImage for siteorigin:// links', () => {
     const file = join(dataHome, 'applications', LINK_HANDLER_DESKTOP);
     const xdg = fakeXdg({ entry: file });
     await registerLinuxLinkHandler({ appImage: '/opt/SiteOrigin.AppImage', dataHome, spawn: xdg.spawn });
+    expect(LINK_HANDLER_DESKTOP).toBe('siteorigin-studio-links.desktop');
     expect(readFileSync(file, 'utf8')).toBe(linkHandlerEntry('/opt/SiteOrigin.AppImage'));
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o644);
     expect(xdg.calls).toEqual([{ args: ['default', LINK_HANDLER_DESKTOP, KIND], entryThere: true }]);

@@ -211,7 +211,7 @@ jobs:
         env:
           WORK: ${{ runner.temp }}/so-packaged
           # electron-builder's folder for each architecture, whatever Node runs the test.
-          APP_BIN: dist/${{ matrix.arch == 'arm64' && 'mac-arm64' || 'mac' }}/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder
+          APP_BIN: dist/${{ matrix.arch == 'arm64' && 'mac-arm64' || 'mac' }}/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio
         run: npm run test:packaged
       # The window as it failed and the app's own log, whichever of them exist.
       - name: Keep the smoke test's evidence

@@ -4,6 +4,7 @@
  * rename (#31).
  */
 import type { ProjectManifest, SiteDoc } from './types';
+import { APP_NAME } from './app-name';
 import { addressSlug, isDeviceName, slugify } from './routes';
 
 /** The npm package name SiteOrigin Builder gives a project for its site's name (#2755): package.json's `name`, and its lockfile's. */
@@ -23,8 +24,6 @@ export function windowTitle(projectName: string | null): string {
   const name = typeof projectName === 'string' ? projectName.trim() : '';
   return name ? `${name} — ${APP_NAME}` : APP_NAME;
 }
-
-const APP_NAME = 'SiteOrigin Builder';
 
 /** A project's own name as it is kept (#4144): its runs of white space made one space, and trimmed. Empty: none. */
 export const ownProjectName = (name: string): string => name.replace(/\s+/g, ' ').trim();

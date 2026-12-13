@@ -10,11 +10,12 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
+import { APP_NAME } from '@shared/app-name';
 import { DEEP_LINK_SCHEME } from '@shared/deep-link';
 import type { SpawnFn } from './runtime/process-tree';
 
 /** The desktop entry's file name, in the applications folder. */
-export const LINK_HANDLER_DESKTOP = 'siteorigin-builder-links.desktop';
+export const LINK_HANDLER_DESKTOP = 'siteorigin-studio-links.desktop';
 /** The longest xdg-mime may take. */
 const XDG_TIMEOUT_MS = 10_000;
 
@@ -35,7 +36,7 @@ export function linkHandlerEntry(appImage: string): string | null {
   return [
     '[Desktop Entry]',
     'Type=Application',
-    'Name=SiteOrigin Builder',
+    `Name=${APP_NAME}`,
     `Exec=${exec} %U`,
     'Terminal=false',
     'NoDisplay=true',

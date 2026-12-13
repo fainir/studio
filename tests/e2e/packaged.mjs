@@ -29,9 +29,9 @@ const WORK = process.env.WORK ?? join(tmpdir(), 'so-packaged');
 rmSync(WORK, { recursive: true, force: true });
 // electron-builder's folder for each build: an Intel Mac's app is in dist/mac, an Apple silicon one's in dist/mac-arm64.
 const defaults = {
-  darwin: `dist/${process.arch === 'arm64' ? 'mac-arm64' : 'mac'}/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder`,
-  win32: 'dist/win-unpacked/SiteOrigin Builder.exe',
-  linux: 'dist/linux-unpacked/siteorigin-builder'
+  darwin: `dist/${process.arch === 'arm64' ? 'mac-arm64' : 'mac'}/SiteOrigin Studio.app/Contents/MacOS/SiteOrigin Studio`,
+  win32: 'dist/win-unpacked/SiteOrigin Studio.exe',
+  linux: 'dist/linux-unpacked/siteorigin-studio'
 };
 const executablePath = resolve(process.env.APP_BIN ?? defaults[process.platform]);
 assert.ok(existsSync(executablePath), `the packaged app is at ${executablePath}`);
@@ -47,6 +47,10 @@ if (process.platform === 'darwin') {
     'the bundle declares microphone use, and no camera, audio capture or Bluetooth use'
   );
   assert.equal(plist.LSApplicationCategoryType, 'public.app-category.graphics-design', 'the bundle is in Graphics & Design');
+  // The app's own identity (#5687): the name the Dock, the app menu and the permission prompts show, and its app ID.
+  assert.equal(plist.CFBundleIdentifier, 'com.siteorigin.studio', 'the bundle has the app ID of its own');
+  assert.equal(plist.CFBundleName, 'SiteOrigin Studio', 'the bundle is named SiteOrigin Studio');
+  assert.match(plist.NSMicrophoneUsageDescription, /^SiteOrigin Studio /, 'the microphone prompt names the app');
   // siteorigin://open links (#4578): macOS hands them to the app the bundle says takes the scheme.
   assert.ok(
     (plist.CFBundleURLTypes ?? []).some((t) => (t.CFBundleURLSchemes ?? []).includes('siteorigin')),

@@ -1,6 +1,9 @@
-appId: com.siteorigin.builder
-productName: SiteOrigin Builder
-# One naming scheme for every installer: siteorigin-builder-0.1.0-mac-arm64.dmg, -win-x64.exe, -linux-x86_64.AppImage.
+appId: com.siteorigin.studio
+# The app's name (src/shared/app-name.ts, which tests/unit/packaging-config.test.ts holds this to): the installed app, its
+# executable on macOS and Windows, and its folder of user data. A new name starts with an empty folder: nothing is
+# carried over from an earlier name's.
+productName: SiteOrigin Studio
+# One naming scheme for every installer: siteorigin-studio-0.1.0-mac-arm64.dmg, -win-x64.exe, -linux-x86_64.AppImage.
 artifactName: ${name}-${version}-${os}-${arch}.${ext}
 # The download domain the release workflows publish to (docs/releasing.md). Builds bundle it as the update feed in
 # resources/app-update.yml, and electron-builder writes each platform's blockmaps for differential updates; the
@@ -19,7 +22,7 @@ files:
 # (x-scheme-handler/siteorigin), so the system hands such a link to the app. Windows registers it as the app starts
 # (src/main/index.ts, registerLinkScheme), the link after `--`.
 protocols:
-  - name: SiteOrigin Builder link
+  - name: SiteOrigin Studio link
     schemes: [siteorigin]
 # The media worker's image library loads native code, which cannot be loaded from inside the archive. So does the
 # dictation engine (#4535): sherpa-onnx's module and the ONNX Runtime libraries beside it, which it finds there.
@@ -58,7 +61,7 @@ mac:
     NSBluetoothAlwaysUsageDescription: null
     NSBluetoothPeripheralUsageDescription: null
     NSCameraUsageDescription: null
-    NSMicrophoneUsageDescription: SiteOrigin Builder turns what you say into text on this computer, for dictating to the AI assistant. Your voice is never sent anywhere.
+    NSMicrophoneUsageDescription: SiteOrigin Studio turns what you say into text on this computer, for dictating to the AI assistant. Your voice is never sent anywhere.
     # The macOS 26 icon, from the asset catalog build/after-pack.cjs adds (scripts/app-icon/build.mjs).
     CFBundleIconName: AppIcon
     # A folder dropped on the Dock icon, or opened with the app from Finder (#4563), reaches it as `open-file`

@@ -16,9 +16,7 @@ const { app, win, errors } = await launch(WORK);
 const editorWindow = await app.browserWindow(win);
 const windowTitle = () => editorWindow.evaluate((w) => w.getTitle());
 const titleIs = (name) =>
-  eventually(async () =>
-    assert.equal(await windowTitle(), name ? `${name} — SiteOrigin Builder` : 'SiteOrigin Builder', 'the window title')
-  );
+  eventually(async () => assert.equal(await windowTitle(), name ? `${name} — SiteOrigin Studio` : 'SiteOrigin Studio', 'the window title'));
 
 step('on Welcome the window has the app’s name');
 await win.waitForSelector('.welcome');

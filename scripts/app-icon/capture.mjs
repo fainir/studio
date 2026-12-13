@@ -153,7 +153,7 @@ const macDrawn = {};
 if (!macSkipped) {
   {
     // A throwaway bundle at a fresh path, so the system's icon cache cannot hand back an earlier icon.
-    const app = join(work, `SiteOrigin Builder ${Date.now()}.app`);
+    const app = join(work, `SiteOrigin Studio ${Date.now()}.app`);
     mkdirSync(join(app, 'Contents/Resources'), { recursive: true });
     // A real executable, or macOS draws its "can't be opened" badge over the icon.
     mkdirSync(join(app, 'Contents/MacOS'));
@@ -179,7 +179,7 @@ if (!macSkipped) {
       `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>CFBundleIconFile</key><string>icon.icns</string>${iconName}<key>CFBundleExecutable</key><string>capture</string><key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleIdentifier</key><string>com.siteorigin.builder.iconcapture${Date.now()}</string><key>CFBundleName</key><string>SiteOrigin Builder</string></dict></plist>`
+<key>CFBundleIdentifier</key><string>com.siteorigin.studio.iconcapture${Date.now()}</string><key>CFBundleName</key><string>SiteOrigin Studio</string></dict></plist>`
     );
     const neighbours = [
       '/System/Library/CoreServices/Finder.app',
@@ -386,10 +386,10 @@ if (!macSkipped) {
       if (i === 1) layers.push({ input: ic48, left: col + 30, top: 430 });
       else shapes += glyph(col + 34, 434, 40, g);
       shapes += label(i === 1 ? 'SiteOrigin' : 'App', col + 54, 512, { size: 15, fill: tc, anchor: 'middle', weight: 400 });
-      if (i === 1) shapes += label('Builder', col + 54, 532, { size: 15, fill: tc, anchor: 'middle', weight: 400 });
+      if (i === 1) shapes += label('Studio', col + 54, 532, { size: 15, fill: tc, anchor: 'middle', weight: 400 });
     }
     layers.push({ input: ic32, left: left + 40, top: 584 });
-    shapes += label('SiteOrigin Builder — Alt+Tab / title bar, 32 px', left + 86, 606, { size: 15, fill: tc, weight: 400 });
+    shapes += label('SiteOrigin Studio — Alt+Tab / title bar, 32 px', left + 86, 606, { size: 15, fill: tc, weight: 400 });
   }
   await sheet(
     '06-windows.png',
@@ -419,7 +419,7 @@ if (!macSkipped) {
     const x = 60 + i * 220;
     if (i === 2) layers.push({ input: ic96, left: x + 52, top: 230 });
     else shapes += `<rect x="${x + 52}" y="230" width="96" height="96" rx="22" fill="#5d616c"/>`;
-    shapes += label(i === 2 ? 'SiteOrigin Builder' : 'App', x + 100, 360, { size: 17, fill: '#ffffff', anchor: 'middle', weight: 400 });
+    shapes += label(i === 2 ? 'SiteOrigin Studio' : 'App', x + 100, 360, { size: 17, fill: '#ffffff', anchor: 'middle', weight: 400 });
   }
   await sheet(
     '07-linux.png',
@@ -452,7 +452,7 @@ if (!macSkipped) {
     for (let i = 0; i < 4; i++)
       shapes += `<rect x="${left + 60 + i * 34}" y="83" width="18" height="18" rx="4" fill="${dark ? '#4a5263' : '#c5ccd8'}"/>`;
     layers.push({ input: await art.mark(48), left: left + 20, top: 170 });
-    shapes += label('SiteOrigin Builder', left + 84, 202, { size: 22, weight: 600, fill: dark ? '#e8ecf3' : '#23304f' });
+    shapes += label('SiteOrigin Studio', left + 84, 202, { size: 22, weight: 600, fill: dark ? '#e8ecf3' : '#23304f' });
     layers.push({ input: await art.readme(64), left: left + 20, top: 290 });
     shapes += label('README header, build/icon-flat.png at 64', left + 100, 328, {
       size: 15,

@@ -7,6 +7,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
+import { APP_NAME } from '@shared/app-name';
 import { checkIpcArgs } from '@shared/ipc-contract';
 import { ENGLISH_CATALOGS, loadEditorCatalog } from '@shared/i18n/catalogs';
 import { followMainLocale, isEditorLanguageState } from '@shared/i18n/follow';
@@ -215,12 +216,14 @@ describe('the main process’s own words', () => {
       ).toEqual(before.map((i) => [i.id, i.role, i.type, i.accelerator, i.enabled]));
       const top = template(p).map((m) => m.label);
       for (const label of ['ملف', 'تحرير', 'عرض', 'مساعدة', 'نافذة']) expect(top, p).toContain(label);
+      // macOS's app menu is named for the app, in every locale.
+      if (p === 'darwin') expect(top[0], p).toBe(APP_NAME);
       expect(after.find((i) => i.id === 'open-project')?.label, p).toBe('فتح مشروع…');
       expect(after.find((i) => i.id === 'settings')?.label, p).toBe('الإعدادات…');
       // Every item a person reads is in Arabic, each of Electron's roles included; only the app's name stays as it is.
       for (const i of after) {
         if (i.type === 'separator') continue;
-        if (i.label === 'SiteOrigin Builder') continue;
+        if (i.label === APP_NAME) continue;
         expect(i.label, `${p} ${i.id ?? i.role}`).toMatch(/[؀-ۿ]/);
       }
       await setNativeLocale('en');

@@ -48,7 +48,7 @@ describe('the application menu (#810)', () => {
   it('offers Settings… on Cmd/Ctrl+, in the app menu on macOS and the File menu elsewhere, sending the settings command', () => {
     for (const p of PLATFORMS) {
       const a = actions();
-      const where = p === 'darwin' ? 'SiteOrigin Builder' : 'File';
+      const where = p === 'darwin' ? 'SiteOrigin Studio' : 'File';
       const item = menu(p, where, false, a)?.find((i) => i.label === 'Settings…');
       expect(item?.accelerator, p).toBe('CmdOrCtrl+,');
       click(item);
@@ -60,7 +60,7 @@ describe('the application menu (#810)', () => {
       expect(all, p).toHaveLength(1);
     }
     // macOS keeps its own app menu items around Settings….
-    expect(menu('darwin', 'SiteOrigin Builder')!.map((i) => i.role ?? i.label ?? i.type)).toEqual([
+    expect(menu('darwin', 'SiteOrigin Studio')!.map((i) => i.role ?? i.label ?? i.type)).toEqual([
       'about',
       'separator',
       'Settings…',
@@ -73,7 +73,7 @@ describe('the application menu (#810)', () => {
       'separator',
       'quit'
     ]);
-    expect(appMenuTemplate('win32', { projectOpen: true, developer: false }, actions()).some((m) => m.label === 'SiteOrigin Builder')).toBe(
+    expect(appMenuTemplate('win32', { projectOpen: true, developer: false }, actions()).some((m) => m.label === 'SiteOrigin Studio')).toBe(
       false
     );
   });
@@ -85,7 +85,7 @@ describe('the application menu (#810)', () => {
       expect(help, p).toBeDefined();
       click(help.find((i) => i.label === 'SiteOrigin Website'));
       expect(a.openLink).toHaveBeenCalledWith('https://siteorigin.com');
-      const about = help.find((i) => i.label === 'About SiteOrigin Builder');
+      const about = help.find((i) => i.label === 'About SiteOrigin Studio');
       if (p === 'darwin') expect(about).toBeUndefined();
       else {
         click(about);
@@ -99,7 +99,7 @@ describe('the application menu (#810)', () => {
       const a = actions();
       const help = menu(p, 'Help', false, a)!;
       const labels = help.map((i) => i.label ?? i.type);
-      const after = p === 'darwin' ? [] : ['separator', 'About SiteOrigin Builder'];
+      const after = p === 'darwin' ? [] : ['separator', 'About SiteOrigin Studio'];
       expect(labels, p).toEqual([
         'Keyboard Shortcuts',
         'separator',
@@ -207,7 +207,7 @@ describe('the application menu (#810)', () => {
 
   it('offers Check for Updates… beside About only in a launch that updates itself, showing each stage (#3870)', () => {
     for (const p of PLATFORMS) {
-      const where = p === 'darwin' ? 'SiteOrigin Builder' : 'Help';
+      const where = p === 'darwin' ? 'SiteOrigin Studio' : 'Help';
       // A development build or an automated run has no update item anywhere.
       const none = appMenuTemplate(p, { projectOpen: true, developer: false }, actions()).flatMap((m) =>
         Array.isArray(m.submenu) ? m.submenu : []
@@ -224,7 +224,7 @@ describe('the application menu (#810)', () => {
       expect(item.enabled, p).not.toBe(false);
       // Right after the macOS About, right before About elsewhere.
       if (p === 'darwin') expect(items[at - 1]?.role).toBe('about');
-      else expect(items[at + 1]?.label).toBe('About SiteOrigin Builder');
+      else expect(items[at + 1]?.label).toBe('About SiteOrigin Studio');
       click(item);
       expect(a.updates).toHaveBeenCalledOnce();
       const at2 = (updates: AppMenuOptions['updates']) => menu(p, where, false, a, { updates })!.find((i) => i.id === 'check-for-updates')!;
