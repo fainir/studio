@@ -12,7 +12,14 @@ import { MAX_TEXT_DEPTH, MAX_TEXT_REQUESTS, readsPageText } from '../../src/main
 import { fieldValue, richTextOf } from '../../src/main/sources/mapping';
 import { isNotionBlocks, isPortableText, isStrapiBlocks, notionBlocks, type LinkRead } from '../../src/main/sources/richtext';
 import type { Fetch } from '../../src/main/sources/transport';
-import { imageKey, textImages, type NormalizedRecord, type SyncReply, type SyncRequest } from '../../src/main/sources/protocol';
+import {
+  imageKey,
+  textImages,
+  unreadableImageId,
+  type NormalizedRecord,
+  type SyncReply,
+  type SyncRequest
+} from '../../src/main/sources/protocol';
 import { recordHash } from '../../src/main/sources/hash';
 import { NOTION_VERSION } from '@shared/notion-source';
 import { withoutArticleForms } from '@shared/richtext';
@@ -708,6 +715,9 @@ describe('a Notion source’s pages’ text', () => {
   it('leaves out a picture whose address is no web address, as Notion’s Markdown import writes one it found no file for, and syncs the rest (#5656)', async () => {
     const broken = [
       { type: 'external', external: { url: 'pictures/polytunnel.jpg' } },
+      // Spelled as a picture in text that says who it is, and as a web address WHATWG would read: still only an address.
+      { type: 'external', external: { url: 'id:other:https://images.example/bed.jpg' } },
+      { type: 'external', external: { url: 'https:images.example/bed.jpg' } },
       { type: 'external', external: { url: 'notion://nowhere' } },
       { type: 'external', external: { url: 'https://' } },
       { type: 'external', external: { url: 'https://?size=2' } }
@@ -729,17 +739,16 @@ describe('a Notion source’s pages’ text', () => {
     // The broken pictures stay in the page's text, where the sync names its post as one written without them.
     expect(textImages(out[0].body).map((i) => i.url)).toEqual([
       'pictures/polytunnel.jpg',
+      'id:other:https://images.example/bed.jpg',
+      'https:images.example/bed.jpg',
       'notion://nowhere',
       'https://',
       'https://?size=2',
       'https://images.example/bed.jpg'
     ]);
-    expect(reply.ok && reply.missingImages).toEqual([
-      'url:pictures/polytunnel.jpg',
-      'url:notion://nowhere',
-      'url:https://',
-      'url:https://?size=2'
-    ]);
+    // Each known as a picture no sync fetches, by its address.
+    expect(reply.ok && reply.missingImages).toEqual(textImages(out[0].body).slice(0, broken.length).map(imageKey));
+    expect(textImages(out[0].body).map((i) => i.id)).toEqual([...broken.map((image) => unreadableImageId(image.external.url)), undefined]);
     expect(reply.ok && reply.images.map((i) => i.key)).toEqual(['url:https://images.example/bed.jpg']);
     // Never fetched: only the picture at a web address is.
     expect(asked).toEqual(['https://images.example/bed.jpg']);
