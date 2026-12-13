@@ -524,11 +524,13 @@ describe('PNG text read for the secret check (#5650)', () => {
       const last = text(type, 'token-value-that-is-secret');
       const whole = Buffer.concat([PNG_SIG, IHDR, before, last]);
       // Cut in its checksum's last byte, inside its checksum, before its checksum, inside its text, one byte into its text, and right after its type.
-      for (const kept of [last.length - 1, last.length - 2, last.length - 4, last.length - 10, 9, 8])
+      for (const kept of [last.length - 1, last.length - 2, last.length - 3, last.length - 4, last.length - 10, 9, 8])
         expect(pngTextValues(whole.subarray(0, whole.length - last.length + kept)), `${type} with ${kept} bytes kept`).toBeNull();
       // With no text before it, too.
       expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, last]).subarray(0, -1))).toBeNull();
       expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, last]).subarray(0, -4))).toBeNull();
+      // Whole, it is read, even as the file's last chunk.
+      expect(pngTextValues(Buffer.concat([PNG_SIG, IHDR, last]))).toHaveLength(1);
       // Its type cut short too: no text chunk is named, and what came before is read.
       expect(pngTextValues(whole.subarray(0, whole.length - last.length + 7))).toEqual(['Comment\nbefore']);
     }

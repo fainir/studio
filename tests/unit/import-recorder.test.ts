@@ -584,6 +584,14 @@ describe('recording a connected source’s replies', () => {
     expect(renewed.text(`<p>https://example.org/?q=1&emsp;image=${direct}?w=1&grant=opaque</p>`)).toBe(
       `<p>https://example.org/?q=1&emsp;image=${standIn}</p>`
     );
+    // Nor after another reference that ends the read back, whatever comes before it.
+    expect(renewed.text(`<p>https://example.org/#s&copy;https://other.example.com/?q=1&nbsp!image=${direct}?w=1&grant=opaque</p>`)).toBe(
+      `<p>https://example.org/#s&copy;https://other.example.com/?q=1&nbsp!image=${standIn}</p>`
+    );
+    // In a feed's escaped markup, the escaped quote starts the proxy's address.
+    expect(renewed.text(`&lt;img src=&quot;https://proxy.example.com/?url=${direct}&amp;width=640&quot;&gt;`)).toBe(
+      `&lt;img src=&quot;https://proxy.example.com/?url=${standIn}&amp;width=640&quot;&gt;`
+    );
     expect(renewed.text(`${direct}?w=1&#038;h=2`)).toBe(standIn);
     // Nor is one after a parameter of no address written whole, or after a `?` in another address's fragment.
     expect(renewed.text(`route=/help?mode=1,image=${direct}?w=1&grant=opaque`)).toBe(`route=/help?mode=1,image=${standIn}`);
