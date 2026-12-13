@@ -1124,7 +1124,8 @@ describe('a Contentful picture whose asset is not published (#5661)', () => {
       { shots: { type: 'list', cells: { pic: 'image' }, max: 20 } },
       0
     );
-    expect((r.values?.shots as Array<{ pic: unknown }>).map((row) => row.pic)).toEqual([
+    expect(r.values).toMatchObject({ shots: [{ pic: expect.anything() }, { pic: expect.anything() }] });
+    expect((r.values!.shots as Array<{ pic: unknown }>).map((row) => row.pic)).toEqual([
       { $image: { url: 'https://images.ctfassets.net/s/pub1/seedlings.png' } },
       { $image: { url: '', id: 'contentful:draft1', unavailable: true } }
     ]);
