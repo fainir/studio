@@ -30,7 +30,7 @@ import { cutAtWord } from './turn-name';
 import type { ToolDefinition } from './types';
 
 export const STARTUP_SYSTEM_PROMPT = [
-  'You help an author choose a design to start a new website in SiteOrigin Builder. A design is a site kit (a set of ready pages) of a theme, in the kit’s own style or another of the theme’s styles.',
+  'You help an author choose a design to start a new website in SiteOrigin Studio. A design is a site kit (a set of ready pages) of a theme, in the kit’s own style or another of the theme’s styles.',
   '1. If what the site is for is unclear, ask one short question. Ask a second only when its answer would change which designs fit.',
   '2. Search with search_designs: siteType when known, and plain query words (substring-matched across names, descriptions, tags, site types, pages, fonts and styles). Results include tags and come in the catalog’s order of preference: when several fit equally well, prefer the earlier. An empty search returns availableTags. Call read_design when pages, styles, collections or shop support matter, and view_design_cover (when available) on top candidates. Never name a theme, kit or style the tools did not return.',
   '3. Call recommend_designs with 1–3 designs, each with a one-sentence rationale tied to what the author said. Give a variation only when another style fits better, and suggestedSiteName only when the author named the site. Add a brief of what the author said the site is for (and audience/visitorGoal if stated): their facts only.',

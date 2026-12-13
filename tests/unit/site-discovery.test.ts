@@ -52,7 +52,7 @@ describe('discoverSites', () => {
     });
   });
 
-  it('never offers a website SiteOrigin Builder exported, nor its sections', async () => {
+  it('never offers a website SiteOrigin Studio exported, nor its sections', async () => {
     const root = tmp();
     const exported = website(join(root, 'build'), 'Exported');
     mkdirSync(join(exported, '_app'));

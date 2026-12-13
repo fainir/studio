@@ -2,7 +2,7 @@
 
 Learning mode records every AI chat, step by step, to JSONL files on your own computer. It exists to audit chats
 afterwards (what was asked, what the model was sent, how it answered, which tools it called and what came back) and to
-build training data from real Builder chats.
+build training data from real SiteOrigin Studio chats.
 
 **It is off by default.** Nothing in the app turns it on: there is no setting, menu item or default for it. Only an
 environment variable set when the app is launched does, and an automated test run ignores that variable unless its own
@@ -17,7 +17,7 @@ Set the variables when you launch the app:
 | Variable                     | Meaning                                                                                                                                                                                                                    |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SITEORIGIN_LEARNING`        | `1` (or `true`, `yes`, `on`) turns learning mode on. Anything else, or unset, leaves it off.                                                                                                                               |
-| `SITEORIGIN_LEARNING_DIR`    | The folder the files go to. Unset, it is `learning` in the app's user data folder. Name a folder outside every project: a folder inside a Builder project is never written to, and nothing is recorded while one is named. |
+| `SITEORIGIN_LEARNING_DIR`    | The folder the files go to. Unset, it is `learning` in the app's user data folder. Name a folder outside every project: a folder inside a SiteOrigin Studio project is never written to, and nothing is recorded while one is named. |
 | `SITEORIGIN_LEARNING_LABELS` | Labels for every chat recorded in this launch, as comma-separated `key=value` pairs, such as `experiment=sol-baseline,prompt=v3,source=manual`. A part that is not a `key=value` pair is left out and reported in the log. |
 
 For example, on macOS:
@@ -41,7 +41,7 @@ The [assistant audit](ai-audit.md) describes how to attach the local runtime and
 | `local-0.8b` | `siteorigin-qwen3.5-0.8b` | 262,144 | 32,768 | Compact |
 | `local-2b` | `siteorigin-qwen3.5-2b` | 262,144 | 32,768 | Compact |
 
-The recording profile uses the student's native window. In the app Builder's loader can supply a smaller
+The recording profile uses the student's native window. In the app SiteOrigin Studio's loader can supply a smaller
 allocated window. The reply allowances are planning ceilings. The remaining space and the actual provider's
 limits can reduce them. See the model cards for [Qwen3.5 0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B),
 [Qwen3.5 2B](https://huggingface.co/Qwen/Qwen3.5-2B) and
@@ -91,12 +91,12 @@ edits name one field or style at a time. The model can ask for other groups with
 teaching we skip automatic group hints from the author's words so examples demonstrate this action explicitly.
 Groups opened by the editor view and mentions of design branches are still available.
 
-Before a recorded turn changes the project, Builder checks what each first-menu choice would add or widen on its
+Before a recorded turn changes the project, SiteOrigin Studio checks what each first-menu choice would add or widen on its
 own in that view. The router example uses those names, so a whole-site style edit can point to `apply_operations`
 while the same group in Component Studio can point to `style_definition_element`. The model never receives
 this extra recording data.
 
-Builder fits each request to the student's window, then checks the teacher's window with its longer instructions.
+SiteOrigin Studio fits each request to the student's window, then checks the teacher's window with its longer instructions.
 The teacher sees parameter descriptions and an explanation of each group. The recording saves the student's shorter
 system message and schemas alongside the actual request. A provider's shorter reply budget can limit the teacher.
 A chat sent to the SiteOrigin AI tier itself or to a local model, a request automatic routing handed on to
@@ -116,7 +116,7 @@ the records of a request also name its `runId`, and those of a request a live se
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `header`             | Written each time a launch first adds to the file: the labels, the app's name, version and commit, the time, and `continued` when the file was already there. In teacher mode, `teacher` names the model it teaches for.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `user`               | The author's message whole, with the images it attached (by their library IDs and names: the pictures themselves are never sent to a model), its context and the project folder.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `request`            | A request to the model as Builder sent it to the provider: `provider`, `model`, and the `request` with its system prompt, items, tool definitions and output budget, before the provider's adapter put it in that provider's own wire format (the header's commit names the adapter that did). `call` is `turn` for a chat's own turns, `fixer` for the code fixer's, and `frontier_code` for a request a hosted run hands to the frontier model to write a component's code (`write_component_code`, #4923); `requestIndex` counts a run's requests from 1, `step` says which of its turns the request is for, and `attempt` which retry of it. A `frontier_code` request and its response also carry `parentRequestIndex`, the hosted request whose tool call asked for it, and `toolCallId`, that call's ID. |
+| `request`            | A request to the model as SiteOrigin Studio sent it to the provider: `provider`, `model`, and the `request` with its system prompt, items, tool definitions and output budget, before the provider's adapter put it in that provider's own wire format (the header's commit names the adapter that did). `call` is `turn` for a chat's own turns, `fixer` for the code fixer's, and `frontier_code` for a request a hosted run hands to the frontier model to write a component's code (`write_component_code`, #4923); `requestIndex` counts a run's requests from 1, `step` says which of its turns the request is for, and `attempt` which retry of it. A `frontier_code` request and its response also carry `parentRequestIndex`, the hosted request whose tool call asked for it, and `toolCallId`, that call's ID. |
 | `resend`             | The provider adapter sent the request again, changed: a correction after a reply it could not use (with that reply), a fallback the server needed, or a smaller output budget.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `response`           | The model's answer to a request: its `reply` (text, tool calls, stop reason, token usage) or its `error` (including one that was retried). A request that ended without a reply, stopped or cut off, keeps what had arrived as `partial`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `tool_result`        | A tool call and its result: the item the model was sent, the error whole when it failed, and the edits a change applied.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -150,7 +150,7 @@ have been sent instead, made from the same project state, tools, scope and brief
 | `teacher.requestedGroups`   | The ones the run's `request_tools` calls opened, with the groups they bring, sorted.                                                                                                                                                                                                                                              |
 | `teacher.initialMenu`       | The groups `request_tools` offered on the run's first recorded request, in its order: what the run could choose from (empty when it offered none).                                                                                                                                                                                |
 | `teacher.initialGroupTools` | The tool names each group on that first menu would add or change, including the effects of any groups it opens with it. |
-| `teacher.toolsDigest`       | `sha256:` and the SHA-256 of the canonical JSON (object keys sorted) of each offered tool's `[name, description, parameters]`, in the order `request.tools` (the teacher's tools) lists them: the tools as Builder made the request, before a provider's adapter wrote them in its own form, and before the line's key redaction. |
+| `teacher.toolsDigest`       | `sha256:` and the SHA-256 of the canonical JSON (object keys sorted) of each offered tool's `[name, description, parameters]`, in the order `request.tools` (the teacher's tools) lists them: the tools as SiteOrigin Studio made the request, before a provider's adapter wrote them in its own form, and before the line's key redaction. |
 
 A request refused for its pictures is recorded too, with both system messages, though nothing reached the frontier
 model: its `response` carries the refusal as its `error`. Every other line, and every request of a run without teacher
@@ -185,7 +185,7 @@ input, each `tool_calls[].function.arguments` is an object. The templates for
 [2B](https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/chat_template.jinja) and
 [Qwen4 35B](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/tokenizer-compat/chat_template.jinja)
 iterate over its fields. A recorder or Chat Completions transport carries the outer object as JSON text.
-Builder decodes that layer once for training. Tool results stay text.
+SiteOrigin Studio decodes that layer once for training. Tool results stay text.
 
 Before a training run, render each example twice using the target runtime's template, tokenizer, tools and
 reasoning settings. First omit the final assistant message and include the generation prompt. Then render

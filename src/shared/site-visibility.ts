@@ -230,7 +230,7 @@ export async function hashSitePassword(
 /** What a password-protected site's lock page is known by: the export, the server's checks and the host's smoke check. */
 export const LOCK_PAGE_CLASS = 'so-lock';
 
-/** A host SiteOrigin Builder publishes to that checks the password itself, with its own protection (#2620). */
+/** A host SiteOrigin Studio publishes to that checks the password itself, with its own protection (#2620). */
 export type PasswordHost = 'vercel' | 'netlify';
 
 /** How the author turns each such host's own protection on: short steps, and the host's page about it. */
@@ -271,7 +271,7 @@ export const CLOUDFLARE_PASSWORD_COST =
 
 /**
  * Why the website can't be delivered as asked while it is Password protected (#2618, #2619), or null when it can: where
- * SiteOrigin Builder's own check runs, a Node.js server or Cloudflare (a static website's `_worker.js` on Pages, a full
+ * SiteOrigin Studio's own check runs, a Node.js server or Cloudflare (a static website's `_worker.js` on Pages, a full
  * site's Worker), and only once one is set. `how`: a static website exported for Cloudflare Pages, whose check it
  * carries (#3101; one exported for any host leaves it to the host, passwordLeftToHost), a Node.js server export, a
  * publish to `host`, or a publication to a Git repository a host builds from.
@@ -283,9 +283,9 @@ export function passwordDeliveryStop(
 ): string | null {
   if (!passwordProtected(site)) return null;
   if (how === 'host' && host !== 'cloudflare')
-    return `Password protected is on, but SiteOrigin Builder can’t check a password on ${host ? HOSTING_PROVIDER_LABELS[host] : 'this host'} yet, so nothing was published. Publish to Cloudflare, export the site as a Node.js server, or make the site Public under Site visibility.`;
+    return `Password protected is on, but SiteOrigin Studio can’t check a password on ${host ? HOSTING_PROVIDER_LABELS[host] : 'this host'} yet, so nothing was published. Publish to Cloudflare, export the site as a Node.js server, or make the site Public under Site visibility.`;
   if (how === 'git')
-    return 'Password protected is on, but a host that builds the site from its repository can’t check a password, so it wasn’t published. Publish it to Cloudflare from SiteOrigin Builder, export it as a Node.js server, or make the site Public under Site visibility.';
+    return 'Password protected is on, but a host that builds the site from its repository can’t check a password, so it wasn’t published. Publish it to Cloudflare from SiteOrigin Studio, export it as a Node.js server, or make the site Public under Site visibility.';
   if (sitePassword(site)) return null;
   return how === 'host'
     ? 'Password protected is on, but no password is set, so nothing was published. Set one under Site visibility, then publish again.'
@@ -294,7 +294,7 @@ export function passwordDeliveryStop(
 
 /**
  * Why a Password protected site can't be published to `provider`, or null when it can: Cloudflare checks the password
- * SiteOrigin Builder builds into the website (#2619), once one is set; Vercel and Netlify check it with their own
+ * SiteOrigin Studio builds into the website (#2619), once one is set; Vercel and Netlify check it with their own
  * protection (#2620), so only once the author has confirmed it is on (`confirmed`). Any other host would put it live open.
  */
 export function passwordPublishStop(
@@ -318,5 +318,5 @@ export function passwordHostNote(site: Partial<VisibilityFields & Pick<SiteDoc, 
   if (!passwordProtected(site)) return null;
   if (site?.deployTarget === 'node')
     return `Exported as a Node.js server, or published to a Cloudflare Worker, the website asks for the password before it sends any page, file or API endpoint. Published to Vercel or Netlify, only the host’s own protection can check one: turn it on, then confirm that as you publish. On Cloudflare: ${CLOUDFLARE_PASSWORD_COST}`;
-  return `Published to Cloudflare Pages, or exported for Cloudflare Pages and uploaded there, the website asks for the password before it sends any page or file: its _worker.js checks every visit. ${CLOUDFLARE_PASSWORD_COST} Publishing from SiteOrigin Builder sets the Pages project to Fail closed, so its files stay locked then too; set it yourself for a project you upload to by hand. Earlier deployments keep their own addresses at Cloudflare: delete them there to take them down. Anywhere else a static website is plain files that check no password: published to Vercel or Netlify, only the host’s own protection can check one, so turn it on and confirm that as you publish.`;
+  return `Published to Cloudflare Pages, or exported for Cloudflare Pages and uploaded there, the website asks for the password before it sends any page or file: its _worker.js checks every visit. ${CLOUDFLARE_PASSWORD_COST} Publishing from SiteOrigin Studio sets the Pages project to Fail closed, so its files stay locked then too; set it yourself for a project you upload to by hand. Earlier deployments keep their own addresses at Cloudflare: delete them there to take them down. Anywhere else a static website is plain files that check no password: published to Vercel or Netlify, only the host’s own protection can check one, so turn it on and confirm that as you publish.`;
 }

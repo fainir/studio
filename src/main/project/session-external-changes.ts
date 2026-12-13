@@ -27,7 +27,7 @@ import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, HistoryEntry, Rea
 import { LOCK_UNCHECKED, UNSETTLED, settledOnDisk } from './session-shared';
 
 /** Why a code component's file is held after it was deleted outside the app (#1540). */
-const DELETED_CODE_REASON = 'Deleted outside SiteOrigin Builder.';
+const DELETED_CODE_REASON = 'Deleted outside SiteOrigin Studio.';
 
 /** A code component's file edited outside the app and not loaded: where, and what the editor is told (#1533). */
 export interface RefusedSource {
@@ -163,7 +163,7 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
   if (session.readOnly) return session.reloadReadOnly();
   if (!(await session.stillOwner())) return session.readOnly ? session.reloadReadOnly() : { ok: false, message: LOCK_UNCHECKED };
   if (session.unsettled) return { ok: false, message: UNSETTLED };
-  // A held conflict is settled outside the app when its file is put back to SiteOrigin Builder's version.
+  // A held conflict is settled outside the app when its file is put back to SiteOrigin Studio's version.
   let settled = false;
   let reheld = false;
   for (const [p, builder] of [...session.pending]) {
@@ -174,7 +174,7 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
       const held = session.conflicts.find((c) => c.path === p);
       const owner = builder === null ? undefined : session.codeOwnerOf(p);
       if (held?.deletedCode && disk !== null) {
-        session.holdConflict(p, builder, 'Changed outside SiteOrigin Builder.');
+        session.holdConflict(p, builder, 'Changed outside SiteOrigin Studio.');
         reheld = true;
       } else if (held && !held.deletedCode && !held.aiRun && owner && disk === null && (await absent(safeJoin(session.dir, p)))) {
         session.holdConflict(p, builder, DELETED_CODE_REASON, undefined, { definitionId: owner });
@@ -198,7 +198,7 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
   let next: ProjectState;
   let raw: Map<string, string>;
   try {
-    // Files still in conflict are read as SiteOrigin Builder's version until the user chooses.
+    // Files still in conflict are read as SiteOrigin Studio's version until the user chooses.
     const read = await readProject(session.dir, { overlay: session.pending });
     next = read.state;
     raw = read.raw;

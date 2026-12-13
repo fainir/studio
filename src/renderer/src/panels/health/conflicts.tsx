@@ -83,16 +83,16 @@ async function textDigest(text: string): Promise<string> {
 
 /** A generated file's reason, without the word "generated". */
 const conflictReason = (reason: string) =>
-  reason === 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.'
-    ? 'Edited outside SiteOrigin Builder, which can’t update this file until it is restored.'
-    : reason === 'Changed outside SiteOrigin Builder during an AI run.' ||
-        reason === 'Changed outside SiteOrigin Builder during an interrupted AI run.'
-      ? 'Changed outside SiteOrigin Builder while an AI request was working on it, so the request’s change to it was set aside, to go under Saved copies whichever version you choose.'
+  reason === 'Generated file was edited outside SiteOrigin Studio. Restore it to resume generation.'
+    ? 'Edited outside SiteOrigin Studio, which can’t update this file until it is restored.'
+    : reason === 'Changed outside SiteOrigin Studio during an AI run.' ||
+        reason === 'Changed outside SiteOrigin Studio during an interrupted AI run.'
+      ? 'Changed outside SiteOrigin Studio while an AI request was working on it, so the request’s change to it was set aside, to go under Saved copies whichever version you choose.'
       : reason;
 
 /** Where settling a conflict put the versions not used, said only for those it kept. */
 export function keptAs(sides: SavedCopy['side'][]): string {
-  const names = { external: 'the edited file', builder: 'SiteOrigin Builder’s version', attempted: 'the AI request’s attempted version' };
+  const names = { external: 'the edited file', builder: 'SiteOrigin Studio’s version', attempted: 'the AI request’s attempted version' };
   const list = [...new Set(sides)].map((side) => names[side]);
   if (!list.length) return '';
   const joined = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
@@ -487,18 +487,18 @@ export function DiffBar({ pair, which }: { pair: NonNullable<ReturnType<typeof u
 /** What a choice is doing while it runs, said on its button (keeping a deleted file says so: RUNNING_DELETED). */
 const RUNNING: Record<ConflictChoice, string> = {
   keep: 'Keeping the file on disk…',
-  restore: 'Putting back SiteOrigin Builder’s version…',
+  restore: 'Putting back SiteOrigin Studio’s version…',
   convert: 'Converting…',
   remove: 'Removing…',
   merge: 'Using the merged version…'
 };
 
-/** No difference picked yet: each takes SiteOrigin Builder's lines. One list, so the merged file is made once for it. */
+/** No difference picked yet: each takes SiteOrigin Studio's lines. One list, so the merged file is made once for it. */
 const NO_PICKS: MergePick[] = [];
 
 /** What each pick of a merge's difference is called, in the order offered. */
 const MERGE_PICKS: Array<{ pick: MergePick; label: string }> = [
-  { pick: 'builder', label: 'SiteOrigin Builder’s' },
+  { pick: 'builder', label: 'SiteOrigin Studio’s' },
   { pick: 'disk', label: 'The file on disk’s' },
   { pick: 'both', label: 'Both' }
 ];
@@ -524,7 +524,7 @@ function MergeSide({ label, lines }: { label: string; lines: string[] }) {
 }
 
 /**
- * The two versions merged difference by difference (#4624): each difference with SiteOrigin Builder's lines and the
+ * The two versions merged difference by difference (#4624): each difference with SiteOrigin Studio's lines and the
  * file on disk's side by side, and a choice of either or both; under them the merged file as it will be, compared with
  * the file on disk, made again on every pick. `name`: the radio groups' name.
  */
@@ -557,7 +557,7 @@ function MergeEditor({
                 Difference {k + 1} of {hunks.length}
               </legend>
               <div className="merge-sides">
-                <MergeSide label="SiteOrigin Builder’s version" lines={h.builder} />
+                <MergeSide label="SiteOrigin Studio’s version" lines={h.builder} />
                 <MergeSide label="The file on disk" lines={h.disk} />
               </div>
               <div className="merge-picks">
@@ -729,13 +729,13 @@ export function ConflictRow({
   const shown = versions && versions !== 'loading' ? versions : null;
   const panes = shown ? conflictPanes(kind, shown) : [];
   // The two versions merged difference by difference (#4624), when both are text that can be matched line by line;
-  // anything else is settled whole. Each difference starts as SiteOrigin Builder's.
+  // anything else is settled whole. Each difference starts as SiteOrigin Studio's.
   const merge = useMemo(() => (shown && !c.deletedCode ? mergeDiff(kind, shown) : null), [shown, kind, c.deletedCode]);
   // The picks belong to the differences they were made for: versions read again start afresh, in the same render.
   const [draft, setDraft] = useState<{ merge: MergeDiff | null; picks: MergePick[] }>({ merge: null, picks: [] });
   const picks = draft.merge === merge ? draft.picks : NO_PICKS;
   const merged = useMemo(() => (merge ? mergedText(merge, picks) : null), [merge, picks]);
-  // SiteOrigin Builder's version and the file on disk, compared once: both panes mark the same differences, and the
+  // SiteOrigin Studio's version and the file on disk, compared once: both panes mark the same differences, and the
   // bar above them counts and steps through them for both.
   const pair = usePair(shown?.builder, shown?.disk);
   /** A version, compared with the one it would replace (the other choice's), its differing lines marked. */
@@ -751,13 +751,13 @@ export function ConflictRow({
           label="What the AI request tried to save"
           version={p.version}
           against={shown?.builder}
-          versus="SiteOrigin Builder’s version"
+          versus="SiteOrigin Studio’s version"
           hideLabel
         />
       );
     return (
       <VersionText
-        label={componentFile && key === 'builder' ? 'SiteOrigin Builder’s version, made from the component' : p.label}
+        label={componentFile && key === 'builder' ? 'SiteOrigin Studio’s version, made from the component' : p.label}
         version={p.version}
         against={key === 'disk' ? shown?.builder : shown?.disk}
         pane={(key === 'builder' ? pair?.a : pair?.b) ?? undefined}
@@ -769,10 +769,10 @@ export function ConflictRow({
   const diskDeleted = !!c.diskMissing || shown?.disk?.state === 'missing';
   const noDisk = diskDeleted ? ' There’s no edited file on disk to save.' : '';
   const keepDoes = c.builderMissing
-    ? 'Adds the file to the project as it is now. SiteOrigin Builder had no earlier version to save.'
+    ? 'Adds the file to the project as it is now. SiteOrigin Studio had no earlier version to save.'
     : diskDeleted
-      ? 'The file was deleted outside SiteOrigin Builder, and this keeps it deleted.'
-      : 'Uses the file as it was edited outside SiteOrigin Builder.';
+      ? 'The file was deleted outside SiteOrigin Studio, and this keeps it deleted.'
+      : 'Uses the file as it was edited outside SiteOrigin Studio.';
   const restoreDoes =
     kind === 'generated'
       ? c.builderMissing
@@ -781,8 +781,8 @@ export function ConflictRow({
           ? `Makes the file again from its component.${noDisk} To keep a change, make it in the component.`
           : `Makes the file again from your pages.${noDisk} To keep a change, make it in the page or in a code component.`
       : c.builderMissing
-        ? `Removes the file, which SiteOrigin Builder’s version doesn’t have.${noDisk}`
-        : `${c.aiRun ? 'Uses the version from before the AI request.' : 'Puts back the version you had in SiteOrigin Builder.'}${noDisk}`;
+        ? `Removes the file, which SiteOrigin Studio’s version doesn’t have.${noDisk}`
+        : `${c.aiRun ? 'Uses the version from before the AI request.' : 'Puts back the version you had in SiteOrigin Studio.'}${noDisk}`;
   // A code component's file deleted outside the app (#1540): put back, or the component removed with its placements.
   const deleted = deletedCodeOf(state, c);
   const removeLabel = deleted
@@ -906,7 +906,7 @@ export function ConflictRow({
                     <div className="health-choice">
                       {pane('builder')}
                       {button('restore', 'Put the file back')}
-                      <span id={`${ids}-restore`}>Puts back the code SiteOrigin Builder last loaded for {deleted.name}.</span>
+                      <span id={`${ids}-restore`}>Puts back the code SiteOrigin Studio last loaded for {deleted.name}.</span>
                     </div>
                     <div className="health-choice">
                       {button('remove', removeLabel)}
@@ -919,12 +919,12 @@ export function ConflictRow({
                   </>
                 ) : (
                   <>
-                    {/* SiteOrigin Builder's version first on every row, the version from outside beside it. */}
+                    {/* SiteOrigin Studio's version first on every row, the version from outside beside it. */}
                     <div className="health-choice">
                       {pane('builder')}
                       {button(
                         'restore',
-                        c.builderMissing ? 'Use SiteOrigin Builder’s version (remove the file)' : 'Use SiteOrigin Builder’s version'
+                        c.builderMissing ? 'Use SiteOrigin Studio’s version (remove the file)' : 'Use SiteOrigin Studio’s version'
                       )}
                       <span id={`${ids}-restore`}>{restoreDoes}</span>
                     </div>
@@ -991,8 +991,7 @@ export function ConflictRow({
                     <div className="health-choice merge-choice">
                       {button('merge', 'Use the merged version')}
                       <span id={`${ids}-merge`}>
-                        Writes the merged version to the file. The file on disk and SiteOrigin Builder’s version are kept under Saved
-                        copies.
+                        Writes the merged version to the file. The file on disk and SiteOrigin Studio’s version are kept under Saved copies.
                       </span>
                     </div>
                   </Disclosure>

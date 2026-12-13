@@ -485,7 +485,7 @@ describe('the analytics services', () => {
         .filter((d) => d.code === 'INTEGRATION_INVALID')
         .map((d) => [d.site, d.message])
     ).toEqual([
-      ['integrations.ummami', expect.stringMatching(/^“ummami” is not an integration Builder has/)],
+      ['integrations.ummami', expect.stringMatching(/^“ummami” is not an integration SiteOrigin Studio has/)],
       ['integrations.umami', expect.stringMatching(/“hots” is not one of its settings \(websiteId, host, script, collector\)/)]
     ]);
   });

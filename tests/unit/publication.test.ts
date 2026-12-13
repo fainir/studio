@@ -141,8 +141,8 @@ describe('the publication history', () => {
     expect(await repo.resolveRef(PUBLISH_BRANCH)).toBe(second.commit);
     const commit = await repo.readCommit(second.commit);
     // No author given: the app, as both.
-    expect(commit.author).toMatchObject({ name: 'SiteOrigin Builder', email: 'publish@siteorigin.invalid', timezoneOffset: 0 });
-    expect(commit.committer).toMatchObject({ name: 'SiteOrigin Builder', email: 'publish@siteorigin.invalid', timezoneOffset: 0 });
+    expect(commit.author).toMatchObject({ name: 'SiteOrigin Studio', email: 'publish@siteorigin.invalid', timezoneOffset: 0 });
+    expect(commit.committer).toMatchObject({ name: 'SiteOrigin Studio', email: 'publish@siteorigin.invalid', timezoneOffset: 0 });
     expect(new TextDecoder().decode(await repo.readBlob(second.commit, 'index.html'))).toBe('two');
     // The website as it was when the branch was read, while another publication moved it since: not said to be the last.
     await expect(commitPublication(repo, [file('index.html', 'one')], last)).rejects.toMatchObject({ code: 'conflict' });
@@ -171,7 +171,7 @@ describe('the publication history', () => {
     const c = await repo.readCommit(first.commit);
     expect(c.author).toEqual({ name: 'Jane Citizen', email: 'jane@example.com', timestamp: 1_790_000_000, timezoneOffset: 0 });
     expect(c.committer).toEqual({
-      name: 'SiteOrigin Builder',
+      name: 'SiteOrigin Studio',
       email: 'publish@siteorigin.invalid',
       timestamp: 1_790_000_000,
       timezoneOffset: 0

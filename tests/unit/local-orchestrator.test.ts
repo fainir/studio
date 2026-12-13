@@ -2173,7 +2173,7 @@ describe('a model fine-tuned for Builder (#3862)', () => {
       expect(full.system).toContain(text);
       expect(lean.system).not.toContain(text);
     }
-    expect(lean.system).toMatch(/^You are SiteOrigin Builder's assistant\./);
+    expect(lean.system).toMatch(/^You are SiteOrigin Studio's assistant\./);
     expect(lean.system).toContain('allowedScope');
     expect(lean.system).not.toMatch(/Content mode|locked: true|read-only/);
     expect(lean.system).toContain('When the user asks only for advice or ideas, give them in chat and change nothing.');
@@ -2232,7 +2232,7 @@ describe('a model fine-tuned for Builder (#3862)', () => {
     expect(at).toBeGreaterThan(0);
     const base = system.slice(0, system.lastIndexOf('\n\n', at));
     const signatures = system.slice(base.length);
-    expect(base).toMatch(/^You are SiteOrigin Builder's assistant\./);
+    expect(base).toMatch(/^You are SiteOrigin Studio's assistant\./);
     expect(estimateTokens(base)).toBeLessThanOrEqual(256);
     expect(signatures).toMatch(/- upsert_page_with_sections /);
     for (const text of GENERIC) expect(system).not.toContain(text);
@@ -2267,7 +2267,7 @@ describe('a model fine-tuned for Builder (#3862)', () => {
     const { system } = await pageRun({ toolMode: 'native', contextWindow: 32_768 }, minimal, undefined, 'ask');
     const { system: general } = await pageRun({ toolMode: 'native', contextWindow: 32_768 }, {}, undefined, 'ask');
     expect(estimateTokens(system)).toBeLessThan(estimateTokens(general) / 2);
-    expect(system).toMatch(/^You are SiteOrigin Builder's assistant\./);
+    expect(system).toMatch(/^You are SiteOrigin Studio's assistant\./);
     expect(system).toContain('This is a read-only question');
     expect(system).toMatch(/compatible server/);
     expect(system).not.toContain('Finish with one or two plain sentences');

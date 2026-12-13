@@ -568,7 +568,7 @@ export class EditingCoordinator {
   /** The package of the component `definitionId` as `state` has it, read from the project in `dir` (#3475), or why not. */
   private async captureComponent(dir: string, state: ProjectState, definitionId: string): Promise<ComponentCapture> {
     try {
-      const { text, links } = await packComponent(dir, state, definitionId, `SiteOrigin Builder ${app.getVersion()}`);
+      const { text, links } = await packComponent(dir, state, definitionId, `SiteOrigin Studio ${app.getVersion()}`);
       // Held as an import reads a package file: what lands is what a file of it would land.
       const pkg = decodeComponentPackage(text);
       return { ok: true, pkg, links, collections: collectionsRead(state, pkg.definitions, pkg.rootId) };

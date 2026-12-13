@@ -292,24 +292,24 @@ describe('project CLI: golden envelopes and exit codes', () => {
     [
       'a theme the CLI has no release of',
       () => ({ id: 'studio', version: '1.2.3', digest: 'a'.repeat(64), site: 'studio' }),
-      'This project uses the theme "studio" 1.2.3, so the siteorigin CLI cannot check or change it. It is not installed in SiteOrigin Builder. Install 1.2.3 or a newer release of "studio" in SiteOrigin Builder, or name a folder that holds it with --themes-dir <folder>, and run the command again.'
+      'This project uses the theme "studio" 1.2.3, so the siteorigin CLI cannot check or change it. It is not installed in SiteOrigin Studio. Install 1.2.3 or a newer release of "studio" in SiteOrigin Studio, or name a folder that holds it with --themes-dir <folder>, and run the command again.'
     ],
     [
       'a theme the CLI has no release of, with no copy recorded',
       () => ({ id: 'studio', version: '1.2.3', site: 'studio' }),
       // Installing it would not open it (#5459): the CLI never says to.
-      'This project uses the theme "studio" 1.2.3, so the siteorigin CLI cannot check or change it. Its theme lock does not record a release of the theme by its version and digest, so no installed release opens it: open the project in the copy of SiteOrigin Builder it was made with.'
+      'This project uses the theme "studio" 1.2.3, so the siteorigin CLI cannot check or change it. Its theme lock does not record a release of the theme by its version and digest, so no installed release opens it: open the project in the copy of SiteOrigin Studio it was made with.'
     ],
     [
       'an installed theme with the ID of one the app ships',
       () => ({ id: 'foundation-alt', version: '0.1.0', digest: 'b'.repeat(64), site: 'foundation-alt' }),
-      'this copy of SiteOrigin Builder has its own release with that ID, which is a different design.'
+      'this copy of SiteOrigin Studio has its own release with that ID, which is a different design.'
     ],
     [
       // Another copy of the release the app's own signed one is (#5459): neither is another design.
       'another copy of a release the app ships signed',
       (s: ProjectState) => ({ id: s.site.themeId, version: s.themeLock.theme.version, digest: 'b'.repeat(64), site: s.site.themeId }),
-      'This project uses the theme "foundation" 0.1.0, but the release with that version this copy of SiteOrigin Builder has is a different copy.'
+      'This project uses the theme "foundation" 0.1.0, but the release with that version this copy of SiteOrigin Studio has is a different copy.'
     ]
   ])('names the theme the CLI cannot load (%s): exit 3, for doctor and for a plan', async (_what, lockOf, wording) => {
     const { dir, state } = project();
@@ -1212,7 +1212,7 @@ describe('project CLI: installed themes (#5059)', () => {
         code: 'THEME_UNAVAILABLE',
         message: expect.stringMatching(
           new RegExp(
-            `^This project uses the theme "studio" 1\\.0\\.0, so the siteorigin CLI cannot check or change it\\. The release in ${release.dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} could not be loaded: .*does not trust.* Install 1\\.0\\.0 or a newer release of "studio" in SiteOrigin Builder, or name a folder that holds it with --themes-dir <folder>, and run the command again\\.$`
+            `^This project uses the theme "studio" 1\\.0\\.0, so the siteorigin CLI cannot check or change it\\. The release in ${release.dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} could not be loaded: .*does not trust.* Install 1\\.0\\.0 or a newer release of "studio" in SiteOrigin Studio, or name a folder that holds it with --themes-dir <folder>, and run the command again\\.$`
           )
         )
       }
@@ -1232,14 +1232,14 @@ describe('project CLI: installed themes (#5059)', () => {
       const absent = await cli(['doctor', '--project', dir], '', reading(userData));
       expect(absent.code).toBe(EXIT.INVALID_PROJECT);
       expect(absent.out).toContain(
-        'This project uses the theme "studio" 1.0.0, so the siteorigin CLI cannot check or change it. It is not installed in SiteOrigin Builder. Install 1.0.0 or a newer release of "studio" in SiteOrigin Builder, or name a folder that holds it with --themes-dir <folder>, and run the command again.'
+        'This project uses the theme "studio" 1.0.0, so the siteorigin CLI cannot check or change it. It is not installed in SiteOrigin Studio. Install 1.0.0 or a newer release of "studio" in SiteOrigin Studio, or name a folder that holds it with --themes-dir <folder>, and run the command again.'
       );
       // Set aside by an install of another release that has not finished: the app finishes or undoes it as it starts.
       mkdirSync(join(userData, 'packs', '.old-studio-0123456789ab'));
       const aside = await cli(['doctor', '--project', dir], '', reading(userData));
       expect(aside.code).toBe(EXIT.INVALID_PROJECT);
       expect(aside.out).toContain(
-        'This project uses the theme "studio" 1.0.0, so the siteorigin CLI cannot check or change it. SiteOrigin Builder is part way through installing a release of it, or was stopped while it did: open SiteOrigin Builder, which finishes or undoes that install, and run the command again.'
+        'This project uses the theme "studio" 1.0.0, so the siteorigin CLI cannot check or change it. SiteOrigin Studio is part way through installing a release of it, or was stopped while it did: open SiteOrigin Studio, which finishes or undoes that install, and run the command again.'
       );
       rmSync(join(userData, 'packs', '.old-studio-0123456789ab'), { recursive: true });
       const named = await cli(['doctor', '--project', dir, '--themes-dir', userData, '--json'], '', reading(userData));

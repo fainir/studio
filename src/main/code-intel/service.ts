@@ -3,7 +3,7 @@
  *
  * The project is read, never run: its `tsconfig.json` (or `jsconfig.json`) and what that extends are read as JSON, its
  * files and installed packages' declarations as text, and nothing it installed is loaded. The TypeScript that answers is
- * the one passed in, SiteOrigin Builder's own, with its own standard library: a `plugins` list in the project's options
+ * the one passed in, SiteOrigin Studio's own, with its own standard library: a `plugins` list in the project's options
  * is dropped (only TypeScript's own server loads plugins, and this is not it), and so is `libReplacement`, which would
  * take the standard library from the project's packages instead. Files are read, and folders listed, only inside the
  * project, the folder its packages are installed in, and the standard library's, wherever links lead: each path is

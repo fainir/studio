@@ -188,7 +188,7 @@ export async function extractSiteZip(
     if (links) skipped.push(`${plural(links, 'link', 'links')} in the ZIP file: links are not followed.`);
     if (locked.length)
       skipped.push(
-        `${plural(locked.length, 'file', 'files')} in the ZIP file that can’t be read, protected by a password or compressed in a way SiteOrigin Builder can’t read (${named(locked)}).`
+        `${plural(locked.length, 'file', 'files')} in the ZIP file that can’t be read, protected by a password or compressed in a way SiteOrigin Studio can’t read (${named(locked)}).`
       );
     if (tooLarge.length)
       skipped.push(

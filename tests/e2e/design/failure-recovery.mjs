@@ -38,7 +38,7 @@ import { AppMark } from ${src('src/renderer/src/components/AppMark')};
 import * as recovery from ${src('src/main/recovery-page')};
 import * as mainErrors from ${src('src/main/main-errors')};
 
-window.builder = { app: { openExternal: async (url) => { window.opened = url; }, buildDetails: async () => 'SiteOrigin Builder 0.1.0', showThemesFolder: async () => {}, quit: async () => {} } };
+window.builder = { app: { openExternal: async (url) => { window.opened = url; }, buildDetails: async () => 'SiteOrigin Studio 0.1.0', showThemesFolder: async () => {}, quit: async () => {} } };
 window.__mods = { failure, startup, recovery, mainErrors, AppMark };
 const root = createRoot(document.getElementById('root'));
 window.renderNode = (node) => flushSync(() => root.render(node));

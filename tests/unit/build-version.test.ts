@@ -129,7 +129,7 @@ describe('the version a build of the starter is named', () => {
     };
     const none = await name({});
     const one = await name({ PUBLIC_MAP_KEY: 'pk_1' });
-    // A static website built by SiteOrigin Builder has them built in from its environment, .env being on another computer.
+    // A static website built by SiteOrigin Studio has them built in from its environment, .env being on another computer.
     expect(one).not.toBe(none);
     expect(await name({ PUBLIC_MAP_KEY: 'pk_2' })).not.toBe(one);
     expect(await name({ PUBLIC_MAP_KEY: 'pk_1' })).toBe(one);

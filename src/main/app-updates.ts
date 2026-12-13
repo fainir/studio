@@ -156,7 +156,7 @@ export function updateErrorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   // Squirrel.Mac cannot replace an app run from the disk image or from a folder macOS keeps it apart in (translocation).
   if (/read-only volume|translocat/i.test(text))
-    return 'Move SiteOrigin Builder to your Applications folder, open it from there, and check for updates again.';
+    return 'Move SiteOrigin Studio to your Applications folder, open it from there, and check for updates again.';
   const first = text.split('\n')[0]?.trim() ?? '';
   return first.length > 300 ? `${first.slice(0, 299)}…` : first || 'Unknown error';
 }
@@ -592,7 +592,7 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
         const installAppImage = options.installAppImage;
         const file = downloaded;
         if (!file || !installAppImage) {
-          finish(new Error('This copy of SiteOrigin Builder cannot update itself.'));
+          finish(new Error('This copy of SiteOrigin Studio cannot update itself.'));
           return;
         }
         const ours = new AbortController();

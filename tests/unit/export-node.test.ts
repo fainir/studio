@@ -409,7 +409,7 @@ describe('a Node.js server in Maintenance (#2617)', () => {
     const r = await c.buildStaticTo(dest);
     expect(r).toMatchObject({
       ok: false,
-      message: expect.stringContaining('Maintenance is on, but the website’s Node.js server is not built as SiteOrigin Builder expects')
+      message: expect.stringContaining('Maintenance is on, but the website’s Node.js server is not built as SiteOrigin Studio expects')
     });
     expect(existsSync(dest)).toBe(false);
   });
@@ -453,7 +453,7 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     // Its README and the export say where the password comes from and how to change it.
     expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('## Password');
     expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain(
-      'To change the password, set a new one in SiteOrigin Builder and export the site again'
+      'To change the password, set a new one in SiteOrigin Studio and export the site again'
     );
     expect(r.hosting).toContain('siteorigin-password.json');
     const { serveBuilt } = await import('../../src/runtime/serve-built');
@@ -606,7 +606,7 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     expect(await c.buildStaticTo(dest)).toMatchObject({
       ok: false,
       message: expect.stringContaining(
-        'Password protected is on, but the website’s Node.js server is not built as SiteOrigin Builder expects'
+        'Password protected is on, but the website’s Node.js server is not built as SiteOrigin Studio expects'
       )
     });
     expect(existsSync(dest)).toBe(false);

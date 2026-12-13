@@ -13,7 +13,7 @@ import { ProjectFormatError } from './documents';
 export const LOCK_HEARTBEAT_MS = 30_000;
 export const LOCK_STALE_MS = 2 * 60_000;
 
-/** The project is open in another live SiteOrigin Builder (on this or another computer). */
+/** The project is open in another live SiteOrigin Studio (on this or another computer). */
 export class ProjectLockedError extends ProjectFormatError {
   constructor(
     message: string,

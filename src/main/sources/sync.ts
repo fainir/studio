@@ -584,7 +584,7 @@ export function readSecretNames(state: Pick<ProjectState, 'sources'>, source: So
 
 /** Why a source whose settings were changed outside the app does not sign in with the user's secrets. */
 export const unapprovedMessage = (source: SourceDoc) =>
-  `“${source.name}” was changed outside SiteOrigin Builder since it was last saved here, so it does not sign in with your secrets. Open its settings, test them and save them again.`;
+  `“${source.name}” was changed outside SiteOrigin Studio since it was last saved here, so it does not sign in with your secrets. Open its settings, test them and save them again.`;
 
 /** What a source has, as its kind of source reads it, before any mapping or converter puts it in shape. */
 export type SourceInspection = { ok: true; raw: unknown[]; total: number } | { ok: false; code?: string; message: string };

@@ -47,7 +47,7 @@ const TRUST_LONG = {
 // The main process's own messages for these failures (src/main/controller.ts).
 const CREATE_ERROR = '/Users/alex/Websites/harbour-lane-studio already exists and is not empty. Choose another name or folder.';
 const NO_PERMISSION =
-  'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
+  'SiteOrigin Studio does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
 
 // The renderer's seam: every channel it reads for this flow answers from a fixture the script controls.
 await app.evaluate(({ ipcMain }) => {

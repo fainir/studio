@@ -70,7 +70,7 @@ export function createAppDownloads(options: Options) {
     },
     async run(item: AppDownload, remove = false): Promise<DownloadResult> {
       const key = downloadKey(item);
-      if (options.quitting()) return { ok: false, message: 'SiteOrigin Builder is quitting.' };
+      if (options.quitting()) return { ok: false, message: 'SiteOrigin Studio is quitting.' };
       if (jobs.has(key)) return { ok: false, message: 'This download is already in progress.' };
       const stop = new AbortController();
       const done = perform(item, stop.signal, remove)

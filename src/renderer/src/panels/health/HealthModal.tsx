@@ -616,14 +616,14 @@ export function HealthModal() {
             setStatus(`${deleted?.name ?? 'The component'} is back.`);
           }
         });
-      else if (deleted && choice === 'restore') setStatus(`${subject} is back, with the code SiteOrigin Builder last loaded.`);
+      else if (deleted && choice === 'restore') setStatus(`${subject} is back, with the code SiteOrigin Studio last loaded.`);
       else if (choice === 'merge')
         setStatus(`${subject} now uses the merged version.${keptAs(r.saved ?? [])}`, { saved: r.saved?.length ? path : null });
       else
         setStatus(
           `${subject} ${
             choice !== 'keep'
-              ? 'uses SiteOrigin Builder’s version again.'
+              ? 'uses SiteOrigin Studio’s version again.'
               : diskDeleted && !held?.builderMissing
                 ? 'stays deleted.'
                 : 'now uses the file on disk.'
@@ -730,7 +730,7 @@ export function HealthModal() {
   const unlock = async () => {
     const ok = await confirmDialog({
       title: 'Unlock this project?',
-      body: 'Only unlock it once the other copy of SiteOrigin Builder has closed this project.',
+      body: 'Only unlock it once the other copy of SiteOrigin Studio has closed this project.',
       details: [
         { kind: 'risk', text: 'If both copies stay open, each can overwrite the other’s changes.' },
         { kind: 'keep', text: 'Unlocking deletes nothing.' }

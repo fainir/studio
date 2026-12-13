@@ -49,7 +49,7 @@ export function FormToolFields({
     : node.props;
   const unsendable = unchanged ? formUnsendable(def, props, state.site) : undefined;
   const status = !unchanged
-    ? 'This form’s code is not the theme’s form as Builder knows it (an edited copy, or one from the earliest versions), so it declares no tool.'
+    ? 'This form’s code is not the theme’s form as SiteOrigin Studio knows it (an edited copy, or one from the earliest versions), so it declares no tool.'
     : unsendable
       ? `Agents are offered “${name}” only once the form can send, and ${unsendable}.`
       : `Agents see “${name}” while the form can send, numbered when a form in the page’s sections, header or footer has it already (search_site is the site search’s); a form inside a component or a content area adds its own ID instead.`;

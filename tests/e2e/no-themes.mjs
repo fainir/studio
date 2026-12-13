@@ -56,7 +56,7 @@ for (const tab of tabs) {
 }
 await settings.getByRole('tab', { name: 'Themes' }).click();
 await settings.getByText('No themes are installed yet.', { exact: false }).waitFor();
-assert.equal(await settings.getByText('Comes with SiteOrigin Builder').count(), 0, 'no theme is said to come with the app');
+assert.equal(await settings.getByText('Comes with SiteOrigin Studio').count(), 0, 'no theme is said to come with the app');
 assert.equal(await settings.getByText('Available themes').count(), 0, 'the theme catalog’s themes are not listed in Settings');
 
 step('the first Settings dialog returns focus to its opener after loading its panels');

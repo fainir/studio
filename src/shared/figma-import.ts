@@ -675,7 +675,7 @@ export function figmaImportOps(json: unknown, at: FigmaPlace, from: FigmaSource 
 
   const rootId = walk(frame.node, at, 1, false);
   if (refusal) return { ok: false, message: refusal };
-  if (!rootId) return { ok: false, message: 'That frame holds nothing Builder can edit yet.' };
+  if (!rootId) return { ok: false, message: 'That frame holds nothing SiteOrigin Studio can edit yet.' };
   return {
     ok: true,
     ops,
@@ -716,7 +716,7 @@ const FILL_KINDS: Array<[FigmaFillKind, (names: string) => string]> = [
   ['pattern', (names) => `pattern fills on ${names}`],
   ['translucent', (names) => `see-through image fills on ${names}`],
   ['text', (names) => `image fills on the text ${names}`],
-  ['other', (names) => `fills Builder can’t show yet on ${names}`],
+  ['other', (names) => `fills SiteOrigin Studio can’t show yet on ${names}`],
   ['extra', (names) => `extra fills on ${names}`]
 ];
 
@@ -733,7 +733,7 @@ export function figmaFeedback(imp: Extract<FigmaImport, { ok: true }>): string {
     }
     const parts = [...byWhy].map(([why, names]) => `${namesIn(names)} (${why})`);
     lines.push(
-      `Left out ${notes.skipped.length === 1 ? 'a layer' : `${notes.skipped.length} layers`} Builder can’t edit yet: ${parts.join('; ')}.`
+      `Left out ${notes.skipped.length === 1 ? 'a layer' : `${notes.skipped.length} layers`} SiteOrigin Studio can’t edit yet: ${parts.join('; ')}.`
     );
   }
   if (notes.stacked.length)

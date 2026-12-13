@@ -2,7 +2,7 @@
  * Library files only drafts use, held out of an exported editable project's `static/` (#1450): a plain build of the
  * handoff serves `static/` as it is, so a draft's picture or document left there would be published while the draft
  * itself is not. The export moves them to `siteorigin/draft-assets/`, at the same paths below it as below
- * `static/assets/`, and the project's first writable opening in SiteOrigin Builder puts them back.
+ * `static/assets/`, and the project's first writable opening in SiteOrigin Studio puts them back.
  */
 import { promises as fs, constants as fsConstants } from 'node:fs';
 import { dirname, join, posix } from 'node:path';

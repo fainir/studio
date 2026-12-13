@@ -131,7 +131,7 @@ describe.skipIf(!browserInstalled)('Saved versions and Git (#4218)', { timeout: 
   it('says where new saves go while snapshots are on, and leads to the setting', async () => {
     await open(true, []);
     expect(await note().innerText()).toContain(
-      'Git snapshots is on: versions you save go into SiteOrigin Builder’s own Git history inside this project, not the project’s .git.'
+      'Git snapshots is on: versions you save go into SiteOrigin Studio’s own Git history inside this project, not the project’s .git.'
     );
     await note().getByRole('button', { name: 'Git snapshots setting' }).click();
     expect(await page.evaluate('window.__modal()')).toEqual(SETTING);

@@ -161,7 +161,7 @@ describe('a published release, taken from the release build (#5064)', () => {
             ? { ...e, data: Buffer.from(signPackManifest(manifest, newPackKeyPair().privateKey, 'stranger')) }
             : e
         ),
-        /which this version of SiteOrigin Builder does not trust/
+        /which this version of SiteOrigin Studio does not trust/
       ],
       [
         'a forged signature',

@@ -460,7 +460,7 @@ export type HostingSignInFeature = (typeof HOSTING_SIGNIN_FEATURES)[number];
 export const isHostingSignInFeature = (v: unknown): v is HostingSignInFeature =>
   typeof v === 'string' && (HOSTING_SIGNIN_FEATURES as readonly string[]).includes(v);
 
-/** What each feature lets SiteOrigin Builder do, worded to follow "allow SiteOrigin Builder to". */
+/** What each feature lets SiteOrigin Studio do, worded to follow "allow SiteOrigin Studio to". */
 export const HOSTING_SIGNIN_FEATURE_DOING: Readonly<Record<HostingSignInFeature, string>> = {
   pages: 'publish to Cloudflare Pages',
   workers: 'publish to Cloudflare Workers',
@@ -509,7 +509,7 @@ export const NETLIFY_AUTHORIZED_APPS_URL = 'https://app.netlify.com/user/applica
 export const CLOUDFLARE_CONNECTED_APPS_URL = 'https://dash.cloudflare.com/profile/access-management/authorization';
 /** What the author is told before signing in to Netlify through the browser: its OAuth tokens have no scopes (#2633). */
 export const NETLIFY_SIGNIN_NOTICE =
-  'Signing in gives SiteOrigin Builder access to your whole Netlify account, not only the sites you publish, until you remove the app from your authorized applications in Netlify.';
+  'Signing in gives SiteOrigin Studio access to your whole Netlify account, not only the sites you publish, until you remove the app from your authorized applications in Netlify.';
 
 /**
  * The Cloudflare permissions publishing needs, as the dashboard's prefilled API-token page names them: reading the
@@ -533,7 +533,7 @@ export const CLOUDFLARE_TOKEN_PERMISSIONS = [
  * Cloudflare's API-token page with a token for publishing filled in, for every account and zone (#2632): the way to
  * connect Cloudflare when browser sign-in is off, or the loopback ports it comes back to are all taken.
  */
-export const CLOUDFLARE_TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(CLOUDFLARE_TOKEN_PERMISSIONS), accountId: '*', zoneId: 'all', name: 'SiteOrigin Builder' }).toString()}`;
+export const CLOUDFLARE_TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams({ permissionGroupKeys: JSON.stringify(CLOUDFLARE_TOKEN_PERMISSIONS), accountId: '*', zoneId: 'all', name: 'SiteOrigin Studio' }).toString()}`;
 
 /** The account `connectionId` names among `connection`'s, or undefined when it is no longer connected. */
 export const connectedAccount = (
@@ -868,7 +868,7 @@ export const webServerSiteName = (f: Pick<WebServerFolder, 'publicUrl'>): string
 /** The kinds of record that send a name to an address, and so are replaced by the one a domain needs (#3327). */
 export type HostingReplacedDnsType = 'A' | 'AAAA' | 'CNAME';
 
-/** A DNS record SiteOrigin Builder replaced, as it was: enough to make it again. */
+/** A DNS record SiteOrigin Studio replaced, as it was: enough to make it again. */
 export interface HostingReplacedDnsRecord {
   type: HostingReplacedDnsType;
   /** Exactly what it held: an IPv4 or IPv6 address, or a host name. */
@@ -1818,7 +1818,7 @@ export type HostingDomainResult =
   | HostingDomainConflictFailure;
 
 /**
- * Whether removing a domain takes something SiteOrigin Builder made with it (#3326), read before the author confirms:
+ * Whether removing a domain takes something SiteOrigin Studio made with it (#3326), read before the author confirms:
  * `made`, it is there, and goes with the domain; `kept`, there is none (its DNS is kept elsewhere, or what is there is
  * someone else's), so the DNS stays as it is; `unknown`, the host did not say.
  */
@@ -1837,7 +1837,7 @@ export type HostingDomainDnsResult =
   { ok: true; dns: HostingDomainDns; restore?: HostingDnsRecordInWay[]; confirm?: string } | HostingFailure;
 
 /**
- * What removing a domain came to. `left`: the domain is off the target, but the DNS record SiteOrigin Builder made for it
+ * What removing a domain came to. `left`: the domain is off the target, but the DNS record SiteOrigin Studio made for it
  * is still there, or could not be looked for: which record, why, and what the author does about it.
  */
 export type HostingRemoveDomainResult = { ok: true; left?: string } | HostingFailure;

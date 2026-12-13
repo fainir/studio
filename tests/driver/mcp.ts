@@ -56,7 +56,7 @@ export const METHOD_NOT_FOUND = -32601;
 export const INVALID_PARAMS = -32602;
 
 const INSTRUCTIONS = [
-  'Drives a disposable, headless copy of the SiteOrigin Builder desktop app, as a person would, for testing it.',
+  'Drives a disposable, headless copy of the SiteOrigin Studio desktop app, as a person would, for testing it.',
   'Start with session_start (the Welcome screen by default), look with ui_snapshot, ui_locate and ui_waitFor, act with the ui_* tools on the refs those observations give, and end with session_close.',
   "A ref goes stale when what it named changes (STALE_REF): observe again for a fresh one. Every failure is the driver's error { code, message, retryable, details }; details.hint often says what to do next.",
   "Kinds: observe only reads; act does what a person could, with real input; fixture prepares state no person made through the UI (choosers' answers, sample files); session manages the run.",
@@ -431,7 +431,7 @@ export class McpServer {
     return ok(id, {
       protocolVersion: version,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: SERVER_NAME, title: 'SiteOrigin Builder test driver', version: this.opts.version ?? '0.0.0' },
+      serverInfo: { name: SERVER_NAME, title: 'SiteOrigin Studio test driver', version: this.opts.version ?? '0.0.0' },
       instructions: INSTRUCTIONS
     });
   }

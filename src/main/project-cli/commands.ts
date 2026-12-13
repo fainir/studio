@@ -137,7 +137,7 @@ const operationTypes = Object.keys(OPERATION_SCHEMAS).sort() as OperationType[];
 export const COMMANDS: CommandSpec[] = [
   command({
     name: 'doctor',
-    summary: "Check the project's documents as SiteOrigin Builder does. Exits 3 when any check finds an error.",
+    summary: "Check the project's documents as SiteOrigin Studio does. Exits 3 when any check finds an error.",
     access: 'read',
     args: z.object({ project }),
     run: async (args) => {

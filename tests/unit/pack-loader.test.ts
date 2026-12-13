@@ -3012,13 +3012,13 @@ describe('first-party releases (#4981)', () => {
       {
         dir: join(themes, 'foundation'),
         packId: 'foundation',
-        reason: 'The release of "foundation" committed to this copy of SiteOrigin Builder is used in its place.'
+        reason: 'The release of "foundation" committed to this copy of SiteOrigin Studio is used in its place.'
       }
     ]);
     // Not installed again there, since it would never load; where nothing takes its place, installed over itself, then removed.
     expect(await installPackFile(file, themes, new Set(), { committed: checkout.committed })).toMatchObject({
       ok: false,
-      message: expect.stringMatching(/committed to this copy of SiteOrigin Builder is used in place of an installed one/)
+      message: expect.stringMatching(/committed to this copy of SiteOrigin Studio is used in place of an installed one/)
     });
     const installedVersion = (id: string) => reloaded.packs.find((p) => p.pack.id === id)?.pack.version;
     expect(await installPackFile(file, themes, new Set(), { installedVersion })).toMatchObject({
@@ -3050,10 +3050,10 @@ describe('first-party releases (#4981)', () => {
     const unknown = await sopack(dir, 'foundation', join(tmp(), 'foundation.sopack'));
     expect(await installPackFile(unknown, tmp(), new Set(codeOf(dir)))).toMatchObject({
       ok: false,
-      message: expect.stringMatching(/"other-key", which this version of SiteOrigin Builder does not trust/)
+      message: expect.stringMatching(/"other-key", which this version of SiteOrigin Studio does not trust/)
     });
     expect((await loadPacks([user(src)])).refused).toEqual([
-      { dir, reason: expect.stringMatching(/"other-key", which this version of SiteOrigin Builder does not trust/) }
+      { dir, reason: expect.stringMatching(/"other-key", which this version of SiteOrigin Studio does not trust/) }
     ]);
     // A key this app does not trust under the ID of one it does.
     sign(dir, 'test-key', other.privateKey);

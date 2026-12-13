@@ -445,9 +445,9 @@ function renderNotices({ packages, fonts }) {
   }
   const list = [...merged.values()].sort((a, b) => compare(a.pkg.name, b.pkg.name) || compare(a.pkg.version, b.pkg.version));
   const lines = [
-    'SiteOrigin Builder: third-party notices',
+    'SiteOrigin Studio: third-party notices',
     '',
-    'SiteOrigin Builder is licensed under the Apache License, Version 2.0: see LICENSE.txt beside this file.',
+    'SiteOrigin Studio is licensed under the Apache License, Version 2.0: see LICENSE.txt beside this file.',
     'It includes the software and fonts below, each under its own licence, whose notices follow in full.',
     "Electron's and Chromium's licences ship with the app as LICENSE.electron.txt and LICENSES.chromium.html.",
     '',

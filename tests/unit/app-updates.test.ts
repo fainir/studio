@@ -623,7 +623,7 @@ describe('in-app updates (#3870)', () => {
     expect(native.listenerCount('update-not-available')).toBe(0);
     expect(updates.state()).toEqual({ stage: 'idle' });
     expect(prompts.failed).toHaveBeenLastCalledWith(
-      'Move SiteOrigin Builder to your Applications folder, open it from there, and check for updates again.'
+      'Move SiteOrigin Studio to your Applications folder, open it from there, and check for updates again.'
     );
     // Nothing of that wait is left: no listener, and only the next background check's timer.
     expect(native.listenerCount('update-downloaded') + native.listenerCount('error')).toBe(0);
@@ -746,7 +746,7 @@ describe('in-app updates (#3870)', () => {
     const unsupported = await ready({ platform: 'linux' });
     const failedToo = vi.fn();
     unsupported.updates.install(failedToo);
-    expect(failedToo).toHaveBeenCalledWith('This copy of SiteOrigin Builder cannot update itself.');
+    expect(failedToo).toHaveBeenCalledWith('This copy of SiteOrigin Studio cannot update itself.');
     expect(unsupported.updates.holdsQuit()).toBe(false);
 
     // Nor can a download that named no file.
@@ -761,7 +761,7 @@ describe('in-app updates (#3870)', () => {
     const failedUnnamed = vi.fn();
     unnamed.updates.install(failedUnnamed);
     await flush();
-    expect(failedUnnamed).toHaveBeenCalledWith('This copy of SiteOrigin Builder cannot update itself.');
+    expect(failedUnnamed).toHaveBeenCalledWith('This copy of SiteOrigin Studio cannot update itself.');
     expect(unnamedInstall).not.toHaveBeenCalled();
     expect(unnamed.updates.holdsQuit()).toBe(false);
     expect(unnamed.time.pending()).toEqual([]);

@@ -361,7 +361,7 @@ try {
   await eventually(async () =>
     assert.match(
       await nf.getByRole('alert').innerText(),
-      /Sam Browser: Signed out of Netlify here, but the access is still live at Netlify.*remove SiteOrigin Builder from your authorized applications in Netlify/
+      /Sam Browser: Signed out of Netlify here, but the access is still live at Netlify.*remove SiteOrigin Studio from your authorized applications in Netlify/
     )
   );
   // The way there: handed to the browser only when asked, and recorded rather than opened.

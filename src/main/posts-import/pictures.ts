@@ -193,7 +193,7 @@ function memberProblem(archive: ZipArchive, m: ZipMember): string | null {
   if (!archive.unreadable(m)) return null;
   if (m.encrypted) return `it is protected by a password ${inArchive(archive)}, so it can’t be read`;
   if (m.special) return `it is a link ${inArchive(archive)}, which is never read`;
-  return `it is kept ${inArchive(archive)} in a way SiteOrigin Builder can’t read`;
+  return `it is kept ${inArchive(archive)} in a way SiteOrigin Studio can’t read`;
 }
 
 /**

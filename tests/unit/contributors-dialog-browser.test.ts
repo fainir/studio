@@ -297,7 +297,7 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     expect(await deploy.count()).toBe(0);
     await p.getByRole('radio', { name: 'Auto-accept' }).click();
     await deploy.click();
-    expect(await p.getByRole('dialog').innerText()).toContain('While Builder is closed');
+    expect(await p.getByRole('dialog').innerText()).toContain('While SiteOrigin Studio is closed');
 
     await p.getByLabel('What they can write').selectOption({ label: 'The copy of About, field by field' });
     // A new page's title typed and not yet added is one of them all the same.

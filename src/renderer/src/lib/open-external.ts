@@ -20,7 +20,7 @@ export function confirmOpenExternal(link: ExternalLink): void {
         : {
             title: 'Open this link in your browser?',
             confirmLabel: 'Open in browser',
-            body: 'It opens in your web browser, outside SiteOrigin Builder.'
+            body: 'It opens in your web browser, outside SiteOrigin Studio.'
           };
   void confirmDialog({ ...ask, subject: link.target, subjectKind: link.kind, icon: link.kind }).then(
     (ok) => ok === true && void api.app.openExternal(link.href)

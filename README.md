@@ -2,7 +2,7 @@
   <img src="build/icon.png" width="80" height="80" alt="">
 </p>
 
-<h1 align="center">SiteOrigin Builder</h1>
+<h1 align="center">SiteOrigin Studio</h1>
 
 <p align="center">
   <strong>Websites you own, built visually.</strong>
@@ -10,7 +10,7 @@
 
 <p align="center">
   A free, open-source desktop app for designing, writing and publishing websites, from the makers of <a href="https://siteorigin.com/page-builder/">Page Builder by SiteOrigin</a>.<br>
-  Every site is a plain SvelteKit project in a folder you own: no account, no lock-in, no Builder code in the published site.
+  Every site is a plain SvelteKit project in a folder you own: no account, no lock-in, no SiteOrigin Studio code in the published site.
 </p>
 
 <p align="center">
@@ -29,12 +29,12 @@
 </p>
 
 <p align="center">
-  <img src="https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/2026-12-07/readme/editor.webp" width="100%" alt="SiteOrigin Builder editing the home page of Ember & Clay, a pottery studio. The hero section is selected on the canvas, highlighted in the Layers tree on the left and open in the Inspector on the right, with its eyebrow, heading and supporting text">
+  <img src="https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/2026-12-07/readme/editor.webp" width="100%" alt="SiteOrigin Studio editing the home page of Ember & Clay, a pottery studio. The hero section is selected on the canvas, highlighted in the Layers tree on the left and open in the Inspector on the right, with its eyebrow, heading and supporting text">
 </p>
 
 <p align="center"><em>Layers on the left, the live page in the middle, the Inspector on the right. Every screenshot is the real app, editing Ember &amp; Clay, a fictional pottery studio; the AI request, the publish and the live session are staged examples.</em></p>
 
-## Why Builder
+## Why SiteOrigin Studio
 
 - **Edit the page itself.** Click anything on the canvas to change it. No code needed.
 - **Own the result.** An ordinary SvelteKit project you can open, keep in Git and host anywhere.
@@ -45,7 +45,7 @@
 
 ## Try it
 
-Run Builder from source. You need Git and [Node.js](https://nodejs.org/) 24.15 or newer in the 24 line (22.22.2+ and 26+ also work):
+Run SiteOrigin Studio from source. You need Git and [Node.js](https://nodejs.org/) 24.15 or newer in the 24 line (22.22.2+ and 26+ also work):
 
 ```sh
 git clone https://github.com/siteorigin/builder.git
@@ -57,7 +57,7 @@ npm run dev
 Choose **New project**, pick a starter (**Business**, **Studio**, **Journal** or **Blank site**) and click anything to change it. Coming from WordPress? Choose **Start from a WordPress site** instead. When you're ready, **Publish** puts the site online. The AI assistant is optional: connect a provider or a local model in **App settings › AI assistant**.
 
 > [!NOTE]
-> Builder is pre-1.0. It builds and publishes complete sites today, but the project format still changes between versions, and a project made now may need recreating in a later one. Sites you've published or exported are plain SvelteKit and aren't affected. Installers for macOS, Windows and Linux, with automatic updates, arrive with the first release: choose **Watch › Custom › Releases** at the top of this page, or check [Releases](https://github.com/siteorigin/builder/releases), to hear when.
+> SiteOrigin Studio is pre-1.0. It builds and publishes complete sites today, but the project format still changes between versions, and a project made now may need recreating in a later one. Sites you've published or exported are plain SvelteKit and aren't affected. Installers for macOS, Windows and Linux, with automatic updates, arrive with the first release: choose **Watch › Custom › Releases** at the top of this page, or check [Releases](https://github.com/siteorigin/builder/releases), to hear when.
 
 Found a bug or have an idea? [Open an issue](https://github.com/siteorigin/builder/issues/new).
 
@@ -67,7 +67,7 @@ Before a trip, open **App settings › Downloads**. Check the website tools and 
 
 Open existing projects and let each preview load, especially after changing packages. Keep cloud folders downloaded, import any stock photos and sync linked data before leaving.
 
-When the connection drops, Builder shows installed designs first. On a slow connection, choose **On this computer** in the gallery. Find your saved fonts in **Assets › Fonts › Font library › Downloaded**. You can keep editing, previewing and exporting files locally. Reconnect to get more downloads, publish to a web host or join a live session.
+When the connection drops, SiteOrigin Studio shows installed designs first. On a slow connection, choose **On this computer** in the gallery. Find your saved fonts in **Assets › Fonts › Font library › Downloaded**. You can keep editing, previewing and exporting files locally. Reconnect to get more downloads, publish to a web host or join a live session.
 
 ## A tour
 
@@ -77,7 +77,7 @@ When the connection drops, Builder shows installed designs first. On a slow conn
 
 Click an element to select it, and double-click text to type straight onto the page. The **Inspector** shows the controls for whatever you picked, from text, links and images to layout, spacing, typography, motion and appearance. **Layers** shows the page as a tree, and **Insert** and **Components** hold everything you can add.
 
-- **A theme to start from.** Builder downloads its themes from SiteOrigin's theme catalogue when you choose one, starting with Foundation: around 50 sections and blocks, from heroes, galleries and pricing tables to FAQs, forms and blog layouts, plus page layouts, patterns and four style variations. New project shows the catalogue's designs before you download a theme.
+- **A theme to start from.** SiteOrigin Studio downloads its themes from SiteOrigin's theme catalogue when you choose one, starting with Foundation: around 50 sections and blocks, from heroes, galleries and pricing tables to FAQs, forms and blog layouts, plus page layouts, patterns and four style variations. New project shows the catalogue's designs before you download a theme.
 - **Site styles.** Colours, fonts, text styles, buttons, spacing and motion are site-wide tokens. Change the brand colour once and everything that uses it follows, with contrast checked as you go.
 - **Reusable components.** Save a section as a component and edit it everywhere at once, or make one copy unique. Component Studio lays every variant out side by side.
 - **Responsive by default.** One page and one set of styles, with tablet and phone overrides only where you need them.
@@ -105,7 +105,7 @@ Click an element to select it, and double-click text to type straight onto the p
 
 ### Bring your WordPress site
 
-**Start from a WordPress site** brings an existing site's pages, posts, layouts and media into a Builder project.
+**Start from a WordPress site** brings an existing site's pages, posts, layouts and media into a SiteOrigin Studio project.
 
 - **Exports and backups.** A WordPress export (zipped with its uploads or not), a database dump, or a Duplicator or All-in-One WP Migration backup, including encrypted ones and single sites from a multisite.
 - **Layouts become sections.** Page Builder by SiteOrigin, Elementor and block editor layouts turn into sections you can edit.
@@ -114,7 +114,7 @@ Click an element to select it, and double-click text to type straight onto the p
 
 ### Posts, collections and outside data
 
-Builder includes an optional flat-file CMS. A site that doesn't need it stays simple.
+SiteOrigin Studio includes an optional flat-file CMS. A site that doesn't need it stays simple.
 
 - **Posts.** Categories, tags, archives and an RSS feed, with drafts and a writing view of their own.
 - **Collections.** Structured content like classes, team members or projects, each with its own fields and an optional page per entry. Visitors can search, filter and sort them, with no server.
@@ -132,7 +132,7 @@ Builder includes an optional flat-file CMS. A site that doesn't need it stays si
 Ask for something and the assistant reads the page, makes its changes, checks them at desktop and phone widths and tells you what it did. It edits through the same validated operations as the visual editor, so each request lands as one undo step, and **Stop and undo** takes back one that's still running.
 
 - **You set the scope.** A request works on the selected element or the current page, and it asks before changing anything wider.
-- **Builder's tools only.** No shell and no access to your files. It reads a public web page only when you name it.
+- **SiteOrigin Studio's tools only.** No shell and no access to your files. It reads a public web page only when you name it.
 - **Your choice of model.** OpenAI, Anthropic, or a local model through an OpenAI-compatible server, with presets for llama.cpp, Ollama, LM Studio and MLX. With a cloud provider, your request and the page context it needs go to that provider; with a model on your own computer, they stay there.
 - **Ask, don't change.** Switch the composer to **Ask** for answers that change nothing.
 
@@ -166,7 +166,7 @@ The **SEO** workspace lists every page, post and entry and flags those missing a
 Click **Share**, start a live session and send the invite link. It's made for walking a client or a colleague through the site while you talk.
 
 - **Viewers** watch in any browser, with nothing to install and no account.
-- **Copy editors** change the words and pictures, and **collaborators** can change layout and styles too, from their own copy of Builder.
+- **Copy editors** change the words and pictures, and **collaborators** can change layout and styles too, from their own copy of SiteOrigin Studio.
 - **Your computer stays in charge.** It's the only place the project is written, and guests never see your files, settings or keys.
 - **Notes.** Guests pin short notes that land on your list in **Notes &amp; tasks**.
 - **An open relay.** The relay is a Cloudflare Worker [in this repository](relay/). It stores no project files and no accounts.
@@ -186,17 +186,17 @@ Click **Share**, start a live session and send the invite link. It's made for wa
 | **Languages**        | Pages and collections linked to their translations, right-to-left text, a language switcher and `hreflang`.                              |
 | **Analytics**        | Twelve services, from Plausible and Fathom to Google Analytics and Matomo, with an optional consent banner.                              |
 | **Site settings**    | Business details for contact sections and structured data, site search, redirects, password-protected sites, and your own `<head>` code. |
-| **Client review**    | Chosen pages captured at desktop and phone widths into one HTML file a client can open without Builder.                                  |
+| **Client review**    | Chosen pages captured at desktop and phone widths into one HTML file a client can open without SiteOrigin Studio.                        |
 | **Everyday tools**   | A command menu (Cmd/Ctrl+K), find and replace across the site, spelling suggestions, and Notes & tasks with a queue for the AI.          |
 
 ## Your site, your code
 
-Your site is an ordinary SvelteKit 3 and Svelte 5 project, and the published site has no Builder runtime in it.
+Your site is an ordinary SvelteKit 3 and Svelte 5 project, and the published site has no SiteOrigin Studio runtime in it.
 
 ```text
 ember-and-clay/
 ├── package.json              # plain SvelteKit scripts and dependencies
-├── siteorigin.project.json   # marks a Builder project
+├── siteorigin.project.json   # marks a SiteOrigin Studio project
 ├── siteorigin/               # pages, components, styles, collections (JSON)
 ├── src/routes/               # generated pages, plus your own routes and endpoints
 ├── src/lib/siteorigin/       # generated and custom components
@@ -204,7 +204,7 @@ ember-and-clay/
 └── .siteorigin/              # private editor state, never published
 ```
 
-The project builds with plain `npm ci && npm run build` and opens in any code editor. Builder regenerates its pages from `siteorigin/` and leaves the code you write yourself alone.
+The project builds with plain `npm ci && npm run build` and opens in any code editor. SiteOrigin Studio regenerates its pages from `siteorigin/` and leaves the code you write yourself alone.
 
 Turn on **Developer mode** in App settings and the **Code workspace** opens the project's code beside a live preview: your own Svelte components and their properties, helpers in `src/lib/`, and pages and API endpoints in `src/routes/`. Every save is checked to compile for browser and server, and the project's own checks and tests run from the same window.
 
@@ -230,18 +230,18 @@ flowchart LR
 
 - **One edit pipeline.** Every change is an `EditOperation`, checked against the same schemas and scope rules before anything is written.
 - **A real preview.** The site's own Vite and SvelteKit dev server runs in an isolated process on loopback, so the canvas shows the actual site.
-- **A bundled toolchain.** Builder carries its own Node.js runtime and website tools for the sites it makes, shared by every project, so a new project downloads none of them.
+- **A bundled toolchain.** SiteOrigin Studio carries its own Node.js runtime and website tools for the sites it makes, shared by every project, so a new project downloads none of them.
 - **Your keys stay yours.** API keys and host sign-ins live in files in the app's data folder that only your user account can read. Encrypting them with the OS keychain is an opt-in in App settings.
 
 ## Roadmap
 
 - **1.0 and installers.** Installers for macOS (signed and notarised), Windows and Linux, with automatic updates. The release pipeline is built ([release checklist](docs/releasing.md)) and waits on the first tag.
-- **A bundled local model.** A small model fine-tuned for Builder's edits, so the assistant can work privately out of the box. It's trained only on synthetic or explicitly contributed examples, never on your projects or chats. Cloud providers and the local models you can connect today stay available.
+- **A bundled local model.** A small model fine-tuned for SiteOrigin Studio's edits, so the assistant can work privately out of the box. It's trained only on synthetic or explicitly contributed examples, never on your projects or chats. Cloud providers and the local models you can connect today stay available.
 - **More themes** in the theme catalogue, and **SiteOrigin Hosting** for one-click publishing, with every other host and export still there.
 
 ## Contributing
 
-Builder is built in the open, and contributions are welcome. The app is Electron, React and TypeScript, and the sites it makes are SvelteKit 3 and Svelte 5. The [contributor guide](CONTRIBUTING.md) covers setup, the checks every change needs and the house rules.
+SiteOrigin Studio is built in the open, and contributions are welcome. The app is Electron, React and TypeScript, and the sites it makes are SvelteKit 3 and Svelte 5. The [contributor guide](CONTRIBUTING.md) covers setup, the checks every change needs and the house rules.
 
 | Folder                                                           | What's in it                                                        |
 | :--------------------------------------------------------------- | :------------------------------------------------------------------ |
@@ -266,4 +266,4 @@ node tests/e2e/smoke.mjs          # or whichever end-to-end script covers your c
 
 ## Licence
 
-SiteOrigin Builder is released under the [Apache License 2.0](LICENSE). The Foundation theme is MIT-0, so the code it generates in your site is yours to do whatever you like with. Icons are from Lucide (ISC), and bundled fonts are under the SIL Open Font License 1.1. The sample pictures in SiteOrigin's themes are original, fictional, AI-generated images in the public domain (CC0-1.0); a project export that includes any carries a `SAMPLE-PICTURES-NOTICE.md` that says so.
+SiteOrigin Studio is released under the [Apache License 2.0](LICENSE). The Foundation theme is MIT-0, so the code it generates in your site is yours to do whatever you like with. Icons are from Lucide (ISC), and bundled fonts are under the SIL Open Font License 1.1. The sample pictures in SiteOrigin's themes are original, fictional, AI-generated images in the public domain (CC0-1.0); a project export that includes any carries a `SAMPLE-PICTURES-NOTICE.md` that says so.

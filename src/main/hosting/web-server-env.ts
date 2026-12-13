@@ -179,7 +179,7 @@ function signInFailed(e: unknown): HostingError {
     );
   return new HostingError(
     'failed',
-    'SiteOrigin Builder couldn’t sign in to the web server. Try again, or check it under Web server with Test and connect.',
+    'SiteOrigin Studio couldn’t sign in to the web server. Try again, or check it under Web server with Test and connect.',
     { remedy: true }
   );
 }
@@ -231,7 +231,7 @@ async function varsNow(remote: RemoteFolder, at: WebServerEnvAt, homes: readonly
 const unreadVars = (doing: string) =>
   new HostingError(
     'failed',
-    `The server’s Node.js selector didn’t list the app’s variables in a way SiteOrigin Builder could read, so ${doing}. Try again, or see them under the app in cPanel’s Setup Node.js App.`,
+    `The server’s Node.js selector didn’t list the app’s variables in a way SiteOrigin Studio could read, so ${doing}. Try again, or see them under the app in cPanel’s Setup Node.js App.`,
     { remedy: true }
   );
 
@@ -253,7 +253,7 @@ async function appFound(
   );
   if (!host.managed) {
     if (host.unsure)
-      throw new HostingError('failed', `SiteOrigin Builder couldn’t find out what the web server runs this time, so ${doing}. Try again.`, {
+      throw new HostingError('failed', `SiteOrigin Studio couldn’t find out what the web server runs this time, so ${doing}. Try again.`, {
         remedy: true
       });
     return { setup: 'cpanel' };

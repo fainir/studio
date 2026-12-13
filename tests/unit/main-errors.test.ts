@@ -31,9 +31,9 @@ describe('main-process errors (#886)', () => {
     const { report, calls, answers, asked, settle } = rig();
     report(new Error('EPIPE: broken pipe, write'));
     expect(asked).toHaveLength(1);
-    expect(asked[0].message).toBe('SiteOrigin Builder ran into a problem');
+    expect(asked[0].message).toBe('SiteOrigin Studio ran into a problem');
     // Plain words first, the technical message last, and no promise that quitting saves.
-    expect(asked[0].detail).toMatch(/^Your saved work is safe\. Quit and open SiteOrigin Builder again/);
+    expect(asked[0].detail).toMatch(/^Your saved work is safe\. Quit and open SiteOrigin Studio again/);
     expect(asked[0].detail).toMatch(/\n\nDetails: EPIPE: broken pipe, write$/);
     expect(asked[0].detail).not.toMatch(/saves/);
     expect(asked[0].detail).not.toMatch(/\n\s+at /);
@@ -62,7 +62,7 @@ describe('main-process errors (#886)', () => {
     const { report, calls, asked } = rig({ ready: () => false });
     report(new Error('Cannot find module'));
     expect(asked).toHaveLength(0);
-    expect(calls).toEqual(['log', 'box:SiteOrigin Builder could not start', 'exit:1']);
+    expect(calls).toEqual(['log', 'box:SiteOrigin Studio could not start', 'exit:1']);
   });
 
   it('never throws when reporting fails', async () => {
@@ -116,7 +116,7 @@ describe('main-process errors (#886)', () => {
       }
     });
     expect(() => broken.report(new Error('x'))).not.toThrow();
-    expect(broken.calls).toEqual(['log', 'box:SiteOrigin Builder could not start', 'log']);
+    expect(broken.calls).toEqual(['log', 'box:SiteOrigin Studio could not start', 'log']);
   });
 
   it('puts the error and a way forward in the startup box', () => {
@@ -124,7 +124,7 @@ describe('main-process errors (#886)', () => {
     const { report } = rig({ ready: () => false, errorBox: (_t, c) => void (content = c) });
     report(new Error('Cannot find module'));
     expect(content).toBe(
-      'Your projects are safe. Try opening SiteOrigin Builder again. If it still does not start, reinstall it, and report the problem at github.com/siteorigin/builder/issues.\n\nDetails: Cannot find module'
+      'Your projects are safe. Try opening SiteOrigin Studio again. If it still does not start, reinstall it, and report the problem at github.com/siteorigin/builder/issues.\n\nDetails: Cannot find module'
     );
   });
 

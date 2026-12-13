@@ -401,7 +401,7 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
           root: project,
           files: [{ path: 'siteorigin/site.json', bytes: new TextEncoder().encode('{"name":"Packaged"}\n') }]
         });
-        const who = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1790000000, timezoneOffset: 0 };
+        const who = { name: 'SiteOrigin Studio', email: 'versions@siteorigin.invalid', timestamp: 1790000000, timezoneOffset: 0 };
         const commit = await ask({
           op: 'writeCommit',
           root: project,

@@ -44,7 +44,7 @@ export function useVersionsGit(p: VersionsGit | null): void {
 export const versionsGit = (): VersionsGit | null => provider;
 
 /** Who makes every commit: the app, never the person or the computer. */
-export const APP_AUTHOR = { name: 'SiteOrigin Builder', email: SAVED_EMAIL } as const;
+export const APP_AUTHOR = { name: 'SiteOrigin Studio', email: SAVED_EMAIL } as const;
 
 /**
  * Whether a project file of a version is kept out of Git, as a private object of the list's store: an external source's
@@ -85,7 +85,7 @@ export function gitSaveProblem(e: unknown): string {
         : e.message;
     case 'locked':
     case 'conflict':
-      return 'Another copy of SiteOrigin Builder is saving a version of this project. Try again in a moment.';
+      return 'Another copy of SiteOrigin Studio is saving a version of this project. Try again in a moment.';
     case 'corrupt':
       return 'The project’s version history is damaged, so the version could not be saved. Turn off Git snapshots in Settings to save versions without it.';
     case 'timeout':

@@ -427,10 +427,10 @@ export interface Conflict {
   reason: string;
   /** canonical: a project document changed outside the app; generated: a derived source file was edited. */
   kind: 'canonical' | 'generated';
-  /** SiteOrigin Builder's version has no such file: using it removes the file. */
+  /** SiteOrigin Studio's version has no such file: using it removes the file. */
   builderMissing?: boolean;
   /**
-   * Left by an AI request rolled back around an external edit: SiteOrigin Builder's version is the one from before the
+   * Left by an AI request rolled back around an external edit: SiteOrigin Studio's version is the one from before the
    * request, and the version the request tried to save is kept beside it for inspection.
    */
   aiRun?: boolean;
@@ -440,7 +440,7 @@ export interface Conflict {
    */
   convert?: { definitionId: string };
   /**
-   * A project code component's file deleted outside the app while the project was open (#1540): SiteOrigin Builder's
+   * A project code component's file deleted outside the app while the project was open (#1540): SiteOrigin Studio's
    * version is the code it last loaded, which the component keeps meanwhile; the file can be put back from it, or the
    * component removed with its placements.
    */

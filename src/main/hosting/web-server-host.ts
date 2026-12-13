@@ -197,7 +197,7 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
       // The password check is not built for a web server: never put live without it (the controller stops it first).
       if (request.passwordGate)
         return Promise.reject(
-          new HostingError('unsupported-target', 'SiteOrigin Builder can’t check a password on a web server yet, so nothing was published.')
+          new HostingError('unsupported-target', 'SiteOrigin Studio can’t check a password on a web server yet, so nothing was published.')
         );
       // Its parts are in the app's own folder (node-server-layout.ts), so every file goes where its path says.
       const { assets, server, config } = request.artifact;

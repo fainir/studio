@@ -180,7 +180,7 @@ export function destinationAliasProblem(alias: string, provider: CloudHostingPro
     provider === 'cloudflare' &&
     aliasForms(alias, PAGES_ALIAS_MAX).some((f) => aliasForms(PAGES_PREVIEW_BRANCH, PAGES_ALIAS_MAX).includes(f))
   )
-    return 'SiteOrigin Builder publishes its previews at that alias. Choose another alias.';
+    return 'SiteOrigin Studio publishes its previews at that alias. Choose another alias.';
   return null;
 }
 
@@ -276,7 +276,7 @@ export function destinationConflict(mine: ClaimedTarget, others: readonly Claime
   if (mine.alias !== null) {
     const own = forms(mine.alias);
     if (mine.provider === 'cloudflare' && own.some((f) => forms(PAGES_PREVIEW_BRANCH).includes(f)))
-      return `${mine.label} would publish at the alias SiteOrigin Builder publishes previews at.`;
+      return `${mine.label} would publish at the alias SiteOrigin Studio publishes previews at.`;
     const live = facts.productionBranch;
     if (live && forms(live).some((f) => own.includes(f)))
       return `${HOSTING_PROVIDER_LABELS[mine.provider as CloudHostingProviderId]} publishes the live site from the branch ${live}, which ${mine.label}’s alias ${mine.alias} would be published as, so it would replace ${PRODUCTION_NAME}.`;

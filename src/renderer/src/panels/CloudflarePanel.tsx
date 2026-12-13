@@ -1011,7 +1011,7 @@ export function CloudflarePanel({
                   ? undefined
                   : signIn
                     ? 'Or connect with an API token instead, in three steps.'
-                    : 'Connect your Cloudflare account in three steps. A token lets SiteOrigin Builder publish there for you.'
+                    : 'Connect your Cloudflare account in three steps. A token lets SiteOrigin Studio publish there for you.'
             }
             more={
               <Disclosure className="host-panel-more" summary="Which permissions it needs">

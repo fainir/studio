@@ -233,7 +233,7 @@ function widgetAddress(value: string): string | null {
   return u.href;
 }
 
-/** Whether an id is one the page keeps for itself: SiteOrigin Builder's own, or the element its skip link goes to. */
+/** Whether an id is one the page keeps for itself: SiteOrigin Studio's own, or the element its skip link goes to. */
 const keptId = (value: string): boolean => /^so-/i.test(value.trim()) || PAGE_IDS.has(value.trim().toLowerCase());
 
 /** A tag's attributes, each read once, or why they can't be: a repeated one, or text that is none. */
@@ -261,7 +261,7 @@ function widgetAttribute(tag: string, name: string, value: string): { value: str
   if (/^on/.test(name)) return { error: `The <${tag}> in this code has an ${name} attribute, which runs script. Widgets can’t have one.` };
   if (name.startsWith('data-so-') || (name === 'id' && keptId(value)))
     return {
-      error: `The <${tag}> in this code uses ${name === 'id' ? `the id ${value.trim()}` : name}, which SiteOrigin Builder keeps for itself.`
+      error: `The <${tag}> in this code uses ${name === 'id' ? `the id ${value.trim()}` : name}, which SiteOrigin Studio keeps for itself.`
     };
   const own = WIDGET_OWN_ATTRS[tag];
   if (!WIDGET_ATTRS.has(name) && !name.startsWith('aria-') && !name.startsWith('data-') && !own?.has(name))
@@ -319,7 +319,7 @@ function widgetScript(attrs: Array<[string, string]>): WidgetScript | string {
     if (!SCRIPT_ATTRS.has(name) && !name.startsWith('data-'))
       return `A <script> in this code has a ${name} attribute, which widgets’ scripts can’t have.`;
     if (name.startsWith('data-so-') || (name === 'id' && keptId(value)))
-      return `A <script> in this code uses ${name === 'id' ? `the id ${value.trim()}` : name}, which SiteOrigin Builder keeps for itself.`;
+      return `A <script> in this code uses ${name === 'id' ? `the id ${value.trim()}` : name}, which SiteOrigin Studio keeps for itself.`;
     if (name === 'src') {
       src = widgetAddress(value);
       if (!src) return 'A <script> in this code loads from an address that doesn’t start with https://.';

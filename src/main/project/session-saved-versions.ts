@@ -959,7 +959,7 @@ export function recordStartingVersion(session: SavedVersionsHost): Promise<boole
       if (session.leaving || e instanceof CaptureStopped) return false;
       session.recoveryNotes.push(
         handover
-          ? `The original handover of this project could not be saved, so it isn’t in Saved versions yet: ${(e as Error).message} Builder tries again at the next opening, as long as nothing has been changed by then. Keep the files you were sent.`
+          ? `The original handover of this project could not be saved, so it isn’t in Saved versions yet: ${(e as Error).message} SiteOrigin Studio tries again at the next opening, as long as nothing has been changed by then. Keep the files you were sent.`
           : `The starting version of this project could not be saved, so it isn’t in History yet: ${(e as Error).message} Your project is fine to work on, and you can save a version yourself under Saved versions.`
       );
       session.emit('history');
@@ -1812,7 +1812,7 @@ async function restoreMediaItem(session: SavedVersionsHost, v: SavedVersion, tar
   const h = v.media[path];
   if (h === null) return refuse(`${file} was missing from the project folder when “${v.name}” was saved, so it can’t be restored from it.`);
   if (!heldAsMedia(path) || session.generated.files[path] || session.generated.pending?.[path])
-    return refuse(`SiteOrigin Builder writes ${path} itself, so it isn’t restored from a version.`);
+    return refuse(`SiteOrigin Studio writes ${path} itself, so it isn’t restored from a version.`);
   let abs: string;
   try {
     abs = safeJoin(session.dir, path);

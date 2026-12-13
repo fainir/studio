@@ -4260,7 +4260,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <h3>Assets</h3>
         )}
         {!hosted && browsing && section === 'fonts' && (
-          <Tooltip side="right" label="Font library" state="Open-license fonts that come with SiteOrigin Builder, or any from Fontsource">
+          <Tooltip side="right" label="Font library" state="Open-license fonts that come with SiteOrigin Studio, or any from Fontsource">
             <button className="icon-btn md asset-lib" onClick={() => setFontLibrary(true)} disabled={importing} aria-label="Font library">
               <BookType />
             </button>

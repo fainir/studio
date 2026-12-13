@@ -58,7 +58,7 @@ async function answerPicker(dir) {
   pickerOutcome = dir ? 'chosen' : 'cancelled';
   const pick = process.platform === 'darwin' ? dir : join(dir ?? '', 'siteorigin.project.json');
   await answerChoosers(app, [
-    dir ? { dialog: 'open', title: 'Open a SiteOrigin Builder project', paths: [pick] } : { dialog: 'open', cancel: true }
+    dir ? { dialog: 'open', title: 'Open a SiteOrigin Studio project', paths: [pick] } : { dialog: 'open', cancel: true }
   ]);
 }
 /** Exactly one picker was shown since it was answered, over the current window, and it took the answer. */

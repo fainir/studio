@@ -521,7 +521,7 @@ export async function readWebPage(
     notes.push(`Left out ${plural(over, 'picture', 'pictures')} past the first ${MAX_PAGE_PICTURES}: a page brings at most that many.`);
   if (files.scripts.length)
     skipped.push(
-      `${plural(files.scripts.length, 'script', 'scripts')}: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it.`
+      `${plural(files.scripts.length, 'script', 'scripts')}: the page is made in SiteOrigin Studio, so the old site’s scripts don’t come with it.`
     );
   if (files.stylesheets.length)
     skipped.push(

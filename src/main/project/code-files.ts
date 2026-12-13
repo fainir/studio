@@ -137,7 +137,7 @@ function policy(path: unknown, appWrites: AppWrites): Refused | null {
   if ((path as string).split('/').some(isPrivateFileName))
     return refuse('refused', 'That file is named like a credential or key, so the workspace does not open it.');
   if (appWrites(path as string))
-    return refuse('claimed', `SiteOrigin Builder writes ${path as string} from your pages, so it can’t be edited here.`);
+    return refuse('claimed', `SiteOrigin Studio writes ${path as string} from your pages, so it can’t be edited here.`);
   return null;
 }
 
@@ -399,7 +399,7 @@ function namePolicy(path: unknown, appWrites: AppWrites): RefusedName | null {
   const parts = (path as string).split('/');
   for (let i = 2; i < parts.length; i++) {
     const folder = parts.slice(0, i).join('/');
-    if (appWrites(folder)) return ofName(refuse('claimed', `SiteOrigin Builder writes ${folder}, so nothing can be made inside it.`));
+    if (appWrites(folder)) return ofName(refuse('claimed', `SiteOrigin Studio writes ${folder}, so nothing can be made inside it.`));
   }
   return null;
 }

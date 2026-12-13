@@ -1,5 +1,5 @@
 /**
- * What a person can do in Builder, one row per user intent (issue #498): where they start, the discoverable actions that
+ * What a person can do in SiteOrigin Studio, one row per user intent (issue #498): where they start, the discoverable actions that
  * get them there, what proves it happened, the scenario it is proven in, where it applies, the tests that prove it, and
  * what is still missing, with its owner.
  *
@@ -106,7 +106,7 @@ export interface Interaction {
 export const GAP_ISSUES: Record<number, string> = {
   130: 'Run the live provider checks',
   346: 'Build rich visual components, local-model tools and site collections',
-  489: 'Let external AI testers drive and verify the whole Builder app',
+  489: 'Let external AI testers drive and verify the whole SiteOrigin Studio app',
   672: 'Build optional flat-file CMS, collection loops, and read-only external API sources',
   699: 'Move SEO previews into a dedicated SEO view'
 };
@@ -4334,7 +4334,7 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'history.read-only',
     area: 'history',
-    intent: 'Look at a project another app is editing, or one from a newer Builder, without changing it',
+    intent: 'Look at a project another app is editing, or one from a newer version of SiteOrigin Studio, without changing it',
     start: 'A Business project locked by another app, or saved by a newer version',
     routes: ['welcome:Open project', 'status:Read-only › Unlock'],
     outcome:
@@ -4352,7 +4352,7 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'history.conflict',
     area: 'history',
-    intent: 'Keep my work when a project file is changed outside Builder',
+    intent: 'Keep my work when a project file is changed outside SiteOrigin Studio',
     start: 'A project open while another tool edits its documents',
     routes: ['status:File conflict notice'],
     outcome:
@@ -4739,7 +4739,7 @@ export const INTERACTIONS: Interaction[] = [
     id: 'preview.remote-shell',
     area: 'preview',
     intent:
-      'Join someone else’s live session from my own copy of Builder, and edit their site with them, or watch it, until I leave or the session ends',
+      'Join someone else’s live session from my own copy of SiteOrigin Studio, and edit their site with them, or watch it, until I leave or the session ends',
     start: 'Welcome or a project of my own open, a host’s invite link, the relay in its local simulator',
     routes: [
       'welcome:Join live session',
@@ -5221,7 +5221,7 @@ export const INTERACTIONS: Interaction[] = [
     id: 'export.review-sheet',
     area: 'export',
     intent:
-      'Show a client chosen pages as pictures at desktop and phone widths, in one file they can open from Downloads without Builder, a server or the internet',
+      'Show a client chosen pages as pictures at desktop and phone widths, in one file they can open from Downloads without SiteOrigin Studio, a server or the internet',
     start: 'Business site open, the Export dialog’s Client review pages opened',
     routes: [
       'menu:File > Export…',
@@ -5364,7 +5364,7 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'export.clean',
     area: 'export',
-    intent: 'Ship a site with nothing of the editor or my credentials in it, that builds without Builder',
+    intent: 'Ship a site with nothing of the editor or my credentials in it, that builds without SiteOrigin Studio',
     start: 'Business site with a saved API key, private files and deleted images',
     routes: ['menu:File > Export…', 'dialog:Export › Source'],
     outcome:
@@ -7636,7 +7636,7 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'desktop.quit',
     area: 'desktop',
-    intent: 'Quit Builder without losing what I was typing',
+    intent: 'Quit SiteOrigin Studio without losing what I was typing',
     start: 'A project open with an Inspector field focused',
     routes: ['role:quit'],
     outcome:
@@ -7709,7 +7709,7 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'desktop.developer-menu',
     area: 'desktop',
-    intent: 'Reload the editor or open the developer tools while working on Builder',
+    intent: 'Reload the editor or open the developer tools while working on SiteOrigin Studio',
     start: 'Welcome or a project open, Developer mode on (or a development build)',
     routes: ['role:reload', 'role:forceReload', 'role:toggleDevTools'],
     outcome:
@@ -7728,7 +7728,7 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'desktop.updates',
     area: 'desktop',
-    intent: 'Get the newest version of Builder without downloading an installer myself',
+    intent: 'Get the newest version of SiteOrigin Studio without downloading an installer myself',
     start: 'The installed app, with a newer version on the release feed',
     routes: [
       'menu:SiteOrigin Studio > Check for Updates…',
@@ -7871,7 +7871,7 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'desktop.driver',
     area: 'desktop',
-    intent: 'Drive and check Builder from another program, as an outside tester would',
+    intent: 'Drive and check SiteOrigin Studio from another program, as an outside tester would',
     start: 'No app running; a client of the test driver or its MCP server',
     routes: ['welcome:New project', 'dialog:New project › Escape'],
     outcome:

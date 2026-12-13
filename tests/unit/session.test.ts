@@ -360,7 +360,7 @@ describe('project session', () => {
     const r = await s.undo();
     expect(r.ok).toBe(false);
     // The move wrote site.json too (#169): the undo meets the outside edit as it writes, and keeps it.
-    expect(r.error?.message).toMatch(/siteorigin\/site\.json was changed outside SiteOrigin Builder/);
+    expect(r.error?.message).toMatch(/siteorigin\/site\.json was changed outside SiteOrigin Studio/);
     expect(JSON.parse(readFileSync(sitePath, 'utf8')).redirects).toEqual([{ from: '/contact/', pageId: aboutId }]);
     expect(JSON.parse(readFileSync(join(dir, `siteorigin/pages/${contactId}.json`), 'utf8')).route).toBe('/sales/');
     // A page file added outside the app counts too.

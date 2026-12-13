@@ -819,7 +819,7 @@ function Detail({
         </p>
       )}
       {round.replySent === false && (
-        <p className="muted">Your answer is waiting to reach the writer. Builder sends it while this project is open.</p>
+        <p className="muted">Your answer is waiting to reach the writer. SiteOrigin Studio sends it while this project is open.</p>
       )}
       {deciding && (
         <p className="review-effect">

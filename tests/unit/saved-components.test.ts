@@ -131,7 +131,7 @@ async function pricingCard(): Promise<{ s: Session; rootId: string; childId: str
 
 /** What saving a component writes, as the controller makes it. */
 async function saveInput(s: Session, defId: string) {
-  const { text, pkg } = await buildComponentPackage(s.dir, s.state, defId, 'SiteOrigin Builder test');
+  const { text, pkg } = await buildComponentPackage(s.dir, s.state, defId, 'SiteOrigin Studio test');
   return {
     text,
     name: s.state.components[defId].name,

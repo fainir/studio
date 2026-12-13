@@ -50,10 +50,10 @@ const REPORT_ADDRESS = 'github.com/siteorigin/builder/issues';
 
 /** What to do after an error nothing caught, in general. */
 const RUNNING =
-  'Your saved work is safe. Quit and open SiteOrigin Builder again to carry on. Choose Keep Working only to copy text you were still typing.';
+  'Your saved work is safe. Quit and open SiteOrigin Studio again to carry on. Choose Keep Working only to copy text you were still typing.';
 /** A full disk is the one cause a restart alone does not fix: it says what does. */
 const DISK_FULL =
-  'Your saved work is safe, but the disk is full, so new changes cannot be saved. If you were still typing, choose Keep Working to copy that text. Then quit, free up disk space, and open SiteOrigin Builder again.';
+  'Your saved work is safe, but the disk is full, so new changes cannot be saved. If you were still typing, choose Keep Working to copy that text. Then quit, free up disk space, and open SiteOrigin Studio again.';
 
 function diskFull(error: unknown): boolean {
   try {
@@ -65,7 +65,7 @@ function diskFull(error: unknown): boolean {
 
 export function mainErrorReport(error: unknown) {
   return {
-    message: 'SiteOrigin Builder ran into a problem',
+    message: 'SiteOrigin Studio ran into a problem',
     // Plain words first, the technical message last. Quitting closes the project the normal way, but a save is never
     // promised: the error may be the reason one cannot happen (a full disk).
     detail: `${diskFull(error) ? DISK_FULL : RUNNING}\n\nIf this keeps happening, choose Help > Report a Problem.\n\nDetails: ${errorText(error)}`,
@@ -79,8 +79,8 @@ export function mainErrorReport(error: unknown) {
 export function startupErrorReport(error: unknown) {
   // OK quits, so the app's Help menu is out of reach: the report address is given in words.
   return {
-    title: 'SiteOrigin Builder could not start',
-    content: `Your projects are safe. Try opening SiteOrigin Builder again. If it still does not start, reinstall it, and report the problem at ${REPORT_ADDRESS}.\n\nDetails: ${errorText(error)}`
+    title: 'SiteOrigin Studio could not start',
+    content: `Your projects are safe. Try opening SiteOrigin Studio again. If it still does not start, reinstall it, and report the problem at ${REPORT_ADDRESS}.\n\nDetails: ${errorText(error)}`
   };
 }
 

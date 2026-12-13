@@ -40,7 +40,7 @@ function modelWords(s: DictationModelStatus | undefined): string {
 
 const MICROPHONE: Record<MicrophoneAccess, string> = {
   granted: 'Allowed.',
-  denied: 'Not allowed. Allow SiteOrigin Builder in your system’s privacy settings to dictate.',
+  denied: 'Not allowed. Allow SiteOrigin Studio in your system’s privacy settings to dictate.',
   restricted: 'Not allowed on this computer: a profile or parental control blocks it.',
   'not-determined': 'Your system asks the first time you dictate.',
   unknown: 'Your system asks for the microphone, if it needs to, when you dictate.'

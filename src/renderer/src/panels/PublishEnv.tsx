@@ -7,7 +7,7 @@
  * removed from the dialog stay so whatever a publish comes to, and the dialog says which.
  *
  * A web server's Node.js app (#3342) has its variables set through the server's Node.js selector, where SiteOrigin
- * Builder sets the app up, and the app restarted after each change. Where it can't, the section names each variable the
+ * Studio sets the app up, and the app restarted after each change. Where it can't, the section names each variable the
  * site's code reads and says where the author sets it instead: in cPanel's Setup Node.js App, or here once the first
  * publish has set the app up.
  *
@@ -88,7 +88,7 @@ export const removedWhen = (provider: HostingProviderId | undefined, host: strin
   provider === 'cloudflare'
     ? 'Cloudflare deploys the Worker again without it straight away.'
     : provider === 'web-server'
-      ? 'SiteOrigin Builder restarts the app without it straight away.'
+      ? 'SiteOrigin Studio restarts the app without it straight away.'
       : `The live site stops getting it from ${host} the next time it is published.`;
 
 /** When replacing a variable's value reaches the live site, as the confirmation says it, the way `removedWhen` does. */
@@ -96,7 +96,7 @@ export const replacedWhen = (provider: HostingProviderId | undefined, host: stri
   provider === 'cloudflare'
     ? 'Cloudflare deploys the Worker again with the new value straight away.'
     : provider === 'web-server'
-      ? 'SiteOrigin Builder restarts the app with the new value straight away.'
+      ? 'SiteOrigin Studio restarts the app with the new value straight away.'
       : `The live site gets the new value from ${host} the next time it is published.`;
 
 /** A host as the variables section names it: a web server by what it is to the author (#3342). */
@@ -361,7 +361,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       setSetup(null);
       setProblem('');
       setNeed(null);
-      // What was set or removed from here and the host has otherwise now (changed outside SiteOrigin Builder, #4729)
+      // What was set or removed from here and the host has otherwise now (changed outside SiteOrigin Studio, #4729)
       // is no longer said to stay so. One the read doesn't list is left as it is.
       const has = (name: string, host: boolean) => read.some((v) => v.name === name && v.host === host);
       setChanged((c) =>
@@ -540,7 +540,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         subject: name,
         details: [
           { kind: 'risk', text: removedWhen(provider, host) },
-          { kind: 'final', text: `SiteOrigin Builder doesn’t keep its value: to put it back, set it again.` },
+          { kind: 'final', text: `SiteOrigin Studio doesn’t keep its value: to put it back, set it again.` },
           ...(variable.local ? [{ kind: 'keep' as const, text: `Its value in .env on this computer stays as it is.` }] : [])
         ],
         confirmLabel: 'Remove variable',
@@ -898,7 +898,7 @@ function EnvRow({
       subject: variable.name,
       details: [
         { kind: 'risk', text: replacedWhen(env.provider, env.host) },
-        { kind: 'final', text: `SiteOrigin Builder doesn’t keep the value it replaces.` }
+        { kind: 'final', text: `SiteOrigin Studio doesn’t keep the value it replaces.` }
       ],
       confirmLabel: 'Replace value',
       cancelLabel: 'Cancel',
@@ -1141,16 +1141,16 @@ function EnvRow({
   );
 }
 
-/** Where the author sets the variables of a web server's app SiteOrigin Builder can't set them on (#3342). */
+/** Where the author sets the variables of a web server's app SiteOrigin Studio can't set them on (#3342). */
 function SetupIntro({ at }: { at: HostingEnvSetup }) {
   return at === 'cpanel' ? (
     <p className="publish-env-intro" data-testid="publish-env-setup">
-      The site’s code reads these. SiteOrigin Builder can’t set them on this server: add each one under the app in cPanel’s{' '}
+      The site’s code reads these. SiteOrigin Studio can’t set them on this server: add each one under the app in cPanel’s{' '}
       <strong>Setup Node.js App</strong>, then restart the app there.
     </p>
   ) : (
     <p className="publish-env-intro" data-testid="publish-env-setup">
-      The site’s code reads these. SiteOrigin Builder sets them on the app once it has published the site to it: publish the site, then set
+      The site’s code reads these. SiteOrigin Studio sets them on the app once it has published the site to it: publish the site, then set
       them here.
     </p>
   );
@@ -1333,7 +1333,7 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
               )}
               <Disclosure className="publish-env-how" summary="How variables work" testId="publish-env-how">
                 <p className="publish-env-intro">
-                  SiteOrigin Builder only says where each one is set
+                  SiteOrigin Studio only says where each one is set
                   {env.provider === 'web-server' ? ', and restarts the app after each change so the live site uses it' : ''}. A value in
                   .env on this computer goes to {host} only when you send it. A public one’s value is sent to every visitor’s browser.
                 </p>

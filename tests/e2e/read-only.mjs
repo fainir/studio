@@ -39,7 +39,7 @@ function assertSameTree(after, before, what) {
   assert.deepEqual(diff.slice(0, 10), [], `${what}: the project folder is unchanged`);
 }
 
-/** Another SiteOrigin Builder holds the project: a fresh lock from a live process on this computer. */
+/** Another copy of SiteOrigin Studio holds the project: a fresh lock from a live process on this computer. */
 const lockByAnother = (dir) =>
   writeFileSync(
     join(dir, '.siteorigin/lock.json'),

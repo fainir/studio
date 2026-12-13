@@ -169,7 +169,7 @@ async function darkSea() {
 
 /** Export a component to a package file, and the file's path. */
 async function exportTo(s: Session, defId: string): Promise<{ path: string; notes: string[] }> {
-  const { text, notes } = await buildComponentPackage(s.dir, s.state, defId, 'SiteOrigin Builder test');
+  const { text, notes } = await buildComponentPackage(s.dir, s.state, defId, 'SiteOrigin Studio test');
   const path = join(tmp('so-pkg-file-'), 'component.socomponent.json');
   writeFileSync(path, text);
   return { path, notes };
@@ -1220,8 +1220,8 @@ describe('component packages: export and import (#371)', () => {
     const good = JSON.parse(codePackage(`<h3>Hi</h3>\n`));
     const cases: Array<[string, string, RegExp]> = [
       ['not JSON', '{"format": "siteorigin.comp', /not a complete JSON file/],
-      ['another kind of file', JSON.stringify({ hello: 'world' }), /not a SiteOrigin Builder component package/],
-      ['a newer format', JSON.stringify({ ...good, version: 2 }), /newer version of SiteOrigin Builder/],
+      ['another kind of file', JSON.stringify({ hello: 'world' }), /not a SiteOrigin Studio component package/],
+      ['a newer format', JSON.stringify({ ...good, version: 2 }), /newer version of SiteOrigin Studio/],
       ['a reserved key', JSON.stringify(good).replace('"title":', '"__proto__":'), /reserved name "__proto__"/],
       ['no component it is for', JSON.stringify({ ...good, rootId: 'code.other-zzzzz' }), /component it is for is missing/],
       [
@@ -1232,7 +1232,7 @@ describe('component packages: export and import (#371)', () => {
       [
         'a newer document',
         JSON.stringify({ ...good, definitions: [{ ...good.definitions[0], schemaVersion: 999 }] }),
-        /its component “Card” is in format 999, from a newer version of SiteOrigin Builder\. This version reads only format 19/
+        /its component “Card” is in format 999, from a newer version of SiteOrigin Studio\. This version reads only format 19/
       ],
       [
         'a damaged image',

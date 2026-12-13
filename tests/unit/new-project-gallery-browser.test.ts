@@ -994,7 +994,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await options.click();
     expect(await page.getByRole('button', { name: 'Choose…' }).isVisible()).toBe(true);
     expect(await page.getByRole('switch', { name: 'Include sample images' }).isVisible()).toBe(true);
-    expect(await page.locator('#new-project-path-hint').innerText()).toBe('Builder will create your project here.');
+    expect(await page.locator('#new-project-path-hint').innerText()).toBe('SiteOrigin Studio will create your project here.');
     // Change design goes back to the gallery as it was left.
     await page.getByRole('button', { name: 'Change design' }).click();
     await page.locator('.design-grid').waitFor();
@@ -1037,7 +1037,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // Closed again, a folder that can't take it opens it once more, with the problem beside the folder.
     await options.click();
     expect(await options.getAttribute('aria-expanded')).toBe('false');
-    const denied = 'Builder can’t save here. Choose a folder you can write to.';
+    const denied = 'SiteOrigin Studio can’t save here. Choose a folder you can write to.';
     await page.evaluate(`window.__destination = { about: 'location', message: ${JSON.stringify(denied)} }`);
     await page.locator('#new-project-name').fill('Riverside Bakers');
     await expect.poll(() => page.locator('#new-project-options #new-project-error').textContent()).toBe(denied);
@@ -1053,7 +1053,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     const error = page.locator('#new-project-options #new-project-error');
     const hint = page.locator('#new-project-path-hint');
     const said = (text: string) => page.locator('[role="status"]', { hasText: text });
-    const denied = 'Builder can’t save here. Choose a folder you can write to.';
+    const denied = 'SiteOrigin Studio can’t save here. Choose a folder you can write to.';
     await page.evaluate(`window.__destination = { about: 'location', message: ${JSON.stringify(denied)} }`);
     await page.locator('#new-project-name').fill('Riverside');
     await expect.poll(() => error.textContent()).toBe(denied);
@@ -1100,7 +1100,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.getByRole('button', { name: 'Use this design' }).click();
     const create = page.getByRole('button', { name: 'Create project' });
     const error = page.locator('#new-project-error');
-    const denied = 'Builder can’t save here. Choose a folder you can write to.';
+    const denied = 'SiteOrigin Studio can’t save here. Choose a folder you can write to.';
     const taken = '/Users/test/Sites/riverside already exists and is not empty. Choose another name or folder.';
     await page.evaluate(`window.__destination = { about: 'location', message: ${JSON.stringify(denied)} }`);
     await page.locator('#new-project-name').fill('Riverside');

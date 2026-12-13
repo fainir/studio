@@ -72,7 +72,7 @@ const scratch = (name: string) => {
 };
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-const APP = { name: 'SiteOrigin Builder', version: '0.1.0', commit: 'a1b2c3d4e5' };
+const APP = { name: 'SiteOrigin Studio', version: '0.1.0', commit: 'a1b2c3d4e5' };
 
 function recorder(dir: string, opts: { labels?: Record<string, string>; warn?: (m: string) => void; now?: () => Date } = {}) {
   return new LearningRecorder({

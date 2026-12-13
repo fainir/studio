@@ -425,7 +425,7 @@ async function carriesSecret(
     // Its author is the person publishing (#2662), as they typed it: a token pasted there is never sent either.
     // Every saved secret, however short, in an author the person typed (#2662); the app's own, on an earlier
     // publication, is its words, as the message is.
-    const typed = !(commit.author.email === PUBLISH_EMAIL && commit.author.name === 'SiteOrigin Builder');
+    const typed = !(commit.author.email === PUBLISH_EMAIL && commit.author.name === 'SiteOrigin Studio');
     if (
       holdsSecretValue(commit.message, long) ||
       (typed && holdsSecretValue(`${commit.author.name}\n${commit.author.email}`, values)) ||

@@ -139,7 +139,7 @@ export class DomainSetup {
       return {
         ok: false,
         code: 'unsupported-target',
-        message: `SiteOrigin Builder can’t add domains at ${label} yet. Add yours in ${label}’s own settings.`
+        message: `SiteOrigin Studio can’t add domains at ${label} yet. Add yours in ${label}’s own settings.`
       };
     if (this.context.session !== s || this.context.closing) return { ok: false, code: 'closed', message: 'No project open.' };
     const secrets = [...new Set([...access.secrets, ...(await this.hosting.hostingSecretValues())])];
@@ -460,7 +460,7 @@ export class DomainSetup {
           if (holdsSecretValue(replaced.records.map((r) => r.content).join('\n'), at.secrets))
             return {
               ...got,
-              note: `Adding ${name} replaced its DNS records in Cloudflare, but SiteOrigin Builder could not keep ${it} with this project, so removing ${name} can’t put ${it} back.`
+              note: `Adding ${name} replaced its DNS records in Cloudflare, but SiteOrigin Studio could not keep ${it} with this project, so removing ${name} can’t put ${it} back.`
             };
           // Kept with the target, so removing the domain can offer to put them back; never lost unsaid when they can't be.
           if (await this.keepReplacedDns(at, name, replaced)) return got;
@@ -468,7 +468,7 @@ export class DomainSetup {
           return {
             ...got,
             note: redactSecrets(
-              `Adding ${name} replaced ${words}, but SiteOrigin Builder could not keep ${it} with this project, so removing ${name} can’t put ${it} back. Note ${it} down if you may need ${it} again.`,
+              `Adding ${name} replaced ${words}, but SiteOrigin Studio could not keep ${it} with this project, so removing ${name} can’t put ${it} back. Note ${it} down if you may need ${it} again.`,
               at.secrets
             )
           };
@@ -581,7 +581,7 @@ export class DomainSetup {
     name: string,
     found: HostingDnsConflict
   ): Promise<string | null> {
-    const unkept = `The DNS records in the way of ${name} were not replaced, as SiteOrigin Builder could not keep them with this project to put back later. Try again.`;
+    const unkept = `The DNS records in the way of ${name} were not replaced, as SiteOrigin Studio could not keep them with this project to put back later. Try again.`;
     try {
       const owner = this.hosting.deployOwner(at.s);
       const all = await readDeployBindingsToReplace(at.s.dir, owner);

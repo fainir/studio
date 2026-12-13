@@ -840,7 +840,7 @@ describe('connections and sign-ins (#2629)', () => {
     expect(clean).toMatchObject({
       ok: true,
       connection: { connected: false },
-      warning: expect.stringMatching(/may still list SiteOrigin Builder/),
+      warning: expect.stringMatching(/may still list SiteOrigin Studio/),
       revokeUrl: CLOUDFLARE_CONNECTED_APPS_URL
     });
     expect(JSON.stringify(clean)).not.toContain('cfrt_');
@@ -866,7 +866,7 @@ describe('connections and sign-ins (#2629)', () => {
     expect(await c.hostingDisconnect('cloudflare', one.id)).toMatchObject({
       ok: true,
       connection: { connected: true },
-      warning: expect.stringMatching(/may still list SiteOrigin Builder/),
+      warning: expect.stringMatching(/may still list SiteOrigin Studio/),
       revokeUrl: CLOUDFLARE_CONNECTED_APPS_URL
     });
     await c.hostingCredentials.forget(two.id);
@@ -2338,7 +2338,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
     if (!set.ok || !set.binding) throw new Error('not bound');
     return { ...at, host };
   }
-  /** A file of the author's own at `path`, never written by SiteOrigin Builder, which has always written one there (#3101). */
+  /** A file of the author's own at `path`, never written by SiteOrigin Studio, which has always written one there (#3101). */
   const ownFile = (d: string, path: string, text: string) => {
     const manifestPath = join(d, 'siteorigin/generated-manifest.json');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -2443,7 +2443,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
     expect(await publish(c, 'p')).toMatchObject({
       ok: false,
       message:
-        'static/vercel.json takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, then publish again.'
+        'static/vercel.json takes the place of the redirect and caching rules SiteOrigin Studio writes for Vercel. Delete or rename it, then publish again.'
     });
     expect(host.deploys).toEqual([]);
   });
@@ -2472,7 +2472,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
     const hash = createHash('sha256').update(rules).digest('hex');
     listed({ files: {} });
     expect(await hostRulesStop(project, live, 'netlify')).toBe(
-      'The website has its own static/_redirects, which would take the place of the redirect rules SiteOrigin Builder writes for Netlify, so nothing was published. Delete or rename it, then publish again.'
+      'The website has its own static/_redirects, which would take the place of the redirect rules SiteOrigin Studio writes for Netlify, so nothing was published. Delete or rename it, then publish again.'
     );
     listed({ files: {}, pending: { 'static/_redirects': 'f'.repeat(64) } });
     expect(await hostRulesStop(project, live, 'netlify')).toMatch(/has its own static\/_redirects/);
@@ -2488,7 +2488,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
     // The author's own web server reads .htaccess, which an author's own takes the place of in turn (#3101).
     writeFileSync(join(project, 'static/.htaccess'), 'php_value upload_max_filesize 64M\n');
     expect(await hostRulesStop(project, live, 'web-server')).toBe(
-      'The website has its own static/.htaccess, which would take the place of the redirect rules SiteOrigin Builder writes for Apache and LiteSpeed, so nothing was published. Delete or rename it (moving the lines you need into the host’s own settings), then publish again.'
+      'The website has its own static/.htaccess, which would take the place of the redirect rules SiteOrigin Studio writes for Apache and LiteSpeed, so nothing was published. Delete or rename it (moving the lines you need into the host’s own settings), then publish again.'
     );
     // Nor when Apache's rules could hold none of the site's old addresses (unwrittenApacheRules).
     const unwritable = applyOperations(createStarterState('business', 'Bookshop', false), [
@@ -6564,7 +6564,7 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
       ok: true,
       domain: expect.objectContaining({ name: 'www.books.example' }),
       added: 'Added the record in the Cloudflare DNS of books.example (Bookshop Ltd).',
-      note: 'Adding www.books.example replaced its DNS records in Cloudflare, but SiteOrigin Builder could not keep it with this project, so removing www.books.example can’t put it back.'
+      note: 'Adding www.books.example replaced its DNS records in Cloudflare, but SiteOrigin Studio could not keep it with this project, so removing www.books.example can’t put it back.'
     });
     expect(await kept()).not.toHaveProperty('www.books.example');
   });
@@ -6664,7 +6664,7 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
       ok: true,
       domain: { name: 'shop.books.example', status: 'verifying', records: [], needsManagedDns: false },
       added: 'Added the record in the Cloudflare DNS of books.example (Bookshop Ltd).',
-      note: 'Adding shop.books.example replaced an A record pointing at 192.0.2.10 and an AAAA record pointing at 2001:db8::1 (proxied), but SiteOrigin Builder could not keep them with this project, so removing shop.books.example can’t put them back. Note them down if you may need them again.'
+      note: 'Adding shop.books.example replaced an A record pointing at 192.0.2.10 and an AAAA record pointing at 2001:db8::1 (proxied), but SiteOrigin Studio could not keep them with this project, so removing shop.books.example can’t put them back. Note them down if you may need them again.'
     });
   });
 
@@ -6747,7 +6747,7 @@ describe('a Cloudflare sign-in that does not allow what is asked (#2637)', () =>
       ok: false,
       code: 'permission-required',
       message:
-        'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to publish to Cloudflare Pages. Sign in again and allow Pages Write.',
+        'The Cloudflare sign-in doesn’t allow SiteOrigin Studio to publish to Cloudflare Pages. Sign in again and allow Pages Write.',
       permission: { feature: 'pages', permissions: ['Pages Write'], connectionId }
     });
     expect(env.builds).toBe(0);
@@ -6802,7 +6802,7 @@ describe('a Cloudflare sign-in that does not allow what is asked (#2637)', () =>
       ok: false,
       code: 'permission-required',
       message:
-        'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to add and remove a Worker’s custom domains. Sign in again and allow Workers Routes Write.',
+        'The Cloudflare sign-in doesn’t allow SiteOrigin Studio to add and remove a Worker’s custom domains. Sign in again and allow Workers Routes Write.',
       permission: { feature: 'worker-domains', permissions: ['Workers Routes Write'], connectionId: worker.connectionId }
     });
     expect(asked).toBe(0);

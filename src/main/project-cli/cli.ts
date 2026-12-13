@@ -213,7 +213,7 @@ function usage(): string {
     '      Serve these commands to an AI coding tool as a local MCP server, on standard input and output (`siteorigin mcp --help`).',
     '',
     'Write commands only plan the change unless --apply is given; a change that removes something needs --yes too.',
-    "A project's theme is read from the themes installed in SiteOrigin Builder, or from --themes-dir, a folder that holds theme releases.",
+    "A project's theme is read from the themes installed in SiteOrigin Studio, or from --themes-dir, a folder that holds theme releases.",
     'Exit codes: 0 done, 1 failed, 2 usage, 3 invalid project, 4 refused, 5 conflict, 6 locked, 7 interrupted change, 8 offline.'
   );
   return lines.join('\n');

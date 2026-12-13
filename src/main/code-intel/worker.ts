@@ -3,7 +3,7 @@
  * own JavaScript and TypeScript with a TypeScript language service (service.ts), so building a project's graph and
  * checking its files never holds up the editor's main process. Started on demand by client.ts, one at a time.
  *
- * The TypeScript it runs is SiteOrigin Builder's own, imported here from the app's packages: nothing is ever loaded from
+ * The TypeScript it runs is SiteOrigin Studio's own, imported here from the app's packages: nothing is ever loaded from
  * the project, whose folder is only read.
  */
 import ts from 'typescript';

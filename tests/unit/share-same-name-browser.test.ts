@@ -198,7 +198,7 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     expect(await selected()).toBe('Live session');
     await expect.poll(() => p.evaluate('document.activeElement?.getAttribute("role")')).toBe('tab');
     expect(await p.evaluate('document.activeElement?.textContent?.trim()')).toBe('Live session');
-    expect(await dialog.getByRole('tabpanel').innerText()).toContain('only while SiteOrigin Builder stays open');
+    expect(await dialog.getByRole('tabpanel').innerText()).toContain('only while SiteOrigin Studio stays open');
     // A length chosen stays chosen while the other ways are looked at.
     await dialog.getByRole('radio', { name: '8 hours' }).click();
     await dialog.getByRole('tab', { name: 'Contributors' }).click();

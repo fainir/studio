@@ -100,7 +100,7 @@ await normalCard().first().click();
 await eventually(async () => {
   const said = (await win.locator('.toast').allInnerTexts()).join('\n');
   assert.ok(said.includes(`The project folder ${old} was not found. It may have been moved, renamed or deleted.`), said);
-  assert.doesNotMatch(said, /not a SiteOrigin Builder project|Choose a folder/, 'the author chose no folder');
+  assert.doesNotMatch(said, /not a SiteOrigin Studio project|Choose a folder/, 'the author chose no folder');
 });
 await eventually(async () => assert.match(await missingCard().innerText(), /Find folder…/));
 assert.equal(await win.locator('.welcome').count(), 1, 'Welcome is still shown');

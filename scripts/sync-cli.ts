@@ -29,8 +29,8 @@ export function buildSyncCli(): Promise<string> {
 /** What the project CLI's first lines say. */
 export const PROJECT_CLI_BANNER = [
   '#!/usr/bin/env node',
-  '// SiteOrigin Builder project CLI: node siteorigin.mjs help',
-  '// SiteOrigin Builder is licensed under the Apache License 2.0. The notices of the packages bundled in it are at the end.'
+  '// SiteOrigin Studio project CLI: node siteorigin.mjs help',
+  '// SiteOrigin Studio is licensed under the Apache License 2.0. The notices of the packages bundled in it are at the end.'
 ].join('\n');
 
 /**

@@ -427,7 +427,7 @@ describe('retrying a save that stopped part way (#3840)', () => {
       }
     ).conflicts;
     expect(held.path).toBe(path);
-    // SiteOrigin Builder's version cannot be read as the holds are read back: Retry stops, and the hold stays.
+    // SiteOrigin Studio's version cannot be read as the holds are read back: Retry stops, and the hold stays.
     const readable = unreadable(join(dir, '.siteorigin', 'history', 'blobs', `${held.builder}.json`), 'EIO');
     try {
       expect((await s.retrySave()).ok).toBe(false);

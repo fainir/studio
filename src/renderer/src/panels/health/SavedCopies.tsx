@@ -106,7 +106,7 @@ export function SavedCopies({
   );
 }
 
-/** A saved copy's source in the middle of a sentence: "the file as edited outside SiteOrigin Builder". */
+/** A saved copy's source in the middle of a sentence: "the file as edited outside SiteOrigin Studio". */
 const whichInSentence = (c: SavedCopy) => savedCopyLabel(c).replace(/^The /, 'the ');
 
 /**

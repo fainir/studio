@@ -58,7 +58,7 @@ export const CAUTIONS: Record<PackageCaution, { label: string; detail: string }>
   'install-scripts': {
     label: 'Runs install scripts',
     detail:
-      'It asks npm to run scripts as it installs. SiteOrigin Builder blocks install scripts by default, so it may not work as it expects.'
+      'It asks npm to run scripts as it installs. SiteOrigin Studio blocks install scripts by default, so it may not work as it expects.'
   }
 };
 

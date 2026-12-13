@@ -83,7 +83,7 @@ const scratch = (name: string) => {
 };
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-const APP = { name: 'SiteOrigin Builder', version: '0.1.0', commit: 'a1b2c3d4e5' };
+const APP = { name: 'SiteOrigin Studio', version: '0.1.0', commit: 'a1b2c3d4e5' };
 
 const lines = (dir: string): Array<ChatRecord & Record<string, any>> =>
   readdirSync(dir)
@@ -187,7 +187,7 @@ const userText = (req: CanonicalModelRequest) => (req.items.find((i) => i.kind =
 
 const SCRIPT = (): Turn[] => [() => call('t', 'request_tools', { groups: ['collection_schema'] }), () => finish('Done.')];
 const REQUEST = 'Add a list of our workshops to the site.';
-const MINIMAL_START = "You are SiteOrigin Builder's assistant. <editor_context> shows";
+const MINIMAL_START = "You are SiteOrigin Studio's assistant. <editor_context> shows";
 
 describe('teacher mode on a frontier model (#4919)', () => {
   it.each(['local-2b', 'siteorigin'] as const)('every %s menu choice opens something in the current view on its own', async (target) => {

@@ -1,7 +1,7 @@
 /**
  * A project reused for another client and renamed (#2755): the editable project it exports is named after the site as
  * it is called now, in siteorigin.project.json and in package.json with its lockfile while those still have the name
- * SiteOrigin Builder gave them, so nothing of the first client's name reaches whoever opens it, from its trust prompt on.
+ * SiteOrigin Studio gave them, so nothing of the first client's name reaches whoever opens it, from its trust prompt on.
  */
 import { chmodSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

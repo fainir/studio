@@ -56,7 +56,7 @@ export function summarize(f: FileChange): FileChangeSummary {
 /** That `dir` is a project at all (its manifest is there), or INVALID_PROJECT. */
 export function requireProject(dir: string): void {
   if (!existsSync(join(dir, MANIFEST_FILE)))
-    throw new CliError('INVALID_PROJECT', `${dir} is not a SiteOrigin Builder project: it has no ${MANIFEST_FILE}.`);
+    throw new CliError('INVALID_PROJECT', `${dir} is not a SiteOrigin Studio project: it has no ${MANIFEST_FILE}.`);
 }
 
 /** Read the project in `dir`, or say plainly why it cannot be (INVALID_PROJECT). */
@@ -242,7 +242,7 @@ export function gate(before: ProjectState, next: ProjectState, ops: readonly Edi
   const pin = cliThemeProblem(next);
   if (pin) throw new CliError('THEME_UNAVAILABLE', pin);
   const code = opts.code === false ? null : writesCode(before, next);
-  if (code) throw new CliError('UNSUPPORTED_OPERATION', `The change writes ${code}. Change code in SiteOrigin Builder, which checks it.`);
+  if (code) throw new CliError('UNSUPPORTED_OPERATION', `The change writes ${code}. Change code in SiteOrigin Studio, which checks it.`);
   const asked: ReadonlyArray<{ type: string; definitionId?: unknown }> = ops;
   const introduced = introducedDiagnostics(savingProblems(before), savingProblems(next)).filter(
     (d) => !madeRequiredBy(before, next, asked, d)
@@ -275,7 +275,7 @@ export async function planOperations(snapshot: Snapshot, ops: EditOperation[]): 
   if (pin) throw new CliError('THEME_UNAVAILABLE', pin);
   for (const [i, op] of ops.entries()) {
     const why = NEEDS_APP[op.type];
-    if (why) throw new CliError('UNSUPPORTED_OPERATION', `Operation ${i + 1} (${op.type}) ${why}: make it in SiteOrigin Builder.`);
+    if (why) throw new CliError('UNSUPPORTED_OPERATION', `Operation ${i + 1} (${op.type}) ${why}: make it in SiteOrigin Studio.`);
   }
   const content = contentModeRefusal(state, ops);
   if (content) throw new CliError('REFUSED', `Operation ${content.operationIndex + 1}: ${content.message}`);

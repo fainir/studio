@@ -207,7 +207,7 @@ describe('Import from Figma', () => {
     });
     expect(getState().selection).toEqual({ owner, instancePath: [], nodeId: ids[1] });
     const said = getState().toasts.at(-1)!;
-    expect(said.text).toBe('Imported “Pricing” from Figma. Left out a layer Builder can’t edit yet: “Squiggle” (a vector).');
+    expect(said.text).toBe('Imported “Pricing” from Figma. Left out a layer SiteOrigin Studio can’t edit yet: “Squiggle” (a vector).');
     expect(said.action?.label).toBe('Undo');
     // Its Undo takes back this import, and the notice stays until it is read, since a layer was left out.
     expect(said.action?.undoes?.entryId).toBe(entryId);
@@ -349,7 +349,7 @@ describe('Import from Figma by link (#5378)', () => {
     expect(page().nodes[ids[1]]).toMatchObject({ tag: 'section', name: 'Pricing', styles: { base: { layout: 'row', gap: '16px' } } });
     expect(getState().selection).toEqual({ owner, instancePath: [], nodeId: ids[1] });
     const said = getState().toasts.at(-1)!;
-    expect(said.text).toBe('Imported “Pricing” from Figma. Left out a layer Builder can’t edit yet: “Squiggle” (a vector).');
+    expect(said.text).toBe('Imported “Pricing” from Figma. Left out a layer SiteOrigin Studio can’t edit yet: “Squiggle” (a vector).');
     expect(said.action?.undoes?.entryId).toBe((r as { entryId: string }).entryId);
   });
 

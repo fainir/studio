@@ -20,7 +20,7 @@ import { openRepo } from '../../src/main/git/repo';
 import { VERSIONS_BRANCH, type FileInput, type Identity } from '../../src/main/git/protocol';
 
 type Fixture = 'starter' | 'media';
-const APP: Identity = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
+const APP: Identity = { name: 'SiteOrigin Studio', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 
 interface Trial {
   /** The process's memory once it has loaded the repository code, before the first snapshot. */

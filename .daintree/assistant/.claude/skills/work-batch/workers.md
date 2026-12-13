@@ -4,7 +4,7 @@ Read when the user names other hosts to run the `/work` agents. It adds to SKILL
 
 ## What changes
 
-- **macOS workers only, for now.** SiteOrigin Builder is only stabilized on macOS: spotexec runs the unit tests and the type check on Linux, and the other Linux and Windows stages come later. If the user names a host on another OS, run on it as asked and say in the report that its results are unproven there.
+- **macOS workers only, for now.** SiteOrigin Studio is only stabilized on macOS: spotexec runs the unit tests and the type check on Linux, and the other Linux and Windows stages come later. If the user names a host on another OS, run on it as asked and say in the report that its results are unproven there.
 - **The workers do the work; this machine orchestrates.** Every `/work` agent runs on a worker, and this machine keeps only the pick, the merge, the checkpoint and the cron. Match the names the user uses to `host.list`'s hosts.
 - **Instances.** This replaces SKILL.md's rule that every host holding the repository is an instance (its decisions, Preflight step 4, Sync step 2): the run's instances are this machine and the named workers, and Sync brings each up to date before every batch. Hosts they didn't name are noted in Preflight, never synced or used; a fresh `host.list` refreshes the workers and never adds a host.
 - **Caps.** Each worker has a cap: the user's count for it, else the batch size split evenly. The caps add up to the batch size, which stays the ceiling; usage and load (below) move share between them. Flow's slots are per worker: refill each worker as its slots free, and size each pick per worker.

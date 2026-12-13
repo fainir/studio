@@ -204,7 +204,7 @@ export async function stagePublishedRelease(releaseDir: string, id: string, dir:
       pack,
       digest: record.manifestDigest,
       release,
-      line: `${id} ${pack.version}: the published release, signed with ${record.keyId}, built against Builder ${record.source.builder.slice(0, 12)}, archive ${record.archive.sha256.slice(0, 12)}, digest ${record.manifestDigest.slice(0, 12)}`
+      line: `${id} ${pack.version}: the published release, signed with ${record.keyId}, built against SiteOrigin Studio ${record.source.builder.slice(0, 12)}, archive ${record.archive.sha256.slice(0, 12)}, digest ${record.manifestDigest.slice(0, 12)}`
     };
   } catch (e) {
     rmSync(staged, { recursive: true, force: true });

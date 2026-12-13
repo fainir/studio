@@ -335,7 +335,7 @@ describe.skipIf(!browserInstalled)('App settings › Themes with the theme catal
     await open(
       view({
         state: 'unavailable',
-        reason: 'This version of SiteOrigin Builder has no theme catalog to fetch yet.',
+        reason: 'This version of SiteOrigin Studio has no theme catalog to fetch yet.',
         index: null,
         themes: [],
         canCheck: false

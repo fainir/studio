@@ -408,7 +408,7 @@ export function ClientReview({
       </h3>
       <div className="client-review-body" id={bodyId} hidden={!open}>
         <p className="client-review-intro">
-          Picture chosen pages at the widths you choose, then save them as one file a client can open without SiteOrigin Builder or the
+          Picture chosen pages at the widths you choose, then save them as one file a client can open without SiteOrigin Studio or the
           internet. Links, menus and forms need a live preview. A draft chosen here is shown in the review only, and stays out of the
           website until it is published.
         </p>

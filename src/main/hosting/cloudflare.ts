@@ -128,10 +128,10 @@ const NO_FORMS_WORKER =
   'The website’s forms send to its form handler, but the website was built without it for Cloudflare Pages, so nothing was published. Publish again.';
 /** Password protected (#2619): a project that would serve its files without the check once the account's requests run out. */
 const FAIL_CLOSED_NEEDED =
-  'Password protected is on, but Cloudflare didn’t let SiteOrigin Builder set the Pages project to fail closed, so once the account’s free Workers requests ran out it would show the site without asking for the password. Nothing was published. Set the project to Fail closed in its settings at Cloudflare, then publish again.';
+  'Password protected is on, but Cloudflare didn’t let SiteOrigin Studio set the Pages project to fail closed, so once the account’s free Workers requests ran out it would show the site without asking for the password. Nothing was published. Set the project to Fail closed in its settings at Cloudflare, then publish again.';
 /** Password protected pages (#5516): as FAIL_CLOSED_NEEDED, for a project whose protected pages the check guards. */
 const ROUTE_FAIL_CLOSED_NEEDED =
-  'Some pages are password protected, but Cloudflare didn’t let SiteOrigin Builder set the Pages project to fail closed, so once the account’s free Workers requests ran out it would show those pages without asking for the password. Nothing was published. Set the project to Fail closed in its settings at Cloudflare, then publish again.';
+  'Some pages are password protected, but Cloudflare didn’t let SiteOrigin Studio set the Pages project to fail closed, so once the account’s free Workers requests ran out it would show those pages without asking for the password. Nothing was published. Set the project to Fail closed in its settings at Cloudflare, then publish again.';
 /**
  * A `_worker.js` as `wrangler pages deploy` uploads one: a Worker upload of its own, serialized as a multipart body (its
  * metadata naming the module as the main one, and the module itself).

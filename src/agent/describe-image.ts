@@ -49,7 +49,7 @@ export const unavailableMessages = {
   noFrontier:
     'Automatic routing has no OpenAI or Anthropic model to describe images with. Choose one for it in Settings, or run a local model that can see images.',
   customModel: (provider: FrontierProvider, model: string) =>
-    `Builder can’t tell whether ${model} can see images, so it can’t describe them with ${PROVIDER_NAMES[provider]}. Choose one of the listed ${PROVIDER_NAMES[provider]} models in Settings.`,
+    `SiteOrigin Studio can’t tell whether ${model} can see images, so it can’t describe them with ${PROVIDER_NAMES[provider]}. Choose one of the listed ${PROVIDER_NAMES[provider]} models in Settings.`,
   noKey: (provider: FrontierProvider) => `Add your ${PROVIDER_NAMES[provider]} API key in Settings to describe images.`,
   /** A run's model is no longer one Settings would describe with: nothing goes to another without the author knowing. */
   changed:

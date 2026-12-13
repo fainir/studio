@@ -418,7 +418,7 @@ describe('endpoints on disk', () => {
     write(dir, 'src/routes/g/+server.js', 'x');
     expect(await readEndpoint(dir, 'src/routes/g/+server.js')).toMatchObject({
       ok: false,
-      message: expect.stringContaining('SiteOrigin Builder’s own')
+      message: expect.stringContaining('SiteOrigin Studio’s own')
     });
     const elsewhere = temp();
     write(elsewhere, '+server.js', 'secret');

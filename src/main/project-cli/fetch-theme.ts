@@ -1,6 +1,6 @@
 /**
  * `siteorigin theme fetch` (#5063): get the theme release a project pins from the theme catalogue, on a machine that
- * doesn't have it (CI, a fresh clone, a second computer), with or without SiteOrigin Builder installed.
+ * doesn't have it (CI, a fresh clone, a second computer), with or without SiteOrigin Studio installed.
  *
  * The project's theme lock names the release: its theme, version and manifest digest. That exact release is fetched,
  * listed or archived, unless SiteOrigin withdrew it; with `--newest`, the newest release the catalogue offers that the
@@ -10,7 +10,7 @@
  * signed by SiteOrigin. It lands in the folder the CLI reads themes from (themes.ts): the app's installed themes, or the
  * folder named with `--themes-dir`.
  *
- * The app's own folder is only added to, never changed under it: SiteOrigin Builder may be running with another release
+ * The app's own folder is only added to, never changed under it: SiteOrigin Studio may be running with another release
  * of the theme open, and its own install queue and open-project guards don't reach this process. A release of the theme
  * already there is left to the app, or to a folder named with `--themes-dir`, where the fetch may replace it.
  *
@@ -156,7 +156,7 @@ export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDep
   if (!lock?.digest || typeof lock.version !== 'string' || !PACK_VERSION_RE.test(lock.version))
     throw new CliError(
       'THEME_UNAVAILABLE',
-      `This project's theme lock (siteorigin/theme-lock.json) does not pin a release of the theme "${id}" by its version and digest, so there is no release to fetch for it. Open the project in SiteOrigin Builder with the theme installed, which records the release it uses.`,
+      `This project's theme lock (siteorigin/theme-lock.json) does not pin a release of the theme "${id}" by its version and digest, so there is no release to fetch for it. Open the project in SiteOrigin Studio with the theme installed, which records the release it uses.`,
       { paths: ['siteorigin/theme-lock.json'] }
     );
   const pin = { theme: id, version: lock.version, digest: lock.digest };
@@ -253,7 +253,7 @@ export async function fetchPinnedTheme(args: FetchThemeArgs, deps: FetchThemeDep
       const aside = names === null || names.some((n) => ASIDE_OF(id).test(n.toLowerCase()));
       if (!there && !aside) return null;
       const pack = loaded.packs.find((p) => p.id === id && p.source === 'user');
-      return `SiteOrigin Builder has ${pack ? `release ${pack.version} of "${id}"` : `a copy of "${id}"`} installed already, which the siteorigin CLI does not replace. Install ${want.version} in SiteOrigin Builder, or fetch it into a folder of its own with --themes-dir <folder>.`;
+      return `SiteOrigin Studio has ${pack ? `release ${pack.version} of "${id}"` : `a copy of "${id}"`} installed already, which the siteorigin CLI does not replace. Install ${want.version} in SiteOrigin Studio, or fetch it into a folder of its own with --themes-dir <folder>.`;
     };
     const before = await taken();
     if (before) throw new CliError('REFUSED', before);

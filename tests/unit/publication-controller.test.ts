@@ -43,7 +43,7 @@ type GitWorkerHandle = import('../../src/main/git/client').GitWorkerHandle;
 const PHRASE = 'Embargoed winter launch 7Q2X';
 const DRAFT_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="launch-teaser-only"/></svg>';
 const PUBLIC_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="shelf"/></svg>';
-const APP = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
+const APP = { name: 'SiteOrigin Studio', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 
 const dirs: string[] = [];
 const controllers: Array<InstanceType<typeof Controller>> = [];

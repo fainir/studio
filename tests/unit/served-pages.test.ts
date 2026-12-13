@@ -47,7 +47,7 @@ describe('the status page', () => {
     const html = statusPage({
       title: 'Cloudflare sign-in received',
       heading: 'Cloudflare sign-in received',
-      text: 'Go back to SiteOrigin Builder.',
+      text: 'Go back to SiteOrigin Studio.',
       icon: 'done',
       brand: { mark: 'inline' }
     });
@@ -394,7 +394,7 @@ describe('the exported website’s preview pages', () => {
     for (const page of ['', 'pricing/']) {
       const html = await (await fetch(`${url}${page}`)).text();
       expect(html).not.toContain('Go to the home page');
-      expect(html).toContain('Export the website again from SiteOrigin Builder, then open its preview.');
+      expect(html).toContain('Export the website again from SiteOrigin Studio, then open its preview.');
     }
   });
 
@@ -408,6 +408,6 @@ describe('the exported website’s preview pages', () => {
     expect([gone.status, gone.headers.get('cache-control')]).toEqual([410, 'no-store']);
     const html = await gone.text();
     expect(html).toContain('<h1>This preview has stopped</h1>');
-    expect(html).toContain('Open a current preview from Export files in the Publish dialog in SiteOrigin Builder.');
+    expect(html).toContain('Open a current preview from Export files in the Publish dialog in SiteOrigin Studio.');
   });
 });

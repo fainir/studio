@@ -371,7 +371,7 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
     // package lands: its styles would not follow it.
     if (def.kind === 'code' && def.generatedFrom)
       fail(
-        `${quoted(def.name)} is a design's file edited outside SiteOrigin Builder, which still relies on that design's styles. Convert the design to code from the Inspector, then export that.`
+        `${quoted(def.name)} is a design's file edited outside SiteOrigin Studio, which still relies on that design's styles. Convert the design to code from the Inspector, then export that.`
       );
     // Code converted by an early version still leans on the original design's stylesheet, which a package can't carry.
     const from = def.provenance?.forkedFrom;

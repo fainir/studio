@@ -838,7 +838,7 @@ export async function readStaticSite(
     );
   if (scripts.size)
     skipped.push(
-      `${plural(scripts.size, 'script', 'scripts')} (${named([...scripts])}): the pages are made in SiteOrigin Builder, so the old site’s scripts don’t come with them.`
+      `${plural(scripts.size, 'script', 'scripts')} (${named([...scripts])}): the pages are made in SiteOrigin Studio, so the old site’s scripts don’t come with them.`
     );
   if (brokenLinks.size)
     skipped.push(

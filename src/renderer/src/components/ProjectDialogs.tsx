@@ -138,9 +138,9 @@ export function PathReadout({ path, pending, id, className = '' }: { path: strin
  * to a project trusted here before is the reason to pause, so the warning itself says it, and nothing is repeated here.
  */
 const TRUST_REASON: Record<TrustRequest['reason'], string> = {
-  new: 'Builder hasn’t opened this project from this folder before. It may have come from another computer, or been moved or copied here.',
+  new: 'SiteOrigin Studio hasn’t opened this project from this folder before. It may have come from another computer, or been moved or copied here.',
   changed: '',
-  unpacked: 'It was just unpacked from a ZIP file into a new folder, so Builder asks before running anything in it.'
+  unpacked: 'It was just unpacked from a ZIP file into a new folder, so SiteOrigin Studio asks before running anything in it.'
 };
 
 /**
@@ -238,8 +238,8 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
         </div>
         {project.summary && <TrustSummary summary={project.summary} />}
         <p className="trust-why">
-          {TRUST_REASON[project.reason] && `${TRUST_REASON[project.reason]} `}If you trust it, Builder won’t ask again for this folder
-          unless its setup files change.
+          {TRUST_REASON[project.reason] && `${TRUST_REASON[project.reason]} `}If you trust it, SiteOrigin Studio won’t ask again for this
+          folder unless its setup files change.
         </p>
       </div>
     </Modal>
@@ -1038,7 +1038,7 @@ const STEPS: Array<{ id: ProgressEvent['step']; label: string }> = [
  */
 const EMPTY_NAME = 'Enter a site name.';
 /** What a folder this app may not write to tells the author, the same whether the check or Create found it out. */
-const CANT_SAVE_HERE = 'Builder can’t save here. Choose a folder you can write to.';
+const CANT_SAVE_HERE = 'SiteOrigin Studio can’t save here. Choose a folder you can write to.';
 type Problem = { text: string; about: 'name' | 'location' | 'other' | 'canceled'; target?: string };
 function problemOf(message: string): Problem {
   if (/^Cancell?ed\b/i.test(message)) {
@@ -1051,7 +1051,8 @@ function problemOf(message: string): Problem {
   if (/already exists and is not empty|^Enter a (project|site) name/i.test(message)) return { about: 'name', text: message };
   // A folder this app may not write to says what to do about it in the words the destination check uses, so the same
   // folder never reads two ways depending on which of them found it out.
-  if (/does not have permission to write|^Builder can’t save here/i.test(message)) return { about: 'location', text: CANT_SAVE_HERE };
+  if (/does not have permission to write|^SiteOrigin Studio can’t save here/i.test(message))
+    return { about: 'location', text: CANT_SAVE_HERE };
   // The chosen folder is inside the open project, or inside what the project starts from (#4562), or is no folder:
   // only another folder answers it.
   if (/outside the open project|^The project can’t be made inside |is not a folder\. Choose another folder/i.test(message))
@@ -1286,7 +1287,7 @@ function NewProjectForm({
       () =>
         live.current &&
         !chosenParent.current &&
-        setProblem({ about: 'location', text: 'Builder couldn’t suggest a folder. Choose where to create the project.' })
+        setProblem({ about: 'location', text: 'SiteOrigin Studio couldn’t suggest a folder. Choose where to create the project.' })
     );
     // This form's hold on the starter's tools, set up from the ones shipped with the app while it is open (#4393):
     // let go as it closes, so they stop unless a Create waits on them.
@@ -1989,7 +1990,7 @@ function NewProjectForm({
     ? badDestination && !checkingAgain && recheckNote
       ? recheckNote
       : ''
-    : 'Builder will create your project here.';
+    : 'SiteOrigin Studio will create your project here.';
   // What happens offline is in view from the moment the check says setup downloads, before anything is typed (#905).
   // It is the status's second line, in room the footer always keeps, so the dialog never grows as the check settles.
   const showToolsNote = tools === 'download' || tools === 'unknown';

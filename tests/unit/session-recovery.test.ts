@@ -919,7 +919,7 @@ describe('comparing conflict versions and saved copies (#82)', () => {
     expect(await kept.s.readSavedCopy(kept.s.savedCopies[0].id)).toEqual({ ok: true, content: builder });
   });
 
-  it('never puts back SiteOrigin Builder’s version over a file it cannot read, and keeps the conflict', async () => {
+  it('never puts back SiteOrigin Studio’s version over a file it cannot read, and keeps the conflict', async () => {
     const { dir, s } = await runWithExternalEdit();
     await s.abortRun();
     rmSync(join(dir, SITE));
@@ -1021,7 +1021,7 @@ describe('comparing conflict versions and saved copies (#82)', () => {
     expect(s.conflicts.some((c) => c.path === HOME)).toBe(true);
   });
 
-  it('keeps nothing when the generated file already is what SiteOrigin Builder makes', async () => {
+  it('keeps nothing when the generated file already is what SiteOrigin Studio makes', async () => {
     const { s } = await make();
     await s.restoreGeneratedFile(HOME);
     expect(s.savedCopies).toEqual([]);
@@ -1643,11 +1643,11 @@ describe('converting a design’s edited file to a code component (#737)', () =>
     expect(s.savedCopies).toEqual([]);
   });
 
-  it('converts nothing once the file is SiteOrigin Builder’s version again, and lets the conflict go', async () => {
+  it('converts nothing once the file is SiteOrigin Studio’s version again, and lets the conflict go', async () => {
     const { dir, s, generated } = await editedHero();
     writeFileSync(join(dir, HERO_FILE), generated);
     const r = await s.resolveConflict(HERO_FILE, 'convert', { codeAllowed: true });
-    expect(r).toEqual({ ok: false, message: 'The file is SiteOrigin Builder’s version again, so there is nothing to convert.' });
+    expect(r).toEqual({ ok: false, message: 'The file is SiteOrigin Studio’s version again, so there is nothing to convert.' });
     expect(s.conflicts).toEqual([]);
     expect(Object.values(s.state.components).some((d) => d.kind === 'code' && d.owner === 'project')).toBe(false);
     expect(s.savedCopies).toEqual([]);

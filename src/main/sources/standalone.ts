@@ -1,6 +1,6 @@
 /**
  * `npm run sync` in an exported project (#680): sync every external source the project's settings name into its
- * collection's entry files and the library's images, with nothing of SiteOrigin Builder installed, so a CI job or a
+ * collection's entry files and the library's images, with nothing of SiteOrigin Studio installed, so a CI job or a
  * webhook can keep the canonical documents current. It is this app's own sync, built into one file
  * (`scripts/sync-sources.mjs`, see scripts/sync-cli.mjs): each source is read in a child process of its own, ended when
  * it answers or takes too long, signed in with the secrets its settings name, from environment variables
@@ -93,7 +93,7 @@ const DOCUMENT =
 /** Only an entry's document is ever taken away, of the documents. */
 const REMOVABLE = /^siteorigin\/collections\/[a-z0-9][a-z0-9-]*\/entries\/en_[A-Za-z0-9_-]+\.json$/;
 
-/** The list of the website's files SiteOrigin Builder generated, by the hash of each (see leaveOutDrafts in export.ts). */
+/** The list of the website's files SiteOrigin Studio generated, by the hash of each (see leaveOutDrafts in export.ts). */
 export const MANIFEST_PATH = 'siteorigin/generated-manifest.json';
 
 /** Every part of `rel` a plain name, with nothing that climbs out or means something else on another system. */
@@ -225,7 +225,7 @@ async function moveInto(from: string, target: string) {
  * whose plan was never written wrote nothing, and its staged files are let go. A plan that cannot be read, or a file it
  * names that is neither staged nor already in place, stops the sync with nothing changed. A generated file changed
  * since the plan was made is kept as it is, as the app keeps one edited outside it, and named to `kept`:
- * generated-manifest.json still lists SiteOrigin Builder's own, so the app and the next sync say it was changed.
+ * generated-manifest.json still lists SiteOrigin Studio's own, so the app and the next sync say it was changed.
  */
 export async function finishPending(dir: string, kept?: (rel: string) => void): Promise<boolean> {
   const pending = await pendingDir(dir);
@@ -349,7 +349,7 @@ export async function commitWrites(dir: string, writes: readonly PlannedWrite[],
 
 /** What a sync says of a generated file it kept because it was changed while the sync was writing. */
 const keptNote = (rel: string) =>
-  `${rel} was changed or removed while the sync was writing it, so it was left as it is. Open the project in SiteOrigin Builder and restore it in Project health.`;
+  `${rel} was changed or removed while the sync was writing it, so it was left as it is. Open the project in SiteOrigin Studio and restore it in Project health.`;
 
 /**
  * The secrets every source reads with, from the environment, or why they cannot be read. The secret a Sanity source
@@ -368,7 +368,7 @@ export function secretsFromEnv(sources: readonly SourceDoc[], env: Readonly<Reco
   for (const name of names) {
     const v = secretEnvName(name);
     if (byVar.has(v) && byVar.get(v) !== name)
-      throw new SyncCliError(`The secrets ${byVar.get(v)} and ${name} are both read from ${v}. Rename one of them in SiteOrigin Builder.`);
+      throw new SyncCliError(`The secrets ${byVar.get(v)} and ${name} are both read from ${v}. Rename one of them in SiteOrigin Studio.`);
     byVar.set(v, name);
     const value = env[v];
     if (typeof value !== 'string' || !value) missing.push(v);
@@ -426,7 +426,7 @@ async function libraryImage(
   if ((there && !there.equals(buf)) || (staged.has(file) && staged.get(file)!.hash !== hash))
     throw new SyncCliError(`A different file already has the name ${file.split('/').pop()} in static/assets/.`);
   const info = imageInfo(buf, img.mime);
-  // Its smaller copies are made by SiteOrigin Builder the next time it opens the project, as for a picture a sync brings in there.
+  // Its smaller copies are made by SiteOrigin Studio the next time it opens the project, as for a picture a sync brings in there.
   const copies = info && isCopyMime(img.mime) && !overPixelLimit(img.mime, info.width, info.height) ? { copiesPending: true as const } : {};
   const record: AssetRecord = {
     id: newId('a'),
@@ -476,7 +476,7 @@ export async function syncProject(
     opts.log?.('This project has no external sources.');
     return [];
   }
-  themeProblem(start, 'synced', 'Export the project from SiteOrigin Builder again');
+  themeProblem(start, 'synced', 'Export the project from SiteOrigin Studio again');
   const secrets = secretsFromEnv(sources, opts.env);
   const values = [...new Set(Object.values(secrets))];
   // Whatever stops it is said without the secrets it signs in with: a file's name, a source's, a server's reply.
@@ -657,7 +657,7 @@ async function dueHeldFiles(dir: string, live: ProjectState, site: ReadonlyMap<s
   const out: PlannedWrite[] = [];
   const missing = (file: string) =>
     new SyncCliError(
-      `${file}, which the website uses once the scheduled entries due now are on it, is missing, so nothing was published. Put it back in the project's Assets in SiteOrigin Builder and publish the website again.`
+      `${file}, which the website uses once the scheduled entries due now are on it, is missing, so nothing was published. Put it back in the project's Assets in SiteOrigin Studio and publish the website again.`
     );
   for (const file of [...named, ...kept].sort()) {
     if (!isLibraryPath(file)) continue;
@@ -691,7 +691,7 @@ export interface DueResult {
  * search index change, made again from the publication's own documents (which hold no draft), the pictures held back
  * for them put in place, and the manifest recording them as on the website, all landing at once. Nothing is written
  * when no entry has come since the files were made (none waiting, or the time not yet come), so a run then changes
- * nothing to deploy. A file SiteOrigin Builder wrote that was changed since stops it, nothing written.
+ * nothing to deploy. A file SiteOrigin Studio wrote that was changed since stops it, nothing written.
  */
 export async function publishDue(
   dir: string,
@@ -736,7 +736,7 @@ export async function publishDue(
     said();
     return { published: [], ...left };
   }
-  themeProblem(docs, 'published', 'Publish the website from SiteOrigin Builder again', 'the script needs to make');
+  themeProblem(docs, 'published', 'Publish the website from SiteOrigin Studio again', 'the script needs to make');
   // The website as it was made (the moment and day the record names) and as it is now, both of the same documents with
   // the same theme: every file that differs is written, the archives a day changes among them, and nothing else.
   const externalIds = record.externalIds ?? {};
@@ -781,7 +781,7 @@ async function readManifest(
 ): Promise<{ files: Record<string, string>; pending?: Record<string, string>; [k: string]: unknown }> {
   const missing = () =>
     new SyncCliError(
-      `${MANIFEST_PATH} is missing or damaged, so the website's pages cannot be written again with the synced entries. Open the project in SiteOrigin Builder and export it again.`
+      `${MANIFEST_PATH} is missing or damaged, so the website's pages cannot be written again with the synced entries. Open the project in SiteOrigin Studio and export it again.`
     );
   const text = await fs.readFile(await inside(dir, MANIFEST_PATH), 'utf8').catch(() => null);
   let raw: unknown = null;
@@ -801,7 +801,7 @@ async function readManifest(
  * The website's generated files a sync from `start` to `state` changes, as the export writes them: those of the
  * published site (leaveOutDrafts in export.ts), each made again only where the synced documents make it differently,
  * so a file the export settled (a code component's markers taken out, say) is left as it is, and generated-manifest.json
- * listing them as they will be. A file SiteOrigin Builder wrote that was changed since stops the sync, nothing written,
+ * listing them as they will be. A file SiteOrigin Studio wrote that was changed since stops the sync, nothing written,
  * so a build never publishes pages the documents no longer make; one of the author's own where a new file would go is
  * kept, and said.
  */
@@ -846,7 +846,7 @@ async function siteWrites(
   const ours = (rel: string, hash: string) => hash === files[rel] || hash === pending[rel];
   const edited = (rel: string) =>
     new SyncCliError(
-      `${rel} was changed outside SiteOrigin Builder, so nothing was synced: the website's pages would not match the synced entries. Open the project in SiteOrigin Builder and restore it in Project health, or delete it, then sync again.`
+      `${rel} was changed outside SiteOrigin Studio, so nothing was synced: the website's pages would not match the synced entries. Open the project in SiteOrigin Studio and restore it in Project health, or delete it, then sync again.`
     );
   const writes: PlannedWrite[] = [];
   for (const [rel, text] of changed) {
@@ -854,9 +854,9 @@ async function siteWrites(
     if (listed(rel)) {
       if (hash !== null && !ours(rel, hash)) throw edited(rel);
     } else if (hash !== null) {
-      // A file SiteOrigin Builder never wrote is the author's own, as it is in the app. One that only tunes caching gives way unsaid.
+      // A file SiteOrigin Studio never wrote is the author's own, as it is in the app. One that only tunes caching gives way unsaid.
       if (!yieldsToOwnFile(rel))
-        log(`${rel} is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.`);
+        log(`${rel} is a file of your own, so it was kept as it is in place of the one SiteOrigin Studio writes there.`);
       continue;
     }
     // A page with route files of the project's own runs as they say, as the export leaves it (settlePageModules): no module of the app's beside them.
@@ -864,7 +864,7 @@ async function siteWrites(
     // Nor a route module beside the author's own of the same kind in TypeScript, which SvelteKit would refuse as a second.
     const own = /^(src\/routes\/.*\+(?:page|layout)(?:\.server)?)\.js$/.exec(rel)?.[1];
     if (own && !listed(`${own}.ts`) && (await fs.lstat(join(realpathSync(dir), ...`${own}.ts`.split('/'))).catch(() => null))) {
-      log(`${own}.ts is a file of your own, so SiteOrigin Builder's ${rel.split('/').pop()} was not written beside it.`);
+      log(`${own}.ts is a file of your own, so SiteOrigin Studio's ${rel.split('/').pop()} was not written beside it.`);
       continue;
     }
     writes.push({ rel, data: text, was: hash });
@@ -873,7 +873,7 @@ async function siteWrites(
     claims = true;
   }
   for (const rel of gone) {
-    // Only a file the manifest says SiteOrigin Builder wrote is taken away, and only while it is still as written.
+    // Only a file the manifest says SiteOrigin Studio wrote is taken away, and only while it is still as written.
     if (!listed(rel)) continue;
     const hash = await hashOnDisk(dir, rel);
     if (hash !== null && !ours(rel, hash)) throw edited(rel);
@@ -1090,7 +1090,7 @@ export async function readSyncFile(dir: string): Promise<{ themes: ThemePack[]; 
     new Set(releases.map((t) => `${t!.id}\n${t!.digest}`)).size !== releases.length
   )
     throw new SyncCliError(
-      `scripts/${SYNC_THEME_FILE} is damaged, so nothing was synced. Export the project from SiteOrigin Builder again.`
+      `scripts/${SYNC_THEME_FILE} is damaged, so nothing was synced. Export the project from SiteOrigin Studio again.`
     );
   return { themes: themes as ThemePack[], kept: kept as ThemePack[] };
 }
@@ -1110,7 +1110,7 @@ export async function cli(argv: readonly string[], script: string): Promise<numb
   try {
     await fs.access(join(dir, 'siteorigin.project.json'));
   } catch {
-    console.error(`${relative(process.cwd(), dir) || '.'} is not a SiteOrigin Builder project: it has no siteorigin.project.json.`);
+    console.error(`${relative(process.cwd(), dir) || '.'} is not a SiteOrigin Studio project: it has no siteorigin.project.json.`);
     return 1;
   }
   try {

@@ -11,7 +11,7 @@ import { derived } from './cache';
  * The site's built-in form handler (#5503, shared/form-contract.ts BUILTIN_FORM_ROUTE): on a site with a server whose
  * forms send with it, an endpoint of the website's own that takes each message, checks it (its size, the honeypot, the
  * required fields, Cloudflare Turnstile's token and how often the same visitor sends) and delivers it by email through
- * Resend or to a webhook, as the server's environment says. Plain SvelteKit: nothing of SiteOrigin Builder runs there,
+ * Resend or to a webhook, as the server's environment says. Plain SvelteKit: nothing of SiteOrigin Studio runs there,
  * and no secret is written into the website: every address and key is read from the environment as a message arrives.
  *
  * Each message says which form it is from, and what that form asks (BUILTIN_SPEC_SOURCE): the handler needs no list

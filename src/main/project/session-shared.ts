@@ -101,7 +101,7 @@ export class DiskConflictError extends Error {
     public path: string,
     public untouched = false
   ) {
-    super(`${path} was changed outside SiteOrigin Builder. Your edit was not saved so the external change is kept.`);
+    super(`${path} was changed outside SiteOrigin Studio. Your edit was not saved so the external change is kept.`);
   }
 }
 

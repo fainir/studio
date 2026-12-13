@@ -52,7 +52,7 @@ const RUN_ENDED: Partial<Record<RunStatus, string>> = {
   'no-changes': 'AI finished without changing anything',
   cancelled: 'AI stopped',
   failed: 'AI request failed',
-  conflicted: 'AI stopped. A file changed outside SiteOrigin Builder, so its changes were kept for review'
+  conflicted: 'AI stopped. A file changed outside SiteOrigin Studio, so its changes were kept for review'
 };
 
 /**
@@ -64,7 +64,7 @@ const RUN_ENDED: Partial<Record<RunStatus, string>> = {
  */
 export function saveStatusAnnouncement(prev: SaveStatus, next: SaveStatus, ending?: AiEnding | null): string {
   if (next === 'failed') return 'Save failed. Your last change is not saved. Project health says what to do.';
-  if (next === 'conflict') return 'File conflict. A project file was changed outside SiteOrigin Builder.';
+  if (next === 'conflict') return 'File conflict. A project file was changed outside SiteOrigin Studio.';
   if (next === 'asking') return 'AI is waiting for your answer';
   if (next === 'checking') return 'AI is checking its changes';
   if (next === 'working') return 'AI is working';

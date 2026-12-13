@@ -1,6 +1,6 @@
 # Squarespace seed
 
-Squarespace's export of the reference content (`../reference/`), the seed for its import route (#5591). Squarespace exports a site as a WordPress export, so Builder reads it with its WordPress reader.
+Squarespace's export of the reference content (`../reference/`), the seed for its import route (#5591). Squarespace exports a site as a WordPress export, so SiteOrigin Studio reads it with its WordPress reader.
 
 ## How it was made
 

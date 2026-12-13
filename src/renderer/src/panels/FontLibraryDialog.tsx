@@ -921,7 +921,7 @@ export function FontLibraryDialog({
             <p className="font-library-note" id={noteId}>
               {downloads
                 ? current.ref.source === 'bundled'
-                  ? 'Included with SiteOrigin Builder. You can use this font offline in any project.'
+                  ? 'Included with SiteOrigin Studio. You can use this font offline in any project.'
                   : current.ref.source === 'saved'
                     ? 'Downloaded with its license. You can now use this font offline in any project.'
                     : 'Download this family and its license to use it offline in any project. Your project files stay as they are.'
@@ -934,7 +934,7 @@ export function FontLibraryDialog({
                       ? 'Already in your fonts: this uses your copy as it is.'
                       : 'Already in your fonts, so this adds only the files your copy is missing.'
                     : current.ref.source === 'bundled'
-                      ? 'Comes with SiteOrigin Builder and works offline. Adding it copies its files and license into your project, so your site serves them itself.'
+                      ? 'Comes with SiteOrigin Studio and works offline. Adding it copies its files and license into your project, so your site serves them itself.'
                       : current.ref.source === 'saved'
                         ? 'Available offline. Adding this font copies the downloaded files and license into your project.'
                         : 'Downloaded from Fontsource with its license when you add it. Your site then serves the files itself, with no requests to other sites.'}

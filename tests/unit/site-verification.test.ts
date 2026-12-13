@@ -276,7 +276,7 @@ describe('the website', () => {
       validateState(misspelt)
         .filter((d) => d.code === 'VERIFICATION_INVALID')
         .map((d) => [d.site, d.message])
-    ).toEqual([['verification.googel', expect.stringMatching(/^“googel” is not a search engine Builder verifies with/)]]);
+    ).toEqual([['verification.googel', expect.stringMatching(/^“googel” is not a search engine SiteOrigin Studio verifies with/)]]);
     // Each warning leads to the section where the code is corrected.
     expect(destinationForDiagnostic(s, found[0])).toEqual({ kind: 'site', field: 'verification' });
   });

@@ -409,10 +409,10 @@ export function parsePublishRecord(bytes: Buffer): PublishRecord | string {
   }
   const r = raw as PublishRecord;
   if (!r || typeof r !== 'object' || r.version !== 1 || !r.files || typeof r.files !== 'object' || Array.isArray(r.files))
-    return 'it is not a record this version of Builder writes';
+    return 'it is not a record this version of SiteOrigin Studio writes';
   for (const [path, file] of Object.entries(r.files))
     if (!pathOk(path) || reserved(path) || !recordedOk(file))
-      return `it lists ${JSON.stringify(path).slice(0, 80)}, which is not a file Builder writes`;
+      return `it lists ${JSON.stringify(path).slice(0, 80)}, which is not a file SiteOrigin Studio writes`;
   if (r.pending !== undefined) {
     const p = r.pending;
     if (
@@ -423,21 +423,21 @@ export function parsePublishRecord(bytes: Buffer): PublishRecord | string {
       typeof p.puts !== 'object' ||
       Array.isArray(p.puts)
     )
-      return 'its upload under way is not one Builder writes';
+      return 'its upload under way is not one SiteOrigin Studio writes';
     for (const [path, put] of Object.entries(p.puts)) {
       if (!pathOk(path) || reserved(path) || !recordedOk(put) || !pathOk(put.temp) || !isTempOf(put.temp, path))
-        return 'its upload under way is not one Builder writes';
+        return 'its upload under way is not one SiteOrigin Studio writes';
     }
   }
   if (r.owner !== undefined && !(typeof r.owner === 'string' && r.owner.length > 0 && r.owner.length <= 200))
-    return 'it names a project that is not one Builder writes';
-  if (r.app !== undefined && r.app !== true) return 'it is not a record this version of Builder writes';
+    return 'it names a project that is not one SiteOrigin Studio writes';
+  if (r.app !== undefined && r.app !== true) return 'it is not a record this version of SiteOrigin Studio writes';
   if (r.leftovers !== undefined) {
     if (!Array.isArray(r.leftovers) || !r.leftovers.every((t) => pathOk(t) && TEMP_NAME.test(posix.basename(t))))
-      return 'its left-over files are not ones Builder writes';
+      return 'its left-over files are not ones SiteOrigin Studio writes';
   }
   if (r.deployId !== undefined && !(typeof r.deployId === 'string' && WEB_SERVER_DEPLOY_ID.test(r.deployId)))
-    return 'it names a publish that is not one Builder writes';
+    return 'it names a publish that is not one SiteOrigin Studio writes';
   return {
     version: 1,
     ...(r.owner !== undefined ? { owner: r.owner } : {}),
@@ -500,14 +500,14 @@ const readOrNull = (remote: RemoteFolder, path: string): Promise<Buffer | null> 
 
 /** What a publish to an app whose folder isn't there yet says when what the server can run couldn't be found out (#3341). */
 const unsureFolderMessage =
-  'The app’s folder isn’t there yet, and SiteOrigin Builder couldn’t find out this time whether the server’s Node.js selector can set up the app (it gave no answer Builder could read), so nothing was published. Publish again, or set up the app in cPanel’s Setup Node.js App first.';
+  'The app’s folder isn’t there yet, and SiteOrigin Studio couldn’t find out this time whether the server’s Node.js selector can set up the app (it gave no answer SiteOrigin Studio could read), so nothing was published. Publish again, or set up the app in cPanel’s Setup Node.js App first.';
 
 /**
  * What a Node.js app's folder the connection can't open is said as (#3339): never the server's raw reply, and never
  * made, as cPanel makes it when it sets the app up. An FTP account limited to one folder sees nothing outside it.
  */
 export const appFolderMissingMessage = (folder: string): string =>
-  `SiteOrigin Builder can’t open the app’s folder ${folder} with this connection. Check it is the Application root cPanel’s Setup Node.js App shows for the app. An FTP account limited to one folder can’t reach an app outside that folder: sign in with your cPanel account’s own user name instead.`;
+  `SiteOrigin Studio can’t open the app’s folder ${folder} with this connection. Check it is the Application root cPanel’s Setup Node.js App shows for the app. An FTP account limited to one folder can’t reach an app outside that folder: sign in with your cPanel account’s own user name instead.`;
 
 /**
  * What shows that a folder already holds a website Builder didn't put there (#2659), from its root listing: an
@@ -536,18 +536,18 @@ const recordOfAnother = (record: PublishRecord, owner: string): boolean =>
 export function existingSiteMessage(folder: string, found: readonly string[], app = false): string {
   if (app) {
     const what = found.includes(PUBLISH_RECORD)
-      ? 'a website published from another SiteOrigin Builder project'
+      ? 'a website published from another SiteOrigin Studio project'
       : `an app of its own (${found.join(', ')})`;
-    return `The app’s folder ${folder} on the server already holds ${what}, so nothing was uploaded. Replace it to publish there: Builder backs up the files it replaces first, and leaves the rest of the folder as it is.`;
+    return `The app’s folder ${folder} on the server already holds ${what}, so nothing was uploaded. Replace it to publish there: SiteOrigin Studio backs up the files it replaces first, and leaves the rest of the folder as it is.`;
   }
   // Only rules of its own: an .htaccess Builder didn't write, or one changed on the server since Builder put it there.
   if (found.length === 1 && found[0].toLowerCase() === '.htaccess')
-    return `The folder ${folder} on the server has an .htaccess that SiteOrigin Builder didn't write, or that was changed there since, so nothing was uploaded. Publishing replaces it, which ends any password protection or other rules it sets (the PHP version, say): Builder backs it up first. Replace it, or publish into a new subfolder.`;
+    return `The folder ${folder} on the server has an .htaccess that SiteOrigin Studio didn't write, or that was changed there since, so nothing was uploaded. Publishing replaces it, which ends any password protection or other rules it sets (the PHP version, say): SiteOrigin Studio backs it up first. Replace it, or publish into a new subfolder.`;
   const wordpress = found.some((n) => /^(index\.php|wp-config\.php)$/i.test(n));
   const what = found.includes(PUBLISH_RECORD)
-    ? 'a website published from another SiteOrigin Builder project'
+    ? 'a website published from another SiteOrigin Studio project'
     : `a website (${found.join(', ')})${wordpress ? ', which looks like a WordPress site' : ''}`;
-  return `The folder ${folder} on the server already holds ${what}, so nothing was uploaded. Publish into a new subfolder to try it first, or replace the site: Builder backs up the files it replaces and the folder’s .htaccess first. Replacing the .htaccess ends any password protection or other rules it set there.`;
+  return `The folder ${folder} on the server already holds ${what}, so nothing was uploaded. Publish into a new subfolder to try it first, or replace the site: SiteOrigin Studio backs up the files it replaces and the folder’s .htaccess first. Replacing the .htaccess ends any password protection or other rules it set there.`;
 }
 
 /** What the log says a listing held. */
@@ -679,7 +679,7 @@ async function siteFoundIn(
  * hidden: some servers leave dot files out of a listing, and it is looked for there when the folder looks empty.
  */
 export const WRITE_TEST_PREFIX = 'siteorigin-write-test-';
-const WRITE_TEST_TEXT = 'SiteOrigin Builder checked it can publish to this folder. It deletes this file at once.\n';
+const WRITE_TEST_TEXT = 'SiteOrigin Studio checked it can publish to this folder. It deletes this file at once.\n';
 const WRITE_TEST_NAME = new RegExp(`^${WRITE_TEST_PREFIX}[0-9a-f]{16}$`);
 
 /** Whether `folder` lists the file `name` just written there. A listing refused shows nothing. */
@@ -688,7 +688,7 @@ const showsFile = async (remote: RemoteFolder, folder: string, name: string): Pr
 
 /** What a folder that takes files and won't list them is refused as: a site there would be replaced unasked. */
 const unlistedMessage = (where: string) =>
-  `${where} takes files, but the server doesn’t list them, so SiteOrigin Builder can’t tell what is there. Check the folder’s permissions, or choose another folder.`;
+  `${where} takes files, but the server doesn’t list them, so SiteOrigin Studio can’t tell what is there. Check the folder’s permissions, or choose another folder.`;
 
 /** The server's own reply, after what it means in plain words: for whoever supports the server. */
 const serverSaid = (reason: string) => `The server’s reply: ${reason.replace(/\.$/, '')}.`;
@@ -720,7 +720,7 @@ async function missingFolder(remote: RemoteFolder, folder: string): Promise<WebS
             'folder'
           );
     if (part === folder)
-      return new MissingFolderError(`${folder} isn’t on the server yet. If the name is right, SiteOrigin Builder can make the folder.`);
+      return new MissingFolderError(`${folder} isn’t on the server yet. If the name is right, SiteOrigin Studio can make the folder.`);
     return new WebServerError('not-found', `${part} isn’t on the server, so ${folder} can’t be made in it. ${choose}`, 'folder');
   }
   return unknown;
@@ -832,7 +832,7 @@ export async function testWebServer(
     while (root.has(name));
     const at = remoteOf(folder, name);
     failing = (reason) =>
-      `SiteOrigin Builder can’t put files in ${where} on the server. Check the folder’s permissions, or choose another folder. ${serverSaid(reason)}`;
+      `SiteOrigin Studio can’t put files in ${where} on the server. Check the folder’s permissions, or choose another folder. ${serverSaid(reason)}`;
     probe = name;
     const tried = log?.stage('put a test file and delete it');
     try {
@@ -849,7 +849,7 @@ export async function testWebServer(
     // A folder that takes files and won't list them looks empty whatever is in it: a site there would be replaced unasked.
     const listed = root.size > 0 || (await showsFile(remote, folder, name));
     failing = (reason) =>
-      `SiteOrigin Builder could put a file in ${where} on the server but not delete it (${name}). Publishing deletes old files, so check the folder’s permissions. ${serverSaid(reason)}`;
+      `SiteOrigin Studio could put a file in ${where} on the server but not delete it (${name}). Publishing deletes old files, so check the folder’s permissions. ${serverSaid(reason)}`;
     removing = true;
     await remote.remove(at);
     probe = null;
@@ -1004,7 +1004,7 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
     if (reserved(f.path))
       throw new WebServerError(
         'invalid',
-        `The website has a file named ${f.path}, a name Builder keeps for its own record on the server, so it was not uploaded.`,
+        `The website has a file named ${f.path}, a name SiteOrigin Studio keeps for its own record on the server, so it was not uploaded.`,
         'upload'
       );
   }
@@ -1026,7 +1026,7 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
   const restartFailed = (why: string) =>
     new WebServerError(
       'failed',
-      `The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart (${why.replace(/\.$/, '')}), so it may still be running the old one. Publish again to restart it, or restart the app in cPanel’s Setup Node.js App.`,
+      `The new version is on the server, but SiteOrigin Studio couldn’t ask the app to restart (${why.replace(/\.$/, '')}), so it may still be running the old one. Publish again to restart it, or restart the app in cPanel’s Setup Node.js App.`,
       'restart',
       undefined,
       { live: true }
@@ -1306,7 +1306,7 @@ async function uploadOnce(
         await remote.write(at(name), Buffer.from(WRITE_TEST_TEXT));
       } catch (e) {
         if (!(e instanceof ConnectionLost)) await remote.remove(at(name)).catch(() => undefined);
-        fail('folder', `SiteOrigin Builder can’t put files in the folder ${folder} on the server`, e);
+        fail('folder', `SiteOrigin Studio can’t put files in the folder ${folder} on the server`, e);
       }
       const seen = await remote.list(folder).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
       await remote
@@ -1319,7 +1319,10 @@ async function uploadOnce(
     }
     const recordEntry = root!.get(PUBLISH_RECORD);
     if (recordEntry && recordEntry.type !== 'file')
-      fail('folder', `The folder ${folder} has a ${PUBLISH_RECORD} that is not a file, so Builder can't tell which files it put there`);
+      fail(
+        'folder',
+        `The folder ${folder} has a ${PUBLISH_RECORD} that is not a file, so SiteOrigin Studio can't tell which files it put there`
+      );
     /**
      * The record under `name`, or null when there is none or it doesn't read as one. One the listing shows but the
      * server won't hand over fails the upload: reading it as no record would forget the files it lists.
@@ -1328,13 +1331,16 @@ async function uploadOnce(
       if (root!.get(name)?.type !== 'file') return null;
       const bytes = await remote.read(at(name));
       if (!bytes)
-        fail('folder', `Builder's record of the files it put in ${folder} (${name}) can't be read from the server. So no file was changed`);
+        fail(
+          'folder',
+          `SiteOrigin Studio's record of the files it put in ${folder} (${name}) can't be read from the server. So no file was changed`
+        );
       const parsed = parsePublishRecord(bytes!);
       if (typeof parsed !== 'string') return parsed;
       if (name === PUBLISH_RECORD)
         fail(
           'folder',
-          `Builder's record of the files it put in ${folder} (${PUBLISH_RECORD}) can't be read, as ${parsed}. So no file was changed`
+          `SiteOrigin Studio's record of the files it put in ${folder} (${PUBLISH_RECORD}) can't be read, as ${parsed}. So no file was changed`
         );
       return null;
     };
@@ -1374,7 +1380,7 @@ async function uploadOnce(
   }
 
   opened?.(
-    `${madeFolder ? 'made' : entriesSaid(listings.get('.') ?? null)}, Builder’s record there lists ${Object.keys(record.files).length} files${record.pending ? ` and an upload stopped while ${record.pending.phase}` : ''}`
+    `${madeFolder ? 'made' : entriesSaid(listings.get('.') ?? null)}, SiteOrigin Studio’s record there lists ${Object.keys(record.files).length} files${record.pending ? ` and an upload stopped while ${record.pending.phase}` : ''}`
   );
 
   // Another project's record (#2659): its files are another website's. Asked about first; at the author's word nothing
@@ -1572,7 +1578,9 @@ async function uploadOnce(
         fail('folder', `The files the upload would replace could not be backed up on this computer, so nothing was changed`, e);
       }
       for (const p of toKeep) state.backedUp.add(p);
-      log?.note(`backed up ${kept.length} files there that Builder didn’t put there (${total(kept, (f) => f.bytes.length)} bytes)`);
+      log?.note(
+        `backed up ${kept.length} files there that SiteOrigin Studio didn’t put there (${total(kept, (f) => f.bytes.length)} bytes)`
+      );
     }
   }
 
@@ -1886,7 +1894,7 @@ async function restartApp(
   const asked = log?.stage('restart app', NODE_APP_RESTART_FILE);
   await remote.write(
     remoteOf(folder, NODE_APP_RESTART_FILE),
-    Buffer.from(`SiteOrigin Builder published a new version at ${new Date().toISOString()}.\n`)
+    Buffer.from(`SiteOrigin Studio published a new version at ${new Date().toISOString()}.\n`)
   );
   asked?.();
   return named;
@@ -1936,7 +1944,7 @@ export async function restartWebServerApp(
     if (e instanceof WebServerError) throw e;
     throw new WebServerError(
       'failed',
-      `SiteOrigin Builder couldn’t ask the app to restart (${reasonOf(e, credentialSecrets(target)).replace(/\.$/, '')}). Try again, or restart the app in cPanel’s Setup Node.js App.`,
+      `SiteOrigin Studio couldn’t ask the app to restart (${reasonOf(e, credentialSecrets(target)).replace(/\.$/, '')}). Try again, or restart the app in cPanel’s Setup Node.js App.`,
       'restart'
     );
   } finally {

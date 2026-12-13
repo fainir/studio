@@ -2,7 +2,7 @@
  * Exporting the website into the folder an earlier export of it made (#2300): authors who deploy by syncing a folder
  * (GitHub Desktop, rsync) pick that folder again. It is updated where it is, with the pages the website no longer has
  * gone and every file of the author's own (a Git repository, CNAME) kept, instead of a second copy nested inside it.
- * A folder SiteOrigin Builder did not export, or a file in it the author made or edited, is never overwritten.
+ * A folder SiteOrigin Studio did not export, or a file in it the author made or edited, is never overwritten.
  */
 import {
   cpSync,

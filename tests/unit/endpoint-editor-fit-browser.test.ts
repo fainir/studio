@@ -60,7 +60,7 @@ const BRIDGE = `
   const answers = {
     listEndpoints: async () => ({ ok: true, endpoints: window.__deleted.length ? [] : [{ file, route: '/api/pricing-quote', methods: ['GET'], language: 'ts' }] }),
     // Deleting answers as the main process does: refused once on purpose (window.__refuseDelete), else done.
-    deleteEndpoint: async (...a) => (window.__refuseDelete ? ((window.__refuseDelete = false), { ok: false, message: file + ' changed outside SiteOrigin Builder since it was opened. Open it again to see the change.', conflict: true }) : (window.__deleted.push(a), { ok: true, removed: ['src/routes/api/pricing-quote'] })),
+    deleteEndpoint: async (...a) => (window.__refuseDelete ? ((window.__refuseDelete = false), { ok: false, message: file + ' changed outside SiteOrigin Studio since it was opened. Open it again to see the change.', conflict: true }) : (window.__deleted.push(a), { ok: true, removed: ['src/routes/api/pricing-quote'] })),
     readEndpoint: async () => ({ ok: true, text: ${JSON.stringify(TEXT)}, hash: 'h1' }),
     endpointEnvironment: async () => ({ ok: true, environment: { variables: [] } }),
     checkEndpoint: async () => ({ diagnostics: [] })
@@ -279,7 +279,7 @@ describe.skipIf(!browserInstalled)('the API endpoint editor in the right dock (#
     await page.evaluate('window.__refuseDelete = true');
     await del.click();
     await ask.getByRole('button', { name: 'Delete endpoint' }).click();
-    await expect.poll(() => page.getByRole('alert').innerText()).toContain('changed outside SiteOrigin Builder');
+    await expect.poll(() => page.getByRole('alert').innerText()).toContain('changed outside SiteOrigin Studio');
     expect(await page.locator('.ep-editor .cm-content').innerText()).toContain('// edited');
     await del.click();
     await ask.getByRole('button', { name: 'Delete endpoint' }).click();

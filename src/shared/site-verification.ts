@@ -155,7 +155,7 @@ export function verificationProblems(site: Pick<SiteDoc, 'verification'>): Array
     .filter((k) => !VERIFICATION_SERVICES.some((s) => s.id === k))
     .map((k) => ({
       field: `verification.${k}`,
-      message: `“${k}” is not a search engine Builder verifies with, so the website writes no tag for it. Search engine verification takes ${VERIFICATION_SERVICES.map((s) => s.name).join(' and ')}.`
+      message: `“${k}” is not a search engine SiteOrigin Studio verifies with, so the website writes no tag for it. Search engine verification takes ${VERIFICATION_SERVICES.map((s) => s.name).join(' and ')}.`
     }));
   return [...unusable, ...unknown];
 }

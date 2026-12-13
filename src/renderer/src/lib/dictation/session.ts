@@ -15,7 +15,7 @@ function microphoneProblem(e: unknown): string {
   const name = (e as { name?: string } | null)?.name;
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No microphone was found. Connect one, then try again.';
   if (name === 'NotReadableError' || name === 'AbortError') return 'The microphone is in use by another app or couldn’t be started.';
-  return 'SiteOrigin Builder isn’t allowed to use the microphone. Allow it in your system’s privacy settings, then try again.';
+  return 'SiteOrigin Studio isn’t allowed to use the microphone. Allow it in your system’s privacy settings, then try again.';
 }
 
 const STOPPED = { ok: false, reason: 'stopped', message: 'Dictation was stopped.' } as const;

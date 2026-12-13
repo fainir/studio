@@ -1,7 +1,7 @@
 /**
  * The editable project exported with published content only (#2140): the handoff holds what the website publishes and
  * nothing the author kept back. No draft page or entry, no library file the website leaves out, no uncropped original
- * of a cropped picture, and no photo that says where it was taken. It opens in SiteOrigin Builder with nothing missing.
+ * of a cropped picture, and no photo that says where it was taken. It opens in SiteOrigin Studio with nothing missing.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -229,7 +229,7 @@ describe('exporting the editable project with published content only (#2140)', (
     for (const rel of [ORIGINAL, SKETCH, SPARE]) expect(readFileSync(join(dir, rel)), rel).toEqual(bytes[rel]);
     expect(existsSync(join(dir, 'siteorigin/pages/pg_winter01.json'))).toBe(true);
 
-    // Opened in SiteOrigin Builder, the handoff has its published pages and entries, and nothing is missing or changed.
+    // Opened in SiteOrigin Studio, the handoff has its published pages and entries, and nothing is missing or changed.
     await c.close();
     const reopened = await open(out);
     const state = reopened.snapshot()!.state;

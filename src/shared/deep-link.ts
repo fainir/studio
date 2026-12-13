@@ -103,7 +103,7 @@ export function parseDeepLink(raw: unknown, opts: DeepLinkOptions): DeepLinkResu
     values.set(name, value);
   }
   const version = values.get('v');
-  if (version !== undefined && version !== '1') return fail('The link is for a newer version of SiteOrigin Builder.');
+  if (version !== undefined && version !== '1') return fail('The link is for a newer version of SiteOrigin Studio.');
   const folder = values.get('folder');
   const repo = values.get('repo');
   if (folder !== undefined && repo !== undefined) return fail('The link names both a folder and a repository.');

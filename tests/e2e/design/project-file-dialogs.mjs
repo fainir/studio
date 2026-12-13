@@ -53,7 +53,7 @@ const UNPACK_LONG = {
   total: 3318
 };
 // The main process's own messages for these outcomes (src/main/controller.ts).
-const TRUST_FAILED = `SiteOrigin Builder does not have permission to open the files in ${TRUST.dir}. Move the project folder somewhere you own, such as your projects folder, then open it again.`;
+const TRUST_FAILED = `SiteOrigin Studio does not have permission to open the files in ${TRUST.dir}. Move the project folder somewhere you own, such as your projects folder, then open it again.`;
 const UNPACK_FAILED = `There is not enough space to unpack Harbour Lane Studio in ${home}. Free up some space, or open the ZIP file again and choose a folder on another drive.`;
 const taken = (slug) => `A folder named “${slug}” is already there. Choose another name or folder.`;
 const NO_PERMISSION = '/Volumes/Archive/Sites';
@@ -292,7 +292,7 @@ await fixture({
   duplicate: {
     ok: false,
     field: 'location',
-    message: `SiteOrigin Builder does not have permission to write to ${NO_PERMISSION}. Choose another folder.`
+    message: `SiteOrigin Studio does not have permission to write to ${NO_PERMISSION}. Choose another folder.`
   },
   folder: NO_PERMISSION
 });

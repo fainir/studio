@@ -112,7 +112,7 @@ const carried = (rel: string) => snapshotPlace(rel).kind === 'tree' && !develope
  * author is the person publishing when they said who they are (#2662), at the same time, and the app otherwise.
  */
 export const publicationIdentity = (now = Date.now()): Identity => ({
-  name: 'SiteOrigin Builder',
+  name: 'SiteOrigin Studio',
   email: PUBLISH_EMAIL,
   timestamp: Math.floor(now / 1000),
   timezoneOffset: 0
@@ -721,7 +721,7 @@ export async function projectPublication(
   // Never quietly without it: the publication would take the workflow off the branch while the switch still says it publishes them.
   if (approved && !scheduled?.cli)
     return stop(
-      'The script that publishes scheduled posts from the repository is missing from this copy of SiteOrigin Builder. Reinstall it, or turn off publishing scheduled posts while the app is closed, then push again.'
+      'The script that publishes scheduled posts from the repository is missing from this copy of SiteOrigin Studio. Reinstall it, or turn off publishing scheduled posts while the app is closed, then push again.'
     );
   // An old address the website keeps now that an entry still waiting would take over stays among them, for the script to
   // let go of once that entry is published.

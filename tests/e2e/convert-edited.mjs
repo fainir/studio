@@ -76,13 +76,9 @@ const heroRow = health.locator('.health-row.danger', { hasText: 'Hand-built pane
 const aboutRow = health.locator('.health-row.danger', { hasText: 'About website file' });
 const convert = heroRow.getByRole('button', { name: 'Convert to code component' });
 await convert.waitFor();
-assert.equal(
-  await heroRow.getByRole('button', { name: 'Use SiteOrigin Builder’s version' }).count(),
-  1,
-  'Restore is still there beside it'
-);
+assert.equal(await heroRow.getByRole('button', { name: 'Use SiteOrigin Studio’s version' }).count(), 1, 'Restore is still there beside it');
 assert.equal(await aboutRow.getByRole('button', { name: 'Convert to code component' }).count(), 0, 'a page’s file never offers it');
-assert.equal(await aboutRow.getByRole('button', { name: 'Use SiteOrigin Builder’s version' }).count(), 1);
+assert.equal(await aboutRow.getByRole('button', { name: 'Use SiteOrigin Studio’s version' }).count(), 1);
 assert.equal(await convert.getAttribute('aria-disabled'), 'true', 'held without Developer mode');
 assert.match(await heroRow.innerText(), /Custom code needs Developer mode\./);
 // Held, not disabled (focus stays on it): pressed anyway, it does nothing.
@@ -117,10 +113,10 @@ const done = await snapshot();
 const code = Object.values(done.state.components).find((d) => d.kind === 'code' && d.generatedFrom === definitionId);
 assert.ok(code, 'the code component was made from the design');
 assert.equal(code.source, edited, 'its code is the edited file');
-assert.equal(readFileSync(join(dir, HERO), 'utf8'), generated, 'the design’s file is SiteOrigin Builder’s again');
+assert.equal(readFileSync(join(dir, HERO), 'utf8'), generated, 'the design’s file is SiteOrigin Studio’s again');
 await eventually(async () => assert.equal(await heroRow.count(), 0, 'its conflict row is gone'));
 await health
-  .locator('.health-row', { hasText: 'The file as edited outside SiteOrigin Builder' })
+  .locator('.health-row', { hasText: 'The file as edited outside SiteOrigin Studio' })
   .filter({ hasText: 'Hand-built panel component file' })
   .waitFor();
 await closeDialog();

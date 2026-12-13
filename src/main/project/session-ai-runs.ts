@@ -145,7 +145,7 @@ export function beginRun(
       if (session.activeRun) return 'Another AI request is already running.';
       if (!(await session.stillOwner())) return session.readOnly?.reason ?? LOCK_UNCHECKED;
       if (session.unsettled) return UNSETTLED;
-      if (session.pending.size) return 'A project file was changed outside SiteOrigin Builder. Resolve it in Project health first.';
+      if (session.pending.size) return 'A project file was changed outside SiteOrigin Studio. Resolve it in Project health first.';
       // A request works on its own conversation's design (#5170): never on one put on the site, or taken back to by
       // Undo, after it was sent.
       if ((conversationId && session.branchOwner !== conversationId) || (designs !== undefined && designs !== session.checkouts))
@@ -361,7 +361,7 @@ export function writeRunFiles(
           return { ok: false, message: (e as Error).message };
         }
         if (disk !== c.expected)
-          return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder since it was read. Read it again.` };
+          return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Studio since it was read. Read it again.` };
       }
       if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
       // Each new version stored and named in the marker as the run's before any file takes it. What the run held of each
@@ -406,7 +406,7 @@ export function writeRunFiles(
         return {
           ok: false,
           conflict: c.path,
-          message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.`,
+          message: `${c.path} changed outside SiteOrigin Studio as it was being saved. Read it again.`,
           ...written
         };
       }
@@ -806,7 +806,7 @@ export async function revertAroundConflicts(session: AiRunsHost, run: ActiveRunI
       if (changedOutside.includes(p) || (disk !== before && disk !== (session.docs.get(p) ?? null))) {
         // What the run last wrote to it is kept beside the pre-run version, for the user to see what was at stake.
         const tried = session.docs.get(p);
-        session.holdConflict(p, before, 'Changed outside SiteOrigin Builder during an AI run.', {
+        session.holdConflict(p, before, 'Changed outside SiteOrigin Studio during an AI run.', {
           attempted: tried === undefined ? { ref: null } : { ref: sha(tried), content: tried }
         });
         continue;

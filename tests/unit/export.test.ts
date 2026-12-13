@@ -830,7 +830,7 @@ describe('website export assets', () => {
     // A project without drafts holds nothing back.
     expect(await draftOnlyAssetFiles(dir, publishedState(state), new Map())).toEqual([]);
     expect(heldDraftAssetsNote(state, ['static/assets/offer-1a2b3c4d.docx', 'static/assets/banner-77777777.jpg'])).toBe(
-      'Files only drafts use are kept in siteorigin/draft-assets/ rather than static/assets/, so a build of the exported project leaves them out: banner.jpg and offer file. Opening the project in SiteOrigin Builder puts them back.'
+      'Files only drafts use are kept in siteorigin/draft-assets/ rather than static/assets/, so a build of the exported project leaves them out: banner.jpg and offer file. Opening the project in SiteOrigin Studio puts them back.'
     );
     expect(heldDraftAssetsNote(state, [])).toBeNull();
   });
@@ -1616,7 +1616,7 @@ describe('source export helpers', () => {
       projectReadme('New Name', false, themeNotice(findTheme('foundation')!, { theme: true, served: true, samples: true }))
     );
     expect(readme).toContain(
-      "The sample pictures that came with SiteOrigin Builder's themes are in the public domain (CC0-1.0), as SAMPLE-PICTURES-NOTICE.md says."
+      "The sample pictures that came with SiteOrigin Studio's themes are in the public domain (CC0-1.0), as SAMPLE-PICTURES-NOTICE.md says."
     );
     expect(isGeneratedReadme(readme)).toBe(true);
     expect(readFileSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE), 'utf8')).toBe(SAMPLE_PICTURES_NOTICE);
@@ -1879,13 +1879,13 @@ describe('source export helpers', () => {
       await finishExportedSource(dest, state);
       const readme = readFileSync(join(dest, 'README.md'), 'utf8');
       expect(readme).toContain(
-        '## Editing in SiteOrigin Builder\n\nThis project uses the installed theme Harbour (`foundation-alt`) 1.2.0, which SiteOrigin Builder needs to edit the project.'
+        '## Editing in SiteOrigin Studio\n\nThis project uses the installed theme Harbour (`foundation-alt`) 1.2.0, which SiteOrigin Studio needs to edit the project.'
       );
       expect(readme).toContain('the same copy of 1.2.0 the project was made with, then open the project.');
       expect(readme).toContain(
-        'Without it, SiteOrigin Builder opens the project read-only, and offers to download 1.2.0 or to update the project to a newer release that is installed.'
+        'Without it, SiteOrigin Studio opens the project read-only, and offers to download 1.2.0 or to update the project to a newer release that is installed.'
       );
-      expect(readme.indexOf('## Editing in SiteOrigin Builder')).toBeLessThan(readme.indexOf('## Notices'));
+      expect(readme.indexOf('## Editing in SiteOrigin Studio')).toBeLessThan(readme.indexOf('## Notices'));
       expect(isGeneratedReadme(readme)).toBe(true);
       // The release the lock records, not the installed copy's.
       const locked = { ...state, themeLock: { ...state.themeLock, theme: { ...state.themeLock.theme, version: '1.1.0' } } };
@@ -1901,7 +1901,7 @@ describe('source export helpers', () => {
       const builtIn = applyOperations(state, [{ type: 'theme.apply', themeId: 'foundation' }]).state;
       expect(installedThemeRequirement(builtIn)).toBeNull();
       await finishExportedSource(dest, builtIn);
-      expect(readFileSync(join(dest, 'README.md'), 'utf8')).not.toContain('## Editing in SiteOrigin Builder');
+      expect(readFileSync(join(dest, 'README.md'), 'utf8')).not.toContain('## Editing in SiteOrigin Studio');
       // An owner's change to the section makes the README theirs.
       expect(
         isGeneratedReadme(readme.replace('Ask whoever sent you the project for the theme pack.', 'The pack is in our shared drive.'))
@@ -1916,7 +1916,7 @@ describe('source export helpers', () => {
     expect(installedThemeRequirement(createStarterState('blank', 'Plain', false))).toBeNull();
     expect(installedThemeRequirement({ site: { themeId: 'foundation-alt' } })).toBeNull();
     expect(installedThemeRequirement({ site: { themeId: 'not-installed' } })).toBeNull();
-    expect(projectReadme('Plain')).not.toContain('## Editing in SiteOrigin Builder');
+    expect(projectReadme('Plain')).not.toContain('## Editing in SiteOrigin Studio');
   });
 
   it('tells whoever receives the project how to serve its not-found page and what its folders hold', () => {
@@ -1959,7 +1959,7 @@ describe('source export helpers', () => {
       'cannot run this website’s server code'
     ])
       expect(server).toContain(step);
-    // A new project has no host's adapter (#3823): the commands that add each, at the versions SiteOrigin Builder adds.
+    // A new project has no host's adapter (#3823): the commands that add each, at the versions SiteOrigin Studio adds.
     for (const command of [
       '`npm install --save-dev --save-exact @sveltejs/adapter-vercel@7.0.5` for Vercel',
       '`npm install --save-dev --save-exact @sveltejs/adapter-netlify@7.1.1` for Netlify',

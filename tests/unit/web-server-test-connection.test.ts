@@ -138,7 +138,7 @@ describe.each(protocols)('Test and connect, over $server', ({ protocol, start })
     const offered = await failure(test(host, { folder: 'public_html/ftps-test' }));
     expect(offered).toBeInstanceOf(MissingFolderError);
     expect(offered!.message).toBe(
-      'public_html/ftps-test isn’t on the server yet. If the name is right, SiteOrigin Builder can make the folder.'
+      'public_html/ftps-test isn’t on the server yet. If the name is right, SiteOrigin Studio can make the folder.'
     );
     // The part missing is the first one, however much of the path is below it; nothing is offered, or made.
     for (const makeFolder of [false, true]) {

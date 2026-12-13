@@ -94,7 +94,7 @@ export function draftFailureMessage(name: string, code: DraftRunError['code'], s
     case 'too-large':
       return `“${name}” has more documents than can be listed here. Narrow its query to edit them here, or edit them in Sanity Studio.`;
     case 'invalid':
-      return 'Sanity answered in a way SiteOrigin Builder does not read, so nothing more was done.';
+      return 'Sanity answered in a way SiteOrigin Studio does not read, so nothing more was done.';
     case 'timeout':
       return 'Sanity took too long to answer, so it was stopped. If a change was sent, check the document before trying again.';
     case 'stopped':
@@ -115,7 +115,7 @@ export function uploadFailureMessage(name: string, code: DraftRunError['code'], 
     case 'network':
       return draftFailureMessage(name, code, secret);
     case 'invalid':
-      return 'Sanity answered the upload in a way SiteOrigin Builder does not read, so the file is not used. Try again.';
+      return 'Sanity answered the upload in a way SiteOrigin Studio does not read, so the file is not used. Try again.';
     case 'timeout':
       return 'The upload took too long, so it was stopped. Try again.';
     case 'stopped':

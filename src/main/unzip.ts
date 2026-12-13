@@ -78,8 +78,8 @@ const damagedFile = (name: string) =>
   new ZipError(`${name} in that ZIP file is damaged, so it was not opened. Download or copy the ZIP file again, then try again.`);
 
 export const WEBSITE_ZIP =
-  'That ZIP file holds the finished website for visitors, which SiteOrigin Builder cannot edit. Ask whoever sent it for the editable version: in SiteOrigin Builder they open the Publish dialog, choose Export files, set Save as to ZIP file and choose Editable project.';
-export const NOT_A_PROJECT_ZIP = `That ZIP file does not hold a SiteOrigin Builder project. Choose an editable project ZIP file, with ${MANIFEST} at its top level or inside its one folder.`;
+  'That ZIP file holds the finished website for visitors, which SiteOrigin Studio cannot edit. Ask whoever sent it for the editable version: in SiteOrigin Studio they open the Publish dialog, choose Export files, set Save as to ZIP file and choose Editable project.';
+export const NOT_A_PROJECT_ZIP = `That ZIP file does not hold a SiteOrigin Studio project. Choose an editable project ZIP file, with ${MANIFEST} at its top level or inside its one folder.`;
 
 /** Files the systems' own Compress commands add, which are never part of the project. */
 export function isSystemClutter(path: string): boolean {
@@ -287,7 +287,7 @@ export async function readZipEntries(file: string): Promise<ZipEntry[]> {
       const { path, directory, special, executable } = entryShape(versionMadeBy, external, raw);
       if (flags & 0x41) throw new ZipError(`That ZIP file is password-protected. ${EXTRACT_ELSEWHERE}`);
       if (!directory && !special && method !== 0 && method !== 8)
-        throw new ZipError(`That ZIP file uses a kind of compression SiteOrigin Builder cannot read. ${EXTRACT_ELSEWHERE}`);
+        throw new ZipError(`That ZIP file uses a kind of compression SiteOrigin Studio cannot read. ${EXTRACT_ELSEWHERE}`);
       if (compressedSize === 0xffffffff || entrySize === 0xffffffff || localOffset === 0xffffffff)
         throw new ZipError(`That ZIP file is too large to open here. ${EXTRACT_ELSEWHERE}`);
       if (method === 0 && compressedSize !== entrySize) throw new ZipError(DAMAGED);

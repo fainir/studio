@@ -222,7 +222,7 @@ export function StockPhotoDialog({
       title="Stock photos"
       // Wrapped rather than cut short: Openverse asks that the app say it doesn't endorse it.
       subtitle={
-        <span className="stock-subtitle">Royalty-free photos from Openverse. Openverse doesn’t endorse or certify SiteOrigin Builder.</span>
+        <span className="stock-subtitle">Royalty-free photos from Openverse. Openverse doesn’t endorse or certify SiteOrigin Studio.</span>
       }
       icon={<Images />}
       wide

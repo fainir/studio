@@ -504,7 +504,7 @@ describe('the source stays with the project', () => {
     // A handoff's build would serve it: it is held aside, unless the website names it.
     expect(await editSourceFiles(dir, state)).toEqual(['static/assets/team-1a2b3c4d.jpg']);
     expect(heldEditSourcesNote(state, ['static/assets/team-1a2b3c4d.jpg'])).toBe(
-      'The originals of cropped or rotated images are kept in siteorigin/draft-assets/ rather than static/assets/, so a build of the exported project leaves them out: Team photo. Opening the project in SiteOrigin Builder puts them back.'
+      'The originals of cropped or rotated images are kept in siteorigin/draft-assets/ rather than static/assets/, so a build of the exported project leaves them out: Team photo. Opening the project in SiteOrigin Studio puts them back.'
     );
     // Named by the site's own styles, in any language the build reads, or by a page: it stays where the site needs it.
     mkdirSync(join(dir, 'src/routes'), { recursive: true });

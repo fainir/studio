@@ -23,7 +23,7 @@ export const HANDOVER_HEADING = '## Handover: services and accounts';
 /** What the section's first paragraph starts with, which tells the app's section from one the owner wrote under the same heading. */
 export const HANDOVER_INTRO = 'To make routine edits without the terminal, open this folder';
 
-/** The host a project publishes to straight from SiteOrigin Builder (#2492): its provider, kind of target and, when known, name there. */
+/** The host a project publishes to straight from SiteOrigin Studio (#2492): its provider, kind of target and, when known, name there. */
 export type HandoverHost = Pick<HostingBinding, 'provider' | 'kind'> & { siteName?: string };
 
 /** Each kind of target as a sentence names it. */
@@ -160,7 +160,7 @@ export function projectHandover(
   const { site } = state;
   const lines: string[] = [HANDOVER_HEADING, ''];
   lines.push(
-    `${HANDOVER_INTRO} (or the ZIP it came in) in [SiteOrigin Builder](https://siteorigin.com) with File › Open Project… (Open Project Folder… for a folder on Windows and Linux), change the content there and export again. This section lists what the site depends on outside this folder. It names accounts and services, never a key or secret value: those stay with the accounts, and whoever takes over needs access to them.`,
+    `${HANDOVER_INTRO} (or the ZIP it came in) in [SiteOrigin Studio](https://siteorigin.com) with File › Open Project… (Open Project Folder… for a folder on Windows and Linux), change the content there and export again. This section lists what the site depends on outside this folder. It names accounts and services, never a key or secret value: those stay with the accounts, and whoever takes over needs access to them.`,
     ''
   );
   const url = publicUrl(site);
@@ -191,7 +191,7 @@ export function projectHandover(
     '',
     ...(forms.length
       ? [
-          'Where each form sends its inquiries, by page (the header and footer are shown on the pages that use them), by the service’s host: the full address is in the form’s settings in SiteOrigin Builder. The service’s account receives them, so it must be handed over too:',
+          'Where each form sends its inquiries, by page (the header and footer are shown on the pages that use them), by the service’s host: the full address is in the form’s settings in SiteOrigin Studio. The service’s account receives them, so it must be handed over too:',
           '',
           ...grouped(forms),
           ...(forms.some((f) => f.what.endsWith('’s check'))

@@ -84,7 +84,7 @@ describe('trustSummary', () => {
     expect(await trustSummary(dir)).toEqual({ pages: 4, codeComponents: 2, endpoints: 2, converters: 1, headCode: 'scripts', packages: 3 });
   });
 
-  it('counts no host’s build tools SiteOrigin Builder added as packages the project brings (#3823)', async () => {
+  it('counts no host’s build tools SiteOrigin Studio added as packages the project brings (#3823)', async () => {
     const dir = plainProject();
     const pkg = JSON.parse(STARTER_PKG);
     write(

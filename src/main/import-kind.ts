@@ -125,7 +125,7 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
     if ((await fs.stat(join(path, MANIFEST)).catch(() => null))?.isFile())
       return {
         kind: 'other',
-        looks: `${name} is a SiteOrigin Builder project folder.`,
+        looks: `${name} is a SiteOrigin Studio project folder.`,
         instead: `To open it, choose ${openFolderCommand(platform)}`
       };
     // A plain website's folder, by its home page at its top (#4562); any other folder is read for Markdown posts, where a
@@ -276,7 +276,7 @@ async function staticSiteRoot(archive: ZipArchive): Promise<string | null> {
       if (!name || top.has(name) || top.size >= TOP_NAMES) continue;
       top.set(name, { name, file: rest === name && !m.directory });
     }
-    // A website SiteOrigin Builder exported, its files under `_app/` (classifyZip's, with something else beside its
+    // A website SiteOrigin Studio exported, its files under `_app/` (classifyZip's, with something else beside its
     // folder), is no hand-made one.
     if (listed.some((m) => !m.directory && m.path.startsWith(`${root}_app/`))) continue;
     const index = siteHome([...top.values()]);
@@ -383,7 +383,7 @@ async function zipKind(path: string): Promise<ImportKind> {
       const rename = /\.zip$/i.test(path) ? '' : ' Rename it to end in .zip first.';
       return {
         kind: 'other',
-        looks: `${name} is a SiteOrigin Builder project ZIP file.`,
+        looks: `${name} is a SiteOrigin Studio project ZIP file.`,
         instead: `To open it, choose File › Open Project….${rename}`
       };
     }
@@ -596,7 +596,7 @@ async function zipContents(name: string, archive: ZipArchive, stamp: string, uno
         }
       : {
           kind: 'other',
-          looks: `${name} holds ${fileName(locked)}, which is compressed in a way SiteOrigin Builder can’t read.`,
+          looks: `${name} holds ${fileName(locked)}, which is compressed in a way SiteOrigin Studio can’t read.`,
           instead: 'If it is a WordPress export, extract the ZIP file with your computer’s own tools and import the export.'
         };
   if (damaged)
@@ -710,7 +710,7 @@ function textKind(path: string, bytes: Buffer): ImportKind {
     if (basename(path) === MANIFEST && start.startsWith('{'))
       return {
         kind: 'other',
-        looks: `${name} belongs to a SiteOrigin Builder project.`,
+        looks: `${name} belongs to a SiteOrigin Studio project.`,
         instead: 'To open the project, choose File › Open Project….'
       };
     return { kind: 'records', format: 'json' };

@@ -410,7 +410,7 @@ export async function isBuilderProject(dir: string): Promise<boolean> {
 export interface ReadOptions {
   /**
    * Documents to use instead of what is on disk (null = absent). A file in conflict is read as the
-   * version SiteOrigin Builder holds, while the external version stays untouched on disk.
+   * version SiteOrigin Studio holds, while the external version stays untouched on disk.
    */
   overlay?: Map<string, string | null>;
   /** Read these documents and nothing from the folder (a saved version): a document not here is absent. */
@@ -537,7 +537,7 @@ async function readStoredState(
   };
   const manifestText = await text(MANIFEST_FILE);
   if (manifestText === null)
-    throw new ProjectFormatError('This folder is not a SiteOrigin Builder project (siteorigin.project.json is missing).');
+    throw new ProjectFormatError('This folder is not a SiteOrigin Studio project (siteorigin.project.json is missing).');
   let manifest: ProjectManifest;
   try {
     manifest = JSON.parse(manifestText);

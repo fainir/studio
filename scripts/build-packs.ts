@@ -188,7 +188,7 @@ if (args.includes('--check-catalogue')) {
   // SITEORIGIN_CATALOGUE_URL names, which a person's packaged app would not read.
   const named = args.find((a) => a.startsWith('--catalogue-url='))?.slice('--catalogue-url='.length);
   const source = themeCatalogueSource(named ? { [CATALOGUE_ENV.url]: named } : {}, { automated: false });
-  console.log(`Checking ${ids} against ${source.kind === 'remote' ? source.url : 'the theme catalog'}, for SiteOrigin Builder ${version}.`);
+  console.log(`Checking ${ids} against ${source.kind === 'remote' ? source.url : 'the theme catalog'}, for SiteOrigin Studio ${version}.`);
   const problems = await catalogueCheckProblems(root, {
     source,
     fetch: safeFetch,
@@ -200,7 +200,7 @@ if (args.includes('--check-catalogue')) {
     );
     process.exit(1);
   }
-  console.log(`The live catalogue offers SiteOrigin Builder ${version} exactly the committed releases, and it installs them.`);
+  console.log(`The live catalogue offers SiteOrigin Studio ${version} exactly the committed releases, and it installs them.`);
   process.exit(0);
 }
 

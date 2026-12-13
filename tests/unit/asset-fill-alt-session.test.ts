@@ -65,7 +65,7 @@ describe('alt text written automatically (#4269)', () => {
       const r = await s.apply({ operations: [auto] }, { label: 'Describe', ...(source ? { source } : {}) });
       expect(r).toMatchObject({
         ok: false,
-        error: { code: 'SCOPE_MISMATCH', message: 'Only SiteOrigin Builder writes alt text automatically.' }
+        error: { code: 'SCOPE_MISMATCH', message: 'Only SiteOrigin Studio writes alt text automatically.' }
       });
     }
     expect(s.state.assets.assets.a_door.altSuggestion).toBeUndefined();

@@ -5,7 +5,7 @@
  * export, saved version or preview serves), and where the site runs, its host sets it. A public one (its name starts
  * with PUBLIC_) is read from `$app/env/public` by any of the site's code, components in the browser included, so its
  * value is sent to every visitor: a site with a server reads it from its host when it starts, as it does a private one,
- * and a static website has it built in from the environment it is built in (`.env` when SiteOrigin Builder builds it).
+ * and a static website has it built in from the environment it is built in (`.env` when SiteOrigin Studio builds it).
  * The Endpoints panel keeps the names in `src/env-names.json`, which the `src/env.js` it writes declares, each read
  * when the server starts and optional, so a build with none set (an export's) still succeeds. Shared by the editor and
  * the main process; nothing here touches the disk.

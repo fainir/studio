@@ -2,12 +2,12 @@
 name: release
 disable-model-invocation: true
 argument-hint: "[version e.g. 0.2.0] [--dry-run | --no-dry-run]"
-description: "Ship a SiteOrigin Builder release end to end, unattended after one question. Confirms the version, pins develop and cuts the release branch in its own worktree, proves before tagging what only the tag run would otherwise find (release-pipeline and dependency changes no dry run has built, unit-job headroom) while parallel analyst agents build the changelog, then merges into main and develop, tags, pushes atomically, watches the three per-OS release workflows to green and their update feeds live on downloads.siteorigin.com, and recovers with one restart at most: every failure triaged from the run's own logs, reproduced locally, fixed together and proven before re-tagging or cutting a patch. Ends with the GitHub Release. Use when the user wants to release, ship, cut or tag a new version of SiteOrigin Builder."
+description: "Ship a SiteOrigin Studio release end to end, unattended after one question. Confirms the version, pins develop and cuts the release branch in its own worktree, proves before tagging what only the tag run would otherwise find (release-pipeline and dependency changes no dry run has built, unit-job headroom) while parallel analyst agents build the changelog, then merges into main and develop, tags, pushes atomically, watches the three per-OS release workflows to green and their update feeds live on downloads.siteorigin.com, and recovers with one restart at most: every failure triaged from the run's own logs, reproduced locally, fixed together and proven before re-tagging or cutting a patch. Ends with the GitHub Release. Use when the user wants to release, ship, cut or tag a new version of SiteOrigin Studio."
 ---
 
 # Release
 
-Ship a complete gitflow release of SiteOrigin Builder. The user is involved for the first minute, while you settle the version. After that you run to the end on your own: no `AskUserQuestion`, no "shall I proceed?", no pausing for approval of the changelog, the merge, the tag or the push. Invoking this skill is the approval for all of it, including commits and pushes to the release branch, `main` and `develop`.
+Ship a complete gitflow release of SiteOrigin Studio. The user is involved for the first minute, while you settle the version. After that you run to the end on your own: no `AskUserQuestion`, no "shall I proceed?", no pausing for approval of the changelog, the merge, the tag or the push. Invoking this skill is the approval for all of it, including commits and pushes to the release branch, `main` and `develop`.
 
 Autonomy isn't silence. Post a short status line at every phase change, when a long wait starts (what you're waiting on and roughly how long), and whenever something fails, is retried or recovers. Say what you did and what's next; never ask.
 

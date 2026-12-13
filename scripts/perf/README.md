@@ -29,7 +29,7 @@ run itself could not go on.
 
 When timing a preview, use `--isolated <folder>` with an empty folder outside any checkout (for example, make one
 with `mktemp -d` and use it for both arms). This puts `.tmp/perf/` there, including the website tools and profiles,
-so SvelteKit cannot pick up Builder’s TypeScript and generate route types the project would never generate on its
+so SvelteKit cannot pick up SiteOrigin Studio’s TypeScript and generate route types the project would never generate on its
 own. An explicit `--out` still goes where requested. The comparison refuses a mix of isolated and in-tree runs.
 
 ## Comparing two builds

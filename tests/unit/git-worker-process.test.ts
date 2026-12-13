@@ -20,7 +20,7 @@ const BUNDLED = (JSON.parse(readFileSync('package.json', 'utf8')) as { dependenc
 ];
 
 const FIXTURE = resolve('tests/unit/fixtures/git-node-worker.ts');
-const APP: Identity = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
+const APP: Identity = { name: 'SiteOrigin Studio', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 
 let root: string;
 let children: ChildProcess[] = [];

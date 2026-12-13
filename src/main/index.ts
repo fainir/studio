@@ -686,7 +686,7 @@ async function installFromCatalogue(request: ThemeInstallRequest, how?: { beside
   const { requestId, theme, version } = request;
   if (catalogueInstalls.has(requestId)) return { ok: false, reason: 'busy', message: 'That install is already under way.' };
   // The quit waits for the downloads under way, not for one begun after it.
-  if (controller.quitting) return { ok: false, reason: 'refused', message: 'SiteOrigin Builder is quitting.' };
+  if (controller.quitting) return { ok: false, reason: 'refused', message: 'SiteOrigin Studio is quitting.' };
   const abort = new AbortController();
   let settle!: () => void;
   catalogueInstalls.set(requestId, { abort, settled: new Promise<void>((resolve) => (settle = resolve)) });
@@ -802,7 +802,7 @@ function themeRoots() {
  * themes are kept as they were and the reason is given. The open project then follows the theme as it now is.
  */
 async function reloadDevThemes(): Promise<{ ok: true; loaded: number; refused: number } | { ok: false; message: string }> {
-  if (!devThemes().length) return { ok: false, message: 'No development theme folders were named when SiteOrigin Builder started.' };
+  if (!devThemes().length) return { ok: false, message: 'No development theme folders were named when SiteOrigin Studio started.' };
   const prepared = await preparePacks(themeRoots());
   // Looked at and swapped while no project is opening (theme-holds.ts) and no edit of the open project is on its way: a
   // project that passed its pin check is open by then, and a theme switch landing meanwhile is seen.
@@ -2669,7 +2669,7 @@ function registerIpc() {
   handle('remote:join', (opts: unknown) => {
     if (controller.session) return { ok: false, message: 'Close the open project before joining a live session.' };
     // The app ends (or restarts into an update) without leaving a session joined now, and what is typed in it is lost.
-    if (controller.quitting) return { ok: false, message: 'SiteOrigin Builder is quitting, so the live session was not joined.' };
+    if (controller.quitting) return { ok: false, message: 'SiteOrigin Studio is quitting, so the live session was not joined.' };
     // A project pointed at on Welcome is not what is being joined: its preview stops.
     void controller.dropWarm();
     return controller.remote.join(opts);
@@ -4288,7 +4288,7 @@ function registerAssistantTools() {
     if (typeof target === 'string') return { ok: false, reason: 'image', message: target };
     const opening = r.opening;
     const route = describeRoute((request as { route?: unknown }).route);
-    if (route === null) return { ok: false, reason: 'failed', message: 'That model isn’t one Builder knows.' };
+    if (route === null) return { ok: false, reason: 'failed', message: 'That model isn’t one SiteOrigin Studio knows.' };
     return imageDescriber.describe(target, {
       requestId: r.requestId,
       ...(route ? { route } : {}),

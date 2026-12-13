@@ -110,7 +110,7 @@ export function packageFilePathProblem(path: string): string | null {
 export interface ComponentPackage {
   format: typeof COMPONENT_PACKAGE_FORMAT;
   version: number;
-  /** The app that wrote it ("SiteOrigin Builder 0.1.0"), for people reading the file. */
+  /** The app that wrote it ("SiteOrigin Studio 0.1.0"), for people reading the file. */
   app?: string;
   exportedAt?: string;
   /** The project it was exported from, which, with a component's ID, says where the component came from (#3468). */
@@ -259,10 +259,10 @@ export function decodeComponentPackage(text: string): ComponentPackage {
     refuse('it is not a complete JSON file. If it was downloaded or copied, it may be incomplete: get the file again.');
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || (raw as { format?: unknown }).format !== COMPONENT_PACKAGE_FORMAT)
-    refuse('it is not a SiteOrigin Builder component package.');
+    refuse('it is not a SiteOrigin Studio component package.');
   const version = (raw as { version?: unknown }).version;
   if (typeof version === 'number' && version > COMPONENT_PACKAGE_VERSION)
-    refuse('it was made by a newer version of SiteOrigin Builder. Update the app to import it.');
+    refuse('it was made by a newer version of SiteOrigin Studio. Update the app to import it.');
   const shape = shapeProblem(raw);
   if (shape) refuse(`${shape}.`);
   // Judged before the rest of its shape, which another format may not share: the refusal says which format it is.

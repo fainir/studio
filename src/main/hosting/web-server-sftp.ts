@@ -105,7 +105,7 @@ export const connectSftp: WebServerConnector = (target, signal, log) =>
             'untrusted-server',
             changed
               ? `The server at ${target.host}:${port} shows a different host key from the one accepted for it. It may have been reinstalled, or someone may be standing in between, so nothing was sent to it.`
-              : `The server at ${target.host}:${port} is new to Builder.`,
+              : `The server at ${target.host}:${port} is new to SiteOrigin Studio.`,
             'connect',
             identity
           )
@@ -118,7 +118,7 @@ export const connectSftp: WebServerConnector = (target, signal, log) =>
       settle(
         new WebServerError(
           'failed',
-          `Builder could not connect to ${target.host}:${port}: ${reasonOf(e, secrets)}.`,
+          `SiteOrigin Studio could not connect to ${target.host}:${port}: ${reasonOf(e, secrets)}.`,
           verified ? 'authenticate' : 'connect'
         )
       );
@@ -181,7 +181,7 @@ export const connectSftp: WebServerConnector = (target, signal, log) =>
           'invalid',
           key
             ? `The private key could not be used: ${reasonOf(e, secrets)}.`
-            : `Builder could not connect to ${target.host}:${port}: ${reasonOf(e, secrets)}.`,
+            : `SiteOrigin Studio could not connect to ${target.host}:${port}: ${reasonOf(e, secrets)}.`,
           key ? 'authenticate' : 'connect'
         )
       );

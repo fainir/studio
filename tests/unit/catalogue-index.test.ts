@@ -1025,7 +1025,7 @@ describe('what the catalogue offers', () => {
     expect(catalogueRelease(i, { theme: 'aurora', version: '2.0.0' }, APP, NOW)).toEqual({
       ok: false,
       code: 'incompatible',
-      reason: 'Aurora 2.0.0 does not run in this version of SiteOrigin Builder.'
+      reason: 'Aurora 2.0.0 does not run in this version of SiteOrigin Studio.'
     });
     expect(catalogueRelease(i, { theme: 'aurora', version: '9.0.0' }, APP, NOW)).toEqual({
       ok: false,
@@ -1160,7 +1160,7 @@ describe('the release that repairs a project whose theme is missing (#4993)', ()
       ok: false,
       code: 'withdrawn',
       reason: expect.stringContaining(
-        'No newer release of Aurora runs in this version of SiteOrigin Builder either: update SiteOrigin Builder'
+        'No newer release of Aurora runs in this version of SiteOrigin Studio either: update SiteOrigin Studio'
       )
     });
     // Archived, or built only for versions of the app before this one: updating brings it no nearer.

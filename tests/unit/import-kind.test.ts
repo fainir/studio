@@ -90,7 +90,7 @@ describe('identifyImport (#3695)', () => {
     writeFileSync(at('project', 'notes.md'), '# Notes');
     expect(await identifyImport(at('project'), 'darwin')).toEqual({
       kind: 'other',
-      looks: '“project” is a SiteOrigin Builder project folder.',
+      looks: '“project” is a SiteOrigin Studio project folder.',
       instead: 'To open it, choose File › Open Project…'
     });
     expect(await identifyImport(at('project'), 'win32')).toMatchObject({ instead: 'To open it, choose File › Open Project Folder…' });
@@ -217,7 +217,7 @@ describe('identifyImport (#3695)', () => {
     expect(await identifyImport(appless)).toEqual({ kind: 'static-site', zip: { root: '', stamp } });
     const appFile = write('app-file.zip', await zipEntries([...webflow, { name: '_app', data: Buffer.from('notes') }]));
     expect(await identifyImport(appFile)).toEqual({ kind: 'static-site', zip: { root: '', stamp } });
-    // A website SiteOrigin Builder exported, in its folder with an empty one beside it, is still no hand-made one.
+    // A website SiteOrigin Studio exported, in its folder with an empty one beside it, is still no hand-made one.
     const builder = write(
       'builder.zip',
       await zipEntries([
@@ -310,7 +310,7 @@ describe('identifyImport (#3695)', () => {
     await zipDirectory(at('zips', 'project'), at('bakery.zip'));
     expect(await identifyImport(at('bakery.zip'))).toEqual({
       kind: 'other',
-      looks: '“bakery.zip” is a SiteOrigin Builder project ZIP file.',
+      looks: '“bakery.zip” is a SiteOrigin Studio project ZIP file.',
       instead: 'To open it, choose File › Open Project….'
     });
     copyFileSync(at('bakery.zip'), at('bakery.bin'));
@@ -425,7 +425,7 @@ describe('identifyImport (#3695)', () => {
           )
         )
       ).toMatchObject({
-        looks: '“project64.zip” is a SiteOrigin Builder project ZIP file.'
+        looks: '“project64.zip” is a SiteOrigin Studio project ZIP file.'
       });
     });
 
@@ -458,7 +458,7 @@ describe('identifyImport (#3695)', () => {
       lzma.writeUInt16LE(14, central + 10);
       lzma.writeUInt16LE(14, 8);
       expect(await identifyImport(write('lzma.zip', lzma))).toMatchObject({
-        looks: '“lzma.zip” holds “export.xml”, which is compressed in a way SiteOrigin Builder can’t read.'
+        looks: '“lzma.zip” holds “export.xml”, which is compressed in a way SiteOrigin Studio can’t read.'
       });
       // Damaged: its bytes no longer what the ZIP file says they are.
       const damaged = await zipEntries([{ name: 'export.xml', data: Buffer.from(wxr.subarray(0, 4000)) }]);
@@ -705,7 +705,7 @@ describe('identifyImport (#3695)', () => {
       looks: 'What “data.bin” holds can’t be told: it isn’t a file Import reads.'
     });
     expect(await identifyImport(write('siteorigin.project.json', '{"name":"Bakery"}'))).toMatchObject({
-      looks: '“siteorigin.project.json” belongs to a SiteOrigin Builder project.'
+      looks: '“siteorigin.project.json” belongs to a SiteOrigin Studio project.'
     });
     await expect(identifyImport(at('gone.xml'))).rejects.toThrow(/ENOENT/);
     // A link is not followed, as the imports themselves follow none.

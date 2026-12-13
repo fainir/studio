@@ -2139,7 +2139,7 @@ export class Controller {
     return generatePage(s.state, page, {});
   }
 
-  /** Put a generated file back as SiteOrigin Builder makes it, discarding the edit made to it outside the app. */
+  /** Put a generated file back as SiteOrigin Studio makes it, discarding the edit made to it outside the app. */
   async restoreGenerated(path: unknown): Promise<void> {
     const s = this.session;
     if (!s) throw new Error('No project is open.');

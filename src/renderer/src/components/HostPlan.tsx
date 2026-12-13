@@ -30,7 +30,7 @@ export function HostPlan({
     return (
       <p className="host-plan" data-testid="host-plan">
         <span id={id}>
-          Use the web hosting you already have, such as cPanel. SiteOrigin Builder uploads the website into one folder and only ever deletes
+          Use the web hosting you already have, such as cPanel. SiteOrigin Studio uploads the website into one folder and only ever deletes
           files it put there.
         </span>
       </p>

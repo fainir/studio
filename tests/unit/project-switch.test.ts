@@ -508,7 +508,7 @@ describe('a new project made while another is open', () => {
     c.quitting = true;
     expect(await c.create(orchid(parent))).toEqual({
       ok: false,
-      message: 'SiteOrigin Builder is quitting, so the project was not created.'
+      message: 'SiteOrigin Studio is quitting, so the project was not created.'
     });
     expect(existsSync(join(parent, 'orchid-garden'))).toBe(false);
     expect(c.isCreating).toBe(false);

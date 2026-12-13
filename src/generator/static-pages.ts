@@ -650,6 +650,6 @@ export function staticHtmlReason(v: Blocked): string {
     case 'cycle':
       return `${who} contains itself.`;
     default:
-      return `${who} has content SiteOrigin Builder can’t check.`;
+      return `${who} has content SiteOrigin Studio can’t check.`;
   }
 }

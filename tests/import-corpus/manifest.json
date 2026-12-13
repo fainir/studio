@@ -323,7 +323,7 @@
         "missingPictures": 0,
         "skipped": [
           "4 collection templates (detail_authors.html, detail_categories.html, detail_notes.html, detail_tags.html): each shows its collection’s items, which Webflow’s code export leaves out. Import each collection’s CSV export instead.",
-          "1 script (js/webflow.js): the pages are made in SiteOrigin Builder, so the old site’s scripts don’t come with them.",
+          "1 script (js/webflow.js): the pages are made in SiteOrigin Studio, so the old site’s scripts don’t come with them.",
           "4 other files that no page shows or links to (images/beds-p-500.jpeg, images/beds-p-800.jpeg, images/favicon.ico, images/webclip.png): they stay in the ZIP file."
         ]
       }
@@ -545,7 +545,7 @@
         "missingPictures": 0,
         "offeredDownloads": 0,
         "skipped": [
-          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+          "2 scripts: the page is made in SiteOrigin Studio, so the old site’s scripts don’t come with it."
         ]
       }
     },
@@ -560,7 +560,7 @@
         "missingPictures": 0,
         "offeredDownloads": 0,
         "skipped": [
-          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+          "2 scripts: the page is made in SiteOrigin Studio, so the old site’s scripts don’t come with it."
         ]
       }
     },
@@ -575,7 +575,7 @@
         "missingPictures": 0,
         "offeredDownloads": 0,
         "skipped": [
-          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+          "2 scripts: the page is made in SiteOrigin Studio, so the old site’s scripts don’t come with it."
         ]
       }
     },
@@ -590,7 +590,7 @@
         "missingPictures": 1,
         "offeredDownloads": 0,
         "skipped": [
-          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+          "2 scripts: the page is made in SiteOrigin Studio, so the old site’s scripts don’t come with it."
         ]
       }
     },
@@ -605,7 +605,7 @@
         "missingPictures": 0,
         "offeredDownloads": 0,
         "skipped": [
-          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+          "2 scripts: the page is made in SiteOrigin Studio, so the old site’s scripts don’t come with it."
         ]
       }
     },
@@ -620,7 +620,7 @@
         "missingPictures": 0,
         "offeredDownloads": 0,
         "skipped": [
-          "2 scripts: the page is made in SiteOrigin Builder, so the old site’s scripts don’t come with it."
+          "2 scripts: the page is made in SiteOrigin Studio, so the old site’s scripts don’t come with it."
         ]
       }
     }

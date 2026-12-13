@@ -1031,10 +1031,10 @@ export interface SavedCopy {
   id: string;
   /** The project file it is a copy of. */
   path: string;
-  /** canonical: a project document; generated: a file SiteOrigin Builder makes from the pages. */
+  /** canonical: a project document; generated: a file SiteOrigin Studio makes from the pages. */
   kind: 'canonical' | 'generated';
   /**
-   * external: the file as it was edited outside the app; builder: SiteOrigin Builder's version; attempted: the version
+   * external: the file as it was edited outside the app; builder: SiteOrigin Studio's version; attempted: the version
    * an AI request tried to save before it was rolled back around the external edit.
    */
   side: 'external' | 'builder' | 'attempted';
@@ -1557,7 +1557,7 @@ export interface ProjectPackage {
   /** Its website and its source code, as `https:` addresses, when the version set up names them. */
   homepage: string | null;
   repository: string | null;
-  /** Whether the version set up asks npm to run install scripts, which SiteOrigin Builder never runs. */
+  /** Whether the version set up asks npm to run install scripts, which SiteOrigin Studio never runs. */
   installScripts: boolean;
   /** What may stop the version set up working, as far as the project's own files tell (#4631). */
   warnings: PackageWarning[];
@@ -1706,7 +1706,7 @@ export interface PackageSearchHit {
 /**
  * What to know before adding a package from the registry (#4631), none of which stops it being added: its version is
  * deprecated, the package was first published less than 14 days ago, it is downloaded fewer than 500 times a week, or
- * the version runs install scripts (which SiteOrigin Builder never runs).
+ * the version runs install scripts (which SiteOrigin Studio never runs).
  */
 export type PackageCaution = 'deprecated' | 'very-new' | 'few-downloads' | 'install-scripts';
 
@@ -3780,7 +3780,7 @@ export interface WebsiteStart {
   siteName: string | null;
 }
 /**
- * A site found inside a folder that is neither a project nor a website itself (#4563): a SiteOrigin Builder project to
+ * A site found inside a folder that is neither a project nor a website itself (#4563): a SiteOrigin Studio project to
  * open, or a plain static website to start a new project from (#4562), with the name it is shown by.
  */
 export interface DiscoveredSite {
@@ -5635,7 +5635,7 @@ export interface BuilderApi {
     /** Who runs the DNS of the records named `names`, by their nameservers (#3330); null when that can't be said. */
     hostingDnsManager(names: string[]): Promise<DnsManager | null>;
     /**
-     * Take a domain off the target, with the DNS record SiteOrigin Builder made for it. Any other record stays. The
+     * Take a domain off the target, with the DNS record SiteOrigin Studio made for it. Any other record stays. The
      * records adding it replaced (#3327) are put back when the author asks (`restore`).
      */
     hostingRemoveDomain(request: HostingRemoveDomainRequest): Promise<HostingRemoveDomainResult>;
@@ -5800,7 +5800,7 @@ export interface BuilderApi {
       opts?: { expect?: string; opening?: string; content?: string }
     ): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][]; changed?: true }>;
     /**
-     * The versions of a file in conflict, to compare before choosing: SiteOrigin Builder's and the one on disk, and
+     * The versions of a file in conflict, to compare before choosing: SiteOrigin Studio's and the one on disk, and
      * for a conflict an AI request's rollback left (`aiRun`), the version that request tried to save.
      */
     compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }>;

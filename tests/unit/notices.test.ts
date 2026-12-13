@@ -477,7 +477,7 @@ describe('the notices file', () => {
   it('lists each package version once with where it ships and its full licence text, then each font family', () => {
     const { text, missing } = notices.buildNotices(fixture());
     expect(text).toMatch(
-      /^SiteOrigin Builder: third-party notices\n\nSiteOrigin Builder is licensed under the Apache License, Version 2.0: see LICENSE.txt/
+      /^SiteOrigin Studio: third-party notices\n\nSiteOrigin Studio is licensed under the Apache License, Version 2.0: see LICENSE.txt/
     );
     expect(text).toContain('Packages: 4. Font families: 2.');
     const rule = '='.repeat(78);

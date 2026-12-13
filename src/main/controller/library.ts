@@ -731,7 +731,7 @@ export class LibraryCoordinator {
     // A package written into the project would replace one of its own files, outside its history.
     if (isInside(s.dir, file)) return { ok: false, message: 'Choose a location outside the project folder.' };
     try {
-      const { text, notes } = await buildComponentPackage(s.dir, state, definitionId, `SiteOrigin Builder ${app.getVersion()}`);
+      const { text, notes } = await buildComponentPackage(s.dir, state, definitionId, `SiteOrigin Studio ${app.getVersion()}`);
       await atomicWrite(file, text);
       return { ok: true, path: file, notes };
     } catch (e) {
@@ -1223,7 +1223,7 @@ export class LibraryCoordinator {
     if (!def || def.owner !== 'project' || def.category === 'shell')
       return { ok: false, message: 'That component is no longer in this project.' };
     try {
-      const { text, notes, pkg } = await buildComponentPackage(s.dir, state, definitionId, `SiteOrigin Builder ${app.getVersion()}`);
+      const { text, notes, pkg } = await buildComponentPackage(s.dir, state, definitionId, `SiteOrigin Studio ${app.getVersion()}`);
       // An AI request stopped while the package was made or the save waited its turn, or its project closed, saves
       // nothing: the copy saved before stays.
       const wanted = stillWanted ? () => stillWanted() && !!this.peers.lifecycle.openedAs(opening) : undefined;

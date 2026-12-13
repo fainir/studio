@@ -311,7 +311,7 @@ function AskPublicUrl({
     : ask.url
       ? `${address.host} serves the website at ${ask.url}.`
       : ask.message
-        ? `SiteOrigin Builder couldn’t read it from ${address.host}. ${ask.message}`
+        ? `SiteOrigin Studio couldn’t read it from ${address.host}. ${ask.message}`
         : `${address.host} has no address for this site yet.`;
   return (
     <form

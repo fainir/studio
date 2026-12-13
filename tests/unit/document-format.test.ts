@@ -76,7 +76,7 @@ function tree(dir: string): Record<string, string> {
 }
 
 const refusal = (path: string, found: number) =>
-  `${path} is in format ${found}, from ${found > SCHEMA_VERSION ? 'a newer' : 'an older'} version of SiteOrigin Builder. This version reads only format ${SCHEMA_VERSION}.`;
+  `${path} is in format ${found}, from ${found > SCHEMA_VERSION ? 'a newer' : 'an older'} version of SiteOrigin Studio. This version reads only format ${SCHEMA_VERSION}.`;
 /** Store `body` where the app keeps versions, and name it. */
 function blob(dir: string, body: string): string {
   const hash = sha(body);

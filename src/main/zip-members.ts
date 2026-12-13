@@ -65,7 +65,7 @@ const WINDOW = 1024 ** 2;
 const CHUNK = 256 * 1024;
 
 const DAMAGED = 'That ZIP file is damaged or incomplete, so it was not opened. Download or copy it again, then try again.';
-const TOO_MANY = 'That ZIP file holds more files than SiteOrigin Builder can read, so it was not opened.';
+const TOO_MANY = 'That ZIP file holds more files than SiteOrigin Studio can read, so it was not opened.';
 const SPLIT = 'That ZIP file is split into several parts. Join them into one ZIP file, then try again.';
 const quote = (path: string) => JSON.stringify(path.slice(0, 120));
 const damagedMember = (path: string) =>
@@ -535,11 +535,11 @@ export async function readZipArchive(
     if (!placements.has(member)) return 'That file is not in this ZIP file.';
     const name = quote(member.path);
     if (member.directory) return `${name} in that ZIP file is a folder, not a file.`;
-    if (member.special) return `${name} in that ZIP file is a link, which SiteOrigin Builder does not read.`;
+    if (member.special) return `${name} in that ZIP file is a link, which SiteOrigin Studio does not read.`;
     if (member.encrypted && !opens(member, placements.get(member)))
       return `${name} in that ZIP file is encrypted, so it could not be read.`;
     if (member.method !== 0 && member.method !== 8)
-      return `${name} in that ZIP file uses a kind of compression SiteOrigin Builder cannot read.`;
+      return `${name} in that ZIP file uses a kind of compression SiteOrigin Studio cannot read.`;
     return null;
   };
 

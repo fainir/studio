@@ -977,7 +977,7 @@ export class ExportCoordinator {
     if (deleted && gone)
       return {
         ok: false,
-        message: `The file of the code component “${gone.name}” (${deleted.path}) was deleted outside SiteOrigin Builder. Put it back or remove the component in Project health, then export.`,
+        message: `The file of the code component “${gone.name}” (${deleted.path}) was deleted outside SiteOrigin Studio. Put it back or remove the component in Project health, then export.`,
         warnings: []
       };
     if (s.conflicts.length) return { ok: false, message: 'Resolve file conflicts before exporting.', warnings: [] };
@@ -1066,7 +1066,7 @@ export class ExportCoordinator {
       // can be told apart from the author's own files, so it is never written into, and nothing is nested inside it.
       if (exportFolderName(basename(picked), base))
         return {
-          refused: `“${basename(picked)}” looks like an earlier website export, but SiteOrigin Builder has no record of exporting it, so it can’t tell its files from yours and won’t update it. Choose the folder that holds it to export a new copy beside it.`
+          refused: `“${basename(picked)}” looks like an earlier website export, but SiteOrigin Studio has no record of exporting it, so it can’t tell its files from yours and won’t update it. Choose the folder that holds it to export a new copy beside it.`
         };
     }
     return uniqueChild(picked, base);
@@ -1128,7 +1128,7 @@ export class ExportCoordinator {
       if (format === 'folder' && code === 'EEXIST') return 'Choose a new folder; the export never overwrites an existing location.';
       // Asking again cannot help: the chosen location is the problem.
       if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
-        return `SiteOrigin Builder cannot write to ${dirname(dest)}. Choose another location for the export.`;
+        return `SiteOrigin Studio cannot write to ${dirname(dest)}. Choose another location for the export.`;
       throw e;
     }
   }
@@ -1167,7 +1167,7 @@ export class ExportCoordinator {
       if (plan.conflicts.length) {
         const one = plan.conflicts.length === 1;
         return refused(
-          `${name} has ${one ? 'something' : 'things'} SiteOrigin Builder didn’t export, or that changed since it did, where the website puts its own files: ${namesList(plan.conflicts)}. Move or delete ${one ? 'it' : 'them'}, then export again; nothing in the folder was changed.`
+          `${name} has ${one ? 'something' : 'things'} SiteOrigin Studio didn’t export, or that changed since it did, where the website puts its own files: ${namesList(plan.conflicts)}. Move or delete ${one ? 'it' : 'them'}, then export again; nothing in the folder was changed.`
         );
       }
       // The only _worker.js an export delivers is for Cloudflare Pages: the password check, which holds the password's
@@ -1211,7 +1211,7 @@ export class ExportCoordinator {
       if (e instanceof SiteFolderChanged)
         return refused(`${e.changedPath} in ${name} changed while the export was updating the folder, so it was left as it is.${partly}`);
       const code = (e as NodeJS.ErrnoException).code;
-      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return refused(`SiteOrigin Builder cannot write to ${dest}.${partly}`);
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return refused(`SiteOrigin Studio cannot write to ${dest}.${partly}`);
       if (code === 'ENOSPC') return refused(`There is not enough disk space to update ${dest}.${partly}`);
       throw e;
     } finally {
@@ -1256,13 +1256,13 @@ export class ExportCoordinator {
       const leftover = await heldDraftAssetFiles(folder);
       if (leftover.length) return { ok: false, message: heldDraftAssetsStop(leftover), warnings: [] };
       if (snap.unsaved) warn(snap.unsaved);
-      // Password protected (#2618): the project itself checks no password; only the website SiteOrigin Builder exports
+      // Password protected (#2618): the project itself checks no password; only the website SiteOrigin Studio exports
       // as a Node.js server does.
       if (passwordProtected(snap.state.site))
         warn(
-          `Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export it from SiteOrigin Builder for Cloudflare Pages or as a Node.js server, or publish it to Cloudflare, to keep visitors out.${options.publishedOnly ? ' Published content only leaves the password out: set it again under Site visibility before exporting the website.' : ''}`
+          `Password protected is on, but the editable project doesn’t check the password itself: a website built from it opens for anyone. Export it from SiteOrigin Studio for Cloudflare Pages or as a Node.js server, or publish it to Cloudflare, to keep visitors out.${options.publishedOnly ? ' Published content only leaves the password out: set it again under Site visibility before exporting the website.' : ''}`
         );
-      // Anyone who edits the handoff in SiteOrigin Builder needs the installed theme it uses (#1477).
+      // Anyone who edits the handoff in SiteOrigin Studio needs the installed theme it uses (#1477).
       const theme = installedThemeRequirement(snap.state);
       if (theme) warn(installedThemeNote(theme));
       await settleServerHook(folder);
@@ -2120,7 +2120,7 @@ export class ExportCoordinator {
         // against the manifest by those hashes (inventoryChanged below sees any write to them since), the rest are read.
         const trusted = new Map([...before.hashes].filter(([rel]) => before.stamps.get(rel)?.trusted));
         const edited = await timed('export.generatedCheck', () => editedGeneratedFile(s.dir, trusted))();
-        if (edited) return stop(`${edited} was changed outside SiteOrigin Builder. Open Project health to restore it, then export again.`);
+        if (edited) return stop(`${edited} was changed outside SiteOrigin Studio. Open Project health to restore it, then export again.`);
         // A source's settings go out as the project holds them, and only when the folder holds them so too.
         const sources = opts.forBuild ? null : await this.context.sourcesCopyProblem(s);
         if (sources) return stop(sources);
@@ -2200,7 +2200,7 @@ export class ExportCoordinator {
         await timed('export.markers', () => stripCodeMarkers(dest, s.state))();
         if (opts.forBuild) {
           if (!(await isTrusted(s.dir, await configHash(dest))))
-            return stop("This project's build settings changed outside SiteOrigin Builder. Reopen the project to review them.");
+            return stop("This project's build settings changed outside SiteOrigin Studio. Reopen the project to review them.");
         } else await finishExportedSource(dest, s.state, await syncCliText(s.state), await this.hosting.handoverHost(s));
         if (
           inventoryChanged(
@@ -3238,7 +3238,7 @@ export class ExportCoordinator {
       opts.update && delivered ? await timed('export.publish', () => this.publishUpdate(s, out, dest, delivered.files, job))() : null;
     const problem = updated ? updated.problem : await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();
     if (problem) return calledOff() ?? { ok: false, message: problem, warnings: warnings() };
-    const unremembered = `The website was exported, but SiteOrigin Builder couldn’t remember it, so exporting into ${basename(dest)} again won’t update it.`;
+    const unremembered = `The website was exported, but SiteOrigin Studio couldn’t remember it, so exporting into ${basename(dest)} again won’t update it.`;
     if (updated?.kept.length) warn(keptSiteFilesNote(updated.kept));
     if (updated?.unrecorded) warn(unremembered);
     if (delivered && !updated)

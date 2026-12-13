@@ -18,7 +18,7 @@ import { VERSIONS_BRANCH, type FileInput, type Identity } from '../../src/main/g
 // Found the way the app finds one, so on a Mac without Apple's tools the stand-in that offers to install them never runs.
 const found = await detectSystemGit();
 const GIT = found.status === 'present' ? found.path : null;
-const APP: Identity = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: -60 };
+const APP: Identity = { name: 'SiteOrigin Studio', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: -60 };
 
 let root: string;
 let home: string;
@@ -115,8 +115,8 @@ describe.skipIf(!GIT && !process.env.CI)('the versions repository read by stock 
     expect(
       git(['--git-dir', gitdir(), 'log', '--format=%H %an <%ae> %at %ai|%s', 'siteorigin-versions']).stdout.trim().split('\n')
     ).toEqual([
-      `${second} SiteOrigin Builder <versions@siteorigin.invalid> 1790000000 2026-09-21 15:13:20 +0100|Second`,
-      `${first} SiteOrigin Builder <versions@siteorigin.invalid> 1790000000 2026-09-21 15:13:20 +0100|Saved version`
+      `${second} SiteOrigin Studio <versions@siteorigin.invalid> 1790000000 2026-09-21 15:13:20 +0100|Second`,
+      `${first} SiteOrigin Studio <versions@siteorigin.invalid> 1790000000 2026-09-21 15:13:20 +0100|Saved version`
     ]);
     const out = join(root, 'checkout');
     git(['clone', '--no-local', '--branch', 'siteorigin-versions', gitdir(), out]);

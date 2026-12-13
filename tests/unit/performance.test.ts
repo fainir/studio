@@ -226,7 +226,7 @@ describe('a page’s part of the performance report', () => {
   });
 
   // Issue #2341: the sizes of a picture in a theme's section, a Builder element, an archive or an article is written by
-  // SiteOrigin Builder, so neither the author nor the assistant can change it.
+  // SiteOrigin Studio, so neither the author nor the assistant can change it.
   it('never reports a sizes the website’s own markup writes, nor blames the picture for the copy it chose', () => {
     const seen: Array<string | null> = [];
     const generated = (sizes: string | null) => (seen.push(sizes), []);

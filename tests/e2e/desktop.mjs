@@ -122,7 +122,7 @@ try {
     [unanswered.dialog, unanswered.outcome, unanswered.answer, unanswered.window],
     ['open', 'unanswered', null, win1.nativeId]
   );
-  assert.equal(unanswered.title, 'Open a SiteOrigin Builder project');
+  assert.equal(unanswered.title, 'Open a SiteOrigin Studio project');
   assert.match(unanswered.reason, /No answer was set/);
   const menuEvent = (await eventsAfter(mark)).find((e) => e.type === 'menu');
   assert.deepEqual(
@@ -335,7 +335,7 @@ try {
   assert.deepEqual(
     zipChoosers.map((c) => [c.outcome, c.answer, c.title]),
     [
-      ['chosen', zipOpen.ids[0], 'Open a SiteOrigin Builder project'],
+      ['chosen', zipOpen.ids[0], 'Open a SiteOrigin Studio project'],
       ['chosen', zipOpen.ids[1], 'Choose where to save Harbour Bakery']
     ],
     'both choosers were answered in order'
@@ -361,17 +361,17 @@ try {
   assert.deepEqual(
     record.entries.filter((e) => e.type === 'chooser').map((c) => `${c.dialog} ${c.title}: ${c.outcome}`),
     [
-      'open Open a SiteOrigin Builder project: unanswered',
-      'open Open a SiteOrigin Builder project: cancelled',
-      'open Open a SiteOrigin Builder project: cancelled',
+      'open Open a SiteOrigin Studio project: unanswered',
+      'open Open a SiteOrigin Studio project: cancelled',
+      'open Open a SiteOrigin Studio project: cancelled',
       'open Choose where to create the project: chosen',
       `open ${imported.title}: chosen`,
       'save Export source project as a ZIP file: chosen',
       'save Export source project as a ZIP file: cancelled',
       'save Export source project as a ZIP file: chosen',
-      'open Open a SiteOrigin Builder project: chosen',
+      'open Open a SiteOrigin Studio project: chosen',
       'open Choose where to save Harbour Bakery: chosen',
-      'open Open a SiteOrigin Builder project: chosen'
+      'open Open a SiteOrigin Studio project: chosen'
     ],
     'the choosers shown, in order, and how each was answered'
   );

@@ -31,7 +31,7 @@ export function nodeServerReadme(
 ): string {
   return `# ${name}
 
-This folder is the website built as a Node.js server by [SiteOrigin Builder](https://siteorigin.com/) with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node). Its pages are prerendered; the server sends them, the site's files, and the answers of its own API endpoints. It answers each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301), or a temporary one (302), to where it leads now, keeping the query of a move within the site unless the redirect names its own, so the host needs no redirect rules.
+This folder is the website built as a Node.js server by [SiteOrigin Studio](https://siteorigin.com/) with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node). Its pages are prerendered; the server sends them, the site's files, and the answers of its own API endpoints. It answers each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301), or a temporary one (302), to where it leads now, keeping the query of a move within the site unless the redirect names its own, so the host needs no redirect rules.
 
 ## Starting it
 
@@ -48,14 +48,14 @@ It listens on port 3000 unless \`PORT\` names another, and on every address unle
 - \`ORIGIN\`: the public address it is reached at, such as \`https://example.com\`. Without it, forms sent to the site's endpoints may be refused as coming from another site.
 ${
   envNames.length
-    ? `- The variables the site's API endpoints read: set the ones it needs on the host. \`${NODE_ENV_EXAMPLE_FILE}\`, beside this file, lists them with empty values: copy it to fill in rather than editing it, since exporting the site again into this folder replaces it. Values kept for local testing in SiteOrigin Builder (the project's \`.env\`) are never exported.
+    ? `- The variables the site's API endpoints read: set the ones it needs on the host. \`${NODE_ENV_EXAMPLE_FILE}\`, beside this file, lists them with empty values: copy it to fill in rather than editing it, since exporting the site again into this folder replaces it. Values kept for local testing in SiteOrigin Studio (the project's \`.env\`) are never exported.
 ${envNames
   .map(
     (n) => `  - \`${n}\`
 `
   )
   .join('')}`
-    : "- The site's own variables, such as API keys its endpoints read: set them on the host. Values kept for local testing in SiteOrigin Builder (the project's `.env`) are never exported.\n"
+    : "- The site's own variables, such as API keys its endpoints read: set them on the host. Values kept for local testing in SiteOrigin Studio (the project's `.env`) are never exported.\n"
 }- \`SHOPIFY_STOREFRONT_PRIVATE_TOKEN\`: on a site connected to a Shopify store, the store's private Storefront API token, which the server alone uses. Without it, the server asks with the store's public token.
 
 See [adapter-node's documentation](https://svelte.dev/docs/kit/adapter-node#Environment-variables) for the rest, such as \`BODY_SIZE_LIMIT\` and running behind a proxy.
@@ -87,9 +87,9 @@ const PAGES_PASSWORD_README = `
 
 Some pages are password protected: their addresses, and the scripts that hold their words, ask for the password first, and a visitor without it gets a page asking for it (HTTP 401). The rest of the site is open to everyone. The right password keeps them signed in on that browser for a week.
 
-The password is the one set in SiteOrigin Builder, under Site settings › Visibility › Site visibility. The server never holds the password itself: \`${PASSWORD_CONFIG_FILE}\`, beside \`index.js\`, holds a salted hash of it and the key that signs visitors' sessions. Keep that file with the server, and out of anywhere the public can read it. Without it, or with one that can't be read, no one gets into the protected pages.
+The password is the one set in SiteOrigin Studio, under Site settings › Visibility › Site visibility. The server never holds the password itself: \`${PASSWORD_CONFIG_FILE}\`, beside \`index.js\`, holds a salted hash of it and the key that signs visitors' sessions. Keep that file with the server, and out of anywhere the public can read it. Without it, or with one that can't be read, no one gets into the protected pages.
 
-To change the password, or which pages it protects, change them in SiteOrigin Builder and export the site again, then replace this folder with the new export's and restart the server.
+To change the password, or which pages it protects, change them in SiteOrigin Studio and export the site again, then replace this folder with the new export's and restart the server.
 
 Set \`ORIGIN\` to the address the site is reached at, with \`http://\` if it is served without HTTPS: otherwise the server takes it to be HTTPS, and browsers won't keep the session over a plain connection.
 `;
@@ -100,9 +100,9 @@ const PASSWORD_README = `
 
 The site is password protected: every page, file and API endpoint asks for the password first, and a visitor without it gets a page asking for it (HTTP 401). The right password keeps them signed in on that browser for a week.
 
-The password is the one set in SiteOrigin Builder, under Site settings › Visibility › Site visibility. The server never holds the password itself: \`${PASSWORD_CONFIG_FILE}\`, beside \`index.js\`, holds a salted hash of it and the key that signs visitors' sessions. Keep that file with the server, and out of anywhere the public can read it. Without it, or with one that can't be read, no one gets in.
+The password is the one set in SiteOrigin Studio, under Site settings › Visibility › Site visibility. The server never holds the password itself: \`${PASSWORD_CONFIG_FILE}\`, beside \`index.js\`, holds a salted hash of it and the key that signs visitors' sessions. Keep that file with the server, and out of anywhere the public can read it. Without it, or with one that can't be read, no one gets in.
 
-To change the password, set a new one in SiteOrigin Builder and export the site again, then replace this folder (or just \`${PASSWORD_CONFIG_FILE}\`) with the new export's and restart the server. Every export signs sessions with a new key, so visitors give the password again after it.
+To change the password, set a new one in SiteOrigin Studio and export the site again, then replace this folder (or just \`${PASSWORD_CONFIG_FILE}\`) with the new export's and restart the server. Every export signs sessions with a new key, so visitors give the password again after it.
 
 Set \`ORIGIN\` to the address the site is reached at, with \`http://\` if it is served without HTTPS: otherwise the server takes it to be HTTPS, and browsers won't keep the session over a plain connection.
 `;
@@ -264,8 +264,8 @@ export function nodeServerHostNote(locked: boolean | 'pages' = false, envNames: 
 }
 
 /**
- * A page served as plain HTML says so in a route module SiteOrigin Builder writes beside its file
- * (generator/static-pages.ts). The project's own route files can be a step ahead of it, added since SiteOrigin Builder
+ * A page served as plain HTML says so in a route module SiteOrigin Studio writes beside its file
+ * (generator/static-pages.ts). The project's own route files can be a step ahead of it, added since SiteOrigin Studio
  * last wrote the module: a staged copy settles it as the next regeneration would, leaving the module out where the page
  * has route files of its own (see ownRouteFiles), so the copy never holds two modules for one page or serves a page
  * without the scripts its own files may need. generated-manifest.json then lists what the copy has.
@@ -275,7 +275,7 @@ export async function settlePageModules(dir: string): Promise<void> {
   const files = manifest.files ?? {};
   const generated = new Map(STATIC_PAGE_MODULES.map((text) => [sha(text), text]));
   const claimed = (path: string) => Object.hasOwn(files, path);
-  // Only a module under the copy's own routes, still the bytes SiteOrigin Builder wrote, is ever taken out.
+  // Only a module under the copy's own routes, still the bytes SiteOrigin Studio wrote, is ever taken out.
   const inside = (path: string) => {
     try {
       return safeJoin(dir, path);
@@ -299,7 +299,7 @@ export async function settlePageModules(dir: string): Promise<void> {
 
 /**
  * SvelteKit runs one server hook. The project's files can be a step behind a hook of its own (src/hooks.server.ts, or
- * a file or folder named src/hooks.server) added or removed since SiteOrigin Builder last wrote them: a staged copy
+ * a file or folder named src/hooks.server) added or removed since SiteOrigin Studio last wrote them: a staged copy
  * settles it as the next regeneration would, leaving the generated src/hooks.server.js out beside the project's own,
  * and writing it when there is no hook at all. generated-manifest.json then lists what the copy has. The site's own
  * server hook, which either runs, is a library file the copy always has.

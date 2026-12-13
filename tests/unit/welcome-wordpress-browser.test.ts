@@ -274,7 +274,7 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     await drop(['photos.zip']);
     await expect.poll(() => calls('open')).toHaveLength(1);
     const message =
-      'That ZIP file is neither a SiteOrigin Builder project nor a WordPress site. Welcome opens a SiteOrigin Builder project (its folder or ZIP file), and starts a new project from a WordPress export, a database dump (.sql or .sql.gz), or a Duplicator (.zip or .daf) or All-in-One WP Migration (.wpress) backup.';
+      'That ZIP file is neither a SiteOrigin Studio project nor a WordPress site. Welcome opens a SiteOrigin Studio project (its folder or ZIP file), and starts a new project from a WordPress export, a database dump (.sql or .sql.gz), or a Duplicator (.zip or .daf) or All-in-One WP Migration (.wpress) backup.';
     await answer('open', { ok: false, message });
     await expect.poll(() => page.getByText(message).count()).toBe(1);
     expect(await newProject().count()).toBe(0);

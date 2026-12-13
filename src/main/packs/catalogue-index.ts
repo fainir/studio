@@ -540,7 +540,7 @@ export function verifyCatalogueIndex(
   if (!key)
     return refuse(
       'untrusted-key',
-      `The theme catalog index is signed with the key "${envelope.keyId}", which this version of SiteOrigin Builder does not trust for the catalog.`
+      `The theme catalog index is signed with the key "${envelope.keyId}", which this version of SiteOrigin Studio does not trust for the catalog.`
     );
   const signature = base64Bytes(envelope.signature);
   const payload = base64Bytes(envelope.payload);

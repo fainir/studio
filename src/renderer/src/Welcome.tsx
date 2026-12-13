@@ -1234,7 +1234,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             pane says what the app is for. */}
         <div className="brand">
           <BrandMark />
-          <h1>SiteOrigin Builder</h1>
+          <h1>SiteOrigin Studio</h1>
         </div>
         <div className="welcome-rail-body">
           {/* New project: the one way to make a site, a button of its own over the places, drawn the same wherever you are.

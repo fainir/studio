@@ -2368,7 +2368,7 @@ export function SourceDialog({
             id={`${uid}-editing`}
             checked={form.editing}
             onChange={(editing) => set({ editing, ...(editing && !form.writeToken.trim() ? { writeToken: 'sanity-editor-token' } : {}) })}
-            label="Edit its drafts in SiteOrigin Builder"
+            label="Edit its drafts in SiteOrigin Studio"
             hint="Its documents’ drafts are edited, published and unpublished from the collection here, with a token of their own. What is published reaches the website at the next sync."
           />
           {form.editing && (

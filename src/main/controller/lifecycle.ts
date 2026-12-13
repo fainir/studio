@@ -724,7 +724,7 @@ async function chosenFolder(
 
 /** A folder holding no project or website as far as it was looked through, which was not all of it. */
 export const NOTHING_FOUND_PARTIAL =
-  'That folder is not a SiteOrigin Builder project, and no project or website was found in it, though not all of it could be looked through. Drop or choose the folder of the project or website itself.';
+  'That folder is not a SiteOrigin Studio project, and no project or website was found in it, though not all of it could be looked through. Drop or choose the folder of the project or website itself.';
 
 /** Is `path` a ZIP file (a folder that happens to end in .zip is still a folder)? */
 async function isZipFile(path: string): Promise<boolean> {
@@ -766,7 +766,7 @@ function openFailure(e: unknown, dir?: string): string | null {
   const cause = actionable(e);
   if (cause === 'full') return 'Your disk is full. Free up some space, then open the project again.';
   if (cause === 'denied')
-    return `SiteOrigin Builder does not have permission to open the files in ${dir || 'that folder'}. Move the project folder somewhere you own, such as your projects folder (${defaultProjectsFolder()}), then open it again.`;
+    return `SiteOrigin Studio does not have permission to open the files in ${dir || 'that folder'}. Move the project folder somewhere you own, such as your projects folder (${defaultProjectsFolder()}), then open it again.`;
   return null;
 }
 
@@ -947,7 +947,7 @@ export function friendlyError(msg: string): string {
     return 'The website tools could not be downloaded. Check your internet connection and try again. A connection is only needed once.';
   if (/ENOSPC/i.test(msg)) return 'Your disk is full. Free up some space and try again.';
   if (/EACCES|EPERM/i.test(msg))
-    return 'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
+    return 'SiteOrigin Studio does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
   if (/^Canceled$/.test(msg)) return 'Canceled.';
   return msg.length > 200 || /^Installing dependencies failed/.test(msg)
     ? 'Setting up the website tools failed. Open Project health for the details, then choose Reinstall website tools.'
@@ -1297,7 +1297,7 @@ export class ProjectLifecycle {
     if (opts.startupBrief !== undefined && !readStartupBrief(opts.startupBrief))
       return { ok: false, message: 'The project could not be created: the site brief sent with it could not be read.' };
     // The app ends (or restarts into an update) before a project begun now could be finished: none is begun.
-    if (this.context.quitting) return { ok: false, message: 'SiteOrigin Builder is quitting, so the project was not created.' };
+    if (this.context.quitting) return { ok: false, message: 'SiteOrigin Studio is quitting, so the project was not created.' };
     // An attempt names one creation, so its Cancel reaches that one alone: a second under the same name is refused, and
     // changes nothing.
     const attempt = opts.attempt;
@@ -1374,7 +1374,7 @@ export class ProjectLifecycle {
     // A folder that can't be looked inside can't be shown to be empty, and Create refuses it the same way: an inspection
     // that fails is a problem with the folder, never a sign that it is free.
     const taken = await occupied(dir).catch(() => null);
-    if (taken === null) return { about: 'location', message: `Builder can’t look inside ${dir}. Choose another name or folder.` };
+    if (taken === null) return { about: 'location', message: `SiteOrigin Studio can’t look inside ${dir}. Choose another name or folder.` };
     if (taken)
       return {
         about: 'name',
@@ -1395,7 +1395,7 @@ export class ProjectLifecycle {
     if (!writable)
       return {
         about: 'location',
-        message: 'Builder can’t save here. Choose a folder you can write to.'
+        message: 'SiteOrigin Studio can’t save here. Choose a folder you can write to.'
       };
     return null;
   }
@@ -1961,7 +1961,7 @@ export class ProjectLifecycle {
       if (abort.signal.aborted) return { ok: false };
       if (wordpress && 'damaged' in wordpress) return { ok: false, message: wordpress.damaged };
       if (wordpress) return { ok: false, wordpress };
-      // A plain website's folder (#4562), never one SiteOrigin Builder exported (notAProject says what that is): dropped,
+      // A plain website's folder (#4562), never one SiteOrigin Studio exported (notAProject says what that is): dropped,
       // handed to the app, or chosen with Open project… (#4563), where its sections would otherwise be offered as sites.
       // Chosen, a folder inside a project offers that project first (#1433), whatever it holds.
       const chooser = dirArg === undefined && replaces === undefined;
@@ -2035,7 +2035,7 @@ export class ProjectLifecycle {
       if (actionable(e) === 'denied')
         return {
           ok: false,
-          message: `SiteOrigin Builder does not have permission to read ${basename(file)}. Copy it into your projects folder (${defaultProjectsFolder()}), then open the copy.`
+          message: `SiteOrigin Studio does not have permission to read ${basename(file)}. Copy it into your projects folder (${defaultProjectsFolder()}), then open the copy.`
         };
       return { ok: false, message: `Could not read the ZIP file: ${(e as Error).message}` };
     }
@@ -2105,7 +2105,7 @@ export class ProjectLifecycle {
       if (cause === 'denied')
         return {
           ok: false,
-          message: `SiteOrigin Builder does not have permission to write to ${parent}. Open the ZIP file again and choose another folder, such as your projects folder (${defaultProjectsFolder()}).`
+          message: `SiteOrigin Studio does not have permission to write to ${parent}. Open the ZIP file again and choose another folder, such as your projects folder (${defaultProjectsFolder()}).`
         };
       return { ok: false, message: `Could not unpack ${name} into ${parent}: ${(e as Error).message}` };
     } finally {
@@ -2170,7 +2170,7 @@ export class ProjectLifecycle {
       return {
         ok: false,
         message: inFolder(
-          'SiteOrigin Builder couldn’t check whether this project’s files are on this Mac: its folder stopped responding, as it does when a cloud drive can’t be reached. Check that this Mac is connected to the internet, then open the project again',
+          'SiteOrigin Studio couldn’t check whether this project’s files are on this Mac: its folder stopped responding, as it does when a cloud drive can’t be reached. Check that this Mac is connected to the internet, then open the project again',
           dir
         )
       };
@@ -2701,7 +2701,7 @@ export class ProjectLifecycle {
   }
 
   /**
-   * Settle a file conflict: keep the version changed outside the app, restore SiteOrigin Builder's version, (a design's
+   * Settle a file conflict: keep the version changed outside the app, restore SiteOrigin Studio's version, (a design's
    * own file) convert the edited file into a code component, which needs Developer mode as all code does, (a code
    * component's file deleted outside the app) remove the component with its placements, or (a project document) use
    * the two versions merged difference by difference (#4624). `changed`: refused because the file on disk is no longer
@@ -4073,11 +4073,11 @@ export class ProjectLifecycle {
     // The copies are made, cleared and swept inside this folder, so it must not be (or lead to) the project itself.
     if (isInside(session.dir, root) || isInside(session.dir, canonicalDir(root)))
       return fail(
-        'The preview is not available while this project is read-only, because SiteOrigin Builder keeps its own data inside the project folder.'
+        'The preview is not available while this project is read-only, because SiteOrigin Studio keeps its own data inside the project folder.'
       );
     // Clearing old copies there must never reach a project that lives inside that folder.
     if (isInside(canonicalDir(root), session.dir))
-      return fail('The preview is not available for a project kept inside SiteOrigin Builder’s own data folder.');
+      return fail('The preview is not available for a project kept inside SiteOrigin Studio’s own data folder.');
     this.status({ state: 'preparing', message: 'Copying the project to preview it without changing it…' });
     let stage: string;
     try {
@@ -5706,7 +5706,7 @@ export class ProjectLifecycle {
           // Trusted as they were, with the rest of the build settings as they are.
           await trust(s.dir, hashConfig(undo.before));
         } catch (e) {
-          said = `The package files were put back, but saving them as trusted failed (${(e as Error).message}). They are used until SiteOrigin Builder restarts, which then asks to review them.`;
+          said = `The package files were put back, but saving them as trusted failed (${(e as Error).message}). They are used until SiteOrigin Studio restarts, which then asks to review them.`;
         }
       });
       if (!wrote) said ??= gone() ? PACKAGES_CLOSED : (s.readOnly?.reason ?? READ_ONLY);
@@ -5802,7 +5802,7 @@ export class ProjectLifecycle {
         } catch (e) {
           return void (result = {
             landed: true,
-            message: `The package files changed, but saving them as trusted failed (${(e as Error).message}). They are used until SiteOrigin Builder restarts, which then asks to review them.`
+            message: `The package files changed, but saving them as trusted failed (${(e as Error).message}). They are used until SiteOrigin Studio restarts, which then asks to review them.`
           });
         }
         result = { landed: true };
@@ -6091,7 +6091,7 @@ export class ProjectLifecycle {
               // Trusted as written, with the rest of the build settings as they were trusted.
               await trust(s.dir, hashConfig({ ...before, ...resolved }));
             } catch (e) {
-              said = `The build tools for ${host} were added, but saving the package files as trusted failed (${(e as Error).message}). Restart SiteOrigin Builder to review them.`;
+              said = `The build tools for ${host} were added, but saving the package files as trusted failed (${(e as Error).message}). Restart SiteOrigin Studio to review them.`;
             }
           });
           if (!wrote) said ??= stopped() ?? readOnlyReason();
@@ -6451,7 +6451,7 @@ export class ProjectLifecycle {
    */
   async duplicate(opts: DuplicateProjectOptions): Promise<DuplicateProjectResult> {
     if (this.context.quitting)
-      return { ok: false, field: 'form', message: 'SiteOrigin Builder is quitting, so the project was not copied.' };
+      return { ok: false, field: 'form', message: 'SiteOrigin Studio is quitting, so the project was not copied.' };
     const run = this.duplicateProject(opts);
     this.duplicates.add(run);
     try {
@@ -6528,7 +6528,7 @@ export class ProjectLifecycle {
         return {
           ok: false,
           field: 'location',
-          message: `SiteOrigin Builder does not have permission to write to ${opts.parentDir}. Choose another folder.`
+          message: `SiteOrigin Studio does not have permission to write to ${opts.parentDir}. Choose another folder.`
         };
       if (code === 'ENOSPC') return { ok: false, field: 'form', message: 'Your disk is full. Free up some space and try again.' };
       return { ok: false, field: 'location', message: `The copy could not be made in ${opts.parentDir}: ${(e as Error).message}` };

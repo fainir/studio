@@ -63,7 +63,7 @@ function fakeMenu() {
   const sub = (items: unknown[]) => ({ items });
   const menu = {
     items: [
-      item({ label: 'SiteOrigin Builder', role: 'appmenu', type: 'submenu', submenu: sub([item({ label: 'Quit', role: 'quit' })]) }),
+      item({ label: 'SiteOrigin Studio', role: 'appmenu', type: 'submenu', submenu: sub([item({ label: 'Quit', role: 'quit' })]) }),
       item({
         label: 'File',
         type: 'submenu',
@@ -116,7 +116,7 @@ describe('the application menu', () => {
   it('lists every item but separators, with its state, and which the driver can choose', () => {
     const { electron } = fakeMenu();
     const tree = menuTreeInMain(electron);
-    expect(tree.map((n) => n.label)).toEqual(['SiteOrigin Builder', 'File', 'Edit', 'Window']);
+    expect(tree.map((n) => n.label)).toEqual(['SiteOrigin Studio', 'File', 'Edit', 'Window']);
     expect(findMenuNode(tree, ['File'])!.items!.map((n) => [n.label, n.enabled, n.invokable, n.accelerator])).toEqual([
       ['New Project…', true, true, 'CmdOrCtrl+Shift+N'],
       ['Open Project…', true, true, 'CmdOrCtrl+O'],

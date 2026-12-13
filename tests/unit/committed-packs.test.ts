@@ -564,7 +564,7 @@ describe('the committed theme releases', () => {
       join(foundation, PACK_SIGNATURE),
       signPackManifest(readFileSync(join(foundation, PACK_MANIFEST)), newPackKeyPair().privateKey, 'stranger')
     );
-    expect((await committedReleaseProblems(root)).join('\n')).toContain('which this version of SiteOrigin Builder does not trust');
+    expect((await committedReleaseProblems(root)).join('\n')).toContain('which this version of SiteOrigin Studio does not trust');
     // Its manifest changed after it was signed, though the lock is pinned to the change.
     writeFileSync(join(foundation, PACK_SIGNATURE), signature);
     const lock = readLock(root);

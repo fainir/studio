@@ -96,10 +96,10 @@ import type { RefusedSource } from './session-external-changes';
 
 /** A change stopped part way by a file saved outside the app: this change, not an earlier one, waits on Retry or reopening. */
 const STOPPED_PART_WAY =
-  'A file was changed outside SiteOrigin Builder while this change was being saved, so the save did not finish. Choose Retry in Project health, or close and reopen the project, to finish it: Project health then shows the file in conflict.';
+  'A file was changed outside SiteOrigin Studio while this change was being saved, so the save did not finish. Choose Retry in Project health, or close and reopen the project, to finish it: Project health then shows the file in conflict.';
 /** The same, stopped before anything of it was written, with its journal gone but its folder not confirmed: reopening finishes nothing of it. */
 const STOPPED_UNSAVED =
-  'A file was changed outside SiteOrigin Builder while this change was being saved, so it was not saved, and nothing more is saved until you choose Retry in Project health, or close and reopen the project.';
+  'A file was changed outside SiteOrigin Studio while this change was being saved, so it was not saved, and nothing more is saved until you choose Retry in Project health, or close and reopen the project.';
 
 /**
  * How a design's edited file is converted, or a merge (#4624) written: `expect` is the hash of the bytes on disk the
@@ -109,7 +109,7 @@ export interface ConvertOptions {
   expect?: string;
   /** Developer mode, as every way of making code asks it: false refuses. */
   codeAllowed?: boolean;
-  /** A merge's file: SiteOrigin Builder's version and the file on disk, merged difference by difference. */
+  /** A merge's file: SiteOrigin Studio's version and the file on disk, merged difference by difference. */
   content?: string;
 }
 
@@ -363,7 +363,7 @@ export async function saveConflicts(session: ConflictsHost) {
   const list = [];
   for (const [path, builder] of session.pending) {
     const held = session.conflicts.find((c) => c.path === path);
-    const reason = held?.reason ?? 'Changed outside SiteOrigin Builder.';
+    const reason = held?.reason ?? 'Changed outside SiteOrigin Studio.';
     // The attempted version is stored like Builder's, so garbage collection keeps it while the conflict is held.
     const a = session.attempts.get(path);
     const attempted = a && a.ref !== null && a.content !== undefined ? await session.putBlob(a.content) : a?.ref;
@@ -411,8 +411,8 @@ export async function loadConflicts(session: ConflictsHost, read?: string | null
       c.path,
       builder,
       deleted || typeof c.deletedCode !== 'string'
-        ? String(c.reason ?? 'Changed outside SiteOrigin Builder.')
-        : 'Changed outside SiteOrigin Builder.',
+        ? String(c.reason ?? 'Changed outside SiteOrigin Studio.')
+        : 'Changed outside SiteOrigin Studio.',
       run,
       deleted ? { definitionId: c.deletedCode as string } : undefined
     );
@@ -500,7 +500,7 @@ export function resolveConflict(
         const unchanged = async () => {
           // A file that was missing must still be missing, not merely one that cannot be looked at now.
           if (disk === 'missing' ? await absent(abs) : (await handleStamp(abs)) === disk.stamp) return true;
-          throw new Error(`${path} changed while SiteOrigin Builder’s version was being put back, so it was not replaced. Try again.`);
+          throw new Error(`${path} changed while SiteOrigin Studio’s version was being put back, so it was not replaced. Try again.`);
         };
         if (builder === null) {
           await unchanged();
@@ -585,7 +585,7 @@ export function resolveConflict(
               .map((d) => d.message)
               .join(
                 ' '
-              )} ${merging ? 'Choose differently for some of the differences, or use one version whole.' : "Restore SiteOrigin Builder's version instead, or fix the file."}`
+              )} ${merging ? 'Choose differently for some of the differences, or use one version whole.' : "Restore SiteOrigin Studio's version instead, or fix the file."}`
           };
         const packages = await session.declaredPackages();
         // Checked together in the compile workers (#4280), and read in turn: the first with a problem is the one said.
@@ -630,7 +630,7 @@ export function resolveConflict(
         session.noteAbsentSources(next, raw);
       }
       await session.saveConflicts();
-      // Kept, the external version is a state installed from disk; put back, SiteOrigin Builder's is the one it had.
+      // Kept, the external version is a state installed from disk; put back, SiteOrigin Studio's is the one it had.
       const changedFiles = choice === 'restore' ? await session.publishGenerated(false) : await session.publishInstalled();
       session.revision++;
       if (Object.keys(changed).length)
@@ -670,7 +670,7 @@ export async function convertEditedLocked(
   const path = conflict.path;
   const refuse = (message: string) => ({ ok: false, message });
   if (conflict.kind !== 'generated' || !conflict.convert)
-    return refuse('Only a component’s own file, edited outside SiteOrigin Builder, can become a code component.');
+    return refuse('Only a component’s own file, edited outside SiteOrigin Studio, can become a code component.');
   // Asked here, as every way of making code is, whoever asks: only a plain yes allows it.
   if (opts.codeAllowed !== true)
     return refuse('Custom code needs Developer mode. Turn on Developer mode in Settings to convert this file into a code component.');
@@ -688,7 +688,7 @@ export async function convertEditedLocked(
   if (opts.expect !== undefined && sha(disk.bytes) !== opts.expect) return refuse(CHANGED_SINCE_COMPARED);
   const builder = await session.generatedContent(path);
   if (builder === undefined) return refuse('That file is no longer generated.');
-  // Put back as SiteOrigin Builder's version meanwhile: nothing of anyone's to convert, and no conflict once looked at.
+  // Put back as SiteOrigin Studio's version meanwhile: nothing of anyone's to convert, and no conflict once looked at.
   if (
     disk.bytes.equals(typeof builder === 'string' ? Buffer.from(builder) : builder) ||
     sha(disk.bytes) === session.generated.files[path]
@@ -701,7 +701,7 @@ export async function convertEditedLocked(
       label: 'Resolve conflict',
       source: 'user'
     } satisfies SessionEvent);
-    return refuse('The file is SiteOrigin Builder’s version again, so there is nothing to convert.');
+    return refuse('The file is SiteOrigin Studio’s version again, so there is nothing to convert.');
   }
   const text = textOfBytes(disk.bytes);
   if (text === null) return refuse(`${path} is not text, so it can’t become a code component.`);
@@ -751,7 +751,7 @@ export async function convertEditedLocked(
   ).filter((p) => p.severity === 'error');
   if (problems.length)
     return refuse(
-      `The edited file can’t become a code component: ${problems.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')} Fix the file and try again, or use SiteOrigin Builder’s version.`
+      `The edited file can’t become a code component: ${problems.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')} Fix the file and try again, or use SiteOrigin Studio’s version.`
     );
   const introduced = introducedDiagnostics(session.savingProblems(session.state), session.savingProblems(next));
   if (introduced.length) return refuse(`The edited file can’t become a code component: ${introduced.map((d) => d.message).join(' ')}`);
@@ -868,7 +868,7 @@ export async function removeDeletedCodeLocked(session: ConflictsHost, conflict: 
 // -------------------------------------------------------------------------------------------------------------------
 
 /**
- * The versions of a file in conflict, as text to compare: SiteOrigin Builder's, and the one on disk now. A conflict an
+ * The versions of a file in conflict, as text to compare: SiteOrigin Studio's, and the one on disk now. A conflict an
  * AI request's rollback left also shows the version that request tried to save.
  */
 export async function compareConflict(
@@ -1089,7 +1089,7 @@ export async function loadSavedCopies(session: ConflictsHost, opts: { forWrite?:
 }
 
 /**
- * What SiteOrigin Builder generates for a file now: the clean source, a theme file copied from its pack, or one of
+ * What SiteOrigin Studio generates for a file now: the clean source, a theme file copied from its pack, or one of
  * the website's icons (undefined while they cannot be made).
  */
 export async function generatedContent(session: ConflictsHost, path: string): Promise<string | Buffer | undefined> {
@@ -1457,7 +1457,7 @@ export async function recoverJournal(
       // Changed by someone else since: keep their file, and hold this batch's version so the documents
       // the project is opened with stay consistent with the rest of the batch until the user chooses.
       conflicts++;
-      session.holdConflict(w.path, contents.get(w.path)!, 'Changed outside SiteOrigin Builder while a save was interrupted.');
+      session.holdConflict(w.path, contents.get(w.path)!, 'Changed outside SiteOrigin Studio while a save was interrupted.');
       continue;
     }
     // One it may not replace as it is now (read-only, say) stops the opening with that refusal, the journal kept, so
@@ -1503,7 +1503,7 @@ export async function recoverJournal(
     }
     if (sha(disk) !== d.before && !(await session.sameAsVersion(d.path, disk, d.before))) {
       conflicts++;
-      session.holdConflict(d.path, null, 'Changed outside SiteOrigin Builder while a save was interrupted.');
+      session.holdConflict(d.path, null, 'Changed outside SiteOrigin Studio while a save was interrupted.');
       continue;
     }
     // A collection's settings stay while any of its entries is still there (one added outside the app since, or one
@@ -1739,7 +1739,7 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
       // The pre-run version is what the project is restored to, so it is the version held for the user.
       // The latest version the run recorded for it (stored before the marker named it) is shown beside it.
       if (before !== undefined) {
-        session.holdConflict(path, before, 'Changed outside SiteOrigin Builder during an interrupted AI run.', {
+        session.holdConflict(path, before, 'Changed outside SiteOrigin Studio during an interrupted AI run.', {
           attempted: attemptAt(d.after)
         });
         await session.attemptContent(path);

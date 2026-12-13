@@ -1845,7 +1845,7 @@ const PREVIEW_PUBLISHED =
 
 /** Said with a publish whose website has a form for Netlify Forms when its site's form detection could not be turned on (#2991). */
 export const FORM_DETECTION_OFF =
-  'This website sends a form through Netlify Forms, which receives its messages only with form detection on, and SiteOrigin Builder could not confirm it is on for this site. Turn on form detection under Forms in the site’s Netlify settings, then publish again, with Publish anyway when the live site is already up to date. Once the website is live, send a message from it to check that it arrives.';
+  'This website sends a form through Netlify Forms, which receives its messages only with form detection on, and SiteOrigin Studio could not confirm it is on for this site. Turn on form detection under Forms in the site’s Netlify settings, then publish again, with Publish anyway when the live site is already up to date. Once the website is live, send a message from it to check that it arrives.';
 
 /** A variable sent to Netlify whose answer never came: it may or may not have it now. */
 function unknownEnv(name: string): HostingError {

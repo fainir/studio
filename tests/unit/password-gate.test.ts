@@ -496,7 +496,7 @@ describe('the password as the project keeps it', () => {
     expect(passwordHostNote({ visibility: 'password' })).toContain(CLOUDFLARE_PASSWORD_COST);
     expect(CLOUDFLARE_PASSWORD_COST).toContain('Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers');
     expect(passwordHostNote({ visibility: 'password' })).toContain(
-      'Publishing from SiteOrigin Builder sets the Pages project to Fail closed'
+      'Publishing from SiteOrigin Studio sets the Pages project to Fail closed'
     );
     expect(passwordHostNote({ visibility: 'password', deployTarget: 'node' })).toContain(
       'asks for the password before it sends any page, file or API endpoint'

@@ -176,7 +176,7 @@ export function readLock(root: string, releases: readonly LockedRelease[] = LOCK
       throw new Error(`${LOCK_FILE}: ${id} is a development fixture, built here and never published, so it names no published release.`);
     if (!devOnly && !isPublishedPin(p.release))
       throw new Error(
-        `${LOCK_FILE}: ${id} must name the published release it is (the Builder commit it was built against, the key that signed it and its archive's SHA-256). Refresh it from builder-themes' release build (CONTRIBUTING.md, "Theme releases").`
+        `${LOCK_FILE}: ${id} must name the published release it is (SiteOrigin Studio commit it was built against, the key that signed it and its archive's SHA-256). Refresh it from builder-themes' release build (CONTRIBUTING.md, "Theme releases").`
       );
   }
   return lock;

@@ -34,7 +34,7 @@ import { httpsGitTransport, type PushRequest, type RemoteGit } from '../../src/m
 import { createRemoteCredentialStore } from '../../src/main/remote/credentials';
 import { HOST_AVAILABLE, startGitHost, stockGit, type GitHost } from './https-git-server';
 
-const APP: Identity = { name: 'SiteOrigin Builder', email: 'publish@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
+const APP: Identity = { name: 'SiteOrigin Studio', email: 'publish@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 /** Who a saved version is by (versions-git.ts). */
 const SAVED: Identity = { ...APP, email: 'versions@siteorigin.invalid' };
 const USER = 'publisher';
@@ -302,14 +302,14 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     const next = await publish({ 'index.html': 'two' }, old, PERSON);
     expect(await git.push(root, target(h), next)).toEqual({ previous: old, uploaded: true });
     expect(h.git(['log', '-1', '--format=%an <%ae>|%cn <%ce>', PUBLISH_BRANCH]).trim()).toBe(
-      'Jane Citizen <jane@example.com>|SiteOrigin Builder <publish@siteorigin.invalid>'
+      'Jane Citizen <jane@example.com>|SiteOrigin Studio <publish@siteorigin.invalid>'
     );
     const third = await publish({ 'index.html': 'three' }, next, PERSON);
     expect(await git.push(root, target(h), third)).toEqual({ previous: next, uploaded: true });
     // The whole mixed history, old and new, goes to a host that has none of it in one push.
     const fresh = await host();
     // A short saved secret that happens to be part of the app's own name on the earlier publications holds nothing up.
-    expect(await git.push(root, target(fresh), third, ['Builder'])).toEqual({ previous: null, uploaded: true });
+    expect(await git.push(root, target(fresh), third, ['Studio'])).toEqual({ previous: null, uploaded: true });
     // A secret saved by the user, however short, never goes out in an author's name.
     const named = await publish({ 'index.html': 'secret' }, third, { ...PERSON, name: 'Jane pw4x9q' });
     await expect(git.push(root, target(h), named, ['pw4x9q'])).rejects.toMatchObject({ code: 'invalid' });

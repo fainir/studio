@@ -107,7 +107,7 @@ export async function endpointMatcherProblem(dir: string, route: string, signal?
   const text = await readParamsModule(dir, file);
   // Larger than any params module Builder reads: its matchers are not looked for, and the author adds the endpoint.
   if (text === null)
-    return `${file} is larger than Builder reads to look for matchers (${MAX_PARAMS_BYTES / 1024} KB), so ${route} cannot be checked for the matcher ${matchers[0]}: add this endpoint by hand, or leave the matcher out.`;
+    return `${file} is larger than SiteOrigin Studio reads to look for matchers (${MAX_PARAMS_BYTES / 1024} KB), so ${route} cannot be checked for the matcher ${matchers[0]}: add this endpoint by hand, or leave the matcher out.`;
   const defined = await endpointCheck({ kind: 'matchers', language: file.endsWith('.ts') ? 'ts' : 'js', text }, signal);
   if (!defined) return null;
   const missing = matchers.find((m) => !defined.has(m));

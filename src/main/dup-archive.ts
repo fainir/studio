@@ -59,7 +59,7 @@ export class DupArchiveLocked extends ZipError {
 }
 
 const DAMAGED = 'That backup is damaged or incomplete, so it was not opened. Download or copy it again, then try again.';
-const TOO_MANY = 'That backup holds more files than SiteOrigin Builder can read, so it was not opened.';
+const TOO_MANY = 'That backup holds more files than SiteOrigin Studio can read, so it was not opened.';
 const damaged = () => new ZipError(DAMAGED);
 const quote = (path: string) => JSON.stringify(path.slice(0, 120));
 const damagedMember = (path: string) =>

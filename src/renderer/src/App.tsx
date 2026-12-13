@@ -350,7 +350,7 @@ export function App() {
         if (cmd === 'open-path') {
           if (typeof dir === 'string')
             handOffPath(dir, (path) =>
-              toast(`${path} wasn’t opened, because SiteOrigin Builder was busy. Drop it on the window to open it.`, 'info')
+              toast(`${path} wasn’t opened, because SiteOrigin Studio was busy. Drop it on the window to open it.`, 'info')
             );
           return;
         }

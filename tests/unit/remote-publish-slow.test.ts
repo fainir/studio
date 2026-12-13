@@ -57,7 +57,7 @@ type GitWorkerHandle = import('../../src/main/git/client').GitWorkerHandle;
 const PHRASE = 'Embargoed winter launch 7Q2X';
 const DRAFT_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="launch-teaser-only"/></svg>';
 const PUBLIC_SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="shelf"/></svg>';
-const APP = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
+const APP = { name: 'SiteOrigin Studio', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 const USER = 'publisher';
 /** Who publishes (#2662): saved once, for every project. */
 const AUTHOR = { name: 'Jane Citizen', email: 'jane@example.com' };
@@ -694,7 +694,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     if (!published.ok) throw new Error(published.message);
     expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim()).toBe(`refs/heads/release/docs ${published.commit}`);
     expect(h.git(['log', '-1', '--format=%an <%ae>|%cn <%ce>', 'refs/heads/release/docs']).trim()).toBe(
-      'Jane Citizen <jane@example.com>|SiteOrigin Builder <publish@siteorigin.invalid>'
+      'Jane Citizen <jane@example.com>|SiteOrigin Studio <publish@siteorigin.invalid>'
     );
     // History made at the host meanwhile, on that branch: it is left as it is, and nothing is sent.
     const ours = published.commit;

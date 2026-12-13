@@ -756,7 +756,7 @@ async function starterChoice(dir: string) {
 /** Set up the starter's exact lock in the shared store, without creating a project or writing into the template. */
 export async function downloadStarterTools(dir: string, signal: AbortSignal): Promise<void> {
   const choice = await starterChoice(dir);
-  if (!choice || !store) throw new Error('The website tools for new projects couldn’t be identified. Reinstall SiteOrigin Builder.');
+  if (!choice || !store) throw new Error('The website tools for new projects couldn’t be identified. Reinstall SiteOrigin Studio.');
   await acquireTimed(store, choice, () => undefined, signal);
 }
 

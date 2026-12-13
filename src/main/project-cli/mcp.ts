@@ -57,11 +57,11 @@ export const INTERNAL_ERROR = -32603;
 export const RESOURCE_NOT_FOUND = -32002;
 
 const INSTRUCTIONS = [
-  "Reads and edits one SiteOrigin Builder project through the app's own validated edit pipeline, without touching its files by hand.",
+  "Reads and edits one SiteOrigin Studio project through the app's own validated edit pipeline, without touching its files by hand.",
   'Read siteorigin://project/summary for the project and its documents, siteorigin://project/documents/<path> for one document, and siteorigin://schema/operations/<type> for the JSON Schema of an operation `apply` takes.',
   'Every write tool only plans the change unless "apply": true is given; a change that removes something needs "yes": true as well. Plan first, read the plan, then apply.',
   "Every tool answers with the CLI's JSON envelope { schemaVersion, command, ok, dryRun, exitCode, result, diagnostics, error }; a refused change says why in error.message and diagnostics.",
-  'Code components, library files and theme updates are changed in the SiteOrigin Builder app (schema lists the operations only the app makes).'
+  'Code components, library files and theme updates are changed in the SiteOrigin Studio app (schema lists the operations only the app makes).'
 ].join('\n');
 
 // ---------------------------------------------------------------------------
@@ -586,7 +586,7 @@ export class ProjectMcpServer {
     return ok(id, {
       protocolVersion: version,
       capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
-      serverInfo: { name: SERVER_NAME, title: 'SiteOrigin Builder project', version: this.opts.version ?? '0.0.0' },
+      serverInfo: { name: SERVER_NAME, title: 'SiteOrigin Studio project', version: this.opts.version ?? '0.0.0' },
       instructions: INSTRUCTIONS
     });
   }
@@ -746,7 +746,7 @@ export const MCP_USAGE = [
   "Serves the project's commands to an AI coding tool as a local MCP server: one JSON-RPC message a line on standard",
   'input and output. The project is the folder named, or the current folder. Write tools only plan a change unless',
   'they are given "apply": true, and one that removes something needs "yes": true as well.',
-  "The project's theme is read from the themes installed in SiteOrigin Builder as the server starts, or from",
+  "The project's theme is read from the themes installed in SiteOrigin Studio as the server starts, or from",
   '--themes-dir, a folder that holds theme releases.',
   '',
   'A tool runs it as a command, such as: node /path/to/siteorigin.mjs mcp --project /path/to/project'
@@ -807,7 +807,7 @@ export async function runMcp(
     const err =
       e instanceof CliError
         ? e
-        : new CliError('INVALID_PROJECT', `${resolve(args.project)} is not a SiteOrigin Builder project: ${messageOf(e)}`);
+        : new CliError('INVALID_PROJECT', `${resolve(args.project)} is not a SiteOrigin Studio project: ${messageOf(e)}`);
     say(`error: ${err.message}`);
     return exitOf(err.code);
   }

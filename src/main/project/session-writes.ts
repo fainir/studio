@@ -123,31 +123,31 @@ const refusedGeneratedReason = (message: string) =>
   `Generated file could not be replaced: ${message} Once it can be, restore it to resume generation.`;
 /** Why a file for AI agents the website no longer has, edited outside the app, is in conflict. */
 const OBSOLETE_DISCOVERY_REASON =
-  'This file for AI agents was edited outside SiteOrigin Builder, and the website no longer has it, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
+  'This file for AI agents was edited outside SiteOrigin Studio, and the website no longer has it, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
 /** A generated file that publishes what the project says, not only where its pages are: one for AI agents, or the RSS feed. */
 const publishesWords = (path: string) => isDiscoveryPath(path) || isRssPath(path);
 const OBSOLETE_FEED_REASON =
-  'This RSS feed was edited outside SiteOrigin Builder, and the website no longer has one, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
+  'This RSS feed was edited outside SiteOrigin Studio, and the website no longer has one, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
 /** A generated file of redirect rules a host follows ahead of the website's pages (generator/host-redirects.ts). */
 const routesVisitors = (path: string) => path === HOST_REDIRECTS_FILE || path === VERCEL_CONFIG_FILE || path === HTACCESS_FILE;
 const OBSOLETE_REDIRECTS_REASON =
-  'These redirect rules were edited outside SiteOrigin Builder, and the website no longer has any, so its host would still follow them, even past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
+  'These redirect rules were edited outside SiteOrigin Studio, and the website no longer has any, so its host would still follow them, even past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
 /** Why a page's route module the page no longer has, edited outside the app, is in conflict (generator/static-pages.ts). */
 const OBSOLETE_PAGE_MODULE_REASON =
-  'This page’s route module was edited outside SiteOrigin Builder, and the page no longer has one, so a build would still serve the page as it says, perhaps without the scripts the page needs now. Restore it to remove it (your version is kept as a copy), or move it.';
+  'This page’s route module was edited outside SiteOrigin Studio, and the page no longer has one, so a build would still serve the page as it says, perhaps without the scripts the page needs now. Restore it to remove it (your version is kept as a copy), or move it.';
 /** An obsolete generated file that stays claimed while edited outside the app, since a build would still act on it. */
 /** vercel.json, once the site is built as a Node.js server: it holds Vercel's caching rule as well as any redirects. */
 const OBSOLETE_VERCEL_REASON =
-  'This vercel.json was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Vercel would still follow its rules, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
+  'This vercel.json was edited outside SiteOrigin Studio, and the website, now built as a Node.js server, no longer has one, so Vercel would still follow its rules, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
 /** .htaccess, once the site is built as a Node.js server: it holds the not-found page as well as any redirects (#2643). */
 const OBSOLETE_HTACCESS_REASON =
-  'This .htaccess was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Apache would still follow its rules if the site went there as plain files. Restore it to remove it (your version is kept as a copy), or rename it.';
+  'This .htaccess was edited outside SiteOrigin Studio, and the website, now built as a Node.js server, no longer has one, so Apache would still follow its rules if the site went there as plain files. Restore it to remove it (your version is kept as a copy), or rename it.';
 /** Why a storefront's route module the website no longer has, edited outside the app, is in conflict (#3219). */
 const OBSOLETE_STORE_REASON =
-  'This route of the Shopify storefront was edited outside SiteOrigin Builder, and the website is now made another way, so a build would stop at what it imports. Restore it to remove it (your version is kept as a copy), or move it.';
+  'This route of the Shopify storefront was edited outside SiteOrigin Studio, and the website is now made another way, so a build would stop at what it imports. Restore it to remove it (your version is kept as a copy), or move it.';
 const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
 const UNREADABLE_REASON =
-  'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
+  'Generated file could not be read, so SiteOrigin Studio left it as it is. Check that it is a file you can open, then restore it.';
 
 /**
  * History with a change folded into it rather than recorded as a step (a library image's copies arriving after the
@@ -498,7 +498,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   // manifest says nothing they read, and the watcher does not see it change. The files it writes are checked after
   // this, last, so an edit to one of them while this reads is still caught.
   if (opts.wholeProject) {
-    // Files held in conflict are SiteOrigin Builder's version until settled, whatever is on disk.
+    // Files held in conflict are SiteOrigin Studio's version until settled, whatever is on disk.
     const unloaded = await session.unloadedEdit(
       new Set([...Object.keys(changed), MANIFEST, ...session.pending.keys(), ...(opts.absent ?? [])])
     );
@@ -927,7 +927,7 @@ export function appWrites(session: WritesHost): (path: string) => boolean {
 
 /**
  * The project's own server hook (#2798), as publication finds it (ownServerHook): its path, or undefined when the site
- * runs only the hook SiteOrigin Builder generates, which every site has and which needs no server of its own.
+ * runs only the hook SiteOrigin Studio generates, which every site has and which needs no server of its own.
  */
 export function ownServerHook(session: WritesHost): string | undefined {
   return ownServerHookOf(
@@ -1251,7 +1251,7 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
       if (!initial && there)
         session.conflicts.push({
           path,
-          reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.',
+          reason: 'Generated file would replace a file that SiteOrigin Studio did not create. Move or delete that file, then restore.',
           kind: 'generated'
         });
       continue;
@@ -1268,7 +1268,7 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
           reason:
             hash === UNREADABLE
               ? UNREADABLE_REASON
-              : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.',
+              : 'Generated file was edited outside SiteOrigin Studio. Restore it to resume generation.',
           kind: 'generated'
         });
     }
@@ -1328,7 +1328,7 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
         reason:
           diskHash === UNREADABLE
             ? UNREADABLE_REASON
-            : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.',
+            : 'Generated file was edited outside SiteOrigin Studio. Restore it to resume generation.',
         kind: 'generated'
       });
       if (diskHash !== UNREADABLE) edited.add(path);
@@ -1344,7 +1344,7 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
       }
       session.conflicts.push({
         path,
-        reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.',
+        reason: 'Generated file would replace a file that SiteOrigin Studio did not create. Move or delete that file, then restore.',
         kind: 'generated'
       });
       continue;
@@ -1562,7 +1562,7 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
           path,
           reason: refused
             ? refusedGeneratedReason(refused)
-            : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.',
+            : 'Generated file was edited outside SiteOrigin Studio. Restore it to resume generation.',
           kind: 'generated'
         });
         // Too late for this publication to keep pages from being served as plain HTML for it (above): owed to the next.
@@ -1881,7 +1881,7 @@ export async function restoreGeneratedLocked(session: WritesHost, path: string) 
   const disk = await readFileAt(abs);
   if (disk === 'failed' || disk === 'changed')
     throw new Error(`${path} could not be read, so it was not restored. Check that it is a file you can open, then try again.`);
-  // A file that already is what SiteOrigin Builder makes has nothing of anyone else's to keep.
+  // A file that already is what SiteOrigin Studio makes has nothing of anyone else's to keep.
   if (disk !== 'missing' && !disk.bytes.equals(typeof content === 'string' ? Buffer.from(content) : content))
     await session.saveCopy(path, 'generated', 'external', disk.bytes);
   session.seenOnDisk.delete(abs);
@@ -1976,7 +1976,7 @@ export async function codeFilesChangedLocked(
 ): Promise<string | null> {
   // A save that did not finish holds the generated files as they are until the project is reopened (see persist).
   if (session.unsettled)
-    return 'The project’s last save did not finish, so a file that changes what SiteOrigin Builder generates can’t be changed until the project is reopened.';
+    return 'The project’s last save did not finish, so a file that changes what SiteOrigin Studio generates can’t be changed until the project is reopened.';
   let changedFiles: string[] = [];
   let failed: string | null = null;
   await session.publishing(async () => {

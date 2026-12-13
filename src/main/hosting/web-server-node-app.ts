@@ -167,7 +167,7 @@ export function nodeAppHost(probe: HostProbe, folder: string, wanted: NodeAppWan
   if (!quotable(wanted.root) || !quotable(wanted.path))
     return {
       managed: false,
-      why: `SiteOrigin Builder can’t set up an app over SSH when its folder or address has a ' or ! in it. Rename the folder, or set up the app in cPanel’s Setup Node.js App first.`
+      why: `SiteOrigin Studio can’t set up an app over SSH when its folder or address has a ' or ! in it. Rename the folder, or set up the app in cPanel’s Setup Node.js App first.`
     };
   const version = newestUsable(facts.versions, wanted.minNode);
   return version ? { managed: true, apps: facts.apps, version, homes } : { managed: false, why: null };
@@ -216,11 +216,11 @@ function changesSaid(changes: NodeAppChanges): string {
 
 /** The author's word is asked for the app in the folder, as found, before the publish changes it. */
 export const appChangeMessage = (app: WebServerExistingApp, changes: NodeAppChanges | null): string =>
-  `The folder ${app.root} on the server is already an app in cPanel’s Setup Node.js App (${appSaid(app)}), so nothing was published. Replace it to publish there: SiteOrigin Builder ${changes ? `changes the app to ${changesSaid(changes)}, ` : ''}publishes the site into it and restarts it, and backs up the files it replaces first.`;
+  `The folder ${app.root} on the server is already an app in cPanel’s Setup Node.js App (${appSaid(app)}), so nothing was published. Replace it to publish there: SiteOrigin Studio ${changes ? `changes the app to ${changesSaid(changes)}, ` : ''}publishes the site into it and restarts it, and backs up the files it replaces first.`;
 
 /** What the author is told of another app at the address: Builder never takes it over. */
 const addressTakenMessage = (wanted: NodeAppWanted, other: WebServerExistingApp): string =>
-  `${addressOf(wanted)} is already the address of another app on the server, in the folder ${other.root} (${appSaid(other)}), so nothing was published. Choose another address, set the App folder to ${other.root} to publish to that app instead (SiteOrigin Builder asks before changing it), or remove that app in cPanel’s Setup Node.js App first.`;
+  `${addressOf(wanted)} is already the address of another app on the server, in the folder ${other.root} (${appSaid(other)}), so nothing was published. Choose another address, set the App folder to ${other.root} to publish to that app instead (SiteOrigin Studio asks before changing it), or remove that app in cPanel’s Setup Node.js App first.`;
 
 /** `app` as it was found, for the author's word to name. */
 const seenOf = (app: WebServerExistingApp): string =>
@@ -419,7 +419,7 @@ async function makeAppFolder(
       if (e instanceof ConnectionLost) return Promise.reject(e);
       throw new WebServerError(
         'failed',
-        `SiteOrigin Builder couldn’t make the app’s folder ${path} on the server (${reasonOf(e, credentialSecrets(target))}), so nothing was published. Check the folder it goes in takes new folders, or set up the app in cPanel’s Setup Node.js App first.`,
+        `SiteOrigin Studio couldn’t make the app’s folder ${path} on the server (${reasonOf(e, credentialSecrets(target))}), so nothing was published. Check the folder it goes in takes new folders, or set up the app in cPanel’s Setup Node.js App first.`,
         'app'
       );
     });
@@ -582,7 +582,7 @@ export async function prepareNodeApp(
     const why = host.why ?? notManaged(probe);
     throw new WebServerError(
       'failed',
-      `SiteOrigin Builder couldn’t set up the app this time: ${why} So nothing was published. Publish again.`,
+      `SiteOrigin Studio couldn’t set up the app this time: ${why} So nothing was published. Publish again.`,
       'app'
     );
   }
@@ -654,7 +654,7 @@ export async function prepareNodeApp(
 
 /** What the author is told when the selector didn't say whether it created the app, and doesn't list it. */
 const createUnconfirmed =
-  'SiteOrigin Builder asked the server’s Node.js selector to set up the app, but had no answer it could read, so nothing was published. Publish again: SiteOrigin Builder looks for the app first, and goes on with it if it was set up.';
+  'SiteOrigin Studio asked the server’s Node.js selector to set up the app, but had no answer it could read, so nothing was published. Publish again: SiteOrigin Studio looks for the app first, and goes on with it if it was set up.';
 
 /** What the author is told when the selector refused to create the app. */
 const createFailed = (why: string) =>

@@ -706,7 +706,7 @@ export class HostingPublishing {
 
   /** That `provider`'s sign-in does not allow `feature`, lacking `permissions` (#2637), in the app's words. */
   private static permissionMessage(provider: HostingProviderId, feature: HostingSignInFeature, permissions: readonly string[]): string {
-    return `The ${HOSTING_PROVIDER_LABELS[provider]} sign-in doesn’t allow SiteOrigin Builder to ${HOSTING_SIGNIN_FEATURE_DOING[feature]}. Sign in again and allow ${namesInWords(permissions)}.`;
+    return `The ${HOSTING_PROVIDER_LABELS[provider]} sign-in doesn’t allow SiteOrigin Studio to ${HOSTING_SIGNIN_FEATURE_DOING[feature]}. Sign in again and allow ${namesInWords(permissions)}.`;
   }
 
   /** What publishing to a kind of target asks of a sign-in with scopes (#2637): nothing, for a kind no feature names. */
@@ -1313,7 +1313,7 @@ export class HostingPublishing {
           ...forgottenId,
           accounts: [],
           warning:
-            'Signed out of Netlify here, but the access is still live at Netlify, which doesn’t let an app end its own. To end it, remove SiteOrigin Builder from your authorized applications in Netlify.',
+            'Signed out of Netlify here, but the access is still live at Netlify, which doesn’t let an app end its own. To end it, remove SiteOrigin Studio from your authorized applications in Netlify.',
           revokeUrl: NETLIFY_AUTHORIZED_APPS_URL
         };
       // Cloudflare ends a revoked sign-in's access, but can go on listing the app among the author's Connected
@@ -1327,8 +1327,8 @@ export class HostingPublishing {
           // With a renewal unanswered, the token revoked may be one Cloudflare has already replaced.
           warning:
             revoked && !unanswered
-              ? 'Signed out of Cloudflare, and the sign-in’s access has ended. Cloudflare may still list SiteOrigin Builder under Connected Applications: to remove it, revoke it there.'
-              : 'Signed out of Cloudflare here, but Cloudflare could not confirm the sign-in was revoked. Revoke SiteOrigin Builder under Connected Applications in Cloudflare.',
+              ? 'Signed out of Cloudflare, and the sign-in’s access has ended. Cloudflare may still list SiteOrigin Studio under Connected Applications: to remove it, revoke it there.'
+              : 'Signed out of Cloudflare here, but Cloudflare could not confirm the sign-in was revoked. Revoke SiteOrigin Studio under Connected Applications in Cloudflare.',
           revokeUrl: CLOUDFLARE_CONNECTED_APPS_URL
         };
       return {
@@ -2553,7 +2553,7 @@ export class HostingPublishing {
     | HostingFailure {
     const invalid = (message: string): HostingFailure => ({ ok: false, code: 'invalid', message });
     if (!WEB_SERVER_PROTOCOLS.includes(r.protocol as never))
-      return invalid('Choose SFTP or FTPS. Plain FTP sends the password unencrypted, so Builder doesn’t use it.');
+      return invalid('Choose SFTP or FTPS. Plain FTP sends the password unencrypted, so SiteOrigin Studio doesn’t use it.');
     const protocol = r.protocol as WebServerFolder['protocol'];
     const host = webServerHost(r.host);
     if (!host) return invalid('Enter the server’s host name (such as ftp.example.com) or IP address.');
@@ -3229,7 +3229,7 @@ export class HostingPublishing {
           message:
             mode !== 'static'
               ? 'An alias takes a static site only. Choose a site of its own for the destination.'
-              : `SiteOrigin Builder can’t publish at an alias of a ${hostingKindNoun(prod.kind)} on ${HOSTING_PROVIDER_LABELS[prod.provider]}. Choose a site of its own for the destination.`
+              : `SiteOrigin Studio can’t publish at an alias of a ${hostingKindNoun(prod.kind)} on ${HOSTING_PROVIDER_LABELS[prod.provider]}. Choose a site of its own for the destination.`
         };
       const problem = destinationAliasProblem(t.alias, prod.provider, prod.siteName);
       if (problem) return { ok: false, code: 'invalid', message: problem };
@@ -3262,7 +3262,7 @@ export class HostingPublishing {
       return {
         ok: false,
         code: 'unsupported-target',
-        message: `SiteOrigin Builder can’t publish this website to a ${hostingKindNoun(t.kind)} on ${HOSTING_PROVIDER_LABELS[t.provider]} yet.`
+        message: `SiteOrigin Studio can’t publish this website to a ${hostingKindNoun(t.kind)} on ${HOSTING_PROVIDER_LABELS[t.provider]} yet.`
       };
     const access = await this.hostingAccess(t.provider, {
       connectionId: t.connectionId,
@@ -3417,7 +3417,7 @@ export class HostingPublishing {
         !hostingCan(this.hostingCapabilities(t.provider), t.kind, mode) ||
         (t.via === 'alias' && !hostingAliasable(t.provider, t.kind, mode))
       )
-        return fail('unsupported-target', `SiteOrigin Builder can’t publish ${dest.name} to ${targetPhrase(t)} from the app.`);
+        return fail('unsupported-target', `SiteOrigin Studio can’t publish ${dest.name} to ${targetPhrase(t)} from the app.`);
       secretValues.push(access.token, ...access.secrets.filter((v) => !secretValues.includes(v)));
       let uploadedWith = access.token;
       const secrets = await this.exports.publicationSecrets(s);
@@ -3989,7 +3989,7 @@ export class HostingPublishing {
       // Unattended (#4341), nothing a script of the author's would do was approved: such a site waits for its author,
       // Developer mode or not (what its scripts made may be what is live there now).
       if (editorial && binding.publishHooks)
-        return fail('failed', 'This site runs its own scripts when it is published, so its author publishes it from SiteOrigin Builder.');
+        return fail('failed', 'This site runs its own scripts when it is published, so its author publishes it from SiteOrigin Studio.');
       run.provider = binding.provider;
       // The project's own scripts this publish runs (#4560): only in Developer mode, and kept for it while it is off.
       const hooks = binding.publishHooks && (await loadSettings()).settings.developerMode === true ? binding.publishHooks : null;
@@ -4036,7 +4036,7 @@ export class HostingPublishing {
       if (intent && !hostingCanPreview(this.hostingCapabilities(binding.provider), binding.kind, mode))
         return fail(
           'unsupported-target',
-          `SiteOrigin Builder can’t publish a preview to a ${hostingKindNoun(binding.kind)} on ${HOSTING_PROVIDER_LABELS[binding.provider]}, so nothing was published.`
+          `SiteOrigin Studio can’t publish a preview to a ${hostingKindNoun(binding.kind)} on ${HOSTING_PROVIDER_LABELS[binding.provider]}, so nothing was published.`
         );
       const server = mode === 'full' ? this.hostingServerBuilder : null;
       if (access.token) secretValues.push(access.token);
@@ -5512,8 +5512,8 @@ export class HostingPublishing {
     return new HostingError(
       'failed',
       setup === 'cpanel'
-        ? `SiteOrigin Builder can’t ${op} ${name} on this web server. ${op === 'set' ? 'Add' : 'Remove'} it under the app in cPanel’s Setup Node.js App, then restart the app.`
-        : `SiteOrigin Builder changes the app’s variables once it has published the site to it. Publish the site, then ${op} ${name}.`,
+        ? `SiteOrigin Studio can’t ${op} ${name} on this web server. ${op === 'set' ? 'Add' : 'Remove'} it under the app in cPanel’s Setup Node.js App, then restart the app.`
+        : `SiteOrigin Studio changes the app’s variables once it has published the site to it. Publish the site, then ${op} ${name}.`,
       { remedy: true }
     );
   }
@@ -5527,11 +5527,11 @@ export class HostingPublishing {
     const removing = value === null;
     if ('setup' in done) throw HostingPublishing.webServerEnvSetupSaid(done.setup, name, removing ? 'remove' : 'set');
     if (done.othersChanged)
-      return `${name} is ${removing ? 'removed from' : 'set on'} the server, but the app’s other variables aren’t as SiteOrigin Builder sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.`;
+      return `${name} is ${removing ? 'removed from' : 'set on'} the server, but the app’s other variables aren’t as SiteOrigin Studio sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.`;
     if (done.restarted) return undefined;
     return removing
-      ? `${name} is removed from the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may still use it. Restart the app in cPanel’s Setup Node.js App.`
-      : `${name} is set on the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.`;
+      ? `${name} is removed from the server, but SiteOrigin Studio couldn’t confirm the app restarted, so the live site may still use it. Restart the app in cPanel’s Setup Node.js App.`
+      : `${name} is set on the server, but SiteOrigin Studio couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.`;
   }
 
   /**

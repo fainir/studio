@@ -136,7 +136,7 @@ export async function exportCachePolicy(out: string, host: StaticHost, base: str
   const none: CachePolicy = { host, file: null, path, value: null, status: 'none' };
   if (!file || !path) return none;
   if (host === 'apache') {
-    // Apache and LiteSpeed read neither file: the rule is the .htaccess SiteOrigin Builder writes (#3169).
+    // Apache and LiteSpeed read neither file: the rule is the .htaccess SiteOrigin Studio writes (#3169).
     const htaccess = await readPlain(join(out, '.htaccess'));
     const value = htaccess?.match(/^\s*Header set Cache-Control "([^"]*)" env=siteorigin_immutable\s*$/m)?.[1] ?? null;
     return value === null ? none : { host, file: '.htaccess', path, value, status: cacheValueStatus(value) };

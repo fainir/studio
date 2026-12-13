@@ -146,7 +146,7 @@ describe('a theme code component’s editor markers', () => {
         expect(copied).not.toContain('so_text');
       }
       if (webmcp) expect(readFileSync(join(out, files[1]), 'utf8')).toContain('toolname=');
-      // The manifest lists the cleaned files as they are, so the copy reads as SiteOrigin Builder left it.
+      // The manifest lists the cleaned files as they are, so the copy reads as SiteOrigin Studio left it.
       expect(await editedGeneratedFile(out)).toBeNull();
       const manifest = JSON.parse(readFileSync(join(out, 'siteorigin/generated-manifest.json'), 'utf8')) as {
         files: Record<string, string>;

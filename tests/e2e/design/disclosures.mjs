@@ -968,7 +968,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import ${src('src/renderer/src/styles/index.css')};
 import * as failure from ${src('src/renderer/src/components/RenderFailure')};
-window.builder = { app: { openExternal: async () => {}, buildDetails: async () => 'SiteOrigin Builder 0.1.0', quit: async () => {} } };
+window.builder = { app: { openExternal: async () => {}, buildDetails: async () => 'SiteOrigin Studio 0.1.0', quit: async () => {} } };
 const root = createRoot(document.getElementById('root'));
 function Screen({ error }) {
   if (error) throw error;

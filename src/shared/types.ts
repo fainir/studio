@@ -2587,7 +2587,7 @@ export interface ProjectManifest {
     pictures?: Record<string, string>;
   };
   /**
-   * The `name` SiteOrigin Builder gave package.json and its lockfile when it made the project (#2755). While
+   * The `name` SiteOrigin Studio gave package.json and its lockfile when it made the project (#2755). While
    * package.json still has it, an editable export renames the package after the site as it is called then; a name of
    * the developer's own is never changed.
    */

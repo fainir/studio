@@ -1,6 +1,6 @@
 /**
  * A host's build tools (#3820): which packages a site with a server needs for each host, which a project lacks, the
- * versions they are added at (SiteOrigin Builder's pins), and what the author is told when they can't be added. A new
+ * versions they are added at (SiteOrigin Studio's pins), and what the author is told when they can't be added. A new
  * project has none of them (#3823).
  */
 import { readFileSync } from 'node:fs';
@@ -54,7 +54,7 @@ describe('a host’s build tools (#3820)', () => {
     expect(missingHostTools(JSON.stringify(own), 'cloudflare')).toEqual(['@sveltejs/adapter-cloudflare']);
   });
 
-  it('asks npm for each at the exact version SiteOrigin Builder pins', () => {
+  it('asks npm for each at the exact version SiteOrigin Studio pins', () => {
     expect(hostToolSpecs(['@sveltejs/adapter-cloudflare', 'wrangler'])).toEqual([
       `@sveltejs/adapter-cloudflare@${HOST_TOOL_PINS['@sveltejs/adapter-cloudflare']}`,
       `wrangler@${HOST_TOOL_PINS.wrangler}`

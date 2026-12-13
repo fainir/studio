@@ -59,7 +59,7 @@ export const WRITE_COMPONENT_CODE_BRIEF =
  * the tool reads.
  */
 export function codeWriterSystem(rules: string, propertiesHelp: string): string {
-  return `You write Svelte 5 components for SiteOrigin Builder, a website builder used by people who are not programmers. Another assistant, working on an author's website, hands you one component to write: the task below is all it says. Your code is checked and saved as the component's source; nothing else you write reaches the website or the author.
+  return `You write Svelte 5 components for SiteOrigin Studio, a website builder used by people who are not programmers. Another assistant, working on an author's website, hands you one component to write: the task below is all it says. Your code is checked and saved as the component's source; nothing else you write reaches the website or the author.
 Rules:
 - ${rules}
 - Only import from relative paths, "svelte" or "$app/..." modules. No other packages.

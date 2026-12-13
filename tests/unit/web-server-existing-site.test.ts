@@ -322,7 +322,7 @@ describe.each(protocols)('a website already in the folder, over $protocol', ({ p
     const before = tree(served(host));
     const e = await upload(host, build({ ...v1, 'index.html': '<h1>B</h1>' }), as('project-b', false)).catch((x: unknown) => x);
     expect((e as ExistingSiteError).found).toEqual([PUBLISH_RECORD]);
-    expect((e as ExistingSiteError).message).toContain('another SiteOrigin Builder project');
+    expect((e as ExistingSiteError).message).toContain('another SiteOrigin Studio project');
     expect(tree(served(host))).toEqual(before);
     expect((await inspectWebServer(targetOf(host), connectWebServer, new AbortController().signal, 'project-b')).found).toEqual([
       PUBLISH_RECORD

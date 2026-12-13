@@ -393,7 +393,7 @@ const routeFetch = (forms: string | undefined) => `export default {
 
 const unexpected = (what: string) => () =>
   new PasswordBuildError(
-    `Password protected is on, but the website’s ${what} is not built as SiteOrigin Builder expects, so the password check could not be added, and nothing was delivered. Try again.`
+    `Password protected is on, but the website’s ${what} is not built as SiteOrigin Studio expects, so the password check could not be added, and nothing was delivered. Try again.`
   );
 
 /** The built not-found page at the root of the pages in `pagesRoot`, or throws. */

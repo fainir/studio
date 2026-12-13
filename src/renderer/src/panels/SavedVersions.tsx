@@ -823,8 +823,8 @@ export function SavedVersionsPanel({
             {sayGit && (
               <p className="history-intro versions-git" data-testid="versions-git">
                 {gitOn
-                  ? 'Git snapshots is on: versions you save go into SiteOrigin Builder’s own Git history inside this project, not the project’s .git.'
-                  : 'Git snapshots is off: versions you save stay inside this project, without Git. Those marked “In Git” are in SiteOrigin Builder’s own Git history there, not the project’s .git.'}{' '}
+                  ? 'Git snapshots is on: versions you save go into SiteOrigin Studio’s own Git history inside this project, not the project’s .git.'
+                  : 'Git snapshots is off: versions you save stay inside this project, without Git. Those marked “In Git” are in SiteOrigin Studio’s own Git history there, not the project’s .git.'}{' '}
                 {/* A name still being saved keeps History open: leaving would lose it, and why, if it failed. */}
                 <button
                   type="button"

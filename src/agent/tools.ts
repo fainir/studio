@@ -1011,7 +1011,7 @@ const CONTRACT_READ =
 
 const DESCRIPTIONS: Record<ToolName, string> = {
   read_builder_help:
-    'Look up how SiteOrigin Builder works. Read one topic before giving product instructions. Sharing includes live sessions and client reviews. Exports includes drafts and private notes.',
+    'Look up how SiteOrigin Studio works. Read one topic before giving product instructions. Sharing includes live sessions and client reviews. Exports includes drafts and private notes.',
   read_project:
     'Revision, sample pages with IDs and routes, shared header and footer, project components. Add sections for tokens, the theme catalog or installed components. Read each of these alone: pageIndex (all pages or matches for pageQuery), tasks, redirects (old addresses, destinations and host), icons, siteCode (read before replacing head code or CSS), visitorText (custom and default wording by language). Continue with offset set to nextOffset.',
   read_page:
@@ -1135,7 +1135,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
  * the name and signature say it all. A tool missing here keeps its description.
  */
 const BRIEFS: Partial<Record<ToolName, string>> = {
-  read_builder_help: 'How Builder works. Use sharing for live sessions and reviews, exports for drafts and privacy.',
+  read_builder_help: 'How SiteOrigin Studio works. Use sharing for live sessions and reviews, exports for drafts and privacy.',
   read_project:
     'Revision, sample pages with IDs, header, footer and components. Add tokens, theme catalog or components. Read pageIndex (pageQuery finds pages), icons, redirects, tasks, siteCode or visitorText alone. Continue with offset set to nextOffset.',
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',

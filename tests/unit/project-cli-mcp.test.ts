@@ -158,7 +158,7 @@ describe('starting', () => {
     dirs.push(empty);
     const notProject = serve(['--project', empty]);
     expect(await notProject.exited).toBe(3);
-    expect(notProject.stderr()).toContain('not a SiteOrigin Builder project');
+    expect(notProject.stderr()).toContain('not a SiteOrigin Studio project');
     expect(notProject.answers).toEqual([]);
 
     const missing = serve(['--project', join(empty, 'nowhere')]);

@@ -211,7 +211,7 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
   };
   const conflict: ProjectSnapshot['conflicts'][number] = {
     path: 'siteorigin/site.json',
-    reason: 'Changed outside SiteOrigin Builder',
+    reason: 'Changed outside SiteOrigin Studio',
     kind: 'canonical'
   };
   const statuses: [string, string, Record<string, unknown>][] = [

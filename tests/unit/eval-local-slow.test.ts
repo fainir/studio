@@ -238,7 +238,7 @@ describe('eval:agent --provider local', () => {
     // The mock changes nothing, so the case fails; the summary is written all the same.
     expect(r.code).toBe(1);
     const first = server.requests.find((q) => q.method === 'POST')!;
-    expect(first.body.messages[0].content).toMatch(/^You are SiteOrigin Builder's assistant\./);
+    expect(first.body.messages[0].content).toMatch(/^You are SiteOrigin Studio's assistant\./);
     const summaryFile = join(dir, 'lean.summary.json');
     expect(r.stdout).toContain(`Summary: ${summaryFile}`);
     const summary = JSON.parse(readFileSync(summaryFile, 'utf8'));

@@ -1011,7 +1011,7 @@ describe('protecting what was already there', () => {
     vi.spyOn(ProjectSession.prototype, 'acquireLock').mockImplementation(async () => {
       writeFileSync(join(dir, '.siteorigin', 'lock.json'), theirLock);
       before = tree(dir);
-      return new ProjectLockedError('This project is already open in SiteOrigin Builder on another computer.', {
+      return new ProjectLockedError('This project is already open in SiteOrigin Studio on another computer.', {
         host: 'another computer',
         token: 'x'
       } as never);

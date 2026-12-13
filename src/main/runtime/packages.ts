@@ -61,7 +61,7 @@ interface Semver {
   valid(version: string, opts?: { loose?: boolean }): string | null;
 }
 
-/** The scripts npm runs as a package is installed, which SiteOrigin Builder never lets it run (`--ignore-scripts`). */
+/** The scripts npm runs as a package is installed, which SiteOrigin Studio never lets it run (`--ignore-scripts`). */
 export const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall'] as const;
 
 const text = (v: unknown, max = 500): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
@@ -269,9 +269,9 @@ export function packageRequest(change: unknown, packageJson: string | null): Pac
   const deps = sections(packageJson);
   const own = (name: string) =>
     STARTER_PACKAGES.has(name)
-      ? `“${name}” is one of the website’s own tools, which SiteOrigin Builder keeps at the version the site was made with.`
+      ? `“${name}” is one of the website’s own tools, which SiteOrigin Studio keeps at the version the site was made with.`
       : Object.hasOwn(HOST_TOOL_PINS, name)
-        ? `“${name}” is one of the website’s own tools, which SiteOrigin Builder adds at the version it needs the first time the site is published to its host.`
+        ? `“${name}” is one of the website’s own tools, which SiteOrigin Studio adds at the version it needs the first time the site is published to its host.`
         : null;
   const c = (change && typeof change === 'object' ? change : {}) as Partial<Record<'add' | 'remove', unknown>>;
   if (typeof c.add === 'string') {

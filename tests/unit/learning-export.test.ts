@@ -50,7 +50,7 @@ class Recording {
     this.add({
       type: 'header',
       labels: { experiment: 'teacher-v1' },
-      app: { name: 'SiteOrigin Builder', version: '0.1.0', commit: 'abc1234' },
+      app: { name: 'SiteOrigin Studio', version: '0.1.0', commit: 'abc1234' },
       teacher: 'siteorigin'
     });
   }

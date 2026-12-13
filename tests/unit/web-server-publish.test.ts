@@ -237,7 +237,7 @@ describe('publishing to the author’s own web server', () => {
         }
       },
       // What the server can run (#3336): this one runs no commands, and the report to copy says so, naming the app's version.
-      hostReport: { status: 'unknown', reason: 'no-commands', text: expect.stringContaining('Builder: 0.0.0') }
+      hostReport: { status: 'unknown', reason: 'no-commands', text: expect.stringContaining('App version: 0.0.0') }
     });
     expect(set.ok && set.hostReport.text).toContain('This account can’t run commands over SSH');
     expect(set.ok && set.hostReport.text).not.toContain(PASSWORD);
@@ -1456,7 +1456,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     const r = await publishFull(c);
     expect(r).toMatchObject({ ok: false, code: 'outcome-unknown' });
     expect((r as { message: string }).message).toMatch(
-      /^The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart \(tmp in the app’s folder is not a plain folder\)/
+      /^The new version is on the server, but SiteOrigin Studio couldn’t ask the app to restart \(tmp in the app’s folder is not a plain folder\)/
     );
     expect(readFileSync(join(host.root, APP, 'prerendered/index.html'), 'utf8')).toContain('Built');
   });
@@ -1698,7 +1698,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(await c.hostingSetEnv({ bindingId: id, name: 'API_KEY', source: 'entered', value: 'sk_live_early' })).toEqual({
       ok: false,
       code: 'failed',
-      message: 'SiteOrigin Builder changes the app’s variables once it has published the site to it. Publish the site, then set API_KEY.'
+      message: 'SiteOrigin Studio changes the app’s variables once it has published the site to it. Publish the site, then set API_KEY.'
     });
     expect(selector.changes()).toEqual([]);
 
@@ -1738,14 +1738,14 @@ describe('publishing a site with a server to a Node.js app on the author’s own
       ok: true,
       variable: { name: 'MAIL_KEY', host: true, local: false },
       notice:
-        'MAIL_KEY is set on the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.'
+        'MAIL_KEY is set on the server, but SiteOrigin Studio couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.'
     });
     selector.next.restart = { instead: { stdout: JSON.stringify({ result: 'Passenger is busy' }), code: 1 } };
     expect(await c.hostingRemoveEnv({ bindingId: id, name: 'MAIL_KEY' })).toEqual({
       ok: true,
       variable: { name: 'MAIL_KEY', host: false, local: false },
       notice:
-        'MAIL_KEY is removed from the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may still use it. Restart the app in cPanel’s Setup Node.js App.'
+        'MAIL_KEY is removed from the server, but SiteOrigin Studio couldn’t confirm the app restarted, so the live site may still use it. Restart the app in cPanel’s Setup Node.js App.'
     });
     // Set as asked while another variable changed in cPanel: done, the app left as it is, and the author told to check.
     at.host.exec = (command) => {
@@ -1758,7 +1758,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
       ok: true,
       variable: { name: 'MAIL_KEY', host: true, local: false },
       notice:
-        'MAIL_KEY is set on the server, but the app’s other variables aren’t as SiteOrigin Builder sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.'
+        'MAIL_KEY is set on the server, but the app’s other variables aren’t as SiteOrigin Studio sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.'
     });
     expect(selector.changes('restart')).toHaveLength(restartsNow);
     const text = logged.join('\n');
@@ -1779,13 +1779,13 @@ describe('publishing a site with a server to a Node.js app on the author’s own
       ok: false,
       code: 'failed',
       message:
-        'SiteOrigin Builder can’t set API_KEY on this web server. Add it under the app in cPanel’s Setup Node.js App, then restart the app.'
+        'SiteOrigin Studio can’t set API_KEY on this web server. Add it under the app in cPanel’s Setup Node.js App, then restart the app.'
     });
     expect(await c.hostingRemoveEnv({ bindingId: id, name: 'API_KEY' })).toEqual({
       ok: false,
       code: 'failed',
       message:
-        'SiteOrigin Builder can’t remove API_KEY on this web server. Remove it under the app in cPanel’s Setup Node.js App, then restart the app.'
+        'SiteOrigin Studio can’t remove API_KEY on this web server. Remove it under the app in cPanel’s Setup Node.js App, then restart the app.'
     });
     // Only the probe's shell check was asked of the server, and refused.
     expect(host.commands.every((command) => command.startsWith('/bin/sh -c'))).toBe(true);

@@ -221,7 +221,7 @@ const MOVED = statusPage({
   title: 'Preview stopped',
   heading: 'This preview has stopped',
   text: 'This exported website is no longer in the folder it was saved to.',
-  next: 'Open a current preview from Export files in the Publish dialog in SiteOrigin Builder.',
+  next: 'Open a current preview from Export files in the Publish dialog in SiteOrigin Studio.',
   icon: 'unlink',
   tone: 'amber',
   brand: BRAND
@@ -260,7 +260,7 @@ function notFound(requested: string, base: string, hasHome: boolean): string {
           '. It has no 404 page of its own, so its preview shows this one.'
         ],
     // At home, or without a home page, there is nowhere in the export to send the author, only back to the app.
-    next: !hasHome || atHome ? 'Export the website again from SiteOrigin Builder, then open its preview.' : undefined,
+    next: !hasHome || atHome ? 'Export the website again from SiteOrigin Studio, then open its preview.' : undefined,
     action: hasHome && !atHome ? { label: 'Go to the home page', href: home } : undefined,
     icon: 'unlink',
     brand: BRAND

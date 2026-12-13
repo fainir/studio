@@ -24,8 +24,8 @@ const attempted = { state: 'text' as const, text: '{ "name": "AI name" }' };
 describe('comparing the versions of a file in conflict', () => {
   it('shows three labelled panes for a conflict an AI rollback left', () => {
     expect(conflictPanes('canonical', { builder: before, disk, attempted })).toEqual([
-      { key: 'builder', label: 'SiteOrigin Builder’s version, from before the AI request', version: before },
-      { key: 'disk', label: 'The file on disk now, edited outside SiteOrigin Builder', version: disk },
+      { key: 'builder', label: 'SiteOrigin Studio’s version, from before the AI request', version: before },
+      { key: 'disk', label: 'The file on disk now, edited outside SiteOrigin Studio', version: disk },
       { key: 'attempted', label: 'The version the AI request tried to save (shown only, not a choice)', version: attempted }
     ]);
   });
@@ -43,12 +43,12 @@ describe('comparing the versions of a file in conflict', () => {
 
   it('shows the two versions it always has, with the same labels, for every other conflict', () => {
     expect(conflictPanes('canonical', { builder: before, disk })).toEqual([
-      { key: 'builder', label: 'SiteOrigin Builder’s version', version: before },
-      { key: 'disk', label: 'The file on disk, edited outside SiteOrigin Builder', version: disk }
+      { key: 'builder', label: 'SiteOrigin Studio’s version', version: before },
+      { key: 'disk', label: 'The file on disk, edited outside SiteOrigin Studio', version: disk }
     ]);
     expect(conflictPanes('generated', { builder: before, disk }).map((p) => p.label)).toEqual([
-      'SiteOrigin Builder’s version, made from your pages',
-      'The file on disk, edited outside SiteOrigin Builder'
+      'SiteOrigin Studio’s version, made from your pages',
+      'The file on disk, edited outside SiteOrigin Studio'
     ]);
   });
 
@@ -74,8 +74,8 @@ describe('comparing the versions of a file in conflict', () => {
   it('labels a saved copy of the attempted version as the AI’s', () => {
     expect(savedCopyLabel({ side: 'attempted' })).toBe('The AI request’s attempted version');
     expect(savedCopyLabel({ side: 'attempted', removed: true })).toBe('The AI request’s attempted version, which removed the file');
-    expect(savedCopyLabel({ side: 'external' })).toBe('The file as edited outside SiteOrigin Builder');
-    expect(savedCopyLabel({ side: 'builder' })).toBe('SiteOrigin Builder’s version');
+    expect(savedCopyLabel({ side: 'external' })).toBe('The file as edited outside SiteOrigin Studio');
+    expect(savedCopyLabel({ side: 'builder' })).toBe('SiteOrigin Studio’s version');
   });
 });
 
@@ -114,7 +114,7 @@ describe('marking what differs between two versions', () => {
   it('captions both what differs here and what is only in the other version', () => {
     expect(diffCaption(lineDiff('a\nx\nc', 'a\ny\nc'))).toBe('1 line differs');
     expect(diffCaption(lineDiff('a\nx\nc', 'a\ny\nc\nd\ne'))).toBe('1 line differs, and 2 lines only in the other version');
-    expect(diffCaption(lineDiff('a\nc', 'a\nb\nc'), 'SiteOrigin Builder’s version')).toBe('A line only in SiteOrigin Builder’s version');
+    expect(diffCaption(lineDiff('a\nc', 'a\nb\nc'), 'SiteOrigin Studio’s version')).toBe('A line only in SiteOrigin Studio’s version');
     expect(diffCaption(lineDiff('a', 'a'))).toBe('Same as the other version');
   });
 });
@@ -198,7 +198,7 @@ describe('merging a conflict difference by difference (#4624)', () => {
     expect(mergedText(d, ['builder', 'disk'])).toBe('one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n');
     expect(mergedText(d, ['both', 'builder'])).toBe('one\ntwo\nTWO\nthree\nfour\nfive\nsix\nseven\n');
     expect(mergedText(d, ['disk', 'both'])).toBe(diskText);
-    // A difference without a pick takes SiteOrigin Builder's lines.
+    // A difference without a pick takes SiteOrigin Studio's lines.
     expect(mergedText(d, [])).toBe(builderText);
   });
 

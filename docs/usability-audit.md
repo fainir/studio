@@ -1,4 +1,4 @@
-# SiteOrigin Builder usability audit
+# SiteOrigin Studio usability audit
 
 Desktop editor, 12 December 2026
 

@@ -1,6 +1,6 @@
 ---
 name: optimize
-description: "Measure and optimize one SiteOrigin Builder performance issue or slow workflow. Use for a performance investigation, an optimization with before and after results, or a benchmark-backed pull request. Run with $optimize in Codex or /optimize in Claude Code."
+description: "Measure and optimize one SiteOrigin Studio performance issue or slow workflow. Use for a performance investigation, an optimization with before and after results, or a benchmark-backed pull request. Run with $optimize in Codex or /optimize in Claude Code."
 argument-hint: "<issue number, URL or surface> [--budget Nh] [--no-pr] [--dry-run]"
 ---
 

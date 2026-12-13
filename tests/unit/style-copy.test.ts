@@ -744,7 +744,7 @@ describe('paste style', () => {
     });
     expect(plan.rows.find((r) => r.property === 'opacity')).toMatchObject({
       status: 'skip',
-      reason: 'The copied value isn’t one the builder can paste.'
+      reason: 'The copied value isn’t one SiteOrigin Studio can paste.'
     });
     const font = plan.operations.find((o) => o.type === 'node.setStyle' && o.property === 'fontFamily');
     expect(plan.operations.filter((o) => o !== font)).toEqual([

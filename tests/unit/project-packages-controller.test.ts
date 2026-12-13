@@ -342,8 +342,8 @@ describe('changing the project’s npm packages (#1480)', () => {
     // Settings edited elsewhere: reviewed on reopening, never changed further (nor trusted) from here.
     writeFileSync(join(dir, 'vite.config.js'), 'export default {};\n');
     const trusts = settings.trusts;
-    expect((await changePackage(c, { add: 'zod' }, opening)).message).toMatch(/build settings changed outside SiteOrigin Builder/);
-    expect((await c.projectPackages()).locked).toMatch(/build settings changed outside SiteOrigin Builder/);
+    expect((await changePackage(c, { add: 'zod' }, opening)).message).toMatch(/build settings changed outside SiteOrigin Studio/);
+    expect((await c.projectPackages()).locked).toMatch(/build settings changed outside SiteOrigin Studio/);
     expect(npm.runs).toEqual([]);
     expect(settings.trusts).toBe(trusts);
   });
@@ -457,7 +457,7 @@ describe('changing the project’s npm packages (#1480)', () => {
     });
     expect(c.snapshot()?.runtime).toMatchObject({
       state: 'error',
-      message: expect.stringMatching(/build settings changed outside SiteOrigin Builder/)
+      message: expect.stringMatching(/build settings changed outside SiteOrigin Studio/)
     });
     expect(existsSync(join(dir, 'vite.config.js'))).toBe(true);
   });

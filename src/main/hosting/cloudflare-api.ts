@@ -207,8 +207,8 @@ export function permissionWords(feature: HostingSignInFeature, tokenText: string
   const need = permissionNeed(feature);
   const doing = HOSTING_SIGNIN_FEATURE_DOING[feature];
   return need
-    ? `The Cloudflare sign-in doesn’t allow SiteOrigin Builder to ${doing}. Sign in again and allow ${namesInWords(need.permissions)}.`
-    : `Cloudflare refused to let SiteOrigin Builder ${doing}, though the sign-in allows it: your role in this Cloudflare account may not. Sign in with an account that can, or ask the account’s owner.`;
+    ? `The Cloudflare sign-in doesn’t allow SiteOrigin Studio to ${doing}. Sign in again and allow ${namesInWords(need.permissions)}.`
+    : `Cloudflare refused to let SiteOrigin Studio ${doing}, though the sign-in allows it: your role in this Cloudflare account may not. Sign in with an account that can, or ask the account’s owner.`;
 }
 
 /**

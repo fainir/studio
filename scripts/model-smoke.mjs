@@ -108,7 +108,7 @@ const EXPECT = { edit: HEADING, oldName: NAME, newName: NEW_NAME, answer: ANSWER
 
 const PROMPT = PROBE
   ? `You have MCP tools from a server called ${SERVER}. Call its session_describe tool once, then reply with the word DONE and the number of ${SERVER} tools you can see. Do not call any other tool.`
-  : `You are testing SiteOrigin Builder, a desktop website builder, through the ${SERVER} MCP tools. They drive a disposable, headless copy of the app as a person would. Use only those tools: no shell, no files, no web. Discover what you need from the tools' descriptions and from what the app shows you (ui_snapshot, ui_locate), and act on the controls a person would use, by the refs those observations give (not by screenshot pixels), so the run can be replayed.
+  : `You are testing SiteOrigin Studio, a desktop website builder, through the ${SERVER} MCP tools. They drive a disposable, headless copy of the app as a person would. Use only those tools: no shell, no files, no web. Discover what you need from the tools' descriptions and from what the app shows you (ui_snapshot, ui_locate), and act on the controls a person would use, by the refs those observations give (not by screenshot pixels), so the run can be replayed.
 
 Do not turn on Developer mode or open the app's settings for it: this test does not need it.
 
@@ -350,13 +350,13 @@ try {
   const final = events.filter((e) => e.item?.type === 'agent_message').at(-1)?.item?.text ?? '';
   writeFileSync(join(RUN, 'report.md'), `${final}\n`);
   if (code !== 0) console.error(`model-smoke: Codex exited ${code}\n${stderrTail}`);
-  if (foreign.length) console.error(`model-smoke: the model used tools other than the Builder's: ${foreign.map(text).join('; ')}`);
+  if (foreign.length) console.error(`model-smoke: the model used tools other than SiteOrigin Studio's: ${foreign.map(text).join('; ')}`);
   checks.transcript = code === 0 && !foreign.length && !unreadable && !interrupted;
 
   if (PROBE) {
     checks.probe = started === 1 && calls.length === 1 && calls[0].tool === 'session_describe' && calls[0].ok;
     console.log(
-      `model-smoke probe: ${checks.probe && checks.transcript ? 'Codex called the one Builder tool asked for, and nothing else' : 'FAILED'}\n${final}`
+      `model-smoke probe: ${checks.probe && checks.transcript ? 'Codex called the one SiteOrigin Studio tool asked for, and nothing else' : 'FAILED'}\n${final}`
     );
   } else {
     const kept = records();

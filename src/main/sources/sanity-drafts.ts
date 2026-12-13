@@ -643,7 +643,7 @@ export async function runDraft(action: DraftAction, ctx: DraftContext): Promise<
       for (const key of locked) {
         const f = ctx.fields.find((x) => x.key === key)!;
         if (f.required && !errors.some((e) => e.key === key))
-          errors.push({ key, message: `${f.label} holds what SiteOrigin Builder cannot check here. Publish it from Sanity Studio.` });
+          errors.push({ key, message: `${f.label} holds what SiteOrigin Studio cannot check here. Publish it from Sanity Studio.` });
       }
       if (errors.length) throw new DraftError('incomplete', errors);
       if (pair.published)

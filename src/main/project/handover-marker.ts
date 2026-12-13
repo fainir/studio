@@ -14,7 +14,7 @@ import { atomicWrite, sha } from './fsutil';
 
 export const HANDOVER_MARKER = '.siteorigin-handover';
 
-const TEXT = 'SiteOrigin Builder saves this project as it was handed over, then removes this file, the first time it opens it.\n';
+const TEXT = 'SiteOrigin Studio saves this project as it was handed over, then removes this file, the first time it opens it.\n';
 
 /** Mark the project in `dir` as just delivered: a mark that came with it, and what it noted, is replaced. */
 export async function markHandover(dir: string): Promise<void> {

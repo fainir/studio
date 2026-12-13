@@ -563,8 +563,8 @@ describe('a dictation’s model and problems', () => {
     expect(given.log.toasts).toEqual([]);
     const denied = stand();
     denied.d.toggle();
-    await denied.refuse({ ok: false, reason: 'microphone', message: 'SiteOrigin Builder isn’t allowed to use the microphone.' });
-    expect(denied.log.toasts).toEqual([{ text: 'SiteOrigin Builder isn’t allowed to use the microphone.', kind: 'error' }]);
+    await denied.refuse({ ok: false, reason: 'microphone', message: 'SiteOrigin Studio isn’t allowed to use the microphone.' });
+    expect(denied.log.toasts).toEqual([{ text: 'SiteOrigin Studio isn’t allowed to use the microphone.', kind: 'error' }]);
     expect(denied.d.state.phase).toBe('idle');
     const ended = stand();
     ended.d.toggle();

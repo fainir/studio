@@ -7,7 +7,7 @@ import type { ProjectManifest, SiteDoc } from './types';
 import { APP_NAME } from './app-name';
 import { addressSlug, isDeviceName, slugify } from './routes';
 
-/** The npm package name SiteOrigin Builder gives a project for its site's name (#2755): package.json's `name`, and its lockfile's. */
+/** The npm package name SiteOrigin Studio gives a project for its site's name (#2755): package.json's `name`, and its lockfile's. */
 export const packageNameFor = (siteName: string): string => slugify(siteName) || 'website';
 
 export function projectDisplayName(state: { manifest: Pick<ProjectManifest, 'workingCopyName'>; site: Pick<SiteDoc, 'name'> }): string {

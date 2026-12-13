@@ -57,7 +57,7 @@ export class PasswordBuildError extends Error {}
 
 const unexpected = () =>
   new PasswordBuildError(
-    'Password protected is on, but the website’s Node.js server is not built as SiteOrigin Builder expects, so the password check could not be added, and nothing was exported. Try again.'
+    'Password protected is on, but the website’s Node.js server is not built as SiteOrigin Studio expects, so the password check could not be added, and nothing was exported. Try again.'
   );
 
 const escapeHtml = (s: string) =>

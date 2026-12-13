@@ -194,7 +194,7 @@ const pickFolder = (dir) =>
   answerChoosers(app, [
     {
       dialog: 'open',
-      title: 'Open a SiteOrigin Builder project',
+      title: 'Open a SiteOrigin Studio project',
       paths: [process.platform === 'darwin' ? dir : join(dir, 'siteorigin.project.json')]
     }
   ]);

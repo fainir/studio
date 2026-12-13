@@ -1017,7 +1017,7 @@ describe('links in entries that the website cannot follow', () => {
   it('names a draft entry in the exported project’s notes, and catches a typed old address of one', () => {
     let s = blog();
     expect(draftSourceNotes(s)).toEqual([
-      'The draft Secret plans is kept in the project to edit in SiteOrigin Builder, and left out of its website build.'
+      'The draft Secret plans is kept in the project to edit in SiteOrigin Studio, and left out of its website build.'
     ]);
     s = run(s, rename('en_winter', 'glazing-evenings'), { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', draft: true });
     const home = s.site.homePageId;

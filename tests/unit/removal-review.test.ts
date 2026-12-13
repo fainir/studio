@@ -451,7 +451,7 @@ describe('a removal saved by the project (#663)', () => {
         { label: 'Remove' }
       );
       expect(r.error).toMatchObject({ code: 'CONFLICT' });
-      expect(r.error!.message).toMatch(new RegExp(`^${file} was changed outside SiteOrigin Builder`));
+      expect(r.error!.message).toMatch(new RegExp(`^${file} was changed outside SiteOrigin Studio`));
     }
     expect(c.def(c.session.state).slots?.[c.slot]).toBeDefined();
   });

@@ -1,6 +1,6 @@
 /**
  * A host's build tools added before a site's first build for that host (#3820): npm works out the missing packages
- * away from the project (faked here) at the versions SiteOrigin Builder pins, the package files are written together and
+ * away from the project (faked here) at the versions SiteOrigin Studio pins, the package files are written together and
  * trusted, and the website tools are set up for them. A new project has none of them (#3823); one that has them is left
  * exactly as it is; one offline is told so, and publishing again retries, the download included when the files had
  * already been written.
@@ -378,7 +378,7 @@ describe('adding a host’s build tools before its first build (#3820)', () => {
     const { c, dir, s, read } = await opened();
     npm.answer = addAll;
     writeFileSync(join(dir, 'svelte.config.js'), 'export default {};\n');
-    expect(await c.ensureHostTools(s, 'vercel')).toMatch(/build settings changed outside SiteOrigin Builder/);
+    expect(await c.ensureHostTools(s, 'vercel')).toMatch(/build settings changed outside SiteOrigin Studio/);
     expect(npm.runs).toEqual([]);
     rmSync(join(dir, 'svelte.config.js'));
     const before = read('package.json');

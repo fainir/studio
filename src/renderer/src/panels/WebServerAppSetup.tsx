@@ -176,7 +176,7 @@ export function WebServerAppCard({
     return (
       <div className="web-server-app-setup" role="group" aria-labelledby={`${ids}-title`} data-testid="web-server-app-setup">
         <p id={describedId}>
-          <strong id={`${ids}-title`}>Set up the Node.js app in cPanel first.</strong> SiteOrigin Builder can’t set it up on this server
+          <strong id={`${ids}-title`}>Set up the Node.js app in cPanel first.</strong> SiteOrigin Studio can’t set it up on this server
           itself, so it publishes once you have.
         </p>
         <WebServerAppSetupSteps values={values} />

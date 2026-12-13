@@ -783,9 +783,9 @@ export function WebServerPanel({
       </HostHead>
       {app && !server && !noNode && (
         <p className="web-server-note" data-testid="web-server-app-note">
-          A site with a server goes to a Node.js app, which Builder restarts each time you publish. Over SFTP, where your account can run
-          commands and has CloudLinux’s Node.js selector, Builder sets the app up itself; otherwise create it first in cPanel’s Setup
-          Node.js App, with Node.js {NODE_SERVER_MIN_VERSION} or newer.
+          A site with a server goes to a Node.js app, which SiteOrigin Studio restarts each time you publish. Over SFTP, where your account
+          can run commands and has CloudLinux’s Node.js selector, SiteOrigin Studio sets the app up itself; otherwise create it first in
+          cPanel’s Setup Node.js App, with Node.js {NODE_SERVER_MIN_VERSION} or newer.
         </p>
       )}
       {/* One line each: what the save set, then what the first publish will ask. */}
@@ -826,7 +826,7 @@ export function WebServerPanel({
                 {draft.protocol === 'ftps'
                   ? 'Encrypted FTP, used by most cPanel hosting. Your host’s welcome email lists the server.'
                   : app
-                    ? 'Needs SSH access turned on for your account. With it, Builder can set the Node.js app up itself.'
+                    ? 'Needs SSH access turned on for your account. With it, SiteOrigin Studio can set the Node.js app up itself.'
                     : 'Needs SSH access turned on for your account. Most cPanel hosting uses FTPS instead.'}{' '}
                 {/* Port's own description: its placeholder already shows the default. */}
                 <span className="sr-only" id={`${ids}-port-hint`}>
@@ -1062,7 +1062,7 @@ export function WebServerPanel({
               <span className="field-hint" id={`${ids}-folder-hint`}>
                 {app
                   ? draft.protocol === 'sftp'
-                    ? 'The app’s Application root in cPanel’s Setup Node.js App, or a new folder for Builder to set the app up in.'
+                    ? 'The app’s Application root in cPanel’s Setup Node.js App, or a new folder for SiteOrigin Studio to set the app up in.'
                     : 'The app’s Application root in cPanel’s Setup Node.js App.'
                   : draft.folder.trim() === '.'
                     ? 'The account’s home folder, written as a dot.'

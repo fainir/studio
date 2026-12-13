@@ -410,7 +410,7 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
           Show a client the site without a live session: save pictures of the pages you choose, at the widths you choose, as one file they
           open in any browser.
         </p>
-        <p className="share-hint">The file works on its own, so Builder needn’t stay open.</p>
+        <p className="share-hint">The file works on its own, so SiteOrigin Studio needn’t stay open.</p>
         <button
           type="button"
           className="btn btn-primary share-start"
@@ -429,7 +429,7 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
           Give writers a personal link to draft posts and pages in their browser. What they send comes to you to review, unless you trust
           their link to apply it.
         </p>
-        <p className="share-hint">While Builder is closed, what they send waits at the relay, encrypted, for up to 30 days.</p>
+        <p className="share-hint">While SiteOrigin Studio is closed, what they send waits at the relay, encrypted, for up to 30 days.</p>
         <button
           type="button"
           className="btn btn-primary share-start"
@@ -497,7 +497,7 @@ function LiveStart({
       <p className="share-lead">
         Invite people to watch this project live in their browser, or to help edit it. They join from a link, and you admit each one.
       </p>
-      <p className="share-hint">The link works only while SiteOrigin Builder stays open on this computer.</p>
+      <p className="share-hint">The link works only while SiteOrigin Studio stays open on this computer.</p>
       <div className="share-field">
         <span className="share-label" id={labelId}>
           Session length

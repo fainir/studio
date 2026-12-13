@@ -861,7 +861,7 @@ describe('an exported project with sources', () => {
     const { runner } = await inline();
     writeFileSync(join(dest, 'static/sitemap.xml'), '<!-- mine -->');
     const before = fileTimes(dest);
-    await expect(syncProject(dest, { env, runner, now })).rejects.toThrow(/static\/sitemap\.xml was changed outside SiteOrigin Builder/);
+    await expect(syncProject(dest, { env, runner, now })).rejects.toThrow(/static\/sitemap\.xml was changed outside SiteOrigin Studio/);
     expect(fileTimes(dest)).toEqual(before);
     expect(existsSync(join(dest, PENDING_DIR))).toBe(false);
   });
@@ -870,7 +870,7 @@ describe('an exported project with sources', () => {
     const server = await api(() => [person('1', 'Ana Ruiz', 'Architect')]);
     const dir = await project(server.origin);
     const { dest } = await exported(dir, null);
-    // The author's own llms.txt, which SiteOrigin Builder never wrote.
+    // The author's own llms.txt, which SiteOrigin Studio never wrote.
     const manifestPath = join(dest, 'siteorigin/generated-manifest.json');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     delete manifest.files['static/llms.txt'];
@@ -881,7 +881,7 @@ describe('an exported project with sources', () => {
     await syncProject(dest, { env, runner, now, log: (l) => lines.push(l) });
     expect(readFileSync(join(dest, 'static/llms.txt'), 'utf8')).toBe('# Mine\n');
     expect(lines).toContain(
-      'static/llms.txt is a file of your own, so it was kept as it is in place of the one SiteOrigin Builder writes there.'
+      'static/llms.txt is a file of your own, so it was kept as it is in place of the one SiteOrigin Studio writes there.'
     );
     expect(existsSync(join(dest, 'src/routes/team/ana-ruiz/+page.svelte'))).toBe(true);
     expect(JSON.parse(readFileSync(manifestPath, 'utf8')).files['static/llms.txt']).toBeUndefined();
@@ -911,7 +911,7 @@ describe('an exported project with sources', () => {
     const { runner } = await inline();
     const before = fileTimes(dest);
     await expect(syncProject(dest, { env, runner, now })).rejects.toThrow(
-      "Nothing was synced: scripts/sync-theme.json does not hold the project's theme (acme), which the sync needs to check the entries and make the website's pages. Export the project from SiteOrigin Builder again, which writes it there (first moving a file of your own at that name out of the way)."
+      "Nothing was synced: scripts/sync-theme.json does not hold the project's theme (acme), which the sync needs to check the entries and make the website's pages. Export the project from SiteOrigin Studio again, which writes it there (first moving a file of your own at that name out of the way)."
     );
     expect(fileTimes(dest)).toEqual(before);
   });
@@ -967,7 +967,7 @@ describe('an exported project with sources', () => {
         })
       );
       await expect(readSyncTheme(dest)).rejects.toThrow(
-        'scripts/sync-theme.json is damaged, so nothing was synced. Export the project from SiteOrigin Builder again.'
+        'scripts/sync-theme.json is damaged, so nothing was synced. Export the project from SiteOrigin Studio again.'
       );
       // With the other themes its sections come from, after its own; those that are not loaded are left out.
       rmSync(join(dest, SYNC_THEME));
