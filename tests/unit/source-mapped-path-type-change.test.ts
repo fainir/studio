@@ -99,7 +99,7 @@ describe('a mapped path a type change blocks', () => {
     expect(() => rows([{ person: { name: 'Ana' }, key: 'k1' }], 'person.name', 'key.id')).toThrow(
       /row 1’s key at key\.id cannot be read: key is text/
     );
-    expect(rows([{ person: null }], 'person.name').values?.members).toEqual([expect.objectContaining({})]);
+    expect(rows([{ person: null }], 'person.name').values?.members).toEqual([{ id: expect.stringMatching(/^i_[0-9a-f]{16}$/) }]);
   });
 
   it('reads a featured image’s alt text only when there is a picture', () => {
@@ -112,6 +112,12 @@ describe('a mapped path a type change blocks', () => {
     ).toMatchObject({
       $image: { url: 'https://a.example/x.jpg', alt: 'A sunset' }
     });
+    // A picture taken out (Sanity's image with no asset) has no alt text to read, whatever its alt's path meets.
+    const taken = map(
+      { id: 'p1', title: 'A', photo: { _type: 'image', asset: null }, caption: 'A sunset' },
+      { featuredImageUrl: 'photo', featuredImageAlt: 'caption.text' }
+    );
+    expect(taken.featuredImage).toBeUndefined();
   });
 
   it('reads a path the author did not map, the kind of source’s own, as nothing when it stops short', () => {
@@ -140,6 +146,9 @@ describe('a sync whose mapped path a type change blocks', () => {
       const reply = await sync(items, { mode, mapping: { publishedAt: 'properties.Date.start' } });
       expect(reply, mode).toMatchObject({ ok: false, code: 'invalid' });
       expect(!reply.ok && reply.detail, mode).toMatch(/record 1’s published date at properties\.Date\.start cannot be read/);
+      // A Test shows the records it read, so the author sees the text where the date was; a sync keeps none.
+      if (mode === 'sample') expect(!reply.ok && reply.raw).toEqual(items);
+      else expect(!reply.ok && reply.raw).toBeUndefined();
     }
   });
 
@@ -150,5 +159,6 @@ describe('a sync whose mapped path a type change blocks', () => {
     expect(implied.ok && implied.records[0].slug).toBeUndefined();
     const mapped = await sync(items, { mapping: { slug: 'slug.current' } });
     expect(mapped).toMatchObject({ ok: false, code: 'invalid' });
+    expect(!mapped.ok && mapped.detail).toMatch(/record 1’s address at slug\.current cannot be read: slug is text/);
   });
 });
