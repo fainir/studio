@@ -14,14 +14,16 @@ import { airtableFieldKey, airtableView } from '../../src/main/sources/airtable'
 import { recordHash } from '../../src/main/sources/hash';
 import { mapRecord } from '../../src/main/sources/mapping';
 import {
+  imageKey,
   PATH_SIGNED_STAND_IN,
   namesPathSignedHost,
+  recordImages,
   unsignedText,
   withoutSignedUrls,
   withoutTextSignatures
 } from '../../src/main/sources/protocol';
 import type { NormalizedRecord, SyncReply, SyncRequest } from '../../src/main/sources/protocol';
-import { AdapterError } from '../../src/main/sources/registry';
+import { PictureError } from '../../src/main/sources/registry';
 import { airtableBaseId, airtableLink, airtableSettings, airtableTable } from '@shared/airtable-source';
 import { effectiveMapping, sourceDocProblem, sourceEndpoint } from '@shared/sources';
 import type { SourceMapping } from '@shared/types';
@@ -282,17 +284,22 @@ describe('an Airtable table', () => {
     expect(third.slice(0, 2).map((r) => recordHash(r))).toEqual(records.slice(0, 2).map((r) => recordHash(r)));
   });
 
-  it('fails the sync whole when a picture’s address has expired by the time it is fetched', async () => {
+  it('leaves out a picture whose address has expired by the time it is fetched, and brings every record (#5636)', async () => {
     const api = await airtableApi(() => [record(1), record(3)]);
     const reply = await runSync(request(), {
       adapters: ADAPTERS,
       env: { endpoints: { airtable: api.origin } },
       fetchImage: async (url) => {
-        if (url.includes(attId(3))) throw new AdapterError('image', 'a picture could not be fetched (410)');
+        if (url.includes(attId(3))) throw new PictureError('image', 'a picture could not be loaded (410)');
         return { bytes: new Uint8Array([1, 2, 3]), mime: 'image/png' };
       }
     });
-    expect(reply).toMatchObject({ ok: false, code: 'image' });
+    // Each picture by who it is, as its record names it: the one that loaded brought, the expired one named as left out.
+    const records = recordsOf(reply);
+    expect(records).toHaveLength(2);
+    const keyOf = (n: number) => recordImages(records.find((r) => r.externalId === recId(n))!).map(imageKey);
+    expect(keyOf(1)).toEqual([expect.stringMatching(/^id:/)]);
+    expect(reply).toMatchObject({ ok: true, images: [{ key: keyOf(1)[0] }], missingImages: keyOf(3) });
   });
 
   it('shows a Test no address Airtable signs, in the records as entries or as Airtable sent them', async () => {

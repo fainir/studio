@@ -181,6 +181,54 @@ describe('reading a plain static website (#4562)', () => {
     expect(skipped).toContain('1 other file that no page shows or links to (robots.txt): it stays in the folder.');
   });
 
+  it('leaves a Webflow code export’s collection templates out, saying so, and keeps any other site’s page of that name (#5634)', async () => {
+    const wf = (body: string, title = 'Hillside Notes') =>
+      `<!DOCTYPE html><!--  This site was created in Webflow. https://webflow.com  --><html data-wf-page="6b1d" data-wf-site="6b1c" lang="en"><head><meta charset="utf-8"><title>${title}</title><meta content="Webflow" name="generator"></head><body>${body}<script src="/js/webflow.js"></script></body></html>`;
+    const root = mkdtempSync(join(scratch, 'webflow-'));
+    write(root, 'index.html', wf('<h1>Hillside Notes</h1><p>The newsletter of a community garden.</p>'));
+    write(root, 'about.html', wf('<h1>About</h1><p>We grow vegetables. Read <a href="detail_notes.html">our notes</a>.</p>', 'About'));
+    write(root, 'detail_notes.html', wf('<h1 class="w-dyn-bind-empty"></h1><div class="w-dyn-bind-empty w-richtext"></div>'));
+    write(root, 'detail_tags.html', wf(''));
+    // Only at the export's top: a page of that name in a folder is the site's own.
+    write(root, 'shop/detail_bags.html', wf('<h1>Bags</h1>', 'Bags'));
+    write(root, 'js/webflow.js', '/* webflow */');
+    const source = await readStaticSite(root, {});
+    expect(source.pages!.map((p) => p.from)).toEqual(['index.html', 'about.html', 'shop/detail_bags.html']);
+    expect(source.skipped).toContain(
+      '2 collection templates (detail_notes.html, detail_tags.html): each shows its collection’s items, which Webflow’s code export leaves out. Import each collection’s CSV export instead.'
+    );
+    // Its script is said once, as the pages that are kept name it; a link to a template is to no page of the site.
+    expect(source.skipped.join('\n')).toContain('1 script (js/webflow.js)');
+    expect(source.pages![1].notes).toContain('The link “detail_notes.html” was left as plain words: the folder has no page there.');
+
+    // Templates take none of the places of the pages an import brings.
+    const full = mkdtempSync(join(scratch, 'webflow-full-'));
+    write(full, 'index.html', wf('<p>Home</p>'));
+    for (let i = 1; i < 200; i++) write(full, `p${String(i).padStart(3, '0')}.html`, wf(`<p>Page ${i}</p>`));
+    write(full, 'detail_notes.html', wf(''));
+    write(full, 'detail_tags.html', wf(''));
+    const all = await readStaticSite(full, {});
+    expect(all.pages).toHaveLength(200);
+    expect(all.skipped.join('\n')).not.toMatch(/more page/);
+    expect(all.skipped.join('\n')).toContain('2 collection templates (detail_notes.html, detail_tags.html)');
+
+    // A site not made in Webflow keeps a page of that name.
+    const other = mkdtempSync(join(scratch, 'other-'));
+    write(other, 'index.html', '<html><body><h1>Shop</h1></body></html>');
+    write(other, 'detail_notes.html', '<html><head><title>Notes</title></head><body><p>Our notes.</p></body></html>');
+    const plain = await readStaticSite(other, {});
+    expect(plain.pages!.map((p) => p.from)).toEqual(['index.html', 'detail_notes.html']);
+    expect(plain.skipped.join('\n')).not.toMatch(/template/);
+
+    // One template is said as one.
+    const one = mkdtempSync(join(scratch, 'webflow-one-'));
+    write(one, 'index.html', wf('<p>Home</p>'));
+    write(one, 'detail_notes.html', wf(''));
+    expect((await readStaticSite(one, {})).skipped).toContain(
+      '1 collection template (detail_notes.html): it shows its collection’s items, which Webflow’s code export leaves out. Import the collection’s CSV export instead.'
+    );
+  });
+
   it('changes nothing in the folder, and follows no link out of it', async () => {
     const root = bakery();
     const outside = mkdtempSync(join(scratch, 'outside-'));

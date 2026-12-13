@@ -1355,7 +1355,8 @@ export type VariantMatch = Record<string, string[]>;
 /**
  * A canvas control a code component binds to one of its part variables (`ComponentDefinition.handles`): a `split` or an
  * `edge` (below). `split`: the divider between two parts side by side, `between[0]` taking the variable's value of `of`
- * shares and `between[1]` the rest; the variable is set on `part`.
+ * shares and `between[1]` the rest; the variable is set on `part`, a part shown once. The two are shown once, or both
+ * once per item of the same list, where the divider stands in one row and the value is every row's (#5623).
  */
 export interface SplitHandle {
   kind: 'split';

@@ -20,7 +20,7 @@ import { decodeEntities } from '@shared/html-entities';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { emptyReport, htmlToPlain, htmlToRichText } from '@shared/html-reader';
 import { MediaTable, segmentsWithin } from './media';
-import { readContained } from './files';
+import { readContained, readContainedHead } from './files';
 import { folderLookup, SITE_ZIP_WORDING, type PictureLookup } from './pictures';
 import { linkedFileFormat, pathExtension } from './file-formats';
 import { brandTokenEntries, mergeCssDeclarations, readCssDeclarations, type CssDeclarations } from './css-tokens';
@@ -220,6 +220,26 @@ function inside(html: string, tag: string, last = false): string | null {
   return close < 0 ? html.slice(from) : html.slice(from, close);
 }
 
+/** Elements that never hold anything: their start tag is the whole of them. */
+const VOID_TAGS: ReadonlySet<string> = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+  'keygen',
+  'frame'
+]);
+
 /** Elements that are never a page's own text. */
 const HIDDEN: ReadonlySet<string> = new Set(['script', 'style', 'noscript']);
 
@@ -319,13 +339,14 @@ function ownMarkup(html: string): string {
 
 /**
  * What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. With
- * `shown` (a published page's, #5395), its text is its `<main>` only when it has the one and `shown` takes it for one a
- * browser shows; otherwise its whole body, navigation and all, where which parts a screen shows is told apart as
- * everything else in it is.
+ * `shown` (a published page's, #5395), its text is its `<main>` only when it has the one, `shown` takes it for one a
+ * browser shows, and no element its platform adds (`added`, #5644) holds it; otherwise its whole body, navigation and
+ * all, where which parts a screen shows is told apart as everything else in it is.
  */
 export function pageParts(
   html: string,
-  shown?: (attrs: Record<string, string>) => boolean
+  shown?: (attrs: Record<string, string>) => boolean,
+  added?: (attrs: Record<string, string>) => boolean
 ): { title: string; description: string; body: string; refresh: string | null } {
   // Never a title, a text or a link from what isn't shown as the page's.
   const text = ownMarkup(html);
@@ -347,11 +368,33 @@ export function pageParts(
   let main = inside(text, 'main');
   if (main !== null && shown) {
     let mains = 0;
-    for (const tag of tagsOf(text))
-      if (tag.name === 'main' && !tag.close && (++mains > 1 || !shown(attributes(tag.text)))) {
-        main = null;
-        break;
+    // An element its platform adds to every page (`added`, #5644), while inside it (its name's depth): a `<main>` it
+    // holds goes with it, so the page's text is its body, where the reader leaves the element out whole. Only one closed
+    // counts: a `<p>` a `<main>` would end, and one left open, may not hold it.
+    let out: { name: string; depth: number; holdsMain: boolean } | null = null;
+    for (const tag of tagsOf(text)) {
+      if (tag.close) {
+        if (out && tag.name === out.name && --out.depth === 0) {
+          if (out.holdsMain) {
+            main = null;
+            break;
+          }
+          out = null;
+        }
+        continue;
       }
+      if (tag.name === 'main') {
+        if (++mains > 1 || !shown(attributes(tag.text))) {
+          main = null;
+          break;
+        }
+        if (out) out.holdsMain = true;
+      }
+      if (out) {
+        if (tag.name === out.name) out.depth++;
+      } else if (added && !VOID_TAGS.has(tag.name) && tag.name !== 'p' && tag.name !== 'main' && added(attributes(tag.text)))
+        out = { name: tag.name, depth: 1, holdsMain: false };
+    }
     if (main === null)
       return {
         title,
@@ -471,6 +514,36 @@ interface Found {
   name: string;
 }
 
+/** The name Webflow's code export gives each collection's template page, at the export's top. */
+const WEBFLOW_TEMPLATE = /^detail_[^/]+\.html$/i;
+/** How much of a page is read to tell whether Webflow made it: its `<html>` comes after only a doctype and two comments. */
+const WEBFLOW_MARK_BYTES = 8 * 1024;
+
+/** Whether page `html` is one Webflow made: its `<html>` names the Webflow site it is from. */
+function madeInWebflow(html: string): boolean {
+  for (const t of tagsOf(html)) if (t.name === 'html' && !t.close) return Object.hasOwn(attributes(t.text), 'data-wf-site');
+  return false;
+}
+
+/**
+ * The collection templates of a Webflow code export among `pages` (#5634), by their paths: each `detail_<collection>.html`
+ * at the export's top that Webflow made, told by the start of the file alone. A template shows its collection's items,
+ * which the export leaves out, so its fields are bound to nothing. One that can't be read is left to be read with the
+ * pages, which say why it can't be.
+ */
+async function webflowTemplates(realRoot: string, root: string, pages: readonly Found[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const f of pages) {
+    if (f.dir.length || !WEBFLOW_TEMPLATE.test(f.name)) continue;
+    try {
+      if (madeInWebflow(decodePage(await readContainedHead(realRoot, join(root, f.rel), WEBFLOW_MARK_BYTES)).text)) out.add(f.rel);
+    } catch {
+      // Said where the pages are read.
+    }
+  }
+  return out;
+}
+
 /**
  * Every page of the site under `root` (whose real path is `realRoot`), its home page first, and the other files there,
  * looked through no deeper than MAX_DEPTH and no further than MAX_ENTRIES. Links are never followed, and nothing named
@@ -552,6 +625,9 @@ export async function readStaticSite(
     const [x, y] = [order(a), order(b)];
     return x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0);
   });
+  // Webflow's collection templates are no pages of the site, told apart before any takes an address or a place among
+  // the pages an import brings.
+  const templates = await webflowTemplates(realRoot, root, found.pages);
   // Only one page for each address: `index.htm` beside `index.html` is the same folder's, and the second is left out.
   const byFile = new Map<string, string>();
   const byFolder = new Map<string, string>();
@@ -562,6 +638,7 @@ export async function readStaticSite(
   let fresh = 0;
   let over = 0;
   for (const f of found.pages) {
+    if (templates.has(f.rel)) continue;
     const lower = f.rel.toLowerCase();
     const folder = f.dir.join('/').toLowerCase();
     if (INDEX.test(f.name) && byFolder.has(folder)) {
@@ -753,6 +830,12 @@ export async function readStaticSite(
 
   const siteFiles = await readSiteFiles(lookup, realRoot, stylesheetRefsOf, skipped, here);
   const brandTokens = brandTokenEntries(mergeCssDeclarations(siteFiles.declared));
+  if (templates.size)
+    skipped.push(
+      templates.size === 1
+        ? `1 collection template (${named([...templates])}): it shows its collection’s items, which Webflow’s code export leaves out. Import the collection’s CSV export instead.`
+        : `${plural(templates.size, 'collection template', 'collection templates')} (${named([...templates])}): each shows its collection’s items, which Webflow’s code export leaves out. Import each collection’s CSV export instead.`
+    );
   if (scripts.size)
     skipped.push(
       `${plural(scripts.size, 'script', 'scripts')} (${named([...scripts])}): the pages are made in SiteOrigin Builder, so the old site’s scripts don’t come with them.`

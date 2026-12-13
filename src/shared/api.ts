@@ -4208,6 +4208,17 @@ export interface SourceCutText {
   titles: string[];
 }
 
+/**
+ * The pictures a sync left out (#5636), each for a reason of its own (it would not load, or is no picture a sync takes):
+ * how many, how many records showed one, and the titles of the first few of those, whose entries were written without
+ * them.
+ */
+export interface SourceMissingPictures {
+  count: number;
+  records: number;
+  titles: string[];
+}
+
 /** What a Test of a source's settings found: the first few records as the source sent them and as entries, and what a sync would do. */
 export type SourceSampleResult =
   | {
@@ -4292,6 +4303,8 @@ export type SourceSyncResult =
       reordered?: boolean;
       droppedLinks?: SourceDroppedLinks;
       cutText?: SourceCutText;
+      /** The pictures left out, whose entries were written without them (#5636). */
+      missingPictures?: SourceMissingPictures;
       /** The source answered `304 Not Modified` (#4558): it has what the last sync read, so nothing was read or written. */
       notModified?: true;
       /** What the next sync asks the source with (#4558): the main process's alone, never sent to the editor. */

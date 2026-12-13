@@ -384,8 +384,12 @@ describe('the edges a selection draws, and what dragging one writes', () => {
     expect(at('figure')).toEqual(['Panel overlap:figure']);
     expect(at('container')).toEqual(['Panel overlap:figure']);
     expect(at('content')).toEqual(['Panel overlap:content']);
-    expect(handlesMeasure(withRail.handles!)).toEqual(['content', 'container', 'figure']);
+    expect(handlesMeasure(withRail, withRail.handles!)).toEqual(['content', 'container', 'figure']);
     // A part two handles name is measured once.
-    expect(handlesMeasure([...withRail.handles!, { ...EDGE, edge: 'bottom', grows: 'down' }])).toEqual(['content', 'container', 'figure']);
+    expect(handlesMeasure(withRail, [...withRail.handles!, { ...EDGE, edge: 'bottom', grows: 'down' }])).toEqual([
+      'content',
+      'container',
+      'figure'
+    ]);
   });
 });
