@@ -1432,7 +1432,7 @@
     .quick-insert :is(.qi-tile, .qi-item).focused:not([aria-disabled='true']) {
       outline-color: Highlight;
     }
-    .quick-insert .qi-tile[aria-disabled='true'] .layout-sketch i {
+    .quick-insert :is(.qi-tile, .qi-item)[aria-disabled='true'] .layout-sketch i {
       background: GrayText;
     }
   }

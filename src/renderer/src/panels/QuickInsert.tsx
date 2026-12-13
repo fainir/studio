@@ -119,9 +119,11 @@ export function QuickInsert({
   // The row Enter adds stays in view, with the reason a refusal gives it.
   useEffect(() => {
     document.getElementById(`${id}-o${active}`)?.scrollIntoView({ block: 'nearest' });
-    // A refused layout's reason is under the grid, not on its tile: brought into view with it.
-    if (refusedKey) document.getElementById(`${id}-why`)?.scrollIntoView({ block: 'nearest' });
-  }, [active, q, id, refusedKey]);
+    // A refused layout's reason is under the grid, not on its tile: brought into view with it while it is highlighted,
+    // and never again once the arrows move on, or it would pull the list away from what Enter now adds.
+    if (refusedKey && isTile(active) && shown[active]?.key === refusedKey)
+      document.getElementById(`${id}-why`)?.scrollIntoView({ block: 'nearest' });
+  }, [active, q, id, refusedKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     openMenus.count++;
     (none ? insertRef.current : inputRef.current)?.focus({ preventScroll: true });

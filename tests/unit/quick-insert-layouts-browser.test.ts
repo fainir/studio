@@ -355,5 +355,12 @@ describe.skipIf(!browserInstalled)('the quick insert list’s column layouts (#5
     expect(await why.isVisible()).toBe(true);
     await press('Enter');
     expect(await page.evaluate('so.chosen')).toEqual(['e:columns-2']);
+    // Moving on, the list follows the arrows, not the reason: Up goes round to the last option, kept in view.
+    await press('ArrowUp');
+    expect(await highlighted()).toBe(ELEMENTS.at(-1));
+    const list = await box('.qi-list');
+    const last = (await page.locator('[role="option"][aria-selected="true"]').boundingBox())!;
+    expect(last.y).toBeGreaterThanOrEqual(list.y - 0.5);
+    expect(last.y + last.height).toBeLessThanOrEqual(list.y + list.height + 0.5);
   });
 });
