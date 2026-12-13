@@ -1,5 +1,5 @@
 /**
- * Welcome's showcase of designs (#5151): the first designs of the Themes view's Featured order, each by its real cover,
+ * Welcome's showcase of designs (#5151): the first designs of the Themes view's Hot order, each by its real cover,
  * opening its preview in the Themes view, and a way to see them all there. A first run leads with it, under its own
  * heading, and ends it with the one way to the rest, counted (moreLabel); with projects it follows them at every length
  * of list, with Browse all themes beside its heading, so starting another site from a design is always in the same place.

@@ -102,6 +102,8 @@ interface Run {
   share: string | null;
   /** Its `started` event has been sent: until then it can be stopped, but the editor has not been told of it. */
   started: boolean;
+  /** When it began: the time its searches work out the Hot order at (#5675), so the pages of one search agree. */
+  at: number;
   model: StartupChatModel | null;
   /** The bundled model's generation it opened, when it runs on the bundled model. */
   generation?: number;
@@ -204,6 +206,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       choice,
       share: typeof raw.shareHistory === 'string' ? raw.shareHistory : null,
       started: false,
+      at: Date.now(),
       model: null,
       text: '',
       tools: []
@@ -411,7 +414,7 @@ export function createStartupChat(deps: StartupChatDeps) {
         emit(run, { type: 'tool', step: { ...entry } });
         let outcome: ToolOutcome;
         if (++calls > MAX_TOOL_CALLS) outcome = toolError('BUSY', TOOLS_SPENT, { recoverable: false });
-        else outcome = await runTool(call, offered, signal);
+        else outcome = await runTool(call, offered, signal, run.at);
         if (!live(run)) return;
         if (outcome.ok && call.name === 'recommend_designs' && outcome.recommendations) {
           recommendations = outcome.recommendations;
@@ -434,11 +437,16 @@ export function createStartupChat(deps: StartupChatDeps) {
     fail(run, { code: 'limit', message: LIMIT });
   }
 
-  async function runTool(call: ToolCall, offered: Map<string, StartupChatTool | null>, signal: AbortSignal): Promise<ToolOutcome> {
+  async function runTool(
+    call: ToolCall,
+    offered: Map<string, StartupChatTool | null>,
+    signal: AbortSignal,
+    now: number
+  ): Promise<ToolOutcome> {
     if (!offered.has(call.name)) return toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".`);
     const tool = offered.get(call.name);
     try {
-      if (!tool) return runStartupDesignTool(call.name, call.arguments, await deps.inventory());
+      if (!tool) return runStartupDesignTool(call.name, call.arguments, await deps.inventory(), now);
       return await tool.run(call.arguments, { signal, inventory: () => deps.inventory() });
     } catch (e) {
       return toolError('VALIDATION_FAILED', e instanceof Error && e.message ? e.message : 'The tool failed.', { recoverable: false });

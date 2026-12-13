@@ -574,7 +574,8 @@ export function DownloadBlocked({ theme, notice, onRetry }: { theme: string; not
 }
 
 /** The names of the orders a gallery sorts its designs in (#5149). */
-const SORT_NAMES: Record<DesignSort, string> = { featured: 'Featured', newest: 'Newest', name: 'Name' };
+// The catalogue's rating is its editorial pick, so its order is named for that, never as a review score (#5675).
+const SORT_NAMES: Record<DesignSort, string> = { hot: 'Hot', newest: 'Newest', top: 'Top picks', name: 'Name' };
 
 /**
  * The kinds of site on one row (the Themes view), each a toggle, while the row has room for all of them; a window too

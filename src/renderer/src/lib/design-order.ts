@@ -2,16 +2,20 @@
  * The order the gallery shows its designs in, and which of them it marks New (#5149), from what the catalogue index says
  * of them (#5139): its featured designs, its themes' order, and when each theme and kit first appeared.
  *
- * - **Featured**, the default: the order every surface shares (catalogue/design-priority.ts, #5566): the catalogue's
- *   featured designs in its order, then the rest of its themes, the highest rated first and the rest in its index order,
- *   then the themes it doesn't list (installed from a file, or shipped with a development run) in the order they load.
- *   Whether a theme is installed has no say: an installed design isn't pinned above a better one. A search keeps the
- *   designs it finds as closely as each other in rating, then index order (`search`): the featured order is for browsing.
+ * - **Hot**, the default: the order every surface shares (catalogue/design-priority.ts, #5566, #5675): the catalogue's
+ *   featured designs in its order, then the rest of its themes, the hottest first (its rating, lifted for a few weeks
+ *   after it launched, catalogue/design-hot.ts) and the unrated in its index order, then the themes it doesn't list
+ *   (installed from a file, or shipped with a development run) in the order they load. Whether a theme is installed has
+ *   no say: an installed design isn't pinned above a better one. A search keeps the designs it finds as closely as each
+ *   other in that order without the featured designs leading (`search`): the featured order is for browsing.
  * - **Newest**: by when a design first appeared, its kit's date or else (when the index dates none of its theme's kits)
  *   its theme's, newest first; the designs the catalogue doesn't date follow, in the featured and index order.
+ * - **Top picks**: by the catalogue's rating alone, the highest first, then its index order, with no featured designs
+ *   leading and no lift for a new theme. Named as the catalogue's pick, never as anyone's review: the rating is
+ *   editorial priority, and never shown.
  * - **Name**: by the kit's name, then its theme's.
- * An order chosen by hand leaves ratings out: its ties keep the featured and index order they always have. Within any of
- * them, a theme's kits keep their own order where nothing else tells them apart.
+ * Newest and Name leave ratings out: their ties keep the featured and index order they always have. Within any of them,
+ * a theme's kits keep their own order where nothing else tells them apart.
  *
  * A design is New when it appeared since the person last opened the Themes view (its key isn't among those seen then),
  * or recently (within NEW_DESIGN_DAYS, and not more than a day ahead of the clock). Before the Themes view has ever been opened nothing has been seen, so only the
@@ -21,14 +25,14 @@
  * No React and no store, so a test drives it. What has been seen is kept by design-seen.ts.
  */
 import { packRevocation, type CatalogueFeatured, type RevokedRelease } from '@catalogue/catalogue-index';
-import { compareDesigns, designRanks, type DesignRanks } from '@catalogue/design-priority';
+import { compareDesigns, designRanks, launchTime, type DesignRanks } from '@catalogue/design-priority';
 import type { CatalogueThemeRank, ThemeCatalogueEntry } from '@catalogue/theme-catalogue';
 import { designKey, type Design } from './design-gallery';
 
 /** How the gallery orders its designs. */
-export type DesignSort = 'featured' | 'newest' | 'name';
+export type DesignSort = 'hot' | 'newest' | 'top' | 'name';
 
-export const DESIGN_SORTS: readonly DesignSort[] = ['featured', 'newest', 'name'];
+export const DESIGN_SORTS: readonly DesignSort[] = ['hot', 'newest', 'top', 'name'];
 
 /** How long a design stays New after it first appeared, however often it has been seen. */
 export const NEW_DESIGN_DAYS = 14;
@@ -36,7 +40,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 /**
  * What the catalogue says of the designs it lists: what the gallery sorts and marks them by. Its featured designs' places,
- * its themes' places and its themes' ratings are the shared order's (DesignRanks).
+ * its themes' places, ratings and launches are the shared order's (DesignRanks).
  */
 export interface DesignDiscovery extends DesignRanks {
   /** When a design first appeared, in milliseconds, by its key: its kit's date, else its theme's. */
@@ -60,12 +64,6 @@ export interface DesignDiscovery extends DesignRanks {
    */
   revoked: readonly RevokedRelease[];
 }
-
-const time = (iso: string | undefined): number | undefined => {
-  if (iso === undefined) return undefined;
-  const t = Date.parse(iso);
-  return Number.isFinite(t) ? t : undefined;
-};
 
 /**
  * The discovery details of the catalogue as it was read (ThemeCatalogueView's `themes` and `featured`, index order), or
@@ -92,10 +90,10 @@ export function designDiscovery(
     view.themes.forEach((t) => {
       for (const r of t.releases) for (const k of r.offers.siteKits) listed.add(designKey(t.id, k.id));
       for (const d of t.kitDebuts ?? []) listed.add(designKey(t.id, d.kit));
-      const own = time(t.firstPublishedAt);
+      const own = launchTime(t.firstPublishedAt);
       if (own !== undefined && !t.kitDebuts?.length) themeDebuts.set(t.id, own);
       for (const d of t.kitDebuts ?? []) {
-        const at = time(d.firstPublishedAt);
+        const at = launchTime(d.firstPublishedAt);
         if (at !== undefined) debuts.set(designKey(t.id, d.kit), at);
       }
     });
@@ -117,28 +115,34 @@ export function hasDesignDates(designs: readonly Design[], discovery: DesignDisc
   return designs.some((d) => designDebut(d, discovery) !== undefined);
 }
 
+/** Whether any of the designs' themes has a rating to sort by: the Top picks order is offered only then. */
+export function hasDesignRatings(designs: readonly Design[], discovery: DesignDiscovery): boolean {
+  return designs.some((d) => discovery.ratings.has(d.theme.id));
+}
+
 /**
- * The designs in `sort` order (above); `search` when they are what a search found, for the gallery to rank by how well
- * each matches next (rankGallery), keeping this order among those that match as well as each other. The sort is stable
- * over the order they come in, so a theme's kits keep theirs.
+ * The designs in `sort` order (above), Hot worked out at `now` (the clock's by default); `search` when they are what a
+ * search found, for the gallery to rank by how well each matches next (rankGallery), keeping this order among those
+ * that match as well as each other. The sort is stable over the order they come in, so a theme's kits keep theirs.
  */
 export function sortDesigns(
   designs: readonly Design[],
   sort: DesignSort,
   discovery: DesignDiscovery,
-  { search = false }: { search?: boolean } = {}
+  { search = false, now = Date.now() }: { search?: boolean; now?: number } = {}
 ): Design[] {
   const at = new Map(designs.map((d, i) => [d.key, i]));
   // A withdrawn installed release is read by no theme ID ('' is never one), so it follows every design the catalogue ranks.
   const withdrawn = (d: Design) => d.theme.choice.kind === 'installed' && !!packRevocation(discovery.revoked, d.theme.choice.theme);
   const pairs = new Map(designs.map((d) => [d.key, { theme: withdrawn(d) ? '' : d.theme.id, kit: d.kit.id }]));
   const pair = (d: Design) => pairs.get(d.key)!;
-  // Featured: the shared order (catalogue/design-priority.ts), then the rest as they come.
-  const featured = (a: Design, b: Design) =>
-    compareDesigns(discovery, pair(a), pair(b), { featured: !search }) || at.get(a.key)! - at.get(b.key)!;
-  // Ties of an order chosen by hand: the featured and index order, as they always were, never a rating.
+  // Hot and Top picks: the shared orders (catalogue/design-priority.ts), then the rest as they come.
+  const ranked = (a: Design, b: Design) =>
+    compareDesigns(discovery, pair(a), pair(b), { order: sort === 'top' ? 'top' : 'hot', featured: !search, now }) ||
+    at.get(a.key)! - at.get(b.key)!;
+  // Ties of Newest and Name: the featured and index order, as they always were, never a rating.
   const settled = (a: Design, b: Design) =>
-    compareDesigns(discovery, pair(a), pair(b), { rated: false }) || at.get(a.key)! - at.get(b.key)!;
+    compareDesigns(discovery, pair(a), pair(b), { order: 'settled' }) || at.get(a.key)! - at.get(b.key)!;
   const byName = sort === 'name' ? new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare : null;
   const order =
     sort === 'newest'
@@ -154,7 +158,7 @@ export function sortDesigns(
         }
       : byName
         ? (a: Design, b: Design) => byName(a.kit.name, b.kit.name) || byName(a.theme.name, b.theme.name) || settled(a, b)
-        : featured;
+        : ranked;
   return [...designs].sort(order);
 }
 

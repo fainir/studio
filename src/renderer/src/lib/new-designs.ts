@@ -2,7 +2,7 @@
  * The designs Welcome shows (#5151) and whether the theme catalogue has New designs the person hasn't seen in the Themes
  * view yet (#5149). Worked out over the designs the Themes view would show, from the same choices and starting points
  * the engine has refused, so a kit only the catalogue's newest release has, which an installed older release doesn't
- * show, never holds the New mark on, and in its Featured order, so Welcome leads with what the Themes view leads with.
+ * show, never holds the New mark on, and in its Hot order, so Welcome leads with what the Themes view leads with.
  *
  * It reads the catalogue as the app last verified it, and follows each change, without checking it: the app's own checks
  * keep it current (Welcome on show asks for one, #5138). Nothing here waits on them: Welcome's projects never do.
@@ -17,7 +17,7 @@ import { useProjectThemes } from './project-themes';
 import { useRefusedStarters } from './starter-refusals';
 
 export interface WelcomeDesigns {
-  /** Every design the Themes view would show, in its Featured order: empty until the catalogue has been read. */
+  /** Every design the Themes view would show, in its Hot order: empty until the catalogue has been read. */
   designs: readonly Design[];
   /** The designs the catalogue features, by key: those Welcome leads with, in the curated order `designs` has them in. */
   featured: ReadonlySet<string>;
@@ -46,9 +46,9 @@ export function useWelcomeDesigns(): WelcomeDesigns {
     const discovery = designDiscovery(view);
     // Leave the saved catalog browsable in Themes, but lead with sites that can actually be made on Welcome.
     const offered = designThemes(view?.unreachable ? themes.choices.filter((c) => c.kind === 'installed') : themes.choices, { refused });
-    const designs = sortDesigns(galleryDesigns(offered), 'featured', discovery);
-    const blankFrom = blankTheme(offered, undefined, themes.canDownload);
     const now = Date.now();
+    const designs = sortDesigns(galleryDesigns(offered), 'hot', discovery, { now });
+    const blankFrom = blankTheme(offered, undefined, themes.canDownload);
     return {
       designs,
       featured: new Set(designs.filter((d) => discovery.featured.has(d.key)).map((d) => d.key)),

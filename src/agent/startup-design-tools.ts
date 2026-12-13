@@ -403,7 +403,7 @@ const FILLER = new Set(
   ).split(' ')
 );
 
-function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: DesignInventory): ToolOutcome {
+function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: DesignInventory, now: number): ToolOutcome {
   const allRows = inventory.themes.flatMap((theme) => theme.kits.map((kit) => ({ theme, kit })));
   let rows = allRows;
   if (a.siteType) rows = rows.filter(({ kit }) => kit.siteTypes.includes(a.siteType!));
@@ -445,13 +445,14 @@ function searchDesigns(a: z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory: Design
       partial = best > 0;
     }
   }
-  // The order every surface shares settles the designs that match as well as each other, before a page is taken
-  // (#5566): browsing everything leads with the catalogue's featured designs; a search or a filter, which asks for
-  // something, with the higher rated themes. Then the catalogue's order, and the themes it doesn't list as they come.
-  // Never said: the model sees only the order.
+  // The order every surface shares, Hot, settles the designs that match as well as each other, before a page is taken
+  // (#5566, #5675): browsing everything leads with the catalogue's featured designs; a search or a filter, which asks
+  // for something, with the hotter themes (a rating, lifted for a few weeks after a theme launched). Then the
+  // catalogue's order, and the themes it doesn't list as they come. Never said: the model sees only the order.
   const browsing = !words.length && !a.siteType && !a.theme && !a.font && !a.tags?.length;
   rows = sortByPriority(rows, inventoryRanks(inventory), ({ theme, kit }) => ({ theme: theme.id, kit: kit.id }), {
-    featured: browsing
+    featured: browsing,
+    now
   });
   if (words.length) {
     // Then how closely each matches, as the gallery ranks a search (rankGallery): found by its kit's name, then by the
@@ -715,7 +716,11 @@ function withoutBlanks(name: StartupDesignToolName, args: unknown): unknown {
  * sent them (JSON). A recommendation's success carries its RecommendedDesign list as `recommendations`: in its content for
  * the model, and beside it for the caller, which makes the author's cards from it (#5337).
  */
-export function runStartupDesignTool(name: string, rawArgs: string, inventory: DesignInventory): ToolOutcome {
+/**
+ * Runs one of the finder's tools on `inventory`. `now` is when search_designs works out the Hot order (the clock's by
+ * default): one time for a whole answer, so the pages of one search never repeat or skip a design.
+ */
+export function runStartupDesignTool(name: string, rawArgs: string, inventory: DesignInventory, now = Date.now()): ToolOutcome {
   if (!Object.hasOwn(TOOLS, name)) return toolError('INVALID_ARGUMENT', `Unknown tool "${name}".`);
   const tool = name as StartupDesignToolName;
   let parsed: unknown;
@@ -733,7 +738,7 @@ export function runStartupDesignTool(name: string, rawArgs: string, inventory: D
         .map((i) => `${pathText(i.path as (string | number)[]) || 'arguments'}: ${i.message}`)
         .join('; ')
     );
-  if (tool === 'search_designs') return searchDesigns(r.data as z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory);
+  if (tool === 'search_designs') return searchDesigns(r.data as z.infer<typeof SEARCH_DESIGNS_ARGS>, inventory, now);
   if (tool === 'read_design') return readDesign(r.data as z.infer<typeof READ_DESIGN_ARGS>, inventory);
   return recommendDesigns(r.data as z.infer<typeof RECOMMEND_DESIGNS_ARGS>, inventory);
 }

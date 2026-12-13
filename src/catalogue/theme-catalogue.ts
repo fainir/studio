@@ -90,15 +90,20 @@ export type ThemeCatalogueState =
   | { state: 'expired'; reason: string }
   | { state: 'unavailable'; reason: string };
 
-/** A theme of the index, by its ID, and its rating there when it has one. */
+/** A theme of the index, by its ID, and its rating and launch date there when it has them (#5566, #5675). */
 export interface CatalogueThemeRank {
   id: string;
   rating?: number;
+  firstPublishedAt?: string;
 }
 
-/** Every theme an index lists, in its order, with its rating: ThemeCatalogueView's `ranked`. */
+/** Every theme an index lists, in its order, with its rating and launch date: ThemeCatalogueView's `ranked`. */
 export const catalogueRanks = (index: Pick<CatalogueIndex, 'themes'>): CatalogueThemeRank[] =>
-  index.themes.map((t) => ({ id: t.id, ...(t.rating !== undefined ? { rating: t.rating } : {}) }));
+  index.themes.map((t) => ({
+    id: t.id,
+    ...(t.rating !== undefined ? { rating: t.rating } : {}),
+    ...(t.firstPublishedAt !== undefined ? { firstPublishedAt: t.firstPublishedAt } : {})
+  }));
 
 /** What the editor is sent: the catalogue's state, the index it shows, and the themes on offer (none unless fresh or stale). */
 export type ThemeCatalogueView = ThemeCatalogueState & {
