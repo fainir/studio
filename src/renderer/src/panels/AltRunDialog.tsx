@@ -211,7 +211,8 @@ function Review({ onClose }: { onClose: () => void }) {
       if (!results) return;
       altRun.applied(ops, results);
       const left = ops.length - results.filter((r) => r && typeof r.skipped === 'string').length;
-      if (left) toast(left === 1 ? 'Alt text written for one image.' : `Alt text written for ${left} images.`, 'success');
+      if (left)
+        toast(left === 1 ? 'Suggested alt text written for one image.' : `Suggested alt text written for ${left} images.`, 'success');
       const rest = altRun.run?.rows ?? [];
       if (!rest.length) {
         altRun.clear();
@@ -436,7 +437,7 @@ const Row = memo(function Row({
 
 /**
  * Assets' way in (#4266): Write suggested alt text, offered while the library has pictures without any and AI can
- * describe them here (a suggestion for later use: what each placement says is its own, and Review alt text checks it); while a run is under way or waiting for review, how far it has got, with Review and Cancel.
+ * describe them here (the library's suggestion, which also fills places left blank; a place's own words stay, and Review alt text checks them); while a run is under way or waiting for review, how far it has got, with Review and Cancel.
  */
 export function AltRunStrip() {
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
