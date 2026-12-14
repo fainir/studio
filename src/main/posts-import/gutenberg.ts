@@ -710,8 +710,9 @@ const SPECTRA_POSTS = 6;
 /**
  * A Spectra Post Grid (#6283) as a list of the site's newest posts: of ordinary posts, newest first, its sticky posts
  * among them by their date (Spectra ignores them), of one category or tag or none, each its title and, as the block
- * says, its picture, date, author, terms, excerpt and a Read more link. Never one of another order, type or offset, or
- * showing each post whole or without its title. Its comment counts aren't shown: a Posts section has none.
+ * says, its picture, date, author, terms, excerpt and a Read more link, each only where its card layout (`layoutConfig`)
+ * holds it. Never one of another order, type or offset, or showing each post whole or without its title. Its comment
+ * counts aren't shown: a Posts section has none.
  */
 function spectraPostGridOf(b: Block): GutenbergLayout | null {
   const a = b.attrs;
@@ -721,15 +722,29 @@ function spectraPostGridOf(b: Block): GutenbergLayout | null {
   if (a.orderBy !== undefined && a.orderBy !== 'date') return null;
   // Spectra skips posts only when its offset is on and isn't 0.
   if (a.enableOffset !== undefined && a.enableOffset !== false && !unset(a.postsOffset)) return null;
-  if (a.displayPostTitle === false || (a.displayPostExcerpt !== false && a.displayPostContentRadio === 'full_post')) return null;
+  // The parts each card shows, in its layout's order: all of them unless it names its own.
+  const config = a.layoutConfig;
+  if (config !== undefined && !Array.isArray(config)) return null;
+  const parts = new Set(
+    config === undefined
+      ? ['post-image', 'post-taxonomy', 'post-title', 'post-meta', 'post-excerpt', 'post-button']
+      : config.map((x) => (Array.isArray(x) && typeof x[0] === 'string' ? x[0].replace(/^uagb\//, '') : ''))
+  );
+  if (!parts.has('post-title') || a.displayPostTitle === false) return null;
+  const excerpt = parts.has('post-excerpt') && a.displayPostExcerpt !== false;
+  if (excerpt && a.displayPostContentRadio === 'full_post') return null;
   const taxonomy = a.taxonomyType === undefined ? 'category' : a.taxonomyType;
-  if (taxonomy !== 'category' && taxonomy !== 'post_tag') return null;
+  // Its terms show above the title or among its date and author.
+  const terms = a.displayPostTaxonomy === true && (parts.has('post-taxonomy') || parts.has('post-meta'));
+  // Spectra filters by any term it names, even 0, which lists none.
   let filter: Extract<GutenbergLayout, { type: 'posts' }>['filter'] = null;
-  if (!unset(a.categories)) {
+  if (a.categories !== undefined && a.categories !== null && a.categories !== '') {
     const id = termId(a.categories);
-    if (!id) return null;
+    if (!id || (taxonomy !== 'category' && taxonomy !== 'post_tag')) return null;
     filter = { taxonomy, id };
   }
+  // Another taxonomy's terms, shown, a Posts section can't show.
+  if (terms && taxonomy !== 'category' && taxonomy !== 'post_tag') return null;
   const columns = a.columns === undefined ? 3 : a.columns;
   return {
     type: 'posts',
@@ -739,12 +754,12 @@ function spectraPostGridOf(b: Block): GutenbergLayout | null {
     paged: a.postPagination === true,
     sticky: false,
     show: {
-      image: a.displayPostImage !== false,
-      excerpt: a.displayPostExcerpt !== false,
-      date: a.displayPostDate !== false,
-      author: a.displayPostAuthor === true,
-      categories: a.displayPostTaxonomy === true && taxonomy === 'category',
-      ...(a.displayPostLink !== false ? { more: typeof a.ctaText === 'string' ? a.ctaText : '' } : {})
+      image: parts.has('post-image') && a.displayPostImage !== false,
+      excerpt,
+      date: parts.has('post-meta') && a.displayPostDate !== false,
+      author: parts.has('post-meta') && a.displayPostAuthor === true,
+      categories: terms && taxonomy === 'category',
+      ...(parts.has('post-button') && a.displayPostLink !== false ? { more: typeof a.ctaText === 'string' ? a.ctaText : '' } : {})
     }
   };
 }

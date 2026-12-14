@@ -860,6 +860,34 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
       variants: { layout: 'standard' },
       props: { showReadMore: false }
     });
+    // Its cards show only the parts their layout names, each as its settings say, in the columns it chose.
+    const plain =
+      '<!-- wp:uagb/post-grid {"columns":2,"displayPostDate":false,"layoutConfig":[["uagb/post-title"],["uagb/post-meta"]]} /-->';
+    expect(sections(commit(s, await read(wxr([STORIES(plain), ...POSTS], [], TERMS), s)).after, '/stories/')[1]).toMatchObject({
+      variants: { layout: 'text' },
+      props: { showExcerpt: false, showDate: false, showAuthor: false, showReadMore: false }
+    });
+    const two = '<!-- wp:uagb/post-grid {"columns":2,"displayPostExcerpt":false} /-->';
+    expect(sections(commit(s, await read(wxr([STORIES(two), ...POSTS], [], TERMS), s)).after, '/stories/')[1]).toMatchObject({
+      variants: { layout: 'grid' },
+      props: { columns: '2', showExcerpt: false, showDate: true, showAuthor: false }
+    });
+    // Of one tag, and with another taxonomy named that it neither filters by nor shows.
+    const tagged = POSTS.map((p, i) => (i === 0 ? `${p}<category domain="post_tag" nicename="raku"><![CDATA[Raku]]></category>` : p));
+    const tag = '<wp:tag><wp:term_id>9</wp:term_id><wp:tag_slug>raku</wp:tag_slug><wp:tag_name><![CDATA[Raku]]></wp:tag_name></wp:tag>';
+    const raku = commit(
+      s,
+      await read(wxr([STORIES('<!-- wp:uagb/post-grid {"categories":9,"taxonomyType":"post_tag"} /-->'), ...tagged], [], TERMS + tag), s)
+    ).after;
+    expect(sections(raku, '/stories/')[1].props).toMatchObject({ tag: 'Raku', category: '' });
+    expect(listed(raku, '/stories/')).toEqual([['Kiln note 1']]);
+    const other = '<!-- wp:uagb/post-grid {"taxonomyType":"product_cat"} /-->';
+    expect(listed(commit(s, await read(wxr([STORIES(other), ...POSTS], [], TERMS), s)).after, '/stories/')).toEqual([
+      ['Kiln note 3', 'Kiln note 2', 'Kiln note 1']
+    ]);
+    // Spectra lists a sticky post by its date, so nothing is said of it.
+    const stuck = [POSTS[0].replace('<wp:status>', '<wp:is_sticky>1</wp:is_sticky><wp:status>'), ...POSTS.slice(1)];
+    expect(commit(s, await read(wxr([STORIES(grid), ...stuck], [], TERMS), s)).plan.pages[0].notes).toEqual([]);
     // Any list it can't bring is said to be left out, never passed over as a page that comes in as it is.
     const note = 'A list of posts WordPress filled in where it was shown was left out: a Posts section can’t list the posts it chose.';
     for (const list of [
@@ -870,6 +898,9 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
       '<!-- wp:uagb/post-grid {"displayPostContentRadio":"full_post"} /-->',
       '<!-- wp:uagb/post-grid {"displayPostTitle":false} /-->',
       '<!-- wp:uagb/post-grid {"categories":"7","taxonomyType":"product_cat"} /-->',
+      '<!-- wp:uagb/post-grid {"taxonomyType":"product_cat","displayPostTaxonomy":true} /-->',
+      '<!-- wp:uagb/post-grid {"categories":"0"} /-->',
+      '<!-- wp:uagb/post-grid {"layoutConfig":[["uagb/post-image"],["uagb/post-excerpt"]]} /-->',
       '<!-- wp:uagb/post-masonry {"postsToShow":3} /-->',
       '<!-- wp:uagb/post-carousel /-->',
       '<!-- wp:uagb/post-timeline /-->'
