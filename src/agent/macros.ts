@@ -482,8 +482,10 @@ function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pe
   if (validateRoute(route)) return { value: v };
   const page = pageAtRoute(state, route);
   if (page) {
-    const { anchor, newTab } = (v && typeof v === 'object' ? v : {}) as Partial<LinkValue>;
-    return { value: { type: 'page', target: page.id, ...(anchor ? { anchor } : {}), ...(newTab ? { newTab } : {}) } };
+    const { anchor, query, newTab } = (v && typeof v === 'object' ? v : {}) as Partial<LinkValue>;
+    return {
+      value: { type: 'page', target: page.id, ...(anchor ? { anchor } : {}), ...(query ? { query } : {}), ...(newTab ? { newTab } : {}) }
+    };
   }
   // A collection's index (the blog at /blog/), or one of its terms' archive (#3140), is no page still to come: the link
   // goes to it. Neither has sections, so one sent with an anchor is left for the value normalizer to refuse.

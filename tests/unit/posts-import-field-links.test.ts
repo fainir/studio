@@ -11,7 +11,8 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { normalizeLink } from '@engine/values';
 import { resolveLink } from '@generator/index';
-import { linkToTarget } from '@shared/richtext';
+import { linkToTarget, MAX_LINK_QUERY } from '@shared/richtext';
+import { sectionLinkShape } from '@engine/page-links';
 import type { ProjectState } from '@shared/types';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { knownPosts, planOperations, planPostImport, readerPages, selectPlan } from '../../src/main/posts-import/plan';
@@ -49,8 +50,8 @@ const SITE = [
 ];
 
 /** The export as the app reads it into project `s`: its pages and posts known, with the site's pages or without. */
-const read = (s: ProjectState, withPages = true) =>
-  readWordPress(wxr(SITE), readerPages(s), undefined, knownPosts(s), withPages, ['property']);
+const read = (s: ProjectState, withPages = true, items = SITE) =>
+  readWordPress(wxr(items), readerPages(s), undefined, knownPosts(s), withPages, ['property']);
 
 describe('a custom field’s link to the old site (#6136)', () => {
   it('goes to the page or post the import brings, keeps its query, and lists one it can’t carry', async () => {
@@ -72,6 +73,36 @@ describe('a custom field’s link to the old site (#6136)', () => {
     // An address on the old site that nothing here has stays, and the review lists it with the others the posts keep.
     expect(byTitle('Old barn').values.viewingUrl).toEqual({ type: 'url', target: 'https://old.example/neighbourhood/' });
     expect(plan.oldSiteLinks.map((l) => l.url)).toContain('https://old.example/neighbourhood/');
+  });
+
+  it('sends a field’s address of a category’s archive to the archive, and lists it no more', async () => {
+    const state = createStarterState('business', 'Studio', false);
+    const filed = property(1, 'Harbour flat', 'harbour-flat', 'https://old.example/category/coast/').replace(
+      '<content:encoded>',
+      '<category domain="category" nicename="coast"><![CDATA[Coast]]></category><content:encoded>'
+    );
+    const plan = planPostImport(state, await read(state, true, [filed, SITE[SITE.length - 1]]), '2026-12-14', {
+      customFields: ['viewing_url']
+    });
+    expect(plan.problems).toEqual([]);
+    expect(plan.posts[0].values?.viewingUrl).toMatchObject({ type: 'collection', term: { taxonomy: 'categories' } });
+    expect(plan.oldSiteLinks.map((l) => l.url)).not.toContain('https://old.example/category/coast/');
+  });
+
+  it('tells a published post its link field goes to a page that arrives as a draft, as a link in its text would', async () => {
+    const state = createStarterState('business', 'Studio', false);
+    const draft = item(11, 'page', 'Private tour', 'private-tour', 'https://old.example/private-tour/').replace(
+      '<![CDATA[publish]]>',
+      '<![CDATA[draft]]>'
+    );
+    const items = [draft, property(1, 'Harbour flat', 'harbour-flat', 'https://old.example/private-tour/'), SITE[SITE.length - 1]];
+    const plan = planPostImport(state, await read(state, true, items), '2026-12-14', { customFields: ['viewing_url'] });
+    expect(plan.posts[0].notes).toContain(
+      'It links to the page “Private tour”, which arrives as a draft: publish that page, or change the link, before the website is exported.'
+    );
+    // Without the field chosen, nothing links there.
+    const unticked = planPostImport(state, await read(state, true, items), '2026-12-14');
+    expect(unticked.posts[0].notes.some((n) => n.includes('Private tour'))).toBe(false);
   });
 
   it('goes to the same page and post when the import updates them, wherever the page is now', async () => {
@@ -97,12 +128,15 @@ describe('a custom field’s link to the old site (#6136)', () => {
     // The website sends visitors to the page where it is now, the listing's reference with them.
     expect(resolveLink(flat.values.viewingUrl as never, { state: updated })).toEqual({ href: '/book-a-viewing/?ref=007140' });
 
-    // Posts alone, the page left out of the export: the page the project has at that address still takes the link.
-    const moved = applyOperations(updated, [{ type: 'page.update', pageId: viewings.id, route: '/viewings/' }]).state;
-    const postsOnly = await read(moved, false);
-    const plan = planPostImport(moved, postsOnly, '2026-12-14', { customFields: ['viewing_url'] });
-    const after = applyOperations(moved, planOperations(selectPlan(plan, 'update'), new Map())).state;
+    // Posts alone, the page left out of the export: the page that moved from that address still takes the link, as
+    // the page the project has at it would.
+    const postsOnly = planPostImport(updated, await read(updated, false), '2026-12-14', { customFields: ['viewing_url'] });
+    const after = applyOperations(updated, planOperations(selectPlan(postsOnly, 'update'), new Map())).state;
     expect(entry(after, 'Harbour flat').values.viewingUrl).toEqual({ type: 'page', target: viewings.id, query: '?ref=007140' });
+    const back = applyOperations(after, [{ type: 'page.update', pageId: viewings.id, route: '/viewings/' }]).state;
+    const again2 = planPostImport(back, await read(back, false), '2026-12-14', { customFields: ['viewing_url'] });
+    const last = applyOperations(back, planOperations(selectPlan(again2, 'update'), new Map())).state;
+    expect(entry(last, 'Harbour flat').values.viewingUrl).toEqual({ type: 'page', target: viewings.id, query: '?ref=007140' });
   });
 });
 
@@ -125,7 +159,19 @@ describe('a link field’s link to a page with a query (#6136)', () => {
     });
   });
 
+  it('writes a query as an address holds it, with or without a section', () => {
+    const link = normalizeLink({ type: 'page', target: about.id, query: '?q=a b' }, state, 'Link');
+    expect(link).toEqual({ type: 'page', target: about.id, query: '?q=a%20b' });
+    expect(resolveLink(link, { state })).toEqual({ href: `${about.route}?q=a%20b` });
+    expect(linkToTarget(link, state.pages)).toBe(`${about.route}?q=a%20b`);
+    // Kept wherever a link to a section is looked for, so renaming the section moves it too.
+    expect(sectionLinkShape({ ...link, anchor: 'team' })).toBe(true);
+  });
+
   it('refuses a query that isn’t one, and an address with a query that is no page’s', () => {
+    expect(() => normalizeLink({ type: 'page', target: about.id, query: `?${'a'.repeat(MAX_LINK_QUERY)}` }, state, 'Link')).toThrow(
+      /a page link's query is at most/
+    );
     expect(() => normalizeLink({ type: 'page', target: about.id, query: 'ref=1' }, state, 'Link')).toThrow(/a page link's query/);
     expect(() => normalizeLink({ type: 'page', target: about.id, query: '?a#b' }, state, 'Link')).toThrow(/a page link's query/);
     expect(() => normalizeLink('/no-such-page/?ref=1', state, 'Link')).toThrow(/is not a page ID/);

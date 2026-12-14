@@ -1030,12 +1030,17 @@ function importedFrom(source: ParsedSource, p: SourcePost, address?: string): { 
 
 /**
  * The project's pages as the reader links to them, by ID. A WordPress page that filled Home (#2155) is there by the ID
- * the reader knows it by too, so a later export's link to it goes to Home.
+ * the reader knows it by too, so a later export's link to it goes to Home. So is each address a page moved from that
+ * the site keeps sending to it (#6136), after every page's own: a later export's link to the old address goes to the
+ * page where it is now.
  */
 export function readerPages(state: ProjectState): RichPages {
   const out: RichPages = Object.fromEntries(Object.values(state.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
   for (const p of Object.values(state.pages))
     if (p.importedFrom && !Object.hasOwn(out, p.importedFrom)) out[p.importedFrom] = { id: p.id, route: p.route };
+  for (const r of state.site.redirects ?? [])
+    if (r.pageId && Object.hasOwn(state.pages, r.pageId) && !Object.hasOwn(out, `moved:${r.from}`))
+      out[`moved:${r.from}`] = { id: r.pageId, route: r.from };
   return out;
 }
 
@@ -2017,14 +2022,32 @@ export function planPostImport(
     // A draft already here that updating publishes is told of its links too, for when it is; so is a page already here
     // linked to by its ID.
     if (!arrivesDraft.get(p.key) || updatePublishes.has(p.key)) {
-      notes.push(...draftPostNotes(texts[i].linked, texts[i].linkedEntries));
+      // Its link fields' posts and pages (#6136) as well as its text's.
+      const fieldLinks =
+        already.has(p.key) && p.unread
+          ? []
+          : chosenFields.flatMap((o) => (o.type === 'link' && p.customFields?.[o.key]?.link ? [p.customFields[o.key].link!] : []));
+      const keyed = (type: LinkValue['type'], prefix: string) =>
+        fieldLinks.flatMap((l) => (l.type === type && l.target.startsWith(prefix) ? [l.target.slice(prefix.length)] : []));
+      const linkedEntries = new Set([
+        ...texts[i].linkedEntries,
+        ...fieldLinks.flatMap((l) => (l.type === 'entry' && !l.target.startsWith(POST_LINK_PREFIX) ? [l.target] : []))
+      ]);
+      const projectPages = new Set([
+        ...texts[i].projectPages,
+        ...fieldLinks.flatMap((l) => (l.type === 'page' && Object.hasOwn(state.pages, l.target) ? [l.target] : []))
+      ]);
+      notes.push(...draftPostNotes(new Set([...texts[i].linked, ...keyed('entry', POST_LINK_PREFIX)]), linkedEntries));
       notes.push(
         ...draftPageNotes([
-          ...texts[i].linkedPages,
-          ...[...texts[i].projectPages].flatMap((id) => (keyOfPage.has(id) ? [keyOfPage.get(id)!] : []))
+          ...new Set([
+            ...texts[i].linkedPages,
+            ...keyed('page', PAGE_LINK_PREFIX),
+            ...[...projectPages].flatMap((id) => (keyOfPage.has(id) ? [keyOfPage.get(id)!] : []))
+          ])
         ])
       );
-      for (const id of texts[i].projectPages) {
+      for (const id of projectPages) {
         if (keyOfPage.has(id)) continue;
         const pg = state.pages[id];
         if (pg.draft && id !== state.site.homePageId)
@@ -2986,6 +3009,12 @@ export function planPostImport(
       return to ? { ...span, link: { ...to, ...(span.link!.newTab ? { newTab: true } : {}) } } : span;
     };
     for (const p of posts) p.body = p.body.map((b) => mapRuns(b, (spans) => spans.map(relinkArchive)));
+    // A link field's address of an archive goes to it too (#6136), so the review leaves none listed that a field keeps.
+    for (const p of posts)
+      for (const [name, v] of Object.entries(p.values ?? {})) {
+        const to = v && typeof v === 'object' && (v as LinkValue).type === 'url' ? archiveLink((v as LinkValue).target) : null;
+        if (to) p.values![name] = to;
+      }
     for (const p of pages) p.sections = p.sections.map((section) => section.map((b) => mapRuns(b, (spans) => spans.map(relinkArchive))));
     // Those go to the website's own pages now, so the review no longer lists them among the old site's.
     // A Page Builder section's link stays at its address (#2154), as a gallery's picture's does: a section's links can't
