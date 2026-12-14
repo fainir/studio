@@ -444,6 +444,16 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('value', { entryId: second, field: 'years' })).toBe(was);
     // The notice offers the words back to copy.
     expect(await so('copies')).toContain('many');
+    // Back in the Table, the same cell saved with a good value retires that notice; one about another cell stays.
+    await page.getByRole('radio', { name: 'Table' }).click();
+    await expect.poll(() => grid().count()).toBe(1);
+    await cell(second, years).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('7');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => so('value', { entryId: second, field: 'years' })).toBe(7);
+    await expect.poll(async () => (await so<string[]>('errors')).filter((t) => /^Your change to Years for/.test(t)).length).toBe(0);
   });
 
   it('moves over the cells with the arrows from the find, and changes one in place with Enter, saved as one entry.update', async () => {

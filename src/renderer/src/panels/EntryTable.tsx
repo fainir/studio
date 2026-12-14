@@ -13,7 +13,7 @@ import {
 import { ArrowDown, ArrowUp, ChevronRight, Pencil } from 'lucide-react';
 import type { Collection, ProjectState } from '@shared/types';
 import { todayDate } from '@shared/dates';
-import { commitOps, confirmDialog, copyTextAction, getState, markDraft, toast } from '../store';
+import { commitOps, confirmDialog, copyTextAction, dismissToast, getState, markDraft, toast, toastWithId } from '../store';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
@@ -59,6 +59,17 @@ const writtenAs = (c: Pick<EntryColumn, 'kind' | 'editor' | 'label'>) => (c.kind
  */
 const SAVING = new Set<string>();
 const savingKey = (collectionId: string, entryId: string, column: string) => `${collectionId}\n${entryId}\n${column}`;
+/**
+ * The "wasn't saved" notice standing for each cell (by `savingKey`), kept beyond the table so one left behind by a view
+ * switch is still retired when the cell is later saved: a notice about a cell that now holds the author's value is stale.
+ */
+const LOST_NOTICES = new Map<string, number[]>();
+const retireLost = (key: string) => {
+  const ids = LOST_NOTICES.get(key);
+  if (!ids) return;
+  LOST_NOTICES.delete(key);
+  for (const id of ids) dismissToast(id);
+};
 
 /** The header row's key among the grid's rows. */
 const HEAD = '';
@@ -206,7 +217,11 @@ export function EntryTable({
     const said = why ? `${what}: ${why}` : `${what}.`;
     // Words typed are offered back to copy, as any field's going away offers them (a live session ending keeps them too).
     const typed = ed.editor !== 'select' && ed.editor !== 'status' && ed.editor !== 'boolean' && ed.value.trim();
-    toast(said, 'error', typed ? copyTextAction(ed.value, `Edit ${ed.label} of ${title}`) : undefined);
+    const key = savingKey(collectionId, ed.entryId, ed.column);
+    LOST_NOTICES.set(key, [
+      ...(LOST_NOTICES.get(key) ?? []),
+      toastWithId(said, 'error', typed ? copyTextAction(ed.value, `Edit ${ed.label} of ${title}`) : undefined)
+    ]);
     // Saving the project or leaving it meanwhile: it hears so, rather than saying all is saved or leaving without asking.
     if (isSettling()) reportRefused(said);
   };
@@ -341,9 +356,11 @@ export function EntryTable({
     // Publishing refused for any reason is tried again only by the author choosing to (never a blur or a project save),
     // so it is asked about again as it is then.
     const publishing = column === 'status' && input === 'published';
-    const p = trySave(entryId, column, input, expected, wanted, ask).then((r) =>
-      publishing && !r.done && r.reason ? { ...r, ask: true } : r
-    );
+    const p = trySave(entryId, column, input, expected, wanted, ask).then((r) => {
+      // The cell now holds what the author gave it: a notice that an earlier change to it wasn't saved no longer holds.
+      if (r.done) retireLost(at);
+      return publishing && !r.done && r.reason ? { ...r, ask: true } : r;
+    });
     void p
       .finally(() => {
         SAVING.delete(at);
