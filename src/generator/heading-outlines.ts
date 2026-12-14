@@ -299,7 +299,7 @@ function headingsIn(
     }
     if (sizes.length < SIZES.length) h.sizes = [...sizes];
     // Shown through a design's slot: the design around the slot may hide it at sizes the page cannot read.
-    if (listed || !known || scope.slots?.length) h.sizesUnsure = true;
+    if (listed || !known || scope.slots?.length || scope.shownIn) h.sizesUnsure = true;
     // Slot content a design shows inside a list renders once per item; a code component's is taken as shown once.
     if (scope.multiple && !scope.codeSlot) h.repeated = true;
     for (const slot of scope.slots ?? []) {

@@ -1295,6 +1295,11 @@ describe('headings as the generated site renders them', () => {
       ['Q', false, null]
     ]);
     expect(viaSlot[1].onlyTitleAt).toEqual(['phone']);
+    // The warning still names the possible overlap, and never asks for a heading to be hidden: Q may be the phone's only title.
+    const [slotWarning] = headingWarnings(s);
+    expect(slotWarning.code).toBe('HEADING_MULTIPLE_H1');
+    expect(slotWarning.message).toContain('Check in Preview which heading titles the page on phone');
+    expect(slotWarning.message).not.toMatch(/\bhide\b/i);
   });
 
   it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {

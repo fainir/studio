@@ -2848,7 +2848,7 @@ function outlineDiagnostics(
       out.push({
         severity: 'warning',
         code: 'HEADING_MULTIPLE_H1',
-        message: `${label}: ${lead}, so screen readers announce more than one page title there. Keep one Heading 1 shown at each size: make the others Heading 2 where that leaves every size a title, or hide them ${at}, unless they are meant to be titles.`,
+        message: `${label}: ${lead}, so screen readers announce more than one page title there. Check in Preview which heading titles the page ${at}, and make the others Heading 2 where that leaves every size a title, unless they are meant to be titles.`,
         owner,
         nodeId: flagged.nodeId
       });
