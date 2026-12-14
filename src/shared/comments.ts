@@ -13,6 +13,7 @@
 import type { CollectionComments, CollectionDoc, ProjectState } from './types';
 import { hasDetailPages } from './collections';
 import { CUSDIS_COMMENTS } from './comments-cusdis';
+import { REMARK42_COMMENTS } from './comments-remark42';
 import { BLOCKED_PORTS } from './public-url';
 import { hostRefusal } from './remote-url';
 
@@ -107,7 +108,7 @@ export const COMMENT_VALUE_MAX = 300;
 const ADAPTER_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 /** The providers SiteOrigin Studio offers. Each lands as its own adapter (#5798 to #5802). */
-const COMMENT_ADAPTERS: readonly CommentAdapter[] = [CUSDIS_COMMENTS];
+const COMMENT_ADAPTERS: readonly CommentAdapter[] = [CUSDIS_COMMENTS, REMARK42_COMMENTS];
 
 const adapters: CommentAdapter[] = [...COMMENT_ADAPTERS];
 
