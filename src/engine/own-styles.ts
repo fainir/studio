@@ -287,6 +287,22 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
  * The values a set of rules keeps, in words, custom values first since a change to Site styles passes them by: "2 custom
  * values and 1 site style", "1 site style", "1 starting style taken away".
  */
+/**
+ * The Elements with their own styles list's explanation (#5903), naming only the kinds of row it holds: a chosen
+ * site style follows changes to that style, a custom value stays fixed, a starting style taken away stays off.
+ */
+export function ownStylesIntro(rules: readonly OwnStyleRule[]): string {
+  const has = (...s: OwnStyleSource[]) => rules.some((r) => s.includes(r.source));
+  return [
+    has('token', 'prop') ? 'A chosen site style follows changes to that style.' : '',
+    has('custom') ? 'A custom value stays fixed when site styles change.' : '',
+    has('removed') ? 'A starting style taken away stays off.' : '',
+    rules.length ? 'Open an element to reset it.' : ''
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 export function ownStylesWords(rules: readonly OwnStyleRule[]): string {
   const custom = rules.filter((r) => r.source === 'custom').length;
   const site = rules.filter((r) => r.source === 'token' || r.source === 'prop').length;

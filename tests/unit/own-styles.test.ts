@@ -9,7 +9,7 @@ import type { InstanceNode, ProjectState, TextNode } from '@shared/types';
 import { DEF, cards, project } from './fixtures/own-styles';
 import { createStarterState } from '@catalogue/starters';
 import { listThemes } from '@catalogue/index';
-import { changedFromDesign, hasOwnStyles, nodeOwnStyles, ownStyleChanges, ownStylesWords } from '@engine/own-styles';
+import { changedFromDesign, hasOwnStyles, nodeOwnStyles, ownStyleChanges, ownStylesIntro, ownStylesWords } from '@engine/own-styles';
 
 describe('ownStyleChanges', () => {
   it('lists each element, part and single item that keeps its own values, telling site styles from custom values', () => {
@@ -110,6 +110,20 @@ describe('ownStyleChanges', () => {
       ownerLabel: 'Posts layout',
       nodeId: 'n_t'
     });
+  });
+});
+
+describe('ownStylesIntro (#5903)', () => {
+  const r = (source: 'token' | 'prop' | 'custom' | 'removed') => ({ key: 'base' as const, prop: 'color', source });
+  it('says site styles follow and custom values stay fixed, naming only the kinds listed', () => {
+    const mixed = ownStylesIntro([r('token'), r('custom')]);
+    expect(mixed).toBe(
+      'A chosen site style follows changes to that style. A custom value stays fixed when site styles change. Open an element to reset it.'
+    );
+    expect(mixed).not.toMatch(/These keep their values/);
+    expect(ownStylesIntro([r('token'), r('prop')])).toBe('A chosen site style follows changes to that style. Open an element to reset it.');
+    expect(ownStylesIntro([r('custom')])).toBe('A custom value stays fixed when site styles change. Open an element to reset it.');
+    expect(ownStylesIntro([r('removed')])).toBe('A starting style taken away stays off. Open an element to reset it.');
   });
 });
 
