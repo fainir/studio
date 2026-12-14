@@ -1,7 +1,7 @@
 /** Redirect operations (`redirect.*`). */
 import type { Collection, ProjectState, SiteRedirect } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { normalizeRoute, normalizeFileAddress } from '@shared/routes';
+import { normalizeOldAddress } from '@shared/routes';
 import { publicUrl } from '@shared/public-url';
 import { siteEntries, findEntry, collectionRouteOwner, archiveFolders, archiveRouteOwner } from '@shared/collections';
 import {
@@ -13,7 +13,9 @@ import {
   resolveRedirects,
   loopText,
   redirectSourceProblem,
+  destinationPath,
   libraryFileAt,
+  oldAddressNamed,
   redirectRecord,
   redirectTargetKey,
   AT_OLD_ADDRESS
@@ -39,30 +41,27 @@ import { appendRedirect, dropAddress, isAddressKey, keptPublishedAt, own, redire
 // ---------------------------------------------------------------------------
 
 /**
- * An address the author typed for a redirect, as routes are kept ("/Old Services" is "/old-services/"). Only a path
- * of this site: never another site's ("//host/", "https://"), a query, a section or a backslash, which would name
- * somewhere else once written as a route. A destination's query and section are split off first (redirectTarget).
+ * An address the author typed for a redirect. Only a path of this site: never another site's ("//host/", "https://"), a
+ * query, a section or a backslash, which would name somewhere else once kept. A destination's query and section are split
+ * off first (redirectTarget). `details` go with a refusal.
  */
-function typedSitePath(input: string, what: string, opts: { oldAddress?: boolean } = {}): string {
+function typedSitePath(input: string, what: string, details?: typeof AT_OLD_ADDRESS): string {
   const text = input.trim();
-  const details = opts.oldAddress ? AT_OLD_ADDRESS : undefined;
   if (!text.startsWith('/') || text.startsWith('//'))
     fail(`${what} must be an address of this site starting with "/", such as /old-services/.`, details);
   if (/[?#]/.test(text))
     fail(`${what} cannot hold a query (“?”) or a section (“#”): write only the path, such as /old-services/.`, details);
   if (/\\|%2f|%5c/i.test(text))
     fail(`${what} cannot hold a backslash, or a “/” written as an escape. Separate its parts with “/”.`, details);
-  return normalizeRoute(text, opts);
+  return text;
 }
 
-/**
- * The old address the author typed for a redirect: as typedSitePath, but with no letter spelled out (see
- * normalizeRoute). A file's ("/s/Brochure.pdf") is kept as typed (see normalizeFileAddress).
- */
-function typedOldPath(input: string): string {
-  const route = typedSitePath(input, 'The old address', { oldAddress: true });
-  return normalizeFileAddress(input) ?? route;
-}
+/** The old address the author typed for a redirect, spelled as its visitors ask for it (see normalizeOldAddress). */
+const typedOldPath = (input: string): string => normalizeOldAddress(typedSitePath(input, 'The old address', AT_OLD_ADDRESS));
+
+/** What a refusal adds when the address is taken only in other capitals than those typed (`from`). */
+const inOtherCapitals = (from: string, taken: string): string =>
+  from === taken ? '' : ` Some hosts read ${from} and ${taken} as one address, so the website can’t keep both.`;
 
 /** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry or address. */
 function redirectTarget(
@@ -105,11 +104,13 @@ function redirectTarget(
     fail(`${typed}: Another site’s address must start with https://, such as https://shop.example.com/.`);
   const { path, query, hash } = splitRedirectTarget(typed);
   // The site's feed is a file, kept as it is spelled rather than as a page's folder (#3660).
-  const route = path.toLowerCase() === RSS_HREF ? RSS_HREF : typedSitePath(path, 'Where it goes');
+  const route =
+    path.toLowerCase() === RSS_HREF ? RSS_HREF : destinationPath(state.site.redirects, typedSitePath(path, 'Where it goes'), from);
   const to = route + query + hash;
   const err = redirectTargetProblem(to);
   if (err) fail(`${to}: ${err}`);
-  if (route.toLowerCase() === from.toLowerCase()) fail(`${from} cannot send visitors to itself. Choose another address.`);
+  if (route.toLowerCase() === from.toLowerCase() || oldAddressNamed(path) === from)
+    fail(`${from} cannot send visitors to itself. Choose another address.`);
   return { to };
 }
 
@@ -257,7 +258,11 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   const err = redirectSourceProblem(from);
   if (err) fail(`${from}: ${err}`, AT_OLD_ADDRESS);
   const page = Object.values(state.pages).find((p) => p.route.toLowerCase() === from.toLowerCase());
-  if (page) fail(`${from} is the address of the page “${page.title}”. Move the page first, or choose another address.`, AT_OLD_ADDRESS);
+  if (page)
+    fail(
+      `${page.route} is the address of the page “${page.title}”.${inOtherCapitals(from, page.route)} Move the page first, or choose another address.`,
+      AT_OLD_ADDRESS
+    );
   const owner = collectionRouteOwner(state, from);
   // Imported category aliases within their own archive folder can use paths the collection never generates, and an
   // imported author's old address can sit in its author folder (#4333): an author's archive there takes it back.
@@ -274,14 +279,17 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     !ownedAlias && owner?.kind === 'collection' && (op.archiveOf === undefined || op.archiveOf === owner.collectionId)
       ? vacantArchiveAddress(state, owner.collectionId, from)
       : undefined;
-  if (owner && !ownedAlias && !vacant) fail(`${from} is the address of ${owner.label}. Choose another address.`, AT_OLD_ADDRESS);
+  if (owner && !ownedAlias && !vacant)
+    fail(`${owner.route} is the address of ${owner.label}.${inOtherCapitals(from, owner.route)} Choose another address.`, AT_OLD_ADDRESS);
   // One in the author folder leads out of it, or to the first page of an author's archive where no chain of old
   // addresses comes back round (below), so none can loop once the collection's author pages are off.
   const authorAlias = owner?.kind === 'collection' && typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null;
   const asset = libraryFileAt(state, from);
   if (asset) fail(`${from} is the address of “${asset.name}” in Assets. Choose another address.`, AT_OLD_ADDRESS);
-  if (redirectIndex(state, from) >= 0 || keptPublishedAt(state, from))
-    fail(`${from} already sends visitors on. Change where it goes instead.`, AT_OLD_ADDRESS);
+  const at = redirectIndex(state, from);
+  const kept = at >= 0 ? state.site.redirects![at].from : keptPublishedAt(state, from)?.from;
+  if (kept !== undefined)
+    fail(`${kept} already sends visitors on.${inOtherCapitals(from, kept)} Change where it goes instead.`, AT_OLD_ADDRESS);
   const target = redirectTarget(state, op, from);
   // No page or entry can be chosen there, so only for an address typed is it about where it goes (#5964).
   if (vacant && !leadsToArchiveOf(state, vacant.collectionId, from, target.to))

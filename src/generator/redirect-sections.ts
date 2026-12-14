@@ -8,7 +8,7 @@
  */
 import type { PageDoc, ProjectState, SiteRedirect } from '@shared/types';
 import { isExternalRedirect, redirectRecords, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
-import { isFileAddress } from '@shared/routes';
+import { isFolderAddress } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
 import { partsShown } from '@shared/page-shell';
 import { runsOnNode } from '@shared/deploy-target';
@@ -41,11 +41,11 @@ export function sectionId(hash: string): string | null {
 
 /**
  * Whether the website's build follows the link on the page of the redirect at `from`, and so stops on a section its
- * page lacks: a static website's redirect pages are prerendered and followed, but a file's old address has no page
- * (the host's rules send it on), and a Node.js server answers every old address as it is asked for.
+ * page lacks: a static website's redirect pages are prerendered and followed, but an old address without one (see
+ * redirectPages) is sent on by the host's rules, and a Node.js server answers every old address as it is asked for.
  */
 export const buildFollowsRedirect = (state: Pick<ProjectState, 'site'>, from: string): boolean =>
-  !isFileAddress(from) && !runsOnNode(state.site);
+  isFolderAddress(from) && !runsOnNode(state.site);
 
 /** IDs every page has: the main landmark (`main`) and `top`, which the build takes for the top of the page. */
 const LAYOUT_IDS = ['main', 'top'];

@@ -218,8 +218,9 @@ function decodeSegment(segment: string): string {
  * ("_app") is never quietly turned into an ordinary one, a full-width slash never becomes a folder, and a segment of
  * accents alone stays one.
  *
- * With `oldAddress`, an address another site or an earlier version of this one answered at: the letters of PLAIN_LETTERS
- * stay, so validation refuses it, where spelling them out would keep an address nobody asks for.
+ * With `oldAddress`, an address a posts import reads from another site: the letters of PLAIN_LETTERS stay, so validation
+ * refuses it, where spelling them out would keep an address nobody asks for. One an author types for a redirect is kept
+ * as it is instead (normalizeOldAddress).
  */
 export function normalizeRoute(input: string, opts: { oldAddress?: boolean } = {}): string {
   const parts = input
@@ -276,12 +277,58 @@ export function validateRoute(route: string): string | null {
     const err = validateSegment(seg);
     if (err) return err;
   }
+  return reservedProblem(segments);
+}
+
+/** Why an address with these parts is the website's own, or null. */
+function reservedProblem(segments: string[]): string | null {
+  const first = segments[0].toLowerCase();
   // Only the address itself: deeper ones ("/index/old/") are folders beside the two files.
-  if (segments.length === 1 && ROOT_FILES.has(segments[0]))
-    return `The address "/${segments[0]}/" is kept for the website’s own files. Choose another.`;
-  if (RESERVED.has(segments[0]) || segments[0].startsWith('_'))
-    return `The address "/${segments[0]}/" is kept for the website’s own files. Choose another.`;
-  return null;
+  const own = (segments.length === 1 && ROOT_FILES.has(first)) || RESERVED.has(first) || first.startsWith('_');
+  return own ? `The address "/${segments[0]}/" is kept for the website’s own files. Choose another.` : null;
+}
+
+/**
+ * The old address of a page or a file as someone may type or paste it, as the site keeps it: what a visitor's bookmark
+ * asks for, which the author can't rename (#5965). Only the browser's escapes are decoded and a page's final slash
+ * added ("/été-au-port", "/boulangerie%20maison/"): its accents, spaces, capitals and letters stay as they are, where a
+ * new page's address is spelled anew (normalizeRoute). Anything it cannot hold is left for oldPageAddressProblem to refuse.
+ */
+export function normalizeOldAddress(input: string): string {
+  const file = normalizeFileAddress(input);
+  if (file !== null) return file;
+  const path = input.trim().replace(/^\/+|\/+$/g, '');
+  return path ? `/${path.split('/').map(decodeSegment).join('/')}/` : '/';
+}
+
+/**
+ * Why a page's old address can't be kept working, or null: a "/" at each end, and parts of letters and digits of any
+ * script, spaces, hyphens, underscores and tildes, each as long as a page's can be. Any valid route is one.
+ */
+export function oldPageAddressProblem(address: string): string | null {
+  if (!address.startsWith('/') || !address.endsWith('/')) return 'An address must start and end with "/".';
+  const segments = address.slice(1, -1).split('/');
+  for (const seg of segments) {
+    if (!seg) return 'An old address cannot have an empty part between two slashes.';
+    if (isDeviceName(seg))
+      return `"${seg}" can’t be part of an old address: Windows keeps the name for a device, so the website couldn’t be built there.`;
+    if (!/^(?! )[\p{L}\p{M}\p{Nd} _~-]+(?<! )$/u.test(seg))
+      return `"${seg}" can’t be part of an old address: use only letters, numbers, spaces, hyphens, underscores and tildes.`;
+    if (pointCount(seg) > SEGMENT_CHARS || utf8Bytes(seg) > SEGMENT_BYTES)
+      return 'Each part of an old address can be at most 60 characters, and fewer in scripts whose letters take more room.';
+  }
+  return reservedProblem(segments);
+}
+
+/**
+ * Whether a page's old address is spelled as no other address is once a disk has folded it: composed, in lowercase, and
+ * with no letter such a disk reads as another ("ß" is "ss" to macOS, "ſ" is "s"). Every page's address is. Only one of
+ * these gets a folder in the project and the website: a folder spelled any other way ("/Blog/old/") could be merged with
+ * a page's ("/blog/"), so such an address is sent on as a file's is, with no page of its own.
+ */
+export function isFolderAddress(address: string): boolean {
+  // Composed again at the end: a capital some letters are read through has no composed form of its own ("ΐ").
+  return !isFileAddress(address) && address.normalize('NFC').toLowerCase().toUpperCase().toLowerCase().normalize('NFC') === address;
 }
 
 /** A last part that names a file: a name, a dot, and an extension of up to ten letters and digits, a letter among them. */

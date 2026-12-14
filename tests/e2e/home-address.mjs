@@ -2,10 +2,11 @@
 // through the Pages menu and its confirmation, and the site is exported again. An old bookmark to /about/ from the
 // first export is then visited in a browser, with and without JavaScript, and must still reach About. The
 // confirmation must name both address changes and the header and footer links to review, and custom menu labels
-// and unrelated links must survive.
+// and unrelated links must survive. Old addresses of another website, with accents, spaces and capitals, are added in
+// Site settings too, and their bookmarks followed the same way on the second export (#5965).
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, isAbsolute, join, normalize, relative } from 'node:path';
 import { createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
 
@@ -194,6 +195,37 @@ try {
   assert.equal(state.pages[formerHome].route, '/home/');
   assert.deepEqual(state.site.redirects, [{ from: '/about/', pageId: about }]);
 
+  step('old addresses of another website are added as its visitors have them (#5965)');
+  const contactPage = pageBy(state, 'Contact').id;
+  await win.locator('.rail [data-rail="site"]').click();
+  await win.getByRole('button', { name: /^Redirects/ }).click();
+  const redirects = win.locator('[data-section="site-redirects"]');
+  await redirects.waitFor();
+  /** Each as the old website's address bar has it, with the address the site keeps. The last is Contact's own, with an accent. */
+  const OLD = [
+    ['https://old.example/%C3%A9t%C3%A9-au-port/', '/été-au-port/'],
+    ['https://old.example/boulangerie%20maison/', '/boulangerie maison/'],
+    ['/cont%C3%A1ct/', '/contáct/'],
+    ['/Vieille-Page/', '/Vieille-Page/']
+  ];
+  for (const [typed, kept] of OLD) {
+    await redirects.getByRole('button', { name: 'Add redirect' }).click();
+    const form = redirects.getByRole('form', { name: 'New redirect' });
+    await form.getByRole('textbox', { name: 'Old address' }).fill(typed);
+    await form.getByRole('radio', { name: 'A page' }).check();
+    await form.getByRole('combobox', { name: 'Page' }).selectOption(contactPage);
+    await form.getByRole('button', { name: 'Add redirect' }).click();
+    await win.getByText(`Added a redirect from ${kept}.`).first().waitFor();
+    await form.waitFor({ state: 'detached' });
+    await redirects.locator(`[data-from="${kept}"]`).waitFor();
+  }
+  state = (await snapshot()).state;
+  assert.deepEqual(
+    state.site.redirects,
+    [{ from: '/about/', pageId: about }, ...OLD.map(([, from]) => ({ from, custom: true, pageId: contactPage }))],
+    'each is kept as the old website had it'
+  );
+
   step('second export: the old bookmark still reaches About, with and without JavaScript');
   const second = await withTimeout(
     win.evaluate(() => window.builder.project.exportStatic()),
@@ -228,6 +260,28 @@ try {
   const moved = await visit(`${ORIGIN}/studio/home/`);
   assert.equal(new URL(moved.finalUrl).pathname, '/studio/home/');
   assert.equal(moved.heading, HOME_HEADING, 'the previous home page is at /studio/home/');
+
+  step('a bookmark of the other website reaches its page at its own address, with and without JavaScript (#5965)');
+  for (const bookmarked of ['%C3%A9t%C3%A9-au-port', 'boulangerie%20maison', 'cont%C3%A1ct']) {
+    const url = `${ORIGIN}/studio/${bookmarked}/`;
+    assert.equal((await fetch(url, { redirect: 'manual' })).status, 200, `${bookmarked} has a page in the export`);
+    for (const javascript of [true, false]) {
+      const landed = await visit(url, { javascript });
+      assert.equal(new URL(landed.finalUrl).pathname, '/studio/contact/', `${bookmarked} reaches Contact (ended at ${landed.finalUrl})`);
+    }
+  }
+  // Never at the address a new page of that name would get, which no visitor of the old website has.
+  for (const respelled of ['ete-au-port', 'boulangerie-maison', 'vieille-page'])
+    assert.equal((await fetch(`${ORIGIN}/studio/${respelled}/`)).status, 404, `nothing is at ${respelled}`);
+  const hostRules = readFileSync(join(second.path, '_redirects'), 'utf8');
+  for (const asked of ['%C3%A9t%C3%A9-au-port', 'boulangerie%20maison', 'cont%C3%A1ct', 'Vieille-Page'])
+    assert.ok(hostRules.includes(`\n/studio/${asked}/ /studio/contact/ 301\n`), `the host's rule asks for ${asked}`);
+  // One with capitals is the host's rules' alone: a folder of that name could be merged with a page's.
+  assert.deepEqual(
+    readdirSync(second.path).filter((name) => /vieille/i.test(name)),
+    [],
+    'an address with capitals has no page'
+  );
 
   step('menu labels and unrelated links survive');
   const links = Object.fromEntries(after.header);

@@ -56,7 +56,16 @@ import {
 import { archivePathTail, archiveRoute, authorArchiveRoute, authorArchiveTail, collectionIndexRoutes } from '@shared/archives';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isCalendarDate, todayDate } from '@shared/dates';
-import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment, isFileAddress } from '@shared/routes';
+import {
+  addressSlug,
+  normalizeOldAddress,
+  normalizeRoute,
+  numberedSlug,
+  slugify,
+  validateRoute,
+  validateSegment,
+  isFileAddress
+} from '@shared/routes';
 import {
   cleanBlocks,
   isImageBlock,
@@ -582,10 +591,15 @@ export function pageAddress(at: string | null): string | null {
   return at !== null && isFileAddress(at) && /\.html?$/i.test(at) ? normalizeRoute(at.replace(/\.html?$/i, '/')) : at;
 }
 
-/** The website's own route for an old address, as routes spell it, or null for one outside `mount`. */
+/**
+ * The website's own route for an old address, as routes spell it, or null for one outside `mount`. One that differs from
+ * a route only by its capitals stays as the old site had it, which is what its visitors ask for (#5965).
+ */
 function websiteRoute(mount: string, path: string): string | null {
   const at = onWebsite(mount, path);
-  return at === null ? null : normalizeRoute(at, { oldAddress: true });
+  if (at === null) return null;
+  const route = normalizeRoute(at, { oldAddress: true });
+  return lower(route) === lower(at) ? at : route;
 }
 
 /** Why an old address outside the folder the website is published in can't keep working. */
@@ -2704,7 +2718,8 @@ export function planPostImport(
     // categories' feeds have nothing to go to, since the website has none.
     if (withPosts && !target) {
       const address = `${home}/feed/`;
-      const from = websiteRoute(mount, address);
+      const at = onWebsite(mount, address);
+      const from = at === null ? null : normalizeOldAddress(at);
       const k = from === null ? '' : lower(from);
       const was = from === null ? undefined : kept.get(k);
       // Followed through any other old addresses it leads on through, as the website follows them.

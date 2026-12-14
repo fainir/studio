@@ -2372,14 +2372,17 @@ export function spelledExactly(root: string, file: string): boolean {
 }
 
 /**
- * The file a website has at a file's old address (isFileAddress), under one of the folders `roots` it is served from,
- * or null: the address itself, or an index.html in a folder of that name. Spelled exactly, as hosts and adapter-node
- * match it. It would answer in place of the redirect.
+ * The file a website has at an old address with no page of its own (a file's, or one with capitals: see redirectPages),
+ * under one of the folders `roots` it is served from, or null: the address itself, an index.html in a folder of that
+ * name, or a page's as `route.html`. Spelled exactly, as hosts and adapter-node match it. It would answer in place of
+ * the redirect.
  */
 export function fileAtAddress(roots: readonly string[], address: string): string | null {
   return (
     roots.flatMap((root) =>
-      [join(root, address), join(root, address, 'index.html')].filter((f) => isPlainFile(f) && spelledExactly(root, f))
+      [isFileAddress(address) ? join(root, address) : join(root, `${address.slice(0, -1)}.html`), join(root, address, 'index.html')].filter(
+        (f) => isPlainFile(f) && spelledExactly(root, f)
+      )
     )[0] ?? null
   );
 }
@@ -2412,11 +2415,12 @@ export function withheldStaticFiles(
 export function withheldRoutes(state: ProjectState, live: ProjectState): Array<{ route: string; draft: string; answered?: true }> {
   if (live === state) return [];
   const kept = new Set(liveRedirects(live).map((r) => r.from.toLowerCase()));
+  const keptPages = redirectPages(live).map((r) => r.from.toLowerCase());
   const shown = new Set(siteEntries(live).map((e) => e.route.toLowerCase()));
   // A collection's archive page shows at a draft's address made before archive pages: its own page there is the
   // archive's, so only another file at that address (a copy of the draft as route.html) would publish the draft.
   // So does the page of an old address kept at a draft page's address, sending visitors on until it is published (#1363).
-  const answered = new Set([...archivePages(live).map((p) => p.route.toLowerCase()), ...kept]);
+  const answered = new Set([...archivePages(live).map((p) => p.route.toLowerCase()), ...keptPages]);
   const routes: Array<{ route: string; draft: string }> = [
     ...Object.values(state.pages)
       .filter((p) => !Object.hasOwn(live.pages, p.id))
@@ -3411,7 +3415,7 @@ On a site with Home in more than one language, the page reads in the language of
 
 ### Redirects
 
-When the site keeps old addresses (of pages that have moved, say), each gets a page of its own that sends visitors on. Those pages work on any static host, but answer as pages that are there (HTTP 200). Rules for the host give a permanent redirect (HTTP 301), or a temporary one (302), instead. Where a redirect names a query of its own, it takes the place of the old link's on Cloudflare Pages and Netlify; check what another host does with the old link's query once the website is there. An old address of a file (such as \`/about.html\` or \`/brochure.pdf\`) has no page: only the host's rules send visitors on from it. A site with no old addresses has no redirect rules, so there is nothing more to set up.
+When the site keeps old addresses (of pages that have moved, say), each gets a page of its own that sends visitors on. Those pages work on any static host, but answer as pages that are there (HTTP 200). Rules for the host give a permanent redirect (HTTP 301), or a temporary one (302), instead. Where a redirect names a query of its own, it takes the place of the old link's on Cloudflare Pages and Netlify; check what another host does with the old link's query once the website is there. An old address of a file (such as \`/about.html\` or \`/brochure.pdf\`), or one with capitals in it (\`/About-Us/\`), has no page: only the host's rules send visitors on from it. A site with no old addresses has no redirect rules, so there is nothing more to set up.
 
 ${README_REDIRECTS}
 
@@ -3689,7 +3693,8 @@ function missingSectionLine(line: string): { id: string; path: string } | null {
   const plain = MISSING_SECTION[1].exec(line);
   return plain ? { id: plain[2], path: plain[3] } : null;
 }
-const REFERRER_LINE = /^\s*-\s+(\S+)\s*$/;
+// A page's address there can hold a space (an old address "/a b/").
+const REFERRER_LINE = /^\s*-\s+(\S(?:.*\S)?)\s*$/;
 
 /**
  * A build stopped by redirects that send visitors to a section their page does not have (#5729): the redirects whose

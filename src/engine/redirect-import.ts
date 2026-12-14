@@ -8,7 +8,15 @@ import type { ProjectState, SiteRedirect } from '@shared/types';
 import { validateOperation, type Op } from '@shared/ops';
 import type { ImportLine } from '@shared/redirect-import';
 import { isDraftEntry, isScheduledEntry, siteEntries } from '@shared/collections';
-import { oldAddressPath, pastedDestination, redirectRecords, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
+import {
+  oldAddressNamed,
+  oldAddressPath,
+  pastedDestination,
+  redirectRecords,
+  resolveRedirects,
+  splitRedirectTarget
+} from '@shared/redirects';
+import { normalizeOldAddress } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
 import { buildFollowsRedirect, createSectionCheck, sectionNamer } from '@generator/redirect-sections';
 import { redirectAdd } from './apply-redirects';
@@ -32,12 +40,41 @@ export type ImportSection = { missing: boolean; stops?: boolean; text: string };
 
 export interface RedirectImportPlan {
   rows: ImportRow[];
-  /** The redirects to add, in the paste's order: one per line that can be added. */
+  /** The redirects to add, one per line that can be added, in the order they go in (importOrder). */
   ops: Op<'redirect.add'>[];
 }
 
 /** The longest an old address or a destination may be, as the operation takes it. */
 const LONGEST = 2000;
+
+/**
+ * `lines` in the order they go in: the paste's, but one that goes on through an old address a later line adds, which no
+ * page could have ("/été/"), comes after that line, since its address is only kept as that one once it is there
+ * (destinationPath).
+ */
+function importOrder(state: ProjectState, lines: readonly ImportLine[]): ImportLine[] {
+  const lineOf = new Map<string, number>();
+  lines.forEach((l, i) => {
+    if (l.problem !== undefined) return;
+    const from = normalizeOldAddress(oldAddressPath(state.site, l.from));
+    if (!lineOf.has(from)) lineOf.set(from, i);
+  });
+  const waitsFor = (l: ImportLine): number | undefined => {
+    const old = l.problem === undefined ? oldAddressNamed(splitRedirectTarget(pastedDestination(state.site, l.to)).path) : null;
+    return old === null ? undefined : lineOf.get(old);
+  };
+  const order: ImportLine[] = [];
+  const placed = new Set<number>();
+  lines.forEach((_, i) => {
+    const chain: ImportLine[] = [];
+    for (let at: number | undefined = i; at !== undefined && !placed.has(at); at = waitsFor(lines[at])) {
+      placed.add(at);
+      chain.push(lines[at]);
+    }
+    order.push(...chain.reverse());
+  });
+  return order;
+}
 
 /**
  * Checks `lines` against `state`, one at a time: a generator that yields after each line, so a long paste can be
@@ -57,7 +94,7 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
   );
   const rows: ImportRow[] = [];
   const ops: Op<'redirect.add'>[] = [];
-  for (const l of lines) {
+  for (const l of importOrder(state, lines)) {
     const at = { line: l.line, text: l.text };
     if (l.problem !== undefined) {
       rows.push({ ...at, problem: l.problem });
@@ -107,6 +144,8 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
     }
     yield;
   }
+  // Told in the paste's order, whichever went in first.
+  rows.sort((a, b) => a.line - b.line);
   // What the website will make of the lines added, once all of them are there: a later line can give an earlier one
   // the address it leads to.
   if (ops.length) {

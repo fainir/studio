@@ -378,6 +378,54 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       [state, problems] as const
     );
 
+  it('takes an old address as its visitors have it, and says what is wrong with one under it (#5965)', async () => {
+    const about = Object.values(before.pages).find((p) => p.title === 'About')!.id;
+    await show(applyOperations(before, [{ type: 'redirect.add', from: '/Agenda/', pageId: about }]).state);
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    const form = page.getByRole('form', { name: 'New redirect' });
+    const from = form.getByRole('textbox', { name: 'Old address' });
+    const add = form.getByRole('button', { name: 'Add redirect' });
+    await form.getByRole('combobox', { name: 'Page' }).selectOption(about);
+    // One kept in other capitals is named, with the way to change it.
+    await from.fill('/agenda');
+    await add.click();
+    expect(await form.locator('.field-error').allInnerTexts()).toEqual([
+      '/Agenda/ already has a redirect, and some hosts read the two addresses as one. Change that one'
+    ]);
+    // A whole address shows as the path it keeps, read as the old site's visitors read it.
+    await from.fill('https://old.example.com/boulangerie%20maison/');
+    await from.blur();
+    expect(await from.inputValue()).toBe('/boulangerie maison/');
+    await add.click();
+    await expect.poll(saves).toBe(1);
+    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([
+      { type: 'redirect.add', from: '/boulangerie maison/', pageId: about }
+    ]);
+    // What the address itself can't be is said at it, not at where it goes.
+    const message = '/boulangerie maison/: The address "/boulangerie maison/" is kept for the website’s own files. Choose another.';
+    await page.evaluate(
+      `window.saves.shift().resolve({ ok: false, error: { code: 'OPERATION_FAILED', message: ${JSON.stringify(message)} } })`
+    );
+    await expect.poll(() => from.getAttribute('aria-invalid')).toBe('true');
+    expect(await form.locator('.field-error').allInnerTexts()).toEqual([message]);
+  });
+
+  it('warns of a destination as it will be kept: a page’s address, or an old one by its own spelling (#5965)', async () => {
+    const about = Object.values(before.pages).find((p) => p.title === 'About')!.id;
+    await show(applyOperations(before, [{ type: 'redirect.add', from: '/été/', pageId: about }]).state);
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    const form = page.getByRole('form', { name: 'New redirect' });
+    await form.getByRole('textbox', { name: 'Old address' }).fill('/start/');
+    await form.getByRole('radio', { name: 'An address' }).check();
+    const to = form.getByRole('textbox', { name: 'Address', exact: true });
+    await to.fill('/Nulle Part');
+    await expect.poll(() => form.innerText()).toContain('/nulle-part/');
+    for (const there of ['/About', '/%C3%A9t%C3%A9/']) {
+      await to.fill(there);
+      await expect.poll(() => form.innerText(), there).not.toMatch(/nulle-part|nothing at/i);
+    }
+  });
+
   it('imports the lines it can in one save, and says why the others are left out (#4551)', async () => {
     const about = Object.values(before.pages).find((p) => p.title === 'About')!;
     await page.getByRole('button', { name: 'Import redirects' }).click();

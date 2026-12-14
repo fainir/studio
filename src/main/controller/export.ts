@@ -47,7 +47,7 @@ import type {
 import type { ProjectState, PublishedDoc } from '@shared/types';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { installedThemeNote, installedThemeRequirement } from '@catalogue/index';
-import { isFileAddress, routeUrl, slugify } from '@shared/routes';
+import { isFileAddress, isFolderAddress, routeUrl, slugify } from '@shared/routes';
 import { PAGE_PASSWORD_MISSING, PAGE_PASSWORD_MISSING_PUBLISH, protectedRoutes } from '@shared/route-protection';
 import { todayDate } from '@shared/dates';
 import { exportDay, onExportDay } from '../export-day';
@@ -2866,12 +2866,12 @@ export class ExportCoordinator {
       if ((await pageAtFile(file)).markup)
         return { ok: false, message: `Editor-only markup was found in ${route}. Export aborted.`, warnings: warnings() };
     }
-    // Old addresses kept working are pages of their own on a static host: each must be there to send visitors on. A
+    // Old addresses kept working are pages of their own on a static host (redirectPages): each must be there to send visitors on. A
     // Node.js server answers each with a permanent redirect instead (generateRedirectModule), which a prerendered
     // page there would take the place of; the server's own answer is checked once it runs (openBuiltPages).
     for (const { from, temporary } of liveRedirects(live)) {
-      // A file's old address has no page: nothing may be there, or it would answer in place of the redirect.
-      if (isFileAddress(from)) {
+      // A file's old address, or one with capitals, has no page: nothing may be there, or it would answer in place of the redirect.
+      if (!isFolderAddress(from)) {
         if (fileAtAddress(publicRoots, from))
           return {
             ok: false,

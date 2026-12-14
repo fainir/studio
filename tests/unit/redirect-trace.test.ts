@@ -34,8 +34,8 @@ describe('traceRedirect', () => {
       { type: 'redirect.add', from: '/b/', to: '/c/?v=2', temporary: true },
       { type: 'redirect.add', from: '/a/', to: '/b/' }
     );
-    const t = traceRedirect(s, 'https://old.example.com/A?ref=mail#top')!;
-    expect(t.path).toBe('/A/');
+    const t = traceRedirect(s, 'https://old.example.com/a?ref=mail#top')!;
+    expect(t.path).toBe('/a/');
     expect(hops(s, '/a/')).toEqual([
       ['/a/', '/b/', false],
       ['/b/', '/c/?v=2', true],

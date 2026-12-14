@@ -168,7 +168,7 @@ describe('following redirects', () => {
   it('flags an address that is not one the site can have, and never sends visitors there', () => {
     // /BLOG/ names the blog's index only to a case-insensitive file system: as routes spell it, it is not an address.
     const state = withRedirects(run(site(), { type: 'redirect.add', from: '/x/', to: '/' }), [
-      { from: '/old/', to: '/Not Valid/' },
+      { from: '/old/', to: '/not*valid/' },
       { from: '/news/', to: '/BLOG/' },
       { from: '/via/', to: '/news/' }
     ]);
@@ -188,7 +188,7 @@ describe('following redirects', () => {
   it('names the winning redirect’s problem beside a damaged duplicate', () => {
     const state = withRedirects(site(), [
       { from: '/a/', to: '/a/' },
-      { from: '/a/', to: '/bad path/' }
+      { from: '/a/', to: '/bad*path/' }
     ]);
     expect(codes(state)).toEqual([
       ['REDIRECT_PATH_INVALID', 'redirect:/a/'],
@@ -802,11 +802,12 @@ describe('a draft at an old address the website keeps (#1363)', () => {
 });
 
 describe('managing redirects', () => {
-  it('never spells out the letters of an old address, which would keep one nobody asks for (#2210)', () => {
+  it('never spells out the letters of an old address, which would keep one nobody asks for (#2210, #5965)', () => {
     const s = site();
-    for (const from of ['/œuvres/', encodeURI('/œuvres/'), '/Gefäß/']) {
-      expect(refusal(s, { type: 'redirect.add', from, to: '/contact/' }), from).toMatch(/can’t be part of an address/);
-    }
+    for (const from of ['/œuvres/', encodeURI('/œuvres/'), '/Gefäß/'])
+      expect(run(s, { type: 'redirect.add', from, to: '/contact/' }).site.redirects, from).toEqual([
+        { from: decodeURI(from), custom: true, to: '/contact/' }
+      ]);
     // The old address of the same letters spelled out is another one, which the typed one never names.
     const kept = run(s, { type: 'redirect.add', from: '/oeuvres/', to: '/contact/' });
     expect(refusal(kept, { type: 'redirect.remove', from: '/œuvres/' })).toMatch(/is not an old address/);
@@ -828,7 +829,7 @@ describe('managing redirects', () => {
     expect(s.site.redirects).toEqual([{ from: '/about/', pageId: about.id }]);
     s = run(
       s,
-      { type: 'redirect.add', from: '/Old Services', to: '/contact' },
+      { type: 'redirect.add', from: '/old-services', to: '/contact' },
       { type: 'redirect.add', from: '/old-winter', entryId: 'en_winter' }
     );
     expect(s.site.redirects).toEqual([

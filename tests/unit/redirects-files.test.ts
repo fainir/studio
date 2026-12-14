@@ -140,8 +140,8 @@ describe('a file as an old address', () => {
       to: '/contact/'
     });
     expect(run(kept, { type: 'redirect.remove', from: '/About.html/' }).site.redirects).toBeUndefined();
-    // A route is still spelled as routes are.
-    expect(run(s, { type: 'redirect.add', from: '/Old Services', pageId }).site.redirects![0].from).toBe('/old-services/');
+    // A page's is kept as typed too, with the slash a page's address ends in.
+    expect(run(s, { type: 'redirect.add', from: '/Old Services', pageId }).site.redirects![0].from).toBe('/Old Services/');
   });
 
   it('is refused where the website keeps files of its own, and where a host would read a rule', () => {
@@ -174,8 +174,8 @@ describe('a file as an old address', () => {
     expect(add('/a/b/c/d/e/f/g/h.pdf')).toMatch(/at most 7 levels/);
     // Only the endings SvelteKit reads itself: a name that merely ends alike is an old file like any other.
     expect(run(s, { type: 'redirect.add', from: '/s/report__route.js', pageId }).site.redirects).toHaveLength(1);
-    // Anything else with a dot is a route, refused as before.
-    expect(add('/version-2.0')).toMatch(/can’t be part of an address/);
+    // Anything else with a dot is a page's, refused as before.
+    expect(add('/version-2.0')).toMatch(/can’t be part of an old address/);
     // Only the old address is a file's: nothing is sent to one.
     expect(refusal(s, { type: 'redirect.add', from: '/old/', to: '/about.html' })).toMatch(/can’t be part of an address/);
   });
@@ -330,6 +330,7 @@ describe('a file as an old address', () => {
     // The hook the website gets names what it uses, and a static build runs it too, where it keeps such links building.
     const generated = generateProject(state).get('src/lib/siteorigin/runtime/handle.server.js') as string;
     expect(generated).toContain("import { building, dev } from '$app/env';");
+    expect(generated).toContain('const MOVED');
     expect(generated).toContain('/studio/shop.php');
     expect(generateProject(state).get('src/hooks.server.js')).toContain(
       "export { siteoriginHandle as handle } from './lib/siteorigin/runtime/handle.server.js';"
@@ -337,7 +338,7 @@ describe('a file as an old address', () => {
     const hosted = published(state, { deployTarget: undefined });
     expect(hook(hosted, { building: true })('/studio/shop.php')).toEqual([204, null]);
     // A route's old address has its own page and module, never an answer from the hook.
-    expect(generateSiteHandle(withRedirects(site(), [{ from: '/team/', to: '/about/' }]))).not.toContain('FILES');
+    expect(generateSiteHandle(withRedirects(site(), [{ from: '/team/', to: '/about/' }]))).not.toContain('MOVED');
     expect(ask('/studio/%E0%A4%A')).toBe('page');
     // While the site is built, a link to one writes no file; the development server has no page there.
     expect(hook(state, { building: true })('/studio/shop.php')).toEqual([204, null]);
@@ -347,7 +348,7 @@ describe('a file as an old address', () => {
     const multilingual = { ...state, pages: { ...state.pages, [other.id]: { ...other, language: 'fr' } } };
     expect(generateSiteHandle(multilingual)).toContain('const LANGUAGES');
     expect(hook(multilingual)('/studio/shop.php')).toEqual([301, 'https://shop.example.com/#']);
-    expect(generateSiteHandle(site())).not.toContain('FILES');
+    expect(generateSiteHandle(site())).not.toContain('MOVED');
   });
 
   it('is left out while it leads to a draft, and a typed link to it is a link to that draft', () => {
