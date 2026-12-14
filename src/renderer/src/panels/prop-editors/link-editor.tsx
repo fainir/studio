@@ -359,10 +359,12 @@ export function LinkEditor({
                   label={named('Page')}
                   describedBy={stops ? stopsId : undefined}
                   // A section the new page also has goes with the link; one it lacks is dropped, so it opens at the top.
+                  // A query (an import's, #6136) was the old page's to read: another page goes without it.
                   onPick={(id) => {
                     const keep = !!v.anchor && (id === v.target || pageIds(state, id).has(v.anchor));
                     dropped.current = v.anchor && !keep ? { page: id, section: v.anchor } : null;
-                    onChange(withAnchor({ ...v, target: id }, keep ? v.anchor : undefined));
+                    const { query: _query, ...rest } = v;
+                    onChange(withAnchor({ ...(id === v.target ? v : rest), target: id }, keep ? v.anchor : undefined));
                   }}
                 />
               ) : type === 'collection' ? (

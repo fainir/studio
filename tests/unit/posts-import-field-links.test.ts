@@ -128,7 +128,7 @@ describe('a link field’s link to a page with a query (#6136)', () => {
   it('refuses a query that isn’t one, and an address with a query that is no page’s', () => {
     expect(() => normalizeLink({ type: 'page', target: about.id, query: 'ref=1' }, state, 'Link')).toThrow(/a page link's query/);
     expect(() => normalizeLink({ type: 'page', target: about.id, query: '?a#b' }, state, 'Link')).toThrow(/a page link's query/);
-    expect(() => normalizeLink('/no-such-page/?ref=1', state, 'Link')).toThrow(/not a page's route with a query/);
+    expect(() => normalizeLink('/no-such-page/?ref=1', state, 'Link')).toThrow(/is not a page ID/);
     // A query on any other kind of link is let go, as it always was.
     expect(normalizeLink({ type: 'url', target: 'https://example.com/', query: '?x=1' } as never, state, 'Link')).toEqual({
       type: 'url',

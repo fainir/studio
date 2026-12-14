@@ -255,13 +255,12 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
         state,
         label
       );
-    // Anything else names no query.
-    if (q >= 0) fail(`${label}: "${v.slice(0, 60)}" is not a page's route with a query.`);
-    // Or a collection's index, by its address (the list of posts at /blog/), or one of its terms' archive.
-    const archive = hash < 0 ? archiveAt(state, path) : undefined;
+    // Or a collection's index, by its address (the list of posts at /blog/), or one of its terms' archive: neither
+    // with a query.
+    const archive = hash < 0 && q < 0 ? archiveAt(state, path) : undefined;
     if (archive) return archive;
     // Or of the storefront, while the site is connected to a store.
-    const store = hash < 0 && isShopifyConnection(state.site.shopify) && v.startsWith('/') ? storefrontTarget(route) : null;
+    const store = hash < 0 && q < 0 && isShopifyConnection(state.site.shopify) && v.startsWith('/') ? storefrontTarget(route) : null;
     if (store) return { type: 'storefront', target: store };
     fail(
       `${label}: "${v}" is not a page ID, route (with an optional #anchor), the address of a collection's index, entry:<entry ID>, /rss.xml (the site's RSS feed), storefront:<page> (a connected Shopify store's), https URL, mailto:, tel: or #anchor.`
