@@ -113,7 +113,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       : [
           p.draft
             ? 'It asked search engines not to list it, so Hide from search engines is on for when you publish it.'
-            : 'It asked search engines not to list it, so Hide from search engines is on. It is still published, and its address still opens it.'
+            : 'It asked search engines not to list it, so Hide from search engines is on. It is still part of the website, not a draft.'
         ];
   const labels = (tax: 'categories' | 'tags', ids: string[] | undefined) => (ids ?? []).map((t) => plan.termLabels[tax][t] ?? t);
   const existing = plan.posts.filter((p) => p.existing).length;

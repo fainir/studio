@@ -362,10 +362,20 @@ function ownMarkup(html: string): string {
   return depth ? out : out + html.slice(from);
 }
 
+/** Whether a robots meta in `html` says not to list the page. */
+function asksNotToBeListed(html: string): boolean {
+  for (const t of tagsOf(html)) {
+    if (t.close || t.name !== 'meta') continue;
+    const a = attributes(t.text);
+    if ((a.name ?? '').toLowerCase() === 'robots' && /(?:^|[\s,])(?:noindex|none)(?=$|[\s,])/i.test(a.content ?? '')) return true;
+  }
+  return false;
+}
+
 /**
  * What a page holds for its import: its title, description, the HTML of its text, where it sends visitors on, and
- * whether its head asks search engines not to list it (#5969: a robots meta saying `noindex` or `none`; one naming a
- * single crawler, as `googlebot`, is not for them all). With
+ * whether it asks search engines not to list it (#5969: a robots meta saying `noindex` or `none`, wherever in the page,
+ * as search engines take one; one naming a single crawler, as `googlebot`, is not for them all). With
  * `shown` (a published page's, #5395), its text is its `<main>` only when it has the one, `shown` takes it for one a
  * browser shows, and no element its platform adds (`added`, #5644) holds it; otherwise its whole body, navigation and
  * all, where which parts a screen shows is told apart as everything else in it is.
@@ -381,21 +391,16 @@ export function pageParts(
   const title = htmlToPlain(inside(head || text, 'title') ?? '', { autop: false });
   let description = '';
   let refresh: string | null = null;
-  let noindex = false;
-  // Past where its body starts, a head never closed is its text.
-  let inBody = false;
   for (const t of tagsOf(head || text)) {
-    if (t.name === 'body') inBody = true;
     if (t.close || t.name !== 'meta') continue;
     const a = attributes(t.text);
-    if (!inBody && (a.name ?? '').toLowerCase() === 'robots' && /(?:^|[\s,])(?:noindex|none)(?=$|[\s,])/i.test(a.content ?? ''))
-      noindex = true;
     if ((a.name ?? '').toLowerCase() === 'description' && !description) description = a.content?.replace(/\s+/g, ' ').trim() ?? '';
     if ((a['http-equiv'] ?? '').toLowerCase() === 'refresh') {
       const to = /url\s*=\s*['"]?([^'"]+)/i.exec(a.content ?? '')?.[1]?.trim();
       if (to) refresh = to;
     }
   }
+  const noindex = asksNotToBeListed(text);
   // Its own text: its <main> when it marks one; else its <body> (or all of it, less its <head>), less its navigation,
   // which the site's menus are made of instead.
   let main = inside(text, 'main');

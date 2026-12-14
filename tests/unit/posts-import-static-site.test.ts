@@ -915,7 +915,7 @@ describe('a page that asks search engines not to list it (#5969)', () => {
     const review = new Map(postImportPreview('r', plan).pages.map((p) => [p.from, p.notes]));
     expect(review.get('classes.html')).toEqual([]);
     expect(review.get('thanks.html')).toEqual([
-      'It asked search engines not to list it, so Hide from search engines is on. It is still published, and its address still opens it.'
+      'It asked search engines not to list it, so Hide from search engines is on. It is still part of the website, not a draft.'
     ]);
     const next = commit(state, selectPlan(plan, 'skip'));
     const at = (route: string) => Object.values(next.pages).find((p) => p.route === route)!;
@@ -932,20 +932,36 @@ describe('a page that asks search engines not to list it (#5969)', () => {
     write(root, 'index.html', '<title>Workshop</title><meta name="robots" content="noindex"><main><p>Classes</p></main>');
     const state = createStarterState('business', 'Workshop', false);
     const plan = planPostImport(state, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'replace' });
+    expect(
+      postImportPreview('r', plan)
+        .pages.find((p) => p.from === 'index.html')
+        ?.notes.join()
+    ).toContain('Hide from search engines');
     const next = commit(state, selectPlan(plan, 'skip'));
     expect(next.pages[next.site.homePageId].seo.noindex).toBe(true);
-    // Imported again once the folder no longer says so: updating leaves the page hidden, as the author has it.
-    write(root, 'thanks.html', '<title>Class booked</title><main><p>See you soon</p></main>');
-    const again = commit(next, selectPlan(planPostImport(next, await readStaticSite(root, {}), '2026-12-08'), 'update'));
-    const thanks = Object.values(again.pages).find((p) => p.route === '/thanks/')!;
-    expect(JSON.stringify(thanks.nodes)).toContain('See you soon');
-    expect(thanks.seo.noindex).toBe(true);
+    // Imported again: updating hides a page that now asks, and leaves hidden one that no longer does.
+    write(root, 'thanks.html', '<title>Class booked</title><meta name="description" content="Booked."><main><p>See you soon</p></main>');
+    write(root, 'classes.html', '<title>Classes</title><meta name="robots" content="noindex"><main><p>Full</p></main>');
+    const later = planPostImport(next, await readStaticSite(root, {}), '2026-12-08');
+    // Pages already here say nothing new, as skipping leaves them as they are.
+    expect(
+      postImportPreview('r', later)
+        .pages.flatMap((p) => p.notes)
+        .join()
+    ).not.toContain('Hide from search engines');
+    const again = commit(next, selectPlan(later, 'update'));
+    const at = (route: string) => Object.values(again.pages).find((p) => p.route === route)!;
+    expect(JSON.stringify(at('/thanks/').nodes)).toContain('See you soon');
+    expect(at('/thanks/').seo.noindex).toBe(true);
+    expect(at('/classes/').seo.noindex).toBe(true);
   });
 
-  it('reads nothing past where the body starts, in a head never closed', () => {
-    const html = '<html><head><title>T</title><body><meta name="robots" content="noindex"><p>Words</p></body></html>';
-    expect(pageParts(html).noindex).toBe(false);
-  });
+  it.each(['</head><meta name="robots" content="noindex"><body>', '</head><body><meta name="robots" content="noindex">'])(
+    'reads one outside the head (%s)',
+    (middle) => {
+      expect(pageParts(`<html><head><title>T</title>${middle}<p>Words</p></body></html>`).noindex).toBe(true);
+    }
+  );
 
   it.each([
     ['<meta name="ROBOTS" content="NoIndex">', true],
@@ -953,6 +969,8 @@ describe('a page that asks search engines not to list it (#5969)', () => {
     ['<meta name="robots" content="index, follow"><meta name="robots" content="noindex">', true],
     ['<meta name="robots" content="index, nofollow">', false],
     ['<meta name="robots" content="noimageindex">', false],
+    ['<meta name="robots" content="nonetheless, noindexing">', false],
+    ['<template><meta name="robots" content="noindex"></template>', false],
     ['<meta name="googlebot" content="noindex">', false],
     ['<!-- <meta name="robots" content="noindex"> -->', false],
     ['<script>const m = \'<meta name="robots" content="noindex">\';</script>', false]
