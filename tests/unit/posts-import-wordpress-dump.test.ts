@@ -2186,6 +2186,28 @@ describe('a WordPress site installed in a folder of its own (#4102)', () => {
     expect(plan.oldSiteLinks.some((l) => l.url.includes('journal') || l.url.includes('page_id'))).toBe(false);
   });
 
+  it('reads a block theme’s menu from the database before its classic one, its posts page the index here (#6220)', async () => {
+    const navigation: Post = {
+      id: 60,
+      type: 'wp_navigation',
+      status: 'publish',
+      slug: 'navigation',
+      title: 'Navigation',
+      date: '2019-01-06 00:00:00',
+      content: [
+        '<!-- wp:navigation-link {"label":"Our notebook","type":"page","id":23,"kind":"post-type"} /-->',
+        '<!-- wp:navigation-link {"label":"Workshop","type":"post","id":10,"kind":"post-type"} /-->'
+      ].join('')
+    };
+    const source = await sourceOf([], [navigation]);
+    expect(source.menus?.map((m) => m.id)).toEqual(['wp_navigation:60', expect.any(String)]);
+    expect(source.menus?.[0].items.map((it) => [it.label, it.target])).toEqual([
+      ['Our notebook', { kind: 'index', postType: 'post', postsPage: true }],
+      ['Workshop', expect.objectContaining({ kind: 'post', postId: '10', key: expect.any(String) })]
+    ]);
+    expect(source.skipped.join(' ')).not.toContain('navigation menu');
+  });
+
   it('keeps the posts page’s old address for the index when the posts already here are skipped', async () => {
     // The posts alone first: no pages, so no posts page either.
     const first = await sourceOf([], [], false);

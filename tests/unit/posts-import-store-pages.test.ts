@@ -294,7 +294,7 @@ describe('a WooCommerce shop’s pages in the import’s review and menus (#6177
       { label: 'Shop', depth: 0, left: 'it went to the WooCommerce product list, which this site can’t show' },
       { label: 'Basket', depth: 0, newTab: true, left: 'it went to the WooCommerce cart, which this site can’t show' },
       { label: 'My account', depth: 0, left: 'it went to the WooCommerce customer account page, which this site can’t show' },
-      { label: 'Gift guide', depth: 0 }
+      { label: 'Gift guide', depth: 0, to: '/gift-guide/' }
     ]);
     const guide = plan.pages.find((p) => p.key === 'wp:44')!.pageId;
     expect(main.rows.header!.links).toEqual([{ label: 'Gift guide', link: { type: 'page', target: guide }, sub: false }]);
@@ -306,10 +306,10 @@ describe('a WooCommerce shop’s pages in the import’s review and menus (#6177
         { label: 'My account', url: 'https://riverside.example/my-account/' }
       ],
       items: [
-        { label: 'Shop', depth: 0 },
-        { label: 'Basket', depth: 0, newTab: true },
-        { label: 'My account', depth: 0 },
-        { label: 'Gift guide', depth: 0 }
+        { label: 'Shop', depth: 0, to: 'https://riverside.example/shop/' },
+        { label: 'Basket', depth: 0, newTab: true, to: 'https://riverside.example/cart/' },
+        { label: 'My account', depth: 0, to: 'https://riverside.example/my-account/' },
+        { label: 'Gift guide', depth: 0, to: '/gift-guide/' }
       ],
       header: { links: 4 },
       footer: expect.anything()
@@ -357,7 +357,7 @@ describe('a WooCommerce shop’s pages in the import’s review and menus (#6177
     after = { ...after, pages: { ...after.pages, [cart]: { ...after.pages[cart], draft: false } } };
     const again = planPostImport(after, await source(after, readWxr(shopExport(), 'export.xml')), '2026-12-07', { check: false });
     const [main] = checkPlan(after, selectPlan(again, 'skip'));
-    expect(main.preview.items.find((it) => it.label === 'Basket')).toEqual({ label: 'Basket', depth: 0, newTab: true });
+    expect(main.preview.items.find((it) => it.label === 'Basket')).toEqual({ label: 'Basket', depth: 0, newTab: true, to: '/cart/' });
     expect(main.rows.header!.links.find((l) => l.label === 'Basket')!.link).toEqual({ type: 'page', target: cart, newTab: true });
     // The other pages of the shop are still drafts: theirs are offered still.
     expect(main.preview.store?.links.map((l) => l.label)).toEqual(['Shop', 'My account']);

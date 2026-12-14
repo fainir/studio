@@ -7,7 +7,7 @@
 import type { EditOperation } from '@shared/ops';
 import type { LinkValue, ProjectState } from '@shared/types';
 import { findEntry, isDraftEntry } from '@shared/collections';
-import { collectionIndexRoutes, linkShown } from '@shared/archives';
+import { collectionIndexRoutes, linkRoutes, linkShown } from '@shared/archives';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { isDraftPage } from '@engine/published-state';
 import { menuGroups, shellMenu, shellMenuRoom } from '@engine/tree';
@@ -221,6 +221,32 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
     }
     return null;
   };
+  // Where each link that stays goes on the website (#6220), so the review shows the address as well as the words: a
+  // page's, an entry's or an archive's route, or the address a link keeps.
+  const routes = new Map<string, string>();
+  const routeKey = (link: LinkValue) =>
+    link.type === 'entry'
+      ? `entry\n${link.target}`
+      : link.type === 'collection' && link.term
+        ? `term\n${link.target}\n${link.term.taxonomy}\n${link.term.id}`
+        : link.type === 'collection' && link.authorId
+          ? `author\n${link.target}\n${link.authorId}`
+          : null;
+  const destination = (link: LinkValue): string | undefined => {
+    if (link.type === 'url' || link.type === 'email' || link.type === 'tel') return link.target || undefined;
+    if (link.type === 'anchor') return link.target ? `#${link.target}` : undefined;
+    if (link.type === 'page') return Object.hasOwn(state.pages, link.target) ? state.pages[link.target].route : undefined;
+    if (link.type === 'collection' && !link.term && !link.authorId)
+      return Object.hasOwn(indexes, link.target) ? indexes[link.target] : undefined;
+    const key = routeKey(link);
+    if (!key) return undefined;
+    if (!routes.size)
+      for (const [route, l] of Object.entries(linkRoutes(state))) {
+        const k = routeKey(l);
+        if (k && !routes.has(k)) routes.set(k, route);
+      }
+    return routes.get(key);
+  };
   // The menu as it would be, with its links to the old site's shop (#6177) left out, or with `keepStore` kept going there.
   const offerOf = (m: PlannedMenu, keepStore: boolean) => {
     // Each link as it stays, or why it doesn't: the Home page's link goes to the project's own Home.
@@ -251,12 +277,16 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
       name: m.name,
       locations: m.locations,
       ...(m.suggested ? { suggested: m.suggested } : {}),
-      items: items.map((it) => ({
-        label: it.label,
-        depth: depth.get(it.id) ?? 0,
-        ...(it.newTab ? { newTab: true as const } : {}),
-        ...(it.left ? { left: it.left } : {})
-      })),
+      items: items.map((it) => {
+        const to = !it.left && it.link ? destination(it.link) : undefined;
+        return {
+          label: it.label,
+          depth: depth.get(it.id) ?? 0,
+          ...(it.newTab ? { newTab: true as const } : {}),
+          ...(it.left ? { left: it.left } : {}),
+          ...(to ? { to } : {})
+        };
+      }),
       header: { refused: '' },
       footer: { refused: '' }
     };

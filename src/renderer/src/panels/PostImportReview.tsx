@@ -3022,6 +3022,12 @@ export function PostImportReviewModal({
                     className={it.left ? 'left' : undefined}
                   >
                     {it.label}
+                    {it.to && (
+                      <span className="post-import-wpmenu-to">
+                        {' to '}
+                        <span className="mono">{it.to}</span>
+                      </span>
+                    )}
                     {it.left && <span className="post-import-wpmenu-left">{` (left out: ${it.left})`}</span>}
                   </li>
                 ))}

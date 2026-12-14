@@ -3563,7 +3563,8 @@ export interface PostImportMenu {
   name: string;
   locations: string[];
   suggested?: 'header' | 'footer';
-  items: Array<{ label: string; depth: number; newTab?: true; left?: string }>;
+  /** Each link, with `to` where one that stays goes on the website (#6220): a page's or entry's route, or its address. */
+  items: Array<{ label: string; depth: number; newTab?: true; left?: string; to?: string }>;
   header: PostImportMenuPart;
   footer: PostImportMenuPart;
   /**

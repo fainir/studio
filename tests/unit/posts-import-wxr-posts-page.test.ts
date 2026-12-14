@@ -85,7 +85,7 @@ describe('naming an export’s old posts page (#6127)', () => {
     const chosen = selectPlan(plan, 'skip');
     const menus = checkPlan(state, chosen);
     expect(chosen.problems).toEqual([]);
-    expect(menus[0].preview.items.find((it) => it.label === 'Clay journal')).toEqual({ label: 'Clay journal', depth: 0 });
+    expect(menus[0].preview.items.find((it) => it.label === 'Clay journal')).toEqual({ label: 'Clay journal', depth: 0, to: '/blog/' });
     expect(JSON.stringify(menus[0].rows.header?.links)).toContain('"link":{"type":"collection","target":"posts"}');
     const after = applyOperations(state, planOperations(chosen, new Map())).state;
     expect(Object.values(after.pages).map((p) => p.title)).not.toContain('Clay journal');
@@ -176,7 +176,7 @@ describe('naming an export’s old posts page (#6127)', () => {
     const plan = selectPlan(planPostImport(state, src, '2026-12-14', { collectionId: 'news' }), 'skip');
     const [main] = checkPlan(state, plan);
     expect(plan.problems).toEqual([]);
-    expect(main.preview.items.find((it) => it.label === 'Clay journal')).toEqual({ label: 'Clay journal', depth: 0 });
+    expect(main.preview.items.find((it) => it.label === 'Clay journal')).toEqual({ label: 'Clay journal', depth: 0, to: '/news/' });
     expect(JSON.stringify(main.rows.header?.links)).toContain('"link":{"type":"collection","target":"news"}');
   });
 

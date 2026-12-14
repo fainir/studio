@@ -103,7 +103,7 @@ const { copyFileSync } = await import('node:fs');
 const { createStarterState } = await import('@catalogue/starters');
 const { headerMenu, shellMenu } = await import('@engine/tree');
 const { menuExport } = await import('./fixtures/posts-import/wordpress-menus');
-const { postsPageExport } = await import('./fixtures/posts-import/wordpress-posts-page');
+const { blockMenuExport, postsPageExport } = await import('./fixtures/posts-import/wordpress-posts-page');
 const { applyOperations } = await import('@pipeline/apply');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
@@ -583,6 +583,41 @@ describe('a WordPress site’s menus (#3706)', () => {
     const pages = Object.values(c.snapshot()!.state.pages);
     expect(pages.find((p) => p.route === '/fr/visite/')?.language).toBe('fr-FR');
     expect(pages.some((p) => p.translationGroup)).toBe(false);
+  });
+
+  it('offers a block theme’s menu beside an old classic one, and puts it in the header with its posts page and post links (#6220)', async () => {
+    const { c, opening, preview } = await reviewedExport(blockMenuExport());
+    const named = await c.refreshPostImport(preview.id, opening, ['post'], undefined, 'replace', [], undefined, { postsPage: '23' });
+    if (!named.ok) throw new Error(named.message);
+    // Neither is suggested: an export doesn't say which the site showed, so the author chooses.
+    expect(named.preview.menus?.map((m) => [m.name, m.suggested])).toEqual([
+      ['Header navigation', undefined],
+      ['Main', undefined],
+      ['Footer', undefined]
+    ]);
+    const block = named.preview.menus![0];
+    // The pages WordPress listed itself are named in a row of their own, as left out, with what to do instead.
+    expect(block.items.filter((it) => it.left).map((it) => [it.label, it.left])).toEqual([
+      ['Page list', 'WordPress lists the site’s pages here as it shows each page: add a link to this menu for each page it should show']
+    ]);
+    // Each link that stays shows where it goes: the old posts page to the blog's index, another site at its address.
+    expect(block.items.filter((it) => it.to).map((it) => [it.label, it.to])).toEqual(
+      expect.arrayContaining([
+        ['Our notebook', '/blog/'],
+        ['Breakfast plan', '/blog/kiln-day/'],
+        ['Start', '/'],
+        ['Elsewhere', 'https://shop.example/']
+      ])
+    );
+    const r = await c.commitPostImport(named.preview.id, opening, false, 'skip', { menus: { header: block.id } });
+    expect(r).toMatchObject({ ok: true, menus: { header: 'Header navigation' } });
+    const after = c.snapshot()!.state;
+    const kiln = Object.values(after.collections.posts.entries).find((e) => e.title === 'Kiln day')!;
+    const header = links(after);
+    expect(header.map((l) => l.label)).toEqual(['Our notebook', 'Breakfast plan', 'About', 'Bread recipe', 'News', 'Start', 'Elsewhere']);
+    expect(header.find((l) => l.label === 'Our notebook')?.link).toEqual({ type: 'collection', target: 'posts' });
+    expect(header.find((l) => l.label === 'Breakfast plan')?.link).toEqual({ type: 'entry', target: kiln.id });
+    expect(header.find((l) => l.label === 'Start')?.link).toEqual({ type: 'page', target: after.site.homePageId });
   });
 
   it('refuses a menu the review didn’t offer for that part, and imports nothing', async () => {

@@ -80,7 +80,7 @@ import {
   type WordPressSite
 } from './wordpress-site';
 import { polylangItems } from './polylang';
-import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
+import { MENU_ITEM_META, blockMenuTerms, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
 import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
 import { isOwnTaxonomy, taxonomyLabel, termPaths } from './wordpress-taxonomies';
@@ -467,6 +467,8 @@ export async function wordpressSource(
   const pageItems: WordPressItem[] = [];
   // Menu items make the site's menus (#3706), read once every post and page is known.
   const menuItems: WordPressItem[] = [];
+  /** The site's block menus (#6220), in its order: those published are read with its classic ones. */
+  const navigation: WordPressItem[] = [];
   // The types an import can bring as posts, with how many of each are there to bring (none in the trash), in the
   // site's order: `post` first. The author chooses among them in the review (#2132).
   const available = new Map<string, number>();
@@ -527,6 +529,8 @@ export async function wordpressSource(
   for (const [n, item] of site.items.entries()) {
     progress?.({ phase: 'index', done: n, total: site.items.length });
     const { type } = item;
+    // A block theme's menu (#6220): one published is read as a menu, and named among what is left out until it is.
+    if (type === 'wp_navigation') navigation.push(item);
     const field = type === 'acf-field' ? acfFieldOf(item, acfIds) : null;
     if (field) acf.set(...field);
     if (type === 'attachment') {
@@ -793,20 +797,35 @@ export async function wordpressSource(
     if (available.has(item.type)) return `its type (“${item.type}”) is not chosen for this import`;
     return 'it links to a kind of item the import doesn’t bring';
   };
-  const menuRead = wordpressMenus(site, menuItems, {
-    imported: (id) => byId.get(id),
-    // A custom link to the old address of the page an export's author named goes to the index too (#6127).
-    ...(postsPage ? { postsPage: postsPage.id, ...(!options && postsPage.oldPath ? { postsPath: postsPage.oldPath } : {}) } : {}),
-    atPath: (path) => byPath.get(path),
-    why,
-    home: site.home
-  });
+  const menuRead = wordpressMenus(
+    site,
+    menuItems,
+    {
+      imported: (id) => byId.get(id),
+      // A custom link to the old address of the page an export's author named goes to the index too (#6127).
+      ...(postsPage ? { postsPage: postsPage.id, ...(!options && postsPage.oldPath ? { postsPath: postsPage.oldPath } : {}) } : {}),
+      atPath: (path) => byPath.get(path),
+      why,
+      home: site.home
+    },
+    navigation.filter((n) => n.status === 'publish')
+  );
   menuItems.length = 0;
   if (menuRead.left)
     skipped.set(
       'nav_menu_item',
       Array.from({ length: menuRead.left }, () => '')
     );
+  // A block menu read is no longer left out; one that holds only blocks WordPress fills is named apart, as what to
+  // rebuild; any other stays WordPress's own data, in its place among what is left out.
+  const navLeft = navigation.filter((n) => !menuRead.blocks.has(n)).map((n) => n.title.trim());
+  if (navLeft.length) skipped.set('wp_navigation', navLeft);
+  else skipped.delete('wp_navigation');
+  const rebuild = navigation.flatMap((n) => {
+    const got = menuRead.blocks.get(n);
+    return got && 'rebuild' in got ? [{ title: htmlToPlain(n.title.slice(0, FIELD_CHARS)).trim(), blocks: got.rebuild }] : [];
+  });
+  navigation.length = 0;
 
   /** Whether the site has a published sticky post, which a Query Loop put first (#6159). */
   const stickyPosts = site.items.some((x) => x.type === 'post' && x.sticky && x.status === 'publish');
@@ -1541,6 +1560,14 @@ export async function wordpressSource(
   if (withPages && postsPageTitle !== undefined)
     out.push(`The page “${postsPageTitle}”: it listed the site’s latest posts, which the collection’s index lists here.`);
   out.push(...postsPageWords.map((said) => `The page “${postsPageTitle}”: ${said.charAt(0).toLowerCase()}${said.slice(1)}`));
+  // A block menu WordPress filled itself as it showed each page (#6220): what it showed is to rebuild by hand.
+  for (const { title, blocks } of rebuild) {
+    const what = blocks.map((b) => b.toLowerCase());
+    const list = what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what[what.length - 1]}` : what[0];
+    out.push(
+      `The block theme navigation menu${title ? ` “${title}”` : ''}: WordPress filled it as it showed each page (its ${list}), so it has no links of its own to bring. Rebuild what it showed in the header or footer by hand.`
+    );
+  }
   // WordPress's and plugins' own data comes after the content left out, which is what may need rebuilding (#6125).
   const siteData: string[] = [];
   for (const [type, titles] of skipped) {
@@ -1720,6 +1747,8 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
       linked.add(
         `${(it.meta.get('_menu_item_object') ?? '').trim()}\n${(it.meta.get('_menu_item_object_id') ?? '').trim().replace(/^\+?0*(?=\d)/, '')}`
       );
+    // A block menu's (#6220) too.
+    else if (it.type === 'wp_navigation') for (const t of blockMenuTerms(it)) linked.add(t);
   return {
     home: keptHome(site.home),
     ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}),
@@ -1872,6 +1901,9 @@ export function keptItem(item: WordPressItem, acf: ReadonlyMap<string, AcfField>
       meta: meta((k) => MENU_ITEM_META.has(k))
     };
   }
+  // A block theme's menu (#6220): its blocks are its links. One not published is only counted.
+  if (type === 'wp_navigation' && item.status === 'publish')
+    return { ...bare, id: item.id, status: item.status, title: item.title, content: item.content };
   const content = type === 'post' || type === 'page' || isCustomPostType(type);
   if (content && statusDraft(item.status, item.password)) {
     // A page's custom fields are never read: only a post's are kept.
