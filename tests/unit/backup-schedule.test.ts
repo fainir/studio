@@ -559,6 +559,28 @@ describe('automatic backups', () => {
     expect(archive.writes).toHaveLength(4);
   });
 
+  it('owe a backup for a save finished as a project opened, though that opening is never followed (#6355)', async () => {
+    const t = setUp();
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    t.close();
+    expect((await t.record())!.pending).toBe(false);
+    // Opened again, finishing a save, then dropped before its backups were followed (another project kept open).
+    await t.backups.owed(t.session);
+    expect((await t.record())!.pending).toBe(true);
+    // Opened again once the interval passed: the save is backed up.
+    await vi.advanceTimersByTimeAsync(24 * HOUR);
+    await t.reopen('o2');
+    await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+    await settle();
+    expect(archive.writes).toHaveLength(2);
+    expect((await t.record())!.pending).toBe(false);
+    // One open read-only owes nothing.
+    await t.backups.owed({ ...t.session, readOnly: { reason: 'Another app has it.' } });
+    expect((await t.record())!.pending).toBe(false);
+  });
+
   it('record a save made while a backup is being made at once, and a backup asked for that failed as owed', async () => {
     const t = setUp();
     await t.backups.attach(t.session, 'o1');
