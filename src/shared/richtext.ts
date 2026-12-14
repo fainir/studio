@@ -535,6 +535,13 @@ export function linkFromTarget(
   if (hash >= 0 && !ANCHOR_RE.test(anchor)) return null;
   const anchored = anchor ? { anchor } : {};
   if (Object.hasOwn(pages, path)) return { type: 'page', target: path, ...anchored, ...tab };
+  // A page with a query before its section, as linkToTarget writes one (#6257): `/book/?plan=intro#times`.
+  const asked = path.indexOf('?');
+  if (asked > 0) {
+    const query = linkQuery(path.slice(asked));
+    const page = query.length > MAX_LINK_QUERY ? null : linkFromTarget(path.slice(0, asked) + (anchor ? `#${anchor}` : ''), pages);
+    if (page?.type === 'page') return { ...page, ...(query ? { query } : {}), ...tab };
+  }
   if (!path.startsWith('/') || path.startsWith('//')) return null;
   // A page's address as it is written, or escaped as a browser copies it ("/%E3%81%8A…/").
   const readable = readablePath(path);
