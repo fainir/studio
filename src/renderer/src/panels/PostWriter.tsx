@@ -322,7 +322,14 @@ function PublishAtField({
             type="button"
             className="link-btn"
             aria-label="Clear publish at"
-            onClick={() => (field.setPartial(false), void onClear())}
+            // Pressing it must not first blur a half-typed field: the note that raises moves the button from under the pointer.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              // Setting '' also drops any segments left half-typed, so none of the old date stays on show.
+              if (field.input.current) field.input.current.value = '';
+              field.setPartial(false);
+              void onClear();
+            }}
           >
             Clear
           </button>

@@ -186,6 +186,15 @@ describe.skipIf(!browserInstalled)('a post’s Publish at field (#5718)', { time
     expect(new Date((await so((s) => s.entry().publishAt))!).getMonth()).toBe(5);
   });
 
+  it('clears the schedule on purpose after a segment was deleted, leaving no part of the old date showing', async () => {
+    await field().focus();
+    await page.keyboard.press('Backspace');
+    await page.getByRole('button', { name: 'Clear publish at' }).click();
+    await expect.poll(() => so((s) => s.entry().publishAt)).toBeUndefined();
+    await page.getByText('Finish the date and time or clear it.').waitFor({ state: 'detached' });
+    expect(await field().evaluate((el) => (el as { validity: { badInput: boolean } }).validity.badInput)).toBe(false);
+  });
+
   it('still clears the schedule on purpose', async () => {
     await page.getByRole('button', { name: 'Clear publish at' }).click();
     await expect.poll(() => so((s) => s.entry().publishAt)).toBeUndefined();
