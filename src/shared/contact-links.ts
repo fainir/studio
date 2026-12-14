@@ -44,13 +44,17 @@ export function dialString(target: string): string {
   return m && !/\d/.test(target.slice(m[0].length)) ? '' : dial(withoutTrunk(target));
 }
 
+/** Whether text lists two numbers around a spaced slash ("021 555 0142 / 082 555 0199"); "030/1234567" is one. */
+export function listsTwoNumbers(text: string): boolean {
+  return text.split(/\s\/\s/).filter((p) => digitCount(p) >= MIN_DIGITS).length > 1;
+}
+
 /** A number in visible text, or as a link's target dials it (`asDialled`: exactly as the generator writes it). */
 function phone(text: string, asDialled = false): Contact | null {
   const t = text.trim();
   if (!PHONE.test(t)) return null;
   // "021 555 0142 / 082 555 0199" is two numbers, which no one link dials; "030/1234567" is one.
-  const parts = t.split(/\s\/\s/);
-  if (parts.length > 1 && parts.filter((p) => digitCount(p) >= MIN_DIGITS).length > 1) return null;
+  if (listsTwoNumbers(t)) return null;
   const kept = dial(t);
   const count = kept.length - (kept.startsWith('+') ? 1 : 0);
   if (count < MIN_DIGITS || count > MAX_DIGITS) return null;

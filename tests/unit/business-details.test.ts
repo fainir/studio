@@ -987,6 +987,13 @@ describe('the site’s email address and number', () => {
     expect(checkTelephone('+358 (0) 9 123')).toEqual({ ok: true, value: '+358 (0) 9 123' });
     expect(checkTelephone('112')).toEqual({ ok: true, value: '112' });
   });
+
+  it('refuses two numbers in one telephone field but keeps a slash inside one number', () => {
+    const two = checkTelephone('021 555 0142 / 082 555 0199');
+    expect(two.ok).toBe(false);
+    expect(checkTelephone('+49 30/1234567')).toEqual({ ok: true, value: '+49 30/1234567' });
+    expect(checkTelephone('+49 30 / 1234567')).toEqual({ ok: true, value: '+49 30 / 1234567' });
+  });
 });
 
 describe('what the AI’s checks count as changed', () => {
