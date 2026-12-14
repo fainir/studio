@@ -63,8 +63,7 @@ function when(start: { day: string; time: string }, end: { day: string; time: st
   const time = (t: string) => clock.format(new Date(`1970-01-01T${t}:00Z`));
   // An end before its start says nothing of when it ends.
   const until = end && `${end.day} ${end.time}` > `${start.day} ${start.time}` ? end : null;
-  if (allDay)
-    return until && until.day !== start.day ? `${day(start.day)} to ${day(until.day)}` : `${day(start.day)}, all day`;
+  if (allDay) return until && until.day !== start.day ? `${day(start.day)} to ${day(until.day)}` : `${day(start.day)}, all day`;
   if (!until) return `${day(start.day)}, ${time(start.time)}`;
   if (until.day === start.day) return `${day(start.day)}, ${time(start.time)} to ${time(until.time)}`;
   return `${day(start.day)}, ${time(start.time)} to ${day(until.day)}, ${time(until.time)}`;
@@ -133,8 +132,7 @@ export function eventDetails(
   if (venue) {
     blocks.push(fact('Venue', venue));
     written.push('venue');
-  } else if (/^[1-9]\d{0,19}$/.test(venueId))
-    notes.push('Its event’s venue is not in the export, so its text doesn’t name it.');
+  } else if (/^[1-9]\d{0,19}$/.test(venueId)) notes.push('Its event’s venue is not in the export, so its text doesn’t name it.');
   if (written.length) {
     const many = written.length > 1 || written[0] === 'date and time';
     notes.push(
@@ -146,5 +144,10 @@ export function eventDetails(
 
 /** The name of a venue of The Events Calendar, as an event's page shows it: empty for any other item. */
 export function venueName(type: string, title: string): string {
-  return type === VENUE_TYPE ? htmlToPlain(title.slice(0, FACT_CHARS * 4)).replace(/\s+/g, ' ').trim().slice(0, FACT_CHARS) : '';
+  return type === VENUE_TYPE
+    ? htmlToPlain(title.slice(0, FACT_CHARS * 4))
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, FACT_CHARS)
+    : '';
 }

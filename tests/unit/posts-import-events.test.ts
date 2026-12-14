@@ -69,7 +69,14 @@ const EXPORT = `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:d
       meta('_EventCurrencyPosition', 'prefix') +
       meta('_EventVenueID', '40')
   ),
-  item(14, 'tribe_events', 'Open studio', 'open-studio', '<p>Drop in.</p>', schedule('2027-04-03 00:00:00', '2027-04-04 23:59:59') + meta('_EventAllDay', 'yes') + meta('_EventCost', '0')),
+  item(
+    14,
+    'tribe_events',
+    'Open studio',
+    'open-studio',
+    '<p>Drop in.</p>',
+    schedule('2027-04-03 00:00:00', '2027-04-04 23:59:59') + meta('_EventAllDay', 'yes') + meta('_EventCost', '0')
+  ),
   item(15, 'post', 'Studio news', 'studio-news', '<p>News.</p>'),
   // The venue comes after the events that name it, and its type is not chosen.
   item(40, 'tribe_venue', 'Clay &amp; Co Rooms', 'clay-rooms', '')
@@ -169,8 +176,6 @@ describe('The Events Calendar’s events in a WordPress import (#6155)', () => {
     if (!('posts' in dump)) throw new Error('expected one site');
     const wheel = byTitle(dump, 'Wheel School');
     expect(lines(wheel).slice(0, 3)).toEqual(['**Date:** 27 March 2027, 14:30 to 16:15', '**Cost:** £27.50', '**Venue:** Clay & Co Rooms']);
-    expect(lines(byTitle(dump, 'Sundays in Clay'))[0]).toBe(
-      '**Canceled.** The studio is closed for repairs. Tickets will be refunded.'
-    );
+    expect(lines(byTitle(dump, 'Sundays in Clay'))[0]).toBe('**Canceled.** The studio is closed for repairs. Tickets will be refunded.');
   });
 });
