@@ -252,7 +252,9 @@ describe('exporting a collection as a spreadsheet', () => {
           role: { type: 'string', label: 'Role', default: '' },
           portrait: { type: 'image', label: 'Portrait', default: image(null) },
           logo: { type: 'image', label: 'Logo', default: image(null) },
-          shots: { type: 'gallery', label: 'Shots', default: [] }
+          shots: { type: 'gallery', label: 'Shots', default: [] },
+          clip: { type: 'audio', label: 'Clip', default: { url: '' } },
+          site: { type: 'link', label: 'Website', default: { type: 'none', target: '' } }
         }
       },
       { type: 'entry.create', collectionId: 'people', title: 'Ana', slug: 'ana' },
@@ -265,6 +267,10 @@ describe('exporting a collection as a spreadsheet', () => {
     ana.values = { role: 'Printer', portrait: image('as_a'), logo: image(null), shots: [photo, { ...photo, id: 'p2' }] };
     ben.values = { portrait: image('as_b') };
     ben.seo = { title: 'Ben' };
+    ben.translationGroup = 'tg_ben';
+    // A recording is named by its web address as much as by a library file; a plain link keeps all it has in its cell.
+    cy.values = { clip: { url: 'https://example.com/cy.mp3' }, site: { type: 'url', target: 'https://example.com', newTab: true } };
+    ana.values.site = { type: 'url', target: 'https://example.com' };
     ben.body = [{ type: 'p', spans: [{ text: ' ' }] }];
     cy.body = [{ type: 'p', spans: [{ text: 'Sets type by hand.' }] }];
     cy.publishAt = '2999-01-01T09:00:00.000Z';
@@ -272,7 +278,10 @@ describe('exporting a collection as a spreadsheet', () => {
     expect(sheetOmissions(site, 'people')).toEqual([
       { label: 'Portrait', unit: 'picture', count: 2 },
       { label: 'Shots', unit: 'photo', count: 2 },
+      { label: 'Clip', unit: 'recording', count: 1 },
+      { label: 'Website link settings', unit: 'entry', count: 1 },
       { label: 'Body text', unit: 'entry', count: 1 },
+      { label: 'Language links', unit: 'entry', count: 1 },
       { label: 'Search settings', unit: 'entry', count: 1 },
       { label: 'Scheduled release time', unit: 'entry', count: 1 }
     ]);

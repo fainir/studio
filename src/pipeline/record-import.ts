@@ -24,7 +24,6 @@ import { AUTHOR_ID_RE, authorWithSlug, entryCreditsProblem, isProfileCredit, pro
 import { WEBFLOW_ID_RE } from '@shared/types';
 import type { SheetOmission } from '@shared/api';
 import type {
-  AudioValue,
   Collection,
   CollectionFieldSchema,
   CollectionTaxonomy,
@@ -473,6 +472,13 @@ const sameCredits = (a: readonly unknown[], b: readonly unknown[]): boolean =>
  */
 const sheetCarries = (f: CollectionFieldSchema) => RECORD_FIELD_TYPES.has(f.type) && f.type !== 'image';
 
+/** Whether a link field's value holds more than the address its spreadsheet cell gives. */
+function hasLinkSettings(v: unknown): boolean {
+  if (!v || typeof v !== 'object') return false;
+  const link = v as LinkValue;
+  return link.type === 'payment' || !!(link.newTab || link.open || link.rel?.length || link.count || link.price);
+}
+
 /**
  * What collection `collectionId`'s entries hold that its spreadsheet leaves out (#6274), for an export to name: each
  * field with no column that any entry has filled in (a field left at its default holds nothing of the entry's own),
@@ -488,16 +494,20 @@ export function sheetOmissions(state: ProjectState, collectionId: string): Sheet
     if (count) out.push({ label, unit, count });
   };
   for (const [name, f] of Object.entries(c.settings.fields ?? {})) {
-    if (sheetCarries(f)) continue;
     const value = (e: EntryDoc): unknown => own(e.values ?? {}, name);
+    // A link's cell holds its address alone, so what else was chosen for it stays behind.
+    if (f.type === 'link') add(`${f.label} link settings`, 'entry', (e) => (hasLinkSettings(value(e)) ? 1 : 0));
+    if (sheetCarries(f)) continue;
     if (f.type === 'image') add(f.label, 'picture', (e) => ((value(e) as ImageValue | undefined)?.assetId ? 1 : 0));
     else if (f.type === 'gallery') add(f.label, 'photo', (e) => ((v) => (Array.isArray(v) ? v.length : 0))(value(e)));
-    else if (f.type === 'audio') add(f.label, 'recording', (e) => ((value(e) as AudioValue | undefined)?.assetId ? 1 : 0));
+    // A recording is a library file or a web address.
+    else if (f.type === 'audio') add(f.label, 'recording', (e) => (Object.values(value(e) ?? {}).some(Boolean) ? 1 : 0));
     else add(f.label, 'entry', (e) => ((v) => (Array.isArray(v) && v.length ? 1 : 0))(value(e)));
   }
   add('Featured image', 'picture', (e) => (e.featuredImage ? 1 : 0));
   // An empty paragraph is what a body no one wrote in holds; any other block (a picture, a table) is writing.
   add('Body text', 'entry', (e) => (Array.isArray(e.body) && e.body.some((b) => b.type !== 'p' || richTextToPlain([b]).trim()) ? 1 : 0));
+  add('Language links', 'entry', (e) => (e.translationGroup ? 1 : 0));
   add('Search settings', 'entry', (e) => (Object.values(e.seo ?? {}).some(Boolean) ? 1 : 0));
   add('Scheduled release time', 'entry', (e) => (isScheduledEntry({ draft: false, publishAt: e.publishAt }) ? 1 : 0));
   return out;

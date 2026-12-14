@@ -66,6 +66,7 @@ function withPictureProblems(plan: RecordImportPlan, problems: RecordImportProbl
 /** Save collection `collectionId` of the project open as `opening` as a spreadsheet, and say where it went. */
 export async function exportCollectionCsv(collectionId: string, opening: string): Promise<void> {
   if (getState().snapshot?.workspaceKey !== opening) return;
+  const at = activeWorkspace(getState());
   const r = await api.project
     .exportCollectionCsv(opening, collectionId)
     .catch((e: Error) => ({ ok: false, message: e.message, path: undefined, entries: undefined }));
@@ -82,17 +83,17 @@ export async function exportCollectionCsv(collectionId: string, opening: string)
     return;
   }
   // What the file doesn't hold is read at the author's pace: the notice stays until dismissed or they leave (#6274).
-  const at = activeWorkspace(getState());
-  toastHere(
-    `${said} Not in the file, and kept in this project: ${leftOutText(r.leftOut)}. To hand those over too, export the editable project.`,
-    at,
-    'info',
-    {
-      label: 'Export files…',
-      opening,
-      run: () => setState({ modal: { kind: 'export', tab: 'files' } })
-    }
-  );
+  const left = `${said} Not in the file, and kept in this project: ${leftOutText(r.leftOut)}.`;
+  // A read-only project has no editable project to export.
+  if (getState().snapshot?.readOnly) {
+    toastHere(left, at, 'info');
+    return;
+  }
+  toastHere(`${left} To hand those over too, export the editable project.`, at, 'info', {
+    label: 'Export files…',
+    opening,
+    run: () => setState({ modal: { kind: 'export', tab: 'files' } })
+  });
 }
 
 /** "Portrait (11 pictures) and Body text (in 3 entries)". */
