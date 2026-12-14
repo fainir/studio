@@ -285,10 +285,9 @@ describe.skipIf(!browserInstalled)('the Review Inbox (#4345)', { timeout: 120_00
     expect(await dialog.innerText()).toContain('Shorter, as asked.');
     expect(await dialog.innerText()).toContain('Subheading');
     expect(await dialog.innerText()).toContain('Your change stays.');
-    // Only the changes show, until the owner asks for the rest.
-    expect(await dialog.locator('.review-compare').innerText()).not.toContain('Visit us');
-    await dialog.getByRole('button', { name: 'Show 1 unchanged' }).click();
+    // The page as it would read, whole: what stays as it is shows beside what changed, with nothing to open.
     expect(await dialog.locator('.review-compare').innerText()).toContain('Visit us');
+    expect(await dialog.getByRole('button', { name: /unchanged/ }).count()).toBe(0);
     // The photo as staged, a picture the browser decodes.
     const img = dialog.locator('.review-photo img');
     await img.waitFor();
@@ -419,10 +418,10 @@ describe.skipIf(!browserInstalled)('the Review Inbox (#4345)', { timeout: 120_00
     await dialog.getByRole('heading', { name: 'Rewrite the About page' }).waitFor();
     await dialog.getByLabel('Note to the writer').waitFor();
     await p.evaluate(`window.__held = 'su_about1'`);
-    await dialog.getByRole('button', { name: 'Version 1' }).click();
+    await dialog.getByRole('radio', { name: 'Version 1' }).click();
     // Neither its note nor its choices, nor its actions or versions, while the round chosen is read.
     await expect.poll(() => dialog.getByLabel('Note to the writer').count()).toBe(0);
-    expect(await dialog.getByRole('button', { name: 'Version 2' }).count()).toBe(0);
+    expect(await dialog.getByRole('radio', { name: 'Version 2' }).count()).toBe(0);
     expect(await dialog.getByRole('radio', { name: 'Keep yours' }).count()).toBe(0);
     expect(await dialog.getByRole('button', { name: 'Reject' }).count()).toBe(0);
     await p.evaluate('window.__release()');
@@ -472,15 +471,21 @@ describe.skipIf(!browserInstalled)('the Review Inbox (#4345)', { timeout: 120_00
         args: ['w1', { ref: ref('su_about2'), action: 'reject', choices: [] }]
       });
 
-    // A note is about the version it was written for: another version shown, and it is gone.
+    // A note is about the version it was written for: showing another asks first, and kept, it stays put.
     await dialog.getByLabel('Note to the writer').fill('Only for this one.');
-    await dialog.getByRole('button', { name: 'Version 1' }).click();
+    await dialog.getByRole('radio', { name: 'Version 1' }).click();
+    await answer(p, 'Discard your note?', false);
+    expect(await dialog.getByLabel('Note to the writer').inputValue()).toBe('Only for this one.');
+    expect(await dialog.locator('.review-round-head .badge').innerText()).toBe('Waiting for you');
+    // Discarded, it is gone once the version shown changes.
+    await dialog.getByRole('radio', { name: 'Version 1' }).click();
+    await answer(p, 'Discard your note?', true);
     await expect.poll(() => dialog.locator('.review-round-head .badge').innerText()).toBe('Sent back for changes');
-    await dialog.getByRole('button', { name: 'Version 2' }).click();
+    await dialog.getByRole('radio', { name: 'Version 2' }).click();
     await expect.poll(() => dialog.getByLabel('Note to the writer').inputValue()).toBe('');
 
     // An earlier version, and another thread decided already: read only.
-    await dialog.getByRole('button', { name: 'Version 1' }).click();
+    await dialog.getByRole('radio', { name: 'Version 1' }).click();
     await expect.poll(() => dialog.locator('.review-round-head .badge').innerText()).toBe('Sent back for changes');
     expect(await dialog.getByRole('button', { name: 'Approve', exact: true }).count()).toBe(0);
     await dialog.getByRole('button', { name: /Write a new entry for Stories/ }).click();

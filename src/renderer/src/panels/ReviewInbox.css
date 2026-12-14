@@ -1,6 +1,8 @@
 @layer components {
-  /* The Review Inbox (#4345): contributors' work listed by thread on the left, the round chosen compared with the
-     project on the right. Type follows the dialogs': titles 13px, secondary lines 12/16. */
+  /* The Review Inbox (#4345, #5958): contributors' work listed by thread on the left, the round chosen read on the
+     right. The two scroll apart, and the round's own head (whose work, which version) stays at the top of its side, so
+     what is being decided never scrolls away from the actions under it. Type follows the dialogs': titles 13px,
+     secondary lines 12/16. */
   .review-badge {
     display: inline-flex;
     flex: none;
@@ -13,9 +15,28 @@
     width: 12px;
     height: 12px;
   }
+
+  /* A workspace, not a form: as wide as reading two versions side by side wants, and one height whatever is shown,
+     so switching thread or version never moves the actions. */
+  .modal:has(> .modal-body > :is(.review-inbox, .review-loading, .review-empty)) {
+    width: min(1120px, calc(100vw - 48px));
+    height: min(920px, max(240px, calc(100vh - 32px - max(32px, var(--toast-band, 0px)))));
+  }
+  .modal-body:has(> :is(.review-inbox, .review-loading, .review-empty)) {
+    flex: 1;
+    min-height: 0;
+  }
+  .modal-body:has(> .review-inbox) {
+    display: flex;
+    padding: 0;
+    overflow: hidden;
+  }
   .review-loading {
     display: flex;
+    flex-direction: column;
+    align-items: center;
     justify-content: center;
+    gap: 8px;
     padding: 24px 0;
   }
   .review-empty {
@@ -27,18 +48,22 @@
   }
   .review-inbox {
     display: grid;
-    grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
-    gap: 16px;
-    min-height: 360px;
+    flex: 1;
+    grid-template-columns: minmax(200px, 264px) minmax(0, 1fr);
+    min-height: 0;
   }
+
+  /* ---------- The threads: rows ---------- */
   .review-threads {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
+    min-height: 0;
     margin: 0;
-    padding: 0;
+    padding: 4px 10px 18px 14px;
     list-style: none;
     overflow-y: auto;
+    border-inline-end: 1px solid var(--border);
   }
   .review-thread {
     display: flex;
@@ -47,13 +72,16 @@
     gap: 4px;
     width: 100%;
     padding: 8px 10px;
-    border: 1px solid transparent;
-    border-radius: var(--r-md);
+    border: 0;
+    border-radius: var(--r-sm);
     background: none;
     color: var(--text);
     font-size: 13px;
     text-align: start;
     cursor: pointer;
+  }
+  .review-thread:focus-visible {
+    outline-offset: -2px;
   }
   .review-thread strong {
     max-width: 100%;
@@ -63,24 +91,61 @@
     font-size: 12px;
     line-height: 16px;
   }
-  .review-thread:hover {
+  .review-thread:hover:not(.current, :disabled) {
     background: var(--hover);
   }
+  /* While a decision is on its way the list waits: no pointer, no hover, the current row still marked. */
+  .review-thread:disabled {
+    cursor: default;
+  }
+  .review-thread:disabled:not(.current) {
+    color: var(--disabled-ink);
+  }
   .review-thread.current {
-    border-color: var(--accent);
     background: var(--accent-soft);
   }
-  .review-detail {
-    min-width: 0;
-    overflow-y: auto;
+  /* A status on a tinted row (selected or hovered) sits on its own ground, not the row's tint, so its ink keeps 4.5:1. */
+  .review-thread:is(.current, :hover:not(:disabled)) .badge.green {
+    background: linear-gradient(var(--green-soft), var(--green-soft)), var(--panel);
   }
-  .review-detail[aria-busy='true'] {
-    opacity: 0.7;
+  .review-thread:is(.current, :hover:not(:disabled)) .badge.red {
+    background: linear-gradient(var(--red-soft), var(--red-soft)), var(--panel);
+  }
+  .review-thread:is(.current, :hover:not(:disabled)) .badge.amber {
+    background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel);
+  }
+  .review-thread:is(.current, :hover:not(:disabled)) .badge.plum {
+    background: linear-gradient(var(--plum-soft), var(--plum-soft)), var(--panel);
+  }
+
+  /* ---------- The round shown ---------- */
+  .review-detail {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .review-detail > .review-loading {
+    flex: 1;
   }
   .review-round {
     display: flex;
+    flex: 1;
     flex-direction: column;
-    gap: 12px;
+    min-height: 0;
+  }
+  .review-round-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+    padding: 2px 18px 18px 20px;
+    overflow-y: auto;
+    /* A choice brought into view clears the head's rule and the note's edge. */
+    scroll-padding-block: 12px;
+    /* Its height is what an opened photo is sized against. */
+    container-type: size;
   }
   .review-round p {
     margin: 0;
@@ -90,52 +155,94 @@
   .review-round h5 {
     margin: 0;
   }
-  .review-round h3 {
-    font-size: 15px;
-    line-height: 20px;
-  }
   .review-round h4 {
     font-size: 13px;
+    font-weight: 600;
   }
   .review-round h5 {
     color: var(--text-2);
     font-size: 12px;
     font-weight: 600;
   }
+
+  /* Whose work, where it goes, which version: above the round, which scrolls under it. */
   .review-round-head {
+    display: grid;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
+    align-items: center;
+    gap: 2px 16px;
+    padding: 4px 18px 12px 20px;
+  }
+  .review-round-head > .facts {
+    grid-column: 1;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .review-round-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .review-round-title h3 {
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .review-round-title .badge {
+    flex: none;
+  }
+  .review-round-tools {
+    display: flex;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  /* Scrolled, the round draws a rule under its head over what has gone beneath, as the dialog's own head does. */
+  .review-round[data-scrolled] > .review-round-head {
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+
+  .review-earlier {
+    font-size: 12px;
+  }
+  .review-said {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
+    gap: 10px;
   }
-  .review-rounds {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .review-writer-note {
+  /* What the writer and an Editor said: quoted, on a straight rule, neither taking a colour of its own. */
+  .review-writer-note,
+  .review-recommendation {
     display: flex;
     flex-direction: column;
     gap: 2px;
     margin: 0;
-    padding: 8px 10px;
-    border-inline-start: 3px solid var(--border-strong);
+    padding: 2px 0 2px 12px;
+    border-inline-start: 2px solid var(--border-strong);
     white-space: pre-wrap;
+  }
+  .review-recommendation {
+    display: block;
   }
   .review-writer-note .muted {
     font-size: 12px;
   }
-  .review-recommendation,
   .review-unattended {
     padding: 8px 10px;
     border-radius: var(--r-sm);
-    background: var(--accent-soft);
-  }
-  .review-unattended {
     background: var(--amber-soft);
   }
   .review-effect {
     color: var(--text-2);
+    font-size: 12px;
+    line-height: 16px;
   }
   .review-blocked {
     padding: 8px 10px;
@@ -143,109 +250,236 @@
     background: var(--red-soft);
     color: var(--red-ink);
   }
+  .review-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .review-section-head .muted {
+    font-size: 12px;
+  }
+
+  /* ---------- Places both changed ---------- */
+  .review-places {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .review-places > .muted {
+    font-size: 12px;
+    line-height: 16px;
+  }
   .review-places ul {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin: 8px 0 0;
+    gap: 10px;
+    margin: 6px 0 0;
     padding: 0;
     list-style: none;
   }
   .review-place {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 8px 10px;
+    gap: 6px;
+    padding: 10px 12px 12px;
     border: 1px solid var(--border);
     border-radius: var(--r-md);
   }
-  .review-place.conflict {
+  .review-place.conflict.open {
     border-color: var(--amber);
+  }
+  .review-place-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 20px;
+  }
+  .review-place-taken {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .review-place-taken svg {
+    width: 14px;
+    height: 14px;
+    color: var(--accent);
+  }
+  .review-place-start {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--text-2);
+  }
+  .review-place-start-label {
+    color: var(--text-3);
+    font-size: 12px;
+    line-height: 16px;
   }
   .review-place-sides {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
+    margin-top: 2px;
   }
   .review-side {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
-    padding: 8px;
-    border: 1px solid var(--border);
+    padding: 10px 12px 12px;
+    border: 1px solid var(--border-strong);
     border-radius: var(--r-sm);
+    background: var(--raised);
+  }
+  label.review-side {
     cursor: pointer;
   }
+  label.review-side:hover:not(.chosen, :has(input:disabled)) {
+    border-color: var(--border-control);
+  }
+  /* Chosen: the accent's ring and the filled mark, on the card's own face, so the words keep their contrast. */
   .review-side.chosen {
     border-color: var(--accent);
-    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
+  /* The radio covers its whole card, so focusing it from the keyboard brings the whole card into view. */
   .review-side input {
     position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
     opacity: 0;
     pointer-events: none;
   }
   .review-side:has(input:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .review-side-title {
     display: flex;
     align-items: center;
     gap: 6px;
+    color: var(--text-2);
+    font-size: 12px;
     font-weight: 600;
+    line-height: 16px;
   }
-  /* The choice's own mark, so which is chosen is not told by colour alone. */
+  .review-side.chosen .review-side-title {
+    color: var(--text);
+  }
+  /* The choice's own mark, so which is chosen is not told by colour alone; its edge is a control's. */
   .review-side-mark {
     flex: none;
     width: 14px;
     height: 14px;
-    border: 1.5px solid var(--border-strong);
+    border: 1.5px solid var(--border-control);
     border-radius: 50%;
+    background: var(--raised);
   }
   .review-side.chosen .review-side-mark {
     border-color: var(--accent);
     background: radial-gradient(circle, var(--accent) 0 3.5px, transparent 4px);
   }
-  .review-compare-head {
+  /* Held while a decision is on its way: drawn unavailable, the choice still showing in disabled ink. */
+  label.review-side:has(input:disabled) {
+    border-color: var(--border-strong);
+    box-shadow: none;
+    background: var(--disabled-fill);
+    color: var(--disabled-ink);
+    cursor: default;
+  }
+  label.review-side:has(input:disabled) :is(.review-side-title, .review-words) {
+    color: var(--disabled-ink);
+  }
+  label.review-side:has(input:disabled) .review-side-mark {
+    border-color: var(--border-strong);
+    background: transparent;
+  }
+  label.review-side:has(input:disabled:checked) .review-side-mark {
+    background: radial-gradient(circle, var(--disabled-ink) 0 3.5px, transparent 4px);
+  }
+  /* Once a place is settled, the side left out steps back in the clean reading, so what stays leads. */
+  .review-round[data-reading='text'] .review-place.chosen .review-side:not(.chosen) .review-words {
+    color: var(--text-2);
+  }
+  /* The words themselves, at reading size. */
+  .review-words {
+    font-size: 14px;
+    line-height: 21px;
+    overflow-wrap: anywhere;
+  }
+  .review-place-start .review-words {
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  /* ---------- The copy as it would read ---------- */
+  .review-compare {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    flex-direction: column;
+    gap: 4px;
   }
   .review-section {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    margin-top: 8px;
+    gap: 6px;
+    margin-top: 6px;
   }
   .review-rows {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 10px;
     margin: 0;
   }
   .review-row {
     display: grid;
-    grid-template-columns: minmax(96px, 160px) minmax(0, 1fr);
-    gap: 8px;
+    grid-template-columns: minmax(112px, 184px) minmax(0, 1fr);
+    gap: 12px;
   }
+  /* The label, with whose words these are beside it, wrapping under it only when the column is too narrow. */
   .review-row dt {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px;
+    flex-flow: row wrap;
+    align-items: center;
+    align-content: flex-start;
+    gap: 4px 6px;
+    padding-top: 3px;
     color: var(--text-2);
     font-size: 12px;
+    line-height: 16px;
   }
   .review-row dd {
     min-width: 0;
     margin: 0;
     overflow-wrap: anywhere;
   }
-  .review-side .review-row {
+  .review-compare .review-row dd {
+    font-size: 14px;
+    line-height: 21px;
+  }
+  /* With the edits marked, what stays as it is steps back so the changes are what the eye finds. */
+  .review-round[data-reading='edits'] .review-compare .review-row:not(.changed) dd {
+    color: var(--text-2);
+  }
+  .review-compare h4:focus {
+    outline: none;
+  }
+  .review-compare h4:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .review-choose {
+    margin-top: -1px;
+  }
+  .review-words .review-row {
     grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
   .review-rich {
     display: flex;
@@ -263,7 +497,8 @@
   }
   .review-block-kind,
   .review-note {
-    font-size: 11px;
+    font-size: 12px;
+    line-height: 16px;
   }
   .review-block-kind {
     color: var(--text-3);
@@ -281,36 +516,144 @@
     padding: 2px 6px;
     border: 1px solid var(--border);
   }
+  /* Marked edits: added words underlined as well as tinted, removed ones struck, so neither is told by colour alone;
+     a removal and the addition replacing it stand a hair apart, so they never read as one word. */
   .review-round ins {
     background: var(--green-soft);
-    text-decoration: none;
+    text-decoration: underline;
+    text-decoration-color: var(--green);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
   }
   .review-round del {
     background: var(--red-soft);
     color: var(--red-ink);
   }
+  /* Spaces added or taken away alone stay visible inside their mark. */
+  .review-round :is(ins, del) {
+    white-space: pre-wrap;
+  }
+  .review-round :is(ins, del).joined {
+    margin-inline-start: 3px;
+  }
+
+  /* ---------- Photos ---------- */
+  .review-photos {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
   .review-photo-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    gap: 8px;
-    margin-top: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
   }
   .review-photo {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
     margin: 0;
     min-width: 0;
   }
-  .review-photo img,
-  .review-photo-wait {
-    width: 100%;
-    height: 96px;
+  /* Opened, a photo takes the row and shows whole, as it was taken. */
+  .review-photo.large {
+    grid-column: 1 / -1;
+    width: fit-content;
+    max-width: 100%;
+  }
+  .review-photo-open {
+    position: relative;
+    display: block;
+    padding: 0;
+    border: 0;
     border-radius: var(--r-sm);
     background: var(--hover);
+    cursor: zoom-in;
+  }
+  .review-photo.large .review-photo-open {
+    cursor: zoom-out;
+  }
+  .review-photo-lost {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 140px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    font-size: 12px;
+  }
+  .review-photo img,
+  .review-photo-wait {
+    display: block;
+    width: 100%;
+    height: 140px;
+    border-radius: var(--r-sm);
     object-fit: cover;
   }
+  /* A hairline holds a light photo's edge against the panel. */
+  .review-photo img {
+    outline: 1px solid var(--border);
+    outline-offset: -1px;
+  }
+  /* Whole, and no taller than the round's view less its caption, so it is seen at once. */
+  .review-photo.large img {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: max(160px, calc(100cqh - 48px));
+  }
+  .review-photo-zoom {
+    position: absolute;
+    inset-block-start: 6px;
+    inset-inline-end: 6px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    color: var(--text);
+    box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 0.2));
+  }
+  .review-photo-zoom svg {
+    width: 14px;
+    height: 14px;
+  }
   .review-photo figcaption {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
     font-size: 12px;
+    line-height: 16px;
+  }
+
+  /* ---------- The note, kept to hand above the actions it goes with ---------- */
+  .review-reply {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 18px 12px 20px;
+    border-top: 1px solid var(--border);
+  }
+  /* The label and what the note is for share a line, so the note stays to hand without taking the round's room. */
+  .review-reply-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .review-reply-label label {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .review-reply .textarea {
+    min-height: 32px;
+    max-height: 140px;
+    padding-block: 6px;
   }
 }
