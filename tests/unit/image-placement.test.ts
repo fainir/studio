@@ -52,6 +52,7 @@ interface StoreModule {
   commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, opts?: { checkOnly?: boolean }): Promise<Checked>;
   inCheckedCommit(): boolean;
   applyOps(operations: EditOperation[], label: string, coalesceKey?: string): Promise<unknown>;
+  commitOps(operations: EditOperation[], label: string): Promise<{ ok: boolean; revision: number; from?: number } | null>;
   applyWith(
     edit: { operations: EditOperation[]; separate?: boolean } | undefined,
     operations: EditOperation[],
@@ -582,6 +583,37 @@ describe('placing an imported image (issue #262)', () => {
     // Outside a checked commit, edits apply as before.
     await set(b, 'Plain');
     expect(image(b).alt).toBe('Plain');
+  });
+
+  it('tells a checked edit’s caller the revision it was applied at, after an edit the window had not heard of (#6447)', async () => {
+    const { a, b, owner } = await setup();
+    const base = store.getState().snapshot!;
+    // Saved in the main process between the check and the write: refused as stale, checked again and applied after it.
+    beforeApply = () => write([{ type: 'instance.setProp', owner, nodeId: b, prop: 'heading', value: 'Elsewhere' }]);
+    let made: ReturnType<StoreModule['commitOps']> | undefined;
+    await store.commitIfUnchanged(base, () => {
+      made = store.commitOps(
+        [{ type: 'instance.setProp', owner, nodeId: a, prop: 'image', value: { assetId: null, alt: 'Placed' } }],
+        'Edit Image'
+      );
+    });
+    expect(applyCalls).toBe(2);
+    expect(await made).toMatchObject({ ok: true, revision: base.revision + 2, from: base.revision + 1 });
+  });
+
+  it('tells a checked edit’s caller the revision it was applied at when this window heard of a change since it began (#6447)', async () => {
+    const { a, b, owner } = await setup();
+    const base = store.getState().snapshot!;
+    await write([{ type: 'instance.setProp', owner, nodeId: b, prop: 'heading', value: 'Heard of' }]);
+    let made: ReturnType<StoreModule['commitOps']> | undefined;
+    await store.commitIfUnchanged(base, () => {
+      made = store.commitOps(
+        [{ type: 'instance.setProp', owner, nodeId: a, prop: 'image', value: { assetId: null, alt: 'Placed' } }],
+        'Edit Image'
+      );
+    });
+    expect(applyCalls).toBe(1);
+    expect(await made).toMatchObject({ ok: true, revision: base.revision + 2, from: base.revision + 1 });
   });
 
   it('checks the same picture against the project itself, not a copy that is behind', async () => {

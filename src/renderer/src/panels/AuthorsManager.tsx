@@ -14,8 +14,12 @@ import { Field, Modal, SwitchRow } from '../components/ui';
 import { SiteImageField } from './PropEditors';
 import type { ShowAuthor } from '../lib/open-destination';
 
-/** Save `ops` as one change, and say why it was not saved, or null once it was. */
-async function save(ops: EditOperation[], label: string, revision?: number): Promise<string | null> {
+/** Save `ops` as one change: why it was not saved, or null, the revision it made and the one it was applied at. */
+async function commit(
+  ops: EditOperation[],
+  label: string,
+  revision?: number
+): Promise<{ why: string | null; revision?: number; from?: number }> {
   let why: string | undefined;
   const r = await claimRefusals(
     (error) => (
@@ -24,8 +28,16 @@ async function save(ops: EditOperation[], label: string, revision?: number): Pro
     ),
     () => commitOps(ops, label, undefined, revision)
   );
-  return r ? null : (why ?? 'It was not saved. The project may have changed meanwhile: check it, then try again.');
+  return r
+    ? { why: null, revision: r.revision, from: r.from ?? revision }
+    : { why: why ?? 'It was not saved. The project may have changed meanwhile: check it, then try again.' };
 }
+
+/** Save `ops` as one change, and say why it was not saved, or null once it was. */
+const save = async (ops: EditOperation[], label: string, revision?: number) => (await commit(ops, label, revision)).why;
+
+/** A portrait saved from the form: the revision it was checked at and the one it made, when both are known. */
+type PortraitSave = { from: number; to: number } | null;
 
 /** How many posts credit an author, in words. */
 const creditedOn = (n: number) => (n ? `credited on ${n} ${n === 1 ? 'post' : 'posts'}` : 'credited on no post');
@@ -240,6 +252,9 @@ function AuthorForm({
   const [draft, setDraft] = useState<AuthorDraft>(opened);
   const [problem, setProblem] = useState<{ field: keyof AuthorDraft | 'save'; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // The portrait is saved as it is chosen (below), before the rest of the form (#6447): each of those saves, so the
+  // form's own change of portrait is never taken for a change made elsewhere when the rest is saved.
+  const portraitSaves = useRef<Array<Promise<PortraitSave>>>([]);
   const set = <K extends keyof AuthorDraft>(key: K, value: AuthorDraft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
     setProblem((p) => (p?.field === key || p?.field === 'save' ? null : p));
@@ -249,6 +264,16 @@ function AuthorForm({
 
   const submit = async () => {
     if (readOnly || busy) return;
+    // A portrait chosen a moment ago may still be on its way: the rest waits for it, then goes at the revision that
+    // portrait made when it was made from the revision this form was checked at. Nothing else can have come between,
+    // since the portrait was itself sent at that revision; a change made elsewhere at any point is still refused.
+    let at = revision;
+    if (portraitSaves.current.length) {
+      setBusy(true);
+      const made = await Promise.all(portraitSaves.current);
+      setBusy(false);
+      for (const p of made) if (p && p.from === at) at = p.to;
+    }
     const bad = draftProblem(state, draft, author?.id ?? null);
     if (bad) return setProblem(bad);
     const was = opened;
@@ -288,7 +313,7 @@ function AuthorForm({
     setBusy(true);
     // Sent at the revision the check above was made at: a change saved meanwhile that this window has not heard of yet
     // is refused, never written over.
-    const why = await save(ops, author ? `Change author ${draft.name.trim()}` : `Add author ${draft.name.trim()}`, revision);
+    const why = await save(ops, author ? `Change author ${draft.name.trim()}` : `Add author ${draft.name.trim()}`, at);
     setBusy(false);
     if (why) setProblem({ field: 'save', message: why });
     else onBack();
@@ -374,19 +399,24 @@ function AuthorForm({
                 plain="portrait"
                 state={state}
                 value={author.avatar}
-                onChange={(id) =>
-                  void save(
+                onChange={(id) => {
+                  // Chosen here, it is sent at the revision this window has, so a portrait saved meanwhile that this window
+                  // has not heard of is never replaced unseen. An import placed as it lands is checked for the portrait
+                  // field itself, in its turn, at the revision it reports.
+                  const sent = commit(
                     [{ type: 'author.update', authorId: author.id, avatar: id } as EditOperation],
                     `Change ${author.name}’s portrait`,
-                    // Chosen here, it is sent at the revision this window has, so a portrait saved meanwhile that this window
-                    // has not heard of is never replaced unseen. An import placed as it lands is checked for the portrait
-                    // field itself, in its turn.
                     inCheckedCommit() ? undefined : getState().snapshot?.revision
-                  ).then((why) => {
-                    // The same picture again is checked, not written: nothing to say.
-                    if (why && id !== author.avatar) setProblem({ field: 'save', message: why });
-                  })
-                }
+                  ).then(
+                    ({ why, revision: to, from }): PortraitSave => {
+                      // The same picture again is checked, not written: nothing to say.
+                      if (why && id !== author.avatar) setProblem({ field: 'save', message: why });
+                      return !why && from !== undefined && to !== undefined ? { from, to } : null;
+                    },
+                    () => null
+                  );
+                  portraitSaves.current.push(sent);
+                }}
               />
             ) : (
               <Field label="Portrait">
