@@ -76,6 +76,7 @@ import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
 import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
 import { isOwnTaxonomy, taxonomyLabel, termPaths } from './wordpress-taxonomies';
+import { JOB_META_KEYS, jobDetails, jobHeldReason } from './wordpress-jobs';
 
 /** The most sections the panels of nested Elementor widgets fill on a page before their widgets stay in its text. */
 const MAX_PANEL_SECTIONS = 4;
@@ -134,12 +135,12 @@ function unlistedReason(item: WordPressItem): string | undefined {
 }
 
 /**
- * An item's status, and one published on the old site kept a draft too when the shop doesn't list it (#6178), its
- * status's own reason first. One that was never published is a draft already.
+ * An item's status, and one published on the old site kept a draft too when the shop doesn't list it (#6178) or its
+ * job's position was filled (#6215), its status's own reason first. One that was never published is a draft already.
  */
 function listedStatus(item: WordPressItem): { draft: boolean; reason?: string; live?: true } | undefined {
   const status = statusDraft(item.status, item.password);
-  const unlisted = status?.live && unlistedReason(item);
+  const unlisted = status?.live && (unlistedReason(item) ?? jobHeldReason(item.type, item.meta));
   if (!status || !unlisted) return status;
   return { ...status, draft: true, reason: status.reason ? `${status.reason}, and ${unlisted}` : unlisted };
 }
@@ -1277,6 +1278,8 @@ export async function wordpressSource(
       ? [`Its old address couldn’t be worked out, because ${unsure}. Check it on the old site; nothing redirects from it.`]
       : [];
     const unfit = unsure ? { unfitAddresses: 1 } : {};
+    // A job listing's filled notice, employer, location, salary and how to apply (#6215), which its page showed.
+    const job = jobDetails(item.type, meta, siteOrigin, !('failed' in read));
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
       const failedIn = polylang(item).language;
@@ -1291,7 +1294,7 @@ export async function wordpressSource(
         ...custom,
         ...(search.seo ? { seo: search.seo } : {}),
         ...migrationOf(search, shared, [], item, oldPath),
-        notes: [...failed.notes, ...(event?.notes ?? []), ...unsureNotes, ...search.notes, ...shared.notes]
+        notes: [...failed.notes, ...(event?.notes ?? []), ...(job?.notes ?? []), ...unsureNotes, ...search.notes, ...shared.notes]
       });
       continue;
     }
@@ -1303,6 +1306,7 @@ export async function wordpressSource(
     const { date } = about;
     const notes = [
       ...(event?.notes ?? []),
+      ...(job?.notes ?? []),
       ...read.notes,
       ...wooBlocksNote(item.content),
       ...unsureNotes,
@@ -1330,7 +1334,7 @@ export async function wordpressSource(
         return shown ? { excerpt: shown } : {};
       })(),
       ...filing(item, ownLanguage),
-      body: event ? [...event.blocks, ...read.body] : read.body,
+      body: [...(event?.blocks ?? []), ...(job?.blocks ?? []), ...read.body],
       ...(thumbUrl
         ? { featured: media.key(thumbUrl), ...(thumbAlt ? { featuredAlt: thumbAlt } : {}) }
         : thumbId
@@ -1563,8 +1567,8 @@ export async function wordpressSource(
 
 /**
  * The meta keys wordpressSource reads: an attachment's alternative text, a post's featured picture, its footnotes, its
- * Elementor and Page Builder layouts, its SEO plugins' settings, and an event's details (#6155). A review keeps only
- * these (keptItem).
+ * Elementor and Page Builder layouts, its SEO plugins' settings, an event's details (#6155) and a job listing's
+ * (#6215). A review keeps only these (keptItem).
  */
 const KEPT_META: ReadonlySet<string> = new Set([
   '_wp_attachment_image_alt',
@@ -1574,7 +1578,8 @@ const KEPT_META: ReadonlySet<string> = new Set([
   '_elementor_data',
   'panels_data',
   ...SEO_META_KEYS,
-  ...EVENT_META_KEYS
+  ...EVENT_META_KEYS,
+  ...JOB_META_KEYS
 ]);
 const NO_META: PostMeta = postMeta([]);
 const NO_TERMS: readonly WordPressItemTerm[] = [];

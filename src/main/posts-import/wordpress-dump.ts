@@ -52,6 +52,7 @@ import { ownTaxonomyKeys, registeredLabels, rewriteArchives, siteTaxonomies } fr
 import { MENU_ITEM_META } from './wordpress-menus';
 import { EVENT_META_KEYS } from './wordpress-events';
 import { STORE_PAGE_OPTIONS } from './store-pages';
+import { JOB_META_KEYS } from './wordpress-jobs';
 import type { SiteKeeping, WordPressRead } from './wxr';
 
 /** The columns read of each of WordPress's tables: nothing else in them is ever decoded. */
@@ -170,8 +171,8 @@ const ATTACHMENT_META = new Set(['_wp_attached_file', '_wp_attachment_metadata',
 
 /**
  * The post meta a dump keeps: what the import reads (wordpress-source.ts, wordpress-meta.ts, an event's details in
- * wordpress-events.ts, and every SEO plugin's key wordpress-seo.ts reads), and a menu item's (#3706,
- * wordpress-menus.ts), kept only for menu items. Every other key is let go of as its row is read.
+ * wordpress-events.ts, a job listing's in wordpress-jobs.ts, and every SEO plugin's key wordpress-seo.ts reads), and a
+ * menu item's (#3706, wordpress-menus.ts), kept only for menu items. Every other key is let go of as its row is read.
  */
 export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set([
   '_thumbnail_id',
@@ -186,7 +187,8 @@ export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set([
   YOAST_PRIMARY_PRODUCT_CAT,
   ...ATTACHMENT_META,
   ...MENU_ITEM_META,
-  ...EVENT_META_KEYS
+  ...EVENT_META_KEYS,
+  ...JOB_META_KEYS
 ]);
 
 /**
