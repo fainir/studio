@@ -301,8 +301,10 @@ export function readShortcodes(
   const players = { audio: 0, video: 0 };
   return text.replace(
     /\[(\/?)([a-z][a-z0-9_-]{0,40})\b((?:[^\]["']|"[^"\][]{0,12000}"|'[^'\][]{0,12000}'){0,12000})\]/gi,
-    (whole, slash: string, name: string, attrs: string) => {
+    (whole, slash: string, name: string, attrs: string, at: number, all: string) => {
       const n = name.toLowerCase();
+      // A shortcode in double brackets (`[[table id=1 /]]`) is WordPress's way of writing one as words: it stays.
+      if (all[at - 1] === '[' && all[at + whole.length] === ']') return whole;
       if (n === 'gallery' && gallery && !slash) return galleryFigures(attrs, gallery, report, budget);
       // An [audio] or [video] player becomes a link to each file it plays (#3876), which the import brings with the post.
       if (n === 'audio' || n === 'video') {

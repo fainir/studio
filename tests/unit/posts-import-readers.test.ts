@@ -419,13 +419,16 @@ describe('the HTML reader', () => {
       '<!-- wp:tablepress/table {"id":"1"} -->\n[table id=1 /]\n<!-- /wp:tablepress/table -->',
       '[listing post_type="property" status="current" limit="8"]',
       '[listing_search]',
-      '[sic] stays, as do [1], [citation needed], [a = b] and [x]'
+      '[widget /]',
+      '[sic] stays, as do [1], [citation needed], [a = b] and [x]',
+      'Write [[table id=1 /]] to show one.'
     ].join('\n\n');
     expect(htmlToRichText(html, opts({ autop: true, shortcodes: true }), report)).toEqual([
       { type: 'h2', spans: [{ text: 'Shelf prices' }] },
-      { type: 'p', spans: [{ text: '[sic] stays, as do [1], [citation needed], [a = b] and [x]' }] }
+      { type: 'p', spans: [{ text: '[sic] stays, as do [1], [citation needed], [a = b] and [x]' }] },
+      { type: 'p', spans: [{ text: 'Write [[table id=1 /]] to show one.' }] }
     ]);
-    expect(report.shortcodes).toEqual(['table', 'listing', 'listing_search']);
+    expect(report.shortcodes).toEqual(['table', 'listing', 'listing_search', 'widget']);
   });
 
   it('keeps tables, code, blocks of code, rules and lists inside lists (#1880)', () => {
