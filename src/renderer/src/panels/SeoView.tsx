@@ -67,6 +67,7 @@ import { entrySlugProblem } from '@engine/collections';
 import { PageAddressField } from '../components/PageAddressField';
 import { entryNounLower } from '@shared/content';
 import { isImeComposing } from '../lib/ime';
+import { ltrText } from '../lib/i18n';
 import {
   ALWAYS_WARNINGS,
   auditProblem,
@@ -186,7 +187,7 @@ export function SeoPanel() {
       aria-setsize={of}
       className={`seo-row${d.key === chosen ? ' current' : ''}`}
     >
-      <Tooltip label={d.title} state={d.address} skip={untruncated}>
+      <Tooltip label={d.title} state={ltrText(d.address)} skip={untruncated}>
         <button
           className="seo-open"
           data-seo={d.key}
@@ -200,7 +201,9 @@ export function SeoPanel() {
             <span className="ellipsis">{d.title}</span>
           </span>
           <span className="seo-row-meta">
-            <span className="seo-row-address ellipsis">{d.address}</span>
+            <span className="seo-row-address ellipsis" dir="ltr">
+              {d.address}
+            </span>
             {d.subject.kind === 'archive' && <span className="badge">{d.archiveKind}</span>}
             {d.draft ? <span className="badge">Draft</span> : d.scheduled && <span className="badge">Scheduled</span>}
             <LevelMark level={levels.get(d.key)} draft={d.draft || !!d.scheduled} />
@@ -829,7 +832,7 @@ function SeoOverview({
     const mine = cut?.key === r.key ? cut : null;
     const whole =
       [
-        mine?.where && where,
+        mine?.where && ltrText(where),
         mine?.title && r.title.text && `Search title: ${r.title.text}`,
         mine?.description && r.description.text && `Description: ${r.description.text}`
       ]
@@ -869,7 +872,9 @@ function SeoOverview({
                 {index && <span className="badge">Index</span>}
                 <span dir="auto">{r.name}</span>
               </span>
-              <span className="seo-ov-where ellipsis">{where}</span>
+              <span className="seo-ov-where ellipsis" dir="ltr">
+                {where}
+              </span>
             </button>
           </Tooltip>
           {summary && (
@@ -1702,7 +1707,11 @@ function SeoViewArchive({
                       {f.field === 'menu' && (
                         <>
                           {' '}
-                          Its address is <span className="mono">{doc.address}</span>.
+                          Its address is{' '}
+                          <span className="mono" dir="ltr">
+                            {doc.address}
+                          </span>
+                          .
                         </>
                       )}
                     </span>
@@ -1732,6 +1741,7 @@ function SeoViewArchive({
                       <input
                         ref={uncopiedRef}
                         className="input mono seo-uncopied"
+                        dir="ltr"
                         readOnly
                         value={uncopied}
                         aria-label="Address to copy"
@@ -2183,9 +2193,13 @@ export function SeoView({ shown }: { shown: boolean }) {
             {/* Its status first, as statuses are, where truncating the title and address never reaches it. */}
             {status && <span className="badge seo-status">{status}</span>}
             <h2 className="seo-title ellipsis">{doc.title}</h2>
-            <Tooltip label={doc.address} skip={untruncated}>
+            <Tooltip label={ltrText(doc.address)} skip={untruncated}>
               {/* Its floor is never wider than the address itself (SeoView.css). */}
-              <span className="seo-address ellipsis" style={{ '--seo-address-ch': `${addressCh(doc.address)}ch` } as CSSProperties}>
+              <span
+                className="seo-address ellipsis"
+                dir="ltr"
+                style={{ '--seo-address-ch': `${addressCh(doc.address)}ch` } as CSSProperties}
+              >
                 {doc.address}
               </span>
             </Tooltip>

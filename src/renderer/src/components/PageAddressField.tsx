@@ -50,22 +50,32 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
   const handle = useRef<DraftHandle | null>(null);
   const folder = routeFolder(page.route);
   // Inside another page, the field says where a name typed alone puts it (#3096).
-  const note = [
-    addressNote(wasPublishedFor(state, page.route, page.id), pagesWithin(state.pages, page.id).length),
-    folder ? `A name alone stays inside ${folder}` : ''
-  ]
-    .filter(Boolean)
-    .join('. ');
-  const hint = isHome ? 'The home page is always at /' : (lockedBecause ?? (note || undefined));
+  const said = addressNote(wasPublishedFor(state, page.route, page.id), pagesWithin(state.pages, page.id).length);
+  // The folder reads left to right inside the sentence, whichever way the editor does (#5925).
+  const note =
+    said || folder ? (
+      <>
+        {said}
+        {said && folder ? '. ' : ''}
+        {folder && (
+          <>
+            A name alone stays inside <bdi dir="ltr">{folder}</bdi>
+          </>
+        )}
+      </>
+    ) : undefined;
+  const hint = isHome ? 'The home page is always at /' : (lockedBecause ?? note);
   return (
     <Field
       label="Address"
       error={
         isHome || lockedBecause || !error ? null : (
           <span role="alert">
-            {error}{' '}
+            {/* A reason is an English sentence that may start with an address or a page's title: it reads left to right, so
+                an address inside it never shows reordered, whichever way the editor or the title runs (#5925). */}
+            <bdi dir="ltr">{error}</bdi>{' '}
             <span className="field-saved">
-              Not saved: <bdi>{page.route}</bdi> is still saved.
+              Not saved: <bdi dir="ltr">{page.route}</bdi> is still saved.
             </span>{' '}
             {/* The way back to the saved address, in sight wherever the refused text is kept (#3096): Esc does it too.
                 Pressed, it leaves the caret where it is, so a field still being typed in is never left (and saved) first. */}
@@ -89,9 +99,9 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
       }
     >
       {isHome ? (
-        <input id={id} className="input" value="/" readOnly aria-label="Page address" />
+        <input id={id} className="input" dir="ltr" value="/" readOnly aria-label="Page address" />
       ) : lockedBecause ? (
-        <input id={id} className="input" value={page.route} readOnly aria-label="Page address" />
+        <input id={id} className="input" dir="ltr" value={page.route} readOnly aria-label="Page address" />
       ) : (
         <DraftInput
           id={id}
@@ -109,6 +119,8 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
           onProblem={(p) => setError(p?.message ?? null)}
           onCommit={(v) => upd({ route: typedAddress(page.route, v) }, 'Change page address')}
           ariaLabel="Page address"
+          // An address reads left to right whichever way the editor does, so "/2027/news/" never shows as "/news/2027/" (#5925).
+          dir="ltr"
         />
       )}
     </Field>

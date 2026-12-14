@@ -75,6 +75,7 @@ import {
   useStore
 } from '../store';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
+import { ltrText } from '../lib/i18n';
 import { pageAddress, previewPlace } from '../lib/preview-place';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -2956,7 +2957,10 @@ function CollectionRow({
             </span>
           ) : paged && route ? (
             <span className="pages-collection-route">
-              in <span className="pages-collection-path">{route}</span>
+              in{' '}
+              <span className="pages-collection-path" dir="ltr">
+                {route}
+              </span>
             </span>
           ) : !paged ? (
             <span className="pages-collection-route">lists only</span>
@@ -2970,7 +2974,7 @@ function CollectionRow({
     <li className={`pages-collection${open ? ' open' : ''}${held ? '' : ' has-gear'}`} aria-current={open ? 'true' : undefined}>
       {/* One target for the icon, name, count and address. Design controls are independent buttons alongside it. */}
       {page ? (
-        <Tooltip side="right" label={pageAction} state={page.route}>
+        <Tooltip side="right" label={pageAction} state={ltrText(page.route)}>
           <button
             type="button"
             className="pages-collection-summary pages-collection-view"

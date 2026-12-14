@@ -1,11 +1,12 @@
 /**
  * A page's settings in Content mode (#5243), in a real browser: how the site is arranged is protected, so the page's
  * address shows locked and saying why, and neither Inside nor Keep as draft is offered; its title still changes. With
- * the design unlocked all three are there.
+ * the design unlocked all three are there. In a right-to-left editor the page's address reads left to right wherever
+ * the settings show it (#5925).
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
@@ -16,6 +17,10 @@ import type { ProjectState } from '@shared/types';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://page-settings-content.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+/** The way an element's text runs, as the browser works it out (the tests are type-checked without the DOM's types). */
+type Styles = { getComputedStyle: (el: unknown) => { direction: string } };
+const directionOf = (el: Locator) => el.evaluate((e) => (globalThis as unknown as Styles).getComputedStyle(e).direction);
 
 const ENTRY = [
   `import ${renderer('styles/index.css')};`,
@@ -87,7 +92,11 @@ const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 /** A site with About at the top level, in Content mode or not. */
 function site(content: boolean): ProjectState {
   const start = createStarterState('blank', 'Gardens', false);
-  const state = applyOperations(start, [{ type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' }]).state;
+  const state = applyOperations(start, [
+    { type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' },
+    // At the top level, under folders no page uses, so Inside names its address.
+    { type: 'page.create', pageId: 'pg_writing', title: 'Write for us', route: '/2027/submissions/writing/' }
+  ]).state;
   return content ? { ...state, manifest: { ...state.manifest, editingMode: 'content' } } : state;
 }
 
@@ -108,14 +117,17 @@ describe.skipIf(!browserInstalled)('Page settings in Content mode (#5243)', { ti
     expect(errors).toEqual([]);
   });
 
-  async function open(content: boolean): Promise<Page> {
+  async function open(
+    content: boolean,
+    { pageId = 'pg_about', dir = 'ltr' }: { pageId?: string; dir?: 'ltr' | 'rtl' } = {}
+  ): Promise<Page> {
     errors = [];
     page = await browser.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/`, (route) =>
       route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><style>${built.styles}</style><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(site(content))}; window.__packs = ${json(listThemes())}; window.__pageId = 'pg_about';</script><script>${built.script}</script></body>`
+        body: `<!doctype html><html dir="${dir}"><meta charset="utf-8"><style>${built.styles}</style><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(site(content))}; window.__packs = ${json(listThemes())}; window.__pageId = ${json(pageId)};</script><script>${built.script}</script></body>`
       })
     );
     await page.goto(`${SITE}/`);
@@ -148,5 +160,27 @@ describe.skipIf(!browserInstalled)('Page settings in Content mode (#5243)', { ti
     await expect
       .poll(() => page.evaluate<unknown[][]>('window.edits'))
       .toEqual([[expect.objectContaining({ type: 'page.update', pageId: 'pg_about', title: 'Our story' })]]);
+  });
+
+  it('shows a page’s address left to right in a right-to-left editor, its leading year first (#5925)', async () => {
+    await open(false, { pageId: 'pg_writing', dir: 'rtl' });
+    const direction = (selector: string) => directionOf(page.locator(selector));
+    // The settings stay mirrored; only the address runs left to right.
+    expect(await direction('.panel-body')).toBe('rtl');
+    expect(await address().inputValue()).toBe('/2027/submissions/writing/');
+    expect(await directionOf(address())).toBe('ltr');
+    // The header's "Page at" line and Inside, each with the address inside its own words.
+    expect(await page.locator('.insp-kind-route').textContent()).toBe('/2027/submissions/writing/');
+    expect(await direction('.insp-kind-route')).toBe('ltr');
+    expect(await inside().textContent()).toBe('Top level, at /2027/submissions/writing/');
+    expect(await direction('.insp-inside')).toBe('rtl');
+    expect(await page.locator('.insp-inside bdi').textContent()).toBe('/2027/submissions/writing/');
+    expect(await direction('.insp-inside bdi')).toBe('ltr');
+  });
+
+  it('shows a locked address left to right in a right-to-left editor (#5925)', async () => {
+    await open(true, { pageId: 'pg_writing', dir: 'rtl' });
+    expect(await address().getAttribute('readonly')).not.toBeNull();
+    expect(await directionOf(address())).toBe('ltr');
   });
 });

@@ -164,14 +164,24 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
         </Field>
         <Field
           label="Address"
-          error={routeProblem}
-          hint={!routeProblem && address && normalizeRoute(address) !== address ? `Saved as ${normalizeRoute(address)}` : undefined}
+          // A reason is an English sentence that may start with an address or a page's title: it reads left to right, so an
+          // address inside it never shows reordered, whichever way the editor or the title runs (#5925).
+          error={routeProblem && <bdi dir="ltr">{routeProblem}</bdi>}
+          hint={
+            !routeProblem && address && normalizeRoute(address) !== address ? (
+              <>
+                Saved as <bdi dir="ltr">{normalizeRoute(address)}</bdi>
+              </>
+            ) : undefined
+          }
         >
           <input
             className="input"
             readOnly={busy}
             aria-required="true"
             data-add-translation-route
+            // Left to right whichever way the editor reads, as the page's Address field (#5925).
+            dir="ltr"
             value={address}
             placeholder={languageProblem ? 'Chosen with the language' : undefined}
             onChange={(e) => setRoute(e.target.value)}
