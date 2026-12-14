@@ -1,0 +1,184 @@
+{
+  "ranking": "keyword",
+  "inputs": {
+    "articles": "6fa496451e8a9c5cf22499115984cfe10d5af52dfa0d0ccdac225b5883ff73ea",
+    "questions": "1b286a1abde0f77d694f9a9a4821c1bf093e1a185326b9d2d02ada04e04fa099"
+  },
+  "heldOut": {
+    "answerable": 32,
+    "found": 10,
+    "complete": 10,
+    "firstHits": [
+      6,
+      3,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "unsupported": 6,
+    "unsupportedWithResults": 1,
+    "empty": 3,
+    "emptyWithResults": 0
+  },
+  "orders": {
+    "wxr-what": [
+      "importing.wordpress#file-types"
+    ],
+    "old-blog": [],
+    "import-old-site": [
+      "importing.wordpress",
+      "importing.wordpress#new-project",
+      "sample.design#old-look",
+      "importing.wordpress#existing-project",
+      "sample.posts#imported",
+      "sample.search-engines#redirects",
+      "importing.wordpress#connected-source"
+    ],
+    "bring-across-blog": [
+      "importing.wordpress#pictures"
+    ],
+    "begin-from-wordpress": [],
+    "add-to-open-project": [
+      "importing.wordpress#new-project",
+      "importing.wordpress#existing-project",
+      "importing.wordpress"
+    ],
+    "wordpress-misspelled": [
+      "importing.wordpress",
+      "importing.wordpress#existing-project",
+      "sample.posts#imported",
+      "importing.wordpress#new-project",
+      "importing.wordpress#connected-source"
+    ],
+    "sql-dump": [
+      "importing.wordpress#file-types"
+    ],
+    "wxr-label": [
+      "importing.wordpress",
+      "importing.wordpress#file-types"
+    ],
+    "wpress-file": [
+      "importing.wordpress#file-types"
+    ],
+    "missing-pictures": [],
+    "photos-old-site": [],
+    "ongoing-sync": [],
+    "sync-automatically": [
+      "sample.posts#imported",
+      "importing.wordpress#existing-project",
+      "importing.wordpress#connected-source",
+      "sample.design#old-look"
+    ],
+    "file-and-pictures": [
+      "importing.wordpress#existing-project"
+    ],
+    "wordpress-plugins": [],
+    "once-or-synced": [
+      "importing.wordpress",
+      "importing.wordpress#connected-source"
+    ],
+    "wordpress-label": [
+      "importing.wordpress#new-project",
+      "importing.wordpress",
+      "importing.wordpress#connected-source",
+      "sample.design#old-look",
+      "importing.wordpress#existing-project",
+      "importing.wordpress#file-types",
+      "sample.posts#imported",
+      "sample.search-engines#redirects"
+    ],
+    "duplicator": [
+      "importing.wordpress#file-types",
+      "importing.wordpress#pictures"
+    ],
+    "uploads-folder": [
+      "importing.wordpress#pictures",
+      "sample.backups"
+    ],
+    "saved-versions-label": [
+      "history.versions#saved-versions",
+      "history.versions",
+      "sample.exporting#move-project",
+      "sample.backups#back-up",
+      "sample.backups#git"
+    ],
+    "version-history-label": [
+      "history.versions#saved-versions",
+      "sample.backups#git",
+      "sample.components#restore",
+      "sample.publishing#roll-back"
+    ],
+    "branch-label": [
+      "history.versions#branch",
+      "history.versions"
+    ],
+    "new-or-branch": [
+      "history.versions"
+    ],
+    "new-same-design": [],
+    "branch-from-reply": [],
+    "go-back-last-week": [],
+    "experiment-safely": [],
+    "clear-conversation": [],
+    "before-big-change": [],
+    "restore-misspelled": [
+      "sample.components#restore",
+      "sample.publishing#roll-back",
+      "history.versions",
+      "history.versions#saved-versions"
+    ],
+    "slash-new": [
+      "history.versions#new-chat",
+      "importing.wordpress#new-project",
+      "sample.posts#write",
+      "sample.search-engines#redirects",
+      "history.versions",
+      "sample.pages#add",
+      "importing.wordpress",
+      "importing.wordpress#existing-project",
+      "sample.design#switch-theme",
+      "sample.publishing#domain"
+    ],
+    "schedule-post": [],
+    "own-domain": [
+      "sample.publishing#domain"
+    ],
+    "spreadsheet-rows": [],
+    "alt-text": [],
+    "new-laptop": [],
+    "old-links": [
+      "sample.search-engines#redirects"
+    ],
+    "mobile-layout": [],
+    "undo-ai": [],
+    "client-feedback": [
+      "sample.sharing#live-session"
+    ],
+    "publish-and-domain": [],
+    "submenu": [
+      "sample.pages#navigation"
+    ],
+    "contact-email": [],
+    "empty": [],
+    "only-joining-words": [],
+    "only-punctuation": [],
+    "woocommerce-checkout": [],
+    "member-accounts": [],
+    "android-app": [],
+    "wix-site": [
+      "importing.wordpress",
+      "importing.wordpress#existing-project",
+      "sample.posts#imported",
+      "importing.wordpress#new-project",
+      "importing.wordpress#connected-source"
+    ],
+    "merge-projects": [],
+    "newsletter": [],
+    "weather": []
+  }
+}
