@@ -228,6 +228,29 @@ describe('a spread in a component’s script', () => {
   });
 });
 
+describe('a script tag in a string of the markup', () => {
+  it('leaves the markup after it read, so an ID it works out stays unchecked', () => {
+    const s = structuredClone(
+      run(
+        site(),
+        {
+          type: 'component.createCode',
+          name: 'Team',
+          source: '<p>{"<script>"}</p><h2 id={anchor}>Team</h2>\n<script>\n  const anchor = "team";\n</script>\n',
+          properties: {}
+        },
+        { type: 'redirect.add', from: '/summer/', to: '/about/#team' }
+      )
+    );
+    const def = Object.values(s.components).find((d) => d.owner === 'project')!;
+    const about = s.pages[aboutId(s)];
+    const node = makeInstance(def, {});
+    about.nodes[node.id] = node;
+    about.rootIds.push(node.id);
+    expect(findings(s)).toEqual([]);
+  });
+});
+
 describe('Import redirects', () => {
   const plan = (s: ProjectState, text: string) => planRedirectImport(s, parseRedirectImport(text));
 

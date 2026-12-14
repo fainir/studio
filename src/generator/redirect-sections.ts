@@ -56,8 +56,12 @@ const LITERAL_ID = /\sid\s*=\s*(?:"([^"{}\s]+)"|'([^'{}\s]+)')/g;
  * element (`{...rest}`), which can carry one: IDs the editor cannot read. Read in the markup alone (markupOf).
  */
 const COMPUTED_ID = /\sid\s*=\s*(?:\{|"[^"]*\{|'[^']*\{)|\{\s*\.\.\./;
-/** A component's markup: its source without its scripts and styles, where `{...` is an object's spread, not an element's. */
-const markupOf = (source: string) => source.replace(/<script[\s\S]*?<\/script\s*>/gi, '').replace(/<style[\s\S]*?<\/style\s*>/gi, '');
+/**
+ * A component's markup: its source without its scripts and styles, where `{...` is an object's spread, not an
+ * element's. Only a block that starts a line is taken for one, as a component's own are: "<script>" in a string of the
+ * markup is the markup's.
+ */
+const markupOf = (source: string) => source.replace(/^[ \t]*<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gim, '');
 
 /**
  * The IDs a page's HTML holds, as far as the editor can tell: `known`, its own elements' and its layout's, and those

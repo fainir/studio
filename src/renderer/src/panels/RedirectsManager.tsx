@@ -1246,6 +1246,7 @@ export function RedirectsFields({
                     ranks.current.clear();
                     setQuery('');
                     setFlaggedOnly(false);
+                    setSaid(`All ${count(list.length, 'redirect')} shown.`);
                   }
                   open(r);
                 }

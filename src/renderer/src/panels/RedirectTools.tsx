@@ -133,7 +133,7 @@ export function RedirectImportDialog({
           adding ? `${count(adding, 'redirect')} to add` : 'Nothing to add',
           noted.length ? `${noted.length} left out of the website for now` : '',
           missing.length ? `${missing.length} to a section the page doesn’t have` : '',
-          unchecked.length ? `${count(unchecked.length, 'section')} checked only when the website is built` : '',
+          unchecked.length ? `${count(unchecked.length, 'section')} the editor can’t check` : '',
           left.length ? `${count(left.length, 'line')} can’t be added` : ''
         ]
           .filter(Boolean)
