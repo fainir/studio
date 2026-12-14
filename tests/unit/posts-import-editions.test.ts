@@ -313,6 +313,23 @@ describe('a Polylang export’s posts in their own languages (#6313)', () => {
     ]);
     const after = commit(s, plan);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+
+    // Under a category, its old address in the French archive's folders leads to its archive there, as the French
+    // collection's own; in the posts' collection's, it can't lead to the French collection's archive.
+    for (const [base, sent] of [
+      ['fr/blog/category', { to: '/fr/blog/category/recits/', archiveOf: 'posts-fr' }],
+      ['blog/category', undefined]
+    ] as const) {
+      const nested = await read(exportOf(linked), s);
+      nested.wordpressFolders = { category: base, tag: 'tag', author: 'author' };
+      nested.categoryPaths = { recits: 'mer/recits' };
+      const p = planPostImport(s, nested, '2026-11-24', { frontPage: 'replace', settings: ['language'] });
+      expect(p.problems).toEqual([]);
+      const from = `/${base}/mer/recits/`;
+      if (sent) expect(p.archiveRedirects.find((r) => r.from === from)).toMatchObject(sent);
+      else expect(p.archiveRedirects.find((r) => r.from === from)).toBeUndefined();
+      expect(validateState(commit(s, p)).filter((d) => d.severity === 'error')).toEqual([]);
+    }
   });
 
   it('keeps every post in the collection, in its language, when the author unticks it', async () => {

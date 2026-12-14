@@ -1575,8 +1575,10 @@ function termLinksFor(
     })
   );
   if ([...all].every((k) => live.has(k))) return { posts, pages };
+  // The collection's archives, and those of its languages' collections (#6313).
+  const homes = new Set([plan.collection.id, ...(plan.editions?.editions.map((e) => e.id) ?? [])]);
   const settled = (l: LinkValue | undefined): LinkValue | undefined =>
-    l?.type !== 'collection' || !(l.term || l.authorId) || l.target !== plan.collection.id || !all.has(key(l)) || live.has(key(l))
+    l?.type !== 'collection' || !(l.term || l.authorId) || !homes.has(l.target) || !all.has(key(l)) || live.has(key(l))
       ? undefined
       : { type: 'collection', target: l.target, ...(l.newTab ? { newTab: true } : {}) };
   const settle = (b: RichBlock) =>
@@ -1775,12 +1777,12 @@ export function planPostImport(
     taken.set(lower(e.route), { kind: 'collection', route: e.route, collectionId: e.id, label: `the ${e.name} collection` });
   /** Whether `at` is in the archive folders of a collection the import makes for a language. */
   const editionArchives = (at: string) => newEditions.some((e) => underArchiveFolder(e.route, at, folders));
-  /** The language's collection a term's posts are all in, whose archive is the term's while it has one. */
-  const archivedIn = (keys: readonly string[]) => {
+  /** The language's collection a term's (an author's) posts are all in, whose archive is theirs while it has one. */
+  const archivedIn = (keys: readonly string[], author = false) => {
     const [only, ...more] = new Set(keys.map((k) => placeOf.get(k)?.id ?? collectionId));
     const at = more.length ? undefined : [...placed].find((e) => e.id === only);
     const c = at && Object.hasOwn(state.collections, at.id) ? state.collections[at.id] : undefined;
-    return at && (!c || (hasArchivePages(c.settings) && hasTermArchives(c.settings))) ? at : undefined;
+    return at && (!c || (author ? hasAuthorArchives : hasTermArchives)(c.settings)) && (!c || hasArchivePages(c.settings)) ? at : undefined;
   };
   const skipped = [...source.skipped];
   const addedTaxonomies: TaxonomyId[] = [];
@@ -3680,9 +3682,9 @@ export function planPostImport(
         if (from !== null) spelled.set(asked, { from, address });
       }
       // A term whose posts are all in a language's collection is that one's (#6313).
-      const edition = tax ? archivedIn(term.keys) : undefined;
+      const edition = tax ? archivedIn(term.keys) : author ? archivedIn(crediting(term.keys, author), true) : undefined;
       const to = author
-        ? authorArchiveRoute(route, profileSlug.get(author)!, 1)
+        ? authorArchiveRoute(edition?.route ?? route, profileSlug.get(author)!, 1)
         : tax
           ? archiveRoute(edition?.route ?? route, { taxonomy: tax, id: term.id }, 1)
           : route;
@@ -3807,13 +3809,15 @@ export function planPostImport(
       if (tax && k === lower(route).replace(/\/?$/, '/')) return lose(`it is the address of the ${name} collection`);
       // An author's old archive address can stay in the collection's own author folder (#4333): an author's archive
       // there, once one is, takes the address from it.
+      // In a collection's archive folders, only another of that collection's own archive's addresses, which an archive of
+      // another collection (a language's, #6313) can't take.
+      const shelved = [{ id: collectionId, route }, ...placed].find((c) => underArchiveFolder(c.route, from, folders));
       const reserved =
-        (underArchiveFolder(route, from, folders) &&
+        !!shelved &&
+        (shelved.id !== (edition?.id ?? collectionId) ||
           // Read at its key, as the engine reads it: an archive's address with its accents typed apart is the archive's.
-          archivePathTail(route, lower(from), folders) !== null &&
-          !(!tax && authorArchiveTail(route, lower(from)))) ||
-        editionArchives(from);
-      const holder = taken.get(k) ?? archiveRouteOwner(state, from, collectionId);
+          (archivePathTail(shelved.route, lower(from), folders) !== null && !(!tax && authorArchiveTail(shelved.route, lower(from)))));
+      const holder = taken.get(k) ?? archiveRouteOwner(state, from, edition?.id ?? collectionId);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
       if (full()) return lose(tooMany, false);
