@@ -5,7 +5,8 @@ type Entry = HistoryInfo['entries'][number];
 /**
  * What choosing an entry in History does (#199): an applied one is undone with every applied change after it, an
  * undone one is redone with every undone change before it. `text` is the short action shown on the row, `name` says
- * the whole of it for a screen reader, and `done` says what happened once it has.
+ * the whole of it for a screen reader, `done` says what happened once it has, and `said` is how much of that the
+ * dialog's footer shows: the count alone, since the Current row then shows where History stands.
  */
 export interface HistoryStep {
   direction: 'undo' | 'redo';
@@ -14,6 +15,7 @@ export interface HistoryStep {
   text: string;
   name: string;
   done: string;
+  said: string;
 }
 
 const changes = (n: number) => `${n} change${n === 1 ? '' : 's'}`;
@@ -24,32 +26,37 @@ export function historyStep(entries: readonly Entry[], index: number): HistorySt
   const label = `“${entries[index].label}”`;
   if (index < cursor) {
     const count = cursor - index;
+    const said = `Undid ${changes(count)}.`;
     return count === 1
-      ? { direction: 'undo', count, text: 'Undo', name: `Undo ${label}`, done: `Undid ${label}.` }
+      ? { direction: 'undo', count, text: 'Undo', name: `Undo ${label}`, done: `Undid ${label}.`, said }
       : {
           direction: 'undo',
           count,
           text: `Undo ${changes(count)}`,
           name: `Undo ${label} and ${changes(count - 1)} after it`,
-          done: `Undid ${changes(count)}, back to before ${label}.`
+          done: `Undid ${changes(count)}, back to before ${label}.`,
+          said
         };
   }
   const count = index + 1 - cursor;
+  const said = `Redid ${changes(count)}.`;
   return count === 1
-    ? { direction: 'redo', count, text: 'Redo', name: `Redo ${label}`, done: `Redid ${label}.` }
+    ? { direction: 'redo', count, text: 'Redo', name: `Redo ${label}`, done: `Redid ${label}.`, said }
     : {
         direction: 'redo',
         count,
         text: `Redo ${changes(count)}`,
         name: `Redo ${changes(count)}, up to ${label}`,
-        done: `Redid ${changes(count)}, up to ${label}.`
+        done: `Redid ${changes(count)}, up to ${label}.`,
+        said
       };
 }
 
 /**
  * A run: the same change made again and again in a row (an image's focus nudged into place, one heading retyped), shown
- * as one row. Entries join a run when they share a label, who made them, a day and whether they are applied, so the
- * point History stands at never falls inside one. `from` and `to` index History, oldest first.
+ * as one row. Entries join a run when they share a label, who made them and a day. Whether they are applied does not
+ * split one: the point History stands at can fall inside a run, which keeps its shape as History moves through it, so
+ * the row a person was steering by stays where it was (#5941). `from` and `to` index History, oldest first.
  */
 export interface HistoryRun {
   /** The oldest entry's ID: newer changes joining the run leave it as it was. */
@@ -75,7 +82,6 @@ export function historyRuns(entries: readonly Entry[], day: (iso: string) => str
       prev.label === e.label &&
       prev.source === e.source &&
       (prev.guestName ?? '') === (e.guestName ?? '') &&
-      prev.applied === e.applied &&
       day(prev.time) === day(e.time);
     if (joins) {
       run.to = i;
@@ -87,19 +93,25 @@ export function historyRuns(entries: readonly Entry[], day: (iso: string) => str
 
 /**
  * What choosing a whole run does: an applied run is undone, all of it, with every change after it; an undone run is
- * redone, all of it, with every undone change before it. `index` is the entry the step goes to.
+ * redone, all of it, with every undone change before it. A run History stands partway through goes by where its row
+ * is: closed, its row is where History stands, and undoes as much of the run as is applied, back to before it; open
+ * (`open`), its row heads the list of its changes, above the undone ones, and redoes the rest of it. `index` is the
+ * entry the step goes to.
  */
-export function runStep(entries: readonly Entry[], run: HistoryRun): HistoryStep & { index: number } {
+export function runStep(entries: readonly Entry[], run: HistoryRun, open = false): HistoryStep & { index: number } {
   const cursor = appliedCount(entries);
-  const index = run.from < cursor ? run.from : run.to;
+  const index = run.from < cursor && !(open && cursor <= run.to) ? run.from : run.to;
   const step = historyStep(entries, index);
   if (run.size === 1) return { ...step, index };
   const label = `“${entries[run.from].label}”`;
-  const others = step.count - run.size;
+  // How many of the run's own changes the step takes: all of them, or, partway through it, those still applied.
+  const own = step.direction === 'undo' ? Math.min(cursor, run.to + 1) - run.from : run.to + 1 - Math.max(cursor, run.from);
+  const which = own === run.size ? `all ${run.size}` : `${own} of the ${run.size}`;
+  const others = step.count - own;
   const name =
     step.direction === 'undo'
-      ? `Undo all ${run.size} ${label} changes${others ? ` and ${changes(others)} after them` : ''}`
-      : `Redo all ${run.size} ${label} changes${others ? `, and ${changes(others)} before them` : ''}`;
+      ? `Undo ${which} ${label} changes${others ? ` and ${changes(others)} after them` : ''}`
+      : `Redo ${which} ${label} changes${others ? `, and ${changes(others)} before them` : ''}`;
   return { ...step, index, name };
 }
 
