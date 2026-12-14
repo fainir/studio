@@ -52,6 +52,19 @@ const BRIDGE = `
     inLink: (offset) => { text().focus(); getSelection().collapse(text().querySelector('a'), offset); },
     // From the end of the first link, across the plain words, to the start of the second.
     between: () => { const [a, b] = text().querySelectorAll('a'); getSelection().setBaseAndExtent(a.firstChild, a.textContent.length, b.firstChild, 0); },
+    chosen: () => String(getSelection()),
+    paste: (plain, html) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', plain);
+      if (html) data.setData('text/html', html);
+      text().dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    },
+    // From the first link, past an empty cell, to the start of the next cell with words.
+    acrossCells: () => {
+      text().focus();
+      const cells = text().querySelectorAll('td, th');
+      getSelection().setBaseAndExtent(cells[0].querySelector('a').firstChild, 0, cells[2].firstChild, 0);
+    },
     caret: () => { const s = getSelection(); return { collapsed: s.isCollapsed, text: s.anchorNode.nodeValue, offset: s.anchorOffset }; }
   };
 `;
@@ -98,7 +111,7 @@ const BODY: RichText = [
   { type: 'ul', items: [[{ text: 'Tides' }], [{ text: 'Harbour office', strong: true, em: true, link: { type: 'url', target: HARBOUR } }]] }
 ];
 
-function site(): ProjectState {
+function site(body: RichText = BODY): ProjectState {
   return run(
     createStarterState('blank', 'Port Guide', false),
     { type: 'collection.create', collectionId: 'posts' },
@@ -109,7 +122,7 @@ function site(): ProjectState {
       title: 'Visiting the port',
       publishedAt: '2027-03-02',
       draft: false,
-      body: BODY
+      body
     }
   );
 }
@@ -137,8 +150,8 @@ describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (
   const uses = async (href: string) => (await saved()).split(href).length - 1;
   const off = () => expect.poll(() => tool().getAttribute('aria-disabled'));
 
-  const mount = async () => {
-    await page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), start as unknown);
+  const mount = async (state: ProjectState = start) => {
+    await page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), state as unknown);
     await page.locator('#writer .post-body p').first().waitFor();
   };
 
@@ -235,11 +248,11 @@ describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (
       await page.keyboard.type('Kiln asz');
       await page.keyboard.press('Backspace');
       await page.keyboard.type('sistant');
-      expect(await links()).toEqual(['Kiln\u00a0assistant', 'the archive', 'Harbour office']);
+      expect(await links()).toEqual(['Kiln assistant', 'the archive', 'Harbour office']);
       await page.keyboard.press('ArrowRight');
       // The arrow steps over the space after the label.
       await page.keyboard.type('today ');
-      expect(await links()).toEqual(['Kiln\u00a0assistant', 'the archive', 'Harbour office']);
+      expect(await links()).toEqual(['Kiln assistant', 'the archive', 'Harbour office']);
       expect((await body())!.replace(/\u00a0/g, ' ')).toBe('Ask at Kiln assistant today or read the archive.');
       await expect.poll(saved).toContain('{"text":"Kiln assistant","link":{"type":"url","target":"' + HARBOUR + '"');
     });
@@ -248,7 +261,9 @@ describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (
       await select('the harbour desk', 7);
       await page.keyboard.press('ControlOrMeta+k');
       await page.getByRole('button', { name: 'Update link' }).click();
-      await expect.poll(() => page.evaluate(() => String(getSelection()))).toBe('the harbour desk');
+      // The words are chosen while the dialog is open too: typing waits for the text to have the focus back.
+      await page.locator('#writer .post-body:focus').waitFor();
+      expect(await t<string>('chosen')).toBe('the harbour desk');
       await page.keyboard.type('Kiln');
       expect(await links()).toEqual(['Kiln', 'the archive', 'Harbour office']);
     });
@@ -258,13 +273,7 @@ describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (
       await page.keyboard.insertText('Kiln');
       expect(await links()).toEqual(['Kiln', 'the archive', 'Harbour office']);
       await select('Kiln', 0, 4);
-      await page.evaluate(() => {
-        const data = new DataTransfer();
-        data.setData('text/plain', 'Tide hut');
-        document
-          .querySelector('#writer .post-body')!
-          .dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-      });
+      await t('paste', 'Tide hut');
       await page.keyboard.type('s');
       expect((await links())[0].replace(/\u00a0/g, ' ')).toBe('Tide huts');
       await select('the archive', 4, 11);
@@ -294,6 +303,25 @@ describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (
       expect((await links())[2]).toBe('Quay');
       const item = await page.locator('#writer .post-body li').nth(1).textContent();
       expect(item!.replace(/\u00a0/g, ' ')).toBe('Quay hours');
+    });
+
+    it('keeps pasted marks on the link, and a space pasted after the words', async () => {
+      await first();
+      await t('paste', 'Kiln assistant', '<p><b>Kiln</b> assistant</p>');
+      expect((await links())[0]).toBe('Kiln assistant');
+      expect(await page.locator('#writer .post-body p a strong').textContent()).toBe('Kiln');
+      await select('the archive', 0, 11);
+      await t('paste', 'records ', '<span>records </span>');
+      expect((await links())[1]).toBe('records\u00a0');
+    });
+
+    it('never takes a table cell out with a choice that runs on past the link', async () => {
+      await page.reload();
+      await mount(site([{ type: 'table', rows: [[[{ text: 'Desk', link: { type: 'url', target: HARBOUR } }], [], [{ text: 'Open' }]]] }]));
+      await t('acrossCells');
+      await page.keyboard.type('Kiln');
+      expect(await page.locator('#writer .post-body :is(td, th)').allTextContents()).toEqual(['Kiln', '', 'Open']);
+      expect(await links()).toEqual(['Kiln']);
     });
 
     it('leaves words typed after a click, or past a label only partly chosen, as the browser puts them', async () => {

@@ -4,7 +4,11 @@
  * it for as long as the caret stays at its end. Moving the caret there deliberately (a key, the mouse, a command) ends
  * it, and words typed after that go outside the link as the browser has them.
  */
+import type { RichSpan } from '@shared/types';
 import { coveredText, heldLink, linkParts } from './post-dom';
+
+/** Words put on a link, with the marks they bring. */
+type Words = Array<Pick<RichSpan, 'text' | 'strong' | 'em' | 'code'>>;
 
 /** The text node whose end is the end of the label being retyped. One at a time: only the text with the caret has any. */
 let pending: { root: HTMLElement; text: Text } | null = null;
@@ -69,40 +73,84 @@ function place(root: HTMLElement): Place | null {
   return { text, from: range.startContainer === text ? range.startOffset : 0, range: range.cloneRange(), link, parts };
 }
 
-/** A space shows wherever it is typed, as the browser types one; the text reads it as a space. */
-const shown = (words: string) => words.replace(/ /g, ' ');
+/**
+ * The spaces of `text` from `from` on, as the browser types them: a no-break one where a plain one would not show (at an
+ * end, or beside another), and a plain one between words, as Find and Replace looks for it.
+ */
+function settle(text: Text, from: number, previous = ''): void {
+  const at = Math.max(0, from - 1);
+  const rest = text.data.slice(at).replace(/[  ]/g, (_, i: number) => {
+    const before = text.data[at + i - 1] ?? previous;
+    const after = text.data[at + i + 1] ?? '';
+    return /\S/.test(before) && /\S/.test(after) ? ' ' : ' ';
+  });
+  text.replaceData(at, text.length - at, rest);
+}
 
 function caretAtEnd(root: HTMLElement, text: Text): void {
   root.ownerDocument.getSelection()?.collapse(text, text.length);
   pending = { root, text };
 }
 
-function put(root: HTMLElement, at: Place, words: string): void {
-  const { text, from, range, parts } = at;
+function put(root: HTMLElement, at: Place, words: Words): void {
+  const { from, range, link, parts } = at;
+  let { text } = at;
   if (range) {
     const doc = root.ownerDocument;
     const gone = doc.createRange();
     gone.setStart(text, from);
     const last = parts[parts.length - 1];
     gone.setEnd(last, last.childNodes.length);
-    // Spaces chosen past either edge of the link go too, as they would have.
-    if (range.compareBoundaryPoints(Range.END_TO_END, gone) > 0) gone.setEnd(range.endContainer, range.endOffset);
+    // Spaces chosen past either edge of the link go too, as they would have: never past the link's own line or cell, which
+    // a deletion would take out of the list or the table.
+    const block = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest('p, li, td, th, h2, h3, h4, pre, figcaption');
+    const home = block(link);
+    if (block(range.endContainer) === home && range.compareBoundaryPoints(Range.END_TO_END, gone) > 0)
+      gone.setEnd(range.endContainer, range.endOffset);
     const before = doc.createRange();
-    before.setStart(range.startContainer, range.startOffset);
+    if (block(range.startContainer) === home) before.setStart(range.startContainer, range.startOffset);
+    else before.setStart(text, from);
     before.setEnd(text, from);
     gone.deleteContents();
     if (!before.collapsed) before.deleteContents();
     for (const part of parts) if (!part.contains(text) && !part.textContent) part.remove();
   }
-  text.appendData(shown(words));
+  // The label's own marks, which words in a node of their own take too.
+  const own: Element[] = [];
+  for (let el = text.parentElement; el && el.tagName !== 'A'; el = el.parentElement) own.push(el);
+  let apart = false;
+  for (const word of words) {
+    const marks = (['strong', 'em', 'code'] as const).filter((mark) => word[mark]);
+    if (!marks.length && !apart) {
+      const start = text.length;
+      text.appendData(word.text);
+      settle(text, start);
+      continue;
+    }
+    // Marked words, and the words after them, each go in a node of their own, after the words before them and still in
+    // the link.
+    apart = true;
+    const next = root.ownerDocument.createTextNode(word.text);
+    const wrappers = [...marks.map((mark) => root.ownerDocument.createElement(mark)), ...own.map((el) => el.cloneNode(false))];
+    const marked = wrappers.reduce<Node>((inner, wrapper) => {
+      wrapper.appendChild(inner);
+      return wrapper;
+    }, next);
+    let outer: Element | Text = text;
+    while (outer.parentElement && outer.parentElement.tagName !== 'A') outer = outer.parentElement;
+    outer.after(marked);
+    settle(next, 0, text.data.slice(-1));
+    text = next;
+  }
   caretAtEnd(root, text);
 }
 
 /** `words` put on the link at the selection, as a function that does it; null when no link's label is being replaced. */
-export function retypeWords(root: HTMLElement, words: string): (() => void) | null {
-  if (!words || /[\n\r\t]/.test(words)) return null;
+export function retypeWords(root: HTMLElement, words: string | Words): (() => void) | null {
+  const list = typeof words === 'string' ? [{ text: words }] : words;
+  if (!list.some((w) => w.text) || list.some((w) => /[\n\r\t]/.test(w.text))) return null;
   const at = place(root);
-  return at ? () => put(root, at, words) : null;
+  return at ? () => put(root, at, list) : null;
 }
 
 /**
@@ -121,6 +169,7 @@ export function retypeInput(root: HTMLElement, e: InputEvent): (() => void) | nu
     const last = [...new Intl.Segmenter().segment(at.text.data)].pop()!;
     return () => {
       at.text.deleteData(last.index, at.text.length - last.index);
+      settle(at.text, at.text.length);
       caretAtEnd(root, at.text);
     };
   }
