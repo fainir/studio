@@ -140,7 +140,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Hyvor Talk comments on 
   const go = (props: Record<string, unknown> | null) => tab.evaluate(`window.navigate(${JSON.stringify(props)})`);
   const element = () => tab.locator('hyvor-talk-comments');
   const shows = (id: string) => expect.poll(() => element().allInnerTexts()).toEqual([`Comments of journal/${id} for 1234`]);
-  const attributes = () => element().evaluate((el) => Object.fromEntries([...el.attributes].map((a) => [a.name, a.value] as const)));
+  const attributes = () =>
+    tab.evaluate<Record<string, string>>(
+      `Object.fromEntries([...document.querySelector('hyvor-talk-comments').attributes].map((a) => [a.name, a.value]))`
+    );
   const load = () => tab.getByRole('button', { name: words.commentsLoad });
 
   it('keys each entry’s thread by its own ID, one element at a time across moves, loading the module once', async () => {
@@ -201,6 +204,16 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Hyvor Talk comments on 
     expect(asked).toEqual([EMBED, `${EMBED}?retry=1`]);
   });
 
+  it('offers to load again when the module never answers', async () => {
+    instead = () => true;
+    await open();
+    await tab.clock.install();
+    await go(entry('one'));
+    await expect.poll(() => asked.length).toBe(1);
+    await tab.clock.runFor(30_001);
+    await tab.getByRole('alert').waitFor();
+  });
+
   it('moves the palette in place', async () => {
     await open();
     await go(entry('one', { scheme: 'system' }));
@@ -208,7 +221,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Hyvor Talk comments on 
     const first = await element().elementHandle();
     await tab.emulateMedia({ colorScheme: 'dark' });
     await expect.poll(() => element().locator('p').getAttribute('data-theme')).toBe('dark');
-    expect(await first!.evaluate((el) => el.isConnected)).toBe(true);
+    expect(await tab.evaluate((el) => (el as unknown as { isConnected: boolean }).isConnected, first)).toBe(true);
   });
 
   it('hands the collection’s loading mode to the element', async () => {
@@ -235,11 +248,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Hyvor Talk comments on 
     expect(asked).toEqual([]);
     const answer = (value: string) =>
       tab.evaluate(
-        ([attr, event, v]) => {
-          document.documentElement.setAttribute(attr, v);
-          document.dispatchEvent(new CustomEvent(event));
-        },
-        [CONSENT_PURPOSE_ATTRS.analytics, CONSENT_CHOICE_EVENT, value]
+        `document.documentElement.setAttribute('${CONSENT_PURPOSE_ATTRS.analytics}', '${value}'); document.dispatchEvent(new CustomEvent('${CONSENT_CHOICE_EVENT}'));`
       );
     await answer('accept');
     await shows('one');

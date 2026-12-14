@@ -53,7 +53,8 @@ describe('Hyvor Talk’s settings', () => {
     for (const pasted of [
       '<hyvor-talk-comments website-id="1"></hyvor-talk-comments><hyvor-talk-comments website-id="2">',
       '<hyvor-talk-comments website-id="YOUR_WEBSITE_ID">',
-      '<hyvor-talk-comments data-website-id="1234">'
+      '<hyvor-talk-comments data-website-id="1234">',
+      '<hyvor-talk-comments website-id=123-456>'
     ])
       expect(checkCollectionComments(on({ websiteId: pasted }))).toMatchObject({ ok: false, field: 'settings.websiteId' });
   });

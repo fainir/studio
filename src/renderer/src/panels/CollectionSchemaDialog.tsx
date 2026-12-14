@@ -42,7 +42,7 @@ import {
   typePhrase
 } from '@shared/entry-structured-data';
 import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
-import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
+import { api, claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Facts, Field, Modal, SwitchRow, useMenu } from '../components/ui';
 import { DisclosureMark } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';

@@ -54,7 +54,7 @@ const LANGUAGES = [
 const WEBSITE_ID = /^[1-9][0-9]{0,14}$/;
 
 /** The `website-id` an embed code or a framework's component names, quoted, braced or bare. */
-const PASTED_ID = /(?<![\w-])(?:website-id|websiteId)\s*=\s*(?:"\s*(\d+)\s*"|'\s*(\d+)\s*'|\{\s*(\d+)\s*\}|(\d+)(?![\w.]))/g;
+const PASTED_ID = /(?<![\w-])(?:website-id|websiteId)\s*=\s*(?:"\s*(\d+)\s*"|'\s*(\d+)\s*'|\{\s*(\d+)\s*\}|(\d+)(?=\s|\/?>|$))/g;
 
 /** The Website ID out of pasted embed code that names exactly one, or the text as it was. */
 function pastedWebsiteId(value: string): string {
@@ -66,8 +66,8 @@ function pastedWebsiteId(value: string): string {
 const CLIENT = `const EMBED = '${ORIGIN}/embed/embed.js';
 const TAG = 'hyvor-talk-comments';
 const LANGUAGES = ${JSON.stringify(LANGUAGES)};
-/** How long the script has, once it has run, to define the element. */
-const DEFINE_WAIT = 10000;
+/** How long the script has to arrive and define the element. */
+const LOAD_WAIT = 30000;
 
 /** Hyvor Talk's code for the language of the entry's page, or none, which leaves the website's own language. */
 function languageCode(language) {
@@ -98,10 +98,9 @@ function load() {
 	loading = new Promise((resolve, reject) => {
 		const fail = () => reject(new Error('Hyvor Talk could not be loaded from ' + EMBED));
 		script.onerror = fail;
-		script.onload = () => {
-			timer = setTimeout(fail, DEFINE_WAIT);
-			customElements.whenDefined(TAG).then(resolve);
-		};
+		// A request that never answers ends here too, so the region can offer to try again.
+		timer = setTimeout(fail, LOAD_WAIT);
+		script.onload = () => customElements.whenDefined(TAG).then(resolve);
 		document.head.append(script);
 	}).then(
 		() => clearTimeout(timer),
@@ -169,7 +168,7 @@ export const HYVOR_TALK_COMMENTS: CommentAdapter = {
     {
       key: 'loading',
       label: 'Loading',
-      hint: 'Your own code is for a site that registers Hyvor Talk’s hooks: nothing shows until it calls load() on the comments.',
+      hint: 'Your own code is for a site that registers Hyvor Talk’s hooks: nothing shows, even after Load comments is pressed, until it calls load() on the comments.',
       options: [
         { value: 'default', label: 'With the comments' },
         { value: 'lazy', label: 'Once scrolled into view' },
