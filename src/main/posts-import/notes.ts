@@ -20,6 +20,7 @@ export function reportNotes(r: HtmlReport): string[] {
     out.push(
       `Kept ${count(r.embedLinks, 'embedded video or post', 'embedded videos and posts')} as a link to ${r.embedLinks === 1 ? 'it' : 'them'}.`
     );
+  out.push(...playerNotes(r));
   if (r.forms) out.push(`Left out ${count(r.forms, 'form field or button', 'form fields and buttons')}.`);
   if (r.panels)
     out.push(
@@ -245,4 +246,69 @@ export function fileFallback(l: LinkValue, old: string | undefined): LinkValue {
   const bare = !/[?#]/.test(old);
   const at = bare ? `${old}${l.query ?? ''}${l.fragment ? `#${l.fragment}` : ''}` : old;
   return { type: 'url', target: at, ...(l.newTab ? { newTab: true } : {}) };
+}
+
+/**
+ * What became of a WordPress post's audio and video players (#6193): imported text holds none, only links to download
+ * their files where it keeps them (#3876), which play nothing in place and show no poster or captions, so the review
+ * names the post or page as one to check, and each text track a player alone offered, which nothing else names.
+ */
+function playerNotes(r: HtmlReport): string[] {
+  const out: string[] = [];
+  const { audio, video, posters } = r.players;
+  if (audio + video) {
+    const what = [audio ? count(audio, 'audio player', 'audio players') : '', video ? count(video, 'video player', 'video players') : '']
+      .filter(Boolean)
+      .join(' and ');
+    const many = audio + video > 1;
+    const poster = posters ? `, and ${posters === 1 ? 'a video’s poster is' : `${posters} videos’ posters are`} left out` : '';
+    out.push(
+      `${cap(what)} no longer ${many ? 'play' : 'plays'} in place: imported text holds no player, only links to download ${many ? 'their' : 'its'} files where it keeps them${poster}.`
+    );
+  }
+  if (r.tracks.length) {
+    const one = r.tracks.length === 1;
+    const names = trackLabels(r.tracks);
+    const shown = names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+    out.push(
+      `Left out ${one ? 'a text track' : `${r.tracks.length} text tracks`} of its media (${shown}): a download link shows no captions or subtitles. Put ${one ? 'its' : 'their'} words in the text if visitors need them.`
+    );
+  }
+  return out;
+}
+
+/**
+ * Each track's file name, or, where two tracks share one (`en/captions.vtt`, `fr/captions.vtt`), as much of the path to
+ * it as tells them apart. Only the path is shown: never the site's address, nor a name and password written in it.
+ */
+function trackLabels(srcs: string[]): string[] {
+  const parts = srcs.map((src) =>
+    src
+      .replace(/[\t\n\r]/g, '')
+      .split(/[?#]/)[0]
+      .replace(/\\/g, '/')
+      // As a browser reads one: its authority follows the scheme however many slashes come between (`https:///a:b@host`).
+      .replace(/^[a-z][a-z0-9+.-]*:\/*[^/]*/i, '')
+      .replace(/^\/\/+[^/]*/, '')
+      .split('/')
+      .filter(Boolean)
+      // The last few folders tell any two apart that a reader could: deeper ones only cost time.
+      .slice(-8)
+      .map((seg) => {
+        const end = seg.slice(-300);
+        try {
+          return decodeURIComponent(end);
+        } catch {
+          return end;
+        }
+      })
+  );
+  const label = (p: string[], n: number) => p.slice(-n).join('/').slice(-200) || 'file';
+  return parts.map((p) => {
+    for (let n = 1; n < p.length; n++) {
+      const mine = label(p, n);
+      if (parts.every((q) => q === p || label(q, n) !== mine)) return mine;
+    }
+    return label(p, p.length);
+  });
 }

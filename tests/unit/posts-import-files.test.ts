@@ -14,13 +14,14 @@ import { applyOperations } from '@pipeline/apply';
 import { normalizeLink, normalizeRichText } from '@engine/values';
 import { validateState } from '@pipeline/validate';
 import { validateOperation, type EditOperation } from '@shared/ops';
-import { linkFromTarget, linkToTarget, spanRuns } from '@shared/richtext';
+import { linkFromTarget, linkToTarget, richTextToPlain, spanRuns } from '@shared/richtext';
 import { blocksFromDom } from '@shared/richtext-tree';
 import { linkRoutes } from '@shared/archives';
 import { resolveLink } from '../../src/generator/index';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
-import { emptyReport, htmlToRichText } from '@shared/html-reader';
+import { reportNotes } from '../../src/main/posts-import/notes';
+import { emptyReport, htmlToRichText, readShortcodes } from '@shared/html-reader';
 import { planOperations, planPostImport } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { createDownloadStore, downloadPictures } from '../../src/main/posts-import/download';
@@ -34,10 +35,10 @@ const SITE = 'https://riverside.example';
 const UP = `${SITE}/wp-content/uploads/2024/05`;
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
 
-/** A WordPress export of one post whose text is `body`, with `files` beside it in its uploads folder; `site`: its address, if it names one. */
-function exportWith(body: string, files: Record<string, string | Buffer> = {}, site: string | null = SITE): string {
+/** A WordPress export of one post (or `type`) whose text is `body`, with `files` beside it in its uploads folder; `site`: its address, if it names one. */
+function exportWith(body: string, files: Record<string, string | Buffer> = {}, site: string | null = SITE, type = 'post'): string {
   const dir = mkdtempSync(join(scratch, 'wxr-'));
-  const item = `<wp:post_id>1</wp:post_id><wp:post_type>post</wp:post_type><title><![CDATA[Menus]]></title><link><![CDATA[${site ?? ''}/2024/05/menus/]]></link><wp:status><![CDATA[publish]]></wp:status><wp:post_date><![CDATA[2024-05-01 00:00:00]]></wp:post_date><content:encoded><![CDATA[${body}]]></content:encoded>`;
+  const item = `<wp:post_id>1</wp:post_id><wp:post_type>${type}</wp:post_type><title><![CDATA[Menus]]></title><link><![CDATA[${site ?? ''}/2024/05/menus/]]></link><wp:status><![CDATA[publish]]></wp:status><wp:post_date><![CDATA[2024-05-01 00:00:00]]></wp:post_date><content:encoded><![CDATA[${body}]]></content:encoded>`;
   writeFileSync(
     join(dir, 'export.xml'),
     `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel>${site ? `<link>${site}</link>` : ''}<wp:wxr_version>1.2</wp:wxr_version><item>${item}</item></channel></rss>`
@@ -99,8 +100,12 @@ describe('reading the files a WordPress post links to (#3876)', () => {
       ['talk.mp3', { type: 'document', target: keyOf('talk.mp3'), open: true }],
       ['tour.mp4', { type: 'document', target: keyOf('tour.mp4'), open: true }]
     ]);
-    // A player turned into its link is not said to be dropped, nor its closing [/audio] said to be removed.
-    expect(source.posts[0].notes.join(' ')).not.toMatch(/player|embed|\[audio\]/i);
+    // A player turned into its link is not said to be dropped, nor its closing [/audio] said to be removed, but the
+    // review names the post as one to check: its players play nothing in place now (#6193).
+    expect(source.posts[0].notes.join(' ')).not.toMatch(/embed|\[audio\]/i);
+    expect(source.posts[0].notes).toContain(
+      'An audio player and a video player no longer play in place: imported text holds no player, only links to download their files where it keeps them.'
+    );
   });
 
   it('drops a player that names no file, as before, and reads one left open', () => {
@@ -127,6 +132,144 @@ describe('reading the files a WordPress post links to (#3876)', () => {
     ]);
     // Outside a WordPress post (a Markdown folder's), a player is left out as it always was.
     expect(links(htmlToRichText(`<p><video src="${UP}/a.webm"></video></p>`, { image: () => null, link: opts.link }))).toEqual([]);
+  });
+});
+
+describe('naming the WordPress players that became download links (#6193)', () => {
+  const opts = { image: () => null, link: (href: string) => ({ type: 'url' as const, target: href }), wordpress: { footnotes: [] } };
+  const VIDEO = `<figure class="wp-block-video"><video controls poster="${UP}/beacon.jpg" src="${UP}/beacon-pattern.mp4"><track src="${UP}/beacon.vtt" kind="captions" srclang="en" label="English" default/></video><figcaption class="wp-element-caption">The beacon</figcaption></figure>`;
+
+  it('counts each player kept as links, the posters its videos showed, and the text tracks it offered', () => {
+    const report = emptyReport();
+    const body = htmlToRichText(
+      [
+        '<p>Enable captions to follow the signal.</p>',
+        VIDEO,
+        `<details><summary>Recording</summary><figure class="wp-block-audio"><audio controls src="${UP}/oral-history.mp3"><track src="${UP}/oral-history.vtt"></audio></figure></details>`,
+        // A track of data for scripts is no reader's, and never crowds out one that is; one named twice is named once.
+        `<video src="${UP}/b.mp4">${`<track src="${UP}/b.json" kind="metadata">`.repeat(25)}<track src="${UP}/beacon.vtt"><track src="${UP}/b-fr.vtt" kind="subtitles"></video>`,
+        // A video without a poster shows none; a track outside any player is no player's.
+        `<video src="${UP}/c.mp4"></video><p><track src="${UP}/stray.vtt"></p>`
+      ].join('\n'),
+      opts,
+      report
+    );
+    // The download links stay, the caption under the player with them.
+    expect(links(body).map(([text]) => text)).toEqual(['beacon-pattern.mp4', 'oral-history.mp3', 'b.mp4', 'c.mp4']);
+    expect(richTextToPlain(body)).toContain('The beacon');
+    expect(report.players).toEqual({ audio: 1, video: 3, posters: 1 });
+    expect(report.tracks).toEqual([`${UP}/beacon.vtt`, `${UP}/oral-history.vtt`, `${UP}/b-fr.vtt`]);
+    expect(report.embeds).toEqual([]);
+  });
+
+  it('names a [video] shortcode’s player, its poster and the tracks it holds, where its links are kept', () => {
+    const report = emptyReport();
+    const body = htmlToRichText(
+      [
+        `[video mp4="${UP}/c.mp4" poster="${UP}/c.jpg"]<track src="${UP}/c.vtt" kind="captions" srclang="en"><track src="${UP}/c.json" kind="metadata">[/video]`,
+        `[video src="${UP}/e.mp4"][/video] <track src="${UP}/after.vtt">`,
+        `[audio src="${UP}/d.mp3"][/audio]`,
+        // A player that names no file is left out, as it says already, with its tracks.
+        `<audio controls><track src="${UP}/lost.vtt"></audio>`,
+        // One in a comment is never read, nor are its links kept.
+        `<!-- [video mp4="${UP}/hidden.mp4" poster="${UP}/h.jpg"]<track src="${UP}/hidden.vtt">[/video] -->`
+      ].join('\n\n'),
+      { ...opts, autop: true, shortcodes: true },
+      report
+    );
+    expect(links(body).map(([text]) => text)).toEqual(['c.mp4', 'e.mp4', 'd.mp3']);
+    expect(report.players).toEqual({ audio: 1, video: 2, posters: 1 });
+    expect(report.tracks).toEqual([`${UP}/c.vtt`]);
+    expect(report.embeds).toEqual(['']);
+  });
+
+  it('says on each post and page which players and captions no longer play or show, a track the player alone named included', async () => {
+    const source = await readWordPress(exportWith(`<!-- wp:video -->\n${VIDEO}\n<!-- /wp:video -->`), {});
+    expect(source.posts[0].notes).toEqual([
+      'A video player no longer plays in place: imported text holds no player, only links to download its files where it keeps them, and a video’s poster is left out.',
+      'Left out a text track of its media (beacon.vtt): a download link shows no captions or subtitles. Put its words in the text if visitors need them.'
+    ]);
+    const page = await readWordPress(
+      exportWith(
+        `<p>Listen:</p>[audio mp3="${UP}/a.mp3"]<track src="${UP}/a.vtt">[/audio]<p>And:</p><audio controls src="${UP}/b.mp3"></audio>`,
+        {},
+        SITE,
+        'page'
+      ),
+      {},
+      () => undefined,
+      undefined,
+      true
+    );
+    expect(page.pages?.[0].notes).toEqual([
+      '2 audio players no longer play in place: imported text holds no player, only links to download their files where it keeps them.',
+      'Left out a text track of its media (a.vtt): a download link shows no captions or subtitles. Put its words in the text if visitors need them.'
+    ]);
+  });
+
+  it('names many tracks by the first three, telling apart two of one name by their folders', () => {
+    const report = emptyReport();
+    const tracks = ['a', 'b', 'c', 'd', 'e'].map((n) => `<track src="${UP}/${n}.vtt">`).join('');
+    htmlToRichText(
+      `<video src="${UP}/v.mp4">${tracks}</video><video poster="${UP}/p.jpg" src="${UP}/w.mp4"></video><video poster="${UP}/q.jpg" src="${UP}/x.mp4"></video>`,
+      opts,
+      report
+    );
+    expect(reportNotes(report)).toEqual([
+      '3 video players no longer play in place: imported text holds no player, only links to download their files where it keeps them, and 2 videos’ posters are left out.',
+      'Left out 5 text tracks of its media (a.vtt, b.vtt, c.vtt and 2 more): a download link shows no captions or subtitles. Put their words in the text if visitors need them.'
+    ]);
+    // Two of one name are told apart by as much of their paths as it takes, never by an address's name and password.
+    const twins = emptyReport();
+    htmlToRichText(
+      `<video src="${UP}/v.mp4"><track src="${UP}/en/a/captions.vtt"><track src="${UP}/fr/a/captions.vtt"><track src="https://ann:secret@cdn.example/captions.vtt"></video>`,
+      opts,
+      twins
+    );
+    expect(reportNotes(twins)[1]).toContain('(en/a/captions.vtt, fr/a/captions.vtt, captions.vtt)');
+    expect(reportNotes(twins).join(' ')).not.toContain('secret');
+    // Nor one a browser reads past more slashes, however deep the paths that share a name.
+    const deep = emptyReport();
+    const folders = Array.from({ length: 5000 }, () => 'x').join('/');
+    htmlToRichText(
+      `<video src="${UP}/v.mp4"><track src="https:///ann:secret@cdn.example/a/captions.vtt"><track src="https:/\t/bo:hidden@cdn.example/a/captions.vtt"><track src="${UP}/a/captions.vtt"><track src="https://cdn.example/1/${folders}/captions.vtt"><track src="https://cdn.example/2/${folders}/captions.vtt"></video>`,
+      opts,
+      deep
+    );
+    expect(reportNotes(deep).join(' ')).not.toMatch(/secret|hidden/);
+    expect(deep.tracks).toHaveLength(5);
+    // A report names at most 20 tracks.
+    const many = emptyReport();
+    const all = Array.from({ length: 25 }, (_, i) => `<track src="${UP}/t${i}.vtt">`).join('');
+    htmlToRichText(`<video src="${UP}/v.mp4">${all}</video>`, opts, many);
+    expect(many.tracks).toHaveLength(20);
+  });
+
+  it('reads a shortcode’s tracks as a browser would, once however its players nest, and never a mark a post writes itself', () => {
+    const report = emptyReport();
+    const nested = `${`[video src="${UP}/n.mp4"]`.repeat(30)}<track label="A > B" src="${UP}/n.vtt"><!-- <track src="${UP}/old.vtt"> -->${'[/video]'.repeat(30)}`;
+    const body = htmlToRichText(nested, { ...opts, autop: true, shortcodes: true }, report);
+    expect(report.players.video).toBe(30);
+    expect(report.tracks).toEqual([`${UP}/n.vtt`]);
+    // A track before a player nested in its own is the outer player's, and still named.
+    const outer = emptyReport();
+    htmlToRichText(
+      `[video src="${UP}/o.mp4"]<track src="${UP}/outer.vtt">[video src="${UP}/i.mp4"]<track src="${UP}/inner.vtt">[/video]<track src="${UP}/late.vtt">[/video]`,
+      { ...opts, autop: true, shortcodes: true },
+      outer
+    );
+    expect(outer.tracks).toEqual([`${UP}/outer.vtt`, `${UP}/inner.vtt`, `${UP}/late.vtt`]);
+    expect(links(body)).toHaveLength(30);
+    // Its track is read once, not once for each player around it: the text keeps it, and one mark names it.
+    expect(readShortcodes(nested, emptyReport()).match(/n\.vtt/g)).toHaveLength(2);
+    // One in a template is never read; a post's own markup can't pass for a player.
+    const own = emptyReport();
+    htmlToRichText(
+      `<template>[video src="${UP}/t.mp4"][/video]</template><p data-siteorigin-shortcode-player="video">Not one.</p><track data-siteorigin-shortcode-track src="${UP}/x.vtt">`,
+      { ...opts, autop: true, shortcodes: true },
+      own
+    );
+    expect([own.players, own.tracks]).toEqual([{ audio: 0, video: 0, posters: 0 }, []]);
   });
 });
 

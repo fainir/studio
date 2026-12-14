@@ -1294,10 +1294,17 @@ export async function wordpressSource(
               // A list of posts is WordPress's to fill: as text it is nothing, and the plan says so (see planPageText).
               const list = w.kind === 'gutenberg' && w.layout.type === 'posts' ? w.layout : null;
               if (list) listed++;
+              const fallback = list ? [] : htmlToRichText(asHtml(w, aside), { ...written, wordpress: { footnotes: [] } }, aside);
+              // Its players are named once, as this whole reading of it finds them (#6193): its sections keep each as
+              // links too, or leave it out, and the plan may bring this text in their place.
+              report.players.audio += aside.players.audio;
+              report.players.video += aside.players.video;
+              report.players.posters += aside.players.posters;
+              for (const t of aside.tracks) if (!report.tracks.includes(t) && report.tracks.length < 20) report.tracks.push(t);
               widgets.push({
                 at: body.length,
                 sections,
-                fallback: list ? [] : htmlToRichText(asHtml(w, aside), { ...written, wordpress: { footnotes: [] } }, aside),
+                fallback,
                 ...(w.kind === 'gutenberg' ? { blocks: true as const } : {}),
                 ...(list
                   ? {
