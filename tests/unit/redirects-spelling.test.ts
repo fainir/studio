@@ -445,9 +445,19 @@ describe('an import of old addresses', () => {
   });
 
   it('says which line closes a loop, however long, rather than sending it somewhere else', () => {
-    const loop = /^Sending (\S+) there would make a loop of old addresses that never arrives anywhere/;
+    const loop = /^Sending (\S+) there would make a loop of old addresses (\(.+\) )?that never arrives anywhere/;
     expect(imported('/été/ /île/\n/île/ /été/').rows).toEqual(['/été/', expect.stringMatching(loop)]);
     expect(imported('/été/ /île/\n/île/ /œuvre/\n/œuvre/ /été/').rows).toEqual(['/été/', '/île/', expect.stringMatching(loop)]);
+    expect(imported('/été/ /île/\n/œuvre/ /été/\n/île/ /œuvre/').rows).toEqual(['/été/', expect.stringMatching(loop), '/île/']);
+    // One a second line for an address closes, as the first can't be added.
+    expect(imported('/été/ /île/\n/île/ /œuvre/#\n/œuvre/ /été/\n/île/ /œuvre/').rows).toEqual([
+      '/été/',
+      expect.stringMatching(/section/),
+      expect.stringMatching(loop),
+      '/île/'
+    ]);
+    // One through an address a page could have, which capitals do not tell apart.
+    expect(imported('/été/ /ANCIEN/\n/ancien/ /été/').rows).toEqual(['/été/', expect.stringMatching(loop)]);
     expect(imported('/été/ /été/').rows).toEqual([expect.stringMatching(/cannot send visitors to itself/)]);
     // No loop: the line that would close it can't be added, as the address is kept already, or is a page's.
     const kept = run(site(), { type: 'redirect.add', from: '/été/', pageId: 'pg_port00001' });
@@ -467,7 +477,45 @@ describe('an import of old addresses', () => {
     const taken = imported('/Au-Port/ /île/\n/île/ /Au-Port/');
     expect(taken.rows).toEqual([expect.stringMatching(/^\/au-port\/ is the address of the page/), '/île/']);
     expect(taken.redirects).toEqual([{ from: '/île/', custom: true, pageId: 'pg_port00001' }]);
-    // A long run of lines each on from the next is put in order, not walked by calls within calls.
+  });
+
+  it('sends every line where it says, for any three lines of a few addresses', () => {
+    const s = site();
+    const lines = ['/été/', '/île/', '/Île/', '/ancien/'].flatMap((from) =>
+      ['/été/', '/île/', '/ANCIEN/', '/île/#'].map((to) => ({ from, to, text: `${from} ${to}` }))
+    );
+    const wrong: string[] = [];
+    for (const a of lines)
+      for (const b of lines)
+        for (const c of lines) {
+          const paste = [a, b, c];
+          const plan = planRedirectImport(s, parseRedirectImport(paste.map((l) => l.text).join('\n')));
+          const kept = new Map(plan.ops.map((op) => [op.from, op.to ?? s.pages[op.pageId!].route]));
+          const added = paste.filter((_, i) => plan.rows[i].from !== undefined);
+          // Exactly the old address it names when that is kept, else the page those words spell here.
+          const ends = (to: string) => (kept.has(to) ? to : normalizeRoute(to));
+          const right = paste.every(({ from, to }, i) => {
+            const { problem } = plan.rows[i];
+            if (problem === undefined) return kept.get(from) === ends(to);
+            if (!problem.includes('would make a loop'))
+              return (
+                to.endsWith('#') ||
+                from === to ||
+                from === normalizeRoute(to) ||
+                added.some((l) => l.from.toLowerCase() === from.toLowerCase())
+              );
+            // A loop it says is one: the lines that were added lead from where this one goes back to it.
+            let on: string | undefined = to;
+            for (let n = 0; n < 3 && on !== undefined && on !== from && normalizeRoute(on) !== from; n++)
+              on = added.find((l) => l.from === on || l.from === normalizeRoute(on!))?.to;
+            return on !== undefined && (on === from || normalizeRoute(on) === from);
+          });
+          if (!right) wrong.push(paste.map((l) => l.text).join(', '));
+        }
+    expect(wrong).toEqual([]);
+  });
+
+  it('puts a long run of lines, each on from the next, in order', () => {
     const name = (i: number) => `/é${i}/`;
     const long = Array.from({ length: 900 }, (_, i) => `${name(i)} ${i === 899 ? '/au-port/' : name(i + 1)}`).join('\n');
     const { redirects } = imported(long);
