@@ -83,6 +83,9 @@ describe('the TikTok Pixel', () => {
       [{ pixelId: `ttq.load('${ID}'); // \\x43${OTHER.slice(1)}` }, /A TikTok pixel ID is 20/],
       // Two IDs, a live one and one left commented out alike: which is meant is never guessed.
       [{ pixelId: `/* ttq.load('${OTHER}'); */\nttq.load('${ID}');` }, /A TikTok pixel ID is 20/],
+      // A comment inside the live call hides its ID from a plain reading: the commented-out one never wins.
+      [{ pixelId: `// ttq.load('${OTHER}');\nttq.load /* current pixel */ ('${ID}');` }, /A TikTok pixel ID is 20/],
+      [{ pixelId: `// ttq.load('${OTHER}');\nttq.load(/* current */ '${ID}');` }, /A TikTok pixel ID is 20/],
       [
         { pixelId: `ttq.load('${ID}');\n<script src="https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=${OTHER}"></script>` },
         /A TikTok pixel ID is 20/
@@ -102,6 +105,7 @@ describe('the TikTok Pixel', () => {
       true
     ]);
     expect(i.setup).toContain('keep single-page application pageview measurement on');
+    expect(i.setup).toContain('Keep Automatic Advanced Matching off');
     expect(consentPurposes(run(fresh(), tiktok({ pixelId: ID })).site)).toEqual(['analytics', 'marketing']);
   });
 
@@ -158,6 +162,7 @@ describe('the TikTok Pixel', () => {
     const [denial] = consentDenials(site, 'marketing');
     expect(denial).toContain('tt.revokeConsent()');
     expect(denial).toContain('tt.length = 0');
+    expect(denial).toContain('tt._i = {}');
     expect(denial.indexOf('tt.length = 0')).toBeLessThan(denial.indexOf('tt.revokeConsent()'));
     for (const key of ['tt_appInfo', 'tt_sessionId', 'tt_pixel_session_index']) expect(denial).toContain(key);
     const cookies = new RegExp(`^(?:${integrationCookies(site)})$`);
@@ -170,7 +175,8 @@ describe('the TikTok Pixel', () => {
       `${TIKTOK_SCRIPT}?sdkid=${ID}&lib=ttq`,
       'https://analytics.tiktok.com/i18n/pixel/static/main.MTZhMDg2MjAwMQ.js',
       'https://analytics.tiktok.com/api/v2/pixel',
-      'https://analytics-ipv6.tiktokw.us/ipv6/enrich_ipv6'
+      'https://analytics-ipv6.tiktokw.us/ipv6/enrich_ipv6',
+      'https://analytics.pangle-ads.com/api/v2/pixel'
     ])
       expect(quietRequest(url, 'script'), url).toBe(true);
     expect(quietRequest('https://www.tiktok.com/embed/v2/1', 'subFrame')).toBe(false);

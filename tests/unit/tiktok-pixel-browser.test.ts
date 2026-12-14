@@ -6,7 +6,7 @@
  * with the page it was taken on. Nothing loads before the visitor accepts Marketing, Analytics alone included; then the
  * page they are on is counted once and each page moved to without a reload once more (the layout's page-change event
  * adds none), a sent form is SubmitForm named by the form alone, and a withdrawal revokes consent, drops what still waits
- * for it, and clears its cookies and storage before the page reloads without it.
+ * for it (the pixel its code would set up included), and clears its cookies and storage before the page reloads without it.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -257,8 +257,11 @@ describe.skipIf(!browserInstalled)('the TikTok Pixel on the published website', 
     // Moved on and a form sent meanwhile: none is told to it.
     await move('/about/');
     await tab.evaluate(`document.dispatchEvent(new CustomEvent(${JSON.stringify(FORM_SUBMITTED_EVENT)}, { detail: { form: 'contact' } }))`);
-    await expect.poll(calls, { timeout: 3_000 }).toEqual([['load', ID, '/about/'], ['revokeConsent']]);
+    // Its code arrives with no pixel left to set up: it hears the no, and sets no cookie or storage of its own.
+    await expect.poll(calls, { timeout: 3_000 }).toEqual([['revokeConsent']]);
     await settle();
-    expect(await calls()).toEqual([['load', ID, '/about/'], ['revokeConsent']]);
+    expect(await calls()).toEqual([['revokeConsent']]);
+    expect(await cookies()).toEqual([]);
+    expect(await tab.evaluate(`sessionStorage.getItem('tt_sessionId')`)).toBeNull();
   });
 });

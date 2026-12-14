@@ -685,15 +685,19 @@ const PINTEREST_STORAGE = ['_epik_ls', '_derived_epik_ls', '_pin_unauth_ls', '_p
 /** Where the TikTok Pixel's code is served from: its base code loads it with the pixel ID (?sdkid=…&lib=ttq). */
 export const TIKTOK_SCRIPT = 'https://analytics.tiktok.com/i18n/pixel/events.js';
 /** Where the TikTok Pixel reports its events beside its script's own host, by the address its code picks. */
-const TIKTOK_REPORTS = ['https://analytics-ipv6.tiktokw.us'];
+const TIKTOK_REPORTS = ['https://analytics-ipv6.tiktokw.us', 'https://analytics.pangle-ads.com'];
 /** A TikTok pixel ID: 20 capital letters and digits, as TikTok Events Manager gives every pixel. */
 const TIKTOK_PIXEL_ID = /^[A-Z0-9]{20}$/;
 /** TikTok's own code: its ttq calls, or its script's address. */
 const TIKTOK_CODE = /\bttq\b|\banalytics\.tiktok\.com\//i;
 /** An escape that could spell a letter or digit of an ID no candidate shows: a paste holding one is kept as typed. */
 const TIKTOK_ESCAPES = /%[0-9a-f]{2}|&#|\\[xu0-9]/i;
-/** A ttq.load(…) call naming its pixel by anything but an ID (a tag manager's {{variable}}, a script's own): the live ID is not in the paste. */
-const TIKTOK_LOAD_UNNAMED = /\bttq\s*\.\s*load\s*\((?!\s*(['"])[A-Za-z0-9]{20}\1\s*[,)])/;
+/**
+ * A ttq.load call naming its pixel by anything but an ID right after its parenthesis (a tag manager's {{variable}}, a
+ * script's own, a comment before it): the live ID may not be one the paste shows, so none is taken. The base code's own
+ * `ttq.load = function` is no call.
+ */
+const TIKTOK_LOAD_UNNAMED = /\bttq\s*\.\s*load\b(?!\s*=)(?!\s*\(\s*(['"])[A-Za-z0-9]{20}\1\s*[,)])/;
 /** Every ID a paste names: in a ttq.load(…) call, or as its script address's sdkid. */
 const TIKTOK_ID_CANDIDATES = /\bttq\s*\.\s*load\s*\(\s*(['"])([A-Za-z0-9]{20})\1|[?&]sdkid=([A-Za-z0-9]{20})(?![\w])/g;
 /** Room for the pixel's whole base code pasted for its ID, which is kept as the ID alone. */
@@ -2018,7 +2022,7 @@ export const INTEGRATIONS: readonly Integration[] = [
       setting: 'https://ads.tiktok.com/help/article/get-started-pixel'
     },
     setup:
-      'TikTok counts the pages visitors move to without a reload itself: keep single-page application pageview measurement on in the pixel’s settings in TikTok Events Manager, or only the first page of each visit is counted.',
+      'TikTok counts the pages visitors move to without a reload itself: keep single-page application pageview measurement on in the pixel’s settings in TikTok Events Manager, or only the first page of each visit is counted. Keep Automatic Advanced Matching off there too, so the pixel never reads what visitors type into the site’s forms.',
     // Its own on the site's domain: the visitor's ID (_ttp), whether cookies work (_tt_enable_cookie), the session's
     // (ttcsid, and ttcsid_ with the pixel ID) and the ad click's (ttclid).
     cookies: /^(?:_ttp|_tt_enable_cookie|ttcsid(?:_[A-Za-z0-9]+)?|ttclid)$/,
@@ -2044,13 +2048,16 @@ export const INTEGRATIONS: readonly Integration[] = [
     // base code has them: the page call counts the page it starts on, and TikTok's own measurement each page after it.
     tags: (s) => `<script>(() => {\n\t${TIKTOK_QUEUE}\n\tttq.load('${s.pixelId}');\n\tttq.page();\n})();</script>`,
     // The visitor's yes, through Cookie Consent Mode, once its code is set up after it (https://business-api.tiktok.com/portal/docs/pixel-cookie-consent-mode/v1.3).
-    // A yes taken back: what still waits on the queue, before its code has read it, is dropped, so code that loads
-    // after (a reload the page holds up) sends nothing; then it is revoked, and what its code kept for the visit is cleared.
+    // A yes taken back: what still waits on the queue, before its code has read it, is dropped, the pixel it would load
+    // with it, so code that loads after (a reload the page holds up) sets up no pixel and sends nothing; then it is revoked, and what its code kept for the visit is cleared.
     consent: () => ({
       granted: '<script>window.ttq.grantConsent();</script>',
       denied: `const tt = window.ttq;
 			if (tt && typeof tt.revokeConsent === 'function') {
-				if (Array.isArray(tt) && tt.push === Array.prototype.push) tt.length = 0;
+				if (Array.isArray(tt) && tt.push === Array.prototype.push) {
+					tt.length = 0;
+					tt._i = {};
+				}
 				tt.revokeConsent();
 			}
 			try { for (const key of ${JSON.stringify(TIKTOK_STORAGE)}) { localStorage.removeItem(key); sessionStorage.removeItem(key); } } catch {}`
