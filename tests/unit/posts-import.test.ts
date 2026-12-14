@@ -70,6 +70,7 @@ import { BackupLocked, POSTS_PER_BATCH, type ParsedSource, type SourcePost } fro
 /** Why a picture looked for in the chosen folder is left out when it is not there, as the review has always said it. */
 const NOT_IN_FOLDER = 'it is not in the chosen folder';
 import { dropPlan, loadPlan, storePlan, sweepPlans } from '../../src/main/posts-import/review-store';
+import { featuredLeftNote, isFeaturedLeftNote } from '@shared/post-import-notes';
 
 const FIXTURES = join(__dirname, 'fixtures', 'posts-import');
 const scratch = mkdtempSync(join(tmpdir(), 'posts-import-'));
@@ -1582,6 +1583,16 @@ describe('planning an import from a read it may spend', () => {
     for (const a of plan.authors ?? []) text = text.replaceAll(a.authorId, `author:${a.imported.authorId}`);
     return text;
   };
+
+  it('marks a featured picture left out as one, through to the review, and says so in the note the review recognises (#5953)', () => {
+    const plan = planPostImport(site(), src([post('a', { title: 'Pictured', featured: 'gone.jpg' })]), '2026-11-24');
+    expect(plan.missing).toEqual([expect.objectContaining({ post: 'Pictured', ref: 'gone.jpg', featured: true })]);
+    expect(postImportPreview('r', plan).missing).toEqual([
+      { post: 'Pictured', ref: 'gone.jpg', problem: 'it was not found', featured: true }
+    ]);
+    const note = plan.posts[0].notes.find(isFeaturedLeftNote);
+    expect(note).toBe(featuredLeftNote('gone.jpg', 'it was not found'));
+  });
 
   it('makes the same plan whether or not it may let go of the posts’ text as read, and lets go of it only when told', async () => {
     for (const read of [

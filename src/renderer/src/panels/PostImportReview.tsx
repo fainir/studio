@@ -2340,9 +2340,11 @@ export function PostImportReviewModal({
           'None'
         )
       ],
+      // A recap of what the menu choices come to, when a WordPress menu replaces one: the Blog link's checkbox alone
+      // says itself, above (#5953).
       !blocked &&
         !nothing &&
-        (offersMenu || headerMenu || footerMenu) && [
+        (headerMenu || footerMenu) && [
           'Site menus',
           [
             headerMenu && `Replaces the header menu with “${headerMenu.name}”`,

@@ -1054,7 +1054,8 @@
   /* A picture left out, then each post or page it goes back in, with its Open, under its file's name and address. */
   .post-import-picture-places {
     margin: 4px 0 0;
-    padding: 0 0 0 12px;
+    padding: 0;
+    padding-inline-start: 12px;
     list-style: none;
   }
   .post-import-picture-places > .post-import-place {
