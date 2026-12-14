@@ -409,7 +409,7 @@ describe('the callback', () => {
     expect(response.headers.get('content-security-policy')).toMatch(/default-src 'none'/);
     // The app's mark is drawn in the page; its fills refer only to its own definitions (`url(#…)`).
     expect(html).not.toMatch(/<script|<link|<img|src=|href=|url\((?!#)/i);
-    expect(html).toMatch(/<p class="brand"><svg class="mark"[^>]*aria-hidden="true"/);
+    expect(html).toMatch(/<header class="bar"><svg class="mark"[^>]*aria-hidden="true"/);
   });
 
   it('names the provider and the way on in each page, and never what the link carried', async () => {

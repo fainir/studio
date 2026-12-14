@@ -13,10 +13,10 @@
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   --mono: 'SF Mono', ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
 
-  --bg: #f2f4f7;
+  --bg: #ebeff4;
   --canvas: #e4e8ed;
-  --panel: #f9fafb;
-  --panel-2: #eff2f6;
+  --panel: #f4f6f9;
+  --panel-2: #eceff4;
   --raised: #ffffff;
   --hover: rgb(28 39 66 / 0.05);
   --active: rgb(28 39 66 / 0.08);
@@ -24,7 +24,7 @@
   --border-strong: rgb(28 39 66 / 0.17);
   --border-control: #7a859a;
   --text: #1c2742;
-  --text-2: #4a5670;
+  --text-2: #3f4b66;
   --text-3: #5c677d;
   --accent-soft: rgb(23 102 192 / 0.1);
   --accent-text: #11559f;
@@ -36,16 +36,18 @@
   --green-soft: rgb(11 107 69 / 0.1);
   --amber: #925600;
   --amber-soft: rgb(196 122 12 / 0.12);
-  --red: #c2352e;
-  --red-soft: rgb(194 53 46 / 0.09);
+  --red: #b02e28;
+  --red-soft: rgb(176 46 40 / 0.09);
   --red-ink: #b02e28;
   --disabled-ink: #76819a;
   --disabled-fill: rgb(28 39 66 / 0.06);
   --track: rgb(28 39 66 / 0.08);
+  --seg-tray-ringed: #e4e8ee;
+  --border-control-tinted: #6f7a8f;
   --shadow-sm: 0 1px 2px rgb(28 39 66 / 0.07);
   --shadow-md: 0 8px 24px -8px rgb(28 39 66 / 0.18), 0 2px 6px rgb(28 39 66 / 0.06);
   --shadow-lg: 0 24px 56px -16px rgb(28 39 66 / 0.3), 0 6px 16px rgb(28 39 66 / 0.08);
-  --card-ring: 0 0 0 1px var(--border), 0 1px 2px rgb(28 39 66 / 0.06);
+  --card-ring: 0 0 0 1px var(--border), 0 2px 4px -1px rgb(28 39 66 / 0.08), 0 6px 14px -8px rgb(28 39 66 / 0.12);
   --surface-ring: 0 0 0 1px var(--border);
   --r-xs: 4px;
   --r-sm: 6px;
@@ -54,44 +56,54 @@
   /* This page's own: the live bar's height, which every state keeps so the page never jumps. */
   --bar-h: 48px;
   --control-h: 30px;
+  /* The app's design canvas (Canvas.css): the guest waits on the same dotted ground the site is designed on. */
+  --canvas-dots: rgb(28 39 66 / 0.07);
+  /* The card every screen before and after the room is drawn on, and how far below the bar it starts. */
+  --card-w: 28rem;
+  --card-pad: 32px;
+  --screen-top: clamp(24px, 14vh, 128px);
+  --glyph: 48px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #11151c;
-    --canvas: #0e1217;
-    --panel: #171c25;
-    --panel-2: #1d232e;
-    --raised: #242b37;
-    --hover: rgb(231 236 244 / 0.06);
-    --active: rgb(231 236 244 / 0.1);
-    --border: rgb(231 236 244 / 0.09);
-    --border-strong: rgb(231 236 244 / 0.16);
-    --border-control: #717d96;
-    --text: #e7ecf4;
-    --text-2: #a8b2c3;
-    --text-3: #8b96a9;
-    --accent-soft: rgb(124 190 255 / 0.15);
+    --bg: #111621;
+    --canvas: #0f1013;
+    --panel: #191f2e;
+    --panel-2: #202737;
+    --raised: #283041;
+    --hover: rgb(205 235 255 / 0.06);
+    --active: rgb(205 235 255 / 0.1);
+    --border: rgb(205 235 255 / 0.09);
+    --border-strong: rgb(205 235 255 / 0.16);
+    --border-control: #6e7d94;
+    --text: #e7edf6;
+    --text-2: #b7c3d6;
+    --text-3: #9aa7bc;
+    --accent-soft: rgb(134 197 255 / 0.14);
     --accent-text: #9fd0ff;
     --on-accent: #10203f;
-    --accent-fill: #86c5ff;
-    --accent-fill-hover: #a2d3ff;
-    --focus: #7cbeff;
+    --accent-fill: #69a6e2;
+    --accent-fill-hover: #7ab5ed;
+    --focus: #86c5ff;
     --green: #5ccf9c;
     --green-soft: rgb(92 207 156 / 0.13);
     --amber: #f0b45e;
     --amber-soft: rgb(240 180 94 / 0.13);
-    --red: #ff8a82;
-    --red-soft: rgb(255 138 130 / 0.13);
-    --red-ink: #ff8a82;
-    --disabled-ink: #758096;
+    --red: #f8948c;
+    --red-soft: rgb(248 148 140 / 0.13);
+    --red-ink: #f8948c;
+    --disabled-ink: #707c90;
     --disabled-fill: rgb(0 0 0 / 0.22);
     --track: rgb(0 0 0 / 0.28);
+    --seg-tray-ringed: rgb(0 0 0 / 0.4);
+    --border-control-tinted: #8592aa;
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow-md: 0 10px 30px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
     --shadow-lg: 0 30px 70px -16px rgb(0 0 0 / 0.7), 0 6px 18px rgb(0 0 0 / 0.4);
-    --card-ring: 0 0 0 1px var(--border-strong);
+    --card-ring: 0 0 0 1px var(--border-strong), 0 3px 8px -3px rgb(0 0 0 / 0.32);
     --surface-ring: 0 0 0 1px var(--border-strong);
+    --canvas-dots: rgb(255 255 255 / 0.05);
   }
 }
 
@@ -325,7 +337,8 @@ p {
   padding: 2px;
   gap: 2px;
   border-radius: var(--r-sm);
-  background: var(--track);
+  /* The tray the app's toolbar rings its chosen option in (Toolbar.css), light enough for the ring to hold 3:1. */
+  background: var(--seg-tray-ringed);
 }
 
 .segmented button {
@@ -363,6 +376,8 @@ p {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  /* The label is the target, so it is as tall as the bar's other controls. */
+  min-height: var(--control-h);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -468,58 +483,62 @@ p {
 
 /* ---------- The name, waiting and status screens ---------- */
 
+/*
+ * One composition from the invitation to the goodbye: the bar holds the mark at the top (viewer.js), and below it
+ * every screen is the same card on the app's dotted design canvas, at the same width, starting at the same height,
+ * with its glyph, heading and actions in the same places. Only what is inside changes, so moving from asking to
+ * waiting to being thanked reads as one page going on rather than a new one each time.
+ */
 .screen {
   flex: 1;
   display: grid;
-  place-items: center;
-  padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+  justify-items: center;
+  align-items: start;
+  padding: var(--screen-top) 16px calc(24px + env(safe-area-inset-bottom));
   overflow-y: auto;
+  background-color: var(--canvas);
+  background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px);
+  background-size: 16px 16px;
 }
 
 .screen-inner {
   width: 100%;
   min-width: 0;
-  max-width: 25rem;
-  /* Optical centre: a little above the middle, so short and tall cards sit at the same height. */
-  margin-bottom: 6vh;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 14px 2px;
-  color: var(--text-2);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-/* Over an ending, the bar already names the product. */
-.app[data-over='true'] .brand {
-  display: none;
+  max-width: var(--card-w);
 }
 
 .card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   background: var(--raised);
-  border-radius: var(--r-md);
-  padding: 28px;
+  border-radius: var(--r-lg);
+  padding: var(--card-pad);
   box-shadow: var(--card-ring), var(--shadow-md);
 }
 
+/* What the guest can do from here, under what the card says. The card is as tall as its words: the top edge, glyph
+   and heading are what hold still from screen to screen, so a short ending is never padded out to a long one. */
+.card-foot {
+  display: grid;
+}
+
 .glyph {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  margin-bottom: 16px;
-  border-radius: var(--r-md);
+  flex: none;
+  width: var(--glyph);
+  height: var(--glyph);
+  margin-bottom: 18px;
+  border-radius: var(--r-lg);
   background: var(--active);
   color: var(--text-2);
 }
 
 .glyph::before {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
 }
 
 .glyph[data-tone='accent'] {
@@ -542,25 +561,41 @@ p {
   color: var(--green);
 }
 
+/* Working: a round-capped arc that turns, for the moments the page itself is connecting. */
 .glyph[data-icon='spinner']::before {
-  display: none;
-}
-
-.glyph[data-icon='spinner']::after {
-  content: '';
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 2.5px solid var(--border-strong);
-  border-top-color: currentColor;
   animation: spin 0.9s linear infinite;
 }
 
+/* Waiting on a person, not on the page: the hourglass holds still and its tile breathes, slowly. The tile's own ring
+   stays put, so it reads as waiting with reduced motion too; the pulse grows out of it. */
+.glyph[data-icon='waiting'] {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.glyph[data-icon='waiting']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  color: var(--border-control);
+  animation: breathe 2.8s ease-out infinite;
+}
+
+/* Waiting through a dropped connection: the same hourglass, its ring and pulse amber. */
+.glyph[data-icon='waiting'][data-tone='amber'] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 45%, transparent);
+}
+
+.glyph[data-icon='waiting'][data-tone='amber']::after {
+  color: var(--amber);
+}
+
 .card h1 {
-  font-size: 20px;
-  line-height: 1.3;
+  font-size: 22px;
+  line-height: 1.25;
   font-weight: 650;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
 }
 
 .card :is(h1, p) {
@@ -569,16 +604,16 @@ p {
 }
 
 .card h1 + p {
-  margin-top: 6px;
+  margin-top: 8px;
   color: var(--text-2);
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 form {
   display: grid;
-  gap: 6px;
-  margin-top: 20px;
+  gap: 8px;
+  margin-top: 24px;
 }
 
 label[for='name'] {
@@ -595,14 +630,14 @@ label[for='name'] {
 }
 
 .error::before {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   margin-top: 1px;
 }
 
 #join-button {
   height: 38px;
-  margin-top: 8px;
+  margin-top: 6px;
   font-size: 14px;
 }
 
@@ -612,17 +647,99 @@ label[for='name'] {
   font-size: 12px;
 }
 
+/* While the request is out: who it is from, in the place the name was typed, and where it has got to. */
+.request {
+  display: grid;
+  gap: 2px;
+  margin-top: 24px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.request-label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.request-name {
+  font-size: 17px;
+  line-height: 1.35;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.request-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.request-state::before {
+  content: '';
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask: center / contain no-repeat;
+  mask: center / contain no-repeat;
+}
+
+.request-state[data-state='sent']::before {
+  color: var(--green);
+}
+
+.request-state[data-state='kept'] {
+  color: var(--amber);
+}
+
+/* While the request is on its way: a quiet open ring, where the tick lands once the host has it. */
+.request-state[data-state='sending']::before {
+  width: 10px;
+  height: 10px;
+  margin: 0 2px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: none;
+  -webkit-mask: none;
+  mask: none;
+}
+
+/* Still waiting through a dropped connection: a clock, not the tick that said it arrived. */
+.request-state[data-state='kept']::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 6v6l4 2'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 6v6l4 2'/%3E%3C/svg%3E");
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
   }
 }
 
+@keyframes breathe {
+  0% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  18% {
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, currentColor 60%, transparent);
+  }
+  75%,
+  100% {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+
 /* With reduced motion the indicators hold still (a fixed arc still reads as "in progress"), and switches change at once. */
 @media (prefers-reduced-motion: reduce) {
-  .glyph[data-icon='spinner']::after {
+  .glyph[data-icon='spinner']::before,
+  .glyph[data-icon='waiting']::after {
     animation: none;
-    transform: rotate(45deg);
   }
 
   .switch-row input,
@@ -632,24 +749,50 @@ label[for='name'] {
 }
 
 .next {
-  margin-top: 14px;
-  padding-top: 14px;
+  margin-top: 24px;
+  padding-top: 16px;
   border-top: 1px solid var(--border);
-  color: var(--text);
+  color: var(--text-2);
   font-size: 13px;
-  font-weight: 500;
 }
 
+/* One way on, the width of the card, where Ask to join was: the same place and shape on every screen. */
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 20px;
+  margin-top: 24px;
+}
+
+.next + .actions {
+  margin-top: 16px;
 }
 
 .actions .btn {
-  height: 34px;
+  flex: 1 1 0;
+  height: 38px;
   padding: 0 14px;
+  font-size: 14px;
+}
+
+/* The card's quiet actions (Cancel request, Ask again) are the way out, not the thing to do: outlined, on the card's
+   own ground, lifting a step on hover and press as any button does. */
+.actions .btn:not(.btn-primary, :disabled, [aria-disabled='true']) {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* On the tinted faces of hover and press, the edge darkens a step so it still holds 3:1 against them. */
+@media (hover: hover) {
+  .actions .btn:not(.btn-primary, :disabled, [aria-disabled='true']):hover {
+    background: var(--hover);
+    border-color: var(--border-control-tinted);
+  }
+}
+
+.actions .btn:not(.btn-primary, :disabled, [aria-disabled='true']):active {
+  background: var(--active);
+  border-color: var(--border-control-tinted);
 }
 
 /* Notes the guest was writing when a visit ended (#5823): their words, to copy or discard. */
@@ -792,8 +935,8 @@ label[for='name'] {
   color: var(--red-ink);
 }
 
-/* Ended, removed and out of time: a ring, not a dot, so nothing reads as still going. */
-.pill:is([data-state='ended'], [data-state='time-up'], [data-state='removed'])::before {
+/* Ended, removed, out of time and disconnected for good: a ring, not a dot, so nothing reads as still going. */
+.pill:is([data-state='ended'], [data-state='time-up'], [data-state='removed'], [data-state='disconnected'])::before {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px currentColor;
 }
@@ -924,7 +1067,10 @@ label[for='name'] {
   position: relative;
   flex: 1;
   min-height: 0;
-  background: var(--canvas);
+  /* The same dotted canvas the waiting card sat on: once in, the site is laid on it. */
+  background-color: var(--canvas);
+  background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px);
+  background-size: 16px 16px;
   overflow: hidden;
   display: flex;
   justify-content: center;
@@ -952,14 +1098,22 @@ label[for='name'] {
   background: #fff;
 }
 
-/* Opaque: while the guest's access is not settled, nothing of the site shows through. */
+/*
+ * Opaque: while the guest's access is not settled, nothing of the site shows through. It is the waiting screen's
+ * canvas and card, at the same width and height below the bar, so letting the guest in changes the card's words, not
+ * its place, until the site itself takes over.
+ */
 .veil {
   position: absolute;
   inset: 0;
   display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--canvas);
+  justify-items: center;
+  align-items: start;
+  padding: var(--screen-top) 16px 16px;
+  overflow-y: auto;
+  background-color: var(--canvas);
+  background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px);
+  background-size: 16px 16px;
 }
 
 .notice {
@@ -967,25 +1121,32 @@ label[for='name'] {
   flex-direction: column;
   align-items: flex-start;
   width: 100%;
-  max-width: 22rem;
-  padding: 24px;
-  border-radius: var(--r-md);
+  min-width: 0;
+  max-width: var(--card-w);
+  padding: var(--card-pad);
+  border-radius: var(--r-lg);
   background: var(--raised);
   box-shadow: var(--card-ring), var(--shadow-md);
 }
 
-.notice .glyph {
-  margin-bottom: 12px;
+.notice :is(h2, p) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .notice h2 {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
 }
 
 .notice p {
-  margin-top: 4px;
+  margin-top: 8px;
   color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.55;
 }
 
 .notice .veil-time {
@@ -994,7 +1155,10 @@ label[for='name'] {
 }
 
 .notice .btn {
-  margin-top: 16px;
+  align-self: stretch;
+  height: 38px;
+  margin-top: 24px;
+  font-size: 14px;
 }
 
 .noscript {
@@ -1113,22 +1277,27 @@ label[for='name'] {
   :root {
     --bar-h: 56px;
     --control-h: 44px;
+    --card-pad: 24px 20px;
+    --screen-top: 16px;
   }
 
   body {
     font-size: 15px;
   }
 
-  .card {
-    padding: 24px 20px;
+  .card h1,
+  .notice h2 {
+    font-size: 22px;
   }
 
-  .card h1 {
-    font-size: 21px;
-  }
-
-  .card h1 + p {
+  .card h1 + p,
+  .notice p {
     font-size: 15px;
+  }
+
+  .request-label,
+  .request-state {
+    font-size: 13px;
   }
 
   .input,
@@ -1148,14 +1317,6 @@ label[for='name'] {
   .input.unsent-text {
     height: auto;
     font-size: 16px;
-  }
-
-  .actions .btn {
-    flex: 1 1 auto;
-  }
-
-  .notice .btn {
-    align-self: stretch;
   }
 
   .hint,
@@ -1237,6 +1398,33 @@ label[for='name'] {
     --control-h: 44px;
   }
 
+  .screen,
+  .veil {
+    font-size: 15px;
+  }
+
+  .card h1 + p,
+  .notice p {
+    font-size: 15px;
+  }
+
+  #join-button,
+  .actions .btn,
+  .notice .btn {
+    font-size: 15px;
+  }
+
+  .hint,
+  .error,
+  .request-label,
+  .request-state {
+    font-size: 13px;
+  }
+
+  .next {
+    font-size: 14px;
+  }
+
   .input,
   #handoff-link {
     height: 44px;
@@ -1265,8 +1453,89 @@ label[for='name'] {
   }
 }
 
+/* ---------- A meeting room's shared screen: the same card, set larger to be read across a table ---------- */
+
+@media (min-width: 1600px) and (min-height: 800px) {
+  /* The bar's name and state, read from across the room as the card is. */
+  .site {
+    font-size: 15px;
+  }
+
+  .pill {
+    height: 24px;
+    font-size: 13px;
+  }
+
+  :root {
+    --card-w: 34rem;
+    --card-pad: 40px;
+    /* The card sits a little above the middle of a tall screen rather than high in its top third. */
+    --screen-top: max(112px, calc(44vh - 15rem));
+    --glyph: 56px;
+  }
+
+  .glyph::before {
+    width: 28px;
+    height: 28px;
+  }
+
+  .card h1,
+  .notice h2 {
+    font-size: 28px;
+  }
+
+  .card h1 + p,
+  .notice p {
+    font-size: 16px;
+  }
+
+  label[for='name'],
+  .input {
+    font-size: 16px;
+  }
+
+  .input {
+    height: 44px;
+  }
+
+  #join-button,
+  .actions .btn,
+  .notice .btn {
+    height: 46px;
+    font-size: 16px;
+  }
+
+  .hint,
+  .next,
+  .error,
+  .request-label,
+  .request-state {
+    font-size: 14px;
+  }
+
+  .request-name {
+    font-size: 20px;
+  }
+}
+
 /* ---------- Glyphs (the outline icon set the app uses) ---------- */
 
+.glyph[data-icon='invite']::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 4h3a2 2 0 0 1 2 2v14'/%3E%3Cpath d='M2 20h3'/%3E%3Cpath d='M13 20h9'/%3E%3Cpath d='M10 12v.01'/%3E%3Cpath d='M13 4.56v16.16a1 1 0 0 1-1.24.97L5 20V5.56a2 2 0 0 1 1.52-1.94l4-1A2 2 0 0 1 13 4.56Z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 4h3a2 2 0 0 1 2 2v14'/%3E%3Cpath d='M2 20h3'/%3E%3Cpath d='M13 20h9'/%3E%3Cpath d='M10 12v.01'/%3E%3Cpath d='M13 4.56v16.16a1 1 0 0 1-1.24.97L5 20V5.56a2 2 0 0 1 1.52-1.94l4-1A2 2 0 0 1 13 4.56Z'/%3E%3C/svg%3E");
+}
+.glyph[data-icon='waiting']::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 22h14'/%3E%3Cpath d='M5 2h14'/%3E%3Cpath d='M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22'/%3E%3Cpath d='M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 22h14'/%3E%3Cpath d='M5 2h14'/%3E%3Cpath d='M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22'/%3E%3Cpath d='M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2'/%3E%3C/svg%3E");
+}
+.glyph[data-icon='spinner']::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-6.22-8.56'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-6.22-8.56'/%3E%3C/svg%3E");
+}
+.request-state::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
 .glyph[data-icon='clock']::before {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 6v6l4 2'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 6v6l4 2'/%3E%3C/svg%3E");
@@ -1276,8 +1545,8 @@ label[for='name'] {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M17 8l5 5M22 8l-5 5'/%3E%3C/svg%3E");
 }
 .glyph[data-icon='done']::before {
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
 }
 .glyph[data-icon='offline']::before {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h.01M8.5 16.43a5 5 0 0 1 7 0M2 8.82a15 15 0 0 1 4.18-2.64M19 12.86a10 10 0 0 0-2-1.52M22 8.82a15 15 0 0 0-11.29-3.76M5 12.86a10 10 0 0 1 5.17-2.69M2 2l20 20'/%3E%3C/svg%3E");
@@ -1300,16 +1569,16 @@ label[for='name'] {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 8v4M12 16h.01'/%3E%3C/svg%3E");
 }
 .glyph[data-icon='declined']::before {
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m15 9-6 6M9 9l6 6'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m15 9-6 6M9 9l6 6'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m4.9 4.9 14.2 14.2'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m4.9 4.9 14.2 14.2'/%3E%3C/svg%3E");
 }
 .glyph[data-icon='unlink']::before {
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 17H7A5 5 0 0 1 7 7M15 7h2a5 5 0 0 1 4 8M8 12h4M2 2l20 20'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 17H7A5 5 0 0 1 7 7M15 7h2a5 5 0 0 1 4 8M8 12h4M2 2l20 20'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3Cpath d='M8 2v3M2 8h3M16 19v3M19 16h3'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3Cpath d='M8 2v3M2 8h3M16 19v3M19 16h3'/%3E%3C/svg%3E");
 }
 .glyph[data-icon='host']::before {
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='20' height='14' rx='2'/%3E%3Cpath d='M8 21h8M12 17v4M2 2l20 20'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='20' height='14' rx='2'/%3E%3Cpath d='M8 21h8M12 17v4M2 2l20 20'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.5 17H4a2 2 0 0 1-2-2V7.5'/%3E%3Cpath d='M9 3h11a2 2 0 0 1 2 2v10a2 2 0 0 1-.59 1.41'/%3E%3Cpath d='M8 21h8M12 17v4M2 2l20 20'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.5 17H4a2 2 0 0 1-2-2V7.5'/%3E%3Cpath d='M9 3h11a2 2 0 0 1 2 2v10a2 2 0 0 1-.59 1.41'/%3E%3Cpath d='M8 21h8M12 17v4M2 2l20 20'/%3E%3C/svg%3E");
 }
 .time::before {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 6v6l4 2'/%3E%3C/svg%3E");
@@ -1344,7 +1613,7 @@ label[for='name'] {
 }
 
 #point[data-sent='true'] span::after {
-  content: ' · Sent';
+  content: ' sent';
 }
 
 .stage[data-pointing='true'] .frame {
@@ -1373,6 +1642,7 @@ label[for='name'] {
 }
 
 .point-hint .point-cancel {
+  min-height: 24px;
   margin-left: 4px;
   padding: 2px 8px;
   border: 0;
@@ -1561,12 +1831,31 @@ label[for='name'] {
   }
 }
 
+/* A summary keeps its disclosure marker as a list item, so it grows by padding rather than by flex. */
+.note-done summary {
+  padding: 4px 0;
+}
+
 @media (pointer: coarse) {
   #notes-button,
   #note-send {
     height: 44px;
   }
+}
 
+/* Small or touch screens: the hint's Cancel and the resolved notes' disclosure take a finger. */
+@media (max-width: 640px), (pointer: coarse) {
+  .point-hint .point-cancel {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  .note-done summary {
+    padding: 13px 0;
+  }
+}
+
+@media (pointer: coarse) {
   #note-text {
     font-size: 16px;
   }

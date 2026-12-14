@@ -1,10 +1,10 @@
 /**
- * Design captures of the guest's viewer (relay/viewer/): every phase from name entry to each end state, at desktop and
- * phone widths, in light and dark. Opt-in: it runs only with DESIGN_CAPTURE_DIR set, and writes one PNG per state,
- * width and theme there (`<state>--<width>--<theme>.png`). It never runs in CI.
+ * Design captures of the guest's viewer (relay/viewer/): every phase from name entry to each end state, at desktop,
+ * meeting-room display and phone widths, in light and dark. Opt-in: it runs only with DESIGN_CAPTURE_DIR set, and
+ * writes one PNG per state, width and theme there (`<state>--<width>--<theme>.png`). It never runs in CI.
  *
  *   DESIGN_CAPTURE_DIR=/abs/dir npx vitest run tests/unit/relay-viewer-capture-browser.test.ts
- *   DESIGN_CAPTURE_ONLY=pending,kicked narrows it to some states.
+ *   DESIGN_CAPTURE_ONLY=pending,kicked narrows it to some states, DESIGN_CAPTURE_WIDTHS=desktop,phone to some widths.
  *
  * The page, its script, styles and Content Security Policy are the relay's own, served by the relay in Cloudflare's
  * local simulator. What reaches the page is played through its one seam, the room's socket: the guest's socket is
@@ -21,6 +21,7 @@ import { openRoom, startRelay, wait, type OpenedRoom, type Relay } from './relay
 
 const OUT = process.env.DESIGN_CAPTURE_DIR ?? '';
 const ONLY = (process.env.DESIGN_CAPTURE_ONLY ?? '').split(',').filter(Boolean);
+const ONLY_WIDTHS = (process.env.DESIGN_CAPTURE_WIDTHS ?? '').split(',').filter(Boolean);
 const browserInstalled = existsSync(chromium.executablePath());
 
 /** One step the stand-in socket takes: send a frame, close with a code, or wait. */
@@ -79,6 +80,9 @@ async function openOptions(page: Page) {
   if (await page.isVisible('#bar-more')) await page.click('#bar-more');
 }
 
+/** A visitor's name as long as the relay allows (DISPLAY_NAME_MAX), to show where a name wraps. */
+const LONG_NAME = 'Maria Fernanda Castillo-Villanueva Ortiz';
+
 async function askToJoin(page: Page, name = 'Ann Lee') {
   await page.fill('#name', name);
   await page.click('#join-button');
@@ -95,9 +99,16 @@ function afterWatching(then: Step[], extra: Partial<Scene> = {}): Partial<Scene>
 
 const SCENES: Scene[] = [
   { name: 'name', ready: '[data-phase="name"]' },
+  { name: 'name-filled', act: (page) => page.fill('#name', 'Ann Lee'), ready: '[data-phase="name"]' },
   { name: 'name-error', act: (page) => page.click('#join-button'), ready: '#name-error:not([hidden])' },
   { name: 'connecting', open: false, act: (page) => askToJoin(page), ready: '[data-phase="connecting"]' },
   { name: 'pending', onJoin: [pending], act: (page) => askToJoin(page), ready: '[data-phase="pending"]' },
+  {
+    name: 'pending-long-name',
+    onJoin: [pending],
+    act: (page) => askToJoin(page, LONG_NAME),
+    ready: '[data-phase="pending"]'
+  },
   {
     name: 'pending-host-away',
     onJoin: [pending, { frame: { type: 'host:availability', connected: false } }],
@@ -164,6 +175,15 @@ const SCENES: Scene[] = [
     ready: '[data-phase="admitted"]',
     settle: 400
   },
+  // The first opening greets the guest by name in its heading: a name with no spaces must still wrap inside it.
+  {
+    name: 'admitted-opening-long',
+    onJoin: inRoom,
+    admission: 'hang',
+    act: (page) => askToJoin(page, 'MariaFernandaCastilloVillanuevaOrtizRuiz'),
+    ready: '[data-phase="admitted"]',
+    settle: 400
+  },
   {
     name: 'admitted-preview-failed',
     onJoin: inRoom,
@@ -193,7 +213,10 @@ const SCENES: Scene[] = [
     ready: '[data-phase="admitted"]',
     settle: 3200
   },
-  { name: 'unavailable', onJoin: [{ close: 1006 }], act: (page) => askToJoin(page), ready: '[data-phase="unavailable"]' },
+  // The relay has no such room (CLOSE_CODES.NO_ROOM): the link has nothing behind it any more.
+  { name: 'unavailable', onJoin: [{ close: 4007 }], act: (page) => askToJoin(page), ready: '[data-phase="unavailable"]' },
+  // The socket dropped before the relay answered at all: the page could not reach it.
+  { name: 'unreachable', onJoin: [{ close: 1006 }], act: (page) => askToJoin(page), ready: '[data-phase="unreachable"]' },
   { name: 'lost', ...afterWatching([{ close: 1006 }]), onRejoin: [{ close: 1006 }], warpOnClose: 200_000, ready: '[data-phase="lost"]' },
   { name: 'replaced', ...afterWatching([{ close: 4003 }]), ready: '[data-phase="replaced"]' },
   {
@@ -212,6 +235,12 @@ const SCENES: Scene[] = [
   { name: 'kicked', ...afterWatching([status({ status: 'kicked' })]), ready: '[data-phase="kicked"]' },
   { name: 'expired-guest', ...afterWatching([status({ status: 'expired', scope: 'guest' })]), ready: '[data-phase="expired-guest"]' },
   { name: 'expired-session', ...afterWatching([status({ status: 'expired', scope: 'session' })]), ready: '[data-phase="expired-session"]' },
+  {
+    name: 'ended-waiting',
+    onJoin: [pending, { wait: 300 }, status({ status: 'ended' }), { close: 1000 }],
+    act: (page) => askToJoin(page),
+    ready: '[data-phase="ended"]'
+  },
   { name: 'ended', ...afterWatching([status({ status: 'ended' }), { close: 1000 }]), ready: '[data-phase="ended"]' },
   { name: 'host-gone', ...afterWatching([status({ status: 'ended' }), { close: 4002 }]), ready: '[data-phase="host-gone"]' },
   { name: 'error', onJoin: [{ close: 1008 }], act: (page) => askToJoin(page), ready: '[data-phase="error"]' }
@@ -219,6 +248,8 @@ const SCENES: Scene[] = [
 
 const WIDTHS = {
   desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
+  // A meeting room's shared screen, where a client often first sees the invite.
+  display: { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 } as const;
 const THEMES = ['light', 'dark'] as const;
@@ -339,9 +370,10 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of the guest’s vie
 
   it('captures every state at each width and theme', async () => {
     const scenes = ONLY.length ? SCENES.filter((s) => ONLY.includes(s.name)) : SCENES;
+    const widths = Object.entries(WIDTHS).filter(([width]) => !ONLY_WIDTHS.length || ONLY_WIDTHS.includes(width));
     const written: string[] = [];
     for (const scene of scenes) {
-      for (const [width, device] of Object.entries(WIDTHS)) {
+      for (const [width, device] of widths) {
         for (const theme of THEMES) {
           const context = await browser.newContext({ ...device, colorScheme: theme, reducedMotion: 'reduce' });
           await context.route(`${preview}/**`, (route) =>
@@ -376,6 +408,6 @@ describe.skipIf(!OUT || !browserInstalled)('design captures of the guest’s vie
     }
     const onDisk = readdirSync(OUT).filter((f) => f.endsWith('.png'));
     for (const file of written) expect(onDisk).toContain(file.split('/').pop());
-    expect(written.length).toBe(scenes.length * Object.keys(WIDTHS).length * THEMES.length);
+    expect(written.length).toBe(scenes.length * widths.length * THEMES.length);
   });
 });

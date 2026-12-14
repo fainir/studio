@@ -202,7 +202,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await ask(s, '  Ann   Lee ');
       await s.tab.waitForSelector('[data-phase="pending"]');
       expect(await s.tab.textContent('#screen-title')).toBe('Waiting for the host');
-      expect(await s.tab.textContent('#screen-text')).toContain('Ann Lee');
+      expect(await s.tab.textContent('#request-name')).toBe('Ann Lee');
       expect(await frameCount(s)).toBe(0);
       // The preview itself turns the guest away until the host lets them in, and shows nothing of the site.
       const direct = await s.tab.evaluate(async (url) => {
@@ -1101,7 +1101,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.locator('#note-list li').count()).toBe(1);
       expect(await s.tab.textContent('#note-list .note-text')).toBe('<b>Check</b> the price');
       expect(await s.tab.locator('#note-list b').count()).toBe(0);
-      expect(await s.tab.textContent('#note-list .note-meta')).toBe('Bo · 2 min ago');
+      expect(await s.tab.textContent('#note-list .note-meta')).toBe('Bo, 2 min ago');
 
       // On another page of the site, the guest writes a note: it is pinned to that page.
       await frame.click('a[href="/about/"]');
@@ -1237,7 +1237,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await poll(async () => (await s.tab.locator('#note-list li').count()) === 2, 'the open notes');
       // Each note says where it is, as the host's project names it, and at what width it was written: as text.
       expect(await s.tab.locator('#note-list .note-place').allTextContents()).toEqual([
-        'On Hero on Home · Mobile, 390 px',
+        'On Hero on Home, Mobile, 390 px',
         'On <b>About</b>'
       ]);
       expect(await s.tab.locator('#note-list b').count()).toBe(0);
@@ -1246,7 +1246,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.textContent('#notes-done-summary')).toBe('Resolved (1)');
       expect(await s.tab.isVisible('#note-done-list')).toBe(false);
       await s.tab.click('#notes-done-summary');
-      expect(await s.tab.locator('#note-done-list .note-place').allTextContents()).toEqual(['On Home · 1000 px']);
+      expect(await s.tab.locator('#note-done-list .note-place').allTextContents()).toEqual(['On Home, 1000 px']);
       // The host resolves another: it moves across, and the fold stays open as the guest left it.
       s.host.send('host-to-relay', { type: 'rpc:event', event: 'notes:changed', payload: { kind: 'notes' } });
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));

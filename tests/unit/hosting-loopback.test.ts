@@ -113,7 +113,7 @@ describe('the sign-in loopback listener', () => {
     // Nothing from anywhere else: no script, stylesheet, image or font, and a policy that allows none. The app's mark is
     // drawn in the page, its fills referring only to its own definitions (`url(#…)`).
     expect(ok.body).not.toMatch(/<script|<link|<img|src=|url\((?!#)/i);
-    expect(ok.body).toMatch(/<p class="brand"><svg class="mark"[^>]*aria-hidden="true"/);
+    expect(ok.body).toMatch(/<header class="bar"><svg class="mark"[^>]*aria-hidden="true"/);
     expect(ok.body).toContain('<title>Cloudflare sign-in received · SiteOrigin Studio</title>');
     expect(ok.headers['content-security-policy']).toMatch(/default-src 'none'/);
     expect(ok.headers['cache-control']).toBe('no-store');
