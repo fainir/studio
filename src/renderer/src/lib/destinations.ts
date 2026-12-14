@@ -16,7 +16,14 @@ import { searchService } from '@shared/site-search';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { TURNSTILE_PROP, formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { withChoiceSources } from '@shared/form-choice-sources';
-import { API_ACTION_STATIC_CODE, LOCAL_URL_CODE, PAYMENT_LINK_CODE, SHOPIFY_UNCONNECTED, websiteShopProblems, websiteTrees } from '@pipeline/validate';
+import {
+  API_ACTION_STATIC_CODE,
+  LOCAL_URL_CODE,
+  PAYMENT_LINK_CODE,
+  SHOPIFY_UNCONNECTED,
+  websiteShopProblems,
+  websiteTrees
+} from '@pipeline/validate';
 import { serviceOf } from '@pipeline/website-forms';
 import { hostRuleMessages } from '@generator/host-redirects';
 import { collectionRouteOwner } from '@shared/collections';
