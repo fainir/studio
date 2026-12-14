@@ -96,7 +96,10 @@ const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${word
  * from `recipes`, the export's recipes by ID; and the notes that ask the author to check them, and name each copy whose
  * recipe the export leaves out. A text with no copy comes back as it is, with no notes.
  */
-export function withRecipeFacts(content: string, recipes: ReadonlyMap<string, readonly RecipeFact[]>): { content: string; notes: string[] } {
+export function withRecipeFacts(
+  content: string,
+  recipes: ReadonlyMap<string, readonly RecipeFact[]>
+): { content: string; notes: string[] } {
   if (!/<!--\s*WPRM Recipe\s/i.test(content)) return { content, notes: [] };
   let written = 0;
   const said = new Set<string>();
@@ -127,7 +130,10 @@ export function withRecipeFacts(content: string, recipes: ReadonlyMap<string, re
   }
   if (missing.length) {
     const named = missing.filter(Boolean).map((n) => `“${n}”`);
-    const which = missing.length === 1 ? `Its recipe${named.length ? ` ${named[0]}` : ''}` : `${missing.length} of its recipes${named.length ? ` (${listed(named)})` : ''}`;
+    const which =
+      missing.length === 1
+        ? `Its recipe${named.length ? ` ${named[0]}` : ''}`
+        : `${missing.length} of its recipes${named.length ? ` (${listed(named)})` : ''}`;
     notes.push(
       `${which} came from WP Recipe Maker, which kept what ${missing.length === 1 ? 'it serves and how long it takes' : 'they serve and how long they take'} apart from the text, and the export leaves ${missing.length === 1 ? 'that recipe' : 'those recipes'} out: add the servings and times by hand if the old site showed them.`
     );

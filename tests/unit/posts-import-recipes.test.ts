@@ -38,7 +38,9 @@ const copy = (id: number, name: string, ingredients: string[], steps: string[], 
 <div class="wprm-fallback-recipe-notes"><p>Cool it before slicing.</p></div>
 </div>
 <!--End WPRM Recipe-->`;
-  return block ? `<!-- wp:wp-recipe-maker/recipe {"id":${id},"updated":1765700000000} -->\n${html}\n<!-- /wp:wp-recipe-maker/recipe -->` : html;
+  return block
+    ? `<!-- wp:wp-recipe-maker/recipe {"id":${id},"updated":1765700000000} -->\n${html}\n<!-- /wp:wp-recipe-maker/recipe -->`
+    : html;
 };
 const recipe = (id: number, title: string, servings: string, unit: string, prep: string, cook: string, total: string, extra = '') =>
   item(
@@ -63,23 +65,20 @@ const ROLLS = copy(202, 'Seeded rolls', ['300 g flour', '2 tbsp seeds'], ['Shape
 const EXPORT = `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><title>Crumb</title><link>https://old.example</link><language>en-GB</language><wp:base_blog_url>https://old.example</wp:base_blog_url><wp:wxr_version>1.2</wp:wxr_version>${[
   item(10, 'post', 'Two breads', 'two-breads', [P('This week, two breads.'), RYE, P('And for the morning:'), ROLLS].join('\n')),
   // A classic post's copy, bare, of a recipe with a time of its own.
-  item(11, 'post', 'Sourdough', 'sourdough', `Our starter's loaf.\n\n${copy(203, 'Sourdough', ['1 kg flour'], ['Feed the starter.'], false)}`),
+  item(
+    11,
+    'post',
+    'Sourdough',
+    'sourdough',
+    `Our starter's loaf.\n\n${copy(203, 'Sourdough', ['1 kg flour'], ['Feed the starter.'], false)}`
+  ),
   // A copy of a recipe the export leaves out.
   item(12, 'post', 'Lost loaf', 'lost-loaf', copy(299, 'Barley bread', ['400 g barley flour'], ['Bake.'])),
   item(13, 'post', 'Plain post', 'plain-post', P('No recipe here.')),
   // The recipes come after the posts that hold their copies, and their type is not chosen.
   recipe(201, 'Rye loaf', '8', 'slices', '15', '40', '55'),
   recipe(202, 'Seeded rolls', '12', 'rolls', '20', '25', '45'),
-  recipe(
-    203,
-    'Sourdough',
-    '0',
-    '',
-    '30',
-    '45',
-    '1515',
-    meta('wprm_custom_time', '1440') + meta('wprm_custom_time_label', 'Proving')
-  )
+  recipe(203, 'Sourdough', '0', '', '30', '45', '1515', meta('wprm_custom_time', '1440') + meta('wprm_custom_time_label', 'Proving'))
 ].join('')}</channel></rss>`;
 
 async function read(site: WordPressSite): Promise<ParsedSource> {
