@@ -6,7 +6,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { readFileSync } from 'node:fs';
 import { isCustomPostType, readWordPress, readWxr } from '../../src/main/posts-import/wxr';
@@ -14,6 +14,8 @@ import { wordpressSource } from '../../src/main/posts-import/wordpress-source';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import { planPostImport } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
+import { readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
+import { dumpOfExport } from './wordpress-dump-fixture';
 
 const scratch = mkdtempSync(join(tmpdir(), 'posts-import-types-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -321,34 +323,43 @@ describe('custom post types in a WordPress export (#2132)', () => {
     const product = (id: number, title: string, slug: string, extra = '', status = 'publish') =>
       entry(id, 'product', title, slug, `https://old.example/product/${slug}/`, term('product_cat', 'glazes', 'Glazes') + extra, status);
     const visibility = (slug: string) => term('product_visibility', slug, slug);
-    const source = await readWordPress(
-      wxr([
-        product(20, 'Stoneware mug', 'mug', term('product_type', 'simple', 'simple') + visibility('featured')),
-        product(21, 'Seconds box', 'seconds', visibility('exclude-from-catalog') + visibility('exclude-from-search')),
-        product(22, 'Sample pack', 'samples', visibility('exclude-from-catalog')),
-        product(23, 'Gift card', 'gift-card', visibility('exclude-from-search')),
-        product(24, 'Kiln shelf', 'kiln-shelf', visibility('exclude-from-catalog'), 'draft')
-      ]),
-      {},
-      undefined,
-      undefined,
-      false,
-      ['product']
-    );
-    const by = Object.fromEntries(source.posts.map((p) => [p.title, p]));
-    // WooCommerce's own taxonomies are how it lists a product, never a grouping of the author's.
-    for (const p of source.posts) expect(p.categories).toEqual([{ label: 'Glazes' }]);
-    expect(source.posts.every((p) => !p.tags?.length)).toBe(true);
-    expect([by['Stoneware mug'].draft, by['Stoneware mug'].draftReason]).toEqual([false, undefined]);
-    expect(by['Seconds box']).toMatchObject({ draft: true, wasLive: true, draftReason: 'the shop hid it from its catalog and its search' });
-    expect(by['Sample pack']).toMatchObject({ draft: true, wasLive: true, draftReason: 'the shop showed it in search results only' });
-    expect(by['Gift card']).toMatchObject({ draft: true, wasLive: true, draftReason: 'the shop showed it in its catalog only, never in search' });
-    // A draft on the old site is one here already, with nothing more to say.
-    expect([by['Kiln shelf'].draft, by['Kiln shelf'].draftReason, by['Kiln shelf'].wasLive]).toEqual([true, undefined, undefined]);
+    const file = wxr([
+      product(20, 'Stoneware mug', 'mug', term('product_type', 'simple', 'simple') + visibility('featured')),
+      product(21, 'Seconds box', 'seconds', visibility('exclude-from-catalog') + visibility('exclude-from-search')),
+      product(22, 'Sample pack', 'samples', visibility('exclude-from-catalog')),
+      product(23, 'Gift card', 'gift-card', visibility('exclude-from-search')),
+      product(24, 'Kiln shelf', 'kiln-shelf', visibility('exclude-from-catalog'), 'draft')
+    ]);
+    // The export and a database backup of the same shop, each read by its own reader.
+    const dump = join(dirname(file), 'shop.sql');
+    writeFileSync(dump, dumpOfExport(file));
+    const fromDump = await readWordPressDump(dump, {}, undefined, undefined, false, ['product']);
+    if ('sites' in fromDump) throw new Error('read for its sites');
+    for (const source of [await readWordPress(file, {}, undefined, undefined, false, ['product']), fromDump]) {
+      expect(source.posts).toHaveLength(5);
+      const by = Object.fromEntries(source.posts.map((p) => [p.title, p]));
+      // WooCommerce's own taxonomies are how it lists a product, never a grouping of the author's.
+      for (const p of source.posts) expect(p.categories).toEqual([{ label: 'Glazes' }]);
+      expect(source.posts.every((p) => !p.tags?.length)).toBe(true);
+      expect([by['Stoneware mug'].draft, by['Stoneware mug'].draftReason]).toEqual([false, undefined]);
+      expect(by['Seconds box']).toMatchObject({
+        draft: true,
+        wasLive: true,
+        draftReason: 'the shop hid it from its catalog and its search'
+      });
+      expect(by['Sample pack']).toMatchObject({ draft: true, wasLive: true, draftReason: 'the shop showed it in search results only' });
+      expect(by['Gift card']).toMatchObject({
+        draft: true,
+        wasLive: true,
+        draftReason: 'the shop showed it in its catalog only, never in search'
+      });
+      // A draft on the old site is one here already, with nothing more to say.
+      expect([by['Kiln shelf'].draft, by['Kiln shelf'].draftReason, by['Kiln shelf'].wasLive]).toEqual([true, undefined, undefined]);
 
-    const plan = planPostImport(createStarterState('business', 'Studio', false), source, '2026-11-24');
-    expect(plan.newTerms.categories).toEqual(['Glazes']);
-    const preview = postImportPreview('r', plan);
-    expect(preview.posts.filter((p) => p.draft && p.wasLive).map((p) => p.title)).toEqual(['Seconds box', 'Sample pack', 'Gift card']);
+      const plan = planPostImport(createStarterState('business', 'Studio', false), source, '2026-11-24');
+      expect(plan.newTerms.categories).toEqual(['Glazes']);
+      const preview = postImportPreview('r', plan);
+      expect(preview.posts.filter((p) => p.draft && p.wasLive).map((p) => p.title)).toEqual(['Seconds box', 'Sample pack', 'Gift card']);
+    }
   });
 });
