@@ -402,6 +402,20 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     );
     expect(prose.notes).toHaveLength(1);
     expect(prose.content).toMatch(/Servings:/);
+    // A name heading never closed ends with its copy, never another's name.
+    const unclosed = withRecipeFacts(
+      `${bare(1).replace('Loaf 1</h2>', 'Loaf 1')}<p>Between.</p>${bare(2).replace('<!--WPRM Recipe 2-->', '<!--WPRM Recipe 3-->')}`,
+      new Map()
+    );
+    expect(unclosed.notes[0]).toMatch(/^2 of its recipes \(“Loaf 1 A loaf for the week\.[^”]*” and “Loaf 2”\)/);
+    expect(unclosed.notes[0]).not.toMatch(/Between/);
+    // An SVG's title holds markup, so a copy after one is read.
+    const svg = withRecipeFacts(`<svg><title /><style/></svg>${bare(1)}`, recipes);
+    expect(svg.content).toMatch(/Servings:/);
+    // A container is the plugin's div.
+    expect(
+      withRecipeFacts(bare(1).replace('<div class="wprm-fallback-recipe">', '<section class="wprm-fallback-recipe">'), recipes).notes
+    ).toEqual([cutShort]);
     // A copy a browser reads as words (in a style element) is none.
     expect(withRecipeFacts(`<style>${bare(1)}</style>`, recipes)).toEqual({ content: `<style>${bare(1)}</style>`, notes: [] });
   });
@@ -431,6 +445,8 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
       '',
       '15 minutes'
     ]);
+    // A number in exponent form is read as PHP reads it, a fraction of a minute as none.
+    expect(['1e-2', '1e3', '.5', '2.5e1'].map((v) => recipeTime(v))).toEqual(['', '16 hours 40 minutes', '', '25 minutes']);
     const zero = (flag: string) =>
       recipeFacts(
         'wprm_recipe',

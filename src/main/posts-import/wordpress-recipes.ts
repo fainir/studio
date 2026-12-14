@@ -60,10 +60,12 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
  * leading whole number): empty for none, unless `showZero`, the plugin's own flag for a time shown as 0 minutes.
  */
 export function recipeTime(value: string | undefined, showZero = false): string {
-  const lead = /^\s*\+?(\d+)/.exec(value ?? '');
-  if (lead && lead[1].length > 7) return '';
-  const minutes = lead ? Number(lead[1]) : 0;
-  if (!minutes) return showZero && !/^\s*-/.test(value ?? '') ? '0 minutes' : '';
+  // Its leading number, as `1e-2` or `2.5`, cut to a whole one: 0 for none.
+  const lead = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i.exec(value ?? '');
+  const read = lead ? Math.trunc(Number(lead[0])) : 0;
+  if (!Number.isFinite(read) || read < 0 || read > 9_999_999) return '';
+  const minutes = read;
+  if (!minutes) return showZero ? '0 minutes' : '';
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
   const rest = minutes % 60;
@@ -128,6 +130,8 @@ type Token =
 function tokens(html: string): Token[] {
   const out: Token[] = [];
   const space = /\s/;
+  /** How deep in SVG or MathML it is, where a `title` or `style` holds markup, as a browser reads it. */
+  let foreign = 0;
   let i = 0;
   while ((i = html.indexOf('<', i)) >= 0) {
     if (html.startsWith('<!--', i)) {
@@ -205,12 +209,18 @@ function tokens(html: string): Token[] {
     // A tag the text ends inside is no tag.
     if (!ended) break;
     if (closing) {
+      if (foreign && (name === 'svg' || name === 'math')) foreign--;
       out.push({ kind: 'close', at: i, end: j, name });
       i = j;
       continue;
     }
     out.push({ kind: 'open', at: i, end: j, name, classes: new Set(classes.toLowerCase().split(/\s+/).filter(Boolean)) });
     i = j;
+    if (name === 'svg' || name === 'math') {
+      if (html[j - 2] !== '/') foreign++;
+      continue;
+    }
+    if (foreign) continue;
     if (name === 'plaintext') break;
     if (RAW_TEXT.has(name)) {
       const endTag = new RegExp(`</${name}[\\s/>]`, 'gi');
@@ -226,12 +236,15 @@ function tokens(html: string): Token[] {
 /** Facts joined in words: `a`, `a and b`, `a, b and c`. */
 const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
-/** A copy's name, as plain words, from the words of its name heading (`toks[n]`) to that heading's end tag. */
-function nameOf(content: string, toks: readonly Token[], n: number): string {
+/**
+ * A copy's name, as plain words, from the words of its name heading (`toks[n]`) to that heading's end tag, or the
+ * copy's end (`toks[last]`, its closing marker) for one never closed.
+ */
+function nameOf(content: string, toks: readonly Token[], n: number, last: number): string {
   const head = toks[n];
   if (head.kind !== 'open') return '';
-  let end = content.length;
-  for (let k = n + 1; k < toks.length; k++) {
+  let end = toks[last].at;
+  for (let k = n + 1; k < last; k++) {
     const t = toks[k];
     if (t.kind === 'close' && (t.name === head.name || /^h[1-6]$/.test(t.name))) {
       end = t.at;
@@ -302,6 +315,7 @@ export function withRecipeFacts(
     if (
       first >= close.n ||
       container.kind !== 'open' ||
+      container.name !== 'div' ||
       !container.classes.has(CONTAINER) ||
       !between(open.n, open.n + 1) ||
       (first > open.n + 1 && !between(open.n + 1, first))
@@ -323,7 +337,7 @@ export function withRecipeFacts(
       broken = true;
       return;
     }
-    const title = name < 0 ? '' : nameOf(content, toks, name);
+    const title = name < 0 ? '' : nameOf(content, toks, name, close.n);
     const facts = recipes.get(open.id);
     if (!facts) {
       if (!missing.has(open.id)) missing.set(open.id, title);
