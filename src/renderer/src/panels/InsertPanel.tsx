@@ -133,9 +133,9 @@ function leftTowardPeek(e: React.MouseEvent<HTMLElement>): boolean {
  * A small wireframe of a section's layout, drawn with the same bars as the New project starters, so a
  * section can be recognised before it is inserted. Unknown sections get a generic heading-and-text sketch.
  */
-export function SectionSketch({ id }: { id: string }) {
+export function SectionSketch({ id }: { id?: string }) {
   const bar = (w: string, h = 4, cls = '') => <i className={cls} style={{ width: w, height: h }} />;
-  const key = id.split('.')[0];
+  const key = (id ?? '').split('.')[0];
   const lines = (n: number, widths = ['90%', '75%', '60%']) =>
     [...Array(n)].map((_, i) => <i key={i} style={{ width: widths[i % widths.length], height: 3 }} />);
   switch (id) {
@@ -1153,17 +1153,17 @@ function SectionThumb({ it, compared }: { it: Item; compared?: boolean }) {
   if (shot && sketchedFirst(it.spec.componentId, compared))
     return (
       <span className="sparse">
-        <SectionSketch id={it.spec.componentId!} />
+        <SectionSketch id={it.spec.componentId} />
       </span>
     );
   if (shot && extent >= SPARSE) return <img className="insert-shot" src={shot} alt="" draggable={false} onError={() => setBroken(shot)} />;
   // Marked when the sketch is chosen over loaded artwork, rather than standing in while it loads.
   return shot ? (
     <span className="sparse">
-      <SectionSketch id={it.spec.componentId!} />
+      <SectionSketch id={it.spec.componentId} />
     </span>
   ) : (
-    <SectionSketch id={it.spec.componentId!} />
+    <SectionSketch id={it.spec.componentId} />
   );
 }
 
@@ -1224,14 +1224,14 @@ function InsertPeek({
             <img className="insert-shot" src={shot} alt="" draggable={false} style={{ height: frame }} onError={() => setBroken(shot)} />
             {sketchedFirst(it.spec.componentId) && (
               <span className="insert-peek-inset">
-                <SectionSketch id={it.spec.componentId!} />
+                <SectionSketch id={it.spec.componentId} />
                 <span>Layout</span>
               </span>
             )}
           </>
         ) : (
           <>
-            <SectionSketch id={it.spec.componentId!} />
+            <SectionSketch id={it.spec.componentId} />
             <span className="insert-peek-note">Layout sketch</span>
           </>
         )}

@@ -41,3 +41,13 @@ describe('pattern tile component', () => {
     expect(await shown(p.tree)).toBe('block.signup');
   });
 });
+
+describe('pattern tile without a representative component (#5864)', () => {
+  it('draws the generic sketch instead of crashing', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const React = await import('react');
+    const m = (await import(/* @vite-ignore */ PANEL)) as { SectionSketch: (p: { id?: string }) => any };
+    const html = renderToStaticMarkup(React.createElement(m.SectionSketch, { id: undefined }));
+    expect(html).toContain('sketch');
+  });
+});
