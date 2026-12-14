@@ -298,6 +298,31 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'skip']]);
   });
 
+  it('issue 6155: keeps a WordPress import’s result open on the posts it asked to check, with their list to copy', async () => {
+    const note = 'Its event was canceled on the old site. Its text now opens with that notice.';
+    const check = { kind: 'post', id: 'e1', title: 'Sundays in Clay', notes: [note] };
+    await open(preview([post('Sundays in Clay', { notes: [note] })]), 'post-import-confirm');
+    await page.evaluate(
+      (c) => void ((globalThis as unknown as { __result: unknown }).__result = { ok: true, imported: 1, updated: 0, checks: [c] }),
+      check
+    );
+    await page.getByTestId('post-import-confirm').click();
+    await page.getByTestId('post-import-checks-done').waitFor();
+    expect(await page.getByTestId('post-import-checks-done').textContent()).toContain(note);
+    expect(await page.getByTestId('post-import-copy-list').count()).toBe(1);
+    expect(await page.evaluate('window.__toasts ?? []')).toEqual([]);
+    await page.context().close();
+    // A Markdown folder's import with the same to check closes as before, with its notice.
+    await open(preview([post('Sundays in Clay', { notes: [note] })], { kind: 'markdown', source: 'notes' }), 'post-import-confirm');
+    await page.evaluate(
+      (c) => void ((globalThis as unknown as { __result: unknown }).__result = { ok: true, imported: 1, updated: 0, checks: [c] }),
+      check
+    );
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__toasts')).toEqual(['Imported 1 post.']);
+  });
+
   it('imports only the new posts by default, or updates the others with them when chosen', async () => {
     const p = preview([post('Autumn'), post('Winter', { existing: true }), post('Spring', { existing: true })]);
     await open(p);

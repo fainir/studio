@@ -1227,8 +1227,10 @@ export function PostImportReviewModal({
     // So do pictures that could not be downloaded from the old site (#2131): the result lists each, with why.
     const notDownloaded = downloadFailed > 0;
     // So does an import that brought somewhere to go next (#3779): its pages, the posts and pages that show without a
-    // picture, and the redirects it kept, each opened from the result.
+    // picture, and the redirects it kept, each opened from the result. A WordPress import's posts and pages with
+    // something to check stay listed too (#6155): a canceled event's notice, say, before the site is launched.
     const goesOn = !!(
+      (preview.kind === 'wordpress' && r.checks?.length) ||
       r.pages?.length ||
       r.pictureIssues?.length ||
       r.redirects ||
@@ -1554,7 +1556,7 @@ export function PostImportReviewModal({
                   : ''}
             </span>
             {copied === 'no' && <span className="post-import-copy-failed">Could not copy: select the list and copy it.</span>}
-            {pictureLoss && (
+            {(pictureLoss || checksLeft.length > 0) && (
               <button className="btn post-import-copy" onClick={copyList} data-testid="post-import-copy-list">
                 {copied === 'yes' ? 'Copied' : 'Copy list'}
               </button>

@@ -165,7 +165,7 @@ const ORDINALS = new Intl.PluralRules('en', { type: 'ordinal' });
 /** Date formatters by language and shape: making one costs far more than writing with it, and an export asks for many. */
 const FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 
-function dateFormatter(language: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+export function dateFormatter(language: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const key = `${language} ${JSON.stringify(options)}`;
   let made = FORMATTERS.get(key);
   if (!made) {
@@ -187,7 +187,7 @@ function dateFormatter(language: string, options: Intl.DateTimeFormatOptions): I
  * `day` (`2019-03-01`) in the site's `language`: written out in full, or as a PHP date `format` says. Undefined for a
  * format that asks for more than the day.
  */
-function writeDay(day: string, language: string, format: string | undefined): string | undefined {
+export function writeDay(day: string, language: string, format: string | undefined): string | undefined {
   if (format && format.length > FORMAT_CHARS) return undefined;
   const at = new Date(`${day}T00:00:00Z`);
   const parts = (options: Intl.DateTimeFormatOptions) => dateFormatter(language, options);
