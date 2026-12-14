@@ -112,7 +112,7 @@ import {
   type SavedVersion,
   VERSION_DAMAGED,
   VERSION_NAME_MAX,
-  VERSIONS_RETURNED,
+  VERSIONS_CHANGED,
   VersionStore,
   claimedFiles,
   heldAsMedia,
@@ -974,10 +974,7 @@ export function recordStartingVersion(session: SavedVersionsHost): Promise<boole
     } catch (e) {
       if (session.leaving || e instanceof CaptureStopped) return false;
       // The list came back since the project opened (#6381): it is shown as it is, with nothing to start.
-      if ((e as Error).message === VERSIONS_RETURNED) {
-        session.emit('history');
-        return false;
-      }
+      if ((e as Error).message === VERSIONS_CHANGED) return false;
       session.recoveryNotes.push(
         handover
           ? [

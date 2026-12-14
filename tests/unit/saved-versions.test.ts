@@ -786,9 +786,12 @@ describe('saved versions', () => {
     const text = readFileSync(list, 'utf8');
     rmSync(list);
     const without = await reopen(dir);
+    let told = 0;
+    without.on('history', () => told++);
     // Back before the starting version is saved, as a sync service brings it a moment late.
     writeFileSync(list, text);
     expect(await without.recordStartingVersion()).toBe(false);
+    expect(told).toBeGreaterThan(0);
     expect(readFileSync(list, 'utf8')).toBe(text);
     expect(without.versionsInfo().list.map((v) => v.id)).toEqual([pinned.id]);
     expect(without.recoveryNotes).toEqual([]);
