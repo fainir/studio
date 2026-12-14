@@ -2,6 +2,7 @@ import type { BackupStatus } from './backup';
 import type { AppDownload, DownloadProgress, DownloadResult, SavedFont, SavedPreviews } from './downloads';
 import type { HostingDestinationChange, HostingDestinationsResult } from './hosting-destinations';
 import type { HostingDestinationPublishRequest } from './hosting';
+import type { HelpListAnswer, HelpReadAnswer, HelpSearchAnswer, HelpSearchRequest } from './help-docs/types';
 import type { EditorLanguage, EditorLocale } from './i18n/locales';
 import type { EditorLanguageState } from './i18n/follow';
 import type { ChatScreenshot, FrameKeepRequest, ScreenshotCaptureRequest, ScreenshotRect } from './chat-screenshots';
@@ -4612,6 +4613,21 @@ export interface BuilderApi {
     /** Choose a W3C design tokens (DTCG) file or a saved Figma variables export on this computer, to import into Site styles (#5371, #5375). */
     chooseTokenFile(): Promise<ChosenTokenFile>;
     defaultProjectsFolder(): Promise<string>;
+  };
+  /**
+   * Studio Help (#5805): the documentation installed with the app, in the editor's locale where it is translated and in
+   * English otherwise. This computer's own, whichever project is shown and with none open, and none of it needs a theme,
+   * AI or a connection: nothing asked here leaves this computer, is kept or changes a project.
+   */
+  help: {
+    /** Every section, in reading order. */
+    list(locale: EditorLocale): Promise<HelpListAnswer>;
+    /** The section `ref` names, as a listing, a search or a citation gave it (`importing.wordpress#existing-project`). */
+    read(ref: string, locale: EditorLocale): Promise<HelpReadAnswer>;
+    /** Search the sections, best first. Loading a page in the editor's place cancels the searches it had under way. */
+    search(request: HelpSearchRequest): Promise<HelpSearchAnswer>;
+    /** Give up the search `requestId` names, which then answers `cancelled`; false when none is under way by that ID. */
+    cancelSearch(requestId: string): Promise<boolean>;
   };
   /**
    * Insert's Import from Figma by link (#5378): this computer's own Figma access token, kept with the app's other saved

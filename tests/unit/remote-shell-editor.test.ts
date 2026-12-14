@@ -304,6 +304,7 @@ describe('the transport', () => {
       platform: 'test',
       project: { apply: async () => ++localCalls },
       app: { info: async () => 'local app' },
+      help: { list: async () => 'local Help' },
       on: () => () => undefined
     } as unknown as BuilderApi;
     const t = transports.createTransport(() => local);
@@ -316,8 +317,9 @@ describe('the transport', () => {
     await kept.apply({ operations: [] });
     await apply({ operations: [] });
     expect([localCalls, remoteCalls]).toEqual([1, 2]);
-    // This computer's own app stays its own.
+    // This computer's own app stays its own, and its Help (#5805).
     expect(await t.api.app.info()).toBe('local app');
+    expect(await t.api.help.list('en')).toBe('local Help');
     // A project method the remote shell does not answer is refused, never passed to this computer's project.
     await expect(t.api.project.exportStatic()).rejects.toBeInstanceOf(transports.HostOnlyError);
     t.use(null);

@@ -6,17 +6,13 @@
  * its last search and never sooner; and giving up, a failure and quitting each let go of exactly what they should.
  */
 import { getEventListeners } from 'node:events';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { searchHelp } from '@shared/help-docs/search';
 import { helpLabelKey, tokenizeHelpText } from '@shared/help-docs/tokenize';
 import type { HelpSearchHit, HelpSearchQuery } from '@shared/help-docs/types';
-import {
-  createHelpSearchTask,
-  loadKeywordEngine,
-  type HelpEngineLoader,
-  type HelpResources,
-  type HelpSearchInput
-} from '../../src/main/help/engine';
+import { createHelpSearchTask, loadKeywordEngine, type HelpEngineLoader, type HelpSearchInput } from '../../src/main/help/engine';
+import type { HelpResources } from '../../src/main/help/resources';
 import {
   createHelpService,
   HELP_SEARCH_IDLE_MS,
@@ -27,10 +23,19 @@ import {
 } from '../../src/main/help/service';
 import { createThreadPool, THREAD_IDLE_MS, type ThreadHandle } from '../../src/main/thread-pool';
 import type { ThreadReply, ThreadRequest, ThreadTask } from '../../src/main/thread-protocol';
-import { serveTasks } from '../../src/main/thread-service';
-import { HELP_BUNDLE, HELP_FILES } from './helpers/help-bundle';
+import { HELP_BUNDLE, HELP_VERSION, helpFiles } from './helpers/help-bundle';
+import { HelpThread } from './helpers/help-thread';
 
-const RESOURCES: HelpResources = { catalogue: '/help/catalogue.json', content: '/help/content.json', index: '/help/index.json' };
+const RESOURCES: HelpResources = { dir: '/help', appVersion: HELP_VERSION };
+const FILE = {
+  manifest: join('/help', 'manifest.json'),
+  catalogue: join('/help', 'catalogue.json'),
+  content: join('/help', 'content.json'),
+  index: join('/help', 'index.json')
+};
+/** The test Help's files by path, `parts` written as the text given. */
+const installed = (parts?: Parameters<typeof helpFiles>[0]) =>
+  new Map(Object.entries(helpFiles(parts)).map(([name, text]) => [join('/help', name), text]));
 
 /** Everything already due: a search's input made and sent, the thread's answer, and what the service does with it. */
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -55,66 +60,6 @@ const q = (text: string, extra: Partial<HelpSearchQuery> = {}): HelpSearchQuery 
 /** What searching the compiled bundle directly finds. */
 const expected = (text: string) => searchHelp(HELP_BUNDLE, q(text));
 const asked = (thread: HelpThread) => thread.requests.map((r) => (r.input as HelpSearchInput).query.text);
-
-/**
- * A task thread in process: the app's own service (thread-service.ts) answering with the real search task, built for
- * this thread alone, so what it loads lives exactly as long as it does. Its answers can be held back (a long search),
- * and so can its exit (a thread slow to end).
- */
-class HelpThread implements ThreadHandle {
-  readonly requests: ThreadRequest[] = [];
-  terminated = 0;
-  exited = false;
-  holdReplies = false;
-  holdExit = false;
-  private held: ThreadReply[] = [];
-  private listeners = new Map<string, Array<(value: never) => void>>();
-  private serve: (request: ThreadRequest) => void = () => undefined;
-
-  constructor(load: HelpEngineLoader) {
-    const task = createHelpSearchTask(load) as ThreadTask<unknown, unknown>;
-    serveTasks(
-      {
-        on: (_event: 'message', listener: (request: ThreadRequest) => void) => (this.serve = listener),
-        postMessage: (reply) => {
-          if (this.exited) return;
-          if (this.holdReplies) this.held.push(reply);
-          else this.emit('message', reply);
-        }
-      },
-      (name) => (name === 'help-search' ? Promise.resolve(task) : undefined)
-    );
-  }
-  postMessage(request: ThreadRequest) {
-    // Copied as a real thread's message is, and read on the thread's own turn.
-    const copy = structuredClone(request);
-    this.requests.push(copy);
-    queueMicrotask(() => this.serve(copy));
-  }
-  /** Send the answers held back. */
-  release() {
-    for (const reply of this.held.splice(0)) this.emit('message', reply);
-  }
-  on(event: string, listener: (value: never) => void) {
-    this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
-    return this;
-  }
-  emit(event: string, value?: unknown) {
-    for (const l of this.listeners.get(event) ?? []) l(value as never);
-  }
-  ref() {}
-  unref() {}
-  terminate() {
-    this.terminated++;
-    if (!this.holdExit) this.exit();
-    return Promise.resolve(1);
-  }
-  exit() {
-    if (this.exited) return;
-    this.exited = true;
-    queueMicrotask(() => this.emit('exit', 1));
-  }
-}
 
 /** A thread of the app's shared pool that answers every task with its input. */
 class EchoThread implements ThreadHandle {
@@ -151,11 +96,7 @@ afterEach(() => {
  * Every file read is recorded, the main process's apart from the threads'.
  */
 function setup(options: Partial<HelpServiceOptions> & { missing?: string[] } = {}) {
-  const files = new Map<string, string>([
-    [RESOURCES.catalogue, HELP_FILES.catalogue],
-    [RESOURCES.content, HELP_FILES.content],
-    [RESOURCES.index, HELP_FILES.index]
-  ]);
+  const files = installed();
   for (const path of options.missing ?? []) files.delete(path);
   const threads: HelpThread[] = [];
   const mainReads: string[] = [];
@@ -193,7 +134,7 @@ describe('loading nothing until a search', () => {
   it('starts no thread and loads nothing to start with, for blank or wordless text, a listing, a read or a citation', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     // The index and catalogue aren't there at all: listing and reading never look for them.
-    const { service, spawn, mainReads, threadReads, counts } = setup({ missing: [RESOURCES.index, RESOURCES.catalogue] });
+    const { service, spawn, mainReads, threadReads, counts } = setup({ missing: [FILE.index, FILE.catalogue] });
     for (const text of ['', '   \n', '?! — …', '++ / --']) await expect(service.search(q(text))).resolves.toEqual([]);
 
     const list = await service.list('ar');
@@ -231,7 +172,7 @@ describe('loading nothing until a search', () => {
     expect(spawn).not.toHaveBeenCalled();
     expect(counts).toEqual({ keyword: 0, semantic: 0, searched: [] });
     expect(threadReads).toEqual([]);
-    expect(new Set(mainReads)).toEqual(new Set([RESOURCES.content]));
+    expect(new Set(mainReads)).toEqual(new Set([FILE.manifest, FILE.content]));
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -305,7 +246,7 @@ describe('loading nothing until a search', () => {
     expect(counts).toMatchObject({ keyword: 1, semantic: 1 });
     expect(asked(threads[0])).toEqual(['wordpress', 'saved versions', 'ووردبريس', 'backup']);
     // Each part read once, on the thread; the main process holds none of them.
-    expect(threadReads.sort()).toEqual([RESOURCES.catalogue, RESOURCES.content, RESOURCES.index].sort());
+    expect(threadReads.sort()).toEqual(Object.values(FILE).sort());
   });
 });
 
@@ -745,82 +686,107 @@ describe('failure', () => {
   });
 
   it('answers a missing or damaged bundle as unavailable, and searches again once it is back', async () => {
-    const { service, files, spawn } = setup({ missing: [RESOURCES.index] });
+    const { service, files, spawn } = setup({ missing: [FILE.index] });
+    const install = (parts?: Parameters<typeof helpFiles>[0]) => {
+      for (const [path, text] of installed(parts)) files.set(path, text);
+    };
     await expect(service.search(q('wordpress'))).rejects.toMatchObject({ code: 'unavailable' });
-    files.set(RESOURCES.index, JSON.stringify({ docs: [] }));
+    // Browsing never needs the index.
+    await expect(service.read('importing.wordpress', 'en')).resolves.toMatchObject({ status: 'ok' });
+    install({ index: JSON.stringify({ docs: [] }) });
     await expect(service.search(q('wordpress'))).rejects.toMatchObject({ code: 'unavailable' });
-    files.set(RESOURCES.index, HELP_FILES.index);
+    install();
     await expect(service.search(q('wordpress'))).resolves.toEqual(expected('wordpress'));
     expect(spawn).toHaveBeenCalledTimes(3);
 
-    files.delete(RESOURCES.content);
-    await expect(service.list('en')).rejects.toMatchObject({ code: 'unavailable' });
-    await expect(service.read('importing.wordpress', 'en')).rejects.toMatchObject({ code: 'unavailable' });
-    // Content with no English, which every article is written in first: damaged, not an empty Help.
-    for (const damaged of ['{"locales":[]}', '{"locales":[{"locale":"ar","articles":[]}]}']) {
-      files.set(RESOURCES.content, damaged);
-      await expect(service.list('en')).rejects.toMatchObject({ code: 'unavailable' });
-      await expect(service.read('importing.wordpress', 'en')).rejects.toMatchObject({ code: 'unavailable' });
+    const unreadable = async () => {
+      await expect(service.list('en')).rejects.toMatchObject({ name: 'HelpServiceError', code: 'unavailable' });
+      await expect(service.read('importing.wordpress', 'en')).rejects.toMatchObject({ name: 'HelpServiceError', code: 'unavailable' });
+    };
+    for (const missing of [FILE.content, FILE.manifest]) {
+      files.delete(missing);
+      await unreadable();
+      install();
     }
-    files.set(RESOURCES.content, '{"locales":[{"locale":"en","articles":7}]}');
+    // Content with no English, which every article is written in first, or not content at all: damaged, not an empty Help.
+    for (const content of [
+      '{"locales":[]}',
+      '{"locales":[{"locale":"ar","articles":[]}]}',
+      '{"locales":[{"locale":"en","articles":7}]}',
+      '{"locales":'
+    ]) {
+      install({ content });
+      await unreadable();
+    }
+    // Changed since it was built: not what the manifest names.
+    install();
+    files.set(FILE.content, files.get(FILE.content)!.replace('WordPress', 'WordPresss'));
+    await unreadable();
+    install();
+    await expect(service.read('importing.wordpress', 'en')).resolves.toMatchObject({ status: 'ok' });
+  });
+
+  it('answers Help left from another Studio version as unavailable, to browse and to search', async () => {
+    const { service } = setup({ resources: { ...RESOURCES, appVersion: '2.0.0' } });
     await expect(service.list('en')).rejects.toMatchObject({ code: 'unavailable' });
     await expect(service.read('importing.wordpress', 'en')).rejects.toMatchObject({ code: 'unavailable' });
-    files.set(RESOURCES.content, HELP_FILES.content);
-    await expect(service.read('importing.wordpress', 'en')).resolves.toMatchObject({ status: 'ok' });
+    await expect(service.search(q('wordpress'))).rejects.toMatchObject({ code: 'unavailable' });
   });
 });
 
 describe('the search task on its thread', () => {
   it('refuses a bundle whose lists aren’t lists when it loads, rather than searching it', async () => {
-    const read = (index: unknown) => (path: string) =>
-      Promise.resolve(
-        path === RESOURCES.index ? JSON.stringify(index) : path === RESOURCES.content ? HELP_FILES.content : HELP_FILES.catalogue
-      );
-    const good = JSON.parse(HELP_FILES.index) as Record<string, unknown[]>;
+    const read = (index: unknown) => {
+      const files = installed({ index: JSON.stringify(index) });
+      return async (path: string) => files.get(path)!;
+    };
+    const good = HELP_BUNDLE.index;
     await expect(loadKeywordEngine(RESOURCES, read(good))).resolves.toBeDefined();
     for (const damaged of [
-      { ...good, postings: [{ length: Number.MAX_SAFE_INTEGER }] },
-      { ...good, labelDocs: [{ length: 3 }] },
+      { ...good, postings: good.postings.map(() => ({ length: Number.MAX_SAFE_INTEGER })) },
+      { ...good, labelDocs: good.labelDocs.map(() => ({ length: 3 })) },
       { ...good, docs: [null] },
       { ...good, terms: undefined }
     ])
-      await expect(loadKeywordEngine(RESOURCES, read(damaged))).rejects.toThrow('not one this version can read');
+      await expect(loadKeywordEngine(RESOURCES, read(damaged))).rejects.toThrow('index.json is not Help index data');
   });
 
-  it('keys what it loaded by every part’s path, and a failed load leaves the one that replaced it alone', async () => {
-    const pending: Array<{ resources: HelpResources; settle: (ok: boolean) => void }> = [];
+  it('keys what it loaded by folder and version, and a failed load leaves the one that replaced it alone', async () => {
+    const pending: Array<(ok: boolean) => void> = [];
     const task = createHelpSearchTask(
-      (resources) =>
+      ({ dir, appVersion }) =>
         new Promise((resolve, reject) =>
-          pending.push({
-            resources,
-            settle: (ok) =>
-              ok
-                ? resolve({ search: (query) => [{ ref: resources.content, text: query.text }] as unknown as HelpSearchHit[] })
-                : reject(new Error('damaged'))
-          })
+          pending.push((ok) =>
+            ok
+              ? resolve({ search: (query) => [{ ref: `${dir} ${appVersion}`, text: query.text }] as unknown as HelpSearchHit[] })
+              : reject(new Error('damaged'))
+          )
         )
     );
-    const input = (text: string, content = RESOURCES.content): HelpSearchInput => ({
-      resources: { ...RESOURCES, content },
+    const input = (text: string, resources: Partial<HelpResources> = {}): HelpSearchInput => ({
+      resources: { ...RESOURCES, ...resources },
       query: q(text)
     });
     const old = task(input('a'));
-    const replaced = task(input('b', '/elsewhere/content.json'));
+    const replaced = task(input('b', { dir: '/elsewhere' }));
     expect(pending).toHaveLength(2);
-    pending[0].settle(false);
+    pending[0](false);
     await expect(old).rejects.toThrow('damaged');
-    pending[1].settle(true);
-    await expect(replaced).resolves.toEqual({ value: [{ ref: '/elsewhere/content.json', text: 'b' }] });
-    await expect(task(input('c', '/elsewhere/content.json'))).resolves.toEqual({ value: [{ ref: '/elsewhere/content.json', text: 'c' }] });
+    pending[1](true);
+    await expect(replaced).resolves.toEqual({ value: [{ ref: `/elsewhere ${HELP_VERSION}`, text: 'b' }] });
+    await expect(task(input('c', { dir: '/elsewhere' }))).resolves.toEqual({ value: [{ ref: `/elsewhere ${HELP_VERSION}`, text: 'c' }] });
     expect(pending).toHaveLength(2);
+    const newer = task(input('d', { dir: '/elsewhere', appVersion: '2.0.0' }));
+    expect(pending).toHaveLength(3);
+    pending[2](true);
+    await expect(newer).resolves.toEqual({ value: [{ ref: '/elsewhere 2.0.0', text: 'd' }] });
   });
 
   it('shares one load among searches, forgets a load that failed, and loads again for a bundle somewhere else', async () => {
     let loads = 0;
     let fail = true;
     const engine = (resources: HelpResources) => ({
-      search: (query: HelpSearchQuery) => [{ ref: resources.index, text: query.text }] as unknown as HelpSearchHit[]
+      search: (query: HelpSearchQuery) => [{ ref: resources.dir, text: query.text }] as unknown as HelpSearchHit[]
     });
     const task = createHelpSearchTask(async (resources) => {
       loads++;
@@ -828,22 +794,32 @@ describe('the search task on its thread', () => {
       if (fail) throw new Error('damaged');
       return engine(resources);
     });
-    const input = (text: string, index = RESOURCES.index): HelpSearchInput => ({ resources: { ...RESOURCES, index }, query: q(text) });
+    const input = (text: string, dir = RESOURCES.dir): HelpSearchInput => ({ resources: { ...RESOURCES, dir }, query: q(text) });
     const failed = await Promise.allSettled([task(input('a')), task(input('b'))]);
     expect(failed.map((r) => r.status)).toEqual(['rejected', 'rejected']);
     expect(loads).toBe(1);
     fail = false;
     await expect(Promise.all([task(input('c')), task(input('d'))])).resolves.toEqual([
-      { value: [{ ref: RESOURCES.index, text: 'c' }] },
-      { value: [{ ref: RESOURCES.index, text: 'd' }] }
+      { value: [{ ref: RESOURCES.dir, text: 'c' }] },
+      { value: [{ ref: RESOURCES.dir, text: 'd' }] }
     ]);
     expect(loads).toBe(2);
-    await expect(task(input('e', '/elsewhere/index.json'))).resolves.toEqual({ value: [{ ref: '/elsewhere/index.json', text: 'e' }] });
+    await expect(task(input('e', '/elsewhere'))).resolves.toEqual({ value: [{ ref: '/elsewhere', text: 'e' }] });
     expect(loads).toBe(3);
   });
 });
 
 describe('quitting', () => {
+  it('while Help is being read, answers the read as stopped', async () => {
+    const files = installed();
+    const held = deferred();
+    const { service } = setup({ readText: (path) => held.promise.then(() => files.get(path)!) });
+    const reading = Promise.allSettled([service.list('en'), service.read('importing.wordpress', 'en')]);
+    service.stop();
+    held.resolve();
+    for (const r of await reading) expect(r).toMatchObject({ status: 'rejected', reason: { code: 'stopped' } });
+  });
+
   it('during a first load, answers every search as stopped, ends the thread once and starts nothing after', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { service, threads, spawn, control } = setup();

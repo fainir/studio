@@ -134,10 +134,12 @@ describe('the Help section reader', () => {
       });
     const { createHelpService } = await import('../../src/main/help/service');
     const spawn = vi.fn<() => ThreadHandle>();
+    const index = { docs: [], terms: [], postings: [], forms: [], formTerms: [], labels: [], labelDocs: [] };
+    const { files } = packHelp({ catalogue: { sections: [] }, content: CONTENT, index }, '1.0.0');
     const service = createHelpService({
-      resources: { catalogue: '/help/catalogue.json', content: '/help/content.json', index: '/help/index.json' },
+      resources: { dir: '/help', appVersion: '1.0.0' },
       spawn,
-      readText: async () => JSON.stringify(CONTENT)
+      readText: async (path) => files.find((f) => path.endsWith(f.file))!.text
     });
     try {
       await expect(service.list('en')).resolves.toHaveLength(2);

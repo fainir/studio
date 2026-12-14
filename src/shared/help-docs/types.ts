@@ -116,6 +116,33 @@ export interface HelpSearchQuery {
   limit?: number;
 }
 
+/** The longest text a search takes, in UTF-16 code units: a question, not a page. */
+export const HELP_QUERY_MAX = 256;
+
+/** A search as the editor asks for it (BuilderApi help.search). */
+export interface HelpSearchRequest {
+  /** The caller's own ID for it, new for each search, which `cancelSearch` names. */
+  requestId: string;
+  /** What to look for, at most `HELP_QUERY_MAX` long and not blank. */
+  text: string;
+  locale: EditorLocale;
+  /** At most this many results, 1 to `HELP_SEARCH_LIMIT`; that many when left out. */
+  limit?: number;
+}
+
+/** Help's sections, or `unavailable` when the installed Help can't be read. */
+export type HelpListAnswer = { status: 'ok'; sections: HelpSectionSummary[] } | { status: 'unavailable' };
+
+/** A section, `missing` when no section has that reference now, or `unavailable` when Help itself can't be read. */
+export type HelpReadAnswer = { status: 'ok'; section: HelpSectionRead } | { status: 'missing'; ref: string } | { status: 'unavailable' };
+
+/**
+ * What a search found, an empty list when nothing matches. Otherwise why there is no answer: `cancelled` (by its ID, or
+ * with the editor page or the app), `busy` (too many searches are waiting, or one is still under way by that ID), or
+ * `unavailable` (Help couldn't be searched; asking again tries afresh).
+ */
+export type HelpSearchAnswer = { status: 'ok'; hits: HelpSearchHit[] } | { status: 'cancelled' | 'busy' | 'unavailable' };
+
 export interface HelpSearchHit extends HelpSectionSummary {
   /** 1 for the best result. Ranks are what a later step combines with other rankings, by `ref`. */
   rank: number;

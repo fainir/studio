@@ -14,10 +14,15 @@
 import { app } from 'electron';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
-import { createThreadPool, spawnThread } from './thread-pool';
+import { createThreadPool, spawnThread, type ThreadHandle } from './thread-pool';
 
-// From the app's own folder, not this module's: built, this code may be in a shared chunk in out/main/chunks.
-const pool = createThreadPool(() => spawnThread(join(app.getAppPath(), 'out', 'main', 'thread-worker.js')), {
+/**
+ * Start a thread that has the app's tasks: for a pool of its own too (Help's search, help/service.ts). From the app's
+ * own folder, not this module's: built, this code may be in a shared chunk in out/main/chunks.
+ */
+export const spawnTaskThread = (): ThreadHandle => spawnThread(join(app.getAppPath(), 'out', 'main', 'thread-worker.js'));
+
+const pool = createThreadPool(spawnTaskThread, {
   size: Math.max(1, Math.min(4, availableParallelism() - 1))
 });
 

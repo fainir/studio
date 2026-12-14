@@ -11,11 +11,11 @@ import type { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it } from 'vitest';
 import { searchHelp } from '@shared/help-docs/search';
 import type { HelpSearchQuery } from '@shared/help-docs/types';
-import type { HelpResources } from '../../src/main/help/engine';
+import type { HelpResources } from '../../src/main/help/resources';
 import { createHelpService, type HelpService } from '../../src/main/help/service';
 import { spawnThread } from '../../src/main/thread-pool';
 import helpSearch from '../../src/main/thread-tasks/help-search';
-import { HELP_BUNDLE, HELP_FILES } from './helpers/help-bundle';
+import { HELP_BUNDLE, HELP_VERSION, helpFiles } from './helpers/help-bundle';
 
 const FIXTURE = resolve('tests/unit/fixtures/thread-help-worker.ts');
 /** A thread with the app's own tasks, each found by its module's name in src/main/thread-tasks. */
@@ -35,12 +35,11 @@ afterEach(async () => {
   dir = null;
 });
 
-/** The test bundle's parts written out as files. */
+/** The test bundle written out as a build installs it. */
 function bundleFiles(): HelpResources {
   dir = mkdtempSync(join(tmpdir(), 'so-help-'));
-  const resources = { catalogue: join(dir, 'catalogue.json'), content: join(dir, 'content.json'), index: join(dir, 'index.json') };
-  for (const part of ['catalogue', 'content', 'index'] as const) writeFileSync(resources[part], HELP_FILES[part]);
-  return resources;
+  for (const [name, text] of Object.entries(helpFiles())) writeFileSync(join(dir, name), text);
+  return { dir, appVersion: HELP_VERSION };
 }
 
 /** A service on real threads of `worker`, counting their loads, and each thread's exit as it happens. */
@@ -106,7 +105,7 @@ describe('Help search on real threads', () => {
     expect(versions.length).toBeGreaterThan(0);
     expect(versions).toEqual(searchHelp(HELP_BUNDLE, q('saved versions')));
     // Gone from disk, and still searched: the thread has what it loaded.
-    for (const path of Object.values(resources)) rmSync(path);
+    for (const name of Object.keys(helpFiles())) rmSync(join(resources.dir, name));
     await expect(service.search(q('saved versions'))).resolves.toEqual(versions);
     await expect(service.search(q('backup'))).resolves.toEqual(searchHelp(HELP_BUNDLE, q('backup')));
     expect(threads).toHaveLength(1);
