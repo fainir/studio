@@ -291,7 +291,7 @@ let noteBeganWidth = /** @type {number | undefined} */ (undefined);
 /**
  * What the note being written is pinned to on its page (#2188), as the frame's bridge named what the guest clicked:
  * kept until it is sent or the guest removes it, wherever the frame goes meanwhile.
- * @type {{ path: string; target: NonNullable<ReturnType<typeof targetOf>> } | null}
+ * @type {{ path: string; target: NonNullable<ReturnType<typeof targetOf>>; width: number | undefined } | null}
  */
 let notePin = null;
 let noteSending = false;
@@ -1911,7 +1911,7 @@ function takePin(/** @type {any} */ data) {
     return;
   }
   setNotePath(notePath ?? path);
-  notePin = { path: /** @type {string} */ (notePath), target };
+  notePin = { path: /** @type {string} */ (notePath), target, width: noteWidth() };
   announce('Your note is pinned to what you clicked.');
   renderNotes();
   if (!ui.notes.hidden) ui.noteText.focus({ preventScroll: true });
@@ -2109,8 +2109,8 @@ async function sendNote() {
   noteSending = true;
   renderNotes();
   const pin = notePin?.path === page ? notePin : null;
-  // The width the note was begun at: what it is about was laid out at that width.
-  const width = noteBeganWidth ?? noteWidth();
+  // The width of the layout the note is about: where the guest picked its element, else where the note was begun.
+  const width = pin ? pin.width : (noteBeganWidth ?? noteWidth());
   const answer = await callHost('notes.add', [
     { text, previewPath: page, ...(pin ? { target: pin.target } : {}), ...(width ? { viewportWidth: width } : {}) }
   ]);
