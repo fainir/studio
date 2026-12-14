@@ -1562,14 +1562,13 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
 }
 
 /**
- * Whether a page has a page builder's layout with anything in it (#6177): Page Builder's widgets (`panels_data`, as JSON
- * or PHP's serialized form) or Elementor's elements. An empty one left behind (`a:0:{}`, `[]`) is no layout.
+ * Whether a page keeps a page builder's layout (#6177): Page Builder's (`panels_data`) or Elementor's
+ * (`_elementor_data`), in whatever form the builder wrote it. Only a layout left behind empty (`a:0:{}`, `[]`, `{}`)
+ * is none: anything else may show what the import can't bring, so the page is never guessed to be an empty one.
  */
 function hasLayout(panels: string | undefined, elementor: string | undefined): boolean {
-  const p = panels?.trim() ?? '';
-  const e = elementor?.trim() ?? '';
-  // Its widgets are a list, or an object keyed by their numbers, in JSON; or a serialized array with something in it.
-  return /"widgets"\s*:\s*(?:\[\s*\{|\{\s*"[^"]{1,40}"\s*:\s*\{)|s:7:"widgets";a:[1-9]/.test(p) || /^\[\s*\{/.test(e);
+  const empty = (v: string | undefined) => /^(?:|a:0:\{\}|\[\s*\]|\{\s*\}|s:0:"";|"")$/.test(v?.trim() ?? '');
+  return !empty(panels) || !empty(elementor);
 }
 
 /**

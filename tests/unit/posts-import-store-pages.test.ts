@@ -203,6 +203,17 @@ describe('the pages of a WooCommerce shop in a WordPress export (#6177)', () => 
       `<wp:post_id>40</wp:post_id><wp:postmeta><wp:meta_key>${cdata('panels_data')}</wp:meta_key><wp:meta_value>${cdata(JSON.stringify({ widgets: { 2: { panels_info: { class: 'Some_Plugin_Widget', grid: 0, cell: 0 } } }, grids: [{ cells: 1 }], grid_cells: [{ grid: 0, weight: 1 }] }))}</wp:meta_value></wp:postmeta>`
     );
     expect(byTitle(await source(fresh(), readWxr(keyed, 'export.xml')), 'Shop').store).toBeUndefined();
+    // Or as PHP writes an object, and Elementor its elements with a gap first: any layout but an empty one counts.
+    for (const [key, value] of [
+      ['panels_data', 'O:8:"stdClass":1:{s:7:"widgets";O:8:"stdClass":1:{s:1:"0";a:0:{}}}'],
+      ['_elementor_data', '[null,{"elType":"widget","widgetType":"some-plugin"}]']
+    ]) {
+      const xml = shopExport().replace(
+        `<wp:post_id>40</wp:post_id>`,
+        `<wp:post_id>40</wp:post_id><wp:postmeta><wp:meta_key>${cdata(key)}</wp:meta_key><wp:meta_value>${cdata(value)}</wp:meta_value></wp:postmeta>`
+      );
+      expect(byTitle(await source(fresh(), readWxr(xml, 'export.xml')), 'Shop').store, key).toBeUndefined();
+    }
     const lone = shopExport().replace(
       `${cdata('')}</content:encoded><wp:post_id>40</wp:post_id>`,
       `${cdata('<!-- wp:woocommerce/product-collection {"queryId":0} /-->')}</content:encoded><wp:post_id>40</wp:post_id>`
