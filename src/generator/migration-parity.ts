@@ -190,7 +190,7 @@ function expectedElsewhere(
   { target, title }: WordpressMigrationUrl,
   end: TraceEnd
 ): ExpectedItem | undefined {
-  const gone = (item: 'page' | 'post'): ExpectedItem => ({ item, gone: true, ...(title ? { title } : {}) });
+  const gone = (item: 'page' | 'post'): ExpectedItem => ({ item, gone: true, ...(title?.trim() ? { title } : {}) });
   if (target?.kind === 'page') {
     if (end.kind === 'page' && end.page.id === target.pageId) return undefined;
     const page = Object.hasOwn(state.pages, target.pageId) ? state.pages[target.pageId] : undefined;

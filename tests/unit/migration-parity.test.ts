@@ -165,6 +165,18 @@ describe('migrationParity', () => {
         { kind: 'page', from: '/old-about/', status: 'matched', target: { kind: 'page', pageId: 'pg_removed01' }, to: '/old-about/' }
       ]);
       expect(rowOf(untitled, '/old-about/')?.expected).toEqual({ item: 'page', gone: true });
+      // A record whose title is only spaces names none.
+      const blank = forItem(run(site(), { type: 'page.update', pageId: 'pg_pricing01', route: '/old-blank/' }), [
+        {
+          kind: 'page',
+          from: '/old-blank/',
+          status: 'matched',
+          target: { kind: 'page', pageId: 'pg_removed02' },
+          to: '/old-blank/',
+          title: '   '
+        }
+      ]);
+      expect(rowOf(blank, '/old-blank/')?.expected).toEqual({ item: 'page', gone: true });
     });
 
     it('flags a query sent to the home page in place of the draft post it named, and publishes nothing', () => {
@@ -192,7 +204,7 @@ describe('migrationParity', () => {
       });
       expect(rowOf(s, '/newsletter/?page_id=10')).toMatchObject({
         outcome: 'redirected',
-        expected: { title: 'Soon', at: '/soon/', draft: true }
+        expected: { item: 'page', title: 'Soon', at: '/soon/', draft: true }
       });
       // The home page itself, imported for the old front page, is what it was imported for.
       expect(rowOf(s, '/newsletter/')).not.toHaveProperty('expected');
@@ -218,9 +230,10 @@ describe('migrationParity', () => {
         ),
         [{ kind: 'post', from: '/kiln/', status: 'redirect', target: { kind: 'entry', collectionId: 'posts', entryId: 'en_kiln' } }]
       );
-      expect(atScheduleMoment(at - 1000, () => rowOf(s, '/kiln/')?.expected)).toMatchObject({
+      expect(atScheduleMoment(at - 1000, () => rowOf(s, '/kiln/')?.expected)).toEqual({
         item: 'post',
         title: 'New kiln',
+        at: entryRoute(s.collections.posts, s.collections.posts.entries.en_kiln),
         scheduled: true
       });
       expect(atScheduleMoment(at + 1000, () => rowOf(s, '/kiln/')?.expected)).toEqual({
