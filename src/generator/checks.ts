@@ -5131,7 +5131,7 @@ export interface PublicationPlan {
   drafts: PageDoc[];
   /** The collection entries the website gets a page for, each with its collection and address. */
   publishedEntries: SiteEntry[];
-  /** The collection entries the website leaves out: they stay in the editable project. */
+  /** The collection entries the website leaves out: they stay in the author's project. */
   draftEntries: SiteEntry[];
   draftLinks: DraftLink[];
 }

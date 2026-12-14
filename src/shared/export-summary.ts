@@ -50,14 +50,17 @@ function countByCollection(entries: SiteEntry[]): Array<{ name: string; count: n
  * are: published entries, or draft entries.
  */
 export function entryCounts(entries: SiteEntry[], kind: 'entry' | 'draft entry'): string {
-  if (!entries.length) return '';
+  return joinAnd(entryCountParts(entries, kind));
+}
+
+/** The parts entryCounts joins: one for each collection while they are named, or the total. Empty when there are none. */
+function entryCountParts(entries: SiteEntry[], kind: 'entry' | 'draft entry'): string[] {
+  if (!entries.length) return [];
   const noun = (n: number) => `${n} ${n === 1 ? kind : kind === 'entry' ? 'entries' : 'draft entries'}`;
   const counts = countByCollection(entries);
   const named =
     counts.length === 1 || (counts.length <= MAX_NAMED_COLLECTIONS && counts.reduce((n, c) => n + c.name.length, 0) <= MAX_NAME_CHARS);
-  return named
-    ? joinAnd(counts.map((c) => `${noun(c.count)} from ${c.name}`))
-    : `${noun(entries.length)} from ${counts.length} collections`;
+  return named ? counts.map((c) => `${noun(c.count)} from ${c.name}`) : [`${noun(entries.length)} from ${counts.length} collections`];
 }
 
 /** What the website publishes besides pages, in the sentence that follows the pages': empty when there are no entries. */
@@ -205,6 +208,46 @@ function listTitles(pages: PageDoc[], all: PageDoc[]): string {
   return joinAnd(pages.map((p) => (all.some((o) => o.id !== p.id && key(o) === key(p)) ? `${p.title} (${p.route})` : p.title)));
 }
 
+/**
+ * Where the drafts the website leaves out go (#5830): they stay in the author's own project, and the editable project
+ * carries them too unless its Published content only switch (`publishedOnly`) leaves them out of it as well.
+ */
+const draftsNote = (publishedOnly: boolean) =>
+  publishedOnly
+    ? 'Drafts stay in your project; the editable project leaves them out too.'
+    : 'Drafts stay in your project and go in the editable project.';
+
+/**
+ * The drafts the editable project with published content only leaves out (#5830), as the export leaves them out
+ * (publishedState): every draft page but the home page, and every draft, scheduled or damaged entry of every collection,
+ * those without pages of their own included.
+ */
+function projectDrafts(state: ProjectState): { pages: number; entries: SiteEntry[] } {
+  // As isDraftPage (engine/published-state.ts) has it: the home page is never left out.
+  const pages = Object.values(state.pages).filter((p) => p.draft === true && p.id !== state.site.homePageId).length;
+  // A malformed collection holds nothing the export could leave out, as publishedState reads it.
+  const entries = Object.values(state.collections ?? {}).flatMap((collection) =>
+    collection?.settings && collection.entries && typeof collection.entries === 'object'
+      ? Object.values(collection.entries)
+          .filter((entry) => !entry || typeof entry !== 'object' || isDraftEntry(entry))
+          .map((entry): SiteEntry => ({ collection, entry, route: '' }))
+      : []
+  );
+  return { pages, entries };
+}
+
+/**
+ * What the editable project with published content only leaves out of the project (#5830), counted so a sender can
+ * check it without unpacking the copy: "Leaves out 2 draft pages, 19 draft entries from Posts and 3 draft entries from
+ * Projects. Your project keeps them." Empty when there are no drafts.
+ */
+export function publishedOnlyDraftsText(state: ProjectState): string {
+  const { pages, entries } = projectDrafts(state);
+  const parts = [...(pages ? [`${pages} draft ${pages === 1 ? 'page' : 'pages'}`] : []), ...entryCountParts(entries, 'draft entry')];
+  if (!parts.length) return '';
+  return `Leaves out ${joinAnd(parts)}. Your project keeps ${pages + entries.length === 1 ? 'it' : 'them'}.`;
+}
+
 /** A line of the summary: its lead is set in bold, and what follows (a space first, when there is any) is not. */
 export interface SummaryLine {
   lead: string;
@@ -229,7 +272,8 @@ export interface PagesSummaryText {
 export function pagesSummaryText(
   plan: { published: PageDoc[]; drafts: PageDoc[]; publishedEntries: SiteEntry[]; draftEntries: SiteEntry[] },
   store: StorePages | null = null,
-  indexes: readonly EmptyIndex[] = []
+  indexes: readonly EmptyIndex[] = [],
+  publishedOnly = false
 ): PagesSummaryText {
   const { published, drafts, publishedEntries, draftEntries } = plan;
   const all = [...published, ...drafts];
@@ -248,7 +292,7 @@ export function pagesSummaryText(
       published: line,
       drafts: {
         lead: `${drafts.length === 1 ? '1 draft is' : `${drafts.length} drafts are`} left out${long ? '.' : ':'}`,
-        rest: `${long ? '' : ` ${listTitles(drafts, all)}.`}${alsoLeftOut && ` ${alsoLeftOut}`} Drafts stay in the editable project; hiding a page from search engines doesn’t leave it out.`
+        rest: `${long ? '' : ` ${listTitles(drafts, all)}.`}${alsoLeftOut && ` ${alsoLeftOut}`} ${draftsNote(publishedOnly)} Hiding a page from search engines doesn’t leave it out.`
       }
     };
   }
@@ -256,8 +300,7 @@ export function pagesSummaryText(
   return {
     long,
     published: line,
-    drafts:
-      draftEntries.length > 0 ? { lead: draftEntriesSentence(draftEntries, false), rest: ' Drafts stay in the editable project.' } : null
+    drafts: draftEntries.length > 0 ? { lead: draftEntriesSentence(draftEntries, false), rest: ` ${draftsNote(publishedOnly)}` } : null
   };
 }
 
@@ -616,11 +659,9 @@ export function failedExportLayout(
  */
 export function editableExtrasText(state: ProjectState, assetUsage: Readonly<Record<string, number>> | undefined): string | null {
   const count = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
-  const draftPages = Object.values(state.pages).filter((p) => p.draft).length;
-  const draftEntries = Object.values(state.collections ?? {}).reduce(
-    (n, c) => n + Object.values(c.entries).filter((e) => isDraftEntry(e)).length,
-    0
-  );
+  // Counted as Published content only leaves them out (#5830), so the two switch positions name the same drafts.
+  const { pages: draftPages, entries } = projectDrafts(state);
+  const draftEntries = entries.length;
   const assets = Object.values(state.assets.assets);
   // A font is used by the styles, by its family, which no count of uses sees.
   // Uses not counted yet are none known.

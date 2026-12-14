@@ -103,6 +103,7 @@ import {
   healthNotesText,
   nothingToFix,
   pagesSummaryText,
+  publishedOnlyDraftsText,
   publishChecksText,
   sampleContactsLine,
   sampleItemsText,
@@ -1389,10 +1390,16 @@ export function ExportModal() {
   const ownRoutes = useMemo(() => (state && hasStorefront(state.site) ? siteOwnRoutes(publishedState(state)) : []), [state]);
   // The collection indexes the website publishes with no entry on them (#4213), said with what else it publishes.
   const emptyIndexes = useMemo(() => (state ? emptyCollectionIndexes(publishedState(state)) : []), [state]);
+  // Published content only (#2140): the editable project without what the website keeps back. Chosen for this dialog
+  // alone, so a later export starts from the complete project again.
+  const [publishedOnly, setPublishedOnly] = useState(false);
   const pagesText = useMemo(
-    () => (plan ? pagesSummaryText(plan, site ? storePagesOf(site, ownRoutes, catalogue) : null, emptyIndexes) : null),
-    [plan, site, ownRoutes, catalogue, emptyIndexes]
+    () => (plan ? pagesSummaryText(plan, site ? storePagesOf(site, ownRoutes, catalogue) : null, emptyIndexes, publishedOnly) : null),
+    [plan, site, ownRoutes, catalogue, emptyIndexes, publishedOnly]
   );
+  // What Published content only leaves out of the editable project, counted (#5830).
+  // A scheduled entry stops being a draft when its time comes, so the count is read again then.
+  const publishedOnlyDrafts = useMemo(() => (state ? publishedOnlyDraftsText(state) : ''), [state, scheduleTick]);
   // What the website shows now, read once for every note about an earlier export.
   const liveTrees = useMemo(() => (state ? websiteTrees(publishedState(state)) : []), [state]);
   // What an earlier export's notes are read against: every form visitors can't send, a check turned off in Project health
@@ -1485,9 +1492,6 @@ export function ExportModal() {
     | null
   >(null);
   const [format, setFormat] = useState<ExportFormat>('folder');
-  // Published content only (#2140): the editable project without what the website keeps back. Chosen for this dialog
-  // alone, so a later export starts from the complete project again.
-  const [publishedOnly, setPublishedOnly] = useState(false);
   // A Password protected static website exported with the check Cloudflare Pages runs (#3101), asked for each time:
   // never carried over to another project, or past the site leaving Password protected or becoming a Node.js server.
   const [forPages, setForPages] = useState(false);
@@ -2666,6 +2670,11 @@ export function ExportModal() {
                     edit and build the source code with standard developer tools. Drafts, unused library files and the originals of cropped
                     images are left out.
                   </span>
+                  {publishedOnlyDrafts && (
+                    <span className="export-card-line" data-testid="export-source-drafts">
+                      {publishedOnlyDrafts}
+                    </span>
+                  )}
                   <span className="export-card-line export-card-photos" data-testid="export-source-photo-privacy">
                     <MapPinOff aria-hidden />{' '}
                     <span>Removes where photos, videos and recordings were made, and the camera and device details.</span>
