@@ -75,27 +75,6 @@ describe('draftStopsAt', () => {
     expect(draftStopsAt(state, { ...design, owner: { kind: 'component', id: 'c_missing1' } })(DRAFT)).toBe(false);
   });
 
-  it('flags the link of a component’s design that the website shows, not another of the same design', () => {
-    const { state, home } = site();
-    const node = (id: string) => ({ id, kind: 'link', label: 'Winter', appearance: 'primary', link });
-    // The second link is in the design and shown by no placement.
-    const def = {
-      id: 'c_winter01',
-      kind: 'managed',
-      owner: 'project',
-      name: 'Winter',
-      properties: {},
-      tree: { rootIds: ['n_shown001'], nodes: { n_shown001: node('n_shown001'), n_unused01: node('n_unused01') } }
-    } as never;
-    state.components.c_winter01 = def;
-    const placed = makeInstance(def, {}) as InstanceNode;
-    state.pages[home].nodes[placed.id] = placed;
-    state.pages[home].rootIds.push(placed.id);
-    const design = (nodeId: string) => ({ owner: { kind: 'component', id: 'c_winter01' }, instancePath: [], nodeId });
-    expect(draftStopsAt(state, design('n_shown001'))(DRAFT)).toBe(true);
-    expect(draftStopsAt(state, design('n_unused01'))(DRAFT)).toBe(false);
-  });
-
   it('flags the shared header’s link, and nothing while the site is under maintenance', () => {
     const { state } = site();
     const header = state.site.shell.header;

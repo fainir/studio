@@ -46,7 +46,7 @@ function at(state: ProjectState, place: Pick<ElementRef, 'owner' | 'instancePath
 }
 
 /*
- * A layout, a connected list or a slot can take a link anywhere, with conditions of its own, so it is tried rather than
+ * A layout or a connected list can take an entry's link anywhere, with conditions of its own, so it is tried rather than
  * traced: the link is pointed at a draft of its own, a probe, and the export is asked whether anything goes there.
  */
 
@@ -84,7 +84,7 @@ const tried = new WeakMap<ProjectState, Map<string, Set<string>>>();
  * The fields of an entry whose links to page `pageId` stop the export: each is pointed at a probe of its own, all of
  * them read in one pass over the site.
  */
-function stoppingFields(state: ProjectState, place: EntryField, pageId: string, clock: number): Set<string> {
+function stoppingFields(state: ProjectState, place: EntryField, pageId: string, clock: string): Set<string> {
   const byEntry = tried.get(state) ?? new Map<string, Set<string>>();
   tried.set(state, byEntry);
   const key = JSON.stringify([place.collectionId, place.entryId, pageId, clock]);
@@ -115,35 +115,16 @@ function stoppingFields(state: ProjectState, place: EntryField, pageId: string, 
 }
 
 /**
- * Whether one node of a component's design holds the export back with its link to page `pageId`; undefined when the
- * node has none of its own (a property's default, say).
- */
-function designStops(state: ProjectState, componentId: string, nodeId: string, pageId: string): boolean | undefined {
-  const def = Object.hasOwn(state.components, componentId) ? state.components[componentId] : undefined;
-  if (def?.kind !== 'managed' || !def.tree || !Object.hasOwn(def.tree.nodes, nodeId)) return undefined;
-  const node = def.tree.nodes[nodeId];
-  const next = retargeted(node, pageId, 'so-probe');
-  if (JSON.stringify(next) === JSON.stringify(node)) return undefined;
-  const tree = { ...def.tree, nodes: { ...def.tree.nodes, [nodeId]: next } };
-  const components = { ...state.components, [componentId]: { ...def, tree } };
-  return reported({ ...state, components }, pageId, ['so-probe']).has('so-probe');
-}
-
-/**
  * Whether a link to page `pageId`, edited at `place`, stops the website export. The site's links are read only when a
  * draft is asked about, and once for each.
  */
-export function draftStopsAt(state: ProjectState, place: LinkPlace, clock = 0): (pageId: string) => boolean {
+export function draftStopsAt(state: ProjectState, place: LinkPlace, clock = ''): (pageId: string) => boolean {
   const known = new Map<string, boolean>();
   let pages: Set<string> | undefined;
   const stops = (pageId: string) => {
     // Coming soon and maintenance publish one page of their own, so no link holds the website back.
     if (holdingMode(state.site)) return false;
     if ('field' in place) return stoppingFields(state, place, pageId, clock).has(place.field);
-    if (place.owner.kind === 'component' && !place.instancePath.length) {
-      const own = designStops(state, place.owner.id, place.nodeId, pageId);
-      if (own !== undefined) return own;
-    }
     pages ??= new Set(
       publicationPlan(state)
         .draftLinks.filter(at(state, place))
