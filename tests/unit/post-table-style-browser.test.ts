@@ -44,45 +44,36 @@ ${posts}
 </style></head><body><div style="width:${width}px;padding:0 12px"><div class="post-body" contenteditable="true"><p>Tuesday ferries</p>${html}<p><br></p></div></div></body></html>`);
 }
 
-type Cell = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  border: number;
-  borderColor: string;
-  hit: boolean;
-  text: DOMRect | null;
-};
+type Rect = { x: number; y: number; width: number; height: number };
+type Cell = Rect & { border: number; borderColor: string; hit: boolean; text: Rect | null };
 
 /** Every cell of the writer's table, row by row: its box, its rule, whether a click at its middle lands in it, and its words' box. */
 const cells = () =>
-  page.evaluate(() =>
-    [...document.querySelectorAll('.post-body > table tr')].map((tr) =>
-      [...tr.children].map((c) => {
-        const r = c.getBoundingClientRect();
-        const s = getComputedStyle(c);
-        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-        const range = document.createRange();
-        range.selectNodeContents(c);
-        const text = c.textContent ? range.getBoundingClientRect().toJSON() : null;
-        return {
-          x: r.x,
-          y: r.y,
-          width: r.width,
-          height: r.height,
-          border: Math.min(
-            ...['Top', 'Right', 'Bottom', 'Left'].map((side) => parseFloat(s.getPropertyValue(`border-${side.toLowerCase()}-width`)))
-          ),
-          borderColor: s.borderTopColor,
-          hit: !!hit && c.contains(hit),
-          text
-        } as Cell;
-      })
-    )
-  );
+  page.evaluate<Cell[][]>(`[...document.querySelectorAll('.post-body > table tr')].map((tr) =>
+    [...tr.children].map((c) => {
+      const r = c.getBoundingClientRect();
+      const s = getComputedStyle(c);
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      const range = document.createRange();
+      range.selectNodeContents(c);
+      const t = range.getBoundingClientRect();
+      return {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+        border: Math.min(...['top', 'right', 'bottom', 'left'].map((side) => parseFloat(s.getPropertyValue('border-' + side + '-width')))),
+        borderColor: s.borderTopColor,
+        hit: !!hit && c.contains(hit),
+        text: c.textContent ? { x: t.x, y: t.y, width: t.width, height: t.height } : null
+      };
+    })
+  )`);
 
-const box = (selector: string) => page.evaluate((s) => document.querySelector(s)!.getBoundingClientRect().toJSON() as DOMRect, selector);
+const box = (selector: string) =>
+  page.evaluate<Rect>(
+    `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`
+  );
 
 /** The alpha of a computed colour: 0 when nothing is drawn. */
 const alpha = (color: string) => {
