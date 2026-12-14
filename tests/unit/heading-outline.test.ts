@@ -1329,6 +1329,23 @@ describe('headings as the generated site renders them', () => {
     s.pages[home].nodes.n_details = { id: 'n_details', kind: 'element', tag: 'details', children: ['n_cq'] } as GraphNode;
     s.pages[home].rootIds[0] = 'n_details';
     expect(own(s, home)[0]).toMatchObject({ text: 'Narrow', sizesUnsure: true });
+    // An element whose tag a binding chooses could be a disclosure.
+    s.pages[home].nodes.n_details = { id: 'n_details', kind: 'element', tag: { $prop: 'tag' }, children: ['n_cq'] } as never;
+    expect(own(s, home)[0].sizesUnsure).toBe(true);
+    // A visibility setting beside custom CSS that sets a display: the stylesheet decides which wins, so it is uncertain,
+    // and no heading is offered as the missing title of a size it may show at.
+    withHeadings(s, home, [
+      {
+        id: 'n_mixed',
+        tag: 'h1',
+        text: 'Mixed',
+        styles: { base: { hidden: true, customCss: 'display: block;' }, phone: { customCss: 'display: block;' } }
+      },
+      { id: 'n_sub', tag: 'h2', text: 'Sub', styles: { phone: { hidden: true } } }
+    ]);
+    const mixed = pageOutline(s, home);
+    expect(mixed.rows.find((r) => r.heading.text === 'Mixed')?.heading.sizesUnsure).toBe(true);
+    expect(mixed.titleFix).toBeUndefined();
   });
 
   it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {

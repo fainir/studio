@@ -224,15 +224,21 @@ const mayHide = (styles: unknown) =>
 const unreadHide = (styles: unknown) =>
   !!styles &&
   typeof styles === 'object' &&
-  Object.entries(styles).some(
-    ([scope, st]) =>
-      ((isContainerScope(scope.split(':')[0]) || scope.includes(':')) && mayHide({ [scope]: st })) ||
-      (!!st && typeof st === 'object' && opaqueCss((st as Record<string, unknown>).customCss))
-  );
+  // A visibility setting beside custom CSS that sets a display: which wins where is the stylesheet's to say.
+  ((Object.values(styles).some((st) => !!st && typeof st === 'object' && (st as Record<string, unknown>).hidden !== undefined) &&
+    Object.values(styles).some(
+      (st) => !!st && typeof st === 'object' && /display\s*:/i.test(String((st as Record<string, unknown>).customCss ?? ''))
+    )) ||
+    Object.entries(styles).some(
+      ([scope, st]) =>
+        ((isContainerScope(scope.split(':')[0]) || scope.includes(':')) && mayHide({ [scope]: st })) ||
+        (!!st && typeof st === 'object' && opaqueCss((st as Record<string, unknown>).customCss))
+    ));
 
 /** Whether a node may hide what is inside it in a way its styles at each screen size do not say: a disclosure or dialog shut until opened, or styles read above. */
 const hidesUnread = (n: GraphNode): boolean =>
-  (n.kind === 'element' && (n.tag === 'details' || n.tag === 'dialog' || !!n.overlay)) ||
+  // A tag a binding chooses could be a disclosure too.
+  (n.kind === 'element' && (typeof n.tag !== 'string' || n.tag === 'details' || !!n.overlay)) ||
   unreadHide(n.styles) ||
   (n.kind === 'instance' && Object.values(n.overrides ?? {}).some(unreadHide));
 
