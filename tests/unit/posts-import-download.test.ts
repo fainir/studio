@@ -19,7 +19,7 @@ import {
   dropDownloads,
   type DownloadStore
 } from '../../src/main/posts-import/download';
-import { AdapterError } from '../../src/main/sources/registry';
+import { AdapterError, PictureError } from '../../src/main/sources/registry';
 import { createFetchImage } from '../../src/main/sources/fetch-image';
 import { cannedWeb, closeCannedWebs } from './safe-fetch-harness';
 import type { ImageFetcher } from '../../src/main/sources/run';
@@ -344,6 +344,20 @@ describe('downloading the pictures the author asked for', () => {
     await downloadPictures(s, ['https://riverside.example.com/a.jpg'], { signal: new AbortController().signal, fetchImage });
     expect(web.asked).toEqual(['https://riverside.example.com/a.jpg']);
     expect(s.outcomes.get('https://riverside.example.com/a.jpg')).toEqual({ problem: 'it is not at a secure (HTTPS) address' });
+  });
+
+  it('marks a file as too large for Assets only for its size, not a refused compression ratio (#6194)', async () => {
+    const s = await store();
+    const big = 'https://riverside.example/big.pdf';
+    const packed = 'https://riverside.example/packed.csv';
+    const { fetchImage } = fakeFetch({
+      [big]: new AdapterError('too-large', 'its pictures are too large to sync'),
+      [packed]: new PictureError('too-large', 'a picture is too large to sync')
+    });
+    await downloadPictures(s, [big, packed], { signal: new AbortController().signal, fetchImage });
+    const media = [big, packed].map((download, i) => ({ key: `m${i}`, ref: download, file: true as const, download }));
+    applyDownloads(media, s);
+    expect(media.map((m) => (m as { unaddable?: string }).unaddable)).toEqual(['size', undefined]);
   });
 
   it('says why each picture could not be downloaded: an error answer, the wrong type, damaged bytes, an address refused', async () => {

@@ -1174,7 +1174,7 @@ export function PostImportReviewModal({
         <li key={f.key}>
           {f.name} in{' '}
           {f.posts.map((t, i) => (
-            <Fragment key={t}>
+            <Fragment key={i}>
               {i > 0 && (i === f.posts.length - 1 ? ' and ' : ', ')}
               <b>{t}</b>
             </Fragment>

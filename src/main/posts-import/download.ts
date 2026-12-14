@@ -9,7 +9,7 @@
  */
 import { promises as fs } from 'node:fs';
 import { extname, join } from 'node:path';
-import { AdapterError } from '../sources/registry';
+import { AdapterError, PictureError } from '../sources/registry';
 import { imageAddressProblem } from '../sources/protocol';
 import { fetchImage as platformFetchImage } from '../sources/fetch-image';
 import type { ImageFetcher } from '../sources/run';
@@ -127,7 +127,12 @@ function failure(url: string, e: unknown, timedOut: boolean): { problem: string;
   if (!(e instanceof AdapterError)) return { problem: `${host} could not be reached`, stalled: true };
   const detail = e.detail ?? '';
   if (e.code === 'too-large')
-    return { problem: `it is larger than ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`, stalled: false, tooLarge: true };
+    return {
+      problem: `it is larger than ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`,
+      stalled: false,
+      // A refused compression ratio (a PictureError) says nothing of the file's size.
+      ...(e instanceof PictureError ? {} : { tooLarge: true as const })
+    };
   if (/took too long/.test(detail)) return { problem: `${host} took too long to send it`, stalled: true };
   if (e.code === 'network') return { problem: `${host} could not be reached`, stalled: true };
   const status = /\((\d{3})\)/.exec(detail)?.[1];

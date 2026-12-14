@@ -222,13 +222,17 @@ export class MediaTable {
     const download = this.offerDownloads && !local ? where.download : undefined;
     if ('problem' in where) media.problem = local && where.offSite ? localAddressProblem(local, true, this.lookup) : where.problem;
     const candidates = 'candidates' in where ? where.candidates : [];
+    // A file Assets won't take is known by its path on the old site, which tells apart two installations' uploads.
+    const address = file && !linkedFileFormat(ref) ? this.sitePathOf(ref) : null;
     // The address a download would ask, offered or not; else the file it names, as written (a resized copy is a file of
     // its own where there is no original); else the reference, which one with a scheme means alike from any folder.
-    const picture = where.download
-      ? `url:${where.download}`
-      : 'file' in where && where.file
-        ? `path:${where.file}`
-        : `ref:${/^[a-z][a-z0-9+.-]*:/i.test(ref.trim()) ? ref.trim() : id}`;
+    const picture = address
+      ? `address:${address}`
+      : where.download
+        ? `url:${where.download}`
+        : 'file' in where && where.file
+          ? `path:${where.file}`
+          : `ref:${/^[a-z][a-z0-9+.-]*:/i.test(ref.trim()) ? ref.trim() : id}`;
     // Every row of the plan carries it, and an inline picture's address runs to megabytes.
     const short = picture.length > 2100 ? `sha256:${createHash('sha256').update(picture).digest('hex')}` : picture;
     if (media.problem) media.picture = short;
@@ -241,6 +245,15 @@ export class MediaTable {
       ...(file ? { file: true as const } : {})
     });
     return key;
+  }
+
+  /** The path `ref` has on the old site, without its query or section; null when it can't be read. */
+  private sitePathOf(ref: string): string | null {
+    try {
+      return new URL(ref.trim(), this.siteOrigin ? `${this.siteOrigin}/` : 'relative://site/').pathname;
+    } catch {
+      return null;
+    }
   }
 
   private locate(
@@ -306,6 +319,15 @@ export class MediaTable {
       if (p.media.path) continue;
       // Not in the folder: its web address is kept, for the review to offer downloading it.
       if (p.media.problem) {
+        // A font is never looked for, but one too large for an import is too large for Assets too.
+        if (p.file && FONT_UPLOADS.includes(pathExtension(p.media.ref)) && this.lookup.oversize)
+          for (const c of p.candidates) {
+            const size = await this.lookup.oversize(c, MAX_PICTURE_BYTES);
+            if (size === null) continue;
+            p.media.problem = oversizeFileProblem(size);
+            p.media.unaddable = 'size';
+            break;
+          }
         if (p.download) p.media.download = p.download;
         continue;
       }
@@ -316,7 +338,7 @@ export class MediaTable {
       }
       if (!found) {
         // Only when no candidate fits at all: the original is tried before its resized name, so a smaller copy is still used.
-        let big: { size: number; ext: string; named: boolean } | null = null;
+        let big: { size: number; ext: string; named: boolean; at: string } | null = null;
         // The file the reference itself names is its last candidate; a download of it is as large as the file is.
         const own = p.candidates.at(-1)?.at(-1);
         if (this.lookup.oversize) {
@@ -328,7 +350,8 @@ export class MediaTable {
                 ext: extname(c[c.length - 1])
                   .slice(1)
                   .toLowerCase(),
-                named: c[c.length - 1] === own
+                named: c[c.length - 1] === own,
+                at: c.join('/')
               };
               break;
             }
@@ -337,7 +360,8 @@ export class MediaTable {
         if (big && p.file) {
           p.media.problem = oversizeFileProblem(big.size);
           p.media.unaddable = 'size';
-          p.media.picture = p.picture;
+          // Which file it is, however many addresses reach it.
+          p.media.picture = `path:${big.at}`;
           continue;
         }
         if (big && PICTURE_PLACES.includes(big.ext)) {

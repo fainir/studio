@@ -3590,6 +3590,8 @@ export interface PostImportMissing {
   featured?: true;
   /** On a file's row, which file it is: two places linking one file share it, two files of one name don't (#6194). */
   picture?: string;
+  /** On a file's row, which post or page links it: two may share a title. */
+  item?: string;
   /** On a file's row: Assets would refuse it too, as it is not a kind it takes, or is larger than it takes (#6194). */
   unaddable?: 'type' | 'size';
 }

@@ -18,10 +18,15 @@ const nameOf = (ref: string) => ref.split(/[?#]/)[0].split('/').pop() || ref;
 /** The files of `rows`, which hold a row for each place, each file once with every post and page linking to it. */
 export function lostFiles(rows: PostImportMissing[]): LostFile[] {
   const out = new Map<string, LostFile>();
+  // The posts and pages already named for each file: two of one title are still two places.
+  const named = new Set<string>();
   for (const m of rows) {
     if (!m.file) continue;
     const key = m.picture ?? m.ref;
     const found = out.get(key);
+    const place = `${key}\n${m.item ?? m.post}`;
+    const again = named.has(place);
+    named.add(place);
     if (!found)
       out.set(key, {
         key,
@@ -32,7 +37,7 @@ export function lostFiles(rows: PostImportMissing[]): LostFile[] {
         ...(m.unaddable ? { unaddable: m.unaddable } : {})
       });
     else {
-      if (!found.posts.includes(m.post)) found.posts.push(m.post);
+      if (!again) found.posts.push(m.post);
       if (m.unaddable) found.unaddable ??= m.unaddable;
     }
   }
