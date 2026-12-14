@@ -260,7 +260,10 @@ describe('entry fields', () => {
     expect(entryFieldValue(read('en_winter'), 'readingTime', 'raw')).toBe(1);
     expect(entryFieldValue(read('en_winter'), 'readingTime')).toBe('1 min read');
     // #5703: Japanese, written without spaces, reads for as long as its characters take, not as one word.
-    const japanese = { ...c.entries.en_winter, body: [{ type: 'p' as const, spans: [{ text: '光と風の通り道を考えます。'.repeat(150) }] }] };
+    const japanese = {
+      ...c.entries.en_winter,
+      body: [{ type: 'p' as const, spans: [{ text: '光と風の通り道を考えます。'.repeat(150) }] }]
+    };
     expect(entryFieldValue({ ...read('en_winter'), entry: japanese }, 'readingTime', 'raw')).toBe(6);
     expect(entryFieldValue({ ...read('en_winter'), entry: japanese }, 'readingTime')).toBe('6 min read');
     // A condition on the minutes holds whatever the site's wording for them.
