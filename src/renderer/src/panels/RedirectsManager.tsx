@@ -1231,6 +1231,13 @@ export function RedirectsFields({
       {testing && (
         <RedirectAddressTest
           state={state}
+          onEdit={(from) => {
+            const r = list.find((x) => x.from === from);
+            if (!r || locked) return;
+            // Opened while the list is narrowed, it stays in view, as one added with the form does.
+            if (narrowed) setHeld((h) => new Set([...h, r.from]));
+            open(r);
+          }}
           onClose={() => {
             setTesting(false);
             requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('#site-redirects-test')?.focus());

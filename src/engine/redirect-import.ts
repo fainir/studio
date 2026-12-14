@@ -10,13 +10,22 @@ import type { ImportLine } from '@shared/redirect-import';
 import { isDraftEntry, isScheduledEntry, siteEntries } from '@shared/collections';
 import { oldAddressPath, pastedDestination, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
+import { createSectionCheck } from '@generator/redirect-sections';
 import { redirectAdd } from './apply-redirects';
 import { isDraftPage } from './published-state';
 
-/** How each pasted line fares: added, added with something to know (`note`), or left out with why (`problem`). */
+/**
+ * How each pasted line fares: added, added with something to know (`note`: the website leaves it out for now), added
+ * with a section its page does not have or that can't be checked before the build (`section`, #5729), or left out with
+ * why (`problem`).
+ */
 export type ImportRow = { line: number; text: string } & (
-  { from: string; note?: string; problem?: undefined } | { problem: string; from?: undefined; note?: undefined }
+  | { from: string; note?: string; section?: ImportSection; problem?: undefined }
+  | { problem: string; from?: undefined; note?: undefined; section?: undefined }
 );
+
+/** A section an added line sends visitors to that its page does not have (`missing`), or that only the build can check. */
+export type ImportSection = { missing: boolean; text: string };
 
 export interface RedirectImportPlan {
   rows: ImportRow[];
@@ -116,9 +125,31 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
         notes.set(key, `${r.title} is scheduled, so the website leaves this out until its time comes.`);
       else if (draft) notes.set(key, `${r.title} is a draft, so the website leaves this out until it is published.`);
     }
+    // The section each one that arrives sends visitors to, against the IDs its page will have (#5729): the build stops on
+    // a redirect to a section its page does not have, so one is never taken for found.
+    const check = createSectionCheck(working);
+    const sections = new Map<string, ImportSection>();
+    for (const r of live) {
+      const key = r.from.toLowerCase();
+      if (!added.has(key) || notes.has(key) || !r.hash) continue;
+      const found = check({ to: r.to, page: r.page }, r.hash);
+      if (found?.status === 'missing')
+        sections.set(key, {
+          missing: true,
+          text: `${r.title} (${r.to}) has no section with the ID “${found.id}”, so the website export stops on this redirect. Choose a section the page has, or remove #${found.id}.`
+        });
+      else if (found?.status === 'unknown')
+        sections.set(key, {
+          missing: false,
+          text: `Whether ${r.title} has a section with the ID “${found.id}” is only checked when the website is built.`
+        });
+    }
     for (const r of rows) {
-      const note = r.from !== undefined ? notes.get(r.from.toLowerCase()) : undefined;
-      if (note && r.from !== undefined) r.note = note;
+      if (r.from === undefined) continue;
+      const note = notes.get(r.from.toLowerCase());
+      if (note) r.note = note;
+      const section = sections.get(r.from.toLowerCase());
+      if (section) r.section = section;
     }
   }
   return { rows, ops };

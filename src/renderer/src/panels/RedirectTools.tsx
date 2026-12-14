@@ -4,7 +4,7 @@ import type { ProjectState } from '@shared/types';
 import { parseRedirectImport } from '@shared/redirect-import';
 import type { RedirectTrace, TraceEnd } from '@shared/redirects';
 import { redirectImportSteps, type RedirectImportPlan } from '@engine/redirect-import';
-import { createRedirectTracer } from '@generator/redirect-trace';
+import { createRedirectTracer, type CheckedTrace } from '@generator/redirect-trace';
 import { isScheduledEntry } from '@shared/collections';
 import { Field, Modal } from '../components/ui';
 import { scheduledMoment } from '../lib/posts';
@@ -90,8 +90,12 @@ export function RedirectImportDialog({
   const rows = current?.rows ?? [];
   const left = rows.filter((r) => r.problem !== undefined);
   const noted = rows.filter((r) => r.note !== undefined);
+  // Lines added all the same whose section their page does not have, which the website export stops on, or which only the
+  // build can check (#5729).
+  const missing = rows.filter((r) => r.section?.missing);
+  const unchecked = rows.filter((r) => r.section && !r.section.missing);
   const adding = current?.ops.length ?? 0;
-  const said = [...left, ...noted].sort((a, b) => a.line - b.line);
+  const said = [...left, ...noted, ...missing, ...unchecked].sort((a, b) => a.line - b.line);
 
   const add = async () => {
     if (!current || !sendable || !adding || busy) return;
@@ -128,6 +132,8 @@ export function RedirectImportDialog({
       : [
           adding ? `${count(adding, 'redirect')} to add` : 'Nothing to add',
           noted.length ? `${noted.length} left out of the website for now` : '',
+          missing.length ? `${missing.length} to a section the page doesn’t have` : '',
+          unchecked.length ? `${count(unchecked.length, 'section')} checked only when the website is built` : '',
           left.length ? `${count(left.length, 'line')} can’t be added` : ''
         ]
           .filter(Boolean)
@@ -187,12 +193,12 @@ export function RedirectImportDialog({
         {said.length > 0 && (
           <ul className="so-import-lines" aria-label="Lines with something to know">
             {said.slice(0, shown).map((r) => (
-              <li key={r.line} className={`so-import-line is-${r.problem !== undefined ? 'error' : 'warning'}`}>
-                {r.problem !== undefined ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
+              <li key={r.line} className={`so-import-line is-${r.problem !== undefined || r.section?.missing ? 'error' : 'warning'}`}>
+                {r.problem !== undefined || r.section?.missing ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
                 <span className="so-import-where">Line {r.line}</span> <code className="so-import-text-line">{r.text}</code>{' '}
                 <span className="so-import-why">
                   <span className="sr-only">{r.problem !== undefined ? 'Can’t be added: ' : 'Will be added, but: '}</span>
-                  {r.problem ?? r.note}
+                  {r.problem ?? r.note ?? r.section?.text}
                 </span>
               </li>
             ))}
@@ -330,11 +336,48 @@ const arrives = (t: RedirectTrace) =>
   t.end.kind === 'page' || t.end.kind === 'entry' ? !t.end.draft : ['archive', 'feed', 'external', 'file'].includes(t.end.kind);
 
 /**
+ * How a way's last line reads: arriving (`ok`), arriving at a page without the section the redirects name (`error`,
+ * which stops the website export, #5729) or at one whose sections only the build can check (`warning`), nowhere
+ * (`error`), or with no redirect and nothing there (`none`).
+ */
+function verdict(t: CheckedTrace): 'ok' | 'warning' | 'error' | 'none' {
+  if (!arrives(t)) return t.end.kind === 'none' ? 'none' : 'error';
+  return t.section?.status === 'missing' ? 'error' : t.section?.status === 'unknown' ? 'warning' : 'ok';
+}
+
+/** What a way's section says, after where it lands, when the page lacks it or only the build can check it. */
+function sectionText(t: CheckedTrace): ReactNode {
+  const s = t.section;
+  if (!s || s.status === 'present') return null;
+  const title = t.end.kind === 'page' || t.end.kind === 'entry' || t.end.kind === 'archive' ? t.end.title : '';
+  return s.status === 'missing' ? (
+    <>
+      {' '}
+      But {title} has no section with the ID “{s.id}”, so the website export stops on the redirect from <code>{s.by}</code>, which names it.
+    </>
+  ) : (
+    <>
+      {' '}
+      Whether {title} has a section with the ID “{s.id}” is only checked when the website is built.
+    </>
+  );
+}
+
+/**
  * Test an address (#4551): any address, or a full address of the old site or this one, followed as the website follows
  * it, redirect by redirect, each with whether it is permanent (301) or temporary (302) and where it sends visitors, then
  * where they land with the query and section they carry, or why they land nowhere.
  */
-export function RedirectAddressTest({ state, onClose }: { state: ProjectState; onClose: () => void }) {
+export function RedirectAddressTest({
+  state,
+  onClose,
+  onEdit
+}: {
+  state: ProjectState;
+  onClose: () => void;
+  /** Open a redirect's form, by its old address: the one naming a section its page does not have. */
+  onEdit?: (from: string) => void;
+}) {
   const uid = useId();
   const [address, setAddress] = useState('');
   // As the exported website answers it: the published state is worked out once per project state, when first needed,
@@ -371,7 +414,14 @@ export function RedirectAddressTest({ state, onClose }: { state: ProjectState; o
       {/* Always in the page, so the first result is read too, not only those after it: the outcome alone, the redirects
           on the way being there to read in order. */}
       <span className="sr-only" role="status">
-        {trace ? endText(trace, state.site.language) : ''}
+        {trace ? (
+          <>
+            {endText(trace, state.site.language)}
+            {sectionText(trace)}
+          </>
+        ) : (
+          ''
+        )}
       </span>
       {trace && (
         <div className="so-trace-result">
@@ -390,10 +440,26 @@ export function RedirectAddressTest({ state, onClose }: { state: ProjectState; o
               ))}
             </ol>
           )}
-          <p className={`so-trace-end is-${arrives(trace) ? 'ok' : trace.end.kind === 'none' ? 'none' : 'error'}`}>
-            {arrives(trace) ? <CircleCheck aria-hidden="true" /> : trace.end.kind === 'none' ? null : <CircleAlert aria-hidden="true" />}
-            <span>{endText(trace, state.site.language)}</span>
+          <p className={`so-trace-end is-${verdict(trace)}`}>
+            {verdict(trace) === 'ok' ? (
+              <CircleCheck aria-hidden="true" />
+            ) : verdict(trace) === 'warning' ? (
+              <TriangleAlert aria-hidden="true" />
+            ) : verdict(trace) === 'error' ? (
+              <CircleAlert aria-hidden="true" />
+            ) : null}
+            <span>
+              {endText(trace, state.site.language)}
+              {sectionText(trace)}
+            </span>
           </p>
+          {trace.section?.status === 'missing' && onEdit && (
+            <p className="so-trace-note">
+              <button type="button" className="btn btn-sm" onClick={() => onEdit(trace.section!.by)}>
+                Edit the redirect from {trace.section.by}
+              </button>
+            </p>
+          )}
           {(trace.query || trace.hash) && trace.hops.length > 0 && arrives(trace) && trace.end.kind !== 'external' && (
             <p className="field-hint so-trace-note">
               The visitor’s own {trace.query && trace.hash ? 'query and section go' : trace.query ? 'query goes' : 'section goes'} along
