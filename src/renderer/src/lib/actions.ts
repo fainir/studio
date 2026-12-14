@@ -7,6 +7,7 @@ import { propBindingSchema } from '@shared/bindings';
 import { DEFAULT_TEXT_MAX, MAX_RICH_CHARS } from '@engine/values';
 import { tooLongMessage } from '@shared/text-limits';
 import { isBinding, refKey, sameRef } from '@shared/types';
+import { typedText } from '@shared/typed-text';
 import { childLists, findParent } from '@engine/tree';
 import { copiesWrong, type ConversationLineage, type EditorOpening, type ProjectSnapshot } from '@shared/api';
 import { MAX_MENTIONS } from '@shared/chat-mentions';
@@ -1672,10 +1673,13 @@ function schemaTextLimit(schema: PropSchema | undefined, rich: boolean): number 
 }
 
 /**
- * The most characters the field a canvas text edit writes takes, as `snapshot` holds it: the property or list field
- * a placement's text shows, or the element's own text. Null when nothing limits it (an element's own plain text).
+ * The field a canvas text edit writes, as `snapshot` holds it: the property or list field a placement's text shows
+ * (`schema`), or none for the element's own text, and whether that text is rich.
  */
-export function canvasTextLimit(snapshot: ProjectSnapshot, edit: { ref: ElementRef; code?: CodeTextTarget }): number | null {
+function canvasTextField(
+  snapshot: ProjectSnapshot,
+  edit: { ref: ElementRef; code?: CodeTextTarget }
+): { schema?: PropSchema; rich: boolean } | null {
   const state = snapshot.state;
   if (edit.code) {
     const t = edit.code;
@@ -1685,9 +1689,10 @@ export function canvasTextLimit(snapshot: ProjectSnapshot, edit: { ref: ElementR
         ? state.components[placement.definitionId]
         : undefined;
     const prop = def && Object.hasOwn(def.properties, t.prop) ? def.properties[t.prop] : undefined;
-    const schema =
-      t.field === undefined ? prop : prop?.type === 'list' && Object.hasOwn(prop.fields, t.field) ? prop.fields[t.field] : undefined;
-    return schema ? schemaTextLimit(schema, t.rich) : t.rich ? MAX_RICH_CHARS : null;
+    // A field of one of its lists' items, or of its object property.
+    const fields = prop?.type === 'list' || prop?.type === 'object' ? prop.fields : undefined;
+    const schema = t.field === undefined ? prop : fields && Object.hasOwn(fields, t.field) ? fields[t.field] : undefined;
+    return { schema, rich: t.rich };
   }
   const ref = edit.ref;
   const r = resolveRef(state, ref);
@@ -1695,7 +1700,7 @@ export function canvasTextLimit(snapshot: ProjectSnapshot, edit: { ref: ElementR
   const target = inlineField(node);
   if (!target) return null;
   const rich = node?.kind === 'text' && !!node.rich;
-  if (!isBinding(target.value)) return schemaTextLimit(undefined, rich);
+  if (!isBinding(target.value)) return { rich };
   // A placement's text shows its property; a component's own design, edited everywhere, its property's default.
   const def = ref.instancePath.length
     ? r.def
@@ -1704,11 +1709,32 @@ export function canvasTextLimit(snapshot: ProjectSnapshot, edit: { ref: ElementR
       : undefined;
   if (!def) return null;
   const binding = target.value;
-  if ('$prop' in binding) return schemaTextLimit(propBindingSchema(def.properties, binding), rich);
+  if ('$prop' in binding) return { schema: propBindingSchema(def.properties, binding), rich };
   if (!('$item' in binding)) return null;
   const listProp = listPropFor(def, ref.nodeId);
   const list = listProp && Object.hasOwn(def.properties, listProp) ? def.properties[listProp] : undefined;
-  return list?.type === 'list' && Object.hasOwn(list.fields, binding.$item) ? schemaTextLimit(list.fields[binding.$item], rich) : null;
+  return list?.type === 'list' && Object.hasOwn(list.fields, binding.$item) ? { schema: list.fields[binding.$item], rich } : null;
+}
+
+/**
+ * The most characters the field a canvas text edit writes takes, as `snapshot` holds it: the property or list field
+ * a placement's text shows, or the element's own text. Null when nothing limits it (an element's own plain text).
+ */
+export function canvasTextLimit(snapshot: ProjectSnapshot, edit: { ref: ElementRef; code?: CodeTextTarget }): number | null {
+  const field = canvasTextField(snapshot, edit);
+  if (!field) return null;
+  // A code placement's text whose field is gone is held to rich text's limit when it is rich.
+  if (edit.code && !field.schema) return field.rich ? MAX_RICH_CHARS : null;
+  return schemaTextLimit(field.schema, field.rich);
+}
+
+/**
+ * Whether the plain text a canvas edit writes keeps its line breaks (#6329): its field is a string that declares
+ * `multiline`, as the Inspector's own field for it does. The page then types and hands back its lines as they show.
+ */
+export function canvasTextMultiline(snapshot: ProjectSnapshot, edit: { ref: ElementRef; code?: CodeTextTarget }): boolean {
+  const field = canvasTextField(snapshot, edit);
+  return !!field && !field.rich && field.schema?.type === 'string' && !!field.schema.multiline;
 }
 
 /**
@@ -1727,9 +1753,13 @@ export function canvasTooLargeReport(cancel: { length?: unknown; structure?: unk
 const showsCopyright = (value: unknown): boolean =>
   isBinding(value) && '$prop' in value && value.$prop === COPYRIGHT_PROP && value.field === undefined;
 
-/** Whether an edit leaves the field as it was. Rich text compares as canonical blocks, plain text as a string. */
-function sameValue(current: unknown, next: string | RichText): boolean {
-  if (!Array.isArray(next)) return typeof current === 'string' && current === next;
+/**
+ * Whether an edit leaves the field as it was. Rich text compares as canonical blocks, plain text as a string. Text
+ * whose field keeps its lines (`multiline`) also compares as the page reads it (shared/typed-text), so an edit that
+ * changes nothing does not rewrite spacing the page cannot show, such as a Windows line ending (#6329).
+ */
+function sameValue(current: unknown, next: string | RichText, multiline = false): boolean {
+  if (!Array.isArray(next)) return typeof current === 'string' && (current === next || (multiline && typedText(current, true) === next));
   return sameRichText(toRichText(current), next);
 }
 
@@ -1741,7 +1771,8 @@ export function showsInlineText(snapshot: ProjectSnapshot, ref: ElementRef, show
   const target = inlineField(resolveRef(snapshot.state, ref).node as GraphNode | undefined);
   if (!target) return false;
   const v = shownOrDefault(snapshot.state, ref, target.value);
-  const words = (t: string) => t.replace(/\s+/g, ' ').trim();
+  // Read as the page reads it, its lines kept: a field that keeps them (#6329) holds other text when only they differ.
+  const words = (t: string) => typedText(t, true);
   return typeof v === 'string' ? words(showsCopyright(target.value) ? shownCopyright(v) : v) === words(shown) : !v && !words(shown);
 }
 
@@ -1770,7 +1801,7 @@ export async function commitText(ref: ElementRef, text: string | RichText, snaps
   // A copyright line showing the current year keeps its `{year}` where the edit left the year it showed.
   if (showsCopyright(target.value)) text = keptCopyrightYear(current, text);
   // Nothing to store (an empty line added at the end, say): the page shows the text as stored again.
-  if (sameValue(current, text)) return 'restore';
+  if (sameValue(current, text, typeof text === 'string' && canvasTextMultiline(snapshot, { ref }))) return 'restore';
   // A computed list's card shows an entry's own words: typing over it would change nothing, so it goes back.
   if (computedAt(snapshot.state, ref, target.value)) {
     toast('This comes from an entry the list shows. Change it in that entry, under Content.', 'info');
@@ -1860,7 +1891,8 @@ function connectedNow(t: CodeTextTarget): boolean {
 export function showsCodeText(snapshot: ProjectSnapshot, t: CodeTextTarget, shown: string): boolean {
   if (!codeTextIn(snapshot, t)) return false;
   const v = codeTextShown(snapshot.state, t);
-  const words = (x: string) => x.replace(/\s+/g, ' ').trim();
+  // Its lines kept, as showsInlineText reads them.
+  const words = (x: string) => typedText(x, true);
   return typeof v === 'string' ? words(v) === words(shown) : !v && !words(shown);
 }
 
@@ -1875,7 +1907,8 @@ export async function commitCodeText(
   snapshot = getState().snapshot
 ): Promise<'restore' | void> {
   if (!snapshot) return;
-  if (!codeTextIn(snapshot, t)) return 'restore';
+  const now = codeTextIn(snapshot, t);
+  if (!now) return 'restore';
   // A list connected to a collection since the edit began keeps its stored items, which the engine would still
   // write, but shows the collection's entries: the words typed would change items no one sees.
   if (t.itemId !== undefined && connectedNow(t)) {
@@ -1890,7 +1923,8 @@ export async function commitCodeText(
       text,
       linkShown(snapshot.state, () => !siteFeedGap(snapshot.state))
     );
-  if (sameValue(current, text)) return 'restore';
+  // Whether it keeps its lines as its field is declared now, not as it was when a kept draft was typed.
+  if (sameValue(current, text, !!now.multiline)) return 'restore';
   if (typeof text === 'string' && !text.trim() && codeTextFollowsPage(snapshot.state, t)) {
     toast('This card shows its page’s text while it has none of its own. Type different text to show it here instead.', 'info');
     return 'restore';

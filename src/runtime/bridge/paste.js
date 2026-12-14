@@ -4,6 +4,7 @@
 
 import { listStart } from '../../shared/list-starts';
 import { pastedMarkdownHtml } from '../../shared/markdown-html';
+import { pastedLines } from '../../shared/typed-text';
 import { bridge, RICH_COPY_NODES } from './state.js';
 
 /**
@@ -14,8 +15,8 @@ import { bridge, RICH_COPY_NODES } from './state.js';
  * in it stays as written (@shared/markdown-html looksLikeMarkdown), and so does Markdown pasted into a copy editor's
  * text, which may reword but not add headings or links. Paste and Match Style pastes plain words: the browser's own
  * (Ctrl+Shift+V, see matchStyleKey) hands the page the plain text alone and is read as written, and the editor's menu
- * item sends the clipboard's words (pastePlain). Plain text takes the words alone, on one line. Either way it is one
- * step of the text's own undo.
+ * item sends the clipboard's words (pastePlain). Plain text takes the words alone, on one line, or with their own line
+ * breaks in a field that keeps its lines (#6329). Either way it is one step of the text's own undo.
  */
 export function onEditPaste(e) {
   e.preventDefault();
@@ -42,7 +43,22 @@ export function onEditPaste(e) {
   }
   // Nothing to paste (an image alone): the selection stays as it is.
   if (!text) return;
+  if (!rich && bridge.editing.multiline) return insertLines(text);
   document.execCommand('insertText', false, rich ? text : text.replace(/\s+/g, ' '));
+}
+
+/**
+ * Plain text put in with its own lines, as a field that keeps its lines takes them (#6329): each break a line break, as
+ * Shift+Enter types one. Inserted as written, the browser would make each line a paragraph of its own, and an empty one
+ * would read back as two line breaks. One step of the text's undo, as typing is.
+ */
+function insertLines(text) {
+  pastedLines(text)
+    .split('\n')
+    .forEach((line, i) => {
+      if (i) document.execCommand('insertLineBreak');
+      if (line) document.execCommand('insertText', false, line);
+    });
 }
 
 /** Set from a Paste and Match Style key until the task it is pressed in ends: the paste the browser runs for it is in that task. */
@@ -96,7 +112,8 @@ export function pastePlain(editId, ask, text) {
   const at = caretAt();
   if (!at || !asked.at || at.length !== asked.at.length || at.some((v, i) => v !== asked.at[i])) return;
   const inText = at[0] === editing.el || editing.el.contains(at[0]);
-  // Its link's address (the link editor) takes the words, on one line.
+  // Its link's address (the link editor) takes the words, on one line, as does a one-line field.
+  if (inText && !editing.rich && editing.multiline) return insertLines(text);
   document.execCommand('insertText', false, inText && editing.rich ? text : text.replace(/\s+/g, ' '));
 }
 

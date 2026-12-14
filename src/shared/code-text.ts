@@ -52,7 +52,14 @@ export function codeTextValue(path: string, itemId?: string): string {
   return itemId === undefined ? path : `${path}#${itemId}`;
 }
 
-export type CodeTextField = { rich: boolean; label: string; list?: ListProp & { id: string }; object?: ObjectProp & { id: string } };
+export type CodeTextField = {
+  rich: boolean;
+  label: string;
+  /** A plain text field that keeps its line breaks (#6329). */
+  multiline?: boolean;
+  list?: ListProp & { id: string };
+  object?: ObjectProp & { id: string };
+};
 
 /**
  * What a marker's path names in a code component's properties, when that is text the canvas can be typed into: a
@@ -90,7 +97,7 @@ export function codeTextField(
 }
 
 function textOf(schema: PropSchema, what: string): CodeTextField | { problem: string } {
-  if (schema.type === 'string') return { rich: false, label: schema.label };
+  if (schema.type === 'string') return { rich: false, label: schema.label, ...(schema.multiline ? { multiline: true } : {}) };
   if (schema.type === 'richtext' && schema.codeForm === 'blocks') return { rich: true, label: schema.label };
   if (schema.type === 'richtext')
     return {

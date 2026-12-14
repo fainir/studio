@@ -216,6 +216,7 @@ import {
   writePageWithAi,
   canInlineEdit,
   canInlineEditCode,
+  canvasTextMultiline,
   chromeCodeText,
   dropAsset,
   dropAssetAt,
@@ -1906,6 +1907,10 @@ export function Canvas() {
     // Marked text is edited as the text its property is: the page refuses an element that shows it otherwise.
     // The canvas zoom, so the page draws its formatting toolbar at the editor's size, and the site's pages, which its
     // link field suggests (as the Inspector's does).
+    // A field that keeps its lines (#6329): the page keeps the line breaks it shows, and Shift+Enter starts another.
+    const snap = getState().snapshot;
+    // Read from the field as the project declares it now: a kept draft's target may predate a change to it.
+    const multiline = !!snap && canvasTextMultiline(snap, { ref, ...(code ? { code } : {}) });
     post('beginTextEdit', {
       desc,
       editId,
@@ -1913,6 +1918,7 @@ export function Canvas() {
       scale: currentZoom(),
       pages: linkPages(),
       ...(code ? { rich: code.rich } : {}),
+      ...(multiline ? { multiline: true } : {}),
       ...(within ? { within } : {}),
       ...(copyGrant(getState().snapshot) ? { copyOnly: true } : {}),
       ...(kept ? { keep: true } : {}),
