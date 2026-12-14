@@ -731,7 +731,7 @@ function htmlCellText(
       all.flatMap((b): RichBlock[] => {
         if (!isImageBlock(b)) return [b];
         if (seen) seen.pictures++;
-        return pictureAsLink(b, read[Number(b.assetId)], link);
+        return pictureAsLink(b, read[Number(b.assetId)], state.pages);
       })
     );
   } catch (e) {
@@ -761,21 +761,21 @@ interface CellNotes {
 const PICTURE_WORDS = 'Picture';
 
 /**
- * A picture in an HTML cell as a field's formatted text can keep it (#6272), where it was among the paragraphs: a link
- * to the picture, worded by its description (else its caption, else "Picture"), and its caption under it. A picture
- * whose address no link can keep (a file of the old site's, data in the page) keeps its words alone.
+ * A picture in an HTML cell as a field's formatted text can keep it (#6272), where it was among the paragraphs: its
+ * description (else its caption, else "Picture") linked to the picture, and its caption under it. Only a whole web
+ * address is linked, the one a lazy-loading script puts in place first: an address on the old site's own (`/images/…`)
+ * means nothing on this one, and data in the page is no address, so such a picture keeps its words alone.
  */
-function pictureAsLink(
-  b: RichImageBlock,
-  img: HtmlImage | undefined,
-  link: (href: string, newTab: boolean, rel: string[]) => LinkValue | null
-): RichBlock[] {
+function pictureAsLink(b: RichImageBlock, img: HtmlImage | undefined, pages: ProjectState['pages']): RichBlock[] {
   const line = (v: string | undefined) => (v ?? '').replace(/\s+/g, ' ').trim();
   const alt = line(b.alt);
   const caption = line(b.caption);
   const words = alt || caption || PICTURE_WORDS;
-  const to = [img?.src, img?.lazy].map((a) => a?.trim()).find((a) => !!a && !/^data:/i.test(a) && !!link(a, false, []));
-  const out: RichBlock[] = [{ type: 'p', spans: [{ text: words, ...(to ? { link: link(to, false, [])! } : {}) }] }];
+  const to = [img?.lazy, img?.src]
+    .map((a) => a?.trim() ?? '')
+    .map((a) => (/^https?:\/\//i.test(a) && URL.canParse(a) ? linkFromTarget(a, pages, false, []) : null))
+    .find((l) => !!l);
+  const out: RichBlock[] = [{ type: 'p', spans: [{ text: words, ...(to ? { link: to } : {}) }] }];
   if (caption && caption !== words) out.push({ type: 'p', spans: [{ text: caption }] });
   return out;
 }

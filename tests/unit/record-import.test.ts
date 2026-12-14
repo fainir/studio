@@ -1899,6 +1899,23 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
     ]);
   });
 
+  it('links each of a cell’s pictures to its own address, a lazy one’s real address, and never one on the old site’s own (#6272)', () => {
+    const s = courses();
+    // An earlier row makes /courses/clay/: a picture's address of the old site's is still no link to it.
+    const html =
+      `<p><img src='https://cdn.example.com/blank.gif' data-src='https://cdn.example.com/front.jpg' alt='Front'></p>` +
+      `<p>Between them.</p><p><img src='https://cdn.example.com/back.jpg' alt='Back'></p><p><img src='/courses/clay' alt='Clay'></p>`;
+    const p = plan(s, [header, ['Clay', 'clay', '', ''], ['Plates', 'plates', html, '']]);
+    expect(p.problems).toEqual([]);
+    expect(summaryOf(s, p, 'plates')).toEqual([
+      { type: 'p', spans: [{ text: 'Front', link: { type: 'url', target: 'https://cdn.example.com/front.jpg' } }] },
+      { type: 'p', spans: [{ text: 'Between them.' }] },
+      { type: 'p', spans: [{ text: 'Back', link: { type: 'url', target: 'https://cdn.example.com/back.jpg' } }] },
+      { type: 'p', spans: [{ text: 'Clay' }] }
+    ]);
+    expect(p.pictureLinks).toEqual([{ row: 1, column: 2, pictures: 3 }]);
+  });
+
   it('reads a Framer cell after a comment, keeps a link to a page of the site, and keeps the words of a link it can’t', () => {
     const s = courses();
     const about = Object.values(s.pages).find((p) => p.route === '/about/')!.id;
