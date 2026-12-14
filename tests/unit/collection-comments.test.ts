@@ -232,7 +232,8 @@ describe('collection.create and collection.update', () => {
       id: 'short-host',
       name: 'Short Host',
       fields: [{ key: 'host', label: 'Host', kind: 'host', max: 24 }],
-      origins: []
+      origins: [],
+      client: 'export function mount() { return { dispose() {} }; }'
     });
     try {
       const c = checkCollectionComments({

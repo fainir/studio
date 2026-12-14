@@ -16,6 +16,7 @@ import { hasStorefront } from '@engine/storefront-templates';
 import { asksConsent } from '@shared/integrations';
 import { showsTurnstile } from '@generator/turnstile';
 import { bookingHosts, widgetHosts } from '@generator/privacy-consent';
+import { commentServices } from '@generator/comments';
 import { StorefrontDelivery } from './Storefront';
 import { SiteVisibilityFields, siteVisibilityScope } from './SiteVisibility';
 import { SiteSearchFields } from './SiteSearchFields';
@@ -73,6 +74,11 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
   const widgets = useMemo(() => (group === 'code' && asksConsent(st.site) ? widgetHosts(st) : NO_HOSTS), [group, st]);
   // And its booking calendars (#5769).
   const bookings = useMemo(() => (group === 'code' && asksConsent(st.site) ? bookingHosts(st) : NO_HOSTS), [group, st]);
+  // And its entries' comments, by provider (#5779).
+  const comments = useMemo(
+    () => (group === 'code' && asksConsent(st.site) ? commentServices(st).map((c) => c.name) : NO_HOSTS),
+    [group, st]
+  );
   // What a group is for shows when it opens; what is looked at less, or is long, waits behind its title, which says what
   // it is set to. Under the bar's group title, each section's title is the next level down.
   const section = { level: 3 } as const;
@@ -149,7 +155,7 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
           id="site-integrations"
           {...section}
           keepMounted
-          scope={integrationsScope(site, turnstile, widgets, bookings) ?? 'None added'}
+          scope={integrationsScope(site, turnstile, widgets, bookings, comments) ?? 'None added'}
         >
           {/* Keyed by the project's opening: a site ID typed in one project is never offered in the next. */}
           {/* Its saves report back, so an ID refused while the AI changes the site stays in its form. */}
@@ -159,6 +165,7 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
             turnstile={turnstile}
             widgets={widgets}
             bookings={bookings}
+            comments={comments}
             onChange={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')}
           />
         </Section>

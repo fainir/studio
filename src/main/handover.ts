@@ -23,6 +23,8 @@ import { VIDEO_PROVIDERS, isVideoContract, parseVideoUrl, videoAddress } from '@
 import { asksConsent, setsCookies, usableIntegrations } from '@shared/integrations';
 import { VERIFICATION_SERVICES, verificationSet } from '@shared/site-verification';
 import { SOURCE_ADAPTERS, sourceReadSecretNames } from '@shared/sources';
+import { checkCollectionComments, commentAdapter, commentOwnOrigins } from '@shared/comments';
+import { hasDetailPages, isDraftEntry, siteEntries } from '@shared/collections';
 import { secretEnvName } from './sources/standalone';
 
 /** The heading of the section, which `isGeneratedReadme` reads to take it off before it compares the rest. */
@@ -272,6 +274,37 @@ export function projectHandover(
     ...(third.length ? third : ['None: the site loads no embedded content, map or hosted video from another service.']),
     ''
   );
+
+  // Every collection with comments turned on (#5779), and whether its entry pages show them yet: the account is the
+  // owner's to hand over either way.
+  const shown = new Set(siteEntries(state).flatMap((e) => (isDraftEntry(e.entry) ? [] : [e.collection.settings.id])));
+  const comments = Object.keys(state.collections ?? {})
+    .sort()
+    .flatMap((id) => {
+      const settings = state.collections[id]?.settings;
+      if (settings?.comments === undefined) return [];
+      const on = checkCollectionComments(settings.comments);
+      const adapter = on.ok && on.value.enabled ? commentAdapter(on.value.provider) : undefined;
+      if (!on.ok || !adapter) return [];
+      const own = commentOwnOrigins(on.value);
+      const unseen = !hasDetailPages(settings)
+        ? ' (the collection has no entry pages, so no page shows them)'
+        : shown.has(id)
+          ? ''
+          : ' (no entry is published yet, so no page shows them)';
+      return [
+        `- ${plain(text(settings.name) || id)}: ${plain(adapter.name)}${own.length ? `, self-hosted at ${own.map(code).join(', ')}` : ''}${unseen}`
+      ];
+    });
+  if (comments.length)
+    lines.push(
+      '### Comments',
+      '',
+      'The comments under each collection’s entries, by the service that shows them. The service’s account holds the comments and their moderation, and a self-hosted one runs on a server of its own, so both must be handed over too:',
+      '',
+      ...comments,
+      ''
+    );
 
   const sources = Object.values(state.sources ?? {});
   lines.push('### External data sources', '');

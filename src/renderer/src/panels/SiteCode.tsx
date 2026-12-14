@@ -45,21 +45,22 @@ import { api, setState } from '../store';
 /**
  * What the Integrations section's closed heading says: how many are added, and whether visitors are asked first.
  * `turnstile`: a form on the website shows Cloudflare Turnstile's check, which waits for consent too; `widgets`: the
- * sites its embedded widgets load scripts from (#5511), and `bookings` the sites its booking calendars load from (#5769),
- * which wait as well.
+ * sites its embedded widgets load scripts from (#5511), `bookings` the sites its booking calendars load from (#5769),
+ * and `comments` the providers its entries' comments come from (#5779), which wait as well.
  */
 export function integrationsScope(
   site: SiteDoc,
   turnstile = false,
   widgets: readonly string[] = [],
-  bookings: readonly string[] = []
+  bookings: readonly string[] = [],
+  comments: readonly string[] = []
 ): string | undefined {
   // Named while one or two are added, so the closed heading says which; counted past that.
   const names = addedIntegrations(site).map((id) => INTEGRATIONS.find((i) => i.id === id)?.name ?? id);
   const added = names.length > 2 ? `${names.length} added` : names.join(' and ');
   // Consent is said as what visitors meet: a banner only once something waits for it.
   const consent = asksConsent(site)
-    ? waitingFor(site, turnstile, widgets, bookings).length
+    ? waitingFor(site, turnstile, widgets, bookings, comments).length
       ? 'asks for consent'
       : 'consent on, nothing waiting'
     : '';
@@ -68,14 +69,21 @@ export function integrationsScope(
 
 /**
  * What waits for a visitor's consent on a site that asks: the integrations that run, the forms' Turnstile check, the
- * embedded widgets, then what the head code holds back.
+ * embedded widgets, booking calendars and comments, then what the head code holds back.
  */
-function waitingFor(site: SiteDoc, turnstile: boolean, widgets: readonly string[] = [], bookings: readonly string[] = []): string[] {
+function waitingFor(
+  site: SiteDoc,
+  turnstile: boolean,
+  widgets: readonly string[] = [],
+  bookings: readonly string[] = [],
+  comments: readonly string[] = []
+): string[] {
   const names = [
     ...usableIntegrations(site).map(({ integration }) => integration.name),
     ...(turnstile ? ['Cloudflare Turnstile in your forms'] : []),
     ...(widgets.length ? [`embedded widgets from ${listed([...widgets])}`] : []),
-    ...(bookings.length ? [`booking calendars from ${listed([...bookings])}`] : [])
+    ...(bookings.length ? [`booking calendars from ${listed([...bookings])}`] : []),
+    ...(comments.length ? [`comments from ${listed([...comments])}`] : [])
   ];
   return headCodeByConsent(siteHeadCode(site)).waits ? [...names, 'your head code’s scripts and outside resources'] : names;
 }
@@ -401,8 +409,8 @@ const FILTERS: Array<{ value: CategoryFilter; label: string }> = [
  * domain or token, and any address of the author's own) and removed with one button (shared/integrations.ts). A new
  * one's settings stay in its form until Add saves them, so putting it back (Cancel, or Escape) adds nothing; an added
  * one's settings save one by one as they are changed, as other settings do. `turnstile`: a form on the website shows
- * Turnstile's check, `widgets` the sites its embedded widgets load scripts from, and `bookings` the sites its booking
- * calendars load from. `onChange` gives null when the change
+ * Turnstile's check, `widgets` the sites its embedded widgets load scripts from, `bookings` the sites its booking
+ * calendars load from, and `comments` the providers its entries' comments come from. `onChange` gives null when the change
  * is refused.
  *
  * The added ones are listed first, then the rest by what they are for, both narrowed by a search and a category filter.
@@ -415,12 +423,14 @@ export function IntegrationFields({
   turnstile = false,
   widgets = NO_WIDGETS,
   bookings = NO_WIDGETS,
+  comments = NO_WIDGETS,
   onChange
 }: {
   site: SiteDoc;
   turnstile?: boolean;
   widgets?: readonly string[];
   bookings?: readonly string[];
+  comments?: readonly string[];
   onChange: (patch: Record<string, unknown>) => unknown;
 }) {
   const added = addedIntegrations(site);
@@ -492,7 +502,7 @@ export function IntegrationFields({
     }))
   ].filter((g) => g.items.length);
   const asks = asksConsent(site);
-  const waiting = waitingFor(site, turnstile, widgets, bookings);
+  const waiting = waitingFor(site, turnstile, widgets, bookings, comments);
   return (
     <>
       <SwitchRow
@@ -505,9 +515,9 @@ export function IntegrationFields({
             ? waiting.length
               ? `Waits until a visitor accepts: ${listed(waiting)}.`
               : 'Nothing here waits for consent yet, so visitors are not asked.'
-            : 'Turn on to ask each visitor before analytics, advertising, embedded widgets and booking calendars load.'
+            : 'Turn on to ask each visitor before analytics, advertising, embedded widgets, booking calendars and comments load.'
         }
-        info="Integrations, the forms’ Cloudflare Turnstile checks, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
+        info="Integrations, the forms’ Cloudflare Turnstile checks, the comments under entries, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
       />
       {/* The services, one row each: a list under the switch that governs them all. */}
       <div className="site-integration-tools">

@@ -1,8 +1,9 @@
 /**
  * Another thing the assistant never does without the author's say (#3615): stop the website asking visitors for
  * consent. While it asks, every integration and the head code's scripts and outside resources wait for a visitor's yes
- * (generator/privacy-consent.ts), and so does a form's Turnstile check (generator/turnstile.ts); switched off, all of
- * them load on the first page for every visitor. Checked at commit with the form, head code and Site search changes
+ * (generator/privacy-consent.ts), and so do a form's Turnstile check (generator/turnstile.ts), embedded widgets and
+ * booking calendars (generator/embed.ts) and entries' comments (generator/comments.ts); switched off, all of them load
+ * on the first page for every visitor. Checked at commit with the form, head code and Site search changes
  * (engine/form-routing.ts, main/project/session.ts), against the project as the batch would leave it, and asked about
  * in the same review: the author allows exactly what the review names.
  *
@@ -14,6 +15,7 @@ import type { ProjectState } from '@shared/types';
 import { asksConsent, usableIntegrations } from '@shared/integrations';
 import { headCodeByConsent, headCodeLeftOut, siteHeadCode } from '@shared/site-code';
 import { bookingHosts, publishedHeadParts, widgetHosts } from '@generator/privacy-consent';
+import { commentServices, type CommentService } from '@generator/comments';
 import { showsTurnstile } from '@generator/turnstile';
 import type { ConsentChange } from '@engine/consent-review';
 
@@ -27,6 +29,9 @@ export const CONSENT_TURNSTILE = 'Cloudflare Turnstile’s check on forms';
 export const consentWidgets = (hosts: readonly string[]): string => `the scripts of embedded widgets from ${hosts.join(', ')}`;
 /** What the site's booking calendars are called in a review (#5769), with the sites they load from. */
 export const consentBookings = (hosts: readonly string[]): string => `booking calendars from ${hosts.join(', ')}`;
+/** What the comments of the site's entry pages are called in a review (#5779), by provider, with the addresses each loads from. */
+export const consentComments = (services: readonly CommentService[]): string =>
+  `comments from ${services.map((s) => (s.origins.length ? `${s.name} (${s.origins.join(', ')})` : s.name)).join(', ')}`;
 /**
  * The change a batch makes by switching off "Ask visitors for consent", or null when it leaves it on, it was off
  * already, or nothing in the site the batch leaves would have waited for consent: the site as it is after the batch,
@@ -42,14 +47,21 @@ export function consentChange(before: ProjectState, after: ProjectState): Consen
   const widgets = widgetHosts(after);
   // So do booking calendars (#5769), which load at once, or at a press of Show, once it stops.
   const bookings = bookingHosts(after);
-  if (!waits && !turnstile && !left && !widgets.length && !bookings.length) return null;
+  // And the comments of entry pages (#5779), which load at once, or at a press of Load comments, once it stops.
+  const comments = commentServices(after);
+  if (!waits && !turnstile && !left && !widgets.length && !bookings.length && !comments.length) return null;
   const loads = [
     ...usableIntegrations(after.site).map(({ integration }) => integration.name),
     ...(headCodeByConsent(siteHeadCode(after.site)).waits ? [CONSENT_HEAD_CODE] : []),
     ...(left ? [CONSENT_HEAD_FALLBACKS] : []),
     ...(turnstile ? [CONSENT_TURNSTILE] : []),
     ...(widgets.length ? [consentWidgets(widgets)] : []),
-    ...(bookings.length ? [consentBookings(bookings)] : [])
+    ...(bookings.length ? [consentBookings(bookings)] : []),
+    ...(comments.length ? [consentComments(comments)] : [])
   ];
-  return { loads, key: `consent\u0000${JSON.stringify([waits, turnstile, left, widgets, ...(bookings.length ? [bookings] : [])])}` };
+  const services = comments.map((c) => [c.provider, ...c.origins]);
+  return {
+    loads,
+    key: `consent\u0000${JSON.stringify([waits, turnstile, left, widgets, ...(bookings.length || services.length ? [bookings] : []), ...(services.length ? [services] : [])])}`
+  };
 }

@@ -22,6 +22,7 @@ import { attestsStaticHtml, type StaticHtmlCheck, type ThemePack } from '@catalo
 import { listThemes, packsGeneration, findSiteTheme } from '@catalogue/index';
 import { shippedReleases } from '@engine/shipped-copy';
 import { isDraftEntry, siteEntries, type SiteEntry } from '@shared/collections';
+import { collectionComments } from '@shared/comments';
 import { archivePages, hasArchiveLayout, isIndexArchive, type ArchivePage } from '@shared/archives';
 import { usesThemeToggle } from './color-scheme';
 import { sellsOnline } from './shopify-cart';
@@ -581,6 +582,8 @@ function staticPages(state: ProjectState): Array<{ id: string; header: boolean }
 /**
  * Used as each route is written, so the winning route at an address also decides its scripts. No extra walks of
  * the site's entries. The built-in archive cards have no client behaviour of their own except on a browsable index.
+ * An entry's page that shows comments (#5779, generator/comments.ts) keeps its scripts: its comment region loads the
+ * provider and takes it away again as the page opens and closes.
  */
 export function staticRouteModules(state: ProjectState) {
   const checker = new Checker(state);
@@ -595,7 +598,8 @@ export function staticRouteModules(state: ProjectState) {
   return {
     page: (id: string) =>
       state.pages[id].preferStaticHtml !== false && checker.verdict(id, false).static ? moduleFor('page', id) : undefined,
-    entry: ({ collection, entry }: SiteEntry) => (isDraftEntry(entry) ? undefined : layout('template', collection.settings.id)),
+    entry: ({ collection, entry }: SiteEntry) =>
+      isDraftEntry(entry) || collectionComments(collection.settings) ? undefined : layout('template', collection.settings.id),
     archive: (page: ArchivePage) =>
       isIndexArchive(page) && browsesIndex(state, page.collectionId) ? undefined : layout('archive', page.collectionId)
   };

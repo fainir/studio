@@ -80,6 +80,7 @@ import { generateHoldingPage, isHoldingWebsite } from './holding';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from './video';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, embedFrameSvelte, siteEmbedJs, usesEmbed } from './embed';
+import { COMMENT_REGION_FILE, commentClientFiles, commentRegionSvelte, siteCommentRegionSvelte, writesCommentRegion } from './comments';
 import { TURNSTILE_HELPER_FILE, TURNSTILE_WIDGET_FILE, turnstileJs, turnstileSvelte, usesTurnstile } from './turnstile';
 import { newsletterFormSvelte, newsletterJs, readsNewsletter, readsNewsletterForm } from './newsletter';
 import { SHOPIFY_LIBRARY } from './shopify-files.generated';
@@ -429,6 +430,16 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
     // The reader knows the site's widgets (#5511), so it is written again when one changes.
     put(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`, () => file('embed.js', siteEmbedJs));
     put(`${RUNTIME_DIR}/${EMBED_FRAME_FILE}`, () => embedFrameSvelte(!!opts.instrument));
+  }
+  // The comment region of the entry pages that show comments (#5779), and each provider's client, which the region
+  // loads only once the visitor may see them. The editor's region loads no provider, so it has none of their clients.
+  // The region is written in both alike, for every entry page that shows comments, a draft's too (writesCommentRegion).
+  if (writesCommentRegion(state)) {
+    if (opts.instrument) put(`${RUNTIME_DIR}/${COMMENT_REGION_FILE}`, () => commentRegionSvelte(false, true));
+    else {
+      put(`${RUNTIME_DIR}/${COMMENT_REGION_FILE}`, () => file(COMMENT_REGION_FILE, siteCommentRegionSvelte));
+      for (const [name, source] of commentClientFiles(state)) put(`${RUNTIME_DIR}/${name}`, () => source);
+    }
   }
   // The Turnstile check of a form, while one of the site's can ask for it. The editor's has no loader.
   if (usesTurnstile(state)) {
