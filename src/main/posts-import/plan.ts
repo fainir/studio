@@ -1848,7 +1848,7 @@ export function planPostImport(
       const was = lower(term.slug!);
       const before = Object.hasOwn(t.terms, was) ? t.terms[was] : undefined;
       if (before && !before.wordpressSlug && !ownerSlug.get(tax)!.has(was) && termNameKey(before.label) === termNameKey(label))
-        return make ? claim(tax, was, term.slug!, true) : was;
+        return claim(tax, was, term.slug!, true);
     }
     if (shared) {
       const names = namesakeLabels(term.label, term.parent, term.slug!);
@@ -4006,7 +4006,7 @@ export function planPostImport(
         noRoom: (from, label, slug) => {
           const tax = filing.find((g) => g.source === from)?.id;
           const key = termNameKey(termLabel(label));
-          return !!tax && [slug ? overKey(slug) : key, key].some((k) => over[tax].has(k) || parentsOver[tax].has(k));
+          return !!tax && ((!!slug && over[tax].has(overKey(slug))) || over[tax].has(key) || parentsOver[tax].has(key));
         },
         postTypes: new Set((source.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type)),
         ...(source.siteKey ? { siteKey: source.siteKey } : {}),
