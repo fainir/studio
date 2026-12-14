@@ -423,6 +423,16 @@ function nestedLabels(nested: NonNullable<ReturnType<typeof NESTED.get>>, s: Obj
   return { labels, extra: saved.slice(panels).filter(Boolean), notes };
 }
 
+/** Whether a panel's widget shows anything for a label to head: never an editor left holding only space. */
+const shows = (w: SoWidget) =>
+  w.kind === 'text'
+    ? !!w.title ||
+      /<(?:img|hr|iframe|table)\b/i.test(w.html) ||
+      !!wordsOf(w.html)
+        .replace(/&nbsp;/gi, '')
+        .trim()
+    : w.kind !== 'unsupported';
+
 /** One top-level element's widgets, each with the Elementor type it was, the element it is in, and its place there. */
 type Read = { type: string; widgets: PanelWidget[]; parent: unknown; at: number; ownLink?: true };
 
@@ -599,7 +609,7 @@ export function elementorParts(
             const panel: Read[] = [];
             walk([child], depth + 1, panel, el, mask);
             // A label over nothing would head whatever comes after it, so it is named instead.
-            if (panel.some((r) => r.widgets.some((w) => w.kind !== 'unsupported'))) {
+            if (panel.some((r) => r.widgets.some(shows))) {
               if (++produced > MAX_READ_WIDGETS) {
                 cut = true;
                 return;

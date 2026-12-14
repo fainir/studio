@@ -483,6 +483,12 @@ describe('reading Elementor layouts', () => {
         'Labels in its nested tabs with nothing under them were left out: “Two”.'
       ]
     });
+    // Nor does an editor holding only space take one.
+    expect(nested('nested-tabs', { tabs: [{ tab_title: 'One' }, { tab_title: 'Two' }] }, panel('A'), panel('<p>&nbsp;</p>')).read).toEqual([
+      'One',
+      'A',
+      '<p>&nbsp;</p>'
+    ]);
     // A blank label is said beside a mismatch too.
     expect(nested('nested-tabs', { tabs: [{ tab_title: '' }] }, panel('A'), panel('B')).notes).toContain(
       'A tab had no label: it is headed with its number.'
@@ -1074,8 +1080,9 @@ describe('Elementor content hidden on every device (#6166)', () => {
       ),
       container({}, widget('text-editor', { editor: '<p>Shown.</p>' }))
     );
-    // The tabs themselves, shown on phones, are named as a widget the import can't bring.
-    expect(texts(parts)).toEqual(['unsupported', '<p>Shown.</p>']);
+    // The tabs, shown on phones, hold nothing that is: their labels are named, never heading what follows (#6168).
+    expect(texts(parts)).toEqual(['<p>Shown.</p>']);
+    expect(JSON.stringify(parts)).toContain('with nothing under them were left out: “Tab #1”');
     expect(flags(parts)).toEqual({ hidden: true, someDevices: false });
   });
 
