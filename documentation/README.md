@@ -36,12 +36,12 @@ addressed as `importing.wordpress#existing-project`.
 
 **Metadata** (YAML between `---` lines at the very top; any other setting is an error):
 
-| Setting   | Required | What it is                                                                          |
-| --------- | -------- | ----------------------------------------------------------------------------------- |
-| `id`      | yes      | Lowercase words joined by hyphens, in dot-separated parts. Never change it.         |
-| `title`   | yes      | The article's title. Don't repeat it as a `#` heading.                              |
-| `summary` | yes      | One sentence, at most 200 characters.                                               |
-| `aliases` | no       | Other names people use for the topic, for search.                                   |
+| Setting   | Required | What it is                                                                         |
+| --------- | -------- | ---------------------------------------------------------------------------------- |
+| `id`      | yes      | Lowercase words joined by hyphens, in dot-separated parts. Never change it.        |
+| `title`   | yes      | The article's title. Don't repeat it as a `#` heading.                             |
+| `summary` | yes      | One sentence, at most 200 characters.                                              |
+| `aliases` | no       | Other names people use for the topic, for search.                                  |
 | `draft`   | no       | `true` leaves the article out entirely. Unfinished metadata belongs in `_drafts/`. |
 
 **Sections.** Each `##` heading starts a section and ends with its ID: `## Heading {#section-id}`, lowercase words

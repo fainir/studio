@@ -11,7 +11,8 @@ import WORDPRESS from './fixtures/help-docs/wordpress.md?raw';
 const FILE = 'en/importing/wordpress.md';
 
 /** An English article with the given body under valid metadata (which takes lines 1 to 5). */
-const article = (body: string, meta = 'id: test.article\ntitle: Test article\nsummary: A short test article.') => `---\n${meta}\n---\n\n${body}`;
+const article = (body: string, meta = 'id: test.article\ntitle: Test article\nsummary: A short test article.') =>
+  `---\n${meta}\n---\n\n${body}`;
 
 /** The problems an article's source has, as `line:column message`. */
 const problems = (source: string, file = 'en/test.md') =>
@@ -110,7 +111,10 @@ describe('a Help article', () => {
   });
 
   it('keeps references when the file or a visible heading is renamed', () => {
-    const renamed = WORDPRESS.replace('## Import into this project {#existing-project}', '## Add WordPress content to an open project {#existing-project}');
+    const renamed = WORDPRESS.replace(
+      '## Import into this project {#existing-project}',
+      '## Add WordPress content to an open project {#existing-project}'
+    );
     const moved = parseHelpArticle('en/moving/from-wordpress.md', renamed).article!;
     const original = parseHelpArticle(FILE, WORDPRESS).article!;
     expect(moved.sections.map((s) => s.ref)).toEqual(original.sections.map((s) => s.ref));
@@ -131,8 +135,12 @@ describe('a Help article', () => {
   it('reports malformed metadata where it is', () => {
     expect(problems('No metadata.')).toEqual(['1:1 must open with its metadata between --- lines']);
     expect(problems('---\nid: a\n\nText.')).toEqual(['1:1 its metadata is never closed with a --- line']);
-    expect(problems(article('Text.', 'id: a\ntitle: [unclosed\nsummary: s'))).toEqual([expect.stringMatching(/^4:1 its metadata is not valid YAML: /)]);
-    expect(problems(article('Text.', 'id: a\nid: b\ntitle: T\nsummary: s'))).toEqual([expect.stringMatching(/^3:\d+ its metadata is not valid YAML: duplicated mapping key/)]);
+    expect(problems(article('Text.', 'id: a\ntitle: [unclosed\nsummary: s'))).toEqual([
+      expect.stringMatching(/^4:1 its metadata is not valid YAML: /)
+    ]);
+    expect(problems(article('Text.', 'id: a\nid: b\ntitle: T\nsummary: s'))).toEqual([
+      expect.stringMatching(/^3:\d+ its metadata is not valid YAML: duplicated mapping key/)
+    ]);
     expect(problems(article('Text.', 'id: Import WordPress\ntitle: T\nsummary: s\ncolour: red\ndraft: maybe'))).toEqual([
       '2:1 "id" must be lowercase words joined by hyphens, in dot-separated parts, like importing.wordpress',
       '5:1 its metadata has an unknown setting "colour"',
@@ -142,7 +150,9 @@ describe('a Help article', () => {
       '1:1 "id" is required',
       '3:1 "summary" must be at most 200 characters'
     ]);
-    expect(problems(article('Text.', 'id: a\ntitle: T\nsummary: s\naliases: [one, One]'))).toEqual(['5:1 "aliases" lists the same name twice']);
+    expect(problems(article('Text.', 'id: a\ntitle: T\nsummary: s\naliases: [one, One]'))).toEqual([
+      '5:1 "aliases" lists the same name twice'
+    ]);
     expect(problems(article('Text.', '- a list'))).toEqual(['1:1 its metadata must be a list of settings']);
     expect(problems('---\n---\n\nText.')).toEqual(['1:1 "id" is required', '1:1 "title" is required', '1:1 "summary" is required']);
   });
@@ -290,7 +300,17 @@ describe('Help paths', () => {
   it('leaves templates, drafts, contributor notes and other files out of the corpus', () => {
     expect(classifyHelpPath('en/importing/wordpress.md')).toEqual({ kind: 'article', locale: 'en' });
     expect(classifyHelpPath('zh-CN/importing/wordpress.md')).toEqual({ kind: 'article', locale: 'zh-CN' });
-    for (const path of ['README.md', 'en/README.md', 'en/guide/readme.md', 'en/_template.md', 'en/_drafts/history.md', '_shared/en/a.md', 'en/.hidden.md', 'en/picture.png', 'CONTRIBUTING.md'])
+    for (const path of [
+      'README.md',
+      'en/README.md',
+      'en/guide/readme.md',
+      'en/_template.md',
+      'en/_drafts/history.md',
+      '_shared/en/a.md',
+      'en/.hidden.md',
+      'en/picture.png',
+      'CONTRIBUTING.md'
+    ])
       expect(classifyHelpPath(path), path).toMatchObject({ kind: 'skipped' });
     expect(classifyHelpPath('english/importing.md')).toMatchObject({ kind: 'misplaced' });
   });
@@ -298,7 +318,15 @@ describe('Help paths', () => {
   it('reads help: references', () => {
     expect(parseHelpRef('importing.wordpress#existing-project')).toEqual({ article: 'importing.wordpress', section: 'existing-project' });
     expect(parseHelpRef('importing.wordpress')).toEqual({ article: 'importing.wordpress', section: null });
-    for (const bad of ['', '#existing-project', 'importing.wordpress#', 'importing..wordpress', 'importing.wordpress#a#b', 'importing.wordpress?x=1', 'Importing.WordPress'])
+    for (const bad of [
+      '',
+      '#existing-project',
+      'importing.wordpress#',
+      'importing..wordpress',
+      'importing.wordpress#a#b',
+      'importing.wordpress?x=1',
+      'Importing.WordPress'
+    ])
       expect(parseHelpRef(bad), bad).toBeNull();
   });
 });

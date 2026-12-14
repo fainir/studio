@@ -62,7 +62,8 @@ export interface HelpArticle {
 }
 
 /** Where a file sits in the corpus: an article in a locale, out of scope and why, or somewhere no file may be. */
-export type HelpPath = { kind: 'article'; locale: EditorLocale } | { kind: 'skipped'; reason: string } | { kind: 'misplaced'; reason: string };
+export type HelpPath =
+  { kind: 'article'; locale: EditorLocale } | { kind: 'skipped'; reason: string } | { kind: 'misplaced'; reason: string };
 
 const SEGMENT = '[a-z0-9]+(?:-[a-z0-9]+)*';
 /** An article ID: lowercase words joined by hyphens, in dot-separated parts (`importing.wordpress`). */
@@ -168,14 +169,21 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
       const name = key === undefined ? 'its metadata' : `"${issue.path.join('.')}"`;
       const given = typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : null;
       const message =
-        key === undefined ? 'must be a list of settings' : given && !(String(key) in given) ? 'is required' : key === 'draft' ? 'must be true or false' : issue.message;
+        key === undefined
+          ? 'must be a list of settings'
+          : given && !(String(key) in given)
+            ? 'is required'
+            : key === 'draft'
+              ? 'must be true or false'
+              : issue.message;
       fail(keyLine(key), 1, `${name} ${message}`);
     }
     return failed();
   }
   const { id, title, summary } = meta.data;
   const aliases = meta.data.aliases ?? [];
-  if (new Set(aliases.map((a) => a.toLowerCase())).size !== aliases.length) fail(keyLine('aliases'), 1, '"aliases" lists the same name twice');
+  if (new Set(aliases.map((a) => a.toLowerCase())).size !== aliases.length)
+    fail(keyLine('aliases'), 1, '"aliases" lists the same name twice');
 
   // The body, with its metadata replaced by as many empty lines, so every position the parser gives is the file's own.
   const body = '\n'.repeat(close + 1) + lines.slice(close + 1).join('\n');
@@ -204,7 +212,8 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
         report(n, 'gives an ID to a heading that does not start a section: only ## headings outside lists and quotes do');
     } else if (n.type === 'html') {
       const value = String(n.value).trim();
-      if (MARKER.test(value) || /^<!--[ \t]*destination\b/.test(value)) report(n, "puts a destination marker away from its section's heading: it must come straight after it");
+      if (MARKER.test(value) || /^<!--[ \t]*destination\b/.test(value))
+        report(n, "puts a destination marker away from its section's heading: it must come straight after it");
       else report(n, 'uses HTML, which Help articles leave out');
     } else if (n.type === 'image' || n.type === 'imageReference') {
       report(n, 'uses an image, which Help articles do not support yet');
@@ -229,10 +238,20 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
   // A section runs from its heading (or the file's start, for the opening) to the next top-level ## heading. Only an
   // ATX heading starts one: an underlined (setext) ## is reported, not followed.
   const starts = blocks.flatMap((n, i) => (n.type === 'heading' && n.depth === 2 ? [i] : []));
-  const spans = [{ heading: null as Node | null, nodes: blocks.slice(0, starts[0] ?? blocks.length), end: starts.length ? from(blocks[starts[0]]) : body.length }];
+  const spans = [
+    {
+      heading: null as Node | null,
+      nodes: blocks.slice(0, starts[0] ?? blocks.length),
+      end: starts.length ? from(blocks[starts[0]]) : body.length
+    }
+  ];
   starts.forEach((s, k) => {
     const next = starts[k + 1];
-    spans.push({ heading: blocks[s], nodes: blocks.slice(s + 1, next ?? blocks.length), end: next === undefined ? body.length : from(blocks[next]) });
+    spans.push({
+      heading: blocks[s],
+      nodes: blocks.slice(s + 1, next ?? blocks.length),
+      end: next === undefined ? body.length : from(blocks[next])
+    });
   });
 
   const sections: HelpSection[] = [];
@@ -251,7 +270,8 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
       if (body[from(n)] !== '#') report(n, `section "${heading}" is underlined: write it as ## ${heading} {#section-id}`);
       else if (written.endsWith('#')) report(n, `section "${heading}" ends with closing #s: end it with its ID, {#section-id}, instead`);
       else if (parts.id === undefined) report(n, `section "${heading}" needs an ID, like ## ${heading} {#${slug(heading)}}`);
-      else if (!HELP_SECTION_ID.test(parts.id)) report(n, `section ID "${parts.id}" must be lowercase words joined by hyphens, like existing-project`);
+      else if (!HELP_SECTION_ID.test(parts.id))
+        report(n, `section ID "${parts.id}" must be lowercase words joined by hyphens, like existing-project`);
       else if (!heading) report(n, `section "${parts.id}" has an ID but no heading text`);
       else if (ids.has(parts.id)) report(n, `section ID "${parts.id}" is already used on line ${ids.get(parts.id)}`);
       else sectionId = parts.id;
@@ -275,11 +295,15 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
     for (const n of content) check(n, true, references);
     const searchText = content.flatMap(plainBlocks).filter(Boolean).join('\n');
     const startAt = lead ? to(span.nodes[lead - 1]) : span.heading ? to(span.heading) : 0;
-    const markdown = body.slice(startAt, span.end).replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+    const markdown = body
+      .slice(startAt, span.end)
+      .replace(/^(?:[ \t]*\n)+/, '')
+      .trimEnd();
 
     if (!searchText) {
       if (span.heading) report(span.heading, `section "${heading}" has no text under its heading`);
-      else if (lead) report(span.nodes[0], 'puts a destination marker before any text: move it under the heading of the section it belongs to');
+      else if (lead)
+        report(span.nodes[0], 'puts a destination marker before any text: move it under the heading of the section it belongs to');
       continue;
     }
     if (!usable) continue;
@@ -296,7 +320,9 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
   }
   if (!problems.length && !sections.length) fail(close + 2, 1, 'has no text after its metadata');
 
-  return problems.length ? failed() : { article: { file, locale: place.locale, id, idLine: keyLine('id'), title, summary, aliases, sections }, draft: false, problems };
+  return problems.length
+    ? failed()
+    : { article: { file, locale: place.locale, id, idLine: keyLine('id'), title, summary, aliases, sections }, draft: false, problems };
 }
 
 /** `importing.wordpress#existing-project` (without `help:`) as its parts, or null when it isn't one. */
@@ -329,7 +355,12 @@ function inline(nodes: Node[]): string {
 
 /** A block's plain text, one entry per paragraph, heading or code block, however deep in lists and quotes. */
 function plainBlocks(n: Node): string[] {
-  if (n.type === 'paragraph' || n.type === 'heading') return [inline(n.children ?? []).replace(/\s+/g, ' ').trim()];
+  if (n.type === 'paragraph' || n.type === 'heading')
+    return [
+      inline(n.children ?? [])
+        .replace(/\s+/g, ' ')
+        .trim()
+    ];
   if (n.type === 'code') return [String(n.value).replace(/\s+/g, ' ').trim()];
   if (n.type === 'html' || n.type === 'thematicBreak') return [];
   return (n.children ?? []).flatMap(plainBlocks);

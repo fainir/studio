@@ -98,7 +98,7 @@ describe('the Help corpus', () => {
     ]);
   });
 
-  it('checks a translation\'s links against English, so one into an untranslated article still works', () => {
+  it("checks a translation's links against English, so one into an untranslated article still works", () => {
     const translated = doc(
       { id: 'history.versions', title: 'الإصدارات', summary: 'العودة.' },
       '## استعادة {#restore}\n\nانظر [الاستيراد](help:importing.wordpress#existing-project) و[قسم مفقود](help:importing.wordpress#missing).'
@@ -109,7 +109,9 @@ describe('the Help corpus', () => {
         { path: 'en/history/versions.md', source: versions },
         { path: 'ar/history/versions.md', source: translated }
       ])
-    ).toEqual(['ar/history/versions.md 9:62 links to help:importing.wordpress#missing, but "importing.wordpress" has no section "missing"']);
+    ).toEqual([
+      'ar/history/versions.md 9:62 links to help:importing.wordpress#missing, but "importing.wordpress" has no section "missing"'
+    ]);
   });
 
   it('falls back to the same English section for anything a locale has not translated, never listing one twice', () => {
@@ -133,9 +135,21 @@ describe('the Help corpus', () => {
       ['importing.wordpress#existing-project', 'ar', 'استيراد موقع ووردبريس', 'الاستيراد إلى هذا المشروع']
     ]);
     expect(new Set(arabic.map((s) => s.ref)).size).toBe(arabic.length);
-    expect(arabic[4]).toMatchObject({ article: 'importing.wordpress', destinations: ['import.wordpress'], text: 'يضيف الاستيراد إلى ما هو موجود.' });
+    expect(arabic[4]).toMatchObject({
+      article: 'importing.wordpress',
+      destinations: ['import.wordpress'],
+      text: 'يضيف الاستيراد إلى ما هو موجود.'
+    });
     // A locale with nothing translated reads English throughout, and English is unchanged by the translation.
-    expect(resolveHelpSections(corpus, 'zh-CN')).toEqual(resolveHelpSections(readHelpCorpus([{ path: 'en/importing/wordpress.md', source: WORDPRESS }, { path: 'en/history/versions.md', source: versions }]), 'en'));
+    expect(resolveHelpSections(corpus, 'zh-CN')).toEqual(
+      resolveHelpSections(
+        readHelpCorpus([
+          { path: 'en/importing/wordpress.md', source: WORDPRESS },
+          { path: 'en/history/versions.md', source: versions }
+        ]),
+        'en'
+      )
+    );
     expect(resolveHelpSections(corpus, 'en').every((s) => s.locale === 'en')).toBe(true);
   });
 

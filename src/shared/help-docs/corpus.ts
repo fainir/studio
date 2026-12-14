@@ -54,7 +54,12 @@ export function readHelpCorpus(files: readonly HelpSourceFile[]): HelpCorpus {
     locales.set(article.locale, byId);
     const first = byId.get(article.id);
     if (first) {
-      problems.push({ file: article.file, line: article.idLine, column: 1, message: `uses the article ID "${article.id}", which ${first.file} already uses` });
+      problems.push({
+        file: article.file,
+        line: article.idLine,
+        column: 1,
+        message: `uses the article ID "${article.id}", which ${first.file} already uses`
+      });
       continue;
     }
     byId.set(article.id, article);
@@ -69,7 +74,12 @@ export function readHelpCorpus(files: readonly HelpSourceFile[]): HelpCorpus {
     for (const article of byId.values()) {
       const english = base.get(article.id);
       if (!english) {
-        problems.push({ file: article.file, line: article.idLine, column: 1, message: `translates "${article.id}", which has no English article` });
+        problems.push({
+          file: article.file,
+          line: article.idLine,
+          column: 1,
+          message: `translates "${article.id}", which has no English article`
+        });
         continue;
       }
       const known = new Set(english.sections.map((s) => s.id));
@@ -79,7 +89,10 @@ export function readHelpCorpus(files: readonly HelpSourceFile[]): HelpCorpus {
           file: article.file,
           line: section.line,
           column: 1,
-          message: section.id === null ? `has opening text that ${english.file} does not` : `has the section "${section.id}", which ${english.file} does not`
+          message:
+            section.id === null
+              ? `has opening text that ${english.file} does not`
+              : `has the section "${section.id}", which ${english.file} does not`
         });
       }
     }
