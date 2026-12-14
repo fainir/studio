@@ -10,6 +10,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { detailPlaces, placeNote, publisherDetailNotes, publishesLocalBusiness, renameDetailKeeps } from '@engine/business-details';
 import { visibleReach } from '@agent/preview-check';
+import { contactLinkDiagnostics } from '@pipeline/validate';
 import { checkEmail, checkTelephone, openingHoursText } from '@shared/site-identity';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
 
@@ -26,6 +27,17 @@ const rows = (node: InstanceNode, prop: string) => node.props[prop] as ListItem[
 const details = (s: ProjectState) => rows(contactSection(s), 'items').map((i) => [i.value, i.link]);
 const footerRows = (s: ProjectState) => rows(footer(s), 'contact').map((i) => [i.label, i.link]);
 const identity = (patch: Record<string, unknown>): EditOperation => ({ type: 'site.update', identity: patch }) as EditOperation;
+
+/** Sets the Contact section's action to a call: its words, and the number it dials. */
+const callAction = (s: ProjectState, label: string, target: string): EditOperation[] => {
+  const owner = { kind: 'page' as const, id: contactPage(s).id };
+  const nodeId = contactSection(s).id;
+  return [
+    { type: 'instance.setProp', owner, nodeId, prop: 'actionLabel', value: label },
+    { type: 'instance.setProp', owner, nodeId, prop: 'actionLink', value: { type: 'tel', target } }
+  ];
+};
+const action = (s: ProjectState) => [contactSection(s).props.actionLabel, contactSection(s).props.actionLink];
 
 const FLORIST = {
   kind: 'LocalBusiness',
@@ -101,20 +113,65 @@ describe('the site’s business details on its pages', () => {
 
   it('moves the number inside a call button’s label with the number it dials (#6075)', () => {
     let s = apply(business(), identity({ telephone: '+49 30/1234567' }));
-    const page = { kind: 'page' as const, id: contactPage(s).id };
-    const action = (st: ProjectState) => [contactSection(st).props.actionLabel, contactSection(st).props.actionLink];
-    const call = (label: string, target: string): EditOperation[] => [
-      { type: 'instance.setProp', owner: page, nodeId: contactSection(s).id, prop: 'actionLabel', value: label },
-      { type: 'instance.setProp', owner: page, nodeId: contactSection(s).id, prop: 'actionLink', value: { type: 'tel', target } }
-    ];
-    s = apply(s, ...call('Call +49 30/1234567', '+49301234567'));
+    s = apply(s, ...callAction(s, 'Call +49 30/1234567', '+49301234567'));
     // Between two numbers of the site's own: the words around the number stay, and the label and link move together.
     s = apply(s, identity({ telephone: '+27 21 555 0150' }));
     expect(action(s)).toEqual(['Call +27 21 555 0150', { type: 'tel', target: '+27215550150' }]);
     // The sample number in a label moves on the first save too.
-    let first = apply(business(), ...call('Call +1 555 0134 today', '+15550134'));
-    first = apply(first, identity({ telephone: '+27 21 555 0199' }));
-    expect(action(first)).toEqual(['Call +27 21 555 0199 today', { type: 'tel', target: '+27215550199' }]);
+    let first = business();
+    first = apply(first, ...callAction(first, 'Call +1 555 0134 today', '+15550134'));
+    first = apply(first, identity({ telephone: '+49 30/1234567' }));
+    expect(action(first)).toEqual(['Call +49 30/1234567 today', { type: 'tel', target: '+49301234567' }]);
+    // The label shows the site's number, and nothing is left for Project health to flag.
+    expect(detailPlaces(first).filter((p) => p.prop === 'actionLabel')).toMatchObject([{ detail: 'telephone', kind: 'text', shows: 'site' }]);
+    expect(contactLinkDiagnostics(s)).toEqual([]);
+    expect(contactLinkDiagnostics(first)).toEqual([]);
+  });
+
+  it('leaves a call button’s words it cannot change on their own, and Project health flags them (#6075)', () => {
+    const start = apply(business(), identity({ telephone: '+49 30/1234567' }));
+    const moved = (label: string, target: string) =>
+      action(apply(apply(start, ...callAction(start, label, target)), identity({ telephone: '+27 21 555 0150' })));
+    // Two numbers in the words, the old one among them: the link follows, the words stay, and the two disagree.
+    const two = 'Call +49 30/1234567 or +49 30/12345678';
+    expect(moved(two, '+49301234567')).toEqual([two, { type: 'tel', target: '+27215550150' }]);
+    // A number of its own in the words: the same.
+    expect(moved('Call +44 20 7946 0018', '+49301234567')).toEqual(['Call +44 20 7946 0018', { type: 'tel', target: '+27215550150' }]);
+    // A destination of its own: neither moves, though the words show the site's old number.
+    expect(moved('Call +49 30/1234567', '+442079460018')).toEqual(['Call +49 30/1234567', { type: 'tel', target: '+442079460018' }]);
+    // Words with no number stay, and are never flagged.
+    expect(moved('Call reception', '+49301234567')).toEqual(['Call reception', { type: 'tel', target: '+27215550150' }]);
+
+    let s = apply(start, ...callAction(start, two, '+49301234567'));
+    s = apply(s, identity({ telephone: '+27 21 555 0150' }));
+    expect(contactLinkDiagnostics(s)).toMatchObject([
+      {
+        severity: 'warning',
+        code: 'CONTACT_LINK_MISMATCH',
+        owner: { kind: 'page', id: contactPage(s).id },
+        nodeId: contactSection(s).id,
+        at: { prop: 'actionLabel' }
+      }
+    ]);
+    expect(contactLinkDiagnostics(s)[0].message).toContain(`says “${two}”, but its link calls +27215550150`);
+    // A Contact details row whose number and link disagree is flagged at its row.
+    const row = rows(contactSection(s), 'items')[1];
+    s = apply(s, {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: contactPage(s).id },
+      nodeId: contactSection(s).id,
+      prop: 'items',
+      itemId: row.id,
+      field: 'link',
+      value: { type: 'tel', target: '+442079460018' }
+    });
+    expect(contactLinkDiagnostics(s).map((d) => d.at)).toEqual([
+      { prop: 'actionLabel' },
+      { prop: 'items', itemId: row.id, field: 'value' }
+    ]);
+    // Words put right clear it.
+    s = apply(s, ...callAction(s, 'Call +27 21 555 0150', '+27215550150'));
+    expect(contactLinkDiagnostics(s).map((d) => d.at)).toEqual([{ prop: 'items', itemId: row.id, field: 'value' }]);
   });
 
   it('keeps what an email link adds after the address, and follows a number however it is written', () => {

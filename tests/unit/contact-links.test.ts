@@ -4,15 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ComponentDefinition, InstanceNode, LinkValue, ListItem, ProjectState, PropSchema } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { contactInText, contactMismatch, followText, joinedLines, sameContact, type Contact } from '@shared/contact-links';
+import { contactInText, contactMismatch, followText, joinedLines, numbersInText, sameContact, type Contact } from '@shared/contact-links';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { itemLinkPairs } from '@engine/tree';
+import { itemLinkPairs, propLinkPairs } from '@engine/tree';
 import { generateProject } from '@generator/index';
 import { describeOps } from '@agent/report';
 import { followStoredLinks, withStoredFields } from '@agent/macros';
 import { ProjectSession } from '../../src/main/project/session';
-import { withManagedContact } from './fixtures/contact-links-designs';
+import { managedDesign, withManagedContact } from './fixtures/contact-links-designs';
+import { prop } from '@catalogue/dsl';
 import { cpuTime } from './cpu-time';
 
 /** The business starter as it ships, its Contact details and footer the release's code components. */
@@ -226,6 +227,47 @@ describe('contact text and links', () => {
   });
 });
 
+describe('numbers among a button’s words (#6075)', () => {
+  const shown = (t: string) => numbersInText(t).map((n) => [t.slice(n.start, n.end), n.contact?.kind === 'tel' ? n.contact.digits : null]);
+
+  it('finds each number with the words around it left out', () => {
+    expect(shown('Call +49 30/1234567')).toEqual([['+49 30/1234567', '+49301234567']]);
+    expect(shown('Call us (+27 21 555 0150).')).toEqual([['+27 21 555 0150', '+27215550150']]);
+    expect(shown('Ring (021) 555-0142, any time')).toEqual([['(021) 555-0142', '0215550142']]);
+    expect(shown('Call 021 555 0142 / 082 555 0199')).toEqual([
+      ['021 555 0142', '0215550142'],
+      ['082 555 0199', '0825550199']
+    ]);
+    expect(shown('Call +49 30/12345678 or +49 30/1234567')).toEqual([
+      ['+49 30/12345678', '+493012345678'],
+      ['+49 30/1234567', '+49301234567']
+    ]);
+    // Too many digits for one number: still a number-like run, which no link can be matched to.
+    expect(shown('Call 021 555 0142 082 555 0199')).toEqual([['021 555 0142 082 555 0199', null]]);
+    // Short codes, rooms and times are words.
+    for (const t of ['Call reception', 'Call room 12', 'Open 9 – 5', 'Dial 911', 'Booking ref A1234567']) expect(shown(t), t).toEqual([]);
+  });
+
+  it('flags a call button whose words show a number it does not dial, with a repair only for one number', () => {
+    expect(contactMismatch('Call +49 30/1234567', tel('+27215550150'))).toEqual({
+      kind: 'tel',
+      shown: 'Call +49 30/1234567',
+      opens: 'tel:+27215550150',
+      repair: tel('+49301234567')
+    });
+    expect(contactMismatch('Call +49 30/12345678 or +49 30/1234567', tel('+27215550150'))).toMatchObject({ repair: null });
+    for (const [text, link] of [
+      ['Call +27 21 555 0150', tel('+27215550150')],
+      ['Call 021 555 0150 today', tel('+27215550150')],
+      ['Call +49 30/12345678 or +49 30/1234567', tel('+49301234567')],
+      ['Call room 12', tel('+27215550150')],
+      // An email link's words are its own to choose.
+      ['Call +49 30/1234567', email('design@kloof.example')]
+    ] as Array<[string, LinkValue]>)
+      expect(contactMismatch(text, link), text).toBeNull();
+  });
+});
+
 describe('contact details keep their link with the visible address or number', () => {
   it('moves an email link that matched the visible address to the edited address, in the export too', () => {
     let s = fresh();
@@ -313,6 +355,32 @@ describe('contact details keep their link with the visible address or number', (
     expect(itemLinkPairs(s.components[details(s).definitionId], 'heading')).toEqual([]);
     const code = Object.values(release().components).find((d) => d.kind === 'code')!;
     expect(itemLinkPairs(code, Object.keys(code.properties).find((k) => code.properties[k].type === 'list') ?? 'links')).toEqual([]);
+  });
+
+  it('pairs a button’s words and destination when both are properties of the design’s own (#6075)', () => {
+    // The release draws Contact details' action as a marked SoLink of its own two properties.
+    const s = release();
+    const shipped = s.components[details(s).definitionId];
+    expect(propLinkPairs(shipped)).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
+    // A managed design's link whose words and destination read the design's own properties.
+    const managed = managedDesign(shipped, (b) =>
+      b.el('root', 'section', { name: 'Section' }, [
+        b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
+        b.link('action', prop('actionLink'), prop('actionLabel'), 'primary', { name: 'Action' })
+      ])
+    );
+    expect(propLinkPairs(managed)).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
+    expect(propLinkPairs(fresh().components[details(s).definitionId])).toEqual([]);
+    const code = (source: string) => ({ ...shipped, source }) as ComponentDefinition;
+    const marked = `<SoLink link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`;
+    expect(propLinkPairs(code(marked))).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
+    // A marker naming another field, a value the markup makes itself, or an href of its own pairs nothing.
+    for (const source of [
+      `<SoLink link={actionLink} data-so-text={so_text?.('heading')}>{actionLabel}</SoLink>`,
+      `{@const actionLabel = 'Call'}${marked}`,
+      `<SoLink href="/x" link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`
+    ])
+      expect(propLinkPairs(code(source)), source).toEqual([]);
   });
 
   it('follows an item patch that names the text but not the link, and says which link moved', () => {

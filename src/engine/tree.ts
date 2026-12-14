@@ -187,6 +187,32 @@ export function itemLinkPairs(def: ComponentDefinition, listProp: string, every 
   return every ? pairs : pairs.filter((p) => pairs.filter((q) => q.link === p.link).length === 1);
 }
 
+/**
+ * The links a design draws whose visible text and destination are two of its own properties (a call button's
+ * `actionLabel` and `actionLink`): `{ text, link }` property names, read as itemLinkPairs reads a list's. A destination
+ * shared by two texts belongs to neither.
+ */
+export function propLinkPairs(def: ComponentDefinition): Array<{ text: string; link: string }> {
+  const shown: Array<{ text: string; link: string }> = [];
+  const own = (b: unknown): string | undefined =>
+    isBinding(b) && '$prop' in b && typeof b.$prop === 'string' && b.field === undefined ? b.$prop : undefined;
+  if (def.tree) {
+    for (const n of Object.values(def.tree.nodes)) {
+      const words = n.kind === 'link' ? own(n.label) : n.kind === 'text' && !n.rich ? own(n.text) : undefined;
+      const to = n.kind === 'link' || n.kind === 'text' ? own(n.link) : undefined;
+      if (words && to) shown.push({ text: words, link: to });
+    }
+  } else if (def.kind === 'code') shown.push(...codeItemLinks(def.source ?? '', PROPS));
+  const found = new Map<string, { text: string; link: string }>();
+  for (const { text, link } of shown) {
+    const t = Object.hasOwn(def.properties, text) ? def.properties[text] : undefined;
+    const l = Object.hasOwn(def.properties, link) ? def.properties[link] : undefined;
+    if (t?.type === 'string' && l?.type === 'link') found.set(`${text}\u0000${link}`, { text, link });
+  }
+  const pairs = [...found.values()];
+  return pairs.filter((p) => pairs.filter((q) => q.link === p.link).length === 1);
+}
+
 /** `name.field` alone: an item's field, as a link's destination or its only content. */
 const ITEM_FIELD = /^\s*([A-Za-z_$][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)\s*$/;
 /** A link's whole content: `{expression}`, or `{@render snippet(expression)}`, which shows that one value its own way. */
@@ -212,6 +238,12 @@ const ITEM_TEXT_HOOK = new RegExp(
   `^\\s*${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\.([A-Za-z][\\w]*)\\1\\s*,\\s*([A-Za-z_$][\\w$]*)\\s*\\.`
 );
 /** The SoLinks of a code source, read once per source. */
+/** A property's own name, alone. */
+const PROP_NAME = /^\s*([A-Za-z_$][\w$]*)\s*$/;
+/** The text hook's call for a property of the design's own: its name, and no item. */
+const PROP_TEXT_HOOK = new RegExp(`^\\s*${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\1\\s*\\)\\s*$`);
+/** Where codeItemLinks keeps the links whose text and destination are the design's own properties, not a list's. */
+const PROPS = '\u0000props';
 const codeLinkCache = new Map<string, CodeItemLink[]>();
 type CodeItemLink = { list: string; text: string; link: string };
 
@@ -264,7 +296,19 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     const to = tag.attrs.get('link');
     const link = to && ITEM_FIELD.exec(to);
     // An href or a click handler of its own decides where the link goes instead.
-    if (!shown || !hook || !link || [...tag.attrs.keys()].some((k) => k === 'href' || /^on(:|[a-z])/i.test(k))) continue;
+    if ([...tag.attrs.keys()].some((k) => k === 'href' || /^on(:|[a-z])/i.test(k))) continue;
+    // `<SoLink data-so-text={so_text?.('actionLabel')} link={actionLink}>{actionLabel}</SoLink>`: two of the design's own
+    // properties, unless the markup makes a value of the same name (`{@const}`, `{#each … as name}`).
+    const word = content && content[1] === undefined ? PROP_NAME.exec(content[3]) : null;
+    const prop = marker && PROP_TEXT_HOOK.exec(marker);
+    const dest = to && PROP_NAME.exec(to);
+    if (word && prop && dest && prop[2] === word[1]) {
+      const made = (name: string) =>
+        new RegExp(`\\{(?:@const\\s+|#each\\b[^}]*\\bas\\s+[^}]*\\b)${name.replace(/\$/g, '\\$')}\\b`).test(source);
+      if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
+      continue;
+    }
+    if (!shown || !hook || !link) continue;
     const [, item, text] = shown;
     // An item made in the markup (`{@const item = …}`) is not the stored one, whatever its ID.
     if (new RegExp(`\\{@const\\s+${item.replace(/\$/g, '\\$')}\\b`).test(source)) continue;

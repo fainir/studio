@@ -70,6 +70,57 @@ function phone(text: string, asDialled = false): Contact | null {
   return KEEPS_ZERO.test(kept) ? { kind: 'tel', digits: kept, alt: dropped } : { kind: 'tel', digits: dropped, alt: kept };
 }
 
+/** A run of text that may be a number: a +, a digit or an opening bracket, then what a number is written with. */
+const NUMBER_RUN = /(?<![\p{L}\p{N}_+])\+?[0-9(][0-9 \u00a0\u2007\u2009\u202f().\-/\u2010\u2011]*/gu;
+
+/** One number in a label's words: where it is (`end` exclusive), as written, and what it dials (null: too long to be one). */
+export interface NumberSpan {
+  start: number;
+  end: number;
+  text: string;
+  contact: Contact | null;
+}
+
+/**
+ * The numbers words show among other words ("Call +49 30/1234567 today"): each run of at least seven digits, without
+ * the spaces, stops and unmatched brackets around it, and two numbers around a slash as two. A run with more digits
+ * than a number has is still listed, with no contact, so words that show it never count as showing one number.
+ */
+export function numbersInText(text: unknown): NumberSpan[] {
+  if (typeof text !== 'string') return [];
+  const out: NumberSpan[] = [];
+  const add = (start: number, raw: string) => {
+    let a = 0;
+    let b = raw.length;
+    // A bracket opened before the number and never closed in it, and whatever trails its last digit, stay words.
+    for (;;) {
+      while (b > a && !/[0-9)]/.test(raw[b - 1])) b--;
+      while (a < b && !/[0-9+(]/.test(raw[a])) a++;
+      const run = raw.slice(a, b);
+      const open = (run.match(/\(/g) ?? []).length;
+      const close = (run.match(/\)/g) ?? []).length;
+      if (close > open && raw[b - 1] === ')') b--;
+      else if (open > close && raw[a] === '(') a++;
+      else break;
+    }
+    const t = raw.slice(a, b);
+    if (digitCount(t) < MIN_DIGITS) return;
+    out.push({ start: start + a, end: start + b, text: t, contact: phone(t) });
+  };
+  for (const m of text.matchAll(NUMBER_RUN)) {
+    if (!listsTwoNumbers(m[0])) {
+      add(m.index, m[0]);
+      continue;
+    }
+    let at = m.index;
+    for (const part of m[0].split('/')) {
+      add(at, part);
+      at += part.length + 1;
+    }
+  }
+  return out;
+}
+
 /** The address or number visible text shows, or null when the text is a label rather than an address or number. */
 export function contactInText(text: unknown): Contact | null {
   if (typeof text !== 'string') return null;
@@ -177,21 +228,31 @@ export function followText(before: unknown, after: unknown, link: unknown): Link
 }
 
 /**
- * Visible text and a link that disagree: both are real addresses or numbers, and not the same one. `opens` is
- * what the link opens as a visitor's browser shows it, and `repair` is the link that would open what the text shows.
+ * Visible text and a link that disagree: both are real addresses or numbers, and not the same one, or a call link's words
+ * show numbers none of which it dials. `opens` is what the link opens as a visitor's browser shows it, and `repair` is
+ * the link that would open what the text shows (null when the words show several numbers, so none can be chosen).
  */
 export function contactMismatch(
   text: unknown,
   link: unknown
-): { kind: Contact['kind']; shown: string; opens: string; repair: LinkValue } | null {
-  const shown = contactInText(text);
+): { kind: Contact['kind']; shown: string; opens: string; repair: LinkValue | null } | null {
   const opens = contactInLink(link);
-  if (!shown || !opens || sameContact(shown, opens) || extendsLink(shown, opens)) return null;
-  const repair = linkTo(shown, link as LinkValue);
+  if (!opens) return null;
+  const opened = opens.kind === 'email' ? `mailto:${opens.address}` : `tel:${opens.digits}`;
+  const shown = contactInText(text);
+  if (shown) {
+    if (sameContact(shown, opens) || extendsLink(shown, opens)) return null;
+    return { kind: shown.kind, shown: String(text).trim(), opens: opened, repair: linkTo(shown, link as LinkValue) };
+  }
+  // A call button's words around a number ("Call +27 21 555 0150"): a mismatch when no number they show is the one the
+  // link dials. Only words showing one number say which the link should dial instead.
+  if (opens.kind !== 'tel') return null;
+  const numbers = numbersInText(text).filter((n): n is NumberSpan & { contact: Contact } => !!n.contact);
+  if (!numbers.length || numbers.some((n) => sameContact(n.contact, opens) || extendsLink(n.contact, opens))) return null;
   return {
-    kind: shown.kind,
+    kind: 'tel',
     shown: String(text).trim(),
-    opens: opens.kind === 'email' ? `mailto:${opens.address}` : `tel:${opens.digits}`,
-    repair
+    opens: opened,
+    repair: numbers.length === 1 ? linkTo(numbers[0].contact, link as LinkValue) : null
   };
 }

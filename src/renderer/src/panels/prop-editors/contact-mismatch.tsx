@@ -7,7 +7,8 @@ import { MOVE_PENDING_MS } from './shared';
 
 /**
  * Visible contact text and a link that open different addresses or numbers: both are shown, with one explicit
- * repair that points the link at what visitors see. Nothing shows for a deliberate label ("Call reception").
+ * repair that points the link at what visitors see (none when the words show several numbers). Nothing shows for a
+ * deliberate label ("Call reception").
  */
 export function ContactMismatch({
   text,
@@ -43,9 +44,11 @@ export function ContactMismatch({
   // What the link opens, as people write it: the address or number, without its mailto: or tel:.
   const opens = m.opens.replace(/^(mailto|tel):/i, '');
   const verb = /^mailto:/i.test(m.opens) ? 'Link emails' : /^tel:/i.test(m.opens) ? 'Link calls' : 'Link opens';
+  const fix = m.repair;
   const repair = () => {
+    if (!fix) return;
     repaired.current = { host: note.current?.parentElement ?? null, at: Date.now() };
-    onRepair(m.repair, action, revision);
+    onRepair(fix, action, revision);
   };
   return (
     <div className="scope-note site contact-mismatch" role="note" ref={note} id={id}>
@@ -60,9 +63,14 @@ export function ContactMismatch({
           <dt>{verb}</dt>
           <dd>{opens}</dd>
         </dl>
-        <button className="btn btn-sm" onClick={repair}>
-          {action}
-        </button>
+        {/* Words that show several numbers name none for the link: the author changes the words or the link. */}
+        {fix ? (
+          <button className="btn btn-sm" onClick={repair}>
+            {action}
+          </button>
+        ) : (
+          <p className="insp-note">Change the text to show one number, or the link to dial one of them.</p>
+        )}
       </div>
     </div>
   );

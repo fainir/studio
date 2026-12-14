@@ -33,12 +33,12 @@ import type {
 import { isBinding } from '@shared/types';
 import { openingHoursText, sitePublisher } from '@shared/site-identity';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
-import { dialString } from '@shared/contact-links';
+import { dialString, numbersInText } from '@shared/contact-links';
 import { siteLanguage } from '@shared/languages';
 import { isFormContract, sendsFormMessages } from '@shared/form-contract';
 import { MAP_PLACE_PROPS, MAX_LAT, coordinateText, isMapContract, parseCoordinate, type MapPlaceProp } from '@shared/map';
 import { formDestinationLookup, type FormDestinationLookup } from './form-destinations';
-import { allTrees, displayName } from './tree';
+import { allTrees, displayName, itemLinkPairs, propLinkPairs } from './tree';
 import { clone } from './install';
 import { DEFAULT_TEXT_MAX } from './values';
 
@@ -136,9 +136,22 @@ const isLink = (v: unknown): v is LinkValue =>
   !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** Whether `value`, a text or a link, shows `detail` as `as`. */
-function shows(detail: BusinessDetail, kind: 'text' | 'link', value: unknown, as: string): boolean {
-  return kind === 'text' ? typeof value === 'string' && says(detail, value, as) : isLink(value) && opens(detail, value, as);
+/**
+ * Where a call button's words show `value` among others ("Call +49 30/1234567"): the one number they show, while the
+ * link beside them (`link`) dials it too (#6075). Null for words that show no number, another one, or more than one,
+ * and for a link that dials anything else: those are the author's, and a mismatch left between them is flagged.
+ */
+function numberIn(text: unknown, link: unknown, value: string): { start: number; end: number } | null {
+  if (typeof text !== 'string' || !isLink(link) || !opens('telephone', link, value)) return null;
+  const numbers = numbersInText(text);
+  return numbers.length === 1 && numbers[0].contact && dials(numbers[0].text) === dials(value) ? numbers[0] : null;
+}
+
+/** Whether `value`, a text or a link, shows `detail` as `as`; a text with a link beside it may show a number among its words. */
+function shows(detail: BusinessDetail, kind: 'text' | 'link', value: unknown, as: string, link?: unknown): boolean {
+  if (kind === 'link') return isLink(value) && opens(detail, value, as);
+  if (typeof value !== 'string') return false;
+  return says(detail, value, as) || (detail === 'telephone' && link !== undefined && !!numberIn(value, link, as));
 }
 
 /** Only an email address and a telephone number have links that open them. */
@@ -182,6 +195,8 @@ interface Spot {
   field?: string;
   kind: 'text' | 'link';
   value: unknown;
+  /** For a text a link shows as its words (a call button's label), the link's value. */
+  link?: unknown;
   /** The most characters it holds. */
   max: number;
   label: string;
@@ -442,15 +457,23 @@ function visitNode(
   const toForm = (prop: string) => !!fed?.has(prop) || routing(def.id, prop);
   // A map's place follows the site's as a whole (see mapWrites), never its address alone.
   const map = isMap(def);
+  // A button's words and its destination, each a property of the design's own or two fields of a list's item.
+  const linkOf = new Map(propLinkPairs(def).map((p) => [p.text, p.link]));
+  const shownAt = (prop: string) => {
+    const schema = def.properties[prop];
+    return Object.hasOwn(node.props, prop) && node.props[prop] !== undefined ? node.props[prop] : schema?.default;
+  };
   for (const [prop, schema] of Object.entries(def.properties)) {
     if (toForm(prop) || (map && (MAP_PLACE_PROPS as readonly string[]).includes(prop))) continue;
     const own = Object.hasOwn(node.props, prop) ? node.props[prop] : undefined;
     if (textOrLink(schema)) {
+      const paired = linkOf.get(prop);
       const next = visit({
         key: prop,
         prop,
         kind: kindOf(schema),
         value: own === undefined ? schema.default : own,
+        ...(paired !== undefined && !toForm(paired) ? { link: shownAt(paired) } : {}),
         max: maxOf(schema),
         label: schema.label
       });
@@ -486,11 +509,13 @@ function visitNode(
           ? (schema.default as ListItem[])
           : null;
       if (!items) continue;
+      const itemLinkOf = new Map(itemLinkPairs(def, prop).map((p) => [p.text, p.link]));
       let copy: ListItem[] | null = null;
       items.forEach((item, i) => {
         if (!isRecord(item)) return;
         for (const [field, f] of Object.entries(schema.fields)) {
           if (!textOrLink(f)) continue;
+          const paired = itemLinkOf.get(field);
           const next = visit({
             key: itemPath(prop, item.id, field),
             prop,
@@ -498,6 +523,9 @@ function visitNode(
             field,
             kind: kindOf(f),
             value: Object.hasOwn(item, field) ? item[field] : f.default,
+            ...(paired !== undefined
+              ? { link: Object.hasOwn(item, paired) ? item[paired] : (schema.fields[paired]?.default as unknown) }
+              : {}),
             max: maxOf(f),
             label: `${schema.label} → ${f.label}`
           });
@@ -540,7 +568,13 @@ interface Plan {
 
 /** What a spot that follows `s` shows next, or undefined when it already does or no link can open it. */
 function nextValue(s: DetailSwap, spot: Spot): unknown {
-  if (spot.kind === 'text') return oneLine(String(spot.value)) === oneLine(s.to) ? undefined : s.to;
+  if (spot.kind === 'text') {
+    const text = String(spot.value);
+    // A number among a button's words: the words around it stay.
+    const at = s.from.some((f) => says(s.detail, text, f)) ? null : s.from.map((f) => numberIn(text, spot.link, f)).find(Boolean);
+    if (at) return text.slice(at.start, at.end) === oneLine(s.to) ? undefined : text.slice(0, at.start) + oneLine(s.to) + text.slice(at.end);
+    return oneLine(text) === oneLine(s.to) ? undefined : s.to;
+  }
   const link = spot.value as LinkValue;
   // An address corrected in case alone is corrected in its links too: a mail host may tell the two apart.
   if (s.detail === 'email' ? link.target.split('?')[0].trim() === s.to : shows(s.detail, 'link', link, s.to)) return undefined;
@@ -602,8 +636,8 @@ function planSwaps(
         for (const s of swaps) {
           if (spot.kind === 'link' && !linkable(s.detail)) continue;
           const k = keepKey(s.detail, spot.key);
-          const follows = s.from.some((f) => shows(s.detail, spot.kind, spot.value, f));
-          const already = shows(s.detail, spot.kind, spot.value, s.to);
+          const follows = s.from.some((f) => shows(s.detail, spot.kind, spot.value, f, spot.link));
+          const already = shows(s.detail, spot.kind, spot.value, s.to, spot.link);
           if (!follows && !already) continue;
           if (kept.delete(k)) {
             // Kept until now: it keeps its value, which differs from the site's from here on unless it still matches.
@@ -754,7 +788,7 @@ export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: 
         if (own(spot)) return undefined;
         for (const s of swaps) {
           if (spot.kind === 'link' && !linkable(s.detail)) continue;
-          if (!s.from.some((f) => shows(s.detail, spot.kind, spot.value, f))) continue;
+          if (!s.from.some((f) => shows(s.detail, spot.kind, spot.value, f, spot.link))) continue;
           const next = nextValue(s, spot);
           if (typeof next === 'string' && next.length > spot.max) tooLong?.add(s.detail);
           return next;
@@ -800,9 +834,9 @@ export function detailPlaces(state: ProjectState, only?: { owner: OwnerRef; node
         for (const detail of BUSINESS_DETAILS) {
           if (spot.kind === 'link' && !linkable(detail)) continue;
           const as =
-            site[detail] && shows(detail, spot.kind, spot.value, site[detail]!)
+            site[detail] && shows(detail, spot.kind, spot.value, site[detail]!, spot.link)
               ? 'site'
-              : shows(detail, spot.kind, spot.value, SAMPLES[detail])
+              : shows(detail, spot.kind, spot.value, SAMPLES[detail], spot.link)
                 ? 'sample'
                 : null;
           if (!as) continue;

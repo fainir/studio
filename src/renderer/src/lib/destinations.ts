@@ -18,6 +18,7 @@ import { TURNSTILE_PROP, formFieldsAsSent, formKeyClashes, formServiceSetup, for
 import { withChoiceSources } from '@shared/form-choice-sources';
 import {
   API_ACTION_STATIC_CODE,
+  CONTACT_LINK_MISMATCH,
   LOCAL_URL_CODE,
   PAYMENT_LINK_CODE,
   SHOPIFY_UNCONNECTED,
@@ -191,7 +192,8 @@ const FIELD_CODES = new Set([
   'IMAGE_UNFILLED',
   HEADER_NOTICE_EXPIRED,
   LOCAL_URL_CODE,
-  PAYMENT_LINK_CODE
+  PAYMENT_LINK_CODE,
+  CONTACT_LINK_MISMATCH
 ]);
 
 /**
