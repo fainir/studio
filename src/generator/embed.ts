@@ -1,9 +1,13 @@
 import { isBinding, type ComponentDefinition, type ProjectState } from '@shared/types';
 import {
+  CALCOM_CODE,
   CALCOM_FRAME_ORIGIN,
-  CALCOM_LINK,
   CALCOM_LOADER,
+  CALCOM_MENTION,
+  CALCOM_NAME,
   CALCOM_RESERVED,
+  CALCOM_SCRIPTS,
+  CALCOM_TOKEN,
   EMBED_ALLOW,
   EMBED_SANDBOX,
   EMBED_SANDBOX_OWN_SITE,
@@ -236,14 +240,23 @@ export const CALCOM_FRAME_ORIGIN = '${CALCOM_FRAME_ORIGIN}';
 const CALCOM_SETTINGS = ['theme', 'layout', 'hideEventTypeDetails'];
 const CALCOM_VALUES = { theme: ['auto', 'light', 'dark'], layout: ['month_view', 'week_view', 'column_view'], hideEventTypeDetails: ['true'] };
 const CALCOM_RESERVED = new Set(${JSON.stringify(CALCOM_RESERVED)});
-const CALCOM_SEGMENT = /^[A-Za-z0-9_.~+-]+$/;
-const CALCOM_LINK = /${CALCOM_LINK.source}/;
-const CALCOM_CODE = /^(?:<!--[\s\S]*?-->\s*)*<div(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/div\s*>\s*(?:<!--[\s\S]*?-->\s*)*<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([^<]*)<\/script\s*>\s*(?:<!--[\s\S]*?-->\s*)*$/i;
-const CALCOM_MENTION = /\bCal\s*(?:\.\s*ns\s*(?:\.\s*[A-Za-z_$][\w$]*|\[[^\]]*\]))?\s*\(|cal\.com\/embed\/embed\.js/;
+const CALCOM_NAME = /${CALCOM_NAME.source}/u;
+const CALCOM_CODE = /${CALCOM_CODE.source}/i;
+const CALCOM_SCRIPTS = /${CALCOM_SCRIPTS.source}/gi;
+const CALCOM_MENTION = /${CALCOM_MENTION.source}/;
 /** The loaders Cal.com's code starts with: compared as text, token for token, and never run. */
 const CALCOM_LOADER = new RegExp(${JSON.stringify(CALCOM_LOADER)});
-const CALCOM_TOKEN = /\s*(?:("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|([A-Za-z_$][\w$]*)|(-?\d+(?:\.\d+)?)|([()[\]{},;:.]))/y;
-const JS_ESCAPES = { n: '\n', t: '\t', r: '\r', '"': '"', "'": "'", '\\': '\\', '/': '/' };
+const CALCOM_TOKEN = /${CALCOM_TOKEN.source}/y;
+const JS_ESCAPES = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '"': '"', "'": "'", '\\': '\\', '/': '/' };
+const calcomName = (name) => CALCOM_NAME.test(name) && name !== '.' && name !== '..';
+function calcomSegment(segment) {
+	if (/%[0-7]/.test(segment)) return false;
+	try {
+		return calcomName(decodeURIComponent(segment));
+	} catch {
+		return false;
+	}
+}
 
 function calcomQuery(search) {
 	const values = new Map();
@@ -266,11 +279,13 @@ function calcomAddress(u) {
 	if (!/(?:^|\.)cal\.com$/.test(u.hostname)) return undefined;
 	if (!CALCOM_HOSTS.includes(u.hostname)) return null;
 	const parts = u.pathname.replace(/^\/|\/$/g, '').split('/');
-	if (parts.length > 1 && parts[parts.length - 1] === 'embed') parts.pop();
 	const team = parts[0] === 'team';
+	// The frame Cal.com's embed makes says so in its query, or has a name too many: an event may be called "embed".
+	const framed = u.searchParams.has('embed') || u.searchParams.has('embedType') || parts.length > (team ? 3 : 2);
+	if (parts.length > 1 && parts[parts.length - 1] === 'embed' && framed) parts.pop();
 	const names = team ? parts.slice(1) : parts;
 	if (names.length < 1 || names.length > 2 || (!team && CALCOM_RESERVED.has(parts[0].toLowerCase()))) return null;
-	if (!names.every((p) => CALCOM_SEGMENT.test(p))) return null;
+	if (!names.every(calcomSegment)) return null;
 	return 'https://app.cal.com/' + parts.join('/') + calcomQuery(u.search);
 }
 
@@ -376,7 +391,7 @@ function calcomAttributes(raw, allowed) {
 /** The booking link Cal.com's code names, with its settings; undefined for its code that can't be read; null for none of its. */
 function calcomSnippet(raw) {
 	const code = raw.trim();
-	if (!code.startsWith('<') || !/<script\b/i.test(code) || !CALCOM_MENTION.test(code)) return null;
+	if (!code.startsWith('<') || ![...code.matchAll(CALCOM_SCRIPTS)].some(([, attrs, body]) => CALCOM_MENTION.test(attrs + body))) return null;
 	const shape = CALCOM_CODE.exec(code);
 	if (!shape) return undefined;
 	const [, box, script, body] = shape;
@@ -411,7 +426,7 @@ function calcomSnippet(raw) {
 			if (settings) calcomSettingsOf(settings, config);
 		} else return undefined;
 	}
-	if (calLink === null || !CALCOM_LINK.test(calLink)) return undefined;
+	if (calLink === null || !calLink.split('/').every(calcomName)) return undefined;
 	for (const [key, value] of ui) {
 		if (value) config.set(key, value);
 		else config.delete(key);
@@ -559,7 +574,7 @@ export function embedFrameSvelte(instrument = false): string {
     : `
 			<!-- Until the page's script runs (or without it) nothing can be framed: the content's name, over the link to it. -->
 			{#if loads && !source.widget}
-				{#key address}
+				{#key calcom ? address : null}
 					<iframe
 						bind:this={frame}
 						src={address}

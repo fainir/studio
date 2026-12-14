@@ -1,5 +1,5 @@
 import { CALCOM_LAYOUTS, CALCOM_THEMES, calcomLink, withCalcomSetting, type CalcomSetting } from '@shared/embed';
-import { useRef } from 'react';
+import { useEffect, useReducer, useRef } from 'react';
 import { Field, SwitchRow } from '../../components/ui';
 import type { PendingEdit } from '../../store';
 import { Section } from './chrome';
@@ -29,22 +29,37 @@ export function CalcomOptions({
   level: number;
   onChange: (url: string, edit?: PendingEdit) => unknown;
 }) {
-  // The address last asked for while its save is on its way, with those it was built through: a second change builds on
-  // it, so a theme chosen and then a switch pressed are both kept. An address from elsewhere is built on as it is.
-  const saving = useRef<{ url: string; through: string[]; count: number } | null>(null);
+  // The address last asked for, with those it was built through, until the project's copy reaches it: the controls show
+  // it, and a second change builds on it, so a theme chosen and then a switch pressed are both kept, and a switch pressed
+  // twice turns back off. A save that fails lets it go, and so does an address from elsewhere, which is shown as it is.
+  const saving = useRef<{ url: string; through: string[] } | null>(null);
+  const [, shown] = useReducer((n: number) => n + 1, 0);
   const src = calcomLink(url);
+  useEffect(() => {
+    if (saving.current && (saving.current.url === src || !src || !saving.current.through.includes(src))) saving.current = null;
+  }, [src]);
   if (!src) return null;
-  const at = new URL(src);
+  const pending = saving.current?.through.includes(src) ? saving.current : null;
+  const at = new URL(pending?.url ?? src);
   const value = (key: CalcomSetting) => at.searchParams.get(key) ?? '';
   const save = async (key: CalcomSetting, next: string) => {
-    const pending = saving.current?.through.includes(src) ? saving.current : null;
-    const changed = withCalcomSetting(pending?.url ?? src, key, next);
-    const flight = { url: changed, through: [...(pending?.through ?? [src]), changed], count: (saving.current?.count ?? 0) + 1 };
+    const building = saving.current?.through.includes(src) ? saving.current : null;
+    const from = building?.url ?? src;
+    const changed = withCalcomSetting(from, key, next);
+    if (changed === from) return;
+    const flight = { url: changed, through: [...(building?.through ?? [src]), changed] };
     saving.current = flight;
+    shown();
+    let saved = false;
     try {
-      return await onChange(changed);
+      const result = await onChange(changed);
+      saved = result !== null && result !== false;
+      return result;
     } finally {
-      if (saving.current && --saving.current.count === 0) saving.current = null;
+      if (!saved && saving.current === flight) {
+        saving.current = null;
+        shown();
+      }
     }
   };
   // A person's or a team's page lists their events: only one event's page has details to leave out.

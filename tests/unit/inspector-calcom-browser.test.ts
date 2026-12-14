@@ -32,7 +32,10 @@ const ENTRY = [
   '};'
 ].join('\n');
 
-/** The preload bridge: every call answers nothing, and each batch of edits sent to the project is recorded. */
+/**
+ * The preload bridge: every call answers nothing, and each batch of edits sent to the project is recorded and answered
+ * as saved, though the project the Inspector shows is never sent back changed.
+ */
 const BRIDGE = `
   window.sent = [];
   const any = (path) => new Proxy(function () {}, {
@@ -40,8 +43,10 @@ const BRIDGE = `
     apply: (_, __, args) => {
       if (path === 'project.apply') {
         window.sent.push({ ...args[0], opts: args[1] });
+        const saved = { ok: true, revision: 1 + window.sent.length, results: [] };
         // Held, as a save on its way is, until the test lets it go.
-        if (window.held) return new Promise((done) => window.held.push(() => done(any(''))));
+        if (window.held) return new Promise((done) => window.held.push(() => done(saved)));
+        return Promise.resolve(saved);
       }
       return any('');
     }
@@ -85,10 +90,11 @@ function project(url: string) {
 }
 
 const LINK = 'https://app.cal.com/harbour/intro';
-/** Cal.com's inline embed code as its Embed dialog gives it, the loader aside (the reader takes the code without it too). */
+/** Cal.com's inline embed code as its Embed dialog gives it. */
 const CODE = `<!-- Cal inline embed code begins -->
 <div style="width:100%;height:100%;overflow:scroll" id="my-cal-inline-intro"></div>
 <script type="text/javascript">
+  (function (C, A, L) { let p = function (a, ar) { a.q.push(ar); }; let d = C.document; C.Cal = C.Cal || function () { let cal = C.Cal; let ar = arguments; if (!cal.loaded) { cal.ns = {}; cal.q = cal.q || []; d.head.appendChild(d.createElement("script")).src = A; cal.loaded = true; } if (ar[0] === L) { const api = function () { p(api, arguments); }; const namespace = ar[1]; api.q = api.q || []; if(typeof namespace === "string"){cal.ns[namespace] = cal.ns[namespace] || api;p(cal.ns[namespace], ar);p(cal, ["initNamespace", namespace]);} else p(cal, ar); return;} p(cal, ar); }; })(window, "https://app.cal.com/embed/embed.js", "init");
 Cal("init", "intro", {origin:"https://cal.com"});
   Cal.ns.intro("inline", {
     elementOrSelector:"#my-cal-inline-intro",
@@ -160,14 +166,21 @@ describe.skipIf(!browserInstalled)('Cal.com’s settings in the Inspector (#5782
     page.evaluate(() => (globalThis as unknown as { held: Array<() => void> }).held.splice(0).forEach((done) => done()));
 
   it('writes the theme and layout chosen into the address, and clears one back to Cal.com’s own', async () => {
+    // The bridge never sends the saved address back: each change builds on the last until the project's copy has it.
     const placed = project(`${LINK}?layout=week_view`);
     await show(placed);
+    const theme = page.getByRole('combobox', { name: 'Theme' });
     const layout = page.getByRole('combobox', { name: 'Layout' });
     expect(await layout.inputValue()).toBe('week_view');
-    await page.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
+    await theme.selectOption('dark');
     await expect.poll(sent).toEqual([set(placed, `${LINK}?theme=dark&layout=week_view`)]);
+    expect(await theme.inputValue()).toBe('dark');
+    await layout.selectOption('column_view');
+    await expect.poll(async () => (await sent()).at(-1)).toEqual(set(placed, `${LINK}?theme=dark&layout=column_view`));
+    expect(await layout.inputValue()).toBe('column_view');
     await layout.selectOption('');
-    await expect.poll(async () => (await sent()).at(-1)).toEqual(set(placed, LINK));
+    await expect.poll(async () => (await sent()).at(-1)).toEqual(set(placed, `${LINK}?theme=dark`));
+    expect(await theme.inputValue()).toBe('dark');
   });
 
   it('writes the event details switch into the address, and offers it only for an event', async () => {
@@ -199,6 +212,24 @@ describe.skipIf(!browserInstalled)('Cal.com’s settings in the Inspector (#5782
       })
       .toBe(2);
     expect((await sent())[1]).toEqual(set(placed, `${LINK}?theme=light&hideEventTypeDetails=true`));
+  });
+
+  it('turns the switch back off when it is pressed twice before the first save is answered', async () => {
+    const placed = project(LINK);
+    await show(placed);
+    await page.evaluate(() => ((globalThis as unknown as { held: unknown[] }).held = []));
+    const details = page.getByRole('switch', { name: 'Hide event details' });
+    await details.click();
+    await expect.poll(() => details.isChecked()).toBe(true);
+    await details.click();
+    await expect.poll(() => details.isChecked()).toBe(false);
+    await expect
+      .poll(async () => {
+        await release();
+        return (await sent()).length;
+      })
+      .toBe(2);
+    expect(await sent()).toEqual([set(placed, `${LINK}?hideEventTypeDetails=true`), set(placed, LINK)]);
   });
 
   it('keeps a cal.com link as the address its frame loads from', async () => {

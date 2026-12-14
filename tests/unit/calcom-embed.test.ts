@@ -97,6 +97,15 @@ const READ: Array<[paste: string, src: string]> = [
   ['https://cal.com/team/harbour/intro', 'https://app.cal.com/team/harbour/intro'],
   ['https://cal.com/team/harbour', 'https://app.cal.com/team/harbour'],
   ['https://cal.com/ada+grace/pairing', 'https://app.cal.com/ada+grace/pairing'],
+  // Cal.com keeps letters of every script in its names, escaped in an address as the browser writes them.
+  ['https://cal.com/harbour/相談', 'https://app.cal.com/harbour/%E7%9B%B8%E8%AB%87'],
+  ['https://cal.com/harbour/%E7%9B%B8%E8%AB%87', 'https://app.cal.com/harbour/%E7%9B%B8%E8%AB%87'],
+  [code({ calLink: 'harbour/相談' }), 'https://app.cal.com/harbour/%E7%9B%B8%E8%AB%87?layout=month_view'],
+  // An event may be called "embed": only an address that says it is Cal.com's frame, or has a name too many, is one.
+  ['https://cal.com/harbour/embed', 'https://app.cal.com/harbour/embed'],
+  [code({ ns: 'embed', calLink: 'harbour/embed' }), 'https://app.cal.com/harbour/embed?layout=month_view'],
+  ['https://app.cal.com/harbour/embed/embed?embed=embed&embedType=inline', 'https://app.cal.com/harbour/embed'],
+  ['https://app.cal.com/harbour/embed?embed=&embedType=inline', 'https://app.cal.com/harbour'],
   // The frame Cal.com's embed makes is the booking page it shows, its embed's own settings dropped.
   ['https://app.cal.com/harbour/intro/embed?embed=30min&embedType=inline&layout=week_view', `${LINK}?layout=week_view`],
   [`<iframe src="${LINK}/embed?embed=&amp;theme=dark" width="100%"></iframe>`, `${LINK}?theme=dark`],
@@ -119,6 +128,8 @@ const READ: Array<[paste: string, src: string]> = [
   [code({ ns: '', config: { layout: 'column_view' }, ui: {}, origin: 'https://app.cal.com' }), `${LINK}?layout=column_view`],
   [code({ loader: OLD_LOADER, calLink: 'team/harbour/intro' }), 'https://app.cal.com/team/harbour/intro?layout=month_view'],
   [code({ loader: LOADER('https://cal.com/embed/embed.js') }), `${LINK}?layout=month_view`],
+  // Any value JSON.stringify writes: exponents, and the escapes it uses.
+  [code({ config: { theme: 'dark', step: 1e-7, note: 'a\bb\fc' } }), `${LINK}?theme=dark&layout=month_view`],
   // The inspector's field turns a pasted line break into a space.
   [code().replace(/\n/g, ' '), `${LINK}?layout=month_view`],
   // Cal.com's code with no loader still names its booking page.
@@ -163,6 +174,8 @@ const HOSTILE = [
   code().replace('<script type="text/javascript">', '<script type="text/javascript" src="https://evil.example/x.js">'),
   code().replace('<script type="text/javascript">', '<script type="module">'),
   code().replace('</script>', '</script><script src="https://evil.example/x.js"></script>'),
+  `<!-- x --><script>alert(1)</script><!-- y -->${code()}`,
+  code({ loader: LOADER().replace('let p', 'letp') }),
   code().replace('"month_view"}', '"month_view","x":"</script><img src=x onerror=alert(1)>"}')
 ];
 
@@ -179,6 +192,17 @@ const REFUSED = [
   'https://help.cal.com/embedding',
   'https://acme.cal.com/harbour/intro',
   'http://cal.com/harbour/intro',
+  // Cal.com's own pages, beside its booking links.
+  'https://app.cal.com/events',
+  'https://app.cal.com/links',
+  'https://app.cal.com/onboarding/getting-started',
+  'https://app.cal.com/booking-successful/abcdefghijkl',
+  'https://app.cal.com/cancel/abcdefghijkl',
+  // "+" joins two people's names, and nothing else.
+  'https://cal.com/+/intro',
+  'https://cal.com/ada++grace',
+  'https://cal.com/ada+/intro',
+  code({ calLink: '+/intro' }),
   code({ calLink: '../login' }),
   code({ calLink: 'harbour/./intro' }),
   code({ calLink: 'harbour/intro?preload=true' }),
@@ -225,6 +249,20 @@ describe('Cal.com in both embed readers', () => {
     expect(checkEmbedUrl(paste)).toEqual({ status: 'unsupported', message: expect.stringContaining('Paste your booking link instead') });
   });
 
+  it('read a long run of comments in one pass', () => {
+    const paste = `${'<!-- x -->'.repeat(400)}<div id="cal"></div><script>Cal("init")`;
+    const started = performance.now();
+    expect(checkEmbedUrl(paste).status).toBe('unsupported');
+    expect(site.parseEmbedUrl(paste)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it('take only a script for Cal.com’s, never a mention of it in the text', () => {
+    const paste = '<div>Example: Cal("init")</div><script src="https://widgets.example/calendar.js"></script>';
+    expect(parseEmbedUrl(paste)?.widget?.hosts).toEqual(['widgets.example']);
+    expect(parseEmbedUrl(paste)?.host).not.toBe('app.cal.com');
+  });
+
   it('leave the ban on a widget’s own script as it was', () => {
     // Read as a widget, Cal.com's code is still refused: only its booking page is ever shown.
     expect(parseWidget(code())).toHaveProperty('error');
@@ -250,6 +288,7 @@ describe('Cal.com in both embed readers', () => {
       `${LINK}/embed?embed=so-embed&theme=dark&layout=week_view&hideEventTypeDetails=true&embedType=inline`
     );
     expect(at('https://app.cal.com/team/harbour')).toBe('https://app.cal.com/team/harbour/embed?embed=so-embed&embedType=inline');
+    expect(at('https://app.cal.com/harbour/embed')).toBe('https://app.cal.com/harbour/embed/embed?embed=so-embed&embedType=inline');
     expect(site.calcomUi(LINK)).toEqual({});
     expect(site.calcomUi(`${LINK}?theme=auto&layout=column_view&hideEventTypeDetails=true`)).toEqual({
       theme: 'auto',
@@ -265,7 +304,8 @@ describe('Cal.com in both embed readers', () => {
   it('answer only its own frame’s ready, from app.cal.com, with Cal.com’s fixed reply', () => {
     const frame = embedFrameSvelte(false);
     expect(() => compile(frame, { generate: 'client', filename: EMBED_FRAME_FILE })).not.toThrow();
-    expect(frame).toContain('{#key address}');
+    // A new Cal.com address is a new frame, which says it is ready again; any other frame keeps its page.
+    expect(frame).toContain('{#key calcom ? address : null}');
     expect(frame).toContain("name={calcom ? 'cal-embed=so-embed' : undefined}");
     expect(frame).toContain('event.origin !== CALCOM_FRAME_ORIGIN || event.source !== into.contentWindow');
     expect(frame).toContain("data.type !== '__iframeReady'");
@@ -314,6 +354,7 @@ describe('the settings written into a Cal.com link', () => {
   it('never write a value Cal.com doesn’t know', () => {
     expect(withCalcomSetting(LINK, 'theme', 'purple')).toBe(LINK);
     expect(withCalcomSetting(`${LINK}?layout=week_view`, 'hideEventTypeDetails', '1')).toBe(`${LINK}?layout=week_view`);
+    expect(withCalcomSetting(`${LINK}?theme=dark`, 'theme', 'purple')).toBe(`${LINK}?theme=dark`);
   });
 
   it('are offered for Cal.com alone', () => {

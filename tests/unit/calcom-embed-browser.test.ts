@@ -18,9 +18,14 @@ const ORIGIN = 'https://site.test';
 const GEN = '\0gen:';
 const LINK = 'https://app.cal.com/harbour/intro';
 
-/** Cal.com's booking page, as far as the handshake goes: it says it is ready, and shows itself once answered. */
+/**
+ * Cal.com's booking page, as far as the handshake goes: it says it is ready, and shows itself once answered. Before
+ * that it sends what the frame must not answer: a message of another kind, and one that isn't Cal.com's.
+ */
 const CALCOM_PAGE = `<!doctype html><html><body style="visibility:hidden"><button>Pick a time</button><script>
 	window.got = [];
+	parent.postMessage({ originator: 'CAL', type: '__routeChanged', namespace: 'so-embed', fullType: 'CAL:so-embed:__routeChanged', data: {} }, '*');
+	parent.postMessage({ originator: 'OTHER', type: '__iframeReady', namespace: 'so-embed', data: {} }, '*');
 	window.addEventListener('message', (e) => {
 		if (!e.data || e.data.originator !== 'CAL') return;
 		window.got.push(e.data.arg === undefined ? e.data.method : e.data.method + ' ' + JSON.stringify(e.data.arg));
@@ -125,8 +130,10 @@ describe.skipIf(!browserInstalled)('a Cal.com booking embed in a browser (#5782)
 
   /** The Cal.com frames on the page, in order. */
   const calcom = (page: Page): Frame[] => page.frames().filter((f) => f.url().startsWith('https://app.cal.com/'));
-  const got = (frame: Frame) => frame.evaluate(() => (window as unknown as { got: string[] }).got);
-  const shown = (frame: Frame) => frame.evaluate(() => document.body.style.visibility);
+  const got = (frame: Frame) => frame.evaluate<unknown[]>('window.got');
+  const shown = (frame: Frame) => frame.evaluate<string>('document.body.style.visibility');
+  /** Long enough for any reply already sent to arrive. */
+  const settle = (page: Page) => page.evaluate('new Promise((r) => setTimeout(r, 200))');
 
   it('frames the booking page as Cal.com’s embed does, and answers it once with the settings it takes', async () => {
     const { page } = await open([
@@ -168,7 +175,7 @@ describe.skipIf(!browserInstalled)('a Cal.com booking embed in a browser (#5782)
       await expect.poll(() => got(second)).toEqual(['parentKnowsIframeReady', 'ui {"theme":"light"}']);
       const other = page.frames().find((f) => f.url().startsWith('https://impostor.test/'))!;
       // Wait out any reply in flight: none comes.
-      await page.evaluate('new Promise((r) => setTimeout(r, 200))');
+      await settle(page);
       expect(await got(other)).toEqual([]);
       expect(await got(first)).toEqual(['parentKnowsIframeReady']);
     } finally {
@@ -181,18 +188,48 @@ describe.skipIf(!browserInstalled)('a Cal.com booking embed in a browser (#5782)
     try {
       await expect.poll(() => calcom(page).length).toBe(1);
       await expect.poll(() => got(calcom(page)[0])).toEqual(['parentKnowsIframeReady']);
-      await calcom(page)[0].evaluate(() => location.reload());
-      await expect.poll(() => got(calcom(page)[0]).catch(() => null)).toEqual(['parentKnowsIframeReady']);
+      // The page loaded again is a new document, answered once of its own.
+      await calcom(page)[0].evaluate('window.old = true; location.reload()');
+      await expect
+        .poll(() =>
+          calcom(page)[0]
+            .evaluate<unknown>('window.old === undefined && window.got')
+            .catch(() => null)
+        )
+        .toEqual(['parentKnowsIframeReady']);
       const before = await page.locator('iframe').elementHandle();
       await page.evaluate(`window.setProps(0, { url: '${LINK}?hideEventTypeDetails=true' })`);
       await expect
         .poll(() => page.locator('iframe').getAttribute('src'))
         .toBe(`${LINK}/embed?embed=so-embed&hideEventTypeDetails=true&embedType=inline`);
-      expect(await before!.evaluate((el) => el.isConnected)).toBe(false);
+      expect(await before!.evaluate((el) => (el as unknown as { isConnected: boolean }).isConnected)).toBe(false);
       await expect
         .poll(() => got(calcom(page)[0]).catch(() => null))
         .toEqual(['parentKnowsIframeReady', 'ui {"hideEventTypeDetails":true}']);
       expect(await page.locator('iframe').count()).toBe(1);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('answers nothing once the frame has gone to another site', async () => {
+    const { page } = await open([{ url: `${LINK}?theme=dark`, title: 'Book', clickToLoad: false }]);
+    try {
+      await expect.poll(() => calcom(page).length).toBe(1);
+      await expect.poll(() => got(calcom(page)[0])).toEqual(['parentKnowsIframeReady', 'ui {"theme":"dark"}']);
+      // The same frame, now another site's page, says it is Cal.com's: it is not from app.cal.com, so it gets nothing.
+      await calcom(page)[0].evaluate(`location.href = 'https://impostor.test/'`);
+      const other = () => page.frames().find((f) => f.url().startsWith('https://impostor.test/'));
+      await expect
+        .poll(
+          () =>
+            other()
+              ?.evaluate<unknown[]>('window.got')
+              .catch(() => null) ?? null
+        )
+        .toEqual([]);
+      await settle(page);
+      expect(await other()!.evaluate<unknown[]>('window.got')).toEqual([]);
     } finally {
       await page.close();
     }
