@@ -378,6 +378,8 @@ const SPECIMEN_WIDTHS = [
   { label: 'Phone', width: FLUID_MIN_WIDTH },
   { label: 'Desktop', width: FLUID_MAX_WIDTH }
 ] as const;
+/** A size drawn small enough for the dock and in the same order as the real ones: body text reads at 13px, the biggest display near 36px. */
+const specimenPx = (px: number) => Math.round(13 * Math.pow(Math.max(px, 1) / 16, 0.55) * 2) / 2;
 
 /**
  * How much smaller the type sample draws its lines than the site does: the same for every scale and both widths, so a
