@@ -46,12 +46,12 @@ export function lostFiles(rows: PostImportMissing[]): LostFile[] {
 export function lostFilesAdvice(added: number, refused: number): string {
   if (!refused)
     return added === 1
-      ? 'To keep the file on the new site, add it to Assets and link to it there.'
-      : 'To keep a file on the new site, add it to Assets and link to it there.';
+      ? 'To keep the file on the new site, add a usable copy of it to Assets and link to it there.'
+      : 'To keep a file on the new site, add a usable copy of it to Assets and link to it there.';
   const elsewhere = (one: boolean) =>
     `to keep offering ${one ? 'it' : 'them'}, host ${one ? 'it' : 'them'} somewhere else and link to ${one ? 'it' : 'them'} there, or remove the links.`;
   if (!added) return `Assets can’t take ${refused === 1 ? 'this file' : 'these files'}: ${elsewhere(refused === 1)}`;
-  return `To keep a file on the new site, add it to Assets and link to it there. Assets can’t take ${
+  return `To keep a file on the new site, add a usable copy of it to Assets and link to it there. Assets can’t take ${
     refused === 1 ? 'the one' : 'those'
   } marked “Not for Assets”: ${elsewhere(refused === 1)}`;
 }

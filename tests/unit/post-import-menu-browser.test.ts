@@ -218,7 +218,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     expect(said).toContain('1 linked file not imported');
     expect(said).toContain('In “Archive files” and “The signal room”');
     expect(said).toContain('Assets can’t take this file');
-    expect(said).not.toContain('add it to Assets');
+    expect(said).not.toContain('to Assets and link');
     expect(await page.getByTestId('post-import-file-lost').count()).toBe(1);
   });
 

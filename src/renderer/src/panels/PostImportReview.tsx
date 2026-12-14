@@ -1134,8 +1134,8 @@ export function PostImportReviewModal({
   const missing = chosen.missing.filter((m) => !m.file);
   // The files the posts link to that are not imported (#3876): their links go to the old site's addresses.
   const filesLeft = lostFiles(chosen.missing);
-  // A row for each place linking one, for the words about the links.
-  const fileLinks = filesLeft.reduce((sum, f) => sum + f.posts.length, 0);
+  // A row for each place linking one, for the words about the links: two pages may share a title.
+  const fileLinks = chosen.missing.filter((m) => m.file).length;
   // The rows are the places a picture goes; every total counts each picture once (#3647).
   const lostCount = chosen.missingCount;
   const fileLostCount = chosen.missingFileCount ?? 0;

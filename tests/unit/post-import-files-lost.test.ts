@@ -25,9 +25,9 @@ describe('the files a posts import leaves out (#6194)', () => {
   });
 
   it('sends only a file Assets takes to Assets', () => {
-    expect(lostFilesAdvice(1, 0)).toContain('add it to Assets');
+    expect(lostFilesAdvice(1, 0)).toContain('to Assets');
     expect(lostFilesAdvice(0, 1)).toMatch(/^Assets can’t take this file.*host it somewhere else/);
-    expect(lostFilesAdvice(0, 1)).not.toContain('add it to Assets');
-    expect(lostFilesAdvice(2, 1)).toMatch(/add it to Assets.*the one marked “Not for Assets”/);
+    expect(lostFilesAdvice(0, 1)).not.toContain('to Assets');
+    expect(lostFilesAdvice(2, 1)).toMatch(/to Assets.*the one marked “Not for Assets”/);
   });
 });
