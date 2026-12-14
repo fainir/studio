@@ -20,7 +20,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Tooltip, TooltipProvider, TOOLTIP_DELAY, TOOLTIP_HANDOFF, pointerInFrame, untruncated } from ${renderer('components/Tooltip')};`,
-  `import { useMenu } from ${renderer('components/ui')};`,
+  `import { Modal, useMenu } from ${renderer('components/ui')};`,
   `import { setState } from ${renderer('store')};`,
   'window.clicks = [];',
   // The preview's report of a hover on its page (canvas/useBridgeMessages).
@@ -50,6 +50,16 @@ const ENTRY = [
   '  const text = long ? "A long choice that is cut" : "Fits";',
   '  return h(Tooltip, { label: text, clipped: true }, h("span", { id: "swap", tabIndex: 0, onKeyDown: (e) => { if (e.key === "ArrowDown") { e.preventDefault(); setLong(false); } }, style: { display: "inline-block", width: "40px", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, text));',
   '}',
+  // A surface that a keyboard command puts out of sight, takes away, or opens a dialog over, under a still pointer (#6037).
+  'function Surface() {',
+  '  const [view, setView] = useState("shown");',
+  '  const [dialog, setDialog] = useState(false);',
+  '  window.setSurface = (next) => flushSync(() => setView(next));',
+  '  window.setDialog = (on) => flushSync(() => setDialog(on));',
+  '  return h("div", { style: { position: "fixed", right: "200px", top: "10px" } },',
+  '    h("div", { hidden: view === "hidden" }, h(Tooltip, { label: "Close Content" }, view === "gone" ? h("span") : button("leave", "Close Content"))),',
+  '    dialog && h(Modal, { title: "Commands", onClose: () => setDialog(false) }, h(Tooltip, { label: "Clear search" }, button("clear", "Clear search")), button("after", "After")));',
+  '}',
   'function Fixture() {',
   '  const menu = useMenu();',
   '  return h("div", { id: "scroller", style: { height: "100vh", overflow: "auto" } },',
@@ -65,6 +75,7 @@ const ENTRY = [
   '      h(Tooltip, { state: undefined }, button("quiet", "Quiet")),',
   '      h(Tooltip, { label: "Silent", silent: true }, button("silent", "Silent")),',
   '      h(Flip),',
+  '      h(Surface),',
   '      h(Seam),',
   // A row that acts when pressed, with a tooltip over some of its text (History's rows).
   '      h("div", { id: "row", onClick: () => window.clicks.push("row") }, h(Tooltip, { label: "Full name of the row" }, h("span", { id: "row-text" }, "Full na…"))),',
@@ -171,6 +182,8 @@ type Win = {
   unmount: () => void;
   setAskAi: (binding: string) => void;
   setSilent: (on: boolean) => void;
+  setSurface: (view: 'shown' | 'hidden' | 'gone') => void;
+  setDialog: (on: boolean) => void;
   active: () => { id: string; visible: boolean };
   scrollPane: (id: string) => Promise<void>;
   keyLook: () => { border: string; font: string };
@@ -964,5 +977,68 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await page.mouse.move(600, 500, { steps: 6 });
     await wait(times.delay * 3);
     expect(await tipText()).toBe('Beta');
+  });
+
+  const setSurface = (view: 'shown' | 'hidden' | 'gone') => page.evaluate((v) => (globalThis as never as Win).setSurface(v), view);
+  const setDialog = (on: boolean) => page.evaluate((v) => (globalThis as never as Win).setDialog(v), on);
+  /** Keyboard focus on the surface's control, from the one before it. */
+  const tabToLeave = async () => {
+    await page.locator('#flip').focus();
+    await page.keyboard.press('Tab');
+    expect(await activeId()).toBe('leave');
+  };
+
+  it.each(['hover', 'keyboard'] as const)('closes when a dialog opens over its control, shown by %s', async (by) => {
+    if (by === 'hover') await hover('leave');
+    else await tabToLeave();
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Close Content');
+    await setDialog(true);
+    expect(await tip().count()).toBe(0);
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
+    // The dialog's own controls keep theirs.
+    await page.locator('#after').focus();
+    await page.keyboard.press('Shift+Tab');
+    expect(await activeId()).toBe('clear');
+    expect(await tipText()).toBe('Clear search');
+  });
+
+  it('shows nothing over a dialog that opens during the hover delay', async () => {
+    await hover('leave');
+    await wait(times.delay - 100);
+    await setDialog(true);
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
+    // Called off, not turned away as it opened: the next control still waits its own delay.
+    await setDialog(false);
+    await rest();
+    await hover('alpha');
+    await wait(times.delay - 50);
+    expect(await tip().count()).toBe(0);
+    await wait(100);
+    expect(await tipText()).toBe('Alpha');
+  });
+
+  it.each([
+    ['hidden', 'hover'],
+    ['hidden', 'keyboard'],
+    ['gone', 'hover'],
+    ['gone', 'keyboard']
+  ] as const)('closes when its control is %s under a still pointer, shown by %s', async (view, by) => {
+    if (by === 'hover') await hover('leave');
+    else await tabToLeave();
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Close Content');
+    await setSurface(view);
+    expect(await tip().count()).toBe(0);
+    // Back on screen, it does not bring its tooltip back by itself.
+    await page.mouse.move(5, 5);
+    await setSurface('shown');
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
+    await hover('alpha');
+    await wait(times.delay - 50);
+    expect(await tip().count()).toBe(0);
   });
 });

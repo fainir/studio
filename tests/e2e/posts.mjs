@@ -186,14 +186,25 @@ assert.equal(await homeNodes(), homeBefore, 'Home still keeps its sections');
 await win.locator(`.posts-panel [data-post="${entryId}"]`).click();
 await body.waitFor();
 // Home chosen in the command menu puts the writer away and opens Home where the author left it: the section, still selected.
+// By keyboard alone, the pointer still over Close Content: its tooltip goes as the menu opens, and stays gone (#6037).
+const contentTip = win.locator('.tip', { hasText: 'Close Content' });
+await win.locator('.post-writer-holder').getByRole('button', { name: 'Close Content' }).hover();
+await contentTip.waitFor();
 await win.keyboard.press(`${MOD}+K`);
 await win.locator('.cmdk').waitFor();
+await contentTip.waitFor({ state: 'detached' });
 await win.keyboard.type(home.title);
 await win
-  .locator('.cmdk [role="option"]', { hasText: `Go to ${home.title}` })
+  .locator('.cmdk [role="option"][aria-selected="true"]', { hasText: `Go to ${home.title}` })
   .first()
-  .click();
+  .waitFor();
+await win.keyboard.press('Enter');
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), false, 'the writer goes away'));
+await win.keyboard.press(`${MOD}+K`);
+await win.locator('.cmdk').waitFor();
+assert.equal(await contentTip.count(), 0, 'no tooltip is left of the writer');
+await win.keyboard.press('Escape');
+await win.locator('.cmdk').waitFor({ state: 'detached' });
 await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'Home opens at the section still selected'));
 assert.equal(await dockShown(), true, 'the right panel steps back in with Home (#2899)');
 assert.equal(await placeShown.innerText(), home.title, 'and the toolbar names Home');
