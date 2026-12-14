@@ -917,7 +917,9 @@ export async function wordpressSource(
             rich: (h: string) => {
               if (/<img\b|\[gallery\b|\bdata-fn\b|<!--\s*wp:footnotes\b/i.test(h)) return null;
               const aside = emptyReport();
-              const text = htmlToRichText(wordpressHtml(h, aside, undefined, true), { ...written, wordpress: { footnotes: [] } }, aside);
+              // Its headings' IDs stay behind: a section's own words never carry one (#5967).
+              const { headingIds: _ids, ...plain } = written;
+              const text = htmlToRichText(wordpressHtml(h, aside, undefined, true), { ...plain, wordpress: { footnotes: [] } }, aside);
               // A player, a frame or a form it can't bring goes there too, which says so; a shortcode removed is named here.
               if (aside.embeds.length || aside.forms || text.some((b) => 'assetId' in b)) return null;
               for (const n of aside.shortcodes)

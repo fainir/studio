@@ -1814,7 +1814,9 @@ export function planPostImport(
   // The sections of the pages the import brings that a link can go to (#5967), by the page's ID. A link to one of
   // their sections was read before those were known: it keeps the section where its page has it, and otherwise opens
   // the page at the top, which is named.
-  const sectionsOf = plannedSections(state, sourcePages, pageTexts, pageIds, pagesHere, headingMax !== null);
+  // Home or a starter's page whose sections the import takes the place of is as a new page is, its IDs free for the import's.
+  const cleared = new Set([...(intoHome && homeReplaced ? [intoHome.key] : []), ...replacing.keys()]);
+  const sectionsOf = plannedSections(state, sourcePages, pageTexts, pageIds, pagesHere, cleared, headingMax !== null);
   for (const t of pageTexts) {
     const notes = linkNotes();
     const settle = (link: LinkValue) => settledSection(link, sectionsOf.get(link.target), notes);
@@ -3577,30 +3579,37 @@ function plannedSections(
   texts: Array<{ sections: RichText[]; twice: ReadonlySet<string> }>,
   ids: ReadonlyMap<string, string>,
   here: ReadonlySet<string>,
+  cleared: ReadonlySet<string>,
   headed: boolean
 ): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   const def = catalogueComponent(state, PAGE_TEXT_SECTION);
   const anchored = headed && !!def && anchorCapable(state, state.components[def.id] ?? def);
   let fresh: Set<string> | undefined;
-  /** What a new page has already: its layout's IDs, and the shared header's and footer's in every language. */
+  const anchorsOf = (t: { nodes: Record<string, { anchor?: string }> } | undefined) =>
+    Object.values(t?.nodes ?? {}).flatMap((n) => (n.anchor ? [n.anchor] : []));
+  /**
+   * What a new page has already: its layout's IDs, the shared header's and footer's in every language, and those of
+   * the introduction the theme gives it.
+   */
   const newPage = () =>
     (fresh ??= new Set([
       ...RESERVED_ANCHORS,
       ...newPageIds(state),
-      ...[state.site.shell.header, state.site.shell.footer].flatMap((t) =>
-        Object.values(t.nodes).flatMap((n) => (n.anchor ? [n.anchor] : []))
-      )
+      ...anchorsOf(state.site.shell.header),
+      ...anchorsOf(state.site.shell.footer),
+      ...anchorsOf(siteTheme(state).pageLayouts?.find((l) => l.id === 'intro')?.tree)
     ]));
   pages.forEach((p, i) => {
     const t = texts[i];
     const pageId = ids.get(p.key);
     const kept = new Set<string>();
     if (anchored && pageId && !here.has(p.key)) {
-      // Home or a starter's page keeps nothing that uses an ID, its sections the import takes the place of included.
-      const taken = Object.hasOwn(state.pages, pageId)
-        ? new Set([...pageIds(state, pageId, undefined, true), ...anchorsInUse(state, { kind: 'page', id: pageId })])
-        : newPage();
+      // Home, below the sections it keeps, has their IDs too.
+      const taken =
+        Object.hasOwn(state.pages, pageId) && !cleared.has(p.key)
+          ? new Set([...pageIds(state, pageId, undefined, true), ...anchorsInUse(state, { kind: 'page', id: pageId })])
+          : newPage();
       for (const section of t.sections) {
         const id = !isGallerySection(section) && section[0] ? headingId(section[0]) : undefined;
         if (id && SECTION_ANCHOR_RE.test(id) && !t.twice.has(id) && !taken.has(id)) kept.add(id);

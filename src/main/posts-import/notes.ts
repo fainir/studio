@@ -167,7 +167,14 @@ export function importedPageLink(
 ): LinkValue {
   if (query) notes.add(href, `goes to its page without “${shownHref(query)}”: only a link to an imported post keeps a query.`);
   const link: LinkValue = { type: 'page', target: `${PAGE_LINK_PREFIX}${page}`, ...(newTab ? { newTab: true } : {}) };
-  if (later && SECTION_ID_RE.test(section.slice(1))) return { ...link, anchor: section.slice(1), href } as SectionLink;
+  // As a browser reads it: `#%70laces` goes to `places`.
+  let id = section.slice(1);
+  try {
+    id = decodeURIComponent(id);
+  } catch {
+    // Read as written.
+  }
+  if (later && SECTION_ID_RE.test(id)) return { ...link, anchor: id, href } as SectionLink;
   if (section) notes.add(href, atTop(section));
   return link;
 }

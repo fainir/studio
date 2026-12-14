@@ -93,6 +93,33 @@ describe('the HTML reader', () => {
     ]);
   });
 
+  it('keeps a section heading’s own ID only when asked, and only where it names that heading alone (#5967)', () => {
+    const html =
+      '<h2 id="fees">Course prices</h2><h1 id="intro">Welcome</h1><h3 id="small">Small</h3><h2 id="gone"></h2>' +
+      '<p id="deposit">Terms.</p><h2 id="deposit">Deposit</h2><h2 id="map">Our <img src="https://x.test/pin.jpg" alt=""> map</h2>';
+    const wordpress = { footnotes: [] };
+    const read = (extra: Partial<ReadHtmlOptions>) =>
+      htmlToRichText(html, opts({ wordpress, ...extra })).map((b) => [
+        b.type,
+        'spans' in b ? richTextToPlain([b]) : '',
+        'id' in b ? b.id : null
+      ]);
+    expect(read({ headingIds: true })).toEqual([
+      ['h2', 'Course prices', 'fees'],
+      ['h2', 'Welcome', 'intro'],
+      // An h3 heads no section, and an ID a paragraph has too names neither.
+      ['h3', 'Small', null],
+      ['p', 'Terms.', null],
+      ['h2', 'Deposit', null],
+      // A picture parts the heading: its first block alone keeps the ID.
+      ['h2', 'Our', 'map'],
+      ['image', '', null],
+      ['h2', 'map', null]
+    ]);
+    // Not asked: no heading keeps one, as an entry's text never does.
+    expect(read({}).some(([, , id]) => id !== null)).toBe(false);
+  });
+
   it('reads a quote as one block, its paragraphs and attribution on lines of their own (#3644)', () => {
     const quote = (text: string) => [{ type: 'blockquote', spans: [{ text }] }];
     // A block-editor Quote, its citation under the words.

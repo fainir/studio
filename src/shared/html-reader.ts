@@ -674,6 +674,8 @@ const SIBLING_ENDS: Record<string, { ends: string[]; within: string[] }> = {
 interface PostScan {
   nodes: number;
   ids: Set<string>;
+  /** The IDs two or more of its elements (and old `<a name>` anchors) have, which name none of them (#5967). */
+  twice: Set<string>;
   numbered: Set<string>;
   block: boolean;
 }
@@ -852,8 +854,12 @@ function parseHtml(
     }
     i = j < n ? j + 1 : n;
     if (scan && !closing) {
-      if (attrs.id) scan.ids.add(attrs.id);
-      if (tag === 'a' && attrs.name) scan.ids.add(attrs.name);
+      for (const id of [attrs.id, tag === 'a' ? attrs.name : undefined]) {
+        if (!id) continue;
+        if (scan.ids.has(id) || scan.ids.has(id.trim())) scan.twice.add(id.trim());
+        scan.ids.add(id);
+        scan.ids.add(id.trim());
+      }
       if (post && attrs['data-fn']) scan.numbered.add(attrs['data-fn']);
     }
 
@@ -1952,7 +1958,9 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   // Code shows its shortcodes as written: they are read only outside it.
   if (opts.shortcodes) text = outsideCode(text, (t) => readShortcodes(t, report, opts.gallery));
   if (opts.autop) text = autop(text);
-  const scan: PostScan | undefined = opts.wordpress ? { nodes: 0, ids: new Set(), numbered: new Set(), block: false } : undefined;
+  const scan: PostScan | undefined = opts.wordpress
+    ? { nodes: 0, ids: new Set(), twice: new Set(), numbered: new Set(), block: false }
+    : undefined;
   const parsed = parseHtml(text, report, scan, true, !!opts.wordpress, opts.published);
   const places = opts.wordpress && scan ? postPlaces(parsed, opts.wordpress.footnotes, report, scan, opts) : undefined;
   const linked: LinkedPictures = { pictures: [], anchors: new Map() };
@@ -1988,10 +1996,15 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
     }
     for (const t of tops) if (t.length) opts.topHeadings.push(t);
   }
+  // A heading a picture parts keeps its ID on its first block, and one another element of the text has too keeps none.
+  const given = new Set<number>();
   if (ids.length)
     for (const [i, b] of clean.entries()) {
       if (!b.type.startsWith(SECTION_ID) || !('spans' in b)) continue;
-      const heading: AnchoredHeading = { type: 'h2', spans: b.spans, id: ids[Number(b.type.slice(SECTION_ID.length))] };
+      const at = Number(b.type.slice(SECTION_ID.length));
+      const id = given.has(at) || scan?.twice.has(ids[at]) ? undefined : ids[at];
+      given.add(at);
+      const heading: AnchoredHeading = { type: 'h2', spans: b.spans, ...(id ? { id } : {}) };
       clean[i] = heading;
     }
   if (!linked.pictures.length) return clean;
