@@ -8,9 +8,10 @@ import { join, resolve } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { createRawSnippet, type Component } from 'svelte';
+import { z } from 'zod';
 import type { LinkNode, LinkValue, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { validateOperation } from '@shared/ops';
+import { OPERATION_SCHEMAS, validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { PAYMENT_LINK_CODE, paymentLinkDiagnostics, validateState } from '@pipeline/validate';
@@ -19,7 +20,7 @@ import { linkSvelte } from '@generator/runtime-files';
 import { unlinkedButtons } from '@generator/checks';
 import { resolveLink } from '@generator/resolve';
 import { normalizeLink, normalizeRichText } from '@engine/values';
-import { checkPaymentLink, paymentLinkCaution, paymentLinkProblem } from '@shared/payment-links';
+import { checkPaymentLink, paymentLinkCaution, paymentLinkProblem, providerList } from '@shared/payment-links';
 import { publishChecksText } from '@shared/export-summary';
 import { isRuleOff } from '@shared/health-rules';
 
@@ -75,8 +76,6 @@ describe('which addresses are checkout links', () => {
     ['square', 'https://square.link/u/AbCdEf12'],
     ['square', 'https://checkout.square.site/merchant/ML123/checkout/ABC123'],
     ['square', 'https://squareup.com/pay-invoice/inv_0123abc'],
-    ['lemonsqueezy', 'https://riverside.lemonsqueezy.com/checkout/buy/0c6f8a1e-1234-4bcd-9abc-0123456789ab'],
-    ['lemonsqueezy', 'https://riverside.lemonsqueezy.com/buy/0c6f8a1e'],
     ['gumroad', 'https://riverside.gumroad.com/l/field-guide?wanted=true'],
     ['gumroad', 'https://gumroad.com/l/field-guide'],
     ['gumroad', 'https://gum.co/fieldguide'],
@@ -120,10 +119,13 @@ describe('which addresses are checkout links', () => {
     'https://www.paypal.com/',
     'https://www.paypal.com/signin',
     'https://square.link/',
-    'https://app.lemonsqueezy.com/checkout/buy/abc',
-    'https://a.b.lemonsqueezy.com/checkout/buy/abc',
-    'https://lemonsqueezy.com.evil.io/checkout/buy/abc',
-    'https://riverside.lemonsqueezy.com/checkout',
+    // Lemon Squeezy is not a supported provider, whatever the checkout's form.
+    'https://riverside.lemonsqueezy.com/checkout/buy/0c6f8a1e-1234-4bcd-9abc-0123456789ab',
+    'https://riverside.lemonsqueezy.com/checkout/custom/0c6f8a1e',
+    'https://riverside.lemonsqueezy.com/buy/0c6f8a1e',
+    'https://your-store.lemonsqueezy.com/checkout/buy/0c6f8a1e',
+    'https://a.b.gumroad.com/l/field-guide',
+    'https://gumroad.com.evil.io/l/field-guide',
     'https://gumroad.com/discover',
     'https://gumroad.com/discover/product',
     'https://www.paypal.com/donate/buttons',
@@ -139,7 +141,12 @@ describe('which addresses are checkout links', () => {
     'https://shop.riverside.com/checkout'
   ])('refuses an address that is no provider’s checkout: %s', (address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'unsupported' });
-    expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square, Lemon Squeezy or Gumroad/);
+    expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square or Gumroad/);
+  });
+
+  it('names the supported providers in the link schema an edit is written against', () => {
+    const schema = JSON.stringify(z.toJSONSchema(OPERATION_SCHEMAS['component.upsert'], { unrepresentable: 'any', io: 'input' }));
+    expect(schema).toContain(`for a payment link the https:// checkout link from ${providerList()}.`);
   });
 
   it('keeps a stand-in or a test-mode link, with a caution to replace it', () => {
@@ -148,7 +155,7 @@ describe('which addresses are checkout links', () => {
       'https://buy.stripe.com/xxxx',
       'https://buy.stripe.com/YOUR_LINK_ID',
       'https://buy.stripe.com/YOUR_STRIPE_LINK',
-      'https://your-store.lemonsqueezy.com/checkout/buy/0c6f8a1e-1234-4bcd-9abc-0123456789ab',
+      'https://your-store.gumroad.com/l/field-guide',
       'https://gumroad.com/l/YOUR_PRODUCT',
       'https://square.link/u/replace-me',
       'https://www.paypal.com/invoice/payerView/details/TODO#overview',

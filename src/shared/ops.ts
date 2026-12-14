@@ -1,5 +1,6 @@
 import { ARCHIVE_IMAGE_SHAPES, ARCHIVE_LAYOUTS, ARCHIVE_SHOWN, type ArchiveShown } from './archive-presets';
 import { z } from 'zod';
+import { providerList } from './payment-links';
 import { SCROLL_MOTION_DISTANCE, STILL_SCROLL_MOTIONS, TRAVELLING_SCROLL_MOTIONS } from './scroll-motion';
 import { FONT_DISPLAYS, FONT_FAMILY_RE, FONT_WEIGHT_RE, isUnicodeRange } from './fonts';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
@@ -478,7 +479,7 @@ const link = z.object({
   target: z
     .string()
     .describe(
-      'Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection\'s index (such as the blog\'s list of posts), an entry ID, "/rss.xml" for a feed link to the site\'s RSS feed, or, on a site connected to a Shopify store, "shop", "search", "cart", "products/<handle>" or "collections/<handle>" for a storefront link, or for a payment link the https:// checkout link of a Stripe Payment Link, PayPal, Square, Lemon Squeezy or Gumroad.'
+      `Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, a collection ID for a link to that collection's index (such as the blog's list of posts), an entry ID, "/rss.xml" for a feed link to the site's RSS feed, or, on a site connected to a Shopify store, "shop", "search", "cart", "products/<handle>" or "collections/<handle>" for a storefront link, or for a payment link the https:// checkout link from ${providerList()}.`
     ),
   anchor: z.string().optional(),
   query: z.string().optional(),
