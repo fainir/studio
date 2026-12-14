@@ -1730,8 +1730,9 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
     h === null
       ? Promise.resolve(null)
       : session.getBlob(h).catch((e: NodeJS.ErrnoException): string | undefined | typeof UNREAD | Promise<never> => {
-          // Missing, or damaged for good: there is none to restore.
-          if (typeof e?.code !== 'string' || e.code === 'ENOENT') return undefined;
+          // Missing, or damaged for good (something other than a file where it should be, as loadConflicts takes it):
+          // there is none to restore.
+          if (typeof e?.code !== 'string' || isMissing(e) || e.code === 'EISDIR') return undefined;
           if (strict) return Promise.reject(unreadableRun(`the version of ${path} from before it`, e));
           unread.push(path);
           return UNREAD;
