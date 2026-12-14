@@ -7807,6 +7807,44 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'desktop.help-destinations',
+    area: 'desktop',
+    intent: 'Go from a Help section to the place it is about, to do it there',
+    start: 'Studio Help open at a section, over Welcome, a project or another computer’s live session',
+    routes: [
+      'dialog:Studio Help › Show the WordPress import guide',
+      'dialog:Studio Help › Open WordPress import',
+      'dialog:Studio Help › Open Saved versions'
+    ],
+    outcome:
+      'Help gives way to the place the section is about, focused there: on Welcome, More ways to import at its WordPress row; in a project, the whole site’s Import at its WordPress row, or History on its Saved versions tab, the entry being written saved first for Import. Nothing is chosen, imported, saved or restored until the person does it there, and closing returns focus to what opened Help. A live session’s guest, a project open read-only and View as each say why in place of the button; an import under way, an entry that couldn’t be saved or another dialog say so under it, Help staying as it was; only the destinations Studio knows are ever offered',
+    scenario: 'no theme, then a data-only theme · none',
+    proof: [
+      {
+        test: 'tests/e2e/no-themes.mjs',
+        kind: 'e2e',
+        step: 'Studio Help › Show the WordPress import guide opens Welcome’s guide at WordPress'
+      },
+      {
+        test: 'tests/e2e/no-themes.mjs',
+        kind: 'e2e',
+        step: 'Studio Help › Open WordPress import opens Import at WordPress in a project'
+      },
+      {
+        test: 'tests/e2e/no-themes.mjs',
+        kind: 'e2e',
+        step: 'Studio Help › Open Saved versions opens History on Saved versions'
+      },
+      {
+        test: 'tests/e2e/no-themes.mjs',
+        kind: 'e2e',
+        step: 'Studio Help says why a project open read-only can’t import or open its saved versions from a section'
+      },
+      { test: 'tests/unit/help-destinations.test.ts', kind: 'unit' },
+      { test: 'tests/unit/help-reader-browser.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'desktop.help',
     area: 'desktop',
     intent: 'Find the SiteOrigin website, report a problem, or say which build is running in a bug report',

@@ -206,7 +206,8 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     } finally {
       await context.close();
     }
-    expect(asked.map(([path]) => path).filter((p) => !/^(help\.(list|read)|app\.openExternal)$/.test(p))).toEqual([]);
+    // A project put in the store (where Help is said to be open in one) is read for its draft copies by the store itself.
+    expect(asked.map(([path]) => path).filter((p) => !/^(help\.(list|read)|app\.openExternal|project\.draftCopies)$/.test(p))).toEqual([]);
     expect(errors).toEqual([]);
   });
 
@@ -478,9 +479,9 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
 
   /** The places the sections on screen offer, by name, with their button's words or the note in its place. */
   const offered = () =>
-    help()
-      .locator('[data-help-action]')
-      .evaluateAll((els) => els.map((e) => [(e as HTMLElement).dataset.helpAction, (e.querySelector('button') ?? e).textContent]));
+    page.evaluate<string[][]>(
+      `[...document.querySelectorAll('[role="dialog"] [data-help-action]')].map((e) => [e.dataset.helpAction, (e.querySelector('button') ?? e).textContent])`
+    );
 
   it('offers a section’s place in a project, and opens Saved versions in Help’s place with focus to go back', async () => {
     await page.evaluate(`window.setHere('project', {})`);
@@ -583,7 +584,8 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
       `window.broken = { read: { status: 'ok', section: { ref: 'a.one#far', article: 'a.one', anchor: 'far', articleTitle: 'First topic', heading: 'The far part', locale: 'en', markdown: 'Far.', text: 'Far.', destinations: ['import.wordpress'] } } }`
     );
     await openHelp('b.two');
-    await help().getByRole('heading', { name: 'Second topic' }).waitFor();
+    // Each answer is the far part's, so that is what shows, twice: neither was asked for as itself.
+    await expect.poll(() => help().getByRole('heading', { name: 'The far part' }).count()).toBe(2);
     expect(await offered()).toEqual([]);
   });
 
