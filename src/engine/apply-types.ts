@@ -3,6 +3,7 @@ import type { NodeTree, ProjectState } from '@shared/types';
 import type { SourceSyncGrant } from './sources';
 import type { EntryAddress, ArchivesAtStart } from './collections';
 import type { ComponentImport } from './component-package';
+import type { ReviewBaseline } from './translation-review';
 
 export type OpResult = Record<string, unknown>;
 
@@ -98,6 +99,8 @@ export interface ApplyContext {
    * never the assistant. The batch's entry operations may write that one synced collection's entries.
    */
   sourceSync?: SourceSyncGrant;
+  /** The linked pages with what the batch's deletions did to their links, for the translation review (#5937). applyOperations fills it. */
+  reviewBaseline?: ReviewBaseline;
   /**
    * Times a step of the batch (the main process's timing marks, scripts/perf): called as the step starts, and what it
    * returns as it ends. Unset, nothing is timed.

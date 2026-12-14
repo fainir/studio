@@ -6,7 +6,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { findRemoval } from '@engine/restore';
 import { reviewOnlyChange } from '@engine/translation-review';
 import type { EditOperation } from '@shared/ops';
-import type { InstanceNode, ProjectState } from '@shared/types';
+import type { GraphNode, InstanceNode, LinkValue, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { copyEditorBatchProblem } from '@engine/copy-editor';
@@ -14,6 +14,8 @@ import { contentModeRefusal } from '@pipeline/content-mode';
 import { validateState } from '@pipeline/validate';
 import { TRANSLATION_REVIEW_CODE, translationReview, translationsToReview } from '@shared/translation-review';
 import { destinationForDiagnostic, destinationLabel } from '../../src/renderer/src/lib/destinations';
+
+type LinkNode = Extract<GraphNode, { kind: 'link' }>;
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
@@ -456,6 +458,153 @@ describe('translation review (#2127)', () => {
   });
 });
 
+/**
+ * The trilingual About pages, each with a button to the same other page, and three comparisons waiting on two of them:
+ * English on French and German, and French on German.
+ */
+function linkedElsewhere(link: Partial<LinkValue> = {}) {
+  const { s, en, fr, de } = trilingual();
+  const old = create(s, 'Write for us');
+  const heir = create(old.s, 'Pitch a feature');
+  const linked = structuredClone(heir.s);
+  for (const id of [en, fr, de]) {
+    const page = linked.pages[id];
+    const button: GraphNode = {
+      id: 'n_write',
+      kind: 'link',
+      label: 'Write for us',
+      link: { type: 'page', target: old.id, ...link },
+      appearance: 'button'
+    };
+    const holder: GraphNode = { id: 'n_write_section', kind: 'element', tag: 'section', children: [button.id] };
+    page.nodes[button.id] = button;
+    page.nodes[holder.id] = holder;
+    page.rootIds.push(holder.id);
+  }
+  let t = apply(linked, editText(linked, fr, 'Nos prix'));
+  // German starts from nothing to review, so its own change is news to both.
+  t = apply(t, { type: 'page.update', pageId: de, translationUpToDate: true });
+  t = apply(t, editText(t, de, 'Unsere Preise'));
+  const waiting = { [en]: { [fr]: 'pending', [de]: 'pending' }, [fr]: { [de]: 'pending' }, [de]: {} };
+  const queue = (st: ProjectState) => Object.fromEntries([en, fr, de].map((id) => [id, review(st, id)]));
+  expect(queue(t)).toEqual(waiting);
+  return { s: t, en, fr, de, old: old.id, heir: heir.id, waiting, queue };
+}
+const writeLink = (s: ProjectState, pageId: string) => (s.pages[pageId].nodes.n_write as LinkNode).link;
+const setLink = (pageId: string, value: LinkValue): EditOperation => ({
+  type: 'node.setContent',
+  owner: { kind: 'page', id: pageId },
+  nodeId: 'n_write',
+  field: 'link',
+  value
+});
+
+describe('links that follow a deletion (#5937)', () => {
+  it('keeps what waits for review when a deleted page’s links go to another page', () => {
+    const { s, en, fr, de, old, heir, waiting, queue } = linkedElsewhere();
+    const owners = (st: ProjectState) =>
+      validateState(st)
+        .filter((d) => d.code === TRANSLATION_REVIEW_CODE)
+        .map((d) => d.owner?.id);
+    const after = apply(s, { type: 'page.remove', pageId: old, replacementPageId: heir });
+    for (const id of [en, fr, de]) expect(writeLink(after, id)).toEqual({ type: 'page', target: heir });
+    expect(queue(after)).toEqual(waiting);
+    expect(owners(after)).toEqual(owners(s));
+    expect(new Set(owners(after))).toEqual(new Set([en, fr]));
+    // The batch's own copy is what its links were repeated on: the project it was given is as it was.
+    for (const id of [en, fr, de]) expect(writeLink(s, id).target).toBe(old);
+  });
+
+  it('flags nothing when no version waited for review', () => {
+    const { s, en, fr, de, old, heir, queue } = linkedElsewhere();
+    const alone = structuredClone(s);
+    for (const id of [en, fr, de]) delete alone.pages[id].translationReview;
+    // Only English links to the page, so no other version changes with it.
+    for (const id of [fr, de]) (alone.pages[id].nodes.n_write as LinkNode).link = { type: 'page', target: heir };
+    const after = apply(alone, { type: 'page.remove', pageId: old, replacementPageId: heir });
+    expect(writeLink(after, en).target).toBe(heir);
+    expect(queue(after)).toEqual({ [en]: {}, [fr]: {}, [de]: {} });
+  });
+
+  it('keeps it when the section a link jumps to goes, and through one deletion after another', () => {
+    const { s, en, fr, de, old, heir, waiting, queue } = linkedElsewhere({ anchor: 'guidelines' });
+    const last = create(s, 'Contact the editors');
+    const chained = apply(
+      last.s,
+      { type: 'page.remove', pageId: old, replacementPageId: heir },
+      { type: 'page.remove', pageId: heir, replacementPageId: last.id }
+    );
+    for (const id of [en, fr, de]) expect(writeLink(chained, id)).toEqual({ type: 'page', target: last.id });
+    expect(queue(chained)).toEqual(waiting);
+  });
+
+  it('keeps it when Home is deleted, for another page or a new blank Home', () => {
+    const { s, en, fr, de, heir, waiting, queue } = linkedElsewhere();
+    const home = s.site.homePageId;
+    const linked = structuredClone(s);
+    for (const id of [en, fr, de]) (linked.pages[id].nodes.n_write as LinkNode).link = { type: 'page', target: home };
+    const replaced = apply(linked, { type: 'page.remove', pageId: home, replacementPageId: heir });
+    expect(writeLink(replaced, en).target).toBe(heir);
+    expect(queue(replaced)).toEqual(waiting);
+    const blank = apply(linked, { type: 'page.remove', pageId: home, newHome: true });
+    expect(writeLink(blank, en).target).toBe(blank.site.homePageId);
+    expect(queue(blank)).toEqual(waiting);
+  });
+
+  it('keeps it when a page list loses the deleted page’s card', () => {
+    const { s, en, old, heir, waiting, queue } = linkedElsewhere();
+    const r = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: en },
+        componentId: 'content.pages',
+        props: { items: [old, heir].map((target) => ({ pageLink: { type: 'page', target } })) }
+      }
+    ]);
+    const nodeId = r.results[0].nodeId as string;
+    const listed = structuredClone(r.state);
+    // As before the list was added, which was an edit of its own.
+    for (const id of Object.keys(waiting)) listed.pages[id].translationReview = structuredClone(s.pages[id].translationReview);
+    const after = apply(listed, { type: 'page.remove', pageId: old, replacementPageId: heir });
+    const items = (after.pages[en].nodes[nodeId] as InstanceNode).props.items as Array<{ pageLink: LinkValue }>;
+    expect(items.map((i) => i.pageLink.target)).toEqual([heir]);
+    expect(queue(after)).toEqual(waiting);
+  });
+
+  it('keeps it when a deleted post’s links go to a page', () => {
+    const { s, en, fr, de, heir, waiting, queue } = linkedElsewhere();
+    const withPost = apply(
+      s,
+      { type: 'collection.create', collectionId: 'notes', name: 'Notes' } as EditOperation,
+      { type: 'entry.create', collectionId: 'notes', entryId: 'en_first', title: 'First' } as EditOperation
+    );
+    const linked = structuredClone(withPost);
+    for (const id of [en, fr, de]) (linked.pages[id].nodes.n_write as LinkNode).link = { type: 'entry', target: 'en_first' };
+    const after = apply(linked, { type: 'entry.remove', collectionId: 'notes', entryId: 'en_first', replacementPageId: heir });
+    expect(writeLink(after, en)).toEqual({ type: 'page', target: heir });
+    expect(queue(after)).toEqual(waiting);
+  });
+
+  it('still counts what the author changes in the same batch, before or after the deletion', () => {
+    const { s, en, fr, de, old, heir } = linkedElsewhere();
+    const remove: EditOperation = { type: 'page.remove', pageId: old, replacementPageId: heir };
+    const home: LinkValue = { type: 'page', target: s.site.homePageId };
+    for (const edit of [editText(s, fr, 'Nos nouveaux prix'), setLink(fr, home)])
+      for (const ops of [
+        [edit, remove],
+        [remove, edit]
+      ]) {
+        const after = apply(s, ...ops);
+        // French was rewritten and English is told of it again; English, whose link only followed, has not caught up.
+        expect(review(after, fr)).toEqual({ [de]: 'updated' });
+        expect(review(after, en)).toEqual({ [fr]: 'pending', [de]: 'pending' });
+      }
+    // Words changed and put back around the deletion are no edit.
+    const back = apply(s, editText(s, fr, 'Autre chose'), remove, editText(s, fr, headingOf(s, fr)));
+    expect(review(back, fr)).toEqual({ [de]: 'pending' });
+  });
+});
+
 describe('translation review in History (#2127)', () => {
   const dirs: string[] = [];
   const sessions: ProjectSession[] = [];
@@ -545,6 +694,29 @@ describe('translation review in History (#2127)', () => {
     await session.apply({ operations: [{ type: 'page.update', pageId: en, noindex: true }] }, { label: 'Hide', source: 'user' });
     expect((await session.undoEntry(removed.entryId!)).ok).toBe(true);
     expect(toReview(session.state, en)).toEqual([fr]);
+  });
+
+  it('keeps what waits for review through a linked page’s deletion, its undo and its redo (#5937)', async () => {
+    const { s, en, old, heir, waiting, queue } = linkedElsewhere();
+    const dir = mkdtempSync(join(tmpdir(), 'so-tr-review-'));
+    dirs.push(dir);
+    const session = await ProjectSession.create(dir, s);
+    sessions.push(session);
+    const removed = await session.apply(
+      { operations: [{ type: 'page.remove', pageId: old, replacementPageId: heir }] },
+      { label: 'Delete page', source: 'user' }
+    );
+    expect(removed.ok, JSON.stringify(removed)).toBe(true);
+    expect(writeLink(session.state, en).target).toBe(heir);
+    expect(queue(session.state)).toEqual(waiting);
+    await session.undo();
+    expect(session.state.pages[old]).toBeDefined();
+    expect(writeLink(session.state, en).target).toBe(old);
+    expect(queue(session.state)).toEqual(waiting);
+    await session.redo();
+    expect(session.state.pages[old]).toBeUndefined();
+    expect(writeLink(session.state, en).target).toBe(heir);
+    expect(queue(session.state)).toEqual(waiting);
   });
 
   it('keeps the flag a later edit gave when a section deletion is undone on its own', async () => {

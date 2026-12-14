@@ -113,6 +113,7 @@ import { libraryAlt } from '@shared/asset-alt';
 import { bindingSlots, checkPropName, normalizePropSchema } from './schema';
 import { listFieldValue, normalizeListField } from './list-field';
 import { collectionLinkUses, entryLinkUses, settleTermLinks, type LinkHolder, type PageLinkUse } from './page-links';
+import type { ReviewBaseline } from './translation-review';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 
 type OpResult = Record<string, unknown>;
@@ -2460,7 +2461,8 @@ export function entryRemove(
   state: ProjectState,
   op: Op<'entry.remove'>,
   atStart?: Map<string, EntryAddress>,
-  sync?: { collectionId: string }
+  sync?: { collectionId: string },
+  review?: ReviewBaseline
 ): OpResult {
   const c = getCollection(state, op.collectionId);
   const entry = getEntry(c, op.entryId);
@@ -2538,13 +2540,19 @@ export function entryRemove(
     fail(
       `“${replacement.entry.title}” has no page of its own, so links and old addresses can’t send visitors to it. Choose a page, or an entry with a page of its own.`
     );
-  for (const { link } of uses) {
-    link.type = to!.type;
-    link.target = to!.target;
-    delete link.anchor;
-    // A query stays with a post's address: a page link has none.
-    if (to!.type !== 'entry') delete link.query;
-  }
+  const follow = (links: PageLinkUse[]) => {
+    if (!to) return;
+    for (const { link } of links) {
+      link.type = to.type;
+      link.target = to.target;
+      delete link.anchor;
+      // A query stays with a post's address: a page link has none.
+      if (to.type !== 'entry') delete link.query;
+    }
+  };
+  follow(uses);
+  // That is no edit of the pages that held the links: their translations' review stays as it was.
+  review?.repeat((s) => entryLinkUses(s, entry.id), follow);
   // Each reference names the replacement where it named the entry, once: a list already naming it keeps it where it was.
   for (const { entry: holder, field } of refs) {
     const v: unknown = holder.values[field];

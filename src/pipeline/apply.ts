@@ -3,7 +3,7 @@ import { newAuthorReferencesProblem } from '@shared/authors';
 import type { ProjectState, ListItem, ValuePlace, OwnerRef } from '@shared/types';
 import { type EditOperation, propertiesHash } from '@shared/ops';
 import { parentFirstOrder, type RouteMove } from '@shared/page-tree';
-import { settleTranslationReview } from '@engine/translation-review';
+import { reviewBaseline, settleTranslationReview } from '@engine/translation-review';
 import { collectionTranslationClashes, collectionClashMessage } from '@shared/languages';
 import { sourceUpsert, sourceRemove, finishSourceSync } from '@engine/sources';
 import { remapShopifyBinding } from '@engine/shopify-bindings';
@@ -256,7 +256,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return {};
     }
     case 'page.remove':
-      return pageRemove(state, op);
+      return pageRemove(state, op, ctx.reviewBaseline);
     case 'page.setHeaderMenu': {
       const page = own(state.pages, op.pageId) ?? fail(`Page "${op.pageId}" does not exist.`);
       const now = pageHeaderMenu(state, page);
@@ -646,7 +646,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'entry.reorder':
       return entryReorder(state, op, ctx.sourceSync);
     case 'entry.remove':
-      return entryRemove(state, op, ctx.entryAddressesAtStart, ctx.sourceSync);
+      return entryRemove(state, op, ctx.entryAddressesAtStart, ctx.sourceSync, ctx.reviewBaseline);
     case 'source.upsert':
       return sourceUpsert(state, op);
     case 'source.remove':
@@ -787,6 +787,7 @@ export function applyOperations(
     ...ctx,
     explicitItemFields: explicitItemFields(ops),
     assetUses,
+    reviewBaseline: reviewBaseline(state),
     addressesAtStart: ctx.addressesAtStart ?? addressesInUse(state),
     entryAddressesAtStart: new Map(ctx.entryAddressesAtStart ?? entryAddressesInUse(state)),
     archivesAtStart: ctx.archivesAtStart ?? archivesAtStartOf(state)
@@ -816,7 +817,7 @@ export function applyOperations(
   // What the batch changed on a page linked to versions in other languages marks those for review (#2127).
   let step = span('apply.translationReview');
   // A theme update keeps what every page shows, though it may store on a page a value it showed from its definition.
-  if (!ops.every((op) => op.type === 'theme.refresh')) settleTranslationReview(state, draft);
+  if (!ops.every((op) => op.type === 'theme.refresh')) settleTranslationReview(state, draft, batch.reviewBaseline);
   step();
   // Synced collections' entries are what the batch began with, unless it detached them (see syncedEntryChange), or
   // the batch is the sync of the one collection it writes.
