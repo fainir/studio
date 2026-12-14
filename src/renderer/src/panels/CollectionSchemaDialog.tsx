@@ -944,10 +944,11 @@ function CommentSettings({
   const uid = useId();
   const c = draft.comments;
   const adapter = c ? commentAdapter(c.provider) : undefined;
-  // What is saved, when the draft has left it as it is: a hand edit's damage is said as the diagnostics say it.
+  // Comments with no provider on offer are said as the diagnostics say them, from what is saved while the draft has left
+  // it as it is; a known provider's settings are checked as the dialog has them, so each problem is said at its control.
   const saved = collection.settings.comments;
   const unchanged = !!c && JSON.stringify(c) === JSON.stringify(schemaDraftOf(collection).comments);
-  const check = c ? checkCollectionComments(unchanged && saved !== undefined ? saved : c) : null;
+  const check = c ? checkCollectionComments(!adapter && unchanged && saved !== undefined ? saved : c) : null;
   const bad = check && !check.ok ? check : null;
   const changed = !!draftCommentsProblem(collection, draft);
   const fieldError = (key: string) =>

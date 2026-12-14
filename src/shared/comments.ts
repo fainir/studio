@@ -9,7 +9,8 @@
  * changes it only with the author's say (engine/comment-review.ts), and SiteOrigin Studio's own hidden windows never
  * send a request to it (commentRequest, read by quietRequest in shared/integrations.ts).
  */
-import type { CollectionComments, ProjectState } from './types';
+import type { CollectionComments, CollectionDoc, ProjectState } from './types';
+import { hasDetailPages } from './collections';
 import { BLOCKED_PORTS } from './public-url';
 import { hostRefusal } from './remote-url';
 
@@ -175,6 +176,13 @@ export function commentOwnOrigins(comments: unknown): string[] {
   return [...new Set(adapter.fields.flatMap((f) => (f.kind === 'host' && c.value.settings[f.key] ? [c.value.settings[f.key]] : [])))];
 }
 
+/**
+ * The addresses of the author's own a collection's entry pages load comments from: its comments' (commentOwnOrigins)
+ * while it has entry pages to show them on, and none without.
+ */
+export const collectionCommentOrigins = (settings: Partial<Pick<CollectionDoc, 'pages' | 'comments'>> | undefined): string[] =>
+  settings && hasDetailPages(settings) ? commentOwnOrigins(settings.comments) : [];
+
 /** The author's own comment addresses of the open project's builds, as its hidden windows opened them (rememberCommentHosts). */
 const ownHosts = new Set<string>();
 
@@ -185,7 +193,7 @@ const ownHosts = new Set<string>();
  * before comments were turned off, is quiet too.
  */
 export function rememberCommentHosts(collections: ProjectState['collections'] | undefined): void {
-  for (const c of Object.values(collections ?? {})) for (const origin of commentOwnOrigins(c?.settings?.comments)) ownHosts.add(origin);
+  for (const c of Object.values(collections ?? {})) for (const origin of collectionCommentOrigins(c?.settings)) ownHosts.add(origin);
 }
 
 /** Forgets the remembered addresses: their project closed, and the next one's builds remember their own. */

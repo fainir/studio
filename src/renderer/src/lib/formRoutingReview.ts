@@ -45,6 +45,7 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
   const consent = !!q.question.formRouting.consent;
   const widgets = q.question.formRouting.widgets?.added.length ?? 0;
   const comments = q.question.formRouting.comments?.added.length ?? 0;
+  const commentHosts = new Set(q.question.formRouting.comments?.added.flatMap((c) => c.hosts) ?? []).size;
   const many = forms > 1;
   const details: RoutingDialogRequest['details'] = [
     ...(forms
@@ -114,7 +115,9 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
             ? 'Allow these widgets on your published site?'
             : widgets
               ? 'Allow this widget on your published site?'
-              : 'Load comments from your own address?';
+              : commentHosts > 1
+                ? 'Load comments from your own addresses?'
+                : 'Load comments from your own address?';
   const title = kinds.length > 1 ? `Change your ${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}?` : alone;
   const whats = [
     forms ? `where ${many ? 'these contact forms send' : 'this contact form sends'} visitors’ messages` : '',

@@ -12,8 +12,7 @@
  * already loads there.
  */
 import type { ProjectState } from '@shared/types';
-import { commentAdapter, commentOwnOrigins } from '@shared/comments';
-import { hasDetailPages } from '@shared/collections';
+import { collectionCommentOrigins, commentAdapter } from '@shared/comments';
 
 /** The addresses a batch has collections load comments from that they did not before, and the change itself, as a grant names it. */
 export interface CommentHostChange {
@@ -30,8 +29,7 @@ export interface CommentHostChange {
 function hostsOf(state: ProjectState): Map<string, { provider: string; hosts: string[] }> {
   const out = new Map<string, { provider: string; hosts: string[] }>();
   for (const [id, c] of Object.entries(state.collections ?? {})) {
-    if (!c?.settings || !hasDetailPages(c.settings)) continue;
-    const hosts = commentOwnOrigins(c.settings.comments);
+    const hosts = collectionCommentOrigins(c?.settings);
     if (hosts.length) out.set(id, { provider: c.settings.comments!.provider, hosts });
   }
   return out;

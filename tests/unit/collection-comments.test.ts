@@ -301,8 +301,9 @@ describe('the comments a batch has load from the author’s own address', () => 
       { type: 'collection.update', collectionId: 'posts', pages: { detail: false, archive: false } }
     ]).state;
     expect(commentHostChange(withComments(blog(), 'posts', on()), hidden)).toBeNull();
+    // Entry pages without an index: comments show on the entries' pages, whatever the archive.
     const shown = applyOperations(hidden, [
-      { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: true } }
+      { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } }
     ]).state;
     expect(commentHostChange(hidden, shown)?.added).toEqual([{ collection: 'Posts', provider: 'Fixture Comments', hosts: [HOST] }]);
   });
@@ -327,6 +328,24 @@ describe('the comments a batch has load from the author’s own address', () => 
     // Nor is a provider with no address of the author's own.
     const hosted = { provider: 'hosted-comments', enabled: true, clickToLoad: true, settings: { shortname: 'blog' } };
     expect(commentHostChange(blog(), withComments(blog(), 'posts', hosted))).toBeNull();
+  });
+
+  it('names every address of every collection in its words', () => {
+    const two = {
+      provider: 'other-self-hosted',
+      enabled: true,
+      clickToLoad: true,
+      settings: { server: HOST, mirror: 'https://mirror.example.com' }
+    };
+    const change = commentHostChange(blog(), withComments(withComments(blog(), 'posts', two), 'news', on()))!;
+    expect(change.added).toEqual([
+      { collection: 'News', provider: 'Fixture Comments', hosts: [HOST] },
+      { collection: 'Posts', provider: 'Other Self-Hosted', hosts: [HOST, 'https://mirror.example.com'] }
+    ]);
+    expect(commentHostText(change)).toMatch(
+      /Posts entries load Other Self-Hosted from https:\/\/comments\.example\.com and https:\/\/mirror\.example\.com,/
+    );
+    expect(formRoutingQuestion([], { comments: change }).allow).toBe('Allow these changes');
   });
 
   it('is asked about in the app’s words, naming every address whole', () => {
@@ -400,6 +419,14 @@ describe('SiteOrigin Studio’s hidden windows', () => {
     // Only that origin: the same name at another port, or another host, still loads.
     expect(quietRequest('https://comments.example.com:8443/web/embed.js', 'script')).toBe(false);
     expect(quietRequest('https://example.com/web/embed.js', 'script')).toBe(false);
+  });
+
+  it('leave out nothing for a collection without entry pages, where its comments show nowhere', () => {
+    const hidden = applyOperations(withComments(blog(), 'posts', on()), [
+      { type: 'collection.update', collectionId: 'posts', pages: { detail: false, archive: false } }
+    ]).state;
+    rememberCommentHosts(hidden.collections);
+    expect(quietRequest(`${HOST}/web/embed.js`, 'script')).toBe(false);
   });
 
   it('keep an address left out while the project is open, after comments turn off, and forget it when it closes', () => {
