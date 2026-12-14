@@ -859,7 +859,10 @@ describe('copy the run wrote itself', () => {
       'On another page, “About”: shorten its words so they are easier to scan',
       'On another page, “About”: shorten the opening so it is easier to scan',
       'Reword the Button to say what happens next',
-      'Shorten the Button so it is easier to scan'
+      'Shorten the Button so it is easier to scan',
+      'Suggest three ways to rewrite the Heading 1',
+      'Reword the Button so it clearly leads to the “Contact” page',
+      'Link the Button to the “Contact” page and reword it to match'
     ]) {
       const t = trajectory(`${ask}: ${quote}`, [
         { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Bread baked by hand' }] }, result: { ok: true } }] }

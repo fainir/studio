@@ -398,7 +398,7 @@ describe('starters for a selection', () => {
       'Reword the Button so it clearly leads to the “お問い合わせ” page'
     );
     expect(texts(picked(state, link({ type: 'none', target: '' })))[0]).toBe(
-      'Link the Button to the “お問い合わせ” page and word it to match'
+      'Link the Button to the “お問い合わせ” page and reword it to match'
     );
     // A link to an address outside the site has no page to name.
     expect(texts(picked(state, link({ type: 'url', target: 'https://example.com' })))[0]).toBe('Reword the Button to say what happens next');
@@ -884,7 +884,7 @@ describe('selection starters follow the component the element belongs to', () =>
       'Shorten the Button so it is easier to scan'
     ]);
     // An unlinked button is offered the first other page; with no other page there is nothing to link it to.
-    expect(asks({ type: 'none', target: '' })[0]).toBe('Link the Button to the “お問い合わせ” page and word it to match');
+    expect(asks({ type: 'none', target: '' })[0]).toBe('Link the Button to the “お問い合わせ” page and reword it to match');
     const only = createStarterState('blank', 'Test', false);
     only.pages[only.site.homePageId].nodes.n_link = {
       id: 'n_link',
@@ -927,7 +927,7 @@ describe('selection starters follow the component the element belongs to', () =>
     expect(ask(state, second, on('n_text'))).toEqual([
       'Rewrite the Text to be specific to my business',
       'Shorten the Text so it is easier to scan',
-      'Suggest three other ways to write the Text'
+      'Suggest three ways to rewrite the Text'
     ]);
   });
 });

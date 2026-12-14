@@ -687,7 +687,7 @@ function textStarters(forText: string, empty: boolean): string[] {
     : [
         `Rewrite ${forText} to be specific to my business`,
         `Shorten ${forText} so it is easier to scan`,
-        `Suggest three other ways to write ${forText}`
+        `Suggest three ways to rewrite ${forText}`
       ];
 }
 
@@ -764,7 +764,7 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
     if (writable(n.label)) {
       if (dest) out.push(`Reword ${the}${where} so it clearly leads to the ${pageName(state, dest)} page`);
       else if (target && (target.type === 'none' || !target.target) && other && writable(n.link))
-        out.push(`Link ${the}${where} to the ${pageName(state, other)} page and word it to match`);
+        out.push(`Link ${the}${where} to the ${pageName(state, other)} page and reword it to match`);
       out.push(`Reword ${the}${where} to say what happens next`, `Shorten ${the}${where} so it is easier to scan`);
     }
   } else if (n.kind === 'image') {
