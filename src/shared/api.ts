@@ -537,6 +537,8 @@ export interface Diagnostic {
   formerPageId?: string;
   /** For a link to a section hidden where the link shows: the element that hides the section (see the engine's Diagnostic). */
   related?: { owner: { kind: string; id: string }; nodeId: string; entryId?: string };
+  /** For a link to a section that a component's design sets for every placement: where it finds none (see the engine's Diagnostic). */
+  designLink?: { definitionId: string; fragment: string; pages: string[]; entries?: true; archives?: true };
   /** The severity its check reported, when the project's Project health rules show it as another (shared/health-rules.ts). */
   ruled?: 'warning' | 'info';
 }

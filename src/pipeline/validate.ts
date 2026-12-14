@@ -96,7 +96,7 @@ import {
 import { TRANSLATION_REVIEW_CODE, translationsToReview } from '@shared/translation-review';
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
 import { handlesProblems, isVariableStyleKey, partVariable, partVariablesProblems, variableValueProblem } from '@shared/part-variables';
-import { EngineError, allTrees, childLists, displayName, subtreeIds, templateTrees } from '@engine/tree';
+import { EngineError, allTrees, childLists, displayName, instancesOf, subtreeIds, templateTrees } from '@engine/tree';
 import { isShellLanguageMark } from '@shared/shell-languages';
 import { normalizeTable } from '@engine/table';
 import { missingScrimColor } from '@engine/tokens';
@@ -1965,6 +1965,27 @@ function placesNamed(state: ProjectState, at: Pick<SectionLinkIssue, 'pages' | '
   ];
 }
 
+/**
+ * The repair for a link to a missing section that a component's design sets (#6046): its placement has no field for
+ * it, so the advice is to give the page the section, or to change the link in the design, which every placement shares.
+ */
+function designSectionLinkFix(state: ProjectState, i: SectionLinkIssue, placed: number): string {
+  const def = Object.hasOwn(state.components, i.design!) ? state.components[i.design!] : undefined;
+  const name = def?.name ?? 'component';
+  const id = `a section with the ID “${i.fragment}”`;
+  const pages = i.pageId ? [state.pages[i.pageId].title] : (i.pages ?? []).map((p) => state.pages[p].title);
+  const give = pages.length ? `Give ${listed(pages)}${pages.length > 1 ? ' each' : ''} ${id}` : '';
+  // A code component's own default for the field, which no design or Edit everywhere changes: the page's section meets it.
+  if (def?.kind === 'code')
+    return `The link is the “${name}” component’s own default for that field, so this placement has no setting for it.${give ? ` ${give}.` : ''}`;
+  const shared = placed > 1 ? `, the same in all ${placed} of its placements` : '';
+  const set = `The link is set in the “${name}” component’s design${shared}, so this placement has no setting for it.`;
+  const change = i.pageId
+    ? 'use Edit everywhere to change where the link goes in the design'
+    : 'use Edit everywhere to change the link in the design to a page and one of its sections';
+  return give ? `${set} ${give}, or ${change}.` : `${set} ${change.charAt(0).toUpperCase()}${change.slice(1)}.`;
+}
+
 /** The code of a link visitors see at a screen size where the section it goes to is hidden (#6028). */
 export const LINK_SECTION_HIDDEN = 'LINK_SECTION_HIDDEN';
 
@@ -2009,12 +2030,17 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
   const keep = cache ? cache.keeper(state) : freshKeeper(state);
   const links: Diagnostic[] = [];
   const sectionLinks = sectionLinkIssues(state, keep);
+  const placements = new Map<string, number>();
+  const placedTimes = (definitionId: string) =>
+    placements.get(definitionId) ?? placements.set(definitionId, instancesOf(state, definitionId).length).get(definitionId)!;
   for (const i of sectionLinks.missing) {
     const entry = i.owner.kind === 'entry' ? findEntry(state, i.owner.id) : undefined;
     const { where, what } = sectionLinkPlace(state, i);
-    const fix = i.inText
-      ? 'Change the link in the text to a section the page has.'
-      : 'Choose one of the page’s sections in the link’s Section list.';
+    const fix = i.design
+      ? designSectionLinkFix(state, i, placedTimes(i.design))
+      : i.inText
+        ? 'Change the link in the text to a section the page has.'
+        : 'Choose one of the page’s sections in the link’s Section list.';
     // Collection entries are named by how many there are: a blog can have hundreds. Their pages have no sections, so
     // the link has to name the page that has the section.
     const entries = i.entries ?? [];
@@ -2034,7 +2060,18 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
       message,
       owner: i.owner,
       nodeId: i.nodeId || undefined,
-      site: sectionLinkSite(i)
+      site: sectionLinkSite(i),
+      ...(i.design && !i.pageId && !i.inText
+        ? {
+            designLink: {
+              definitionId: i.design,
+              fragment: i.fragment,
+              pages: i.pages ?? [],
+              ...(i.entries?.length ? { entries: true as const } : {}),
+              ...(i.archives?.length ? { archives: true as const } : {})
+            }
+          }
+        : {})
     });
   }
   append(links, hiddenSectionLinkDiagnostics(state, sectionLinks.hidden));
