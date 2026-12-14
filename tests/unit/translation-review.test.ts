@@ -623,7 +623,7 @@ describe('links that follow a deletion (#5937)', () => {
       for (const ops of [
         [edit, remove],
         [remove, edit]
-      ]) {
+      ] as EditOperation[][]) {
         // After the deletion the link already goes there: setting it again changes nothing.
         if (ops[0] === remove && 'value' in edit && edit.value === same) continue;
         const after = apply(s, ...ops);
