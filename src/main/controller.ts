@@ -1840,12 +1840,16 @@ export class Controller {
     return this.posts.commitPostImport(id, opening, addToNavigation, existing, choices);
   }
 
-  reviewPostImportKeep(id: string, opening: string, keepPosts: string[]): Promise<PostImportKeepResult> {
-    return this.posts.reviewPostImportKeep(id, opening, keepPosts);
+  reviewPostImportKeep(id: string, opening: string, keepPosts: string[], keepPages: string[] = []): Promise<PostImportKeepResult> {
+    return this.posts.reviewPostImportKeep(id, opening, keepPosts, keepPages);
   }
 
   comparePostImport(id: string, opening: string, key: string, keepPosts: string[] = []): Promise<PostImportComparison | null> {
     return this.posts.comparePostImport(id, opening, key, keepPosts);
+  }
+
+  comparePageImport(id: string, opening: string, pageId: string, keepPosts: string[] = []): Promise<PostImportComparison | null> {
+    return this.posts.comparePageImport(id, opening, pageId, keepPosts);
   }
 
   // -------------------------------------------------------------------------

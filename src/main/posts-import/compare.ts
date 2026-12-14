@@ -6,7 +6,17 @@
  * which of them changed: an edit made here and a change made at the source look the same.
  */
 import type { PostImportComparison, PostImportDifference } from '@shared/api';
-import type { AssetRecord, CollectionFieldSchema, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
+import type {
+  AssetRecord,
+  CollectionFieldSchema,
+  EntryDoc,
+  LinkValue,
+  PageSeo,
+  ProjectState,
+  RichBlock,
+  RichSpan,
+  RichText
+} from '@shared/types';
 import {
   cleanBlocks,
   cleanSpans,
@@ -297,17 +307,11 @@ const sameList = (a: readonly string[] | undefined, b: readonly string[] | undef
   JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
 /**
- * What updating entry `was` with planned post `p` would change of it, and the two side by side within `limit`, as
- * planOperations updates an entry: the title, text, excerpt, dates the source gives, whether it is published, its
- * categories and tags, featured and sharing pictures, byline (unless the post keeps its own), the custom fields it
- * brings, and the search settings the source gives. The old addresses updating keeps working are the review's to add.
+ * A comparison being made within `limit`: each short value that differs (`field`), the text's runs that differ
+ * (`text`), and at the end (`done`) what differs and the two side by side. `pictureKeys` are the source's pictures the
+ * update brings, which say whether sizes are weighed (see pictures).
  */
-export function comparePost(
-  was: EntryDoc,
-  p: PlannedPost,
-  ctx: CompareContext,
-  limit: CompareLimit = REVIEW_COMPARE_LIMIT
-): { differs: PostImportDifference[]; compare?: PostImportComparison } {
+function comparison(ctx: CompareContext, limit: CompareLimit, pictureKeys: readonly string[]) {
   const differs = new Set<PostImportDifference>();
   const fields: PostImportComparison['fields'] = [];
   // Whether anything shown was cut short, so the rest is offered.
@@ -322,12 +326,7 @@ export function comparePost(
     fields.push({ label, here: clip(here), incoming: clip(incoming) });
   };
   // Sizes only where the source's stamps all say them, so one side never weighs what the other can't.
-  const keys = [
-    ...p.body.flatMap((b) => (isImageBlock(b) ? [b.assetId] : [])),
-    ...(p.featured ? [p.featured] : []),
-    ...(p.socialImage ? [p.socialImage] : [])
-  ];
-  const sized = keys.every((k) => {
+  const sized = pictureKeys.every((k) => {
     const m = ctx.media(k);
     return !m?.path || reshaped(fileName(m.path)) || stampedSize(m.stamp) !== undefined;
   });
@@ -337,59 +336,99 @@ export function comparePost(
     const a = Object.hasOwn(ctx.assets, id) ? ctx.assets[id] : undefined;
     return a?.originalName ?? a?.name ?? id;
   };
-  if (p.title !== was.title) field('title', 'Title', was.title, p.title);
-  // The text, as planOperations writes it: a picture not found is left out, a file link brought keeps whether it opens
-  // and where in the file (#6192), and one not brought goes where it went before, keeping its place and its new tab.
-  const fileHere: FileLink = (l) => `document\n${pic.here(l.target)}\n${optionsKey(l, ['type', 'target'])}`;
-  const fileIncoming: FileLink = (l) => {
-    const named = pic.incoming(l.target);
-    // A download opens no tab of its own: the project keeps none (see normalizeLink).
-    if (named !== null) return `document\n${named}\n${optionsKey(l, l.open ? ['type', 'target'] : ['type', 'target', 'newTab'])}`;
-    return fileFallback(l, ctx.media(l.target)?.fallback);
-  };
-  const canon = (blocks: RichText) => cleanBlocks(withListStarts(blocks));
-  const side = (blocks: RichText, picture: (id: string) => string | null, file: FileLink) =>
-    canon(blocks).flatMap((b) => {
-      const k = blockKey(b, picture, file);
-      return k === null ? [] : [{ b, k }];
-    });
-  const here = side(was.body ?? [], pic.here, fileHere);
-  const incoming = side(p.body, pic.incoming, fileIncoming);
   const runs: PostImportComparison['runs'] = [];
   let more = 0;
   let room = { here: limit.chars, incoming: limit.chars };
-  for (const [a0, a1, b0, b1] of differingRuns(
-    here.map((x) => x.k),
-    incoming.map((x) => x.k)
-  )) {
-    const changed = [...here.slice(a0, a1), ...incoming.slice(b0, b1)];
-    differs.add(changed.some((x) => !isImageBlock(x.b)) ? 'text' : 'pictures');
-    const take = (blocks: Array<{ b: RichBlock }>, which: 'here' | 'incoming') => {
-      const out: string[] = [];
-      for (const { b } of blocks) {
-        if (room[which] <= 0) {
-          more++;
-          continue;
-        }
-        const shown = blockShown(b, (id) => shownName(id, which), Math.min(limit.paragraph, room[which]));
-        if (shown.cut) cut = true;
-        room = { ...room, [which]: room[which] - shown.text.length };
-        out.push(shown.text);
-      }
-      return out;
+  // The text, as planOperations writes it: a picture not found is left out, a file link brought keeps whether it opens
+  // and where in the file (#6192), and one not brought goes where it went before, keeping its place and its new tab.
+  const text = (wasBlocks: RichText, toBlocks: RichText) => {
+    const fileHere: FileLink = (l) => `document\n${pic.here(l.target)}\n${optionsKey(l, ['type', 'target'])}`;
+    const fileIncoming: FileLink = (l) => {
+      const named = pic.incoming(l.target);
+      // A download opens no tab of its own: the project keeps none (see normalizeLink).
+      if (named !== null) return `document\n${named}\n${optionsKey(l, l.open ? ['type', 'target'] : ['type', 'target', 'newTab'])}`;
+      return fileFallback(l, ctx.media(l.target)?.fallback);
     };
-    const h = take(here.slice(a0, a1), 'here');
-    const n = take(incoming.slice(b0, b1), 'incoming');
-    if (!h.length && !n.length) continue;
-    const words = (blocks: Array<{ b: RichBlock }>) =>
-      richTextToPlain(blocks.map((x) => x.b))
-        .replace(/\s+/g, ' ')
-        .trim();
-    // The same words, and no picture among them: only formatting or links differ.
-    const same =
-      !changed.some((x) => isImageBlock(x.b)) && a1 - a0 === b1 - b0 && words(here.slice(a0, a1)) === words(incoming.slice(b0, b1));
-    runs.push({ here: h, incoming: n, ...(same ? { same: true as const } : {}) });
-  }
+    const canon = (blocks: RichText) => cleanBlocks(withListStarts(blocks));
+    const side = (blocks: RichText, picture: (id: string) => string | null, file: FileLink) =>
+      canon(blocks).flatMap((b) => {
+        const k = blockKey(b, picture, file);
+        return k === null ? [] : [{ b, k }];
+      });
+    const here = side(wasBlocks, pic.here, fileHere);
+    const incoming = side(toBlocks, pic.incoming, fileIncoming);
+    for (const [a0, a1, b0, b1] of differingRuns(
+      here.map((x) => x.k),
+      incoming.map((x) => x.k)
+    )) {
+      const changed = [...here.slice(a0, a1), ...incoming.slice(b0, b1)];
+      differs.add(changed.some((x) => !isImageBlock(x.b)) ? 'text' : 'pictures');
+      const take = (blocks: Array<{ b: RichBlock }>, which: 'here' | 'incoming') => {
+        const out: string[] = [];
+        for (const { b } of blocks) {
+          if (room[which] <= 0) {
+            more++;
+            continue;
+          }
+          const shown = blockShown(b, (id) => shownName(id, which), Math.min(limit.paragraph, room[which]));
+          if (shown.cut) cut = true;
+          room = { ...room, [which]: room[which] - shown.text.length };
+          out.push(shown.text);
+        }
+        return out;
+      };
+      const h = take(here.slice(a0, a1), 'here');
+      const n = take(incoming.slice(b0, b1), 'incoming');
+      if (!h.length && !n.length) continue;
+      const words = (blocks: Array<{ b: RichBlock }>) =>
+        richTextToPlain(blocks.map((x) => x.b))
+          .replace(/\s+/g, ' ')
+          .trim();
+      // The same words, and no picture among them: only formatting or links differ.
+      const same =
+        !changed.some((x) => isImageBlock(x.b)) && a1 - a0 === b1 - b0 && words(here.slice(a0, a1)) === words(incoming.slice(b0, b1));
+      runs.push({ here: h, incoming: n, ...(same ? { same: true as const } : {}) });
+    }
+  };
+  const done = (custom?: { same: number; left: number; more: number }): { differs: PostImportDifference[]; compare?: PostImportComparison } => ({
+    differs: ORDER.filter((d) => differs.has(d)),
+    ...(fields.length || runs.length || more || custom?.more
+      ? {
+          compare: {
+            fields,
+            runs,
+            ...(more ? { more } : {}),
+            ...(cut ? { cut: true as const } : {}),
+            ...(custom && differs.has('fields')
+              ? { customFields: { same: custom.same, left: custom.left, ...(custom.more ? { more: custom.more } : {}) } }
+              : {})
+          }
+        }
+      : {})
+  });
+  return { differs, field, fields, clip, pic, shownName, text, done };
+}
+
+/**
+ * What updating entry `was` with planned post `p` would change of it, and the two side by side within `limit`, as
+ * planOperations updates an entry: the title, text, excerpt, dates the source gives, whether it is published, its
+ * categories and tags, featured and sharing pictures, byline (unless the post keeps its own), the custom fields it
+ * brings, and the search settings the source gives. The old addresses updating keeps working are the review's to add.
+ */
+export function comparePost(
+  was: EntryDoc,
+  p: PlannedPost,
+  ctx: CompareContext,
+  limit: CompareLimit = REVIEW_COMPARE_LIMIT
+): { differs: PostImportDifference[]; compare?: PostImportComparison } {
+  const c = comparison(ctx, limit, [
+    ...p.body.flatMap((b) => (isImageBlock(b) ? [b.assetId] : [])),
+    ...(p.featured ? [p.featured] : []),
+    ...(p.socialImage ? [p.socialImage] : [])
+  ]);
+  const { differs, field, fields, clip, pic, shownName } = c;
+  if (p.title !== was.title) field('title', 'Title', was.title, p.title);
+  c.text(was.body ?? [], p.body);
   if ((p.excerpt ?? '') !== (was.excerpt ?? '')) field('excerpt', 'Excerpt', was.excerpt ?? '', p.excerpt ?? '');
   // A date the source gives, and the day it says it was last revised.
   if (!p.dateAssigned && p.date !== was.publishedAt) field('date', 'Date', was.publishedAt, p.date);
@@ -475,23 +514,70 @@ export function comparePost(
       (seo.noindex !== undefined && !!seo.noindex !== !!was.seo?.noindex))
   )
     differs.add('search');
-  const out = ORDER.filter((d) => differs.has(d));
-  return {
-    differs: out,
-    ...(fields.length || runs.length || more || fieldsMore
-      ? {
-          compare: {
-            fields,
-            runs,
-            ...(more ? { more } : {}),
-            ...(cut ? { cut: true as const } : {}),
-            ...(differs.has('fields')
-              ? { customFields: { same: fieldsSame, left: fieldsLeft, ...(fieldsMore ? { more: fieldsMore } : {}) } }
-              : {})
-          }
-        }
-      : {})
-  };
+  return c.done({ same: fieldsSame, left: fieldsLeft, more: fieldsMore });
+}
+
+/**
+ * A page already here (#6213) as updating it would leave it (`to`) or as it is (`was`): its title, whether it is a
+ * draft, its search settings (those updating writes: `to`'s, as seoFields puts them over the page's own) and the text
+ * of the sections the import made, each section's heading first.
+ */
+export interface PageSide {
+  title: string;
+  /**
+   * How its text sections fall between the import's galleries (comparePageHere): a different split is a change to its
+   * text whatever the words are, since updating removes or adds sections to match.
+   */
+  shape?: string;
+  /** The heading of the introduction updating writes over: the one showing the page's title (#5977), when it has one. */
+  heading?: string;
+  draft: boolean;
+  seo?: Partial<Pick<PageSeo, 'title' | 'description' | 'socialTitle' | 'socialDescription' | 'canonical' | 'noindex' | 'nofollow'>>;
+  text: RichText;
+}
+
+/**
+ * What updating a page already here would change of it (#6213), and the two side by side within `limit`, as
+ * planOperations updates a page: its title, whether it is published, its search settings and the text of the sections
+ * the import made. Sections the author added, and the galleries, stay as they are, so they are never compared.
+ */
+export function comparePage(
+  was: PageSide,
+  to: PageSide,
+  ctx: CompareContext,
+  limit: CompareLimit = REVIEW_COMPARE_LIMIT
+): { differs: PostImportDifference[]; compare?: PostImportComparison } {
+  const c = comparison(
+    ctx,
+    limit,
+    to.text.flatMap((b) => (isImageBlock(b) ? [b.assetId] : []))
+  );
+  if (to.title !== was.title) c.field('title', 'Title', was.title, to.title);
+  // Its introduction's heading, where it says more than the title already does: a longer heading the title was cut from.
+  if (
+    was.heading !== undefined &&
+    to.heading !== undefined &&
+    was.heading !== to.heading &&
+    !(was.heading === was.title && to.heading === to.title)
+  )
+    c.field('title', 'Heading', was.heading, to.heading);
+  c.text(was.text, to.text);
+  if (was.shape !== to.shape) c.differs.add('text');
+  if (to.draft !== was.draft) c.differs.add('status');
+  const seo = to.seo;
+  const here = was.seo ?? {};
+  if (
+    seo &&
+    ((seo.title !== undefined && (seo.title || undefined) !== (here.title || undefined)) ||
+      (!!seo.description && seo.description !== here.description) ||
+      (!!seo.socialTitle && seo.socialTitle !== here.socialTitle) ||
+      (!!seo.socialDescription && seo.socialDescription !== here.socialDescription) ||
+      (seo.canonical !== undefined && (seo.canonical || undefined) !== (here.canonical || undefined)) ||
+      (seo.noindex !== undefined && !!seo.noindex !== !!here.noindex) ||
+      (seo.nofollow !== undefined && !!seo.nofollow !== !!here.nofollow))
+  )
+    c.differs.add('search');
+  return c.done();
 }
 
 /** The old addresses a post already here keeps working once it is updated, which the review counts among what differs. */

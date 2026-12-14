@@ -6404,7 +6404,10 @@ describe('importing a WordPress export’s pages (#1847)', () => {
           textIndex: 2,
           galleries: [],
           textGaps: [0],
-          rootIds: [moved.pages[membership.id].rootIds[0], 'n_wptext1']
+          rootIds: [moved.pages[membership.id].rootIds[0], 'n_wptext1'],
+          // Renamed here: updating would put the export's title back (#6213).
+          differs: ['title'],
+          compare: { fields: [{ label: 'Title', here: 'Join us', incoming: 'Membership' }], runs: [] }
         }
       ]
     ]);
@@ -6420,6 +6423,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
         oldPath: '/membership/',
         lostAddress: '/membership/',
         existing: true,
+        key: membership.id,
+        differs: ['title'],
+        compare: { fields: [{ label: 'Title', here: 'Join us', incoming: 'Membership' }], runs: [] },
         notes: ['Its old address (/membership/) can’t keep working, because it is the address of the page “Members”.']
       }
     ]);

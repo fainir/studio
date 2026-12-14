@@ -170,6 +170,15 @@ function differences(p: PostImportPlan['posts'][number]): PostImportDifference[]
 }
 
 /**
+ * What updating a page already here would change of it (#6213): what comparing it with the page found, and the old
+ * address its source gives it now that updating keeps working.
+ */
+export function pageDifferences(p: PostImportPlan['pages'][number], differs = p.existing?.differs): PostImportDifference[] {
+  if (!p.existing || p.existing.unread || p.existing.kept) return [];
+  return [...(differs ?? []), ...(p.redirectFrom ? (['addresses'] as const) : [])];
+}
+
+/**
  * The review of `plan`: every post, those already in the project marked, and the rest as importing with them skipped
  * (the default) brings it. With posts already here, `update` says what updating them instead brings.
  */
@@ -279,10 +288,15 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
       ...(p.lostAddress ? { lostAddress: p.lostAddress } : {}),
-      ...(p.existing ? { existing: true, ...(p.existing.unread ? { unread: true } : {}), ...(p.existing.kept ? { kept: true } : {}) } : {}),
+      ...(p.existing
+        ? { existing: true, key: p.pageId, ...(p.existing.unread ? { unread: true } : {}), ...(p.existing.kept ? { kept: true } : {}) }
+        : {}),
+      ...(pageDifferences(p).length ? { differs: pageDifferences(p) } : {}),
+      ...(p.existing?.compare && !p.existing.unread && !p.existing.kept ? { compare: p.existing.compare } : {}),
       notes: [...p.notes, ...hidden(p)]
     })),
     ...(plan.frontPage ? { frontPage: plan.frontPage } : {}),
+    ...(plan.draftLinkNotes ? { draftLinkNotes: plan.draftLinkNotes } : {}),
     ...(plan.starterPages ? { starterPages: plan.starterPages } : {}),
     // The old site's settings (#3705), without the keys their pictures have here.
     ...(plan.settings

@@ -16,6 +16,7 @@ import type {
   ImportSiteChoice,
   PostImportChoices,
   PostImportComparison,
+  PostImportDifference,
   PostImportDestination,
   PostImportExisting,
   PostImportKeepResult,
@@ -54,6 +55,8 @@ import { isParkedRedirect, redirectRecords } from '@shared/redirects';
 import {
   checkPlan,
   fileLinks,
+  comparePageHere,
+  keptPagesOf,
   keptPostsOf,
   knownPosts,
   onWebsite,
@@ -70,8 +73,20 @@ import {
 import type { FieldKindChoice } from '../posts-import/custom-fields';
 import { menuOperations, type MenuOffer } from '../posts-import/menus';
 import { starterContent, starterContentAfter, type StarterContent, type StarterContentOptions } from '../posts-import/starter-content';
-import { offeredDownloads, postImportPreview, updateSummary } from '../posts-import/preview';
-import { choiceDependent, compareChosen, comparePost, fieldWords, groupingName, WHOLE_COMPARE_LIMIT } from '../posts-import/compare';
+import { offeredDownloads, pageDifferences, postImportPreview, updateSummary } from '../posts-import/preview';
+import {
+  BRIEF_COMPARE_LIMIT,
+  choiceDependent,
+  compareChosen,
+  comparePost,
+  comparisonSize,
+  fieldWords,
+  groupingName,
+  REVIEW_COMPARE_BUDGET,
+  REVIEW_COMPARE_LIMIT,
+  WHOLE_COMPARE_LIMIT,
+  type CompareContext
+} from '../posts-import/compare';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from '../posts-import/download';
 import { leaveOutHeic } from '../posts-import/media';
 import { readContainedHead } from '../posts-import/files';
@@ -1599,18 +1614,20 @@ export class PostsImport {
         this.commitPostImportNow(id, opening, addToNavigation, existing, choices.menus ?? {}, {
           brandTokens: choices.brandTokens === true,
           keepPosts: existing === 'update' ? (choices.keepPosts ?? []) : [],
+          keepPages: existing === 'update' ? (choices.keepPages ?? []) : [],
           removeStarterContent: choices.removeStarterContent === true
         }),
-      (r) => ({ ok: !!r?.ok, imported: r?.imported ?? 0, updated: r?.updated ?? 0, kept: r?.kept ?? 0 })
+      (r) => ({ ok: !!r?.ok, imported: r?.imported ?? 0, updated: r?.updated ?? 0, kept: r?.kept ?? 0, keptPages: r?.keptPages ?? 0 })
     )();
   }
 
   /**
-   * What review `id` brings when the posts already here are updated but those of `keepPosts` (#5708), each left as it
-   * is: its plan read back, chosen so, and checked against the project as it was reviewed, as importing it would be.
+   * What review `id` brings when the posts already here are updated but those of `keepPosts` (#5708) and the pages of
+   * `keepPages` (#6213), each left as it is: its plan read back, chosen so, and checked against the project as it was
+   * reviewed, as importing it would be.
    */
-  async reviewPostImportKeep(id: string, opening: string, keepPosts: string[]): Promise<PostImportKeepResult> {
-    const chosen = await this.keptChoice(id, opening, keepPosts);
+  async reviewPostImportKeep(id: string, opening: string, keepPosts: string[], keepPages: string[] = []): Promise<PostImportKeepResult> {
+    const chosen = await this.keptChoice(id, opening, keepPosts, keepPages);
     if (!chosen.ok) return chosen;
     const { plan, reviewed, offers } = chosen;
     const update = updateSummary(plan);
@@ -1620,19 +1637,65 @@ export class PostsImport {
     // otherwise (choiceDependent), so with none there is nothing to do.
     const state = this.context.session!.state;
     const posts: NonNullable<Extract<PostImportKeepResult, { ok: true }>['posts']> = [];
+    const pages: NonNullable<Extract<PostImportKeepResult, { ok: true }>['pages']> = [];
     const dependent = choiceDependent(reviewed);
+    const updateAll = selectPlan(reviewed, 'update');
     if (dependent.size) {
-      const updateAll = selectPlan(reviewed, 'update');
       posts.push(...compareChosen(plan, updateAll, reviewed, state, dependent));
       for (const key of [...chosen.keep].filter((k) => dependent.has(k)).slice(0, KEPT_COMPARED)) {
         const alone = selectPlan(reviewed, 'update', new Set([...chosen.keep].filter((k) => k !== key)));
         posts.push(...compareChosen(alone, updateAll, reviewed, state, new Set([key])));
       }
     }
+    // The pages it writes otherwise than updating them all would (#6213): a page's link to an archive that keeping posts
+    // leaves with no published post goes to the collection's index instead, so its row says what updating it changes then.
+    // With the posts kept alone, so a page kept too still says what updating it would change under this choice: a page's
+    // text depends on the posts kept, never on the other pages.
+    if (chosen.keep.size) pages.push(...this.pagesChosen(selectPlan(reviewed, 'update', chosen.keep), updateAll, reviewed, state));
     return {
       ok: true,
       update: { ...update, ...(offers.length ? { menus: offers.map((m) => m.preview) } : {}) },
-      ...(posts.length ? { posts } : {})
+      ...(posts.length ? { posts } : {}),
+      ...(pages.length ? { pages } : {})
+    };
+  }
+
+  /**
+   * The pages already here that `chosen` (the review's plan with some posts or pages kept, selectPlan) writes otherwise
+   * than `updateAll` does (#6213), each with what updating it changes under this choice, compared with the project as
+   * it is and the review's pictures.
+   */
+  private pagesChosen(
+    chosen: PostImportPlan,
+    updateAll: PostImportPlan,
+    reviewed: PostImportPlan,
+    state: ProjectState
+  ): Array<{ key: string; differs: PostImportDifference[]; compare?: PostImportComparison }> {
+    const all = new Map(updateAll.pages.map((p) => [p.pageId, p]));
+    const ctx = this.compareContext(reviewed, state);
+    const out: Array<{ key: string; differs: PostImportDifference[]; compare?: PostImportComparison }> = [];
+    let carried = 0;
+    for (const p of chosen.pages) {
+      if (!p.existing || p.existing.unread || p.existing.kept) continue;
+      const before = all.get(p.pageId);
+      if (!before || p.sections === before.sections || JSON.stringify(p.sections) === JSON.stringify(before.sections)) continue;
+      const next = comparePageHere(state, chosen, p, ctx, carried < REVIEW_COMPARE_BUDGET ? REVIEW_COMPARE_LIMIT : BRIEF_COMPARE_LIMIT);
+      if (next.compare) carried += comparisonSize(next.compare);
+      out.push({ key: p.pageId, differs: pageDifferences(p, next.differs), ...(next.compare ? { compare: next.compare } : {}) });
+    }
+    return out;
+  }
+
+  /** What comparing reads besides the two sides: the review's pictures, the library, and the review's term names. */
+  private compareContext(plan: PostImportPlan, state: ProjectState): CompareContext {
+    const media = new Map(plan.media.map((m) => [m.key, m]));
+    const terms = plan.termLabels;
+    return {
+      media: (k) => media.get(k),
+      assets: state.assets.assets,
+      termLabel: (tax, t) => terms[tax]?.[t] ?? t,
+      groupingLabel: groupingName(plan, state),
+      ...fieldWords(state, plan)
     };
   }
 
@@ -1644,9 +1707,11 @@ export class PostsImport {
   private async keptChoice(
     id: string,
     opening: string,
-    keepPosts: readonly string[]
+    keepPosts: readonly string[],
+    keepPages: readonly string[] = []
   ): Promise<
-    { ok: true; reviewed: PostImportPlan; plan: PostImportPlan; keep: Set<string>; offers: MenuOffer[] } | { ok: false; message?: string }
+    | { ok: true; reviewed: PostImportPlan; plan: PostImportPlan; keep: Set<string>; keepPages: Set<string>; offers: MenuOffer[] }
+    | { ok: false; message?: string }
   > {
     const pending = this.postImport;
     const s = this.context.session;
@@ -1669,9 +1734,10 @@ export class PostsImport {
     }
     if (!current()) return { ok: false };
     const keep = keptPostsOf(reviewed, keepPosts);
-    const plan = selectPlan(reviewed, 'update', keep);
+    const pagesKept = keptPagesOf(reviewed, keepPages);
+    const plan = selectPlan(reviewed, 'update', keep, pagesKept);
     const offers = checkPlan(s!.state, plan);
-    return { ok: true, reviewed, plan, keep, offers };
+    return { ok: true, reviewed, plan, keep, keepPages: pagesKept, offers };
   }
 
   /**
@@ -1709,21 +1775,42 @@ export class PostsImport {
     const p = selectPlan(plan, 'update', keep).posts.find((x) => x.entryId === key && x.existing && !x.existing.unread);
     const was = p ? findEntry(s!.state, p.entryId)?.entry : undefined;
     if (!p || !was) return null;
-    const media = new Map(plan.media.map((m) => [m.key, m]));
-    const terms = plan.termLabels;
+    return comparePost(was, p, this.compareContext(plan, s!.state), WHOLE_COMPARE_LIMIT).compare ?? { fields: [], runs: [] };
+  }
+
+  /**
+   * Page `pageId` of review `id`, already here, beside the source's version of it in full (#6213): its text as updating
+   * it writes it with the posts of `keepPosts` kept as they are.
+   */
+  async comparePageImport(
+    id: string,
+    opening: string,
+    pageId: string,
+    keepPosts: readonly string[] = []
+  ): Promise<PostImportComparison | null> {
+    const pending = this.postImport;
+    const s = this.context.session;
+    const current = () =>
+      this.postImport === pending &&
+      !!pending &&
+      !!s &&
+      this.context.session === s &&
+      s === pending.session &&
+      opening === pending.opening &&
+      s.revision === pending.revision;
+    if (!pending || pending.id !== id || !pending.stored || !current()) return null;
+    let plan: PostImportPlan;
+    try {
+      plan = await loadPlan<PostImportPlan>(pending.stored);
+    } catch {
+      return null;
+    }
+    if (!current()) return null;
+    const chosen = selectPlan(plan, 'update', keptPostsOf(plan, keepPosts));
+    const p = chosen.pages.find((x) => x.pageId === pageId && x.existing && !x.existing.unread && !x.existing.kept);
+    if (!p) return null;
     return (
-      comparePost(
-        was,
-        p,
-        {
-          media: (k) => media.get(k),
-          assets: s!.state.assets.assets,
-          termLabel: (tax, t) => terms[tax]?.[t] ?? t,
-          groupingLabel: groupingName(plan, s!.state),
-          ...fieldWords(s!.state, plan)
-        },
-        WHOLE_COMPARE_LIMIT
-      ).compare ?? { fields: [], runs: [] }
+      comparePageHere(s!.state, chosen, p, this.compareContext(plan, s!.state), WHOLE_COMPARE_LIMIT).compare ?? { fields: [], runs: [] }
     );
   }
 
@@ -1733,7 +1820,7 @@ export class PostsImport {
     addToNavigation: boolean,
     existing: PostImportExisting,
     menus: MenuChoice,
-    also: { brandTokens: boolean; keepPosts: string[]; removeStarterContent: boolean }
+    also: { brandTokens: boolean; keepPosts: string[]; keepPages: string[]; removeStarterContent: boolean }
   ): Promise<PostImportResult> {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
@@ -1764,7 +1851,12 @@ export class PostsImport {
     addToNavigation: boolean,
     existing: PostImportExisting,
     menuChoice: MenuChoice,
-    { brandTokens, keepPosts, removeStarterContent }: { brandTokens: boolean; keepPosts: readonly string[]; removeStarterContent: boolean },
+    {
+      brandTokens,
+      keepPosts,
+      keepPages,
+      removeStarterContent
+    }: { brandTokens: boolean; keepPosts: readonly string[]; keepPages: readonly string[]; removeStarterContent: boolean },
     password?: string
   ): Promise<PostImportResult> {
     const s = this.context.session;
@@ -1784,9 +1876,9 @@ export class PostsImport {
       !this.peers.lifecycle.closing;
     if (!s || !open()) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    // Some posts already here kept as they are while the rest are updated (#5708): that choice is checked on its own
-    // below, whatever updating them all would have met.
-    const keeping = existing === 'update' && keepPosts.length > 0;
+    // Some posts (#5708) or pages (#6213) already here kept as they are while the rest are updated: that choice is
+    // checked on its own below, whatever updating them all would have met.
+    const keeping = existing === 'update' && (keepPosts.length > 0 || keepPages.length > 0);
     const problem = keeping ? null : pending.problems[existing];
     if (problem || !pending.stored) return { ok: false, message: problem ?? 'These posts can’t be imported.' };
     if (this.context.aiBusy()) return busy;
@@ -1796,22 +1888,26 @@ export class PostsImport {
     // here that importing leaves as they are too.
     let reviewed: PostImportPlan;
     let keep = new Set<string>();
+    let pagesKept = new Set<string>();
     try {
       reviewed = await loadPlan<PostImportPlan>(pending.stored);
-      if (keeping) keep = keptPostsOf(reviewed, keepPosts);
-      plan = selectPlan(reviewed, existing, keep);
+      if (keeping) {
+        keep = keptPostsOf(reviewed, keepPosts);
+        pagesKept = keptPagesOf(reviewed, keepPages);
+      }
+      plan = selectPlan(reviewed, existing, keep, pagesKept);
     } catch {
       return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import… again.' };
     }
     // None of those asked to be kept is one the review offers to update: it is updating them all after all.
-    const allProblem = keeping && !keep.size ? pending.problems[existing] : null;
+    const allProblem = keeping && !keep.size && !pagesKept.size ? pending.problems[existing] : null;
     if (allProblem) return { ok: false, message: allProblem };
     if (!open()) return closed;
     if (s.revision !== pending.revision) return stale;
     // The menus as this way of importing leaves their links (#3706): the review's for skipping or updating them all, or
     // found again for the posts kept, with what would stop that, before anything is written.
     let offers = pending.menus[existing];
-    if (keep.size) {
+    if (keep.size || pagesKept.size) {
       offers = checkPlan(s.state, plan);
       if (plan.problems.length) return { ok: false, message: plan.problems[0] };
     }
@@ -1857,7 +1953,8 @@ export class PostsImport {
               pages: [],
               pictureIssues: [],
               redirects: 0,
-              ...(keep.size ? { kept: keep.size } : {})
+              ...(keep.size ? { kept: keep.size } : {}),
+              ...(pagesKept.size ? { keptPages: pagesKept.size } : {})
             };
     // Every picture a setting chose standing in for the one it would bring, by a name no asset has: whether anything
     // could come at all.
@@ -2152,6 +2249,7 @@ export class PostsImport {
           imported: n,
           updated,
           ...(keep.size ? { kept: keep.size } : {}),
+          ...(pagesKept.size ? { keptPages: pagesKept.size } : {}),
           importedPages: newPages,
           updatedPages,
           pages: plan.pages.map((page) => pageDestination(page, plan.mount)),
