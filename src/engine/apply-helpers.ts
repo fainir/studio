@@ -26,7 +26,6 @@ import { type AddressOwner, keptOwnerAt, withDroppedAddress } from '@shared/publ
 import { findVariant } from '@shared/variants';
 import { fontAssetUsages, familyUses, sameFontFamily, dropFontFamily, stackLeadsWith, withoutFamily } from '@shared/fonts';
 import { isDocumentMime, documentFormat } from '@shared/document-files';
-import { videoAssetId } from '@shared/video';
 import { audioAssetId } from '@shared/audio';
 import type { MediaUses } from '@shared/media-uses';
 import { isVideoMime, videoFormat } from '@shared/video-files';
@@ -361,17 +360,29 @@ export function isDocumentLink(v: unknown): v is LinkValue & { type: 'document' 
 }
 
 /**
- * A video's or a recording's uses, told apart as `assetReplace` moves them: the values that play it, and the links
- * that download it (#3876).
+ * Each video's and recording's uses, told apart as `assetReplace` moves them: the values that play it, and the links
+ * that download it (#3876). A file nothing uses has no entry.
  */
-export function mediaUses(state: ProjectState, assetId: string): MediaUses {
-  const out = { players: 0, links: 0 };
-  const played = state.assets.assets[assetId]?.kind === 'video' ? videoAssetId : audioAssetId;
+export function mediaUseCounts(state: ProjectState): Map<string, MediaUses> {
+  const out = new Map<string, MediaUses>();
+  const add = (id: string | undefined, as: keyof MediaUses) => {
+    const kind = id === undefined ? undefined : state.assets.assets[id]?.kind;
+    if (kind !== 'video' && kind !== 'audio') return;
+    const uses = out.get(id!) ?? { players: 0, links: 0 };
+    uses[as]++;
+    out.set(id!, uses);
+  };
   walkValues(state, (v) => {
-    if (played(v) === assetId) out.players++;
-    else if (isDocumentLink(v) && v.target === assetId) out.links++;
+    // A video's value and a recording's have one shape: an ID alone plays the file.
+    if (isDocumentLink(v)) add(v.target, 'links');
+    else add(audioAssetId(v), 'players');
   });
   return out;
+}
+
+/** One video's or recording's uses (see mediaUseCounts). */
+export function mediaUses(state: ProjectState, assetId: string): MediaUses {
+  return mediaUseCounts(state).get(assetId) ?? { players: 0, links: 0 };
 }
 
 /** Whether a file is one of the document formats, its name and MIME type agreeing. */

@@ -185,9 +185,9 @@ export function missingFileDiagnostics(
       a.kind === 'document'
         ? 'Locate its file in Assets, or link to something else.'
         : a.kind === 'video'
-          ? 'Locate its file in Assets, or choose another video where it plays.'
+          ? 'Locate its file in Assets, or choose another video where it is used.'
           : a.kind === 'audio'
-            ? 'Locate its file in Assets, or choose another recording where it plays.'
+            ? 'Locate its file in Assets, or choose another recording where it is used.'
             : a.kind === 'font'
               ? 'Locate the file in Assets, or remove the font.'
               : m.original

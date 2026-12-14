@@ -624,7 +624,7 @@ describe('a website export with videos', () => {
     ).toMatchObject({
       severity: 'error',
       message:
-        'Studio tour is missing its original file in the project folder. Locate its file in Assets, or choose another video where it plays.'
+        'Studio tour is missing its original file in the project folder. Locate its file in Assets, or choose another video where it is used.'
     });
   });
 
@@ -782,6 +782,18 @@ describe('videos in an open project', () => {
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).toContain(after.file.replace(/^static/, ''));
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.assets.assets[id]).toEqual(before);
+    // A link downloads the video too: the result names it beside the player (#5986).
+    const hero = Object.values(s.state.pages[owner.id].nodes).find(
+      (n) => n.kind === 'instance' && s.state.components[n.definitionId]?.properties.primaryLink
+    )!;
+    const linked = await s.apply(
+      {
+        operations: [{ type: 'instance.setProp', owner, nodeId: hero.id, prop: 'primaryLink', value: { type: 'document', target: id } }]
+      },
+      { label: 'Add a download', source: 'user' }
+    );
+    expect(linked.error).toBeUndefined();
+    expect((await c.locateAsset(id, next)).message).toBe('1 player and 1 download link of Studio Tour 2027 now use Studio Tour 2027.webm.');
     // Not a video: refused, and nothing changes.
     expect(await c.locateAsset(id, sourceFile('photo.png', Buffer.from('x')))).toMatchObject({
       ok: false,

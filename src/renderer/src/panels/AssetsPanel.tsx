@@ -43,7 +43,7 @@ import {
   X
 } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
-import { collectionAssetValues, isDocumentLink, mediaUses } from '@pipeline/apply';
+import { collectionAssetValues, isDocumentLink, mediaUseCounts } from '@pipeline/apply';
 import { orderedEntries } from '@shared/collections';
 import { articleProblem } from '@shared/richtext';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
@@ -615,6 +615,9 @@ function FileList({
   const EmptyIcon = video ? FileVideo : kind === 'audio' ? AudioLines : FileText;
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Which of a video's or a recording's uses are players and which download links: a document is only ever linked.
+  const counts = useMemo(() => (kind === 'document' ? null : mediaUseCounts(state)), [kind, state]);
+  const usesOf = (id: string): MediaUses => (counts ? (counts.get(id) ?? { players: 0, links: 0 }) : { players: 0, links: usage[id] ?? 0 });
   // Where each document's links would move to, chosen before Move links.
   const [moveTo, setMoveTo] = useState<Record<string, string>>({});
   const toggles = useRef(new Map<string, HTMLButtonElement>());
@@ -666,7 +669,7 @@ function FileList({
   };
   const moveLinks = async (a: AssetRecord, to: string) => {
     const target = state.assets.assets[to];
-    const uses = kind === 'document' ? { players: 0, links: usage[a.id] ?? 0 } : mediaUses(state, a.id);
+    const uses = usesOf(a.id);
     if (missingOf.get(to)?.original) return toast(words.noMove(target ? nameOf(target) : `That ${words.noun}`, uses), 'error');
     const r = await commitOps([{ type: 'asset.replace', assetId: a.id, withAssetId: to }], words.moveStep(nameOf(a)));
     if (r) {
@@ -714,8 +717,7 @@ function FileList({
         <ul>
           {listed.map((a) => {
             const used = usage[a.id] ?? 0;
-            // Which of those are players and which download links: a document is only ever linked.
-            const uses = kind === 'document' ? { players: 0, links: used } : mediaUses(state, a.id);
+            const uses = usesOf(a.id);
             const gone = missingOf.get(a.id)?.original;
             const expanded = open === a.id;
             // A video's file on the preview server, while there is one to show.
@@ -1124,7 +1126,8 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
       if (t.owner.kind === 'page') out.push({ key, icon: 'page', where: t.label, what, count: c, links, go: revealUse(t.owner, n.id) });
       else if (t.owner.kind === 'shell')
         out.push({ key, icon: 'shell', where: `Shared ${t.label.toLowerCase()}`, what, count: c, links, go: revealUse(t.owner, n.id) });
-      else if (t.owner.kind === 'template') out.push({ key, icon: 'page', where: t.label, what, count: c, links, go: revealUse(t.owner, n.id) });
+      else if (t.owner.kind === 'template')
+        out.push({ key, icon: 'page', where: t.label, what, count: c, links, go: revealUse(t.owner, n.id) });
       else
         out.push({
           key,
@@ -1225,7 +1228,15 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
       go: () => void openSiteSettings('socialImage')
     });
   if (state.site.identity?.logo === assetId)
-    out.push({ key: 'logo', icon: 'site', where: 'Site', what: 'Publisher logo', count: 1, links: 0, go: () => void openSiteSettings('logo') });
+    out.push({
+      key: 'logo',
+      icon: 'site',
+      where: 'Site',
+      what: 'Publisher logo',
+      count: 1,
+      links: 0,
+      go: () => void openSiteSettings('logo')
+    });
   return out;
 }
 
