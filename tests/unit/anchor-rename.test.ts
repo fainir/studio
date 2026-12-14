@@ -73,4 +73,63 @@ describe('changing a section’s Anchor ID', () => {
     );
     expect(prop(reused, home, hero, 'primaryLink')).toEqual({ type: 'anchor', target: 'visit' });
   });
+
+  it('refuses to clear an anchor links still go to, naming them, and clears one nothing goes to', () => {
+    const { s, home, hero, visit, story } = site();
+    expect(() => run(s, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: '' })).toThrow(
+      /“Plan your visit” \(Home\).*\(About\) go to this element by its anchor “visiting-hours”\. Choose another section/
+    );
+    // With the hero's link sent elsewhere, About's link to Home's section still keeps it.
+    const unlinked = run(
+      s,
+      { type: 'instance.setProp', owner: pageOwner(home), nodeId: hero, prop: 'primaryLink', value: { type: 'page', target: home } }
+    );
+    expect(() => run(unlinked, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: '' })).toThrow(
+      /before clearing the anchor/
+    );
+    // An anchor nothing goes to clears.
+    const withStory = run(s, { type: 'node.setContent', owner: pageOwner(home), nodeId: story, field: 'anchor', value: 'pottery' });
+    const cleared = run(withStory, { type: 'node.setContent', owner: pageOwner(home), nodeId: story, field: 'anchor', value: '' });
+    expect(anchorOf(cleared, home, story)).toBeUndefined();
+  });
+
+  it('refuses a change a shared header link would split over, since it goes to the ID on every page', () => {
+    const { s, home, visit } = site();
+    const t = structuredClone(s);
+    const header = t.site.shell.header;
+    const button = Object.values(header.nodes).find((n) => n.kind === 'instance')!;
+    (button as InstanceNode).props.ctaLink = { type: 'anchor', target: 'visiting-hours' };
+    expect(() => run(t, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: 'visit' })).toThrow(
+      /\(Header\) goes to “#visiting-hours” on every page that shows it/
+    );
+  });
+
+  it('takes a redirect to the section with it, keeping its query, and leaves one to another page’s section', () => {
+    const { s, home, visit } = site();
+    const t = structuredClone(s);
+    t.site.redirects = [
+      { from: '/hours/', to: '/?from=old#visiting-hours' },
+      { from: '/team-hours/', to: '/about/#visiting-hours' }
+    ];
+    const renamed = run(t, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: 'visit' });
+    expect(renamed.site.redirects).toEqual([
+      { from: '/hours/', to: '/?from=old#visit' },
+      { from: '/team-hours/', to: '/about/#visiting-hours' }
+    ]);
+  });
+
+  it('takes the links to an anchor in the shared footer with it, from every page', () => {
+    const { s, home, about, hero, banner } = site();
+    const footer = s.site.shell.footer.rootIds[0];
+    const shell: OwnerRef = { kind: 'shell', id: 'footer' };
+    const linked = run(
+      s,
+      { type: 'node.setContent', owner: shell, nodeId: footer, field: 'anchor', value: 'find-us' },
+      { type: 'instance.setProp', owner: pageOwner(home), nodeId: hero, prop: 'primaryLink', value: { type: 'anchor', target: 'find-us' } },
+      { type: 'instance.setProp', owner: pageOwner(about), nodeId: banner, prop: 'secondaryLink', value: { type: 'page', target: home, anchor: 'find-us' } }
+    );
+    const renamed = run(linked, { type: 'node.setContent', owner: shell, nodeId: footer, field: 'anchor', value: 'directions' });
+    expect(prop(renamed, home, hero, 'primaryLink')).toEqual({ type: 'anchor', target: 'directions' });
+    expect(prop(renamed, about, banner, 'secondaryLink')).toEqual({ type: 'page', target: home, anchor: 'directions' });
+  });
 });

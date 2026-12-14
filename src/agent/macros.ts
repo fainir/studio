@@ -1610,13 +1610,19 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     section
   });
   // An anchor a kept section gives up is let go before any section takes one, so sections can trade theirs in one call.
+  // One it changes goes to a name of its own on the way, so the links to it follow it rather than the section that
+  // takes its anchor (#6023); one it clears is cleared, and refused while links still go to it.
   good.forEach((c, i) => {
     if (locked(c.nodeId)) return;
     const held = updates.get(i)?.anchor;
     const next = c.content.find((op) => op.type === 'node.setContent' && op.field === 'anchor') as
       Extract<EditOperation, { type: 'node.setContent' }> | undefined;
-    if (held && next && String(next.value ?? '').replace(/^#/, '') !== held)
-      push({ type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: '' }, contentAt(next, i));
+    const wanted = String(next?.value ?? '').replace(/^#/, '');
+    if (held && next && wanted !== held)
+      push(
+        { type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: wanted ? `so-moving-${c.nodeId}` : '' },
+        contentAt(next, i)
+      );
   });
   // Places this call gives a value of its own. A link still waiting there is replaced by that value, never
   // filled later; an item field left out keeps its waiting link.

@@ -476,6 +476,10 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
     case 'node.unwrap':
     case 'node.removeKeepContent':
       return true;
+    // A changed anchor takes the links and redirects to it along, or is refused by one, in files it may not otherwise
+    // write (#6023).
+    case 'node.setContent':
+      return o.field === 'anchor';
     // So is a swap: it is planned against the old and new designs (and, inside a design, every placement of it), which
     // live in files it may leave as they are.
     case 'instance.swapComponent':
