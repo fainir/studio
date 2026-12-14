@@ -39,11 +39,13 @@ export function generateRobots(state: ProjectState): string {
   return listsStorefront(state) ? `${robots.trimEnd()}\nSitemap: ${publicUrl(state.site)}/${STOREFRONT_SITEMAP}\n` : robots;
 }
 
+/** Whether the website has a sitemap: it has a public URL to give full addresses, and is not hidden from search engines. */
+export const writesSitemap = (state: Pick<ProjectState, 'site'>): boolean => !!publicUrl(state.site) && !siteNoindex(state.site);
+
 export function generateSitemap(state: ProjectState): string | null {
-  const base = publicUrl(state.site);
   // A site hidden from search engines as a whole has no sitemap: it would list nothing.
-  if (!base || siteNoindex(state.site)) return null;
-  return sitemapXml(sitemapUrls(state, base, createSeoResolver(state), siteArchives(state)));
+  if (!writesSitemap(state)) return null;
+  return sitemapXml(sitemapUrls(state, publicUrl(state.site)!, createSeoResolver(state), siteArchives(state)));
 }
 
 /** One `<url>` of the sitemap: its address, the day it last changed when that is known, and its alternate-language links. */

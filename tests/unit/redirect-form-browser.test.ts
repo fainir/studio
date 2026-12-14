@@ -336,7 +336,14 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       /Visitors land on About at \/about\/\?ref=mail#team, through 3 redirects, sent straight there in one \(temporary \(302\)\)\./
     );
     await page.getByRole('textbox', { name: 'Address', exact: true }).fill('/never-was/');
-    expect(await page.locator('.so-trace-end').innerText()).toMatch(/Nothing is at this address/);
+    expect(await page.locator('.so-trace-end').innerText()).toMatch(
+      /No page, file or redirect the editor knows of is at this address, so visitors see the not-found page, unless a file or route of the project’s own code answers it\./
+    );
+    // A file the generator writes for the website is there (#5727).
+    await page.getByRole('textbox', { name: 'Address', exact: true }).fill('/robots.txt');
+    expect(await page.locator('.so-trace-end').innerText()).toMatch(
+      /The website has its crawler rules \(robots\.txt\) here \(\/robots\.txt\)/
+    );
   });
 
   it('puts only the rows in view in the page from 150 on, and the one Project health asks for (#4551)', async () => {
