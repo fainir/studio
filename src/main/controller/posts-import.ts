@@ -67,6 +67,7 @@ import {
   widgetPictures,
   type PostImportPlan
 } from '../posts-import/plan';
+import type { FieldKindChoice } from '../posts-import/custom-fields';
 import { menuOperations, type MenuOffer } from '../posts-import/menus';
 import { offeredDownloads, postImportPreview, updateSummary } from '../posts-import/preview';
 import { choiceDependent, compareChosen, comparePost, WHOLE_COMPARE_LIMIT } from '../posts-import/compare';
@@ -187,6 +188,17 @@ interface PostReviewRead {
    */
   customFields: string[];
   chosenFields: string[];
+  /**
+   * The custom fields whose field this review shows of another kind than the export says (#6144), each with the kind
+   * it is and the export's: the only ones a choice may change.
+   */
+  conflicts: Record<string, FieldKindChoice>;
+  /**
+   * The fields chosen to be changed to the export's kind (#6144), each with the kinds it was chosen between: kept
+   * through a read that doesn't choose again, and through one that shows them otherwise or not at all, so choosing
+   * those types again brings the choice back. One the review showed it couldn't change is let go of.
+   */
+  convertFields: Record<string, FieldKindChoice[]>;
 }
 
 /** The project's own name, tagline and language, which an old site's may take the place of (#3705, #5966). */
@@ -941,6 +953,27 @@ export class PostsImport {
     // A tick this review can't show (its post types aren't chosen now) stays as it was.
     const shown = new Set(pending.read.customFields);
     const fields = customFields ? [...customFields, ...pending.read.chosenFields.filter((k) => !shown.has(k))] : pending.read.chosenFields;
+    // The fields changed to the export's kind (#6144): only those this review shows of another kind, each between the
+    // kinds it shows. A choice this review doesn't show, or shows between other kinds, stays as it was; left out, every
+    // choice stays.
+    const { conflicts } = pending.read;
+    if (choices.convertFields?.some((k) => !Object.hasOwn(conflicts, k)))
+      return { ok: false, message: 'Those custom fields can’t be changed.' };
+    const asShown = (k: string, c: FieldKindChoice) =>
+      Object.hasOwn(conflicts, k) && conflicts[k].own === c.own && conflicts[k].kind === c.kind;
+    let convertFields = pending.read.convertFields;
+    if (choices.convertFields) {
+      // No key a post's meta may have (`constructor`, say) reads anything of an object's own.
+      convertFields = Object.create(null) as Record<string, FieldKindChoice[]>;
+      for (const [k, made] of Object.entries(pending.read.convertFields)) {
+        const kept = made.filter((c) => !asShown(k, c));
+        if (kept.length) convertFields[k] = kept;
+      }
+      for (const k of choices.convertFields) {
+        const made = Object.hasOwn(convertFields, k) ? convertFields[k] : [];
+        if (!made.some((c) => asShown(k, c))) convertFields[k] = [...made, conflicts[k]];
+      }
+    }
     // Only the addresses this review showed the author, for the way of importing they chose (#2131).
     const urls = download ? pending.offer[download] : undefined;
     if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
@@ -964,7 +997,7 @@ export class PostsImport {
       pending.read,
       postTypes,
       () => generation === this.postReviews && this.postImport === pending,
-      { from: pending, ...(urls ? { download: urls } : {}) },
+      { from: pending, ...(urls ? { download: urls } : {}), convertFields },
       intoHome,
       replaceStarter,
       id,
@@ -1011,7 +1044,7 @@ export class PostsImport {
     postTypes: string[] | undefined,
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
-    again?: { from: PendingPostImport; download?: string[] },
+    again?: { from: PendingPostImport; download?: string[]; convertFields?: Record<string, FieldKindChoice[]> },
     /** The old site's front page goes on the Home page (#2155), below its sections or in their place (#5311). */
     intoHome: PostImportIntoHome = false,
     /** The starter pages imported pages take the place of (#3097), by the keys the review offered them by. */
@@ -1315,6 +1348,7 @@ export class PostsImport {
         ...(intoHome ? { frontPage: intoHome === 'replace' ? ('replace' as const) : ('home' as const) } : {}),
         ...(replaceStarter.length ? { replaceStarter } : {}),
         ...(customFields.length ? { customFields } : {}),
+        ...(again?.convertFields && Object.keys(again.convertFields).length ? { convertFields: again.convertFields } : {}),
         ...(choices.settings ? { settings: choices.settings } : {}),
         starting: this.peers.lifecycle.starterSettings(file),
         ...(choices.content === false ? { content: false } : {})
@@ -1401,7 +1435,20 @@ export class PostsImport {
               }
             : {}),
           customFields: (preview.customFields ?? []).map((f) => f.key),
-          chosenFields: customFields
+          chosenFields: customFields,
+          conflicts: Object.fromEntries(
+            (preview.customFields ?? []).flatMap((f) => (f.conflict ? [[f.key, { own: f.conflict.own, kind: f.conflict.kind }]] : []))
+          ),
+          // Each choice the review shows it couldn't make is let go of; the rest stay, made or out of sight.
+          convertFields: Object.fromEntries(
+            Object.entries(again?.convertFields ?? {}).flatMap(([k, made]) => {
+              const shown = preview.customFields?.find((f) => f.key === k)?.conflict;
+              const kept = made.filter(
+                (c) => !(shown?.conversion && shown.own === c.own && shown.kind === c.kind && !shown.conversion.chosen)
+              );
+              return kept.length ? [[k, kept]] : [];
+            })
+          )
         },
         own,
         site,
@@ -1732,7 +1779,11 @@ export class PostsImport {
     const updatedPages = plan.pages.length - newPages;
     // The old site's settings and its latest posts on Home come on their own too (#3705).
     const nothing = (assetIds: Map<string, string>) =>
-      !plan.posts.length && !plan.pages.length && !plan.homePosts && !settingsUpdate(plan, assetIds, s.state.site);
+      !plan.posts.length &&
+      !plan.pages.length &&
+      !plan.homePosts &&
+      !plan.customFields?.changes?.length &&
+      !settingsUpdate(plan, assetIds, s.state.site);
     const none = (): PostImportResult =>
       !open()
         ? closed
@@ -1956,6 +2007,10 @@ export class PostsImport {
           .join(' and ');
         // Settings alone (#3705), when no picture they would bring came in either: nothing changes, unless menus come.
         const menusAlone = nothing(assetIds) && !added.length;
+        // The fields changed to the export's kind (#6144), with nothing else of the posts or the site's settings.
+        const fieldChanges = plan.customFields?.changes?.length ?? 0;
+        const fieldsAlone =
+          fieldChanges > 0 && !brings && !updates && !plan.homePosts && !settingsUpdate(plan, assetIds, s.state.site) && !added.length;
         if (menusAlone && !withMenus && !withTokens) return { ...none(), ...(notes.length ? { notes } : {}) };
         const menuWords = chosen.header && chosen.footer ? 'the WordPress menus' : 'the WordPress menu';
         const label =
@@ -1964,7 +2019,11 @@ export class PostsImport {
               ? withMenus
                 ? `Import ${menuWords}`
                 : 'Apply the site’s colors and fonts'
-              : 'Import site settings'
+              : fieldsAlone && !withMenus && !withTokens
+                ? fieldChanges === 1
+                  ? 'Change a field to the kind the export says'
+                  : `Change ${fieldChanges} fields to the kind the export says`
+                : 'Import site settings'
             : !updates
               ? `Import ${brings}`
               : !brings

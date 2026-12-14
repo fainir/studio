@@ -3749,6 +3749,8 @@ const KEY_FIELDS = /(^id$|Id$|^prop$|^field$|^property$|^variant$|^axis$|^slot$|
  * never the content it carries, where a property may be named anything and hold any words.
  */
 const KEY_LIST_FIELDS = /Ids$/;
+/** Whether a value under key `k` is read as a lookup key, so it may never be `__proto__`, `constructor` or `prototype`. */
+export const isLookupKey = (k: string, v: unknown) => KEY_FIELDS.test(k) && typeof v === 'string' && FORBIDDEN_KEYS.has(v);
 const forbiddenList = (k: string, x: unknown) =>
   KEY_LIST_FIELDS.test(k) && Array.isArray(x) && x.some((e) => typeof e === 'string' && FORBIDDEN_KEYS.has(e));
 function hasForbidden(v: unknown, depth = 0): boolean {

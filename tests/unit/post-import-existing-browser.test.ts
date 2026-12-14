@@ -976,6 +976,94 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 6144: says where an export and a field disagree on its kind, and changes the field only when chosen', async () => {
+    const field = (chosen: boolean) => ({
+      key: 'move_in',
+      name: 'moveIn',
+      label: 'Available from',
+      type: chosen ? ('date' as const) : ('number' as const),
+      count: 1,
+      chosen: true,
+      existing: true as const,
+      conflict: {
+        kind: 'date' as const,
+        own: 'number' as const,
+        acf: true as const,
+        field: 'Move in',
+        conversion: {
+          chosen,
+          values: 2,
+          example: { from: '20270115', to: '2027-01-15' },
+          unset: 1,
+          uses: ['the filters and sort its index gives visitors']
+        }
+      }
+    });
+    const pets = {
+      key: 'pets_allowed',
+      name: 'petsAllowed',
+      label: 'Pets allowed',
+      type: 'number' as const,
+      count: 1,
+      chosen: true,
+      existing: true as const,
+      conflict: {
+        kind: 'boolean' as const,
+        own: 'number' as const,
+        field: 'Pets allowed',
+        conversion: { chosen: false, blocked: '“Cottage” has “2” in Pets allowed, which isn’t yes or no.', values: 1, unset: 0 }
+      }
+    };
+    const home = [post('Harbour view', { existing: true })];
+    await open(preview(home, { customFields: [field(false), pets] }), 'post-import-field-kinds');
+    const kinds = page.getByTestId('post-import-field-kinds');
+    expect(
+      await kinds.getByText('This export says Available from is a date, but Move in, the field it filled before, is a number.').count()
+    ).toBe(1);
+    expect(
+      await kinds
+        .getByText('Pets allowed has values in this export that aren’t a number, which Pets allowed, the field it filled before, is.')
+        .count()
+    ).toBe(1);
+    // The field keeps its kind until the author changes it, and each choice says what changes.
+    expect(await page.getByRole('radio', { name: 'Keep Move in as a number' }).isChecked()).toBe(true);
+    expect(
+      await kinds.getByText('Each post’s value goes in it where it is a number, and anything that shows Move in stays as it is.').count()
+    ).toBe(1);
+    expect(
+      await kinds
+        .getByText(
+          'The values 2 entries have in it become a date (“20270115” → “2027-01-15”), and anything that shows Move in shows a date from then on. So do the filters and sort its index gives visitors. 1 entry without a value in it shows the new kind’s default instead.'
+        )
+        .count()
+    ).toBe(1);
+    // One that can't be changed says why, and can't be chosen.
+    expect(await page.getByRole('radio', { name: 'Change Pets allowed to yes or no' }).isDisabled()).toBe(true);
+    expect(await kinds.getByText('It can’t be changed now. “Cottage” has “2” in Pets allowed, which isn’t yes or no.').count()).toBe(1);
+    // Chosen, the review is read again with it before anything imports, and focus stays on the choice.
+    await page.evaluate(
+      `window.__refresh = ${JSON.stringify({ ok: true, preview: preview(home, { id: 'r2', customFields: [field(true), pets] }) })}`
+    );
+    await page.getByRole('radio', { name: 'Change Move in to a date' }).check();
+    await page.waitForFunction(
+      'document.activeElement?.closest("[data-field-key=move_in]") != null && document.activeElement.checked',
+      undefined,
+      { timeout: 5000 }
+    );
+    expect(await page.getByRole('radio', { name: 'Change Move in to a date' }).isChecked()).toBe(true);
+    expect(await page.getByTestId('post-import-fields').textContent()).toContain('Available from Date in 1 post, fills its field');
+    // The posts already here left as they are, the field change is still something to import.
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Change the field');
+    expect(await page.getByTestId('post-import-confirm').isDisabled()).toBe(false);
+    await page.getByTestId('post-import-update').check();
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', [], undefined, false, [], undefined, { convertFields: ['move_in'] }],
+      ['commit', 'r2', 'w1', false, 'update']
+    ]);
+  });
+
   it('issue 2155: chooses whether the old front page goes on Home, reading the export again for it', async () => {
     const welcome = (into: boolean, id: string): PostImportPreview =>
       preview([], {

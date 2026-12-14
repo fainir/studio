@@ -2081,6 +2081,192 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     ]);
   });
 
+  it('changes a field an earlier import made to the kind a later export says only when chosen, and keeps the choice (#6144)', async () => {
+    const c = await open();
+    await portfolioCollection(c);
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await withPortfolio();
+    const original = readFileSync(file, 'utf8');
+    const meta = (k: string, v: string) =>
+      `<wp:postmeta><wp:meta_key>${k}</wp:meta_key><wp:meta_value><![CDATA[${v}]]></wp:meta_value></wp:postmeta>`;
+    const withTiers = (values: string[]) => {
+      let n = 0;
+      writeFileSync(
+        file,
+        original.replace(/<wp:post_type><!\[CDATA\[portfolio\]\]><\/wp:post_type><\/item>/g, (m) => `${meta('tiers', values[n++])}${m}`)
+      );
+    };
+    const review = async () => {
+      const r = await c.reviewPostImport('wordpress', key(), 'work', file);
+      if (!r.ok) throw new Error(r.message);
+      const types = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
+      if (!types.ok) throw new Error(types.message);
+      const ticked = await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['tiers']);
+      if (!ticked.ok) throw new Error(ticked.message);
+      return ticked.preview;
+    };
+    withTiers(['2', '3']);
+    expect(await c.commitPostImport((await review()).id, key(), false)).toMatchObject({ ok: true, imported: 2 });
+    // Exported again with words for the tiers: the number field they filled is the one the review offers, kept a number.
+    withTiers(['Two', 'Three']);
+    const again = await review();
+    expect(again.customFields).toEqual([
+      {
+        key: 'tiers',
+        name: 'tiers',
+        label: 'Tiers',
+        type: 'number',
+        count: 2,
+        chosen: true,
+        existing: true,
+        conflict: {
+          kind: 'string',
+          own: 'number',
+          field: 'Tiers',
+          conversion: { chosen: false, values: 2, example: { from: '2', to: '2' }, unset: 0 }
+        }
+      }
+    ]);
+    // Only a field the review offers can be changed; the review stays.
+    expect(
+      await c.refreshPostImport(again.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: ['flavour'] })
+    ).toEqual({
+      ok: false,
+      message: 'Those custom fields can’t be changed.'
+    });
+    const changed = await c.refreshPostImport(again.id, key(), ['portfolio'], undefined, false, [], undefined, {
+      convertFields: ['tiers']
+    });
+    if (!changed.ok) throw new Error(changed.message);
+    expect(changed.preview.customFields?.[0]).toMatchObject({ type: 'string', conflict: { conversion: { chosen: true } } });
+    // Read again for something else, the field is still changed, and so it is once its post type is out of sight and
+    // back; an empty choice keeps it a number.
+    const kept = await c.refreshPostImport(changed.preview.id, key(), ['portfolio']);
+    if (!kept.ok) throw new Error(kept.message);
+    expect(kept.preview.customFields?.[0].conflict?.conversion?.chosen).toBe(true);
+    const hidden = await c.refreshPostImport(kept.preview.id, key(), ['post']);
+    if (!hidden.ok) throw new Error(hidden.message);
+    expect(hidden.preview.customFields ?? []).toEqual([]);
+    // Only a field this review shows of another kind can be changed.
+    expect(
+      await c.refreshPostImport(hidden.preview.id, key(), ['post'], undefined, false, [], undefined, { convertFields: ['tiers'] })
+    ).toEqual({ ok: false, message: 'Those custom fields can’t be changed.' });
+    const shown = await c.refreshPostImport(hidden.preview.id, key(), ['portfolio']);
+    if (!shown.ok) throw new Error(shown.message);
+    expect(shown.preview.customFields?.[0].conflict?.conversion?.chosen).toBe(true);
+    const back = await c.refreshPostImport(shown.preview.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: [] });
+    if (!back.ok) throw new Error(back.message);
+    expect(back.preview.customFields?.[0]).toMatchObject({ type: 'number', conflict: { conversion: { chosen: false } } });
+    const chosen = await c.refreshPostImport(back.preview.id, key(), ['portfolio'], undefined, false, [], undefined, {
+      convertFields: ['tiers']
+    });
+    if (!chosen.ok) throw new Error(chosen.message);
+    // The posts already here left as they are, the field alone changes: each value it has becomes the same as text.
+    expect(await c.commitPostImport(chosen.preview.id, key(), false)).toMatchObject({ ok: true, imported: 0, updated: 0 });
+    const work = () => c.snapshot()!.state.collections.work;
+    const values = () =>
+      Object.values(work().entries)
+        .map((e) => [e.title, e.values])
+        .sort();
+    expect(Object.keys(work().settings.fields ?? {})).toEqual(['tiers']);
+    expect(work().settings.fields?.tiers).toMatchObject({ type: 'string', label: 'Tiers' });
+    expect(values()).toEqual([
+      ['Birthday cake', { tiers: '3' }],
+      ['Wedding cake', { tiers: '2' }]
+    ]);
+    // Updated from the export now, they take its words, with nothing left to choose.
+    const update = await review();
+    expect(update.customFields?.[0]).not.toHaveProperty('conflict');
+    // A field the review offers that agrees with the export can't be changed either.
+    expect(
+      await c.refreshPostImport(update.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: ['tiers'] })
+    ).toEqual({ ok: false, message: 'Those custom fields can’t be changed.' });
+    expect(await c.commitPostImport(update.id, key(), false, 'update')).toMatchObject({ ok: true, updated: 2 });
+    expect(Object.keys(work().settings.fields ?? {})).toEqual(['tiers']);
+    expect(values()).toEqual([
+      ['Birthday cake', { tiers: 'Three' }],
+      ['Wedding cake', { tiers: 'Two' }]
+    ]);
+  });
+
+  it('keeps a choice for each kind one field may change to, as each post type shows it (#6144)', async () => {
+    const c = await open();
+    await portfolioCollection(c);
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await withPortfolio();
+    const original = readFileSync(file, 'utf8');
+    const meta = (k: string, v: string) =>
+      `<wp:postmeta><wp:meta_key>${k}</wp:meta_key><wp:meta_value><![CDATA[${v}]]></wp:meta_value></wp:postmeta>`;
+    const withTiers = (work: string[], posts: string[] = []) => {
+      let w = 0;
+      let p = 0;
+      writeFileSync(
+        file,
+        original
+          .replace(
+            /<wp:post_type><!\[CDATA\[portfolio\]\]><\/wp:post_type><\/item>/g,
+            (m) => `${meta('tiers', work[w++ % work.length])}${m}`
+          )
+          .replace(/<wp:post_type><!\[CDATA\[post\]\]><\/wp:post_type>/g, (m) =>
+            posts.length ? `${m}${meta('tiers', posts[p++ % posts.length])}` : m
+          )
+      );
+    };
+    const types = async (id: string, type: string, convertFields?: string[]) => {
+      const r = await c.refreshPostImport(
+        id,
+        key(),
+        [type],
+        undefined,
+        false,
+        [],
+        undefined,
+        convertFields ? { convertFields } : undefined
+      );
+      if (!r.ok) throw new Error(r.message);
+      return r.preview;
+    };
+    withTiers(['1', '0']);
+    const r = await c.reviewPostImport('wordpress', key(), 'work', file);
+    if (!r.ok) throw new Error(r.message);
+    const first = await c.refreshPostImport(
+      (await types(r.preview.id, 'portfolio')).id,
+      key(),
+      ['portfolio'],
+      undefined,
+      false,
+      [],
+      ['tiers']
+    );
+    if (!first.ok) throw new Error(first.message);
+    expect(await c.commitPostImport(first.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2 });
+    // Exported again: the portfolio says the tiers in words, the posts as yes or no.
+    withTiers(['Two', 'Three'], ['true', 'false']);
+    const again = await c.reviewPostImport('wordpress', key(), 'work', file);
+    if (!again.ok) throw new Error(again.message);
+    const work = await c.refreshPostImport(
+      (await types(again.preview.id, 'portfolio')).id,
+      key(),
+      ['portfolio'],
+      undefined,
+      false,
+      [],
+      ['tiers']
+    );
+    if (!work.ok) throw new Error(work.message);
+    const conflict = (p: { customFields?: Array<{ key: string; conflict?: { kind: string; conversion?: { chosen: boolean } } }> }) =>
+      p.customFields?.find((f) => f.key === 'tiers')?.conflict;
+    expect(conflict(work.preview)).toMatchObject({ kind: 'string', conversion: { chosen: false } });
+    const asText = await types(work.preview.id, 'portfolio', ['tiers']);
+    expect(conflict(asText)).toMatchObject({ kind: 'string', conversion: { chosen: true } });
+    // The posts show it as yes or no: the choice made for text isn't this one, and choosing this one keeps both.
+    const posts = await types(asText.id, 'post');
+    expect(conflict(posts)).toMatchObject({ kind: 'boolean', conversion: { chosen: false } });
+    const asYesNo = await types(posts.id, 'post', ['tiers']);
+    expect(conflict(asYesNo)).toMatchObject({ kind: 'boolean', conversion: { chosen: true } });
+    expect(conflict(await types(asYesNo.id, 'portfolio'))).toMatchObject({ kind: 'string', conversion: { chosen: true } });
+  });
+
   it('leaves the review as it was when it is canceled, or another begins, while it is read again', async () => {
     const c = await open();
     await portfolioCollection(c);

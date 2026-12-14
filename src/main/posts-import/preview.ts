@@ -178,14 +178,15 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       : {}),
     ...(plan.customFields
       ? {
-          customFields: plan.customFields.offers.map(({ key, name, label, type, count, chosen, existing }) => ({
+          customFields: plan.customFields.offers.map(({ key, name, label, type, count, chosen, existing, conflict }) => ({
             key,
             name,
             label,
             type,
             count,
             chosen,
-            ...(existing ? { existing } : {})
+            ...(existing ? { existing } : {}),
+            ...(conflict ? { conflict: structuredClone(conflict) } : {})
           }))
         }
       : {}),
