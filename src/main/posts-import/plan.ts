@@ -111,11 +111,11 @@ import { sameTitle, saysSiteName, withoutSiteName } from '../site-title';
 import {
   customFieldSchema,
   customFieldValue,
+  offerNote,
   fieldConversion,
   LIST_CELL,
   mergedOptions,
   offerCustomFields,
-  sourceNote,
   type CustomFieldOffer,
   type FieldChange,
   type FieldKindChoice
@@ -539,6 +539,11 @@ export interface PostImportPlan {
      * mode, which keeps the collection's fields as they are.
      */
     unnoted?: string[];
+    /**
+     * A few posts that bring the ticked fields (#6146), as the review shows a sample of them: those with values for the
+     * most, in the export's order.
+     */
+    sample?: CustomFieldSample[];
   };
   /** Every term's name by ID, grouping by grouping, as they will be: what the review shows. */
   termLabels: Record<TaxonomyId, Record<string, string>>;
@@ -1556,6 +1561,8 @@ export function planPostImport(
      * another, keeps its own.
      */
     convertFields?: Readonly<Record<string, readonly FieldKindChoice[]>>;
+    /** The ticked custom fields whose values are read as links to the posts and pages they name by their IDs (#6146), by meta key. */
+    linkFields?: readonly string[];
     settings?: readonly PostImportSettingKey[];
     /** The settings an export's are brought over without being asked (#5966): a new project's that are still its starter's. */
     starting?: readonly PostImportSettingKey[];
@@ -2431,7 +2438,8 @@ export function planPostImport(
       ? offerCustomFields(
           source.posts.map((p) => (already.has(p.key) && p.unread ? undefined : p.customFields)),
           ownFields,
-          new Set(opts.customFields ?? [])
+          new Set(opts.customFields ?? []),
+          new Set(opts.linkFields ?? [])
         )
       : [];
   const chosenFields = fieldOffers.filter((o) => o.chosen);
@@ -2507,9 +2515,11 @@ export function planPostImport(
   const fieldOf = (o: CustomFieldOffer, f: SourceFieldValue, schema: CollectionFieldSchema, notes: string[]): unknown => {
     let v = customFieldValue(o, f);
     // A link to a post or page of the import goes to its entry or page (#6136); one to a page it doesn't bring keeps
-    // the old site's address, which the review lists with the others kept.
-    const linked = o.type === 'link' && f.link && v && typeof v === 'object' ? relinkField(v, entryIds, pageIds) : undefined;
-    if (linked === null) v = { type: 'url', target: f.value };
+    // the old site's address, which the review lists with the others kept. A post's ID (#6146) has no address to keep.
+    const ids = !!o.ids?.chosen;
+    const linked =
+      o.type === 'link' && (ids ? f.ref : f.link) && v && typeof v === 'object' ? relinkField(v, entryIds, pageIds) : undefined;
+    if (linked === null) v = ids ? undefined : { type: 'url', target: f.value };
     else if (linked) {
       v = linked;
       for (const n of f.linkNotes ?? []) notes.push(n.replace(/^The link /, `Its ${o.label} link `));
@@ -2526,13 +2536,22 @@ export function planPostImport(
       kept = undefined;
     }
     const said = `Its ${o.label} (“${clipAtWord(f.value, 60).text}”) was left out`;
-    if (v === undefined) notes.push(`${said}: it is not ${FIELD_KINDS[o.type]}.`);
+    // A post's ID that names nothing the import brings (#6146): what it names on the old site, when the export has that.
+    if (v === undefined && ids)
+      notes.push(
+        f.refType
+          ? `${said}: it names ${f.refType === 'page' ? 'a page' : f.refType === 'post' ? 'a post' : `an item of the type “${f.refType}”`} this import doesn’t bring.`
+          : `${said}: no post or page this import brings has that ID.`
+      );
+    else if (v === undefined) notes.push(`${said}: it is not ${FIELD_KINDS[o.type]}.`);
     // Text the field would keep otherwise (run onto one line, say) is never changed on the way in.
     else if (kept === undefined || (typeof v === 'string' && kept !== v))
       notes.push(`${said}: the ${name} collection’s ${o.label} field doesn’t take it as it is.`);
     else return kept;
     return undefined;
   };
+  /** What each post's notes say of its ticked fields' values (#6146), by the post's place and the field's key. */
+  const fieldNotes = new Map<number, Record<string, string[]>>();
   const posts: PlannedPost[] = source.posts.map((p, i) => {
     const notes = [...p.notes];
     // A published post linking to one that arrives as a draft: the website can't be exported until one of them changes.
@@ -2545,9 +2564,12 @@ export function planPostImport(
           ? []
           : chosenFields.flatMap((o) => {
               const f = o.type === 'link' ? p.customFields?.[o.key] : undefined;
-              // Each row of a list (#6204), or a field's one value.
+              // Each row of a list (#6204), or a field's one value: the post a post's ID names, read so (#6146).
               const all = f ? (o.list ? [f, ...(f.more ?? [])] : [f]) : [];
-              return all.flatMap((r) => (r.link ? [r.link] : []));
+              return all.flatMap((r) => {
+                const l = o.ids?.chosen ? r.ref : r.link;
+                return l ? [l] : [];
+              });
             });
       const keyed = (type: LinkValue['type'], prefix: string) =>
         fieldLinks.flatMap((l) => (l.type === type && l.target.startsWith(prefix) ? [l.target.slice(prefix.length)] : []));
@@ -2639,6 +2661,11 @@ export function planPostImport(
       const f = p.customFields && Object.hasOwn(p.customFields, o.key) ? p.customFields[o.key] : undefined;
       if (!f) continue;
       const schema = fieldSchemas.get(o.name)!;
+      // What it says of the field's values, which a sample of the fields shows beside them (#6146).
+      const at = notes.length;
+      const said = () => {
+        if (notes.length > at) fieldNotes.set(i, { ...fieldNotes.get(i), [o.key]: notes.slice(at) });
+      };
       if (o.list && schema.type === 'list') {
         // A list (#6204): each value a row, in the post's order, as many as the field holds.
         const all = [f, ...(f.more ?? [])];
@@ -2659,6 +2686,7 @@ export function planPostImport(
           if (all.length > most)
             notes.push(`Its ${o.label} has ${all.length} values: the first ${most} came in, as many as the field holds.`);
         }
+        said();
         continue;
       }
       // A field of one value takes the first of a key the post keeps more than once (#6204), as the review warned.
@@ -2668,6 +2696,7 @@ export function planPostImport(
         );
       const kept = fieldOf(o, f, schema, notes);
       if (kept !== undefined) values[o.name] = kept;
+      said();
     }
     let redirectFrom: string | undefined;
     let lostAddress: string | undefined;
@@ -2798,6 +2827,19 @@ export function planPostImport(
       notes
     };
   });
+  // A sample of what the ticked fields bring (#6146): a few posts, each value as it comes in, the post or page a link
+  // goes to named, and what became of those left out.
+  const fieldSample = chosenFields.length
+    ? customFieldSample(
+        state,
+        source.posts,
+        posts,
+        chosenFields,
+        fieldNotes,
+        new Map((source.pages ?? []).flatMap((pg) => (pageIds.has(pg.key) ? [[pageIds.get(pg.key)!, pg.title]] : []))),
+        name
+      )
+    : [];
   const updateProblems: string[] = [];
   for (const { id: tax, noun, own } of groupings) {
     if (!over[tax].size) continue;
@@ -3869,7 +3911,8 @@ export function planPostImport(
             offers: fieldOffers,
             existing: structuredClone(ownFields) as Record<string, unknown>,
             ...(fieldChanges.length ? { changes: fieldChanges } : {}),
-            ...(unnoted.length ? { unnoted } : {})
+            ...(unnoted.length ? { unnoted } : {}),
+            ...(fieldSample.length ? { sample: fieldSample } : {})
           }
         }
       : {}),
@@ -5044,6 +5087,70 @@ function planBody(
  * A custom field's link to a post or page of the import (#6136) pointed at its entry or page, by the ID it is made with,
  * or null for a page the import doesn't bring; any other link as it is.
  */
+/** A post as a sample of the custom fields ticked shows it (#6146, PostImportPlan.customFields.sample). */
+export interface CustomFieldSample {
+  title: string;
+  /** Each ticked field it has a value for, by meta key, in the order the review offers them. */
+  fields: Array<{
+    key: string;
+    /** Each value as it comes in: its words, or for a link to a post, page or index, that one's title (`to`). */
+    values: Array<{ text: string; to?: string }>;
+    /** What its notes say of the field's values: those left out, and why. */
+    notes?: string[];
+  }>;
+}
+
+/** The most posts a sample of the custom fields shows (#6146). */
+const SAMPLE_POSTS = 3;
+
+/**
+ * A sample of what the ticked custom fields `offers` bring (#6146): the posts of `planned` (read as `read`) with values for
+ * the most of them, in the export's order, each value as `planned` keeps it and what `notes` (by post and key) say of
+ * the rest. A link names the post or page it goes to, by its title as the import brings it (`pageTitles`) or as the
+ * project has it; one to the collection's index (`collection`) names the collection.
+ */
+function customFieldSample(
+  state: ProjectState,
+  read: readonly SourcePost[],
+  planned: readonly PlannedPost[],
+  offers: readonly CustomFieldOffer[],
+  notes: ReadonlyMap<number, Record<string, string[]>>,
+  pageTitles: ReadonlyMap<string, string>,
+  collection: string
+): CustomFieldSample[] {
+  // A post already here whose text could not be read this time brings none of its values.
+  const brought = (i: number) =>
+    planned[i].existing?.unread ? 0 : offers.filter((o) => read[i].customFields && Object.hasOwn(read[i].customFields!, o.key)).length;
+  const chosen = planned
+    .map((_, i) => ({ i, n: brought(i) }))
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n || a.i - b.i)
+    .slice(0, SAMPLE_POSTS)
+    .map((x) => x.i)
+    .sort((a, b) => a - b);
+  const titles = new Map(planned.map((p) => [p.entryId, p.title]));
+  const shown = (v: unknown): { text: string; to?: string } => {
+    if (typeof v === 'boolean') return { text: v ? 'yes' : 'no' };
+    if (typeof v === 'number') return { text: String(v) };
+    if (typeof v === 'string') return { text: clipAtWord(v, 80).text };
+    const l = v as LinkValue;
+    if (l.type === 'entry') return { text: '', to: titles.get(l.target) ?? findEntry(state, l.target)?.entry.title ?? l.target };
+    if (l.type === 'page') return { text: '', to: pageTitles.get(l.target) ?? state.pages[l.target]?.title ?? l.target };
+    if (l.type === 'collection') return { text: '', to: state.collections[l.target]?.settings.name ?? collection };
+    return { text: clipAtWord(l.target, 80).text };
+  };
+  return chosen.map((i) => ({
+    title: planned[i].title,
+    fields: offers.flatMap((o) => {
+      if (!read[i].customFields || !Object.hasOwn(read[i].customFields!, o.key)) return [];
+      const v = planned[i].values?.[o.name];
+      const rows = v === undefined ? [] : Array.isArray(v) ? v.map((r) => (r as ListItem)[LIST_CELL]) : [v];
+      const said = notes.get(i)?.[o.key];
+      return [{ key: o.key, values: rows.map(shown), ...(said?.length ? { notes: said } : {}) }];
+    })
+  }));
+}
+
 function relinkField(link: LinkValue, entryIds: Map<string, string>, pageIds: Map<string, string>): LinkValue | null {
   if (link.type === 'entry' && link.target.startsWith(POST_LINK_PREFIX)) {
     const target = entryIds.get(link.target.slice(POST_LINK_PREFIX.length));
@@ -6266,7 +6373,7 @@ export function planOperations(
           fields: {
             ...existingFields,
             ...Object.fromEntries(
-              noted.map((o) => [o.name, { ...(existingFields[o.name] as Record<string, unknown>), description: sourceNote(o.key) }])
+              noted.map((o) => [o.name, { ...(existingFields[o.name] as Record<string, unknown>), description: offerNote(o) }])
             ),
             ...Object.fromEntries(changes.map((ch) => [ch.name, ch.schema])),
             ...Object.fromEntries(added.map((o) => [o.name, customFieldSchema(o)]))

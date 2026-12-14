@@ -216,6 +216,12 @@ interface PostReviewRead {
    */
   convertFields: Record<string, FieldKindChoice[]>;
   /**
+   * The custom fields whose values the review offers to read as links to the posts they name (#6146), and those chosen
+   * so (PostImportChoices.linkFields): a choice the review doesn't show now is kept through a read that chooses again.
+   */
+  idFields: string[];
+  linkFields: string[];
+  /**
    * The custom post types whose base the review offers to confirm (#6154), and the bases confirmed (PostImportChoices.typeBases):
    * kept through every read again, whatever it was for.
    */
@@ -1011,6 +1017,13 @@ export class PostsImport {
         if (!made.some((c) => asShown(k, c))) convertFields[k] = [...made, conflicts[k]];
       }
     }
+    // The fields read as links to the posts they name (#6146): only those this review offers so; one it doesn't show
+    // now stays as it was, and left out, every one does.
+    const idFields = new Set(pending.read.idFields);
+    if (choices.linkFields?.some((k) => !idFields.has(k))) return { ok: false, message: 'Those custom fields can’t be read as links.' };
+    const linkFields = choices.linkFields
+      ? [...pending.read.linkFields.filter((k) => !idFields.has(k)), ...choices.linkFields]
+      : pending.read.linkFields;
     // Only the addresses this review showed the author, for the way of importing they chose (#2131).
     const urls = download ? pending.offer[download] : undefined;
     if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
@@ -1041,7 +1054,7 @@ export class PostsImport {
       replaceStarter,
       id,
       fields,
-      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null, typeBases, translations },
+      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null, typeBases, translations, linkFields },
       pending.password
     );
     pending.reading = planned;
@@ -1397,6 +1410,7 @@ export class PostsImport {
         ...(replaceStarter.length ? { replaceStarter } : {}),
         ...(customFields.length ? { customFields } : {}),
         ...(again?.convertFields && Object.keys(again.convertFields).length ? { convertFields: again.convertFields } : {}),
+        ...(choices.linkFields?.length ? { linkFields: choices.linkFields } : {}),
         ...(choices.settings ? { settings: choices.settings } : {}),
         starting: this.peers.lifecycle.starterSettings(file),
         ...(choices.content === false ? { content: false } : {}),
@@ -1519,6 +1533,9 @@ export class PostsImport {
               return kept.length ? [[k, kept]] : [];
             })
           ),
+          // The fields the review offers to read as links (#6146), but not one an earlier import made so, which stays.
+          idFields: (preview.customFields ?? []).flatMap((f) => (f.ids && !f.ids.fixed ? [f.key] : [])),
+          linkFields: choices.linkFields ?? [],
           unsureTypes: (source.postTypes ?? []).flatMap((t) => (t.address ? [t.type] : [])),
           typeBases: choices.typeBases ?? {}
         },

@@ -22,7 +22,16 @@ import {
   type ProjectState,
   type RepeatNode
 } from '@shared/types';
-import { ACF_TYPES, MAX_FIELD_CHARS, type AcfChoice, type CustomFieldType, type SourceField, type SourceFields } from './wordpress-fields';
+import {
+  ACF_POST_TYPES,
+  ACF_TYPES,
+  MAX_FIELD_CHARS,
+  POST_ID,
+  type AcfChoice,
+  type CustomFieldType,
+  type SourceField,
+  type SourceFields
+} from './wordpress-fields';
 
 export type { CustomFieldType };
 
@@ -71,6 +80,24 @@ export interface CustomFieldOffer {
    * is the first such post's values, in order.
    */
   firstOnly?: { posts: number; extra: number; example: string[] };
+  /**
+   * Every value is a plain number, and they name the old site's posts and pages by their WordPress IDs (#6146): read as
+   * links to them when `chosen`, each going to the post or page it names on the new site. `found` values name one the
+   * import brings or the project has, and `unfound` name none: of those, `types` are the old site's types of the ones
+   * the import doesn't bring, and `examples` the first few values. `fixed`: the field an earlier import made for the key
+   * is a link field, which its values go in as links to whatever is chosen.
+   */
+  ids?: FieldIds;
+}
+
+/** What reading a custom field's values as links to the posts they name would do (#6146): see CustomFieldOffer.ids. */
+export interface FieldIds {
+  chosen: boolean;
+  fixed?: true;
+  found: number;
+  unfound: number;
+  types: string[];
+  examples: string[];
 }
 
 /** What changing a field to the kind an export says it is would do (#6144), as the review shows it. */
@@ -264,6 +291,11 @@ const MAX_OFFERS = 200;
 /** What a field the import makes says of where it came from: how a later import of the same key knows it again. */
 const SOURCE_NOTE = 'From the WordPress custom field “';
 export const sourceNote = (key: string) => `${SOURCE_NOTE}${key}”.`;
+/** What a field says of the key whose values it holds as links to the posts they name (#6146): a later import reads them so again. */
+export const linksNote = (key: string) => `${SOURCE_NOTE}${key}”, linking to the posts it names.`;
+/** The note the field `offer` fills says it came from. */
+export const offerNote = (offer: Pick<CustomFieldOffer, 'key' | 'ids'>) =>
+  offer.ids?.chosen ? linksNote(offer.key) : sourceNote(offer.key);
 
 /** `base` with number `i` on the end, within a name's 40 characters, never a reserved name (`item2`). */
 function numbered(base: string, i: number): string {
@@ -271,17 +303,24 @@ function numbered(base: string, i: number): string {
   return validName(name) ? name : `wp${base[0].toUpperCase()}${base.slice(1, 38 - String(i).length)}${i}`;
 }
 
+/** Whether `f` is a link field, or a list of links an import made (#6204): what a key read as links to posts fills (#6146). */
+const linkField = (f: OwnField) => f.type === 'link' || listKind(f) === 'link';
+
 /**
  * The custom fields `posts` have (each post's, as customFieldsOf read them), as the review offers them, in the order
  * they are first found: each typed by what ACF says of every value it has, else by the values themselves, and named
  * for the collection, which has `fields` already (by name, with their kinds and descriptions). A field an import made
  * for the same key is filled again; one the author made is filled only by the one key whose name is its own; any
- * other name already there, or another key's, is never taken. `chosen` are the meta keys ticked.
+ * other name already there, or another key's, is never taken. `chosen` are the meta keys ticked, and `links` those
+ * whose values the author chose to read as links to the posts they name by their IDs (#6146): offered for a number
+ * field whose every value is a plain number naming the old site's posts or pages (see idKeys). A field an earlier import
+ * made a link for it reads them so whatever is chosen, and one it made of another kind never does.
  */
 export function offerCustomFields(
   posts: Iterable<SourceFields | undefined>,
   fields: Readonly<Record<string, OwnField>>,
-  chosen: ReadonlySet<string>
+  chosen: ReadonlySet<string>,
+  links: ReadonlySet<string> = new Set()
 ): CustomFieldOffer[] {
   const found = new Map<
     string,
@@ -298,23 +337,67 @@ export function offerCustomFields(
       repeats?: { posts: number; extra: number; example: string[] };
       /** ACF's choices for every value read so far, or null once one has none or another set (#6205). */
       choices?: AcfChoice[] | null;
+      /**
+       * Its values naming posts and pages by their IDs (#6146): how many are plain numbers, how many name a post or
+       * page the import brings or the project has, how many one it doesn't (the types of those), the types of all
+       * those named and which IDs they are, and the first few naming none the import brings.
+       */
+      ids: {
+        plain: number;
+        found: number;
+        named: number;
+        types: Set<string>;
+        kinds: Set<string>;
+        distinct: Set<string>;
+        examples: string[];
+      };
     }
   >();
+  /** Value `v` of a key, counted among those naming posts by their IDs (#6146). */
+  const countId = (
+    ids: (typeof found extends Map<string, infer K> ? K : never)['ids'],
+    v: Pick<SourceField, 'value' | 'ref' | 'refType'>
+  ) => {
+    if (!POST_ID.test(v.value)) return;
+    ids.plain++;
+    if (v.ref || v.refType) ids.distinct.add(v.value);
+    if (v.refType) ids.kinds.add(v.refType);
+    if (v.ref) return void ids.found++;
+    if (v.refType) {
+      ids.named++;
+      ids.types.add(v.refType);
+    }
+    if (ids.examples.length < 3 && !ids.examples.includes(v.value)) ids.examples.push(v.value);
+  };
   for (const p of posts) {
     for (const [key, f] of Object.entries(p ?? {})) {
       let k = found.get(key);
       if (!k) {
         // A key ticked already always counts, however many came before it.
         if (found.size >= MAX_OFFERS && !chosen.has(key)) continue;
-        found.set(key, (k = { values: [], firsts: [], posts: 0, acf: new Set(), untyped: false }));
+        found.set(
+          key,
+          (k = {
+            values: [],
+            firsts: [],
+            posts: 0,
+            acf: new Set(),
+            untyped: false,
+            ids: { plain: 0, found: 0, named: 0, types: new Set(), kinds: new Set(), distinct: new Set(), examples: [] }
+          })
+        );
       }
       k.values.push(f.value);
       k.firsts.push(f.value);
       k.posts++;
+      countId(k.ids, f);
       // Kept more than once, even when only one of its rows holds a value (#6204).
       if (f.more) {
         // Every value is the field's (#6204), and says what kind it is.
-        for (const m of f.more) k.values.push(m.value);
+        for (const m of f.more) {
+          k.values.push(m.value);
+          countId(k.ids, m);
+        }
         k.repeats ??= { posts: 0, extra: 0, example: [] };
         if (f.more.length && !k.repeats.example.length) k.repeats.example = [f.value, ...f.more.map((m) => m.value)].slice(0, 5);
         if (f.more.length) k.repeats.posts++;
@@ -346,6 +429,28 @@ export function offerCustomFields(
   const typeOf = new Map<string, CustomFieldType>(
     [...found].map(([key, k]) => [key, optionsOf.has(key) ? 'enum' : (acfKind(k) ?? inferType(k.values))])
   );
+  // The fields an earlier import made for keys whose values it read as links to the posts they name (#6146), by note.
+  const madeLinks = new Set(Object.values(fields).flatMap((f) => (f.description && linkField(f) ? [f.description] : [])));
+  // The keys whose values are numbers naming posts and pages by their IDs (#6146): every one plain, and a link made for
+  // them before, or ACF saying they name posts and one of them doing so, or else (a count can happen to be a post's ID,
+  // the default page's 2) at least half of them naming two or more posts and pages of the old site, all of one type.
+  const idKeys = new Set(
+    [...found].flatMap(([key, { values, acf, ids }]) => {
+      const naming = ids.found + ids.named;
+      const enough =
+        madeLinks.has(linksNote(key)) ||
+        ([...acf].some((t) => ACF_POST_TYPES.has(t))
+          ? naming > 0
+          : ids.distinct.size > 1 && ids.kinds.size <= 1 && naming * 2 >= values.length);
+      return typeOf.get(key) === 'number' && ids.plain === values.length && enough ? [key] : [];
+    })
+  );
+  const linked = new Set([...links].filter((key) => idKeys.has(key)));
+  /** The keys whose field an earlier import made links to the posts they name (#6146), and those whose field can't be. */
+  const fixed = new Set<string>();
+  const unlinkable = new Set<string>();
+  for (const key of idKeys) if (madeLinks.has(linksNote(key))) linked.add(key);
+  for (const key of linked) typeOf.set(key, 'link');
   const baseOf = new Map(
     [...found.keys()].map((key) => {
       const base = fieldName(key);
@@ -369,6 +474,15 @@ export function offerCustomFields(
     names.set(key, name);
     taken.add(name);
     const k = found.get(key)!;
+    // Values naming posts (#6146) go on filling the links an earlier import made of them, whatever is chosen; never a
+    // field of another kind as links.
+    if (idKeys.has(key)) {
+      if (fields[name].description === linksNote(key) && linkField(fields[name])) fixed.add(key);
+      else if (!linkField(fields[name])) {
+        unlinkable.add(key);
+        linked.delete(key);
+      }
+    }
     // A list an earlier import made (#6204) takes every value as a row, read as its rows' kind: one that isn't is left out.
     const rowKind = listKind(fields[name]);
     if (rowKind) {
@@ -377,8 +491,10 @@ export function offerCustomFields(
     }
     // A field of one value takes each post's first (#6204), which alone say what kind they are.
     lists.delete(key);
+    if (linked.has(key)) return void typeOf.set(key, 'link');
     // A choice an earlier import made keeps being one (#6205), whatever the repeats.
     if (k.repeats) typeOf.set(key, fields[name].type === 'enum' && optionsOf.has(key) ? 'enum' : (acfKind(k) ?? inferType(k.firsts)));
+    else if (idKeys.has(key)) typeOf.set(key, acfKind(k) ?? inferType(k.values));
     const kind = typeOf.get(key)!;
     const own = fields[name].type;
     if (own === kind) return;
@@ -400,8 +516,9 @@ export function offerCustomFields(
   for (const [name, f] of Object.entries(fields))
     if (f.description && (FILLABLE.has(f.type) || listKind(f))) made.set(f.description, [...(made.get(f.description) ?? []), name]);
   for (const key of found.keys()) {
-    const mine = made.get(sourceNote(key))?.filter((n) => !taken.has(n));
-    if (mine?.length) {
+    // Of a key read as links to posts (#6146), the fields made of it so first.
+    const mine = [...(made.get(linksNote(key)) ?? []), ...(made.get(sourceNote(key)) ?? [])].filter((n) => !taken.has(n));
+    if (mine.length) {
       // Of several, the one that holds as many values as the posts have, of the kind they are.
       const fits = (n: string) => (lists.has(key) ? listKind(fields[n]) === typeOf.get(key) : fields[n].type === typeOf.get(key));
       fill(
@@ -438,7 +555,7 @@ export function offerCustomFields(
     taken.add(name);
     names.set(key, name);
   }
-  return [...found].map(([key, { values, posts, acf, label, repeats }]) => {
+  return [...found].map(([key, { values, posts, acf, label, repeats, ids }]) => {
     const type = typeOf.get(key)!;
     const options = optionsOf.get(key);
     // ACF's own choices, which an earlier import's choice field takes the labels of even when they are more than a new
@@ -446,6 +563,7 @@ export function offerCustomFields(
     const choices = choicesOf.get(key);
     const name = names.get(key)!;
     const conflict = conflicts.get(key);
+    const offered = idKeys.has(key) && !unlinkable.has(key);
     // What text keeps of its values, for a text field it is or may become.
     const text = type === 'string' || conflict?.kind === 'string';
     return {
@@ -462,7 +580,19 @@ export function offerCustomFields(
       ...(choices ? { choices } : {}),
       ...(conflict ? { conflict } : {}),
       // A field of one value is warned of only when a post has values it leaves out.
-      ...(lists.has(key) ? { list: true as const } : repeats?.extra ? { firstOnly: repeats } : {})
+      ...(lists.has(key) ? { list: true as const } : repeats?.extra ? { firstOnly: repeats } : {}),
+      ...(offered
+        ? {
+            ids: {
+              chosen: linked.has(key),
+              ...(fixed.has(key) ? { fixed: true as const } : {}),
+              found: ids.found,
+              unfound: ids.plain - ids.found,
+              types: [...ids.types].sort(),
+              examples: ids.examples
+            }
+          }
+        : {})
     };
   });
 }
@@ -490,14 +620,14 @@ export function customFieldSchema(offer: CustomFieldOffer): Record<string, unkno
     return {
       type: 'list',
       label: offer.label,
-      description: sourceNote(offer.key),
+      description: offerNote(offer),
       itemLabel: offer.label.slice(0, 40),
       ...(offer.type === 'string' || offer.type === 'date' ? { titleField: LIST_CELL } : {}),
       fields: { [LIST_CELL]: cell },
       default: []
     };
   }
-  return { type: offer.type, label: offer.label, description: sourceNote(offer.key), ...text };
+  return { type: offer.type, label: offer.label, description: offerNote(offer), ...text };
 }
 
 /** A choice field's options and its default: the choice of none, wherever it is, else the first. */
@@ -524,6 +654,8 @@ export function customFieldValue(offer: CustomFieldOffer, field: SourceField): s
       // A day and a time goes in a date field that includes one (#6144): one that doesn't refuses it.
       return compactDay(v) ?? (isCalendarDateTime(v) ? v : undefined);
     case 'link':
+      // A post's ID goes to the post or page it names (#6146), when the author chose to read it so; one naming none is no link.
+      if (offer.ids?.chosen) return field.ref ? { ...field.ref } : undefined;
       // An address on the old site goes where the reader found it goes on the new one (#6136).
       return field.link ? { ...field.link } : webAddress(v) ? { type: 'url', target: v } : undefined;
     default:
@@ -597,7 +729,7 @@ export function fieldConversion(
     // An empty date is a date's own blank: text left blank on purpose stays blank.
     if (text === '' && kind === 'date') return '';
     if (text === undefined || !readsAs(kind, text)) return undefined;
-    const next = customFieldValue({ ...offer, type: kind, conflict: undefined }, { value: text });
+    const next = customFieldValue({ ...offer, type: kind, conflict: undefined, ids: undefined }, { value: text });
     if (next === undefined) return undefined;
     try {
       const kept = fieldValue(state, schema, next, label);

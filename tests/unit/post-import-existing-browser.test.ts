@@ -1326,6 +1326,77 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 6146: offers to read a field of post IDs as links to those posts, and shows a sample of what the fields bring', async () => {
+    const agent = (chosen: boolean) => ({
+      key: 'agent',
+      name: 'agent',
+      label: 'Agent',
+      type: chosen ? ('link' as const) : ('number' as const),
+      count: 3,
+      chosen: true,
+      ids: { chosen, found: 2, unfound: 1, types: ['agent'], examples: ['99'] }
+    });
+    const sample = (chosen: boolean) => [
+      {
+        title: 'Harbour flat',
+        fields: [{ key: 'agent', values: [chosen ? { text: '', to: 'Jane Smith, Lettings' } : { text: '57' }] }]
+      },
+      chosen
+        ? {
+            title: 'Old barn',
+            fields: [
+              {
+                key: 'agent',
+                values: [],
+                notes: ['Its Agent (“99”) was left out: it names an item of the type “agent” this import doesn’t bring.']
+              }
+            ]
+          }
+        : { title: 'Old barn', fields: [{ key: 'agent', values: [{ text: '99' }] }] }
+    ];
+    const listings = [post('Harbour flat'), post('Garden house'), post('Old barn')];
+    await open(preview(listings, { customFields: [agent(false)], customFieldSample: sample(false) }), 'post-import-field-links');
+    const links = page.getByTestId('post-import-field-links');
+    expect(
+      await links
+        .getByText(
+          'Each Agent is the ID of a post or page on the old site: 2 values name one this import brings or the project has. 1 value names nothing it brings (“99”). Some name Agent items, which this import leaves out.'
+        )
+        .count()
+    ).toBe(1);
+    // Kept as numbers until the author chooses, and the sample says so.
+    expect(await page.getByRole('radio', { name: 'Keep Agent as numbers' }).isChecked()).toBe(true);
+    const shown = page.getByTestId('post-import-field-sample');
+    expect(await shown.textContent()).toContain('Harbour flatAgent57');
+    await page.evaluate(
+      `window.__refresh = ${JSON.stringify({ ok: true, preview: preview(listings, { id: 'r2', customFields: [agent(true)], customFieldSample: sample(true) }) })}`
+    );
+    await page.getByRole('radio', { name: 'Link Agent to the posts it names' }).check();
+    await page.waitForFunction(
+      'document.activeElement?.closest("[data-testid=post-import-field-links] [data-field-key=agent]") != null && document.activeElement.checked',
+      undefined,
+      { timeout: 5000 }
+    );
+    expect(
+      await links
+        .getByText(
+          'Each goes in as a link to the post or page it names, wherever this import puts it, and the one naming nothing it brings is left out.'
+        )
+        .count()
+    ).toBe(1);
+    // Each value by the post it goes to, and the one left out with why.
+    expect(await shown.getByText('links to “Jane Smith, Lettings”').count()).toBe(1);
+    expect(
+      await shown.getByText('Its Agent (“99”) was left out: it names an item of the type “agent” this import doesn’t bring.').count()
+    ).toBe(1);
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', [], undefined, false, [], undefined, { linkFields: ['agent'] }],
+      ['commit', 'r2', 'w1', false, 'skip']
+    ]);
+  });
+
   it('issue 2155: chooses whether the old front page goes on Home, reading the export again for it', async () => {
     const welcome = (into: boolean, id: string): PostImportPreview =>
       preview([], {

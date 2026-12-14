@@ -98,6 +98,8 @@ const FIELD_VALUES: Record<NonNullable<PostImportPreview['customFields']>[number
 };
 /** The custom fields a review changes to the kind the export says (#6144), by meta key. */
 const convertedFields = (p: PostImportPreview) => (p.customFields ?? []).filter((f) => f.conflict?.conversion?.chosen).map((f) => f.key);
+/** The fields the review reads as links to the posts their values name (#6146), by the author's choice. */
+const linkedFields = (p: PostImportPreview) => (p.customFields ?? []).filter((f) => f.ids?.chosen && !f.ids.fixed).map((f) => f.key);
 /** A post type as the review names it: WordPress's own posts by their name, a custom type by its key read as words. */
 const typeLabel = (type: string) => (type === 'post' ? 'Posts' : type.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 
@@ -868,12 +870,23 @@ export function PostImportReviewModal({
   // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take
   // it. A starter page's choice is named by its page's key (#3097).
   const refocus = useRef<
-    'types' | 'front' | 'postsPage' | 'translations' | 'download' | `starter:${string}` | `settings:${string}` | `convert:${string}` | null
+    | 'types'
+    | 'front'
+    | 'postsPage'
+    | 'translations'
+    | 'download'
+    | `starter:${string}`
+    | `settings:${string}`
+    | `convert:${string}`
+    | `links:${string}`
+    | null
   >(null);
   const postsPageRef = useRef<HTMLSelectElement>(null);
   const translationsRef = useRef<HTMLInputElement>(null);
   // The fields whose kind the export and the project disagree on (#6144), each with its choice.
   const kindsRef = useRef<HTMLDivElement>(null);
+  // The fields whose values may be read as links to the posts they name (#6146), each with its choice.
+  const linksRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLSpanElement>(null);
   const typesApplyRef = useRef<HTMLButtonElement>(null);
   // Update review was for the custom fields alone: focus goes back to them, not the post types.
@@ -912,9 +925,11 @@ export function PostImportReviewModal({
                 ? settingsRef.current
                 : was.startsWith('convert:')
                   ? kindsRef.current
-                  : was === 'download'
-                    ? downloadRef.current
-                    : typesRef.current;
+                  : was.startsWith('links:')
+                    ? linksRef.current
+                    : was === 'download'
+                      ? downloadRef.current
+                      : typesRef.current;
     if (
       at &&
       at !== document.body &&
@@ -940,15 +955,14 @@ export function PostImportReviewModal({
         ) ?? boxes?.querySelector<HTMLInputElement>('input:enabled')
       )?.focus();
     }
-    // A field's choice of kind, by its meta key (#6144), or the first choice left.
-    if (was.startsWith('convert:')) {
-      const key = was.slice('convert:'.length);
-      const group = [...(kindsRef.current?.querySelectorAll<HTMLElement>('[data-field-key]') ?? [])].find(
-        (g) => g.dataset.fieldKey === key
-      );
+    // A field's choice of kind (#6144), or of reading its values as links (#6146), by its meta key, or the first choice left.
+    if (was.startsWith('convert:') || was.startsWith('links:')) {
+      const choices = was.startsWith('links:') ? linksRef.current : kindsRef.current;
+      const key = was.slice(was.indexOf(':') + 1);
+      const group = [...(choices?.querySelectorAll<HTMLElement>('[data-field-key]') ?? [])].find((g) => g.dataset.fieldKey === key);
       // Its choice gone from the new review, focus goes to the first choice left, else to the custom fields.
       return (
-        (group ?? kindsRef.current)?.querySelector<HTMLInputElement>('input:checked') ??
+        (group ?? choices)?.querySelector<HTMLInputElement>('input:checked') ??
         fieldsRef.current?.querySelector<HTMLInputElement>('input:enabled')
       )?.focus();
     }
@@ -1396,6 +1410,7 @@ export function PostImportReviewModal({
     content = preview.content !== false,
     postsPage,
     convertFields,
+    linkFields,
     translations,
     from = 'types'
   }: {
@@ -1408,9 +1423,19 @@ export function PostImportReviewModal({
     postsPage?: string | null;
     /** The ticked fields to change to the kind the export says (#6144): left out, the review's own stay. */
     convertFields?: string[];
+    /** The ticked fields read as links to the posts their values name (#6146): left out, the review's own stay. */
+    linkFields?: string[];
     /** Whether the translation plugin's sets of pages are linked (#6173): left out, the review's choice stays. */
     translations?: boolean;
-    from?: 'types' | 'front' | 'postsPage' | 'translations' | `starter:${string}` | `settings:${string}` | `convert:${string}`;
+    from?:
+      | 'types'
+      | 'front'
+      | 'postsPage'
+      | 'translations'
+      | `starter:${string}`
+      | `settings:${string}`
+      | `convert:${string}`
+      | `links:${string}`;
   } = {}) => {
     follow(preview.id);
     setReading(true);
@@ -1435,7 +1460,7 @@ export function PostImportReviewModal({
       // (#6127), the fields to change (#6144) and the linked translations (#6173) are said only when they are the choice
       // made: any other read again keeps the ones named.
       r =
-        postsPage !== undefined || convertFields || sendBases || translations !== undefined
+        postsPage !== undefined || convertFields || linkFields || sendBases || translations !== undefined
           ? await api.project.refreshPostImport(
               preview.id,
               opening,
@@ -1448,6 +1473,7 @@ export function PostImportReviewModal({
                 ...(preview.settings ? { settings, content } : {}),
                 ...(postsPage !== undefined ? { postsPage } : {}),
                 ...(convertFields ? { convertFields } : {}),
+                ...(linkFields ? { linkFields } : {}),
                 ...(sendBases ? { typeBases: confirmedBases(sending) } : {}),
                 ...(translations !== undefined ? { translations } : {})
               }
@@ -2983,6 +3009,105 @@ export function PostImportReviewModal({
                 </div>
               );
             })}
+          </div>
+        )}
+        {preview.customFields.some((f) => f.ids && f.chosen && fields.includes(f.key)) && (
+          // Numbers naming the old site's posts and pages by their IDs (#6146): kept as numbers, or read as links to them.
+          <div className="post-import-field-kinds" ref={linksRef} data-testid="post-import-field-links">
+            {preview.customFields.map((f) => {
+              if (!f.ids || !f.chosen || !fields.includes(f.key)) return null;
+              const { chosen, fixed, found, unfound, types, examples } = f.ids;
+              const id = `post-import-links-${preview.id}-${f.key}`;
+              const linking = linkedFields(preview);
+              const choose = (link: boolean) =>
+                void reread({
+                  linkFields: link ? [...linking, f.key] : linking.filter((k) => k !== f.key),
+                  from: `links:${f.key}`
+                });
+              // What the values naming nothing it brings name on the old site, when it has them: a type to choose too.
+              const left = types.map((t) => (t === 'page' ? 'pages' : t === 'post' ? 'posts' : `${typeLabel(t)} items`));
+              const none = unfound
+                ? ` ${plural(unfound, 'value names', 'values name')} nothing it brings (${examples.map((v) => `“${v}”`).join(', ')}${unfound > examples.length ? ' and more' : ''}).${
+                    left.length ? ` Some name ${namesAnd(left)}, which this import leaves out.` : ''
+                  }`
+                : '';
+              return (
+                <div key={f.key} className="post-import-field-kind" data-field-key={f.key}>
+                  <p className="post-import-choice-note" id={`${id}-why`}>
+                    {fixed
+                      ? `Each ${f.label} is the ID of a post or page on the old site, and goes in as a link to it, as it did when it was imported before.${none}`
+                      : `Each ${f.label} is the ID of a post or page on the old site: ${plural(found, 'value names', 'values name')} one this import brings or the project has.${none}`}
+                  </p>
+                  {!fixed && (
+                    <span className="post-import-options" role="radiogroup" aria-labelledby={`${id}-why`}>
+                      {option(
+                        <input
+                          type="radio"
+                          name={id}
+                          checked={!chosen}
+                          disabled={busy || reading}
+                          onChange={() => choose(false)}
+                          onKeyDown={enterChooses(() => chosen && choose(false))}
+                          aria-describedby={`${id}-keep`}
+                        />,
+                        `Keep ${f.label} as numbers`,
+                        'Each post keeps the number as it is.',
+                        `${id}-keep`
+                      )}
+                      {option(
+                        <input
+                          type="radio"
+                          name={id}
+                          checked={chosen}
+                          disabled={busy || reading || !found}
+                          onChange={() => choose(true)}
+                          onKeyDown={enterChooses(() => !chosen && found > 0 && choose(true))}
+                          aria-describedby={`${id}-link`}
+                        />,
+                        `Link ${f.label} to the posts it names`,
+                        found
+                          ? `Each goes in as a link to the post or page it names, wherever this import puts it${unfound ? `, and ${unfound === 1 ? 'the one naming nothing it brings is' : `the ${unfound.toLocaleString()} naming nothing it brings are`} left out` : ''}.`
+                          : 'None of its values names a post or page this import brings: choose the types they name to link to them.',
+                        `${id}-link`,
+                        !!unfound && chosen
+                      )}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {!fieldsChanged && !!preview.customFieldSample?.length && (
+          // A sample of what the ticked fields bring (#6146), for the author to check before importing.
+          <div className="post-import-field-sample" data-testid="post-import-field-sample">
+            <p className="post-import-choice-note">What the ticked fields bring to a few of the posts:</p>
+            {preview.customFieldSample.map((p, i) => (
+              <div key={i} className="post-import-field-sample-post">
+                <strong>{p.title}</strong>
+                <dl>
+                  {p.fields.map((x) => (
+                    <Fragment key={x.key}>
+                      <dt>{preview.customFields?.find((f) => f.key === x.key)?.label ?? x.key}</dt>
+                      <dd data-field-key={x.key}>
+                        {!!x.values.length && (
+                          <Facts>
+                            {x.values.map((v, j) => (
+                              <span key={j}>{v.to !== undefined ? `links to “${v.to}”` : v.text}</span>
+                            ))}
+                          </Facts>
+                        )}
+                        {x.notes?.map((n, j) => (
+                          <span key={j} className="post-import-field-sample-note">
+                            {n}
+                          </span>
+                        ))}
+                      </dd>
+                    </Fragment>
+                  ))}
+                </dl>
+              </div>
+            ))}
           </div>
         )}
       </div>
