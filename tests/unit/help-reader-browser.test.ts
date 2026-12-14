@@ -2,7 +2,10 @@
  * The Studio Help reader (#5809) in a real browser, with the editor's stylesheets and the app's own section reader
  * behind a stand-in bridge, under React's StrictMode: it opens on the topics or at a section, however far down that is;
  * links, Back and Escape go where they say with focus following; an answer another has overtaken is dropped; a page
- * that isn't there, Help that can't be read and words not yet translated each say so; and it only ever lists and reads.
+ * that isn't there, Help that can't be read and words not yet translated each say so; and it only ever lists and reads
+ * unless something is typed in its search (#5811), which waits for typing to pause and composing to finish, drops an
+ * answer that a newer search, a cleared field or closing has made obsolete, says when nothing matches or a search
+ * fails, and opens a result whose Back returns to the query, the result and the place in the list.
  * Where Help is open, a section offers the one place Studio says it can take the person (#5812), in Help's place.
  */
 import { existsSync } from 'node:fs';
@@ -62,6 +65,39 @@ answers['help.read'] = (ref, locale) => answer('read', () => {
   const r = readHelpSection(content, ref, locale);
   return r.status === 'ok' ? r : { status: 'missing', ref };
 });
+// A stand-in for the search service: every section with all the words, best first in reading order, and the best
+// again at the end, as a ranking that combines two may. Held in window.searches, each search can be answered in any
+// order, and giving one up leaves it to answer late.
+window.searched = [];
+window.searchedIn = [];
+window.searches = null;
+const matches = (text, locale) => {
+  const words = text.toLowerCase().split(/\\s+/).filter(Boolean);
+  const hits = [];
+  for (const s of listHelpSections(content, locale)) {
+    const r = readHelpSection(content, s.ref, locale);
+    if (r.status !== 'ok' || !words.every((w) => (r.section.heading + ' ' + r.section.text).toLowerCase().includes(w))) continue;
+    hits.push({ ...s, rank: hits.length + 1, score: 1 / (hits.length + 1), excerpt: r.section.text.slice(0, 120) });
+  }
+  return hits.length ? [...hits, hits[0]] : hits;
+};
+answers['help.search'] = async ({ requestId, text, locale }) => {
+  window.searched.push(text);
+  window.searchedIn.push(locale + ' ' + text);
+  const given = window.searches ? await new Promise((go) => window.searches.push({ text, id: requestId, go })) : null;
+  const wrong = given ?? window.broken.search;
+  if (typeof wrong === 'string') throw new Error(wrong);
+  return wrong ?? { status: 'ok', hits: matches(text, locale) };
+};
+answers['help.cancelSearch'] = () => true;
+/** Answers the oldest held search for \`text\`: with \`given\` when there is one (an answer, or a message to fail with). */
+window.answerSearch = (text, given) => {
+  const at = window.searches.findIndex((s) => s.text === text);
+  if (at < 0) throw new Error('No search for ' + text + ' is held');
+  window.searches.splice(at, 1)[0].go(given ?? null);
+};
+/** The request ID of the oldest held search for \`text\`. */
+window.heldId = (text) => window.searches.find((s) => s.text === text)?.id;
 followEditorLocale();
 window.setLocale = setEditorLocale;
 window.openHelp = (ref) => useStore.setState({ modal: { kind: 'help', ref } });
@@ -172,6 +208,8 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
+  /** Something is typed in the search, so Help is searched as well as listed and read. */
+  let searching: boolean;
 
   beforeAll(async () => {
     [files, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -181,6 +219,7 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
   }, 60_000);
   beforeEach(async () => {
     errors = [];
+    searching = false;
     context = await browser.newContext({ viewport: { width: 1100, height: 700 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -202,7 +241,8 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     await page.waitForFunction('window.ready === true');
   });
   afterEach(async () => {
-    // Help is only ever listed and read: never searched, nor anything else of the app's asked for by it.
+    // Help is only ever listed and read: never searched unless something was typed, nor anything else of the app's
+    // asked for by it.
     let asked: string[][];
     try {
       asked = await page.evaluate<string[][]>('window.calls');
@@ -210,15 +250,20 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
       await context.close();
     }
     // A project put in the store (where Help is said to be open in one) is read for its draft copies by the store itself.
-    expect(asked.map(([path]) => path).filter((p) => !/^(help\.(list|read)|app\.openExternal|project\.draftCopies)$/.test(p))).toEqual([]);
+    const allowed = searching
+      ? /^(help\.(list|read|search|cancelSearch)|app\.openExternal|project\.draftCopies)$/
+      : /^(help\.(list|read)|app\.openExternal|project\.draftCopies)$/;
+    expect(asked.map(([path]) => path).filter((p) => !allowed.test(p))).toEqual([]);
     expect(errors).toEqual([]);
   });
 
   const help = () => page.getByRole('dialog', { name: 'Studio Help' });
   const link = (name: string) => help().getByRole('link', { name, exact: true });
-  /** What has focus: a heading (`# `) or anything else, by its words. */
+  /** What has focus: a heading (`# `), a field (`? ` and its label) or anything else, by its words. */
   const focused = () =>
-    page.evaluate<string>('((e) => !e ? "" : (/^H[1-6]$/.test(e.tagName) ? "# " : "") + e.textContent)(document.activeElement)');
+    page.evaluate<string>(
+      '((e) => !e ? "" : e.tagName === "INPUT" ? "? " + e.ariaLabel : (/^H[1-6]$/.test(e.tagName) ? "# " : "") + e.textContent)(document.activeElement)'
+    );
   const closeHelp = async () => {
     await page.evaluate('window.closeHelp()');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
@@ -239,7 +284,8 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
 
   it('opens on the topics, and goes to an article, a section below the fold, and back to each place and link', async () => {
     await page.locator('#opener').click();
-    await expect.poll(focused).toBe('First topic');
+    // Ready for typing, with the topics under the field.
+    await expect.poll(focused).toBe('? Search Help');
     expect(await help().getByRole('link').allInnerTexts()).toEqual([
       'First topic',
       'The far part',
@@ -293,7 +339,7 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     expect(await help().getByRole('button', { name: 'Back' }).count()).toBe(0);
     await help().getByRole('button', { name: 'All topics' }).click();
     await link('Second topic').waitFor();
-    await expect.poll(focused).toBe('# Topics');
+    await expect.poll(focused).toBe('? Search Help');
     await help().getByRole('button', { name: 'Close' }).click();
     await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe('opener');
     // Opened again with its code already here, it lands as it did the first time.
@@ -628,6 +674,272 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     await page.evaluate('window.setLocale("en")');
   });
 
+  const field = () => help().getByRole('searchbox', { name: 'Search Help' });
+  const status = () => help().getByRole('status');
+  const results = () => help().locator('.help-results [data-help-link]').allInnerTexts();
+  const searched = () => page.evaluate<string[]>('window.searched');
+  const held = () => page.evaluate<number>('window.searches.length');
+  const heldId = (text: string) => page.evaluate<string>(`window.heldId(${JSON.stringify(text)})`);
+  /** The request IDs given up, in order. */
+  const cancelled = async () =>
+    (await page.evaluate<string[][]>('window.calls')).filter(([p]) => p === 'help.cancelSearch').map(([, id]) => id);
+
+  it('searches once typing pauses, opens a result by keyboard at its heading, and Back returns to the query, result and place', async () => {
+    searching = true;
+    await page.setViewportSize({ width: 1100, height: 420 });
+    await page.locator('#opener').click();
+    await expect.poll(focused).toBe('? Search Help');
+    // Showing the field searches nothing, and nor does typing until it pauses.
+    expect(await searched()).toEqual([]);
+    await page.keyboard.type('th', { delay: 30 });
+    await page.waitForTimeout(120);
+    expect(await searched()).toEqual([]);
+    await page.keyboard.type('e');
+    await expect.poll(results).toEqual(['First topic', 'The far part', 'The last part', 'A part', 'The end']);
+    // Typed quickly, it was searched for once, and each section is listed once.
+    expect(await searched()).toEqual(['the']);
+    expect(await status().innerText()).toBe('5 sections match.');
+    // Each result says which article it is in and how it starts.
+    expect(await help().locator('.help-results li').nth(1).innerText()).toContain('First topic');
+    expect(await help().locator('.help-results li').nth(1).innerText()).toContain('Far down.');
+    expect(await link('The far part').getAttribute('aria-describedby')).toMatch(/-a .*-e$/);
+
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
+    await expect.poll(focused).toBe('The end');
+    // The row with focus shows it.
+    expect(await page.evaluate(`getComputedStyle(document.querySelector('.help-results li:has(:focus-visible)')).outlineStyle`)).toBe(
+      'solid'
+    );
+    const at = await scrolled();
+    expect(at).toBeGreaterThan(0);
+    await page.keyboard.press('Enter');
+    await landedOn('The end');
+    expect(await help().getByRole('searchbox').count()).toBe(0);
+
+    await help().getByRole('button', { name: 'Back' }).click();
+    await expect.poll(focused).toBe('The end');
+    expect(await field().inputValue()).toBe('the');
+    expect(await scrolled()).toBe(at);
+    // Shown as it was found: nothing is searched for again, now or once typing would have paused.
+    await page.waitForTimeout(400);
+    expect(await searched()).toEqual(['the']);
+    expect(await scrolled()).toBe(at);
+    await expect.poll(focused).toBe('The end');
+
+    // Up from the first result is the field again, and Escape there empties it before it closes Help.
+    await link('First topic').focus();
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(focused).toBe('? Search Help');
+    await page.keyboard.press('Escape');
+    await link('Second topic').waitFor();
+    expect(await field().inputValue()).toBe('');
+    expect(await scrolled()).toBe(0);
+    await expect.poll(focused).toBe('? Search Help');
+
+    // Another search, chosen by pointer, then Back and Clear.
+    await page.keyboard.type('words');
+    await expect.poll(results).toEqual(['A part', 'Wide words']);
+    await link('A part').click();
+    await landedOn('A part');
+    await help().getByRole('button', { name: 'Back' }).click();
+    await expect.poll(focused).toBe('A part');
+    await help().getByRole('button', { name: 'Clear search' }).click();
+    await link('Second topic').waitFor();
+    await expect.poll(focused).toBe('? Search Help');
+    await page.keyboard.press('Escape');
+    await help().waitFor({ state: 'detached' });
+    await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe('opener');
+    expect(await searched()).toEqual(['the', 'words']);
+  });
+
+  it('drops a late answer to a search a newer one replaced, and one given up by clearing, following a result or closing', async () => {
+    searching = true;
+    await openHelp();
+    await expect.poll(focused).toBe('? Search Help');
+    await page.evaluate('window.searches = []');
+    // The same words, then others, then the same words again, all on their way at once.
+    await page.keyboard.type('far');
+    await expect.poll(held).toBe(1);
+    const first = await heldId('far');
+    await expect.poll(() => status().innerText()).toBe('Searching Help…');
+    await field().fill('end');
+    await expect.poll(held).toBe(2);
+    const second = await heldId('end');
+    await field().fill('far');
+    await expect.poll(held).toBe(3);
+    // Each was given up as the next was asked for, by its own ID.
+    expect(await cancelled()).toEqual([first, second]);
+    // The first "far" answers late, failing: the newer "far" still on its way, nothing changes.
+    await page.evaluate('window.answerSearch("far", "too late")');
+    await page.evaluate('window.answerSearch("end", { status: "ok", hits: [] })');
+    await page.waitForTimeout(200);
+    expect(await status().innerText()).toBe('Searching Help…');
+    expect(await help().getByRole('button', { name: 'Try again' }).count()).toBe(0);
+    await page.evaluate('window.answerSearch("far")');
+    await expect.poll(results).toEqual(['First topic', 'The far part', 'The end']);
+    expect(await status().innerText()).toBe('3 sections match.');
+
+    // Cleared while one is on its way, it is given up, and its answer shows nowhere: not under the next search either.
+    await field().fill('part');
+    await expect.poll(held).toBe(1);
+    const part = await heldId('part');
+    await help().getByRole('button', { name: 'Clear search' }).click();
+    await link('Second topic').waitFor();
+    expect((await cancelled()).at(-1)).toBe(part);
+    await page.evaluate('window.answerSearch("part")');
+    await page.keyboard.type('words');
+    await expect.poll(held).toBe(1);
+    await page.waitForTimeout(200);
+    expect(await status().innerText()).toBe('Searching Help…');
+    expect(await help().locator('.help-results').count()).toBe(0);
+    await page.evaluate('window.answerSearch("words")');
+    await expect.poll(results).toEqual(['A part', 'Wide words']);
+
+    // Cleared before it was asked for, nothing is asked.
+    const before = (await searched()).length;
+    await field().fill('wide');
+    await field().fill('');
+    await page.waitForTimeout(400);
+    expect(await searched()).toHaveLength(before);
+
+    // Typed into while a result's article is on its way, nothing is asked: the article opens where it was cited.
+    await field().fill('far');
+    await expect.poll(held).toBe(1);
+    await page.evaluate('window.answerSearch("far")');
+    await expect.poll(results).toEqual(['First topic', 'The far part', 'The end']);
+    await page.evaluate('window.held = []');
+    await link('The far part').click();
+    await expect.poll(() => page.evaluate('window.held.length')).toBeGreaterThan(0);
+    const asked = (await searched()).length;
+    await field().pressSequentially(' down');
+    await page.waitForTimeout(400);
+    expect(await searched()).toHaveLength(asked);
+    await page.evaluate('(() => { const all = window.held; window.held = null; all.forEach((go) => go()); })()');
+    await landedOn('The far part');
+    await page.waitForTimeout(200);
+    await landedOn('The far part');
+
+    // Closed while one is on its way, it is given up, and its answer goes nowhere.
+    await help().getByRole('button', { name: 'Back' }).click();
+    await expect.poll(focused).toBe('The far part');
+    await field().fill('last');
+    await expect.poll(held).toBe(1);
+    const last = await heldId('last');
+    await closeHelp();
+    expect((await cancelled()).at(-1)).toBe(last);
+    await page.evaluate('window.answerSearch("last")');
+    await page.waitForTimeout(200);
+    expect(await page.getByRole('dialog').count()).toBe(0);
+  });
+
+  it('waits for an input method to finish composing before it searches, whatever happens meanwhile', async () => {
+    searching = true;
+    await openHelp();
+    await expect.poll(focused).toBe('? Search Help');
+    const cdp = await context.newCDPSession(page);
+    // A key typed just before composing starts is waiting to be searched for: composing gives that up too.
+    await page.keyboard.type('w');
+    await cdp.send('Input.imeSetComposition', { text: 'or', selectionStart: 2, selectionEnd: 2 });
+    await cdp.send('Input.imeSetComposition', { text: 'ords', selectionStart: 4, selectionEnd: 4 });
+    expect(await field().inputValue()).toBe('words');
+    // A change of language while composing searches nothing either.
+    await page.evaluate('window.setLocale("zh-CN")');
+    await page.getByRole('searchbox', { name: '搜索帮助' }).waitFor();
+    await page.waitForTimeout(500);
+    expect(await searched()).toEqual([]);
+    // Committed as it was composed, it is searched for once, in the language the editor is in now.
+    await cdp.send('Input.insertText', { text: 'ords' });
+    await expect.poll(() => page.evaluate<string[]>('window.searchedIn')).toEqual(['zh-CN words']);
+    await page.locator('.help-results').getByRole('link', { name: 'Wide words' }).waitFor();
+    await page.waitForTimeout(300);
+    expect(await searched()).toEqual(['words']);
+    await page.evaluate('window.setLocale("en")');
+  });
+
+  it('says when nothing matches, and offers Try again when a search fails, with the topics still a Clear away', async () => {
+    searching = true;
+    await openHelp();
+    await expect.poll(focused).toBe('? Search Help');
+    await page.keyboard.type('zebra');
+    await expect
+      .poll(() => status().innerText())
+      .toBe('No section matches “zebra”. Try other words, or clear the search to see every topic.');
+    expect(await help().getByRole('button', { name: 'Try again' }).count()).toBe(0);
+
+    for (const [broken, says] of [
+      [{ status: 'unavailable' }, 'Help can’t be searched right now. You can still clear the search and read any topic.'],
+      ['ENOENT /help/index.json', 'Help can’t be searched right now. You can still clear the search and read any topic.'],
+      [{ status: 'busy' }, 'Help is busy with other searches. Try again in a moment.'],
+      [{ status: 'cancelled' }, 'Help is busy with other searches. Try again in a moment.']
+    ] as const) {
+      await page.evaluate(`window.broken = { search: ${JSON.stringify(broken)} }`);
+      await field().fill('');
+      await field().fill('the end');
+      await expect.poll(() => status().innerText()).toBe(says);
+      expect(await help().innerText()).not.toContain('ENOENT');
+      // Recovered, Try again finds it.
+      await page.evaluate('window.broken = {}');
+      await help().getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(results).toEqual(['The end']);
+    }
+
+    // A failed search keeps nothing from being read.
+    await page.evaluate(`window.broken = { search: { status: 'unavailable' } }`);
+    await field().fill('far');
+    await help().getByRole('button', { name: 'Try again' }).waitFor();
+    await help().getByRole('button', { name: 'Clear search' }).click();
+    await link('The far part').click();
+    await landedOn('The far part');
+  });
+
+  it('searches in the editor’s language, right to left, with words not yet translated marked as English', async () => {
+    searching = true;
+    await page.evaluate('window.setLocale("ar")');
+    await openHelp();
+    const arabic = page.getByRole('dialog', { name: 'مساعدة Studio' });
+    const box = arabic.getByRole('searchbox', { name: 'البحث في المساعدة' });
+    await expect.poll(focused).toBe('? البحث في المساعدة');
+    await page.keyboard.type('opening');
+    await arabic.locator('.help-results').waitFor();
+    expect(await arabic.getByRole('status').innerText()).toMatch(/^يطابق .+ أقسام\.$/);
+    const rows = arabic.locator('.help-results li');
+    expect(await rows.locator('a').allInnerTexts()).toEqual(['First topic', 'The last part', 'النهاية']);
+    // What isn't translated says it is English; a translated section and its article's title don't.
+    expect(await rows.nth(0).locator('a').getAttribute('lang')).toBe('en');
+    expect(await rows.nth(1).locator('.help-result-article').getAttribute('lang')).toBe('en');
+    expect(await rows.nth(2).locator('a').getAttribute('lang')).toBeNull();
+    expect(await rows.nth(2).locator('.help-result-article').innerText()).toBe('الموضوع الثاني');
+    expect(await rows.nth(2).locator('.help-result-article').getAttribute('lang')).toBeNull();
+    await box.fill('far');
+    await expect.poll(() => arabic.locator('.help-results a').first().getAttribute('lang')).toBe('en');
+    expect(await page.evaluate(`getComputedStyle(document.querySelector('.help-search')).direction`)).toBe('rtl');
+    await expect.poll(() => page.evaluate<string[]>('window.searchedIn.at(-1)')).toBe('ar far');
+    await expect.poll(() => arabic.locator('.help-results a').allInnerTexts()).toEqual(['First topic', 'The far part', 'النهاية']);
+    // The language changes under it: what is typed is looked for again in the new one, and the list follows.
+    await page.evaluate('window.setLocale("en")');
+    await help().getByRole('searchbox', { name: 'Search Help' }).waitFor();
+    await expect.poll(() => page.evaluate<string[]>('window.searchedIn.at(-1)')).toBe('en far');
+    await expect.poll(results).toEqual(['First topic', 'The far part', 'The end']);
+    expect(await field().inputValue()).toBe('far');
+
+    // Changed while a result is read, Back still lands on that result, and the list is found again in the new language.
+    await link('The far part').focus();
+    await page.keyboard.press('Enter');
+    await landedOn('The far part');
+    await page.evaluate('window.setLocale("ar")');
+    await arabic.getByRole('button', { name: 'رجوع' }).click();
+    await expect.poll(focused).toBe('The far part');
+    await expect.poll(() => page.evaluate<string[]>('window.searchedIn.at(-1)')).toBe('ar far');
+    await expect.poll(() => arabic.locator('.help-results a').allInnerTexts()).toEqual(['First topic', 'The far part', 'النهاية']);
+    await expect.poll(focused).toBe('The far part');
+    // Found again in another language without the result that has focus, focus goes back to the field.
+    await page.evaluate(`window.broken = { search: { status: 'ok', hits: [] } }`);
+    await page.evaluate('window.setLocale("en")');
+    await help().getByRole('status').getByText('No section matches “far”', { exact: false }).waitFor();
+    await expect.poll(focused).toBe('? Search Help');
+    await page.evaluate('window.broken = {}');
+  });
+
   it('fits a narrow window, long words and code included, in light and dark', async () => {
     await page.setViewportSize({ width: 420, height: 560 });
     for (const appearance of ['light', 'dark']) {
@@ -649,5 +961,17 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
       await page.evaluate('window.closeHelp()');
       await help().waitFor({ state: 'detached' });
     }
+    // A long query and a result with long words fit too.
+    searching = true;
+    await openHelp();
+    await expect.poll(focused).toBe('? Search Help');
+    await page.keyboard.type('unbroken'.repeat(4));
+    await help().locator('.help-results').waitFor();
+    expect(
+      await page.evaluate(`(() => { const b = document.querySelector('.modal-body'); return b.scrollWidth - b.clientWidth; })()`)
+    ).toBe(0);
+    const clear = (await help().getByRole('button', { name: 'Clear search' }).boundingBox())!;
+    const input = (await field().boundingBox())!;
+    expect(clear.x + clear.width).toBeLessThanOrEqual(input.x + input.width);
   });
 });

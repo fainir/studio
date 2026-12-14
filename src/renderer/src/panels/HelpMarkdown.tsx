@@ -46,6 +46,7 @@ export function HelpLink({
   children: ReactNode;
   lang?: string;
   dir?: string;
+  'aria-describedby'?: string;
 }) {
   return (
     <a {...words} className="help-link" data-help-link={to} href={`help:${to}`} {...linkProps((e) => onOpen(to, e.currentTarget))}>

@@ -5,7 +5,8 @@
 // installs the first one from a theme file. Installing the first theme and removing the last update every open
 // surface at once, and a project whose theme has gone opens read-only, Site styles saying why, until it is back.
 // Studio Help (#5805) answers throughout: on that first Welcome, with AI off, and with the project open either way. Its
-// reader (#5809) opens from the Help menu over both, and a section it reads takes the person to the place it is about
+// reader (#5809) opens from the Help menu over both, and its search (#5811) finds a section there by keyboard and by
+// pointer, Back returning to the query and result. A section it reads takes the person to the place it is about
 // (#5812): Welcome's import guide at WordPress, or in the project Import at WordPress and History's Saved versions, each
 // focused, with nothing chosen, imported or restored, and a project open read-only saying why it can't. Welcome's assistant answers from it too (#5814): a local
 // OpenAI-compatible server in this process is the model, scripted reply by reply, and asked how to bring in a
@@ -77,6 +78,7 @@ const state = () =>
       welcomeChat: await window.builder.ai.startupChatState(),
       panels: [...document.querySelectorAll('[data-rail][aria-pressed="true"]')].map((b) => b.dataset.rail),
       chosen: [...document.querySelectorAll('[aria-current], [aria-selected="true"]')].map((e) => e.textContent),
+      selected: document.querySelector('.canvas')?.getAttribute('data-selected-ref') ?? null,
       welcome: !!document.querySelector('.welcome')
     };
   });
@@ -84,6 +86,34 @@ const state = () =>
  * Help › Studio Help (#5809) opens the reader over the screen on show: the topics, then a section below the fold, then an
  * article's own link and back. Escape closes it with focus back on `opener`, and nothing else has changed.
  */
+/** Waits for Studio Help to show `heading` with focus on it, scrolled to it below the fold unless `below` is false. */
+const landedAt = (help, where, heading, below = true) =>
+  eventually(async () => {
+    const at = await help.getByRole('heading', { name: heading, exact: true }).evaluate((h) => {
+      const page = h.closest('.modal-body');
+      const [box, head] = [page.getBoundingClientRect(), h.getBoundingClientRect()];
+      return {
+        focused: h === document.activeElement,
+        seen: head.top >= box.top && head.bottom <= box.bottom,
+        scrolled: page.scrollTop > 0
+      };
+    });
+    assert.deepEqual(at, { focused: true, seen: true, scrolled: below || at.scrolled }, `${where}: Help is at ${heading}`);
+  });
+/** Selects what `locator` shows on the open project's canvas, as a click on it does. */
+async function selectOnCanvas(locator) {
+  await eventually(async () => {
+    const frame = await win.locator('.frame-box iframe').boundingBox();
+    const at = await locator.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2, vw: window.innerWidth };
+    });
+    const k = frame.width / at.vw;
+    await win.mouse.click(frame.x + at.x * k, frame.y + at.y * k);
+    assert.ok(await win.locator('.canvas').getAttribute('data-selected-ref'), 'an element is selected');
+  });
+}
+const hasFocus = (locator) => locator.evaluate((e) => e === document.activeElement);
 async function readHelp(where, opener) {
   await opener.focus();
   const before = await state();
@@ -91,19 +121,7 @@ async function readHelp(where, opener) {
   const help = win.getByRole('dialog', { name: 'Studio Help' });
   await help.getByRole('link', { name: 'Import a WordPress site', exact: true }).waitFor();
   await help.getByRole('link', { name: 'New chat, Branch and Saved versions', exact: true }).waitFor();
-  const landed = (heading) =>
-    eventually(async () => {
-      const at = await help.getByRole('heading', { name: heading, exact: true }).evaluate((h) => {
-        const page = h.closest('.modal-body');
-        const [box, head] = [page.getBoundingClientRect(), h.getBoundingClientRect()];
-        return {
-          focused: h === document.activeElement,
-          seen: head.top >= box.top && head.bottom <= box.bottom,
-          scrolled: page.scrollTop > 0
-        };
-      });
-      assert.deepEqual(at, { focused: true, seen: true, scrolled: true }, `${where}: Help is at ${heading}`);
-    });
+  const landed = (heading) => landedAt(help, where, heading);
   await help.getByRole('link', { name: 'Bring the pictures too', exact: true }).click();
   await landed('Bring the pictures too');
   await win.screenshot({ path: join(SHOTS, `help-section-${where.replaceAll(' ', '-')}.png`) });
@@ -188,6 +206,52 @@ async function helpSays(where, section, action, note) {
   await win.keyboard.press('Escape');
   await help.waitFor({ state: 'detached' });
 }
+/**
+ * Studio Help's search (#5811): ready for typing as the reader opens, "WordPress" finds the section on importing into
+ * this project, chosen by keyboard, and Back returns to the query with focus on that result; Clear brings the topics
+ * back, a second search is chosen by pointer, and one that matches nothing says so. Escape empties the field and then
+ * closes Help, focus back on `opener`, with nothing else changed.
+ */
+async function searchHelp(where, opener) {
+  await opener.focus();
+  const before = await state();
+  await chooseMenu(app, ['Help', 'Studio Help']);
+  const help = win.getByRole('dialog', { name: 'Studio Help' });
+  const field = help.getByRole('searchbox', { name: 'Search Help' });
+  await eventually(async () => assert.ok(await hasFocus(field), `${where}: the search is ready for typing`));
+  await win.keyboard.type('WordPress');
+  const results = help.locator('.help-results');
+  const existing = results.getByRole('link', { name: 'Import into this project', exact: true });
+  await existing.waitFor();
+  await win.screenshot({ path: join(SHOTS, `help-results-${where.replaceAll(' ', '-')}.png`) });
+  assert.match(await help.getByRole('status').innerText(), /^\d+ sections? match/, `${where}: the results are counted`);
+  for (let i = 0; i < 10 && !(await hasFocus(existing)); i++) await win.keyboard.press('ArrowDown');
+  assert.ok(await hasFocus(existing), `${where}: the keyboard reaches the result`);
+  await win.keyboard.press('Enter');
+  await landedAt(help, where, 'Import into this project');
+  await help.getByRole('button', { name: 'Back', exact: true }).click();
+  await eventually(async () => assert.ok(await hasFocus(existing), `${where}: Back is at the result`));
+  assert.equal(await field.inputValue(), 'WordPress', `${where}: Back keeps the query`);
+  await help.getByRole('button', { name: 'Clear search', exact: true }).click();
+  await help.getByRole('link', { name: 'Import a WordPress site', exact: true }).waitFor();
+  assert.ok(await hasFocus(field), `${where}: Clear leaves focus in the field`);
+  await win.keyboard.type('Saved versions');
+  await results.getByRole('link', { name: 'Saved versions', exact: true }).click();
+  // The last section of a short article: it may fit without scrolling.
+  await landedAt(help, where, 'Saved versions', false);
+  await win.screenshot({ path: join(SHOTS, `help-search-${where.replaceAll(' ', '-')}.png`) });
+  await help.getByRole('button', { name: 'Back', exact: true }).click();
+  await field.fill(UNMATCHED);
+  await help.getByRole('status').getByText(`No section matches “${UNMATCHED}”`, { exact: false }).waitFor();
+  await field.focus();
+  await win.keyboard.press('Escape');
+  await help.getByRole('link', { name: 'Import a WordPress site', exact: true }).waitFor();
+  assert.equal(await field.inputValue(), '', `${where}: Escape empties the search first`);
+  await win.keyboard.press('Escape');
+  await help.waitFor({ state: 'detached' });
+  await eventually(async () => assert.ok(await hasFocus(opener), `${where}: focus is back`));
+  assert.deepEqual(await state(), before, `${where}: searching Help changed nothing`);
+}
 /** Studio Help (#5805) lists, reads and searches here, as anywhere, and leaves the project, chats and view as they were. */
 async function checkHelp(where) {
   const before = await state();
@@ -234,6 +298,9 @@ await followHelp(
   'More ways to import',
   'wordpress'
 );
+
+step('Studio Help’s search over Welcome with AI off finds a section by keyboard, and Back, Clear and another search keep the place');
+await searchHelp('Welcome', win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }));
 
 step('Help answers on Welcome with AI off, and with it on and no provider');
 await checkHelp('Welcome with AI off');
@@ -432,6 +499,10 @@ await followHelp('Import', rail, 'Import into this project', 'Open WordPress imp
 
 step('Studio Help › Open Saved versions opens History on Saved versions, focused, and saves or restores nothing');
 await followHelp('History', rail, 'Saved versions', 'Open Saved versions', 'History', 'versions');
+
+step('Studio Help’s search over an open project with AI off finds a section and leaves the project and its selection as they were');
+await selectOnCanvas(win.frameLocator('.frame-box iframe').getByText('Hello', { exact: true }).first());
+await searchHelp('a project', win.locator('.rail:not(.rail-right) [data-rail][aria-pressed="true"]'));
 await setAi(true);
 
 step('the open project keeps its theme, and opens read-only once that has gone');
