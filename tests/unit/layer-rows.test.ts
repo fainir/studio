@@ -480,6 +480,11 @@ describe('Finding in Layers (#4168)', () => {
     expect([...findLayers(state, [{ owner, tree, ids: tree.rootIds, path: [] }], 'parents', 'desktop')!.matches]).toEqual([
       layerKey(owner, card.id)
     ]);
+    // A new default is a new copy of the project, though the page is the same: its words are read again.
+    const label = { ...def.properties.bookingLabel, default: 'Réserver' } as typeof def.properties.bookingLabel;
+    const renamed = { ...def, properties: { ...def.properties, bookingLabel: label } };
+    const next = { ...state, components: { ...state.components, [def.id]: renamed } };
+    expect([...findIn(next, pageId, 'reserver')!.matches]).toEqual([layerKey(owner, kept.id), layerKey(owner, slotted)]);
   });
 
   it('counts every row a find searches, parts and slots included (#5235)', () => {

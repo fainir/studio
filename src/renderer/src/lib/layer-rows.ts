@@ -441,16 +441,15 @@ const shownByState = new WeakMap<ProjectState, WeakMap<NodeTree, ReadonlyMap<str
 /**
  * Per placement in a tree, every word it shows (#6062), its own and the defaults it keeps, folded, from the fields Find
  * and replace reads: what a design says outside any part is on no other row. Slot content is its own layers', not the
- * placement's. Read from the placements themselves, so one inside a list of entries is read without any entries.
+ * placement's. A list of entries is read once, without any entries, for the words its placements say themselves.
  */
 function shownWords(state: ProjectState, tree: NodeTree): ReadonlyMap<string, string> {
   let trees = shownByState.get(state);
   if (!trees) shownByState.set(state, (trees = new WeakMap()));
   let byId = trees.get(tree);
   if (byId) return byId;
-  const rootIds = Object.values(tree.nodes).flatMap((n) => (n.kind === 'instance' ? [n.id] : []));
   const words = new Map<string, string[]>();
-  for (const c of renderedContent(state, { rootIds, nodes: tree.nodes })) {
+  for (const c of renderedContent(state, tree, { loopsOnce: true })) {
     if (c.kind !== 'text') continue;
     const list = words.get(c.nodeId);
     if (list) list.push(wordsOf(c.value));
