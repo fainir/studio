@@ -171,7 +171,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       '3 posts are already in the project, so they will be left as they are.'
     );
     expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
-    // An export knows none of the site's settings (#3705): there is nothing to choose of them.
+    // An export that gives none of the site's settings (#3705, #5966): there is nothing to choose of them.
     expect(await page.getByTestId('post-import-settings').count()).toBe(0);
     // Updating them is the other choice: the action then says so.
     await page.getByTestId('post-import-update').check();

@@ -172,12 +172,14 @@ export function readWxr(text: string, label: string, progress?: ReportProgress, 
   const home = (childText(channel, 'wp:base_blog_url') || childText(channel, 'link')).trim();
   const url = childText(channel, 'wp:base_site_url').trim();
   const siteKey = wordpressSiteKey(home);
+  const description = childText(channel, 'description').trim();
   const site: WordPressSite = {
     ...(url ? { url } : {}),
     home,
     ...(siteKey ? { siteKey } : {}),
     name: childText(channel, 'title'),
     language: childText(channel, 'language').trim(),
+    ...(description ? { description } : {}),
     ...(note ? { readNote: note } : {}),
     items: [],
     terms: wxrTerms(channel),

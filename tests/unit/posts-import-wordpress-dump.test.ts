@@ -603,8 +603,9 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     };
     const fromExport = await wordpressSource(readWxr(wxrOf(at), 'export.xml'), opts);
     const { settings, wordpressFolders, ...fromDump } = await wordpressSource(await readDumpSite(chunks(dumpOf(at))), opts);
-    // Only the database knows the site's own settings (#3705): its icon and logo are the picture its posts show.
-    expect(fromExport.settings).toBeUndefined();
+    // The database knows all the site's own settings (#3705): its icon and logo are the picture its posts show. An
+    // export gives its tagline and language alone, only offered (#5966).
+    expect(fromExport.settings).toEqual({ offered: true, tagline: 'Bread and cakes', language: 'en-GB' });
     // And which folders its archives are in (#4103): its own category base, and WordPress's for its tags.
     expect(fromExport.wordpressFolders).toBeUndefined();
     expect(wordpressFolders).toEqual({ category: 'topics', tag: 'tag', author: 'author' });
@@ -631,6 +632,7 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     expect({ ...dumped, menus: fromDump.menus!.map((m) => ({ ...m, locations: [] })) }).toEqual({
       ...fromExport,
       pages: fromExport.pages!.filter((p) => p.title !== 'Journal'),
+      settings: undefined,
       skipped: undefined
     });
     expect(fromExport.pages!.map((p) => p.title)).toContain('Journal');
@@ -1328,12 +1330,11 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
     checkPlan(bodiless, alone);
     expect(alone.problems).toEqual([]);
     expect(applied(bodiless, alone).collections.posts).toEqual(bodiless.collections.posts);
-    // A source that knows no settings (an export) never leaves its content out.
+    // A source that offers no settings (an export read for one collection) never leaves its content out.
     const fromExport = await wordpressSource(readWxr(wxrOf(SITES[0]), 'export.xml'), {
       label: 'export.xml',
       pictures: folderLookup(scratch, realpathSync(scratch)),
       pages,
-      withPages: true,
       postTypes: ['post'],
       readFrom: 'export'
     });

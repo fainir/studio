@@ -21,6 +21,8 @@ Use this when you have no project for the site yet.
 2. Studio opens **New project from WordPress**. Choose a design for the new site, then name the project and create it.
 3. The new project opens on an import review. Check what will come across, then confirm.
 
+Under **The old site's settings**, the review offers the tagline and language the file gives, beside what the project has now. In a new project they are ticked, so they take the place of the design's sample description and language. Untick one to keep the project's own. The project keeps the name you gave it, unless the file is a database or backup and you leave its site name ticked.
+
 Nothing is added until you confirm the review.
 
 ## Import into this project {#existing-project}
@@ -31,7 +33,7 @@ Use this to add a WordPress site to a project that is already open, such as post
 
 1. Choose **Import…** from the command menu to bring in the whole site, pages included. The **Import…** button in the Posts panel imports into that blog only, and leaves a WordPress export's pages out.
 2. Choose **Choose a file…**, or drop the file onto the dialog.
-3. Review what Studio found: the pages and posts, where they will go, and any pictures that could not be found. Change the choices if you need to.
+3. Review what Studio found: the pages and posts, where they will go, and any pictures that could not be found. Change the choices if you need to. An export file's tagline and language are offered too, but stay unticked, so the project keeps its own unless you tick them.
 4. Choose the confirm button, which names what it will import. **Cancel** leaves the project as it was.
 
 Importing again later is a new one-time copy, not a sync.

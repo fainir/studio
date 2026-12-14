@@ -157,6 +157,10 @@ interface PostReviewRead {
   chosenFields: string[];
 }
 
+/** The project's own name, tagline and language, which an old site's may take the place of (#3705, #5966). */
+type OwnSettings = Record<'name' | 'tagline' | 'language', string | undefined>;
+const ownSettings = ({ site }: ProjectState): OwnSettings => ({ name: site.name, tagline: site.description, language: site.language });
+
 /**
  * The posts import under review (see Controller.postImport). `downloads`: the pictures downloaded for it so far (#2131),
  * kept by the review read again from it; `offer`: the addresses it offers to download, for each way of importing the
@@ -174,6 +178,8 @@ interface PendingPostImport {
   /** Where its pictures are (#3692): opened again only by its import, which closes it once they are read. */
   pictures: PictureOrigin;
   read: PostReviewRead;
+  /** The project's own settings as the review showed them beside the old site's (#5966). */
+  own: OwnSettings;
   refreshing?: boolean;
   site: StoredPlan | null;
   reading?: Promise<unknown>;
@@ -909,6 +915,10 @@ export class PostsImport {
     const target = postImportTargetProblem(s.state, pending.read.collectionId);
     if (target && !(pending.read.kind === 'static-site' || pending.read.kind === 'web-page' || pagesMayCome(s.state, pending.read)))
       return { ok: false, message: target };
+    // A setting ticked over a value the project no longer has (#5966) is not brought over the new one, which the author
+    // has not seen beside it: the review shows it, and they tick it again.
+    const own = ownSettings(s.state);
+    const settings = choices.settings?.filter((k) => k === 'icon' || k === 'logo' || own[k] === pending.own[k]);
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
@@ -923,7 +933,7 @@ export class PostsImport {
       replaceStarter,
       id,
       fields,
-      choices,
+      { ...choices, ...(settings ? { settings } : {}) },
       pending.password
     );
     pending.reading = planned;
@@ -1259,6 +1269,7 @@ export class PostsImport {
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
+      const own = ownSettings(s.state);
       const plan = planPostImport(s.state, source, undefined, {
         consume: true,
         check: false,
@@ -1267,6 +1278,7 @@ export class PostsImport {
         ...(replaceStarter.length ? { replaceStarter } : {}),
         ...(customFields.length ? { customFields } : {}),
         ...(choices.settings ? { settings: choices.settings } : {}),
+        starting: this.peers.lifecycle.starterSettings(file),
         ...(choices.content === false ? { content: false } : {})
       });
       const id = randomUUID();
@@ -1346,6 +1358,7 @@ export class PostsImport {
           customFields: (preview.customFields ?? []).map((f) => f.key),
           chosenFields: customFields
         },
+        own,
         site,
         extracted,
         downloads,

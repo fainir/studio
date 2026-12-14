@@ -83,6 +83,12 @@ await startFrom(wxr, 'Riverside Bakery');
 await review.waitFor({ timeout: 60000 });
 const dir = (await snapshot()).dir;
 assert.match(dir, /riverside-bakery$/);
+// The tagline and language the export gives are ticked in a project just made from it, over the design's own (#5966).
+const settings = review.getByRole('group', { name: 'The old site’s settings' });
+assert.ok(await settings.getByRole('checkbox', { name: 'Tagline: “Bread and cakes”' }).isChecked(), 'the old tagline is ticked');
+assert.ok(await settings.getByRole('checkbox', { name: 'Language: en-US' }).isChecked(), 'the old language is ticked');
+assert.equal(await review.getByTestId('post-import-settings-summary').innerText(), 'Tagline and language');
+if (process.env.SITEORIGIN_SHOT) await win.screenshot({ path: process.env.SITEORIGIN_SHOT });
 await review.getByTestId('post-import-confirm').click();
 await win.locator('.modal').getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
 await win.locator('.modal').getByRole('button', { name: 'Close' }).last().click();
@@ -99,6 +105,11 @@ await eventually(async () => {
   );
   const titles = s.site.pageOrder.map((id) => s.pages[id].title);
   assert.ok(titles.includes('About us'), `the export’s page is a page of the site: ${titles}`);
+  assert.deepEqual(
+    [s.site.name, s.site.description, s.site.language],
+    ['Riverside Bakery', 'Bread and cakes', 'en-US'],
+    'the site has the name given it, and the export’s tagline and language'
+  );
 });
 assert.ok(existsSync(join(dir, 'siteorigin.project.json')));
 

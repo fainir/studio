@@ -21,6 +21,7 @@ import type {
   BranchPreviewPage,
   PackageSpot,
   PackageUsage,
+  PostImportSettingKey,
   SavedVersionPage,
   SavedVersionPageInfo,
   SiteDiscovery,
@@ -1089,6 +1090,27 @@ export class ProjectLifecycle {
   private wordpressMade: { opening: string; dir: string; folderId: string; source: string; failed: boolean } | null = null;
 
   /**
+   * The tagline and language the starter gave the project last made from a WordPress site (`source`) on Welcome (#5966),
+   * while that opening is the one open. Unlike wordpressMade, for one made in the author's own empty folder too.
+   */
+  private wordpressStarter: { opening: string; source: string; description?: string; language?: string } | null = null;
+
+  /**
+   * Which of the open project's settings are still its starter's, when it was just made from the WordPress site at
+   * `source` (#5966): the ones that site's export brings without being asked. None for any other export or project,
+   * whose settings are its author's.
+   */
+  starterSettings(source: string): PostImportSettingKey[] {
+    const made = this.wordpressStarter;
+    const site = this.context.session?.state.site;
+    if (!made || !site || made.opening !== this.workspaceKey || made.source !== source) return [];
+    return [
+      ...(site.description === made.description ? (['tagline'] as const) : []),
+      ...(site.language === made.language ? (['language'] as const) : [])
+    ];
+  }
+
+  /**
    * The WordPress site at `source` that the project of `opening` was made from was read for its review: when it couldn't
    * be (`failed`), and only then, the project may be deleted again (discardWordPressStart, #4106).
    */
@@ -1784,7 +1806,9 @@ export class ProjectLifecycle {
       const attaching = perf.span('controller.attach');
       // The opening this creation made, named in its answer: another may be open by the time the answer is read, or by
       // the time it is attached (the editor's own handling of a new opening is waited for).
+      const { description, language } = staged.state.site;
       const workspaceKey = await this.attachShown(staged, { ...firstSteps, ...fixtures, ...carried }, null);
+      this.wordpressStarter = opts.wordpressStart ? { opening: workspaceKey, source: opts.wordpressStart, description, language } : null;
       releaseThemes();
       attaching({ revision: staged.revision });
       this.pictureStarterAhead(staged);
