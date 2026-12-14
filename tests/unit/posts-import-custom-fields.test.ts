@@ -16,7 +16,7 @@ import type { ProjectState } from '@shared/types';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
-import { fieldWords } from '../../src/main/posts-import/compare';
+import { comparePost, fieldWords } from '../../src/main/posts-import/compare';
 import { customFieldValue, offerCustomFields, sourceNote } from '../../src/main/posts-import/custom-fields';
 
 const scratch = mkdtempSync(join(tmpdir(), 'posts-import-fields-'));
@@ -969,12 +969,13 @@ describe('the custom fields a post already here differs in (#6226)', () => {
           acf('pets', 'field_pets', pets) +
           meta('floors', floors) +
           meta('agent_note', note) +
-          meta('suburb', 'Oranjezicht')
+          meta('suburb', 'Oranjezicht') +
+          meta('bedrooms', '3')
       ),
       acfField(961, 'field_pets', 'Pets allowed', 'pets', 'true_false')
     ]);
   const read = (file: string) => readWordPress(file, {}, undefined, undefined, false, ['property']);
-  const ALL = ['price', 'listing_status', 'pets', 'floors', 'agent_note', 'suburb'];
+  const ALL = ['price', 'listing_status', 'pets', 'floors', 'agent_note', 'suburb', 'bedrooms'];
 
   it('shows each changed field by its label beside both values, and counts the rest', async () => {
     let state: ProjectState = createStarterState('business', 'Haven', false);
@@ -998,7 +999,7 @@ describe('the custom fields a post already here differs in (#6226)', () => {
 
     // Price, status and pets changed at the source; floors the same; the note left out of this update.
     const plan = planPostImport(state, await read(house('0', 'pending', '0', '2', 'Call Thandi')), '2026-12-14', {
-      customFields: ['price', 'listing_status', 'pets', 'floors', 'suburb']
+      customFields: ['price', 'listing_status', 'pets', 'floors', 'suburb', 'bedrooms']
     });
     expect(plan.problems).toEqual([]);
     const p = plan.posts.find((x) => x.entryId === id)!;
@@ -1009,11 +1010,21 @@ describe('the custom fields a post already here differs in (#6226)', () => {
       { label: 'Pets allowed', here: 'Yes', incoming: 'No' },
       { label: first.customFields!.offers.find((o) => o.key === 'suburb')!.label, here: '', incoming: 'Oranjezicht', blank: { here: true } }
     ]);
-    expect(p.existing?.compare?.customFields).toEqual({ same: 1, left: 1 });
+    expect(p.existing?.compare?.customFields).toEqual({ same: 2, left: 1 });
     expect(postImportPreview('r', plan).posts.find((x) => x.title === 'Lantern House')?.compare?.customFields).toEqual({
-      same: 1,
+      same: 2,
       left: 1
     });
+    // Past a comparison's room, the rest are counted for the whole comparison to show.
+    const as = selectPlan(plan, 'update').posts.find((x) => x.entryId === id)!;
+    const brief = comparePost(
+      state.collections.posts.entries[id],
+      as,
+      { media: () => undefined, assets: {}, termLabel: (_t, x) => x, ...fieldWords(state, plan) },
+      { chars: 1, paragraph: 300 }
+    );
+    expect(brief.compare?.fields.map((f) => f.label)).toEqual(['Price in rand']);
+    expect(brief.compare?.customFields).toEqual({ same: 2, left: 1, more: 3 });
   });
 
   it('says what follows a link’s address and whether it opens in a new tab, so two links that differ never read the same', () => {
@@ -1031,5 +1042,9 @@ describe('the custom fields a post already here differs in (#6226)', () => {
     expect(linkSaid({ type: 'page', target: page.id, newTab: true })).toMatch(/, in a new tab$/);
     // A page the same import makes, not yet in the project, by its title.
     expect(linkSaid({ type: 'page', target: 'p_new' })).toBe('Viewings (/viewings)');
+    // An entry's by its title, with what follows its address; an author's archive never reads as the index.
+    expect(linkSaid({ type: 'entry', target: 'e_none', query: '?ref=2' })).toBe('e_none ?ref=2');
+    const index = linkSaid({ type: 'collection', target: 'posts' });
+    expect(linkSaid({ type: 'collection', target: 'posts', authorId: 'a_1' })).not.toBe(index);
   });
 });

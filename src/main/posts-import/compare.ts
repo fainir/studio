@@ -65,7 +65,9 @@ export function fieldWords(
           ? `${findEntry(state, l.target)?.entry.title ?? titles.get(l.target) ?? l.target}${l.anchor ? ` #${l.anchor}` : ''}`
           : made
             ? `${made.title} (${made.route}${l.anchor ? `#${l.anchor}` : ''})`
-            : describeLink(state, l);
+            : l.type === 'collection' && l.authorId
+              ? `An author’s archive in ${describeLink(state, l)}`
+              : describeLink(state, l);
       const query = (l.type === 'entry' || l.type === 'page') && l.query ? ` ${l.query}` : '';
       return `${to}${query}${l.newTab ? ', in a new tab' : ''}`;
     }
@@ -425,8 +427,9 @@ export function comparePost(
   if (!p.existing?.keepCredits && JSON.stringify(p.credits ?? []) !== JSON.stringify(was.authors ?? [])) differs.add('byline');
   // Each custom field the update writes that differs, by its label, with its value on each side (#6226); those that
   // match, and those of the entry's own the update leaves as they are, only counted.
-  // Past the comparison's room, the rest are left for the whole comparison, as long text is.
+  // Past the comparison's room, the rest are only counted (`more`), for the whole comparison to show.
   let fieldsSame = 0;
+  let fieldsMore = 0;
   let fieldRoom = limit.chars;
   for (const [k, v] of Object.entries(p.values ?? {})) {
     const before = was.values && Object.hasOwn(was.values, k) ? was.values[k] : undefined;
@@ -436,22 +439,24 @@ export function comparePost(
     }
     differs.add('fields');
     if (fieldRoom <= 0) {
-      cut = true;
+      fieldsMore++;
       continue;
     }
     const f = ctx.field(k);
     const h = valueShown(before, f, ctx.linkSaid);
     const n = valueShown(v, f, ctx.linkSaid);
-    // A value changed to another kind that reads the same (a field converted, #6144) says which kind each is.
-    if (h.text && h.text === n.text && typeof before !== typeof v) {
-      h.text = `${h.text} (${kindSaid(before)})`;
-      n.text = `${n.text} (${kindSaid(v)})`;
+    let here = clip(h.text);
+    let incoming = clip(n.text);
+    // A value changed to another kind that reads the same as shown (a field converted, #6144) says which kind each is.
+    if (here && here === incoming && typeof before !== typeof v) {
+      here = `${here} (${kindSaid(before)})`;
+      incoming = `${incoming} (${kindSaid(v)})`;
     }
-    fieldRoom -= h.text.length + n.text.length;
+    fieldRoom -= f.label.length + here.length + incoming.length;
     fields.push({
       label: f.label,
-      here: clip(h.text),
-      incoming: clip(n.text),
+      here,
+      incoming,
       ...(h.blank || n.blank
         ? { blank: { ...(h.blank ? { here: true as const } : {}), ...(n.blank ? { incoming: true as const } : {}) } }
         : {})
@@ -473,14 +478,16 @@ export function comparePost(
   const out = ORDER.filter((d) => differs.has(d));
   return {
     differs: out,
-    ...(fields.length || runs.length || more
+    ...(fields.length || runs.length || more || fieldsMore
       ? {
           compare: {
             fields,
             runs,
             ...(more ? { more } : {}),
             ...(cut ? { cut: true as const } : {}),
-            ...(differs.has('fields') ? { customFields: { same: fieldsSame, left: fieldsLeft } } : {})
+            ...(differs.has('fields')
+              ? { customFields: { same: fieldsSame, left: fieldsLeft, ...(fieldsMore ? { more: fieldsMore } : {}) } }
+              : {})
           }
         }
       : {})

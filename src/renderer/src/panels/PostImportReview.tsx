@@ -392,9 +392,14 @@ function Comparison({ c, from, more }: { c: PostImportComparison; from: string; 
           </div>
         </div>
       ))}
-      {(!!c.more || c.cut) && (
+      {(!!c.more || c.cut || !!c.customFields?.more) && (
         <p className="post-import-compare-more">
-          {c.more ? plural(c.more, 'more paragraph differs.', 'more paragraphs differ.') : 'Long paragraphs are cut short.'}{' '}
+          {[
+            c.customFields?.more ? plural(c.customFields.more, 'more custom field differs.', 'more custom fields differ.') : '',
+            c.more ? plural(c.more, 'more paragraph differs.', 'more paragraphs differ.') : c.cut ? 'Long paragraphs are cut short.' : ''
+          ]
+            .filter(Boolean)
+            .join(' ')}{' '}
           {more && (
             <button type="button" className="btn small" disabled={more.busy} onClick={more.show}>
               {more.busy ? 'Showing…' : 'Show all of it'}

@@ -376,7 +376,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
             { label: 'Suburb', here: '', incoming: 'Oranjezicht', blank: { here: true } }
           ],
           runs: [],
-          customFields: { same: 14, left: 1 }
+          customFields: { same: 14, left: 2, more: 3 }
         }
       })
     ]);
@@ -389,8 +389,9 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       'Agent note\tNone\tEmpty text',
       'Suburb\tEmpty text\tOranjezicht'
     ]);
+    expect(await compared.locator('.post-import-compare-more').innerText()).toContain('3 more custom fields differ.');
     expect(await page.getByTestId('post-import-compare-fields-rest').innerText()).toBe(
-      '14 other custom fields are the same. 1 custom field isn’t part of this update, so it keeps its value.'
+      '14 other custom fields are the same. 2 custom fields aren’t part of this update, so they keep their values.'
     );
   });
 
