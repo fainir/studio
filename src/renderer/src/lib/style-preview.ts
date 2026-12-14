@@ -377,6 +377,9 @@ const LAYER_STEP = /^(--so-bg-paint-\d+|--so-bg-position)$/;
 function layerStep(p: StylePick, t: Target, value: StyleValue): StyleShow | null {
   // A link or button paints no layers of its own.
   if (t.link) return null;
+  // A container width's stack is written in a query the canvas's width alone doesn't settle.
+  if (isContainerScope(p.scope)) return null;
+  const mine = BUCKET_ORDER[p.scope];
   const styles = t.styles;
   const own = styleScopeKey(p.scope);
   // The stack saved where it is edited, else the one showing through there from a size it inherits (All sizes under
@@ -391,14 +394,13 @@ function layerStep(p: StylePick, t: Target, value: StyleValue): StyleShow | null
         typeof props === 'object' &&
         Object.hasOwn(props, 'backgroundImage') &&
         scopeAppliesAt(at.scope, p.size) &&
-        BUCKET_ORDER[at.scope] < BUCKET_ORDER[p.scope]
+        BUCKET_ORDER[at.scope] < mine
         ? [{ order: BUCKET_ORDER[at.scope], value: (props as Record<string, StyleValue>).backgroundImage }]
         : [];
     })
     .sort((a, b) => b.order - a.order)[0]?.value;
   const saved = Object.hasOwn(styles, own) ? styles[own as keyof ResponsiveStyles]?.backgroundImage : through;
   if (!isBackgroundImageValue(saved) || !isBackgroundImageValue(value)) return null;
-  if (isContainerScope(p.scope)) return null;
   for (const [key, props] of Object.entries(styles)) {
     const at = parseStyleScopeKey(key);
     if (key === own || !at || !props || typeof props !== 'object' || !Object.hasOwn(props, 'backgroundImage')) continue;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linkAt, linkOf } from '../../src/renderer/src/components/GradientEditor';
+import { linkAt, linkOf } from '../../src/renderer/src/lib/stop-link';
 
 // #5952: a stop that follows a site colour keeps following it at any opacity.
 describe('gradient stops: a site colour at an opacity', () => {
