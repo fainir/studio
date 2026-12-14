@@ -1,5 +1,5 @@
 import { useCallback, useId, useRef, useState } from 'react';
-import { RotateCcw, Search } from 'lucide-react';
+import { RotateCcw, Search, TriangleAlert } from 'lucide-react';
 import type { ProjectState, SiteDoc } from '@shared/types';
 import { collectionLanguage, directionIn, isLanguageCode, pageLanguage, siteLanguage, type TextDirection } from '@shared/languages';
 import { hasArchivePages, hasDetailPages } from '@shared/collections';
@@ -77,14 +77,18 @@ const fillList = (names: string[]) =>
 export type Wording = Pick<VisitorTextField, 'label' | 'hint' | 'fills' | 'optionalFills'> & { key: string };
 
 /**
- * One wording: its label (with a reset while it is the author's own), the field, and what it is and holds. Visitor
- * text and the not-found page share it, so a wording of the author's own looks and resets the same in both.
+ * One wording: its name (with a reset while it is the author's own) and the fill-ins it takes, then the field and, under
+ * it, what needs fixing, what an empty field uses and where visitors meet it, in that order, so what the wording is
+ * compared with sits next to it. Visitor text sets the name beside the field, in a column of its own, so the wordings
+ * read down one edge; the not-found page stacks them. Both share it, so a wording of the author's own looks and resets
+ * the same in both.
  */
 export function WordingField({
   f,
   own,
   fallback,
   fallbackEnglish,
+  hintMatched,
   onCommit,
   limit = VISITOR_TEXT_LIMIT,
   lang,
@@ -96,6 +100,8 @@ export function WordingField({
   /** The wording an empty field uses is built-in English (the language has none of its own). */ fallbackEnglish?: boolean;
   onCommit: (v: string) => unknown;
   limit?: number;
+  /** A search matched the note on where the wording is used, so a review that sets notes aside still shows it. */
+  hintMatched?: boolean;
   /** The wording's language and the way it runs, so right-to-left wording reads in order as it is typed. */ lang: string;
   dir: TextDirection;
 }) {
@@ -106,73 +112,98 @@ export function WordingField({
   const onDirty = useCallback((dirty: boolean, text: string) => setDraft(dirty ? text : null), []);
   const changed = own !== '';
   const text = draft ?? own;
+  // Set as the author's own from the first letter typed until the field is emptied, not only once it is saved.
+  const set = text.trim() !== '';
   const missing = missingFills(f, text);
+  const optional = f.fills?.filter((n) => f.optionalFills?.includes(n)) ?? [];
+  // Wording of the author's own that leaves out a fill the site adds at the end anyway: worth saying in a review.
+  const appended = set && optional.some((n) => !text.includes(`{${n}}`));
   return (
-    <div className={`field vt-field${changed ? ' set' : ''}`} data-vt-key={f.key}>
+    <div
+      className={`field vt-field${set ? ' set' : ''}${missing.length ? ' warn' : ''}${hintMatched ? ' hint-matched' : ''}`}
+      data-vt-key={f.key}
+    >
       <div className="vt-label">
-        <label htmlFor={id} className="ss-name">
-          {f.label}
-        </label>
-        {changed && (
-          <Tooltip label="Reset" state={`Changed. Goes back to “${fallback}”.`}>
-            <button
-              type="button"
-              className="reset-dot"
-              aria-label={`Set ${f.label} back to ${fallback}`}
-              onClick={() => {
-                // Through the field, so text it is holding (refused as too long, say) goes with the wording it replaces.
-                if (handle.current) handle.current.commit('');
-                else void onCommit('');
-                input.current?.focus();
-              }}
-            >
-              <RotateCcw />
-            </button>
-          </Tooltip>
+        <div className="vt-name">
+          <label htmlFor={id} className="ss-name">
+            {f.label}
+          </label>
+          {changed && (
+            <Tooltip label="Reset" state={`Changed. Goes back to “${fallback}”.`}>
+              <button
+                type="button"
+                className="reset-dot"
+                aria-label={`Set ${f.label} back to ${fallback}`}
+                onClick={() => {
+                  // Through the field, so text it is holding (refused as too long, say) goes with the wording it replaces.
+                  if (handle.current) handle.current.commit('');
+                  else void onCommit('');
+                  input.current?.focus();
+                }}
+              >
+                <RotateCcw />
+              </button>
+            </Tooltip>
+          )}
+        </div>
+        {f.fills && (
+          <div className="vt-fills" id={`${id}-fills`}>
+            {f.fills.length > 1 ? 'Fill-ins:' : 'Fill-in:'}{' '}
+            {f.fills.map((n, i) => (
+              <span key={n}>
+                {i > 0 && ', '}
+                <code>{`{${n}}`}</code>
+              </span>
+            ))}
+            {optional.length > 0 && <>, optional</>}
+          </div>
         )}
       </div>
-      <DraftInput
-        id={id}
-        inputRef={input}
-        handle={handle}
-        wrap
-        className="textarea vt-input"
-        quietCount
-        aria-describedby={`${id}-note`}
-        lang={lang}
-        dir={dir}
-        value={own}
-        placeholder={fallback}
-        limit={limit}
-        onDirty={onDirty}
-        onCommit={onCommit}
-      />
-      <div className="field-hint" id={`${id}-note`}>
-        {f.hint}
-        {f.fills && (
-          <span className="vt-fills">
-            Fill-ins{f.optionalFills ? ' (optional)' : ''}:{' '}
-            {f.fills.map((n) => (
-              <code key={n}>{`{${n}}`}</code>
-            ))}
-            {f.optionalFills && <>; without it, the title goes at the end</>}
-          </span>
-        )}
-        {/* What an empty field uses (the built-in wording, or the author's for the language it falls back to), kept in
-            view once the field holds wording of its own, typed or saved. */}
-        {text.trim() !== '' && (
-          <span className="vt-fallback">
-            When empty:{' '}
-            <span className="vt-fallback-text" lang={fallbackEnglish ? 'en' : lang} dir={fallbackEnglish ? 'ltr' : dir}>
-              {fallback}
+      <div className="vt-value">
+        <DraftInput
+          id={id}
+          inputRef={input}
+          handle={handle}
+          wrap
+          className="textarea vt-input"
+          quietCount
+          aria-describedby={f.fills ? `${id}-note ${id}-fills` : `${id}-note`}
+          lang={lang}
+          dir={dir}
+          value={own}
+          placeholder={fallback}
+          limit={limit}
+          onDirty={onDirty}
+          onCommit={onCommit}
+        />
+        <div className="field-hint vt-notes" id={`${id}-note`}>
+          {missing.length > 0 && (
+            <span className="field-warning">
+              <TriangleAlert aria-hidden />
+              Leaves out {fillList(missing)}, so visitors won’t see {missing.length > 1 ? 'them' : 'it'}.
             </span>
+          )}
+          {/* What an empty field uses (the built-in wording, or the author's for the language it falls back to), kept in
+              view once the field holds wording of its own, typed or saved, right under it to compare with: as soon as
+              anything typed, spaces too, takes the place of the wording the empty field shows. */}
+          {text !== '' && (
+            <span className="vt-fallback">
+              When empty:{' '}
+              <span className="vt-fallback-text" lang={fallbackEnglish ? 'en' : lang} dir={fallbackEnglish ? 'ltr' : dir}>
+                {fallback}
+              </span>
+            </span>
+          )}
+          <span className="vt-hint">
+            <span className="vt-hint-text">{f.hint}</span>
+            {optional.length > 0 && (
+              <>
+                {' '}
+                <span className={`vt-optional${appended ? ' applies' : ''}`}>Without {fillList(optional)}, the title goes at the end.</span>
+              </>
+            )}
           </span>
-        )}
-        {missing.length > 0 && (
-          <span className="field-warning">
-            Leaves out {fillList(missing)}, so visitors won’t see {missing.length > 1 ? 'them' : 'it'}.
-          </span>
-        )}
+        </div>
       </div>
     </div>
   );
@@ -232,11 +263,17 @@ export function VisitorTextFields({
   const filtered = (f: VisitorTextField, group: string) =>
     (!showChanged || !!own[f.key]) &&
     (!needle || [group, f.label, f.hint, fallback[f.key], own[f.key] ?? ''].some((t) => t.toLowerCase().includes(needle)));
+  // Found only by the note on where it is used: the one thing a review that sets notes aside still has to show.
+  const foundByHint = (f: VisitorTextField, group: string) =>
+    !!needle &&
+    f.hint.toLowerCase().includes(needle) &&
+    ![group, f.label, fallback[f.key], own[f.key] ?? ''].some((t) => t.toLowerCase().includes(needle));
   const matches = (f: VisitorTextField, group: string) => kept.has(f.key) || filtered(f, group);
   const groups = VISITOR_TEXT_GROUPS.map((g) => ({ ...g, shown: g.fields.filter((f) => matches(f, g.label)) })).filter(
     (g) => g.shown.length
   );
   const count = groups.reduce((n, g) => n + g.shown.length, 0);
+  const total = VISITOR_TEXT_GROUPS.reduce((n, g) => n + g.fields.length, 0);
   const filtering = !!needle || showChanged;
   // Rows kept in view only because they were saved in while this filter showed them.
   const held = groups.some((g) => g.shown.some((f) => kept.has(f.key) && !filtered(f, g.label)));
@@ -254,6 +291,8 @@ export function VisitorTextFields({
             value={language}
             onChange={(e) => {
               setChosen(e.target.value);
+              // A language with none of its own has no Changed to show, so its list is All, and stays All after a save.
+              if (!changedIn(e.target.value)) setOnlyChanged(false);
               setKept(new Set());
               setSaid('');
               viewSeq.current++;
@@ -273,9 +312,17 @@ export function VisitorTextFields({
         </Field>
       )}
       <div className="vt-find">
-        <label className="field-label" htmlFor={findId}>
-          Find wording
-        </label>
+        <div className="vt-find-head">
+          <label className="field-label" htmlFor={findId}>
+            Find wording
+          </label>
+          {/* How many a search or Changed leaves, in view; the status below says it to screen readers. */}
+          {filtering && (
+            <span className="vt-shown" aria-hidden>
+              {count} of {total} {total === 1 ? 'wording' : 'wordings'}
+            </span>
+          )}
+        </div>
         <div className="vt-tools">
           <div className="search vt-search">
             <Search />
@@ -287,7 +334,8 @@ export function VisitorTextFields({
               placeholder="Name or words"
               aria-describedby={held ? `${findId}-held` : undefined}
               value={query}
-              onChange={(e) => view(onlyChanged, e.target.value)}
+              // The view as it shows: Changed with nothing left in it is All, and a save must not turn it back.
+              onChange={(e) => view(showChanged, e.target.value)}
             />
           </div>
           {/* Kept while the changed ones show, even once none is left, so there is always a way back to All. */}
@@ -317,7 +365,9 @@ export function VisitorTextFields({
       <span className="sr-only" role="status">
         {said || (filtering ? `${count} ${count === 1 ? 'wording' : 'wordings'} shown.` : '')}
       </span>
-      <div className={`vt-results${filtering ? ' filtering' : ''}`}>
+      {/* Only the changed wordings: a review of what visitors will read against what they read without it, so where
+          each wording is used steps back (still part of each field's description). */}
+      <div className={`vt-results${filtering ? ' filtering' : ''}${showChanged ? ' reviewing' : ''}`}>
         {groups.length === 0 && (
           <div className="vt-empty">
             <span>
@@ -335,40 +385,58 @@ export function VisitorTextFields({
             </button>
           </div>
         )}
-        {groups.map((group) => (
-          <div className="ss-group vt-group" key={group.label} role="group" aria-label={group.label}>
-            <div className="ss-group-label">{group.label}</div>
-            {group.shown.map((f) => (
-              <WordingField
-                key={`${code}:${f.key}`}
-                f={f}
-                own={own[f.key] ?? ''}
-                fallback={fallback[f.key]}
-                fallbackEnglish={english.includes(f.key)}
-                lang={language}
-                dir={dir}
-                onCommit={(v) => {
-                  const text = clipText(v.trim(), VISITOR_TEXT_LIMIT);
-                  // A row saved in while a filter shows it (put back, cleared or reworded) stays, with focus in it, until the
-                  // view changes, whether or not it still matches.
-                  if (filtering) setKept((prev) => new Set(prev).add(f.key));
-                  setSaid('');
-                  const saved = onCommit(language, f.key, text);
-                  // Putting a wording back is said once the save has landed in the view it was made in: a refused save, or
-                  // one that lands after the view changed, says nothing.
-                  if (!text && own[f.key]) {
-                    const seq = viewSeq.current;
-                    const back = fallback[f.key];
-                    void Promise.resolve(saved).then(
-                      (ok) => ok !== null && ok !== false && seq === viewSeq.current && setSaid(`${f.label} is back to “${back}”.`)
-                    );
-                  }
-                  return saved;
-                }}
-              />
-            ))}
-          </div>
-        ))}
+        {groups.map((group, gi) => {
+          // Of the rows in view, so a search says how many of what it found are the author's own.
+          const mine = group.shown.filter((f) => !!own[f.key]).length;
+          const headId = `${findId}-g${gi}`;
+          return (
+            <div className="ss-group vt-group" key={group.label} role="group" aria-labelledby={headId}>
+              {/* Stays at the top of the list while its wordings scroll under it, so a place halfway down says which
+                group it is in, and how many of its wordings are the author's own. */}
+              <h4 className="ss-group-label vt-group-head" id={headId}>
+                <span className="vt-group-bar">
+                  <span className="vt-group-name">{group.label}</span>
+                  {mine > 0 && (
+                    <>
+                      <span className="sr-only">, </span>
+                      <span className="vt-group-count">{mine} changed</span>
+                    </>
+                  )}
+                </span>
+              </h4>
+              {group.shown.map((f) => (
+                <WordingField
+                  key={`${code}:${f.key}`}
+                  f={f}
+                  own={own[f.key] ?? ''}
+                  fallback={fallback[f.key]}
+                  fallbackEnglish={english.includes(f.key)}
+                  hintMatched={foundByHint(f, group.label)}
+                  lang={language}
+                  dir={dir}
+                  onCommit={(v) => {
+                    const text = clipText(v.trim(), VISITOR_TEXT_LIMIT);
+                    // A row saved in while a filter shows it (put back, cleared or reworded) stays, with focus in it, until the
+                    // view changes, whether or not it still matches.
+                    if (filtering) setKept((prev) => new Set(prev).add(f.key));
+                    setSaid('');
+                    const saved = onCommit(language, f.key, text);
+                    // Putting a wording back is said once the save has landed in the view it was made in: a refused save, or
+                    // one that lands after the view changed, says nothing.
+                    if (!text && own[f.key]) {
+                      const seq = viewSeq.current;
+                      const back = fallback[f.key];
+                      void Promise.resolve(saved).then(
+                        (ok) => ok !== null && ok !== false && seq === viewSeq.current && setSaid(`${f.label} is back to “${back}”.`)
+                      );
+                    }
+                    return saved;
+                  }}
+                />
+              ))}
+            </div>
+          );
+        })}
       </div>
     </>
   );
