@@ -44,8 +44,9 @@ export const placedWidgets = (state: ProjectState): Map<string, EmbedSource> => 
  * The sites the site's booking calendars load from (#5769), each once, in a fixed order: what a site that asks for
  * consent holds back until the visitor's yes (generator/privacy-consent.ts). Each embed's own address, and each embed
  * design's default, that a booking service in `presets` recognises counts by its frame's site. An address only known
- * where the page renders (one bound to data, or one a design's own code hands its frame) could be any service's, so it
- * counts every service's sites: the site then asks for each of them, never shows one unasked.
+ * where the page renders (one bound to data, one a design's own code hands its frame, or anything code written in the
+ * project shows) could be any service's, so it counts every service's sites: the site then asks for each of them, never
+ * shows one unasked.
  */
 export function bookingHosts(state: ProjectState, presets: readonly BookingPreset[] = BOOKING_PRESETS): string[] {
   if (!presets.length) return [];
@@ -70,12 +71,15 @@ export function bookingHosts(state: ProjectState, presets: readonly BookingPrese
   for (const def of Object.values(components)) {
     if (!def) continue;
     if (passesUrl(def)) add(def.properties?.url?.default);
-    // Code that shows the frame itself, or places a design that does, hands it an address of its own.
-    else if (
-      showsEmbed(def) ||
-      (def.kind === 'code' && typeof def.source === 'string' && embedFiles.some((f) => (def.source as string).includes(f)))
-    )
-      unknown = true;
+    // The theme's own embed shows what its placements say.
+    if (isEmbedContract(def.componentId) || def.kind !== 'code') continue;
+    const source = typeof def.source === 'string' ? def.source : '';
+    // Code written in the project (Developer mode) can reach the frame any way it likes, through a module of its own,
+    // say, so whatever it shows could be a calendar.
+    if (def.owner === 'project' && !def.provenance) unknown = true;
+    // A copy of a theme's design whose code shows the frame other than to hand it its own address, or places a design
+    // that shows it, hands it an address of its own.
+    else if ((!passesUrl(def) && showsEmbed(def)) || embedFiles.some((f) => source.includes(f))) unknown = true;
   }
   if (!unknown)
     for (const { tree } of allTrees(state))

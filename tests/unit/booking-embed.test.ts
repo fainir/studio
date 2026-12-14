@@ -289,12 +289,36 @@ describe('a booking calendar on a site that asks for consent', () => {
       source: `<script>import CompactEmbed from './${defFile(def).split('/').pop()}';</script><CompactEmbed url="https://booking.example/x" />`
     };
     expect(bookingHosts(wrapper)).toEqual(everything);
+    // Code written in the project can reach the frame through a module of its own, which no name in its code shows.
+    const authored = structuredClone(state);
+    authored.components['project.calendar'] = {
+      ...structuredClone(def),
+      id: 'project.calendar',
+      componentId: 'project.calendar',
+      owner: 'project',
+      provenance: undefined,
+      sourcePath: 'src/lib/components/Calendar.svelte',
+      source: `<script>import Booking from '$lib/booking.js';</script><Booking />`
+    };
+    expect(bookingHosts(authored)).toEqual(everything);
+    // A copy that still hands its url to the frame, but also places an embed design with an address of its own.
+    const both = structuredClone(state);
+    both.components['copy.both'] = {
+      ...structuredClone(def),
+      id: 'copy.both',
+      componentId: 'copy.both',
+      owner: 'project',
+      provenance: { componentId: def.componentId },
+      source: `${def.source}\n<script>import CompactEmbed from './${defFile(def).split('/').pop()}';</script><CompactEmbed url="https://booking.example/x" />`
+    };
+    expect(bookingHosts(both)).toEqual(everything);
     // A copy of the theme's embed that still hands its url to the frame reads its placements' addresses, and its default.
     const copy = structuredClone(state);
     copy.components['copy.embed'] = {
       ...structuredClone(def),
       id: 'copy.embed',
       componentId: 'copy.embed',
+      owner: 'project',
       provenance: { componentId: def.componentId }
     } as ComponentDefinition;
     expect(bookingHosts(copy)).toEqual([]);
@@ -314,6 +338,12 @@ describe('a booking calendar on a site that asks for consent', () => {
       { type: 'site.update', privacyConsent: true }
     ]).state;
     expect(bookingHosts(business)).toEqual([]);
+    // With both embeds installed, and other content in them.
+    const embeds = withEmbed(withEmbed(business, '', {}, 'media.embed').state, 'https://cal.com/harbour').state;
+    expect(Object.values(embeds.components).filter((d) => d.componentId === 'media.embed' || d.componentId === 'block.embed')).toHaveLength(
+      2
+    );
+    expect(bookingHosts(embeds)).toEqual([]);
   });
 
   it('is named when a batch stops the site asking, so the author allows exactly that', () => {
