@@ -749,6 +749,7 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:Welcome note › Set up the AI assistant',
       'dialog:Welcome note › Export the site'
       'panel:Site settings › Project › Restore recovered backup…',
+      'panel:Site settings › Project › Restore recovered copy…',
       'dialog:Welcome to the site › Show it there',
       'dialog:Welcome to the site › Start editing',
       'dialog:Welcome to the site › Connect an AI provider',

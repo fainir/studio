@@ -4,7 +4,7 @@
  * to the folder the author chose and checked there before it counts.
  *
  * It holds a mark saying when it was made (handover-marker.ts), so opening it lists the project in Saved versions as a
- * recovered backup (#5898): the versions saved in the project itself are no part of it.
+ * recovered copy (#5898): the versions saved in the project itself are no part of it.
  *
  * The ZIP is made and checked on this computer first: read back as File › Open Project reads a project ZIP file
  * (readProjectZip), every file unpacked with its CRC checked (extractEntries), and the project read from what was

@@ -105,7 +105,7 @@ export interface SavedVersion {
   pinned?: boolean;
   /** The project as it was handed over (#2405), saved by the app at its first opening. */
   handover?: boolean;
-  /** The project as it was recovered from an automatic backup (#5898), saved at its first opening: when that was made (ISO time). */
+  /** A project recovered from an automatic backup (#5898), as it was at its first opening: when that backup was made (ISO time). */
   recovered?: string;
   /** Each canonical document, by project-relative path: the object holding it. */
   docs: Record<string, string>;

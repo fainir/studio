@@ -178,7 +178,7 @@ export const STARTING_VERSION = 'Starting version';
 export const ORIGINAL_HANDOVER = 'Original handover';
 
 /** The starting version of a project recovered from an automatic backup (#5898), pinned. */
-export const RECOVERED_BACKUP = 'Recovered backup';
+export const RECOVERED_COPY = 'Recovered copy';
 
 /** The version the app saves of the site before its theme is switched (#1156). */
 export const BEFORE_THEME = 'Before changing theme';
@@ -931,7 +931,8 @@ export async function handoverContents(session: SavedVersionsHost): Promise<Arra
  * A project marked as handed over (#2405) gets "Original handover" instead, pinned, while History holds no change
  * and its documents and media are those the first attempt found (stampHandover): one changed since it was delivered is never
  * saved as what was delivered. The mark is removed once a version is listed. One recovered from an automatic backup
- * (#5898) gets "Recovered backup" the same way, with when the backup was made.
+ * (#5898) gets "Recovered copy" the same way, with when the backup was made:
+ * the project as it was when first opened here, which an edit outside the app can have changed since the backup.
  */
 export function recordStartingVersion(session: SavedVersionsHost): Promise<boolean> {
   return session.serialize(async () => {
@@ -955,7 +956,7 @@ export function recordStartingVersion(session: SavedVersionsHost): Promise<boole
         recovered = await backupMarked(session.dir);
         handover = (await stampHandover(session.dir, await session.handoverContents())) && !session.history.entries.length;
       }
-      const name = !handover ? STARTING_VERSION : recovered ? RECOVERED_BACKUP : ORIGINAL_HANDOVER;
+      const name = !handover ? STARTING_VERSION : recovered ? RECOVERED_COPY : ORIGINAL_HANDOVER;
       const captured = await session.captureAuto(name, {
         stop: () => session.leaving,
         signal: session.leavingAbort.signal

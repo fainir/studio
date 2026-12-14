@@ -937,7 +937,7 @@ export function SavedVersionsPanel({
                                   <Pin aria-hidden="true" /> Pinned
                                 </span>
                               )}
-                              {v.recovered && `From the backup made ${savedAt(v.recovered)}`}
+                              {v.recovered && `Opened from the backup made ${savedAt(v.recovered)}`}
                               {v.restored ? 'Saved automatically after a restore' : v.auto ? 'Saved automatically' : ''}
                               {/* Versions sharing a name are told apart by the second each was saved. */}
                               {twin ? savedAt(v.time).replace(/\d{1,2}:\d{2}(\s?[AP]M)?$/i, twin.precise) : savedAt(v.time)}

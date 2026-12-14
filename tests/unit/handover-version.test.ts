@@ -10,7 +10,9 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  promises as fsp,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync
 } from 'node:fs';
@@ -19,8 +21,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { ORIGINAL_HANDOVER, ProjectSession, STARTING_VERSION } from '../../src/main/project/session';
-import { RECOVERED_BACKUP } from '../../src/main/project/session-saved-versions';
-import { backupMarked, HANDOVER_MARKER, markHandover } from '../../src/main/project/handover-marker';
+import { RECOVERED_COPY } from '../../src/main/project/session-saved-versions';
+import { backupMarked, HANDOVER_MARKER, markHandover, stampHandover } from '../../src/main/project/handover-marker';
 import { copyProjectSource } from '../../src/main/export';
 import { writeBackup } from '../../src/main/project/backup-archive';
 import { readProjectZip, unpackProject } from '../../src/main/unzip';
@@ -198,7 +200,7 @@ describe('the first opening of a project recovered from an automatic backup (#58
   }
   const list = (s: ProjectSession) => s.versionsInfo().list;
 
-  it('saves one pinned "Recovered backup" saying when the backup was made, and none of the original’s versions', async () => {
+  it('saves one pinned "Recovered copy" saying when the backup was made, and none of the original’s versions', async () => {
     const { dir, before, after } = await recovered();
     const made = await backupMarked(dir);
     expect(Date.parse(made!)).toBeGreaterThanOrEqual(before);
@@ -206,12 +208,12 @@ describe('the first opening of a project recovered from an automatic backup (#58
     const s = await session(dir);
     expect(await s.recordStartingVersion()).toBe(true);
     expect(list(s)).toHaveLength(1);
-    expect(list(s)[0]).toMatchObject({ name: 'Recovered backup', pinned: true, recovered: made });
+    expect(list(s)[0]).toMatchObject({ name: 'Recovered copy', pinned: true, recovered: made });
     expect(list(s)[0]!.handover).toBeUndefined();
     expect(marked(dir)).toBe(false);
     await s.close();
     // Kept in the project's own list.
-    expect(list(await session(dir))).toMatchObject([{ name: RECOVERED_BACKUP, recovered: made }]);
+    expect(list(await session(dir))).toMatchObject([{ name: RECOVERED_COPY, recovered: made }]);
   });
 
   it('still knows it is a backup when the first attempt to save it failed', async () => {
@@ -224,7 +226,56 @@ describe('the first opening of a project recovered from an automatic backup (#58
     await s.close();
     const again = await session(dir);
     expect(await again.recordStartingVersion()).toBe(true);
-    expect(list(again)).toMatchObject([{ name: RECOVERED_BACKUP, pinned: true, recovered: made }]);
+    expect(list(again)).toMatchObject([{ name: RECOVERED_COPY, pinned: true, recovered: made }]);
+  });
+
+  it.skipIf(process.platform === 'win32')('still knows it is a backup when its mark could not be stamped either', async () => {
+    const { dir } = await recovered();
+    const made = await backupMarked(dir);
+    const s = await session(dir);
+    const before = readFileSync(join(dir, HANDOVER_MARKER), 'utf8');
+    vi.spyOn(VersionStore.prototype, 'add').mockRejectedValueOnce(new Error('The disk is full.'));
+    const rename = fsp.rename.bind(fsp);
+    const refused = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith(HANDOVER_MARKER)) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      return rename(from, to);
+    });
+    expect(await s.recordStartingVersion()).toBe(false);
+    expect(refused.mock.calls.some(([, to]) => String(to).endsWith(HANDOVER_MARKER))).toBe(true);
+    refused.mockRestore();
+    expect(readFileSync(join(dir, HANDOVER_MARKER), 'utf8')).toBe(before);
+    await s.close();
+    const again = await session(dir);
+    expect(await again.recordStartingVersion()).toBe(true);
+    expect(list(again)).toMatchObject([{ name: 'Recovered copy', pinned: true, recovered: made }]);
+  });
+
+  it('says which backup a copy edited outside the app before its first opening came from', async () => {
+    const { dir } = await recovered();
+    const made = await backupMarked(dir);
+    const file = join(dir, 'siteorigin/site.json');
+    const site = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...site, name: 'Edited outside' }, null, 2));
+    const s = await session(dir);
+    expect(await s.recordStartingVersion()).toBe(true);
+    expect(list(s)).toMatchObject([{ name: 'Recovered copy', recovered: made }]);
+  });
+
+  it('never reads a mark larger than any mark, or through a link, in stamping it', async () => {
+    const dir = temp();
+    const digest = '0'.repeat(64);
+    const large = `documents: ${digest}\n${'x'.repeat(5000)}`;
+    // Read, its digest would not match, and this would be false.
+    writeFileSync(join(dir, HANDOVER_MARKER), large);
+    expect(await stampHandover(dir, [])).toBe(true);
+    expect(statSync(join(dir, HANDOVER_MARKER)).size).toBeLessThan(4096);
+    if (process.platform === 'win32') return;
+    const elsewhere = join(temp(), 'elsewhere');
+    writeFileSync(elsewhere, `backup: 2026-12-14T00:00:00.000Z\ndocuments: ${digest}\n`);
+    rmSync(join(dir, HANDOVER_MARKER));
+    symlinkSync(elsewhere, join(dir, HANDOVER_MARKER));
+    expect(await backupMarked(dir)).toBeNull();
+    expect(await stampHandover(dir, [])).toBe(true);
   });
 
   it('calls one changed before it could be saved neither', async () => {

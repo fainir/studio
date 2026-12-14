@@ -9,9 +9,9 @@
  * change made outside the app while it was closed has none).
  *
  * An automatic backup's ZIP file (#5898) holds the mark too, saying when the backup was made: unpacked, however that is
- * done, the project is saved as a recovered backup rather than as a handover.
+ * done, the project is saved as a copy recovered from that backup rather than as a handover.
  */
-import { promises as fs } from 'node:fs';
+import { constants, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWrite, sha } from './fsutil';
 
@@ -49,15 +49,35 @@ const BACKUP = /^backup: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)$/m;
 /** More than any mark holds: a larger file by its name (a ZIP file can hold one) is no mark of a backup. */
 const MARK_BYTES = 4096;
 
+/**
+ * What the mark in `dir` says: null when there is none, or what is there is no plain file of a mark's size. Checked on
+ * the file as opened, never through a link, so one put in its place meanwhile is never read.
+ */
+async function readMark(dir: string): Promise<string | null> {
+  const path = join(dir, HANDOVER_MARKER);
+  if (!(await handoverMarked(dir))) return null;
+  const file = await fs.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch(() => null);
+  if (!file) return null;
+  try {
+    if (!(await file.stat()).isFile()) return null;
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(MARK_BYTES + 1), 0, MARK_BYTES + 1, 0);
+    return bytesRead > MARK_BYTES ? null : buffer.toString('utf8', 0, bytesRead);
+  } finally {
+    await file.close();
+  }
+}
+
 /** When the backup the project in `dir` was recovered from was made (ISO time), as its mark says; null for any other. */
 export async function backupMarked(dir: string): Promise<string | null> {
-  const path = join(dir, HANDOVER_MARKER);
-  const st = await fs.lstat(path).catch(() => null);
-  if (!st?.isFile() || st.size > MARK_BYTES) return null;
-  const at = BACKUP.exec(await fs.readFile(path, 'utf8'))?.[1];
-  const time = at ? new Date(at) : null;
+  return backupIn(await readMark(dir));
+}
+
+function backupIn(text: string | null): string | null {
+  const at = text && BACKUP.exec(text)?.[1];
+  if (!at) return null;
+  const time = new Date(at);
   // A day no month has (2026-02-31) is read as another: only a time that reads back as written is one.
-  return time && !Number.isNaN(time.getTime()) && time.toISOString() === at ? at : null;
+  return !Number.isNaN(time.getTime()) && time.toISOString() === at ? at : null;
 }
 
 const STAMP = /^documents: ([a-f0-9]{64})$/m;
@@ -66,15 +86,19 @@ const STAMP = /^documents: ([a-f0-9]{64})$/m;
  * Whether the project in `dir`, holding `contents` (each document with its text, each media file with the hash of its
  * bytes), is still as the first attempt to save it found it, noting them in the mark when this is the first. A mark
  * that can't take the note is removed, so no later attempt calls a project it cannot compare the original; this one
- * still may.
+ * still may. A backup's stays: its version says which backup the project was opened from, which is so whatever has
+ * changed since, so the next attempt still says it.
  */
 export async function stampHandover(dir: string, contents: Iterable<readonly [string, string]>): Promise<boolean> {
   const digest = sha(JSON.stringify([...contents].sort(([a], [b]) => (a < b ? -1 : 1))));
   const path = join(dir, HANDOVER_MARKER);
-  const noted = STAMP.exec(await fs.readFile(path, 'utf8'))?.[1];
+  const mark = await readMark(dir);
+  const noted = mark && STAMP.exec(mark)?.[1];
   if (noted) return noted === digest;
-  const backup = await backupMarked(dir);
+  const backup = backupIn(mark);
   // The mark is the app's own: a link in its place (a project can come with one) is replaced, never written through.
-  await atomicWrite(path, `${textOf(backup)}documents: ${digest}\n`, { replaceEntry: true }).catch(() => clearHandoverMark(dir));
+  await atomicWrite(path, `${textOf(backup)}documents: ${digest}\n`, { replaceEntry: true }).catch(() =>
+    backup ? undefined : clearHandoverMark(dir)
+  );
   return true;
 }

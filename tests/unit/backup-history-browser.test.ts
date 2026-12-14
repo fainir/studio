@@ -108,7 +108,7 @@ const version = (over: Partial<SavedVersionInfo>): SavedVersionInfo => ({
   missing: [],
   ...over
 });
-const RECOVERED = version({ name: 'Recovered backup', auto: true, recovered: '2026-12-01T09:00:00.000Z' });
+const RECOVERED = version({ name: 'Recovered copy', auto: true, recovered: '2026-12-01T09:00:00.000Z' });
 
 describe.skipIf(!browserInstalled)('what an automatic backup recovers (#5898)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -182,12 +182,12 @@ describe.skipIf(!browserInstalled)('what an automatic backup recovers (#5898)', 
   it('tells a recovered project’s first version by when its backup was made, and leads back to it from Site settings', async () => {
     await open('versions', null, [RECOVERED]);
     const row = await page.locator('li[data-version="v1"]').innerText();
-    expect(row).toContain('Recovered backup');
-    expect(row).toMatch(/From the backup made Dec 1(,| )/);
+    expect(row).toContain('Recovered copy');
+    expect(row).toMatch(/Opened from the backup made Dec 1(,| )/);
     await page.context().close();
     await open('settings', null, [version({ id: 'v2' }), RECOVERED]);
     expect(await page.getByRole('button', { name: 'Restore original handover…' }).count()).toBe(0);
-    await page.getByRole('button', { name: 'Restore recovered backup…' }).click();
+    await page.getByRole('button', { name: 'Restore recovered copy…' }).click();
     expect(await page.evaluate('window.modal()')).toMatchObject({ kind: 'history', tab: 'versions', versionId: 'v1' });
   });
 });

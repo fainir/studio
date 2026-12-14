@@ -58,7 +58,7 @@ function Recovery() {
         className="link-btn"
         onClick={() => setState({ modal: { kind: 'history', tab: 'versions', versionId: first.id, opening } })}
       >
-        <ArchiveRestore aria-hidden="true" /> {first.recovered ? 'Restore recovered backup…' : 'Restore original handover…'}
+        <ArchiveRestore aria-hidden="true" /> {first.recovered ? 'Restore recovered copy…' : 'Restore original handover…'}
       </button>
     </div>
   );
