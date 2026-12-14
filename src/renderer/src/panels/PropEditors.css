@@ -707,13 +707,16 @@
     border-radius: var(--r-sm);
     overflow: hidden;
     background: var(--canvas);
-    cursor: pointer;
     /* Brought into view (closing a photograph's settings, the arrow keys) with a row of context, clear of the
        Inspector's held header. */
     scroll-margin-top: calc(var(--insp-head-h, 124px) + 28px);
   }
-  span.seq-tile {
-    cursor: default;
+  /* A tile that can be dragged says so under the pointer, as a list row does (#5750); a click still opens it. */
+  button.seq-tile[draggable='true'] {
+    cursor: grab;
+  }
+  .seq[data-drag] button.seq-tile {
+    cursor: grabbing;
   }
   .seq-tile img {
     display: block;
