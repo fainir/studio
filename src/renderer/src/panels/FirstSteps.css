@@ -308,7 +308,8 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 6px 6px 8px 31px;
+    padding-block: 6px 8px;
+    padding-inline: 31px 6px;
     font-size: 12px;
     line-height: 16px;
     color: var(--text-2);

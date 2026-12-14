@@ -26,8 +26,13 @@ export interface VisitorActionRecord {
   dismissed?: boolean;
   /** The goal's destinations (pipeline/visitor-action visitorPrint) when a practice send in Preview last finished. */
   rehearsed?: string;
-  /** The owner's word that a real one reached them, for the destinations as they were then, and when (ISO 8601). */
-  confirmed?: { print: string; at: string };
+  /**
+   * Each goal's destinations as the live site has them: noted whenever the host is up to date with the project, so a
+   * test is only asked for, and only taken, while the live site sends where the forms do now.
+   */
+  live?: Partial<Record<VisitorGoal, string>>;
+  /** The owner's word that a real one reached them, by the destination it went through (VisitorPlace print): when (ISO 8601). */
+  confirmed?: Record<string, string>;
 }
 
 /** The site as its starter made it: what each step is measured against. */
@@ -229,14 +234,18 @@ const strings = (v: unknown) => (Array.isArray(v) ? v.filter((p): p is string =>
 function readVisitor(value: unknown): VisitorActionRecord | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const v = value as Record<string, unknown>;
-  const c = v.confirmed as Record<string, unknown> | undefined;
+  const texts = (x: unknown, keys?: readonly string[]) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).filter(([k, t]) => typeof t === 'string' && (!keys || keys.includes(k))))
+      : {};
+  const live = texts(v.live, ['contact', 'signup']);
+  const confirmed = texts(v.confirmed);
   const out: VisitorActionRecord = {
     ...(v.goal === 'contact' || v.goal === 'signup' ? { goal: v.goal } : {}),
     ...(v.dismissed === true ? { dismissed: true } : {}),
     ...(typeof v.rehearsed === 'string' ? { rehearsed: v.rehearsed } : {}),
-    ...(c && typeof c === 'object' && typeof c.print === 'string' && typeof c.at === 'string'
-      ? { confirmed: { print: c.print, at: c.at } }
-      : {})
+    ...(Object.keys(live).length ? { live } : {}),
+    ...(Object.keys(confirmed).length ? { confirmed } : {})
   };
   return Object.keys(out).length ? out : undefined;
 }

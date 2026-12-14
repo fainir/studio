@@ -1,7 +1,15 @@
 import type { FirstStepsOutcome, VisitorActionRecord } from '@shared/first-steps';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
-import { visitorRoute, visitorSetUp, type VisitorHost, type VisitorRoute } from '@pipeline/visitor-action';
+import {
+  practisedGoal,
+  visitorConfirmable,
+  visitorPrints,
+  visitorRoute,
+  type PreviewAt,
+  type VisitorHost,
+  type VisitorRoute
+} from '@pipeline/visitor-action';
 import { getState, saveLocal, setState } from '../store';
 
 /**
@@ -51,31 +59,58 @@ export function updateVisitor(patch: Partial<VisitorActionRecord>) {
   saveLocal({ firstSteps: next });
 }
 
+let lastLive: { state: ProjectState; provider: string; prints: Partial<Record<string, string>> } | null = null;
+
 /**
- * A practice send in Preview finished on the page `pageId` of the project opened as `opening`: a rehearsal of the goal,
- * for its destinations as they are, once every place of it can send and the page shows one of them (a page's own, or
- * one the header, the footer or a layout shares). It sends nothing and proves nothing reached anyone.
+ * The host is up to date with the project (its publish status says `live`, with its address): the snapshot's state is
+ * what the live site has, so each goal's destinations now are the live site's (#5878). Read from the same snapshot as
+ * the status, never a state ahead of it.
  */
-export function noteFormPractised(opening: string | undefined, pageId: string | null | undefined) {
+export function noteLiveDestinations() {
   const s = getState();
-  if (!opening || s.snapshot?.workspaceKey !== opening || !s.firstSteps) return;
+  const t = s.snapshot?.publishStatus?.hostTarget;
+  const state = s.snapshot?.state;
+  if (!s.firstSteps || !state || t?.state !== 'live' || !t.url) return;
+  if (lastLive?.state !== state || lastLive.provider !== t.provider)
+    lastLive = { state, provider: t.provider, prints: visitorPrints(state, t.provider) };
+  const prints = lastLive.prints;
+  const was = s.firstSteps.visitor?.live ?? {};
+  if (Object.keys(prints).length && Object.entries(prints).some(([g, p]) => was[g as keyof typeof was] !== p))
+    updateVisitor({ live: { ...was, ...prints } });
+}
+
+/** Where Preview is in the editor now: a collection's layout it shows, else its page. */
+export function previewAt(s: ReturnType<typeof getState>): PreviewAt | null {
+  const t = s.templateMode;
+  if (t) return { collectionId: t.collectionId, ...(t.archive ? { archive: true } : {}) };
+  return s.pageId ? { pageId: s.pageId } : null;
+}
+
+/**
+ * A practice send in Preview finished, in the project opened as `opening`, at `at`: a rehearsal of the goal, for its
+ * destinations as they are, once every place of it can send and the preview shows one of them and no form of the other
+ * goal, which the send could have come from. It sends nothing and proves nothing reached anyone.
+ */
+export function noteFormPractised(opening: string | undefined, at: PreviewAt | null) {
+  const s = getState();
+  if (!opening || !at || s.snapshot?.workspaceKey !== opening || !s.firstSteps) return;
   const route = currentRoute();
-  if (!route?.goal || !visitorSetUp(route.stage)) return;
-  if (!route.places.some((p) => p.shared || (p.owner.kind === 'page' && p.owner.id === pageId))) return;
+  if (!route?.goal || !visitorConfirmable(route.stage) || route.stage === 'confirmed') return;
+  if (practisedGoal(s.snapshot.state, route.goal, at, visitorHostOf(s.snapshot)?.provider ?? null) !== route.goal) return;
   if (s.firstSteps.visitor?.rehearsed !== route.print) updateVisitor({ rehearsed: route.print });
 }
 
 /**
- * The owner's word that a real one reached them (an inbox, or their list), kept for the goal's destinations as they are
- * now: a change of where it sends asks for a fresh test. Returns the confirmation it replaced (`was`), for an Undo, or
- * null when nothing was recorded.
+ * The owner's word that a real one reached them (an inbox, or their list) through the destination `print`, one of the
+ * goal's now, while the live site sends where the forms do: a change of where it sends asks for a fresh test. Returns
+ * what it replaced (`was`), for an Undo, or null when nothing was recorded.
  */
-export function confirmVisitorAction(opening: string | undefined): { was: VisitorActionRecord['confirmed'] } | null {
+export function confirmVisitorAction(opening: string | undefined, print: string): { was: VisitorActionRecord['confirmed'] } | null {
   const s = getState();
   if (!opening || s.snapshot?.workspaceKey !== opening || !s.firstSteps) return null;
   const route = currentRoute();
-  if (!route?.goal || !visitorSetUp(route.stage)) return null;
+  if (!route?.goal || !visitorConfirmable(route.stage) || !route.places.some((p) => p.print === print)) return null;
   const was = s.firstSteps.visitor?.confirmed;
-  updateVisitor({ confirmed: { print: route.print, at: new Date().toISOString() } });
+  updateVisitor({ confirmed: { ...was, [print]: new Date().toISOString() } });
   return { was };
 }

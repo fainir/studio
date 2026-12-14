@@ -14,10 +14,15 @@ import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import {
   chosenGoal,
+  practiceAt,
+  practisedGoal,
+  untested,
+  visitorConfirmable,
   visitorGoals,
   visitorLivePage,
   visitorPlaces,
   visitorPrint,
+  visitorPrints,
   visitorRoute,
   visitorSetUp,
   visitorStage,
@@ -113,17 +118,27 @@ const record = (s: ProjectState, extra: Partial<FirstStepsRecord> = {}): FirstSt
 const stageOf = (s: ProjectState, r: FirstStepsRecord, host: VisitorHost | null = null) =>
   visitorRoute(s, r.visitor, r.outcome, host).stage;
 
+/** Live at a host, up to date with the project: the live site has each goal's destinations as they are now. */
+const upToDate = (s: ProjectState, extra: Partial<VisitorActionRecord> = {}): VisitorActionRecord => ({
+  live: visitorPrints(s, 'netlify'),
+  ...extra
+});
+const HOST = { provider: 'netlify', url: 'https://harbour-plumbing.example.net/' };
+const at = '2026-12-14T09:00:00.000Z';
+
 describe('the plumber’s quote form (#5878)', () => {
   it('takes the place of Add a page, so a site that came with its pages isn’t asked for another', () => {
     const { s } = plumbing();
     expect(visitorGoals(s)).toEqual(['contact']);
-    expect(shownFirstSteps(s, false, true)).toEqual(['heading', 'style', 'visitors', 'preview', 'publish']);
-    // A site with no form, or whose owner put the route away, keeps the page step.
+    expect(shownFirstSteps(s, false, 'offer')).toEqual(['heading', 'style', 'visitors', 'preview', 'publish']);
+    // Put away, it leaves no page to add in its place: the kit came with its pages.
+    expect(shownFirstSteps(s, false, 'dismissed')).toEqual(['heading', 'style', 'preview', 'publish']);
+    // A site with no form keeps the page step.
     const bare = createStarterState('blank', 'Harbour Plumbing', false);
     expect(visitorGoals(bare)).toEqual([]);
-    expect(shownFirstSteps(bare, false, false)).toEqual(['heading', 'style', 'page', 'preview', 'publish']);
+    expect(shownFirstSteps(bare, false, null)).toEqual(['heading', 'style', 'page', 'preview', 'publish']);
     // Content mode keeps where a form sends, which is the site's setup: the route isn't offered there.
-    expect(shownFirstSteps({ ...s, manifest: { ...s.manifest, editingMode: 'content' } }, true, true)).not.toContain('visitors');
+    expect(shownFirstSteps({ ...s, manifest: { ...s.manifest, editingMode: 'content' } }, true, 'offer')).not.toContain('visitors');
   });
 
   it('flags the form until it can send, and ticks the step once it can', () => {
@@ -139,7 +154,8 @@ describe('the plumber’s quote form (#5878)', () => {
         label: 'Quote',
         pages: 1,
         shared: false,
-        problem: 'Not connected yet'
+        problem: 'Not connected yet',
+        setting: 'connection'
       })
     ]);
     expect(route.stage).toBe('setup');
@@ -152,57 +168,71 @@ describe('the plumber’s quote form (#5878)', () => {
     expect(firstStepsDone(s, r, visitorSetUp(now.stage)).visitors).toBe(true);
   });
 
-  it('flags a form whose service can’t take messages on the host the site publishes to', () => {
+  it('flags a form whose service can’t take messages on the host, leading to its choice of service', () => {
     const { s } = plumbing({ provider: 'netlify', formName: 'quotes' });
     expect(visitorPlaces(s, 'contact', 'netlify')[0].problem).toBeNull();
-    expect(visitorPlaces(s, 'contact', 'cloudflare')[0].problem).toBe('Netlify Forms can’t receive messages on Cloudflare');
+    expect(visitorPlaces(s, 'contact', 'cloudflare')[0]).toMatchObject({
+      problem: 'Netlify Forms can’t receive messages on Cloudflare',
+      setting: 'service'
+    });
     expect(stageOf(s, record(s), { provider: 'cloudflare' })).toBe('setup');
   });
 
   it('tells a practice send, exported files, an unverified deployment and the owner’s word apart', () => {
     const { s, form } = plumbing(QUOTES);
     const r = record(s);
-    const { print } = visitorRoute(s, undefined, undefined, null);
+    const route = visitorRoute(s, undefined, undefined, null);
+    const [dest] = untested(route.places, undefined);
     expect(stageOf(s, r)).toBe('ready');
-    expect(stageOf(s, { ...r, visitor: { rehearsed: print } })).toBe('rehearsed');
+    expect(stageOf(s, { ...r, visitor: { rehearsed: route.print } })).toBe('rehearsed');
     // An offline export: the files exist, nothing is live, nothing has reached anyone.
-    expect(stageOf(s, { ...r, visitor: { rehearsed: print }, online: true, outcome: 'exported' })).toBe('exported');
+    expect(stageOf(s, { ...r, visitor: { rehearsed: route.print }, online: true, outcome: 'exported' })).toBe('exported');
     expect(stageOf(s, { ...r, online: true, outcome: 'pushed' })).toBe('pushed');
     // Live at the host, but its check after publishing failed: a test waits for the site to answer.
-    const unverified = {
-      provider: 'netlify',
-      url: 'https://harbour-plumbing.example.net/',
-      checkFailed: 'The live site answered HTTP 500 at /.'
-    };
-    expect(stageOf(s, r, unverified)).toBe('unverified');
-    expect(stageOf(s, { ...r, online: true, outcome: 'live' }, { provider: 'netlify', url: unverified.url })).toBe('live');
+    const unverified = { ...HOST, checkFailed: 'The live site answered HTTP 500 at /.' };
+    expect(stageOf(s, { ...r, visitor: upToDate(s) }, unverified)).toBe('unverified');
+    expect(stageOf(s, { ...r, visitor: upToDate(s), online: true, outcome: 'live' }, HOST)).toBe('live');
     // The owner's word that a quote request arrived, for the endpoint as it is.
-    const confirmed: VisitorActionRecord = { confirmed: { print, at: '2026-12-14T09:00:00.000Z' } };
+    const confirmed = upToDate(s, { confirmed: { [dest]: at } });
     expect(stageOf(s, { ...r, visitor: confirmed, outcome: 'live' }, unverified)).toBe('confirmed');
-    // Sending somewhere else asks for a fresh check; the editor never sends one itself.
+    // Sending somewhere else: the live site still sends to the old endpoint until it is published, and no test is taken.
     form.props = { ...form.props, endpoint: 'https://forms.example.com/f/new-quotes' };
-    expect(stageOf(s, { ...r, visitor: confirmed, outcome: 'live' })).toBe('changed');
-    expect(stageOf(s, { ...r, visitor: { rehearsed: print } })).toBe('ready');
+    expect(stageOf(s, { ...r, visitor: confirmed, outcome: 'live' }, HOST)).toBe('unpublished');
+    expect(visitorConfirmable('unpublished')).toBe(false);
+    // Published: a fresh check is asked for. The editor never sends one itself.
+    expect(stageOf(s, { ...r, visitor: { ...confirmed, live: visitorPrints(s, 'netlify') }, outcome: 'live' }, HOST)).toBe('changed');
+    expect(visitorConfirmable('changed')).toBe(true);
+    // A site on the owner's own hosting, exported: the old confirmation is for another endpoint too.
+    expect(stageOf(s, { ...r, visitor: confirmed, outcome: 'exported' })).toBe('changed');
+    expect(stageOf(s, { ...r, visitor: { rehearsed: route.print } })).toBe('ready');
+  });
+
+  it('asks for a publish before a test while the live site sends elsewhere, or was never seen up to date', () => {
+    const { s } = plumbing(QUOTES);
+    expect(stageOf(s, record(s, { outcome: 'live' }), HOST)).toBe('unpublished');
+    expect(stageOf(s, record(s, { outcome: 'live', visitor: upToDate(s) }), HOST)).toBe('live');
+    // A host bound but never published to: nothing live to compare.
+    expect(stageOf(s, record(s), { provider: 'netlify' })).toBe('ready');
   });
 
   it('links to the live page the form is on, and to the live site itself for a form on its home page', () => {
     const { s } = plumbing(QUOTES);
     const places = visitorPlaces(s, 'contact');
-    expect(visitorLivePage('contact', places, 'https://harbour-plumbing.example.net/', s.site)).toEqual({
+    expect(visitorLivePage('contact', places, HOST.url, s.site)).toEqual({
       form: 'contact',
       title: 'Quote',
-      url: 'https://harbour-plumbing.example.net/quote/'
+      url: 'https://harbour-plumbing.example.net/quote/',
+      print: places[0].print
     });
     const home = createStarterState('blank', 'Harbour Plumbing', false);
     place(home, home.pages[home.site.homePageId], 'contact.form', QUOTES);
-    expect(visitorLivePage('contact', visitorPlaces(home, 'contact'), 'https://harbour-plumbing.example.net/', home.site)).toEqual({
-      form: 'contact',
+    expect(visitorLivePage('contact', visitorPlaces(home, 'contact'), HOST.url, home.site)).toMatchObject({
       title: home.pages[home.site.homePageId].title,
-      url: 'https://harbour-plumbing.example.net/'
+      url: HOST.url
     });
     // No place that can send: no page to test from.
     const { s: unset } = plumbing();
-    expect(visitorLivePage('contact', visitorPlaces(unset, 'contact'), 'https://harbour-plumbing.example.net/', unset.site)).toBeNull();
+    expect(visitorLivePage('contact', visitorPlaces(unset, 'contact'), HOST.url, unset.site)).toBeNull();
   });
 });
 
@@ -245,44 +275,83 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     expect(done.places.every((p) => p.destination === 'Buttondown, usefulonfridays')).toBe(true);
   });
 
-  it('respects a separate contact recipient and an intentionally different list', () => {
+  it('respects a separate contact recipient and an intentionally different list, each tested on its own', () => {
     const { s, home, subscribe, layout, contact } = newsletter();
     contact.props = { ...contact.props, ...ENQUIRIES };
     home.props = { ...home.props, ...list('usefulonfridays') };
     subscribe.props = { ...subscribe.props, ...list('usefulonfridays') };
     // The editions go to a list of their own on purpose: connected, not flagged.
     layout.props = { ...layout.props, ...list('fridayeditions') };
-    const signup = visitorRoute(s, { goal: 'signup' }, undefined, null);
-    expect(signup.stage).toBe('ready');
-    expect(new Set(signup.places.map((p) => p.print)).size).toBe(2);
+    const live = upToDate(s, { goal: 'signup' });
+    const signup = visitorRoute(s, live, 'live', HOST);
+    expect(signup.stage).toBe('live');
+    const [main, editions] = untested(signup.places, live);
+    expect([main, editions].every(Boolean)).toBe(true);
     // The contact form's inbox is no part of the signup route, and the other way round.
     expect(signup.places.some((p) => p.label === 'Contact')).toBe(false);
-    const enquiries = visitorRoute(s, { goal: 'contact' }, undefined, null);
+    const enquiries = visitorRoute(s, { ...live, goal: 'contact' }, 'live', HOST);
     expect(enquiries.places.map((p) => [p.label, p.destination])).toEqual([['Contact', 'Web3Forms, key ending 4c5d']]);
-    expect(enquiries.stage).toBe('ready');
-    // Confirming the sign-ups says nothing about the inbox: each goal's word is kept for its own destinations.
-    const confirmed = { goal: 'signup' as const, confirmed: { print: signup.print, at: '2026-12-14T09:00:00.000Z' } };
-    expect(visitorRoute(s, confirmed, 'live', null).stage).toBe('confirmed');
-    expect(visitorRoute(s, { ...confirmed, goal: 'contact' }, 'live', null).stage).toBe('changed');
-    // A different inbox for the contact form changes nothing the signup confirmation was given for.
+    expect(enquiries.stage).toBe('live');
+
+    // A sign-up from the Subscribe page reached the main list: the editions' list is still to test, from its own page.
+    const one = { ...live, confirmed: { [main]: at } };
+    expect(visitorRoute(s, one, 'live', HOST).stage).toBe('live');
+    expect(visitorLivePage('signup', signup.places, LIVE, s.site, one)).toMatchObject({ title: 'Edition 1', print: editions });
+    const both = { ...live, confirmed: { [main]: at, [editions]: at } };
+    expect(visitorRoute(s, both, 'live', HOST).stage).toBe('confirmed');
+    // Confirming the sign-ups says nothing about the inbox.
+    expect(visitorRoute(s, { ...both, goal: 'contact' }, 'live', HOST).stage).toBe('live');
+    // A different inbox for the contact form changes nothing the sign-ups were confirmed for.
     contact.props = { ...contact.props, accessKey: '9e8d7c6b-5a49-4b3c-8d2e-1f0a9b8c7d6e' };
-    expect(visitorRoute(s, confirmed, 'live', null).stage).toBe('confirmed');
-    // A new list for the editions does.
+    expect(visitorRoute(s, { ...both, live: visitorPrints(s, 'netlify') }, 'live', HOST).stage).toBe('confirmed');
+    // A new list for the editions does, once it is live.
     layout.props = { ...layout.props, buttondownUsername: 'editions2027' };
-    expect(visitorRoute(s, confirmed, 'live', null).stage).toBe('changed');
+    expect(visitorRoute(s, both, 'live', HOST).stage).toBe('unpublished');
+    expect(visitorRoute(s, { ...both, live: visitorPrints(s, 'netlify') }, 'live', HOST).stage).toBe('changed');
   });
 
   it('opens the Subscribe page on an unverified deployment, before the home page the receipt already opens', () => {
     const { s, home, subscribe, layout } = newsletter();
     for (const n of [home, subscribe, layout]) n.props = { ...n.props, ...list('usefulonfridays') };
     const host = { provider: 'netlify', url: LIVE, checkFailed: 'The live site answered HTTP 500 at /.' };
-    const route = visitorRoute(s, { goal: 'signup' }, undefined, host);
+    const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), undefined, host);
     expect(route.stage).toBe('unverified');
-    expect(visitorLivePage('signup', route.places.slice(1), LIVE, s.site)).toEqual({
+    expect(visitorLivePage('signup', route.places.slice(1), LIVE, s.site)).toMatchObject({
       form: 'signup',
       title: 'Subscribe',
       url: `${LIVE}subscribe/`
     });
+  });
+
+  it('takes a practice send as the goal’s only where Preview shows its form and not the other kind', () => {
+    const { s, home, subscribe, layout, contact } = newsletter();
+    for (const n of [home, subscribe, layout]) n.props = { ...n.props, ...list('usefulonfridays') };
+    contact.props = { ...contact.props, ...ENQUIRIES };
+    expect(practisedGoal(s, 'signup', { pageId: 'pg_subscribe' }, null)).toBe('signup');
+    expect(practisedGoal(s, 'signup', { collectionId: 'editions' }, null)).toBe('signup');
+    // Contact shows only the contact form: no rehearsal of the sign-ups there, nor on an archive with no form.
+    expect(practisedGoal(s, 'signup', { pageId: 'pg_contact' }, null)).toBeNull();
+    expect(practisedGoal(s, 'signup', { collectionId: 'editions', archive: true }, null)).toBeNull();
+    expect(practisedGoal(s, 'contact', { pageId: 'pg_contact' }, null)).toBe('contact');
+    // A page with both kinds: the send can't be told apart.
+    place(s, s.pages.pg_subscribe, 'contact.form', ENQUIRIES);
+    expect(practisedGoal(s, 'signup', { pageId: 'pg_subscribe' }, null)).toBeNull();
+  });
+
+  it('practices where the form is: its first page, else a layout’s first entry', () => {
+    const { s } = newsletter();
+    const places = visitorPlaces(s, 'signup');
+    expect(practiceAt(s, places)).toEqual({ pageId: s.site.homePageId });
+    expect(
+      practiceAt(
+        s,
+        places.filter((p) => p.owner.kind === 'template')
+      )
+    ).toEqual({
+      collectionId: 'editions',
+      entryId: expect.stringMatching(/^en_edition/)
+    });
+    expect(practiceAt(s, [])).toBeNull();
   });
 
   it('keeps the same fingerprint for the same destinations whatever place or order they are in', () => {
@@ -304,12 +373,15 @@ describe('the route’s record (#5878)', () => {
         goal: 'contact',
         dismissed: true,
         rehearsed: '["contact"]',
-        confirmed: { print: '["contact"]', at: '2026-12-14T09:00:00.000Z' }
+        live: { contact: '["contact"]' },
+        confirmed: { '["contact","endpoint","x"]': at }
       }
     };
     expect(readFirstSteps(JSON.parse(JSON.stringify(kept)))?.visitor).toEqual(kept.visitor);
-    expect(readFirstSteps({ ...kept, visitor: { goal: 'quote', dismissed: 'yes', confirmed: { print: 1 } } })?.visitor).toBeUndefined();
-    expect(readFirstSteps({ ...kept, visitor: { goal: 'signup', confirmed: { print: 'x' } } })?.visitor).toEqual({ goal: 'signup' });
+    expect(
+      readFirstSteps({ ...kept, visitor: { goal: 'quote', dismissed: 'yes', live: { quote: 'x' }, confirmed: { a: 1 } } })?.visitor
+    ).toBeUndefined();
+    expect(readFirstSteps({ ...kept, visitor: { goal: 'signup', confirmed: [] } })?.visitor).toEqual({ goal: 'signup' });
     expect(checkIpcArgs('project:saveLocalState', [{ firstSteps: kept }, 'w1'])[0]).toEqual({ firstSteps: kept });
     expect(() => checkIpcArgs('project:saveLocalState', [{ firstSteps: { ...kept, visitor: { goal: 'quote' } } }, 'w1'])).toThrow();
   });

@@ -21,7 +21,13 @@ export const VISITOR_GOALS: readonly VisitorGoal[] = ['contact', 'signup'];
 /** The kind of goal a form serves: a sign-up from a signup form, a message from any other. */
 export const goalOf = (f: Pick<WebsiteForm, 'def'>): VisitorGoal => (formNoun(f.def) === 'signup form' ? 'signup' : 'contact');
 
-/** One place the website shows a form of the goal: a page, the shared header or footer, or a collection's layout. */
+/** The form setting a place's way there opens: the one that fixes why it can't send, else its connection. */
+export type VisitorSetting = 'connection' | 'service' | 'turnstile' | 'fieldKeys' | 'fieldChoices';
+
+/**
+ * One place the website shows a form of the goal, sending to one destination: a page, the shared header or footer, or
+ * a collection's layout. A placement whose design holds forms sending to two destinations is two places.
+ */
 export interface VisitorPlace {
   /** The tree and the node there that holds the form, as Project health leads to it. */
   owner: OwnerRef;
@@ -38,9 +44,11 @@ export interface VisitorPlace {
   at: { title: string; route: string } | null;
   /** Why visitors can't send it yet, in a few words, or null once they can. */
   problem: string | null;
+  /** The setting that fixes the problem, or connects the form. */
+  setting: VisitorSetting;
   /** Where it sends, in a few words, so a place kept apart on purpose (another list, another inbox) is seen as such. */
   destination: string;
-  /** Its destination as a fingerprint: provider and the settings that say where to. */
+  /** Its goal and destination as a fingerprint: provider and the settings that say where to. What a test confirms. */
   print: string;
 }
 
@@ -58,11 +66,13 @@ export type VisitorStage =
   | 'exported'
   /** Pushed to a Git repository: a host still has to build it. */
   | 'pushed'
+  /** The live site sends where the forms did when it was last published, not where they send now: publish first. */
+  | 'unpublished'
   /** Live at a host whose check after publishing failed: a test waits for the site to answer. */
   | 'unverified'
   /** Live: a real test is the owner's to send and to confirm. */
   | 'live'
-  /** The owner said a real one reached them, for the destinations as they are now. */
+  /** The owner said a real one reached them, through every destination the goal's forms have now. */
   | 'confirmed'
   /** The owner confirmed one, but where it sends changed since: a fresh test is due. */
   | 'changed';
@@ -74,7 +84,7 @@ export interface VisitorRoute {
   /** The goal the route follows: the owner's choice, or the only kind there is. Null to choose, or with no form. */
   goal: VisitorGoal | null;
   places: VisitorPlace[];
-  /** The goal's destinations as one fingerprint, what a confirmation is kept against. '' with no goal. */
+  /** The goal's destinations as one fingerprint: what the live site is compared with. '' with no goal. */
   print: string;
   stage: VisitorStage;
 }
@@ -97,20 +107,20 @@ export function visitorGoals(state: ProjectState): VisitorGoal[] {
 const trimmed = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
 /** Where a form sends, as a fingerprint and in words: its service or newsletter provider and what says where to. */
-function destinationOf(f: WebsiteForm): { print: string; words: string } {
+function destinationOf(f: WebsiteForm, goal: VisitorGoal): { print: string; words: string } {
   const provider = serviceOf(f);
   const newsletter = NEWSLETTER_PROVIDERS.get(provider);
   if (newsletter) {
     const values = newsletter.settings.map((s) => trimmed(f.props[s.prop]));
     const named = newsletterDestination(f.def, f.props)?.texts.filter(Boolean) ?? [];
     return {
-      print: JSON.stringify([newsletter.id, ...values]),
+      print: JSON.stringify([goal, newsletter.id, ...values]),
       words: named.length ? `${newsletter.label}, ${named.join(', ')}` : newsletter.label
     };
   }
   const service = typeof provider === 'string' && Object.hasOwn(FORM_SERVICES, provider) ? FORM_SERVICES[provider] : undefined;
   const value = service ? trimmed(f.props[service.prop]) : '';
-  const print = JSON.stringify([typeof provider === 'string' ? provider : '', value]);
+  const print = JSON.stringify([goal, typeof provider === 'string' ? provider : '', value]);
   if (provider === 'endpoint') {
     try {
       const u = new URL(value);
@@ -126,19 +136,35 @@ function destinationOf(f: WebsiteForm): { print: string; words: string } {
   return { print, words: 'No form service' };
 }
 
-/** Why a form can't send, in the route's few words: as its own `ready` reads it, or as its host can't take it. */
-function problemOf(f: WebsiteForm, live: ProjectState, provider: string | null): string | null {
+/**
+ * Why a form can't send, in the route's few words, and the setting that fixes it: as its own `ready` reads it, or as
+ * its host can't take it (its choice of service, as Publish's note leads there).
+ */
+function problemOf(f: WebsiteForm, live: ProjectState, provider: string | null): { problem: string | null; setting: VisitorSetting } {
   if (provider && sendsNowhereOn(f, provider, live.site)) {
     const host = hostInSentence(provider);
-    return serviceOf(f) === 'builtin'
-      ? `The built-in form handler needs a server, and this site publishes to ${host} as a static site`
-      : `Netlify Forms can’t receive messages on ${host}`;
+    return {
+      problem:
+        serviceOf(f) === 'builtin'
+          ? `The built-in form handler needs a server, and this site publishes to ${host} as a static site`
+          : `Netlify Forms can’t receive messages on ${host}`,
+      setting: 'service'
+    };
   }
   const why = formUnsendable(f.def, f.props, { ...live.site, pagesForms: !!provider && pagesRunsForms(provider, live.site) });
-  if (!why) return null;
-  if (why.startsWith('it is not connected')) return 'Not connected yet';
+  if (!why) return { problem: null, setting: 'connection' };
+  if (why.startsWith('it is not connected')) return { problem: 'Not connected yet', setting: 'connection' };
+  const setting: VisitorSetting = why.startsWith('it asks for a file')
+    ? 'service'
+    : why.includes('Turnstile')
+      ? 'turnstile'
+      : why.includes('same name')
+        ? 'fieldKeys'
+        : why.includes('no choices')
+          ? 'fieldChoices'
+          : 'connection';
   const words = why.replace(/^it /, '');
-  return `${words[0].toUpperCase()}${words.slice(1)}`;
+  return { problem: `${words[0].toUpperCase()}${words.slice(1)}`, setting };
 }
 
 /** How many of the website's pages show a tree: the pages that show a shared part, a layout's entries, an archive's pages. */
@@ -150,9 +176,9 @@ function pagesOf(live: ProjectState, owner: OwnerRef, nodeId: string, entries: R
 }
 
 /**
- * Every place the published website shows a form of `goal`, in the website's order, each once however many times it
- * renders there (a list's rows, a design placed twice), and not ready while any of them can't send. `provider` is the
- * host the project publishes to, whose limits a form's service has to meet.
+ * Every place the published website shows a form of `goal`, in the website's order, each once for each destination
+ * however many times it renders there (a list's rows, a design placed twice), and not ready while any of those can't
+ * send. `provider` is the host the project publishes to, whose limits a form's service has to meet.
  */
 export function visitorPlaces(state: ProjectState, goal: VisitorGoal, provider: string | null = null): VisitorPlace[] {
   const live = publishedState(state);
@@ -160,25 +186,25 @@ export function visitorPlaces(state: ProjectState, goal: VisitorGoal, provider: 
   const byPlace = new Map<string, VisitorPlace>();
   for (const f of websiteForms(live)) {
     if (goalOf(f) !== goal) continue;
-    const at = `${f.owner.kind}:${f.owner.id}:${f.nodeId}`;
-    const problem = problemOf(f, live, provider);
+    const { print, words } = destinationOf(f, goal);
+    const at = JSON.stringify([f.owner.kind, f.owner.id, f.nodeId, print]);
+    const { problem, setting } = problemOf(f, live, provider);
     const was = byPlace.get(at);
     // One of its rows or copies that can't send is the place's problem.
     if (was) {
-      was.problem ??= problem;
+      if (!was.problem && problem) Object.assign(was, { problem, setting });
       continue;
     }
-    const { print, words } = destinationOf(f);
-    const pages = pagesOf(live, f.owner, f.nodeId, entries);
     byPlace.set(at, {
       owner: f.owner,
       nodeId: f.nodeId,
       direct: f.direct,
       label: f.label,
-      pages,
+      pages: pagesOf(live, f.owner, f.nodeId, entries),
       shared: f.owner.kind !== 'page',
       at: f.at,
       problem,
+      setting,
       destination: words,
       print
     });
@@ -191,15 +217,30 @@ export function visitorPrint(goal: VisitorGoal, places: readonly VisitorPlace[])
   return JSON.stringify([goal, ...[...new Set(places.map((p) => p.print))].sort()]);
 }
 
+/** Each goal's destinations as the website has them now (visitorPrint): what the live site has, once it is up to date. */
+export function visitorPrints(state: ProjectState, provider: string | null): Partial<Record<VisitorGoal, string>> {
+  return Object.fromEntries(visitorGoals(state).map((g) => [g, visitorPrint(g, visitorPlaces(state, g, provider))]));
+}
+
 /** The goal the route follows: the owner's choice while the site still shows that kind, else the only kind it shows. */
 export function chosenGoal(goals: readonly VisitorGoal[], record: VisitorActionRecord | undefined): VisitorGoal | null {
   if (record?.goal && goals.includes(record.goal)) return record.goal;
   return goals.length === 1 ? goals[0] : null;
 }
 
+/** Whether a destination's fingerprint is one of the goal's (destinationOf puts the goal first). */
+const ofGoal = (print: string, goal: VisitorGoal) => print.startsWith(`[${JSON.stringify(goal)},`);
+
+/** The goal's destinations no real test was confirmed for, in the order of their places. */
+export function untested(places: readonly VisitorPlace[], record: VisitorActionRecord | undefined): string[] {
+  const confirmed = record?.confirmed ?? {};
+  return [...new Set(places.map((p) => p.print))].filter((print) => !Object.hasOwn(confirmed, print));
+}
+
 /**
- * How far the owner has got: choosing and setting up first, since nothing else can work before; then the owner's own
- * word that a real one arrived, for the destinations it was given for; then how far the site got, from the furthest.
+ * How far the owner has got: choosing and setting up first, since nothing else can work before; then whether the live
+ * site sends where the forms do now, since a test there would otherwise test somewhere else; then the owner's own word,
+ * for every destination the forms have; then how far the site got, from the furthest.
  */
 export function visitorStage(
   route: Pick<VisitorRoute, 'goal' | 'places' | 'print'>,
@@ -207,9 +248,14 @@ export function visitorStage(
   outcome: FirstStepsOutcome | undefined,
   host: VisitorHost | null
 ): VisitorStage {
-  if (!route.goal) return 'choose';
-  if (!route.places.length || route.places.some((p) => p.problem)) return 'setup';
-  if (record?.confirmed) return record.confirmed.print === route.print ? 'confirmed' : 'changed';
+  const { goal, places } = route;
+  if (!goal) return 'choose';
+  if (!places.length || places.some((p) => p.problem)) return 'setup';
+  if (host?.url && record?.live?.[goal] !== route.print) return 'unpublished';
+  const left = untested(places, record);
+  if (!left.length) return 'confirmed';
+  const now = new Set(places.map((p) => p.print));
+  if (Object.keys(record?.confirmed ?? {}).some((print) => ofGoal(print, goal) && !now.has(print))) return 'changed';
   if (host?.url && host.checkFailed) return 'unverified';
   if (outcome === 'live' || host?.url) return 'live';
   if (outcome === 'pushed') return 'pushed';
@@ -234,17 +280,73 @@ export function visitorRoute(
 /** Whether every place of the goal can send: what ticks the step. */
 export const visitorSetUp = (stage: VisitorStage): boolean => stage !== 'choose' && stage !== 'setup';
 
+/** Whether the owner can say a real one arrived now: set up, and the live site (when there is one) sends where the forms do. */
+export const visitorConfirmable = (stage: VisitorStage): boolean => visitorSetUp(stage) && stage !== 'unpublished';
+
+/** A live page to send a real one from, and the destination a test from it confirms. */
+export interface VisitorLivePage extends HostingFormPage {
+  print: string;
+}
+
 /**
  * The live page to send a real one from, on the site at `url`: the first place that can send and that a visitor opens,
- * the live site's own address when that is it. Null with no such place.
+ * preferring one whose destination no test was confirmed for yet; the live site's own address when that is it. Null with
+ * no such place.
  */
 export function visitorLivePage(
   goal: VisitorGoal,
   places: readonly VisitorPlace[],
   url: string,
-  site: ProjectState['site']
-): HostingFormPage | null {
-  const place = places.find((p) => !p.problem && p.at);
+  site: ProjectState['site'],
+  record?: VisitorActionRecord
+): VisitorLivePage | null {
+  const open = places.filter((p) => !p.problem && p.at);
+  const left = new Set(untested(places, record));
+  const place = open.find((p) => left.has(p.print)) ?? open[0];
   if (!place?.at) return null;
-  return formPageAt({ form: goal, ...place.at }, url, site) ?? { form: goal, title: place.at.title, url };
+  const page = formPageAt({ form: goal, ...place.at }, url, site) ?? { form: goal, title: place.at.title, url };
+  return { ...page, print: place.print };
+}
+
+/** Where Preview is: a page, or a collection's layout (its archive's with `archive`). */
+export type PreviewAt = { pageId: string } | { collectionId: string; archive?: boolean };
+
+/** Whether Preview at `at` shows a place: its page, a shared part the page shows (every entry's page shows both), its layout. */
+export function placeShownAt(state: ProjectState, p: Pick<VisitorPlace, 'owner' | 'nodeId'>, at: PreviewAt): boolean {
+  if ('pageId' in at) {
+    if (p.owner.kind === 'page') return p.owner.id === at.pageId;
+    if (p.owner.kind !== 'shell') return false;
+    return pagesShowing(publishedState(state), p.owner.id as 'header' | 'footer', p.nodeId).some((page) => page.id === at.pageId);
+  }
+  if (p.owner.kind === 'shell') return true;
+  return p.owner.id === at.collectionId && p.owner.kind === (at.archive ? 'archive' : 'template');
+}
+
+/**
+ * The goal a practice send in Preview at `at` rehearsed: the one whose form the preview shows. Null when it shows none
+ * of the goal's, or a form of the other goal too, since the send can't be told apart.
+ */
+export function practisedGoal(state: ProjectState, goal: VisitorGoal, at: PreviewAt, provider: string | null): VisitorGoal | null {
+  const shows = (g: VisitorGoal) => visitorPlaces(state, g, provider).some((p) => placeShownAt(state, p, at));
+  if (!shows(goal)) return null;
+  return VISITOR_GOALS.some((g) => g !== goal && shows(g)) ? null : goal;
+}
+
+/**
+ * Where a practice send of the goal's form can be made: the first page that shows one, else a layout's first entry,
+ * else (a shared part's form) wherever Preview is. Null to stay.
+ */
+export function practiceAt(
+  state: ProjectState,
+  places: readonly VisitorPlace[]
+): { pageId: string } | { collectionId: string; entryId: string } | null {
+  const page = places.find((p) => p.owner.kind === 'page' && Object.hasOwn(state.pages, p.owner.id));
+  if (page) return { pageId: page.owner.id };
+  const live = publishedState(state);
+  for (const p of places) {
+    if (p.owner.kind !== 'template') continue;
+    const entry = siteEntries(live).find((e) => e.collection.settings.id === p.owner.id);
+    if (entry) return { collectionId: p.owner.id, entryId: entry.entry.id };
+  }
+  return null;
 }

@@ -1,19 +1,28 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { Check, ExternalLink, TriangleAlert } from 'lucide-react';
 import type { VisitorGoal } from '@shared/first-steps';
-import { visitorLivePage, type VisitorPlace, type VisitorRoute as Route, type VisitorStage } from '@pipeline/visitor-action';
+import {
+  practiceAt,
+  untested,
+  visitorConfirmable,
+  visitorLivePage,
+  type VisitorPlace,
+  type VisitorRoute as Route,
+  type VisitorStage
+} from '@pipeline/visitor-action';
 import { api, getState, toast, useStore } from '../store';
 import { Segmented } from '../components/ui';
-import { leaveStudio, selectPage, setMode } from '../lib/actions';
+import { leaveStudio, openLayout, selectPage, setMode } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
 import { keepingPages } from '../lib/small-window-pages';
+import { platformKeys } from './CopyPaste';
 import { confirmVisitorAction, updateVisitor } from '../lib/visitor-route';
 
 /**
  * Get started's route to the site's main visitor action (#5878): which goal matters (asked when the site has a contact
  * form and a signup form), every place the website shows that form with whether it can send and where to, each place's
- * settings a click away, and how far the owner has got, through to their own word that a real one arrived. The editor
- * never sends one: a test is the owner's, from the live page.
+ * setting a click away, and how far the owner has got, through to their own word that a real one arrived through each
+ * destination. The editor never sends one: a test is the owner's, from the live page.
  */
 
 /** The step's name, by the goal it follows. */
@@ -24,7 +33,7 @@ export function visitorStepTitle(goal: VisitorGoal | null | undefined): string {
 }
 
 /** What the owner sends to test it, and what arriving means: a message in their inbox, a sign-up in their list. */
-const WORDS: Record<VisitorGoal, { form: string; one: string; arrived: string }> = {
+export const VISITOR_WORDS: Record<VisitorGoal, { form: string; one: string; arrived: string }> = {
   contact: { form: 'contact form', one: 'a message', arrived: 'It reached my inbox' },
   signup: { form: 'signup form', one: 'a sign-up', arrived: 'It’s in my list' }
 };
@@ -42,14 +51,20 @@ export function visitorStepHint(route: Route): string {
 /** Where the form appears, in a sentence: how many places, and how many of the website's pages they reach. */
 function whereText(goal: VisitorGoal, places: readonly VisitorPlace[]): string {
   const pages = places.reduce((n, p) => n + p.pages, 0);
-  if (places.length === 1) return `Your ${WORDS[goal].form} appears in one place${pages > 1 ? `, on ${plural(pages, 'page')}` : ''}.`;
-  return `Your ${WORDS[goal].form} appears in ${places.length} places, on ${plural(pages, 'page')}.`;
+  if (places.length === 1)
+    return `Your ${VISITOR_WORDS[goal].form} appears in one place${pages > 1 ? `, on ${plural(pages, 'page')}` : ''}.`;
+  return `Your ${VISITOR_WORDS[goal].form} appears in ${places.length} places, on ${plural(pages, 'page')}.`;
 }
 
-/** What the route says the owner has done, and what is left, by stage. A practice, an export and a live test differ. */
-function stageText(stage: VisitorStage, route: Route, page: string | null, confirmedAt: string | undefined): string {
-  const one = route.goal ? WORDS[route.goal].one : 'a message';
+/**
+ * What the route says the owner has done, and what is left, by stage: a practice, an export and a live test differ.
+ * `page` is where the next test is sent from; `left` and `of` count the destinations still to confirm.
+ */
+function stageText(stage: VisitorStage, route: Route, page: string | null, left: number, of: number, confirmedAt?: string): string {
+  const one = route.goal ? VISITOR_WORDS[route.goal].one : 'a message';
   const from = page ? `from the ${page} page` : 'from the live site';
+  // Each list or inbox the forms send to is tested on its own.
+  const more = of > 1 && left < of ? ` ${of - left} of ${of} places it sends to confirmed.` : '';
   switch (stage) {
     case 'choose':
       return 'Choose what matters most, to check every place it appears.';
@@ -63,19 +78,21 @@ function stageText(stage: VisitorStage, route: Route, page: string | null, confi
     case 'ready':
       return `Connected. Try a practice send in Preview, which sends nothing, then publish and send ${one} for real.`;
     case 'rehearsed':
-      return `Practised in Preview, which sends nothing. Publish or export the site, then send ${one} for real.`;
+      return `Practiced in Preview, which sends nothing. Publish or export the site, then send ${one} for real.`;
     case 'exported':
-      return `The website’s files are exported. Once a host serves them, send ${one} from the live site and check that it arrives.`;
+      return `The website’s files are exported. Once a host serves them, send ${one} ${page ? `from the ${page} page` : 'from the site'} and check that it arrives.${more}`;
     case 'pushed':
-      return `The site is in its Git repository. Once a host builds it, send ${one} from the live site and check that it arrives.`;
+      return `The site is in its Git repository. Once a host builds it, send ${one} ${page ? `from the ${page} page` : 'from the site'} and check that it arrives.${more}`;
+    case 'unpublished':
+      return `Where it sends changed since you last published, so the live site still sends to the old place. Publish, then send ${one} to test it.`;
     case 'unverified':
-      return `Published, but the live site didn’t answer its check. Once it does, send ${one} ${from} and check that it arrives.`;
+      return `Published, but the live site didn’t answer its check. Once it does, send ${one} ${from} and check that it arrives.${more}`;
     case 'live':
-      return `Your site is live. Send ${one} ${from} and check that it arrives. Nothing is sent for you.`;
+      return `Your site is live. Send ${one} ${from} and check that it arrives. Nothing is sent for you.${more}`;
     case 'confirmed':
-      return `You confirmed ${one} arrived${confirmedAt ? ` on ${dateText(confirmedAt)}` : ''}.`;
+      return `You confirmed ${one} arrived${of > 1 ? ` through each of the ${of} places it sends to` : ''}${confirmedAt ? `, last on ${dateText(confirmedAt)}` : ''}.`;
     case 'changed':
-      return `Where it sends changed since you confirmed ${one} arrived. Publish the change, then send a fresh test.`;
+      return `Where it sends changed since you confirmed ${one} arrived. Send a fresh test ${from}.`;
   }
 }
 
@@ -84,27 +101,29 @@ function dateText(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
-/** Open a place's form at the setting that connects it, or the component placement whose design holds it. */
+/** Open a place's form at the setting that fixes it (or connects it), or the component placement whose design holds it. */
 function openPlace(p: VisitorPlace) {
   keepingPages(() =>
     openEditorDestination(
       p.direct
-        ? { kind: 'form', owner: p.owner, nodeId: p.nodeId, setting: 'connection' }
+        ? { kind: 'form', owner: p.owner, nodeId: p.nodeId, setting: p.setting }
         : { kind: 'element', owner: p.owner, nodeId: p.nodeId },
       'pages'
     )
   );
 }
 
-/** A practice send: Preview of the first place a page shows, where a form's send is answered inside the page. */
+/**
+ * A practice send: Preview where the form is, where a form's send is answered inside the page. The first page that
+ * shows one, else a layout's first entry; a shared part's form shows on the page Preview is on.
+ */
 function practise(places: readonly VisitorPlace[]) {
-  const s = getState();
-  const st = s.snapshot?.state;
+  const st = getState().snapshot?.state;
   if (!st) return;
-  const page = places.find((p) => p.owner.kind === 'page')?.owner.id;
+  const at = practiceAt(st, places);
   leaveStudio();
-  // A shared part or a layout's form shows on the home page or an entry's: Preview opens where the author is.
-  if (page && Object.hasOwn(st.pages, page)) keepingPages(() => selectPage(page, null));
+  if (at && 'pageId' in at) keepingPages(() => selectPage(at.pageId, null));
+  else if (at) openLayout(at.collectionId, at.entryId);
   setMode('preview');
 }
 
@@ -118,22 +137,33 @@ export function VisitorRoutePanel({
   id: string;
   /** The project is open read-only: nothing here can be changed. */
   held: boolean;
-  /** It can be put away (Not now): not once every step is done, where Add a page would take its place undone. */
+  /** It can be put away (Not now): not once every step is done. */
   dismissable: boolean;
 }) {
   const goalLabel = useId();
+  const stageRef = useRef<HTMLParagraphElement>(null);
   const liveUrl = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.url);
   const site = useStore((s) => s.snapshot?.state.site);
-  const confirmedAt = useStore((s) => s.firstSteps?.visitor?.confirmed?.at);
+  const record = useStore((s) => s.firstSteps?.visitor);
   const { goal, places, stage } = route;
-  const live = goal && liveUrl && site ? visitorLivePage(goal, places, liveUrl, site) : null;
-  const destinations = new Set(places.map((p) => p.print)).size;
-  const testing = stage === 'exported' || stage === 'pushed' || stage === 'unverified' || stage === 'live' || stage === 'changed';
+  const live = goal && liveUrl && site ? visitorLivePage(goal, places, liveUrl, site, record) : null;
+  const prints = [...new Set(places.map((p) => p.print))];
+  const left = untested(places, record);
+  // The destination the next test confirms: the live page's, else (a site on a host of the owner's) the first left.
+  const next = live ?? (left.length ? places.find((p) => p.print === left[0]) : undefined);
+  const nextPage = live?.title ?? (next && 'at' in next ? (next.at?.title ?? next.label) : null);
+  const testing = visitorConfirmable(stage) && stage !== 'ready' && stage !== 'rehearsed' && stage !== 'confirmed';
+  const lastConfirmed = Object.values(record?.confirmed ?? {})
+    .sort()
+    .at(-1);
 
   const confirm = () => {
+    if (!next) return;
     const opening = getState().snapshot?.workspaceKey;
-    const done = confirmVisitorAction(opening);
+    const done = confirmVisitorAction(opening, next.print);
     if (!done) return;
+    // The button goes with the test it confirmed: focus goes to what the route now says.
+    requestAnimationFrame(() => stageRef.current?.focus({ preventScroll: true }));
     toast('Recorded. A change of where it sends will ask for a fresh test.', 'info', {
       label: 'Undo',
       opening,
@@ -142,7 +172,7 @@ export function VisitorRoutePanel({
   };
   const dismiss = () => {
     updateVisitor({ dismissed: true });
-    toast('Put away. Get started offers Add a page in its place.', 'info', {
+    toast(`Put away. Show Get started from the command menu (${platformKeys('⌘K')}) brings it back.`, 'info', {
       label: 'Undo',
       opening: getState().snapshot?.workspaceKey,
       run: () => updateVisitor({ dismissed: undefined })
@@ -175,7 +205,7 @@ export function VisitorRoutePanel({
           <p className="gs-route-where">{whereText(goal, places)}</p>
           <ul className="gs-route-places" data-testid="gs-route-places">
             {places.map((p) => (
-              <li key={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`} className={p.problem ? 'open' : 'set'}>
+              <li key={`${p.owner.kind}:${p.owner.id}:${p.nodeId}:${p.print}`} className={p.problem ? 'open' : 'set'}>
                 <span className="gs-route-mark" aria-hidden="true">
                   {p.problem ? <TriangleAlert /> : <Check />}
                 </span>
@@ -194,36 +224,36 @@ export function VisitorRoutePanel({
                   className="btn btn-sm"
                   disabled={held}
                   onClick={() => openPlace(p)}
-                  aria-label={`${p.problem ? 'Connect' : 'Settings'}: ${p.label}`}
+                  aria-label={`${p.problem ? 'Fix' : 'Settings'}: ${p.label}`}
                 >
-                  {p.problem ? 'Connect' : 'Settings'}
+                  {p.problem ? 'Fix' : 'Settings'}
                 </button>
               </li>
             ))}
           </ul>
           {/* Another list or inbox for one place is the owner's to choose: said, never flagged. */}
-          {destinations > 1 && !places.some((p) => p.problem) && (
-            <p className="gs-route-note">They send to {destinations} different places, each as you set it.</p>
+          {prints.length > 1 && !places.some((p) => p.problem) && (
+            <p className="gs-route-note">They send to {prints.length} different places, each as you set it.</p>
           )}
         </>
       )}
-      <p className="gs-route-stage" data-testid="gs-route-stage" data-stage={stage}>
-        {stageText(stage, route, live?.title ?? null, confirmedAt)}
+      <p ref={stageRef} tabIndex={-1} className="gs-route-stage" data-testid="gs-route-stage" data-stage={stage}>
+        {stageText(stage, route, nextPage, left.length, prints.length, lastConfirmed)}
       </p>
       <div className="gs-route-actions">
         {(stage === 'ready' || stage === 'rehearsed') && (
           <button type="button" className="btn btn-sm" onClick={() => practise(places)}>
-            Practise in Preview
+            Practice in Preview
           </button>
         )}
-        {live && (testing || stage === 'confirmed') && (
+        {live && stage !== 'unpublished' && (testing || stage === 'confirmed') && (
           <button data-external-link type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(live.url)}>
             <ExternalLink size={13} aria-hidden /> <span className="label">Open the {live.title} page</span>
           </button>
         )}
-        {goal && testing && (
+        {goal && testing && next && (
           <button type="button" className="btn btn-sm" disabled={held} onClick={confirm}>
-            {WORDS[goal].arrived}
+            {VISITOR_WORDS[goal].arrived}
           </button>
         )}
         {dismissable && stage !== 'confirmed' && (

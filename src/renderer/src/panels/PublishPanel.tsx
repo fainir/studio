@@ -20,7 +20,8 @@ import {
 } from 'react';
 import { formTestLine } from '../lib/form-tests';
 import { confirmVisitorAction, routeFor, updateVisitor } from '../lib/visitor-route';
-import { visitorLivePage, visitorSetUp } from '@pipeline/visitor-action';
+import { visitorConfirmable, visitorLivePage } from '@pipeline/visitor-action';
+import { VISITOR_WORDS } from './VisitorRoute';
 import { PublishLinks } from './PublishLinks';
 import { dueEntries, dueEntriesNotice } from '../lib/posts';
 import { useScheduleTick } from '../lib/schedule-tick';
@@ -1154,30 +1155,40 @@ function FirstPublishSteps({
   const titleId = useId();
   const qrId = useId();
   const [qr, setQr] = useState(false);
-  // The goal Get started follows (#5878): its form's page is the one to test from, and the owner's word that it arrived
-  // is kept there, for where it sends now. A list put away, or none, leaves the form the publish chose.
+  // The goal Get started follows (#5878): its form's page is the one to test from (never the other kind of form in its
+  // place), and the owner's word that it arrived is kept there, for the destination that page's form sends to. A list
+  // put away, or none, leaves the form the publish chose.
   const record = useStore((s) => s.firstSteps);
   const state = useStore((s) => s.snapshot?.state);
   const provider = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
+  const hostUrl = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.url);
+  const checkFailed = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.checkFailed);
   const route = useMemo(
     () =>
       record && state && !record.visitor?.dismissed
-        ? routeFor(state, record.visitor, record.outcome, provider ? { provider, url } : null)
+        ? routeFor(state, record.visitor, record.outcome, provider ? { provider, url: hostUrl, checkFailed } : null)
         : null,
-    [record, state, provider, url]
+    [record, state, provider, hostUrl, checkFailed]
   );
   const goal = route?.goal ?? null;
-  const page = goal && formPage?.form !== goal && state ? (visitorLivePage(goal, route!.places, url, state.site) ?? formPage) : formPage;
-  const confirmable = !!route && !!goal && page?.form === goal && visitorSetUp(route.stage);
+  const goalPage =
+    route && goal && state && route.stage !== 'setup' ? visitorLivePage(goal, route.places, url, state.site, record?.visitor) : null;
+  const page = goal ? goalPage : formPage;
+  const confirmable = !!goalPage && !!route && visitorConfirmable(route.stage);
+  const tested = !!goalPage && Object.hasOwn(record?.visitor?.confirmed ?? {}, goalPage.print);
+  const formRef = useRef<HTMLLIElement>(null);
   const confirm = () => {
+    if (!goalPage) return;
     const opening = getState().snapshot?.workspaceKey;
-    const done = confirmVisitorAction(opening);
-    if (done)
-      toast('Recorded. A change of where it sends will ask for a fresh test.', 'info', {
-        label: 'Undo',
-        opening,
-        run: () => updateVisitor({ confirmed: done.was })
-      });
+    const done = confirmVisitorAction(opening, goalPage.print);
+    if (!done) return;
+    // The button goes with the test it confirmed: focus stays on the step.
+    requestAnimationFrame(() => formRef.current?.focus({ preventScroll: true }));
+    toast('Recorded. A change of where it sends will ask for a fresh test.', 'info', {
+      label: 'Undo',
+      opening,
+      run: () => updateVisitor({ confirmed: done.was })
+    });
   };
   const test = page?.form === 'signup' ? 'Sign up and check that it reaches you.' : 'Send one and check that it reaches you.';
   return (
@@ -1196,9 +1207,20 @@ function FirstPublishSteps({
             {qr && <QrCode text={url} label={`QR code for ${url}`} testId="publish-next-qr" />}
           </span>
         </li>
+        {/* The goal's form can't send from every place yet: said, rather than a test of the other kind of form (#5878). */}
+        {goal && route?.stage === 'setup' && (
+          <li data-testid="publish-next-setup">
+            <span className="publish-next-row">
+              <strong>Connect your {VISITOR_WORDS[goal].form}</strong>
+            </span>
+            <span className="publish-next-hint">
+              It can’t send from every place it appears yet. Get started, above your pages, lists each one.
+            </span>
+          </li>
+        )}
         {/* Only a form that can send there: one with no service yet, or Netlify's elsewhere, reaches no one (#2657). */}
         {page && (
-          <li data-testid="publish-next-form">
+          <li data-testid="publish-next-form" ref={formRef} tabIndex={-1}>
             <span className="publish-next-row">
               <strong>{page.form === 'signup' ? 'Test your signup form' : 'Test your contact form'}</strong>
               <button data-external-link type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(page.url)}>
@@ -1210,14 +1232,14 @@ function FirstPublishSteps({
             </span>
             {/* The owner's word, never a send of the editor's: kept in Get started, against where it sends now (#5878). */}
             {confirmable &&
-              (route?.stage === 'confirmed' ? (
+              (tested ? (
                 <span className="publish-next-hint" data-testid="publish-next-confirmed">
                   Recorded: it arrived. A change of where it sends will ask for a fresh test.
                 </span>
               ) : (
                 <span className="publish-next-row">
                   <button type="button" className="btn btn-sm" disabled={disabled} onClick={confirm} data-testid="publish-next-arrived">
-                    {page.form === 'signup' ? 'It’s in my list' : 'It reached my inbox'}
+                    {VISITOR_WORDS[page.form].arrived}
                   </button>
                 </span>
               ))}

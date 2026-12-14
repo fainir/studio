@@ -37,7 +37,7 @@ describe('Get started', () => {
     // Adding a page, or making the site's form work in its place (#5878): five steps either way.
     expect(FIRST_STEPS).toHaveLength(6);
     expect(shownFirstSteps(s, false)).toHaveLength(5);
-    expect(shownFirstSteps(s, false, true)).toHaveLength(5);
+    expect(shownFirstSteps(s, false, 'offer')).toHaveLength(5);
   });
 
   it('shows only the steps Content mode allows (#4957)', () => {
@@ -46,7 +46,7 @@ describe('Get started', () => {
     expect(shownFirstSteps(state, false)).toEqual(all);
     expect(shownFirstSteps(locked(state), true)).toEqual(['heading', 'preview', 'publish']);
     // Where a form sends is the site's setup, which Content mode keeps (#5878).
-    expect(shownFirstSteps(locked(state), true, true)).toEqual(['heading', 'preview', 'publish']);
+    expect(shownFirstSteps(locked(state), true, 'offer')).toEqual(['heading', 'preview', 'publish']);
     // A home page with no heading takes no new section in Content mode, so there is none to write.
     const blank = createStarterState('blank', 'Harbour Lane Studio', false);
     expect(shownFirstSteps(blank, false)).toEqual(all);

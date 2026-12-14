@@ -5,14 +5,15 @@ import { lockedAt } from '@engine/locks';
 import { contentModeChecker } from '@pipeline/content-mode';
 
 /**
- * The steps Get started shows. With `visitors`, the website shows a contact or signup form whose step the owner hasn't
- * put away (#5878): making it work takes the place of adding a page. Content mode protects the site's design (#4957),
- * so there it leaves out what the author cannot do: choosing the brand color, adding a page, where a form sends (part
- * of the site's setup), and the heading step when the home page has no heading whose words can be rewritten, since no
- * section can be added.
+ * The steps Get started shows. A website that shows a contact or signup form (`forms`, #5878) has making it work in
+ * place of adding a page, which a site that came with its pages doesn't need: `offer` while the owner keeps the route,
+ * `dismissed` once they put it away, which leaves neither. Content mode protects the site's design (#4957), so there it
+ * leaves out what the author cannot do: choosing the brand color, adding a page, where a form sends (part of the
+ * site's setup), and the heading step when the home page has no heading whose words can be rewritten, since no section
+ * can be added.
  */
-export function shownFirstSteps(state: ProjectState, contentMode: boolean, visitors = false): FirstStepId[] {
-  if (!contentMode) return FIRST_STEPS.filter((id) => (id === 'page' ? !visitors : id !== 'visitors' || visitors));
+export function shownFirstSteps(state: ProjectState, contentMode: boolean, forms: 'offer' | 'dismissed' | null = null): FirstStepId[] {
+  if (!contentMode) return FIRST_STEPS.filter((id) => (id === 'page' ? !forms : id !== 'visitors' || forms === 'offer'));
   return FIRST_STEPS.filter((id) => id !== 'style' && id !== 'page' && id !== 'visitors' && (id !== 'heading' || rewritable(state)));
 }
 

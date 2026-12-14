@@ -1,12 +1,13 @@
 /**
  * The editor's side of Get started's route to the site's form (#5878): a practice send in Preview kept as a rehearsal
- * for the page it was on, the owner's word that a real one arrived kept against where the form sends, both for the
- * opening they happened in, and kept in its workspace file. The editor itself sends nothing.
+ * for the page it was on, what the live site sends to noted while the host is up to date, the owner's word that a real
+ * one arrived kept for the destination it went through, all for the opening they happened in, and kept in its
+ * workspace file. The editor itself sends nothing.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectSnapshot } from '@shared/api';
 import type { FirstStepsOutcome, FirstStepsRecord, VisitorActionRecord } from '@shared/first-steps';
-import type { VisitorHost, VisitorRoute } from '@pipeline/visitor-action';
+import type { PreviewAt, VisitorHost, VisitorRoute } from '@pipeline/visitor-action';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
@@ -47,8 +48,9 @@ const lib = (await load('../../src/renderer/src/lib/visitor-route')) as {
   ) => VisitorRoute;
   currentRoute: () => VisitorRoute | null;
   updateVisitor: (patch: Partial<VisitorActionRecord>) => void;
-  noteFormPractised: (opening: string | undefined, pageId: string | null | undefined) => void;
-  confirmVisitorAction: (opening: string | undefined) => { was: VisitorActionRecord['confirmed'] } | null;
+  noteFormPractised: (opening: string | undefined, at: PreviewAt | null) => void;
+  noteLiveDestinations: () => void;
+  confirmVisitorAction: (opening: string | undefined, print: string) => { was: VisitorActionRecord['confirmed'] } | null;
 };
 
 const OPENING = 'opening#1';
@@ -84,49 +86,66 @@ describe('the editor’s record of the form’s route (#5878)', () => {
   it('keeps a practice send as a rehearsal only on a page that shows the form, once it can send', () => {
     const unset = site({});
     open(unset.state);
-    lib.noteFormPractised(OPENING, 'pg_quote');
+    lib.noteFormPractised(OPENING, { pageId: 'pg_quote' });
     expect(visitor()?.rehearsed).toBeUndefined();
 
     const { state } = site(QUOTES);
     open(state);
-    lib.noteFormPractised(OPENING, state.site.homePageId);
+    lib.noteFormPractised(OPENING, { pageId: state.site.homePageId });
+    lib.noteFormPractised(OPENING, null);
     expect(visitor()?.rehearsed).toBeUndefined();
     // Another opening's practice is none of this one's.
-    lib.noteFormPractised('opening#2', 'pg_quote');
+    lib.noteFormPractised('opening#2', { pageId: 'pg_quote' });
     expect(visitor()?.rehearsed).toBeUndefined();
-    lib.noteFormPractised(OPENING, 'pg_quote');
+    lib.noteFormPractised(OPENING, { pageId: 'pg_quote' });
     expect(visitor()?.rehearsed).toBe(lib.currentRoute()!.print);
     expect(lib.currentRoute()!.stage).toBe('rehearsed');
     // Kept in the project's workspace file, the only thing the editor sends anywhere.
     expect(saved.at(-1)).toEqual({ firstSteps: store.getState().firstSteps });
   });
 
-  it('keeps the owner’s word against where the form sends, and gives back what it replaced for an Undo', () => {
+  it('keeps the owner’s word for the destination it went through, only while the live site sends there, with an Undo', () => {
     const unset = site({});
     open(unset.state);
-    expect(lib.confirmVisitorAction(OPENING)).toBeNull();
+    expect(lib.confirmVisitorAction(OPENING, '[]')).toBeNull();
     expect(visitor()?.confirmed).toBeUndefined();
 
     const { state, nodeId } = site(QUOTES);
-    open(state, { hostTarget: { provider: 'netlify', url: 'https://harbour-plumbing.example.net/' } } as ProjectSnapshot['publishStatus']);
+    const url = 'https://harbour-plumbing.example.net/';
+    const status = (s: 'live' | 'changes') => ({ hostTarget: { provider: 'netlify', url, state: s } }) as ProjectSnapshot['publishStatus'];
+    open(state, status('changes'));
+    const [dest] = lib.currentRoute()!.places.map((p) => p.print);
+    // The live site was never seen up to date: a test now could go somewhere else.
+    expect(lib.currentRoute()!.stage).toBe('unpublished');
+    expect(lib.confirmVisitorAction(OPENING, dest)).toBeNull();
+    // Up to date: what the forms send to now is what the live site has.
+    store.setState({ snapshot: { ...store.getState().snapshot!, publishStatus: status('live') } });
+    lib.noteLiveDestinations();
+    expect(visitor()?.live).toEqual({ contact: lib.currentRoute()!.print });
     expect(lib.currentRoute()!.stage).toBe('live');
-    expect(lib.confirmVisitorAction('opening#2')).toBeNull();
-    const done = lib.confirmVisitorAction(OPENING);
+    expect(lib.confirmVisitorAction('opening#2', dest)).toBeNull();
+    // A destination none of the forms has is not confirmed.
+    expect(lib.confirmVisitorAction(OPENING, '["contact","endpoint","https://elsewhere.example.com/"]')).toBeNull();
+    const done = lib.confirmVisitorAction(OPENING, dest);
     expect(done).toEqual({ was: undefined });
-    expect(visitor()?.confirmed?.print).toBe(lib.currentRoute()!.print);
+    expect(Object.keys(visitor()?.confirmed ?? {})).toEqual([dest]);
     expect(lib.currentRoute()!.stage).toBe('confirmed');
 
-    // Where it sends changed: a fresh test is asked for.
+    // Where it sends changed, and isn't published: the live site still sends to the old endpoint.
     const moved = structuredClone(state);
     const node = moved.pages.pg_quote.nodes[nodeId];
     if (node.kind !== 'instance') throw new Error('the quote form is a placement');
     node.props.endpoint = 'https://forms.example.com/f/new-quotes';
-    store.setState({ snapshot: { ...store.getState().snapshot!, state: moved } });
+    store.setState({ snapshot: { ...store.getState().snapshot!, state: moved, publishStatus: status('changes') } });
+    lib.noteLiveDestinations();
+    expect(lib.currentRoute()!.stage).toBe('unpublished');
+    // Published: a fresh test is asked for.
+    store.setState({ snapshot: { ...store.getState().snapshot!, publishStatus: status('live') } });
+    lib.noteLiveDestinations();
     expect(lib.currentRoute()!.stage).toBe('changed');
 
     // Undo puts back what was there: nothing.
     lib.updateVisitor({ confirmed: done!.was });
-    expect(visitor()).toEqual({});
     expect('confirmed' in visitor()!).toBe(false);
   });
 

@@ -281,7 +281,8 @@ const firstStepsRecord = shape({
       goal: opt(oneOf('contact', 'signup')),
       dismissed: opt(bool),
       rehearsed: opt(str),
-      confirmed: opt(shape({ print: str, at: str }))
+      live: opt(shape({ contact: opt(str), signup: opt(str) })),
+      confirmed: opt(recordOf(str))
     })
   )
 });

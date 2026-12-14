@@ -26,7 +26,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
 import { Tooltip } from '../components/Tooltip';
-import { routeFor } from '../lib/visitor-route';
+import { noteLiveDestinations, routeFor } from '../lib/visitor-route';
 import { VisitorRoutePanel, visitorStepHint, visitorStepTitle } from './VisitorRoute';
 
 /**
@@ -82,8 +82,12 @@ function useVisitorRoute(
 const offersRoute = (route: VisitorRoute | null, record: FirstStepsRecord | null): route is VisitorRoute =>
   !!route && route.goals.length > 0 && !record?.visitor?.dismissed;
 
+/** The site's forms as the shown steps take them (shownFirstSteps): a route offered, one put away, or no form. */
+const formsStep = (route: VisitorRoute | null, record: FirstStepsRecord | null) =>
+  offersRoute(route, record) ? 'offer' : route?.goals.length ? 'dismissed' : null;
+
 /** A live test the owner still has to send and confirm: the list stays open for it rather than folding itself. */
-const awaitsTest = (route: VisitorRoute | null) => !!route && ['live', 'unverified', 'changed'].includes(route.stage);
+const awaitsTest = (route: VisitorRoute | null) => !!route && ['unpublished', 'live', 'unverified', 'changed'].includes(route.stage);
 
 /** How many steps there are, in words: the list shows two to five. */
 const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five'];
@@ -204,6 +208,8 @@ export function useFirstStepsTracking() {
         )
           update({ previewed: true });
         if (!r.outcome && s.snapshot?.recentExports.some((e) => e.kind === 'site')) update({ online: true, outcome: 'exported' });
+        // What the live site's forms send to, whenever the host is up to date with the project (#5878).
+        if (s.snapshot?.publishStatus?.hostTarget?.state === 'live') noteLiveDestinations();
       }),
     []
   );
@@ -233,7 +239,9 @@ function doneText(outcome: FirstStepsOutcome | undefined, steps: number): string
 
 /** Show Get started again (the command menu): here, and for the projects made after this one. */
 export function showGetStarted() {
-  update({ hidden: false, folded: false });
+  // The route to the site's form comes back with it, if the owner put it away (#5878).
+  const visitor = getState().firstSteps?.visitor;
+  update({ hidden: false, folded: false, ...(visitor?.dismissed ? { visitor: { ...visitor, dismissed: undefined } } : {}) });
   setState({ leftTab: 'pages' });
 }
 
@@ -248,9 +256,9 @@ export function GetStartedStatus() {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const content = useStore((s) => contentMode(s.snapshot));
   const route = useVisitorRoute(record, state, content);
-  const visitors = offersRoute(route, record);
   const done = record && !record.hidden && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage)) : null;
-  const shown = useMemo(() => (state ? shownFirstSteps(state, content, visitors) : []), [state, content, visitors]);
+  const forms = formsStep(route, record);
+  const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms) : []), [state, content, forms]);
   const steps = done ? shown : [];
   const [said, setSaid] = useState('');
   const last = useRef<{ opening?: string; done: Record<FirstStepId, boolean> } | null>(null);
@@ -288,7 +296,8 @@ export function FirstSteps() {
   const route = useVisitorRoute(record, state, content);
   const visitors = offersRoute(route, record);
   const done = record && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage)) : null;
-  const shown = useMemo(() => (state ? shownFirstSteps(state, content, visitors) : []), [state, content, visitors]);
+  const forms = formsStep(route, record);
+  const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms) : []), [state, content, forms]);
   const steps = done ? shown : [];
   const count = done ? steps.filter((id) => done[id]).length : 0;
   const allDone = !!done && steps.every((id) => done[id]);
