@@ -6,7 +6,7 @@
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
@@ -588,63 +588,77 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await whole()).toBe(true);
   });
 
+  /** An open choice's words fit it, never cut short. */
+  const fits = (select: Locator) =>
+    select.evaluate((el) => {
+      const select = el as unknown as { clientWidth: number; selectedOptions: Array<{ text: string }> };
+      const g = globalThis as unknown as {
+        getComputedStyle(e: unknown): { font: string; paddingLeft: string; paddingRight: string };
+        document: { createElement(t: 'canvas'): { getContext(k: '2d'): { font: string; measureText(s: string): { width: number } } } };
+      };
+      const style = g.getComputedStyle(el);
+      const pen = g.document.createElement('canvas').getContext('2d');
+      pen.font = style.font;
+      const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      return pen.measureText(select.selectedOptions[0].text).width <= room;
+    });
+
   it('names a release still ahead while its Status is changed, never calling it Ready (#6105)', async () => {
-    const later = (entryId: string, draft: boolean) =>
-      ({ type: 'entry.update', collectionId: 'team', entryId, draft, publishAt: '2999-09-30T11:59:00Z' }) as EditOperation;
-    await mount(applyOperations(team(), [later(id(1), false), later(id(2), true)]).state);
+    const later = (entryId: string, draft: boolean, publishAt: string) =>
+      ({ type: 'entry.update', collectionId: 'team', entryId, draft, publishAt }) as EditOperation;
+    await mount(applyOperations(team(), [later(id(1), false, '2999-09-30T11:59:00Z'), later(id(2), true, '2999-03-07T08:15:00Z')]).state);
     await toTable();
     const status = await colOf('Status');
     const select = (n: number) => cell(id(n), status).locator('select');
     const choices = (n: number) => select(n).locator('option').allTextContents();
-    /** What the closed choice says, and says to a screen reader: its chosen option. */
+    /** What the closed choice says: its chosen option. */
     const chosen = (n: number) => select(n).locator('option:checked').textContent();
-    /** The chosen words fit the closed choice, never cut short. */
-    const whole = (n: number) =>
-      select(n).evaluate((el) => {
-        const select = el as unknown as { clientWidth: number; selectedOptions: Array<{ text: string }> };
-        const g = globalThis as unknown as {
-          getComputedStyle(e: unknown): { font: string; paddingLeft: string; paddingRight: string };
-          document: { createElement(t: 'canvas'): { getContext(k: '2d'): { font: string; measureText(s: string): { width: number } } } };
-        };
-        const style = g.getComputedStyle(el);
-        const pen = g.document.createElement('canvas').getContext('2d');
-        pen.font = style.font;
-        const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-        return pen.measureText(select.selectedOptions[0].text).width <= room;
-      });
+    const stored = cell(id(1), status).locator('time');
+    const time = await stored.textContent();
+    expect(await cell(id(1), status).locator('.badge').textContent()).toBe('Scheduled');
 
     await cell(id(1), status).dblclick();
-    expect(await chosen(1)).toMatch(/^Scheduled for .*2999/);
-    expect(await select(1).ariaSnapshot()).toMatch(/option "Scheduled for [^"]*2999[^"]*" \[selected\]/);
-    expect(await choices(1)).toEqual(['Draft', expect.stringMatching(/^Scheduled for .*2999/)]);
-    expect(await whole(1)).toBe(true);
+    expect(await chosen(1)).toBe(`Scheduled for ${time}`);
+    // As a screen reader has it.
+    expect(await select(1).ariaSnapshot()).toContain(`option "Scheduled for ${time}" [selected]`);
+    expect(await choices(1)).toEqual(['Draft', `Scheduled for ${time}`]);
+    expect(await fits(select(1))).toBe(true);
     // Left as it was, nothing is sent and the time is kept.
     await page.keyboard.press('Tab');
     await expect.poll(() => select(1).count()).toBe(0);
     expect(await batches()).toHaveLength(0);
-    expect(await cell(id(1), status).locator('time').textContent()).toContain('2999');
+    expect(await stored.getAttribute('datetime')).toBe('2999-09-30T11:59:00.000Z');
 
     await cell(id(2), status).dblclick();
     expect(await chosen(2)).toBe('Draft');
-    expect(await choices(2)).toEqual(['Draft', expect.stringMatching(/^Schedule for .*2999/)]);
+    const [, schedule] = await choices(2);
+    expect(schedule).toMatch(/^Schedule for .*2999/);
+    expect(schedule).not.toContain(time);
     await select(2).selectOption('published');
-    expect(await chosen(2)).toMatch(/^Schedule for .*2999/);
-    expect(await whole(2)).toBe(true);
+    expect(await select(2).ariaSnapshot()).toContain(`option "${schedule}" [selected]`);
+    expect(await fits(select(2))).toBe(true);
   });
 
   it('offers Ready again once a draft’s release time passes while its Status is open (#6105)', async () => {
-    const soon = new Date(Date.now() + 4000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    await page.clock.install({ time: new Date('2030-03-07T08:00:00Z') });
     await mount(
       applyOperations(team(), [
-        { type: 'entry.update', collectionId: 'team', entryId: id(2), draft: true, publishAt: soon } as EditOperation
+        { type: 'entry.update', collectionId: 'team', entryId: id(2), draft: true, publishAt: '2030-03-07T09:00:00Z' } as EditOperation
       ]).state
     );
     await toTable();
     const status = await colOf('Status');
     await cell(id(2), status).dblclick();
-    const other = cell(id(2), status).locator('select option[value="published"]');
+    const select = cell(id(2), status).locator('select');
+    const other = select.locator('option[value="published"]');
+    await select.selectOption('published');
     expect(await other.textContent()).toMatch(/^Schedule for /);
-    await expect.poll(() => other.textContent(), { timeout: 10_000 }).toBe('Ready');
+    // The only time in the collection is a draft's, and the column still has room for it.
+    expect(await fits(select)).toBe(true);
+    await page.clock.fastForward('59:00');
+    expect(await other.textContent()).toMatch(/^Schedule for /);
+    await page.clock.fastForward('02:00');
+    await expect.poll(() => other.textContent()).toBe('Ready');
   });
 
   it('lets go of a date cell whose column comes to mean another date, as the collection becomes articles', async () => {

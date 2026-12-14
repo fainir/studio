@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { formatScheduledTime } from '@shared/dates';
 import { applyOperations } from '@pipeline/apply';
 import { entryListView } from '../../src/renderer/src/lib/entry-list';
 import { entryTableTakesSidebar } from '../../src/renderer/src/lib/workspace';
@@ -222,14 +223,20 @@ describe('the collection table view', () => {
   it('names a release time still ahead among the Status choices, and Ready once none is (#6105)', () => {
     const labels = (draft: boolean, publishAt?: string) => statusChoices({ draft, publishAt }, 'en-GB').map((o) => o.label);
     const ahead = '2999-09-15T09:15:00Z';
-    expect(labels(false, ahead)).toEqual(['Draft', expect.stringMatching(/^Scheduled for .*2999/)]);
-    expect(labels(true, ahead)).toEqual(['Draft', expect.stringMatching(/^Schedule for .*2999/)]);
+    const time = formatScheduledTime(ahead, 'en-GB', true);
+    expect(labels(false, ahead)).toEqual(['Draft', `Scheduled for ${time}`]);
+    expect(labels(true, ahead)).toEqual(['Draft', `Schedule for ${time}`]);
     expect(labels(false, '2020-01-01T09:15:00Z')).toEqual(['Draft', 'Ready']);
     expect(labels(true)).toEqual(['Draft', 'Ready']);
     expect(labels(false, 'soon')).toEqual(['Draft', 'Scheduled']);
     // Undo names what the change did: a draft with its time ahead is scheduled, not added to the next publish.
     const s = run(site(), [{ type: 'entry.update', collectionId: 'menu', entryId: 'en_tart', publishAt: ahead }]);
-    expect(cellPlan(s, 'menu', 'en_tart', 'status', 'published')).toMatchObject({ ok: true, label: 'Schedule' });
+    // Out of drafts and nothing else: the stored time is left as it is.
+    expect(cellPlan(s, 'menu', 'en_tart', 'status', 'published')).toEqual({
+      ok: true,
+      label: 'Schedule',
+      ops: [{ type: 'entry.update', collectionId: 'menu', entryId: 'en_tart', draft: false }]
+    });
   });
 
   it('says each cell as the entry shows it, a field left out by its default', () => {

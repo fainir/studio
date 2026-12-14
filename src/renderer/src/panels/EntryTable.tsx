@@ -114,7 +114,7 @@ function widthOf(c: EntryColumn, scheduling: boolean): number {
   if (c.kind === 'title') return 260;
   // With a time beside its Scheduled badge (#6009), the status takes the room for both, and for the choice that says
   // the time while it is changed (#6105).
-  if (c.kind === 'status') return scheduling ? 290 : 120;
+  if (c.kind === 'status') return scheduling ? 330 : 120;
   if (c.kind === 'date') return 150;
   switch (c.editor) {
     case 'number':
