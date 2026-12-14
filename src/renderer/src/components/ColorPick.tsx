@@ -1071,9 +1071,9 @@ export function Presets({
         aria-labelledby={headId}
         onKeyDown={(e) => {
           const to = (
-            compact
+            (compact
               ? { ArrowRight: focus + 1, ArrowLeft: focus - 1, ArrowDown: focus + 1, ArrowUp: focus - 1, Home: 0, End: presets.length - 1 }
-              : { ArrowDown: focus + 1, ArrowUp: focus - 1, Home: 0, End: presets.length - 1 }
+              : { ArrowDown: focus + 1, ArrowUp: focus - 1, Home: 0, End: presets.length - 1 }) as Record<string, number>
           )[e.key];
           if (to === undefined) return;
           e.preventDefault();
