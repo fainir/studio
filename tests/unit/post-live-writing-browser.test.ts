@@ -29,6 +29,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  `import { PostInspectorHost } from ${src('renderer/src/lib/post-inspector')};`,
   `import { flushOpenPost, runWriterHistory } from ${src('renderer/src/lib/post-draft')};`,
   `import { hasDraft, readUnsent } from ${src('renderer/src/lib/pending')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
@@ -44,6 +45,8 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'writer' }, h(PostWriter, { hidden: false }))));",
   '};',
+  // The Inspector, where the entry's details are drawn (#5309), beside the writer.
+  'window.mountInspector = () => flushSync(() => createRoot(document.getElementById(\'inspector\')).render(h(PostInspectorHost)));',
   'const land = (ops) => {',
   '  const s = useStore.getState().snapshot;',
   '  const r = applyOperations(s.state, ops);',
@@ -64,6 +67,8 @@ const ENTRY = [
   'window.undos = 0;',
   'window.so = {',
   '  snapshot: () => useStore.getState().snapshot,',
+  '  set: (patch) => flushSync(() => useStore.setState(patch)),',
+  '  dock: () => useStore.getState().dockOpen,',
   '  revision: () => useStore.getState().snapshot.revision,',
   '  entry: () => useStore.getState().snapshot.state.collections.posts.entries.en_one,',
   "  body: () => (useStore.getState().snapshot.state.collections.posts.entries.en_one.body ?? []).map((b) => (b.spans ?? []).map((x) => x.text).join('')).join('\\n'),",
@@ -306,7 +311,7 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
         ? r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : r.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><div id="inspector"></div><script>${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -663,5 +668,24 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await fake('press', 'shell:header', nodeOf('title'));
     await page.waitForTimeout(200);
     expect(await frameGot()).not.toContain('beginTextEdit');
+  });
+
+  it('Show Details on the live note opens the details group and focuses the first missing field', async () => {
+    await page.evaluate(() => (globalThis as unknown as { mountInspector(): void }).mountInspector());
+    await goLive();
+    await page.getByTestId('post-live-note').waitFor();
+    const head = page.locator('[data-section="post-details"] .section-head');
+    await head.waitFor({ state: 'attached' });
+    for (const dock of [true, false]) {
+      await page.evaluate(`window.so.set({ dockOpen: ${dock}, rightTab: 'inspect' })`);
+      await page.getByRole('button', { name: 'Show Details' }).click();
+      await expect.poll(() => head.getAttribute('aria-expanded')).toBe('true');
+      await expect
+        .poll(() => page.evaluate(() => document.activeElement?.closest('[data-entry-field]')?.getAttribute('data-entry-field')))
+        .toBe('excerpt');
+      expect(await so('dock')).toBe(true);
+      await head.click();
+      await expect.poll(() => head.getAttribute('aria-expanded')).toBe('false');
+    }
   });
 });
