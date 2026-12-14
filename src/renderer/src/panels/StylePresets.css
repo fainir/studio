@@ -8,13 +8,13 @@
     gap: 6px;
     margin-bottom: 12px;
   }
-  .sp-head {
+  .sp-element-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
   }
-  .sp-list {
+  .sp-presets-list {
     list-style: none;
     margin: 0;
     padding: 0;
