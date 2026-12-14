@@ -42,9 +42,21 @@
 
 	let state = $state('');
 	let message = $state('');
+	/* editor */
+	// A sample can be looked over as a product is, but not bought. The button says so to whoever reaches it, and in sight
+	// once it is pressed, for as long as that sample is the one shown (#5888).
+	const id = $props.id();
+	const SAMPLE = 'This is a sample product, so it can’t be added to a cart.';
+	const unsold = $derived(sample && product.availableForSale);
+	let pressed = $state.raw('');
+	const said = $derived(unsold && pressed === product.id);
+	/* /editor */
 	const control = new AbortController();
 	onDestroy(() => control.abort());
 	async function add(event) {
+		/* editor */
+		if (unsold) return ((message = ''), void (pressed = product.id));
+		/* /editor */
 		if (state === 'busy' || sample) return;
 		const button = event.currentTarget;
 		state = 'busy';
@@ -80,10 +92,11 @@
 		<svelte:element this={heading} class={['shop-card__title', titleClass]}><a class="shop-card__link" href={productHref(product.handle)}>{product.title}</a></svelte:element>
 		<ShopPrice money={least} {compareAt} from={differs} class={priceClass} />
 		{#if quickAddOn}
-			<button type="button" class={['so-btn', 'so-btn--secondary', 'shop-card__add', actionClass]} disabled={!product.availableForSale || state === 'busy'} onclick={add}>
+			<button type="button" class={['so-btn', 'so-btn--secondary', 'shop-card__add', actionClass]} disabled={!product.availableForSale || state === 'busy'} onclick={add} /* editor */ aria-disabled={unsold || undefined} aria-describedby={unsold ? `${id}-s` : undefined} data-so-shop-sampled={unsold ? '' : undefined} /* /editor */>
 				{product.availableForSale ? quickAddLabel || text().shopAdd : text().shopSoldOut}<span class="so-visually-hidden">: {product.title}</span>
 			</button>
-			<p class={['shop-card__status', !message && 'so-visually-hidden']} role="status">{message}</p>
+<!-- editor -->{#if unsold}<span id="{id}-s" lang="en" hidden>{SAMPLE}</span>{/if}<!-- /editor -->
+			<p class={['shop-card__status', !message /* editor */ && !said /* /editor */ && 'so-visually-hidden']} role="status">{message}<!-- editor -->{#if said}<span lang="en">{SAMPLE}</span>{/if}<!-- /editor --></p>
 		{/if}
 	</div>
 </article>
@@ -169,6 +182,11 @@
 		margin-block-start: var(--so-space-xs, 0.5rem);
 		min-height: 44px;
 	}
+	/* editor */
+	.shop-card__add[data-so-shop-sampled] {
+		cursor: not-allowed;
+	}
+	/* /editor */
 	@media (min-width: 768px) {
 		.shop-card--featured {
 			display: grid;

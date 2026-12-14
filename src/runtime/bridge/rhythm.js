@@ -19,6 +19,7 @@ import {
   layerCache,
   parentOf,
   PHONE_MAX_WIDTH,
+  UNAVAILABLE,
   visuallyHidden
 } from './readability.js';
 
@@ -350,7 +351,7 @@ function filledButtons(section, layerOf, read, budget, vw) {
     for (const el of [b, ...b.querySelectorAll(CONTROLS)]) {
       if (!el.matches(CONTROLS)) continue;
       if (budget.controls-- <= 0) return n;
-      if (el.closest('nav, summary, [role="tablist"], [role="menu"], [role="menubar"], :disabled, [aria-disabled="true"]')) continue;
+      if (el.closest(`nav, summary, [role="tablist"], [role="menu"], [role="menubar"], ${UNAVAILABLE}`)) continue;
       // A button that opens a dialog (a booking form) is an action; one that opens a menu or a list is not.
       if (el.matches('[aria-expanded], [aria-haspopup]:not([aria-haspopup="dialog"]), [aria-controls], [aria-pressed], [role="tab"]'))
         continue;

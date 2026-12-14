@@ -429,6 +429,12 @@ const UNKNOWN_CONTRAST = {
   color: 'its color could not be read'
 };
 
+/**
+ * Controls that are off, which readability asks nothing of. A shop button that only the editor's samples turn off
+ * (generator/commerce/ShopPurchase.svelte, ShopCard.svelte) is on for visitors, so it is measured as theirs.
+ */
+export const UNAVAILABLE = ':disabled, [aria-disabled="true"]:not([data-so-shop-sampled])';
+
 /** Elements that take a press or a tap. */
 const INTERACTIVE =
   'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="menuitem"]';
@@ -538,7 +544,7 @@ export function readability(vw, deadline, within = null) {
         )
           return;
         const host = boxed(el);
-        if (!drawn(el) || visuallyHidden(host) || el.closest(':disabled, [aria-disabled="true"]')) return;
+        if (!drawn(el) || visuallyHidden(host) || el.closest(UNAVAILABLE)) return;
         const result = textContrast(el, read, layerOf, pictures);
         if (!result) return;
         checks.contrast.checked++;
@@ -717,7 +723,7 @@ export function readability(vw, deadline, within = null) {
       for (const el of document.querySelectorAll(INTERACTIVE)) {
         if (within && !within(el)) continue;
         const going = each(checks.tapTargets, () => {
-          if (!drawn(el) || el.closest(':disabled, [aria-disabled="true"]')) return;
+          if (!drawn(el) || el.closest(UNAVAILABLE)) return;
           const s = getComputedStyle(el);
           if (visuallyHidden(el, s) || clippedAway(el) || inSentence(el, s)) return;
           let r = rectOf(el);

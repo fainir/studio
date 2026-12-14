@@ -175,6 +175,12 @@ describe.skipIf(!browserInstalled)('rhythm notes on a page', () => {
     expect(r.issues.filter((i) => ['repeated-layout', 'crowded-actions', 'heading-scale'].includes(i.kind))).toEqual([]);
   }, 30000);
 
+  it('counts a shop button only the editor’s samples turn off, and no other that is off (#5888)', async () => {
+    const off = (mark: string) => monotonous().replaceAll('<a class="btn"', `<a class="btn" aria-disabled="true"${mark}`);
+    expect(note(await inspect(off(''), PAGE(ids(5))), 'crowded-actions')).toBeUndefined();
+    expect(note(await inspect(off(' data-so-shop-sampled=""'), PAGE(ids(5))), 'crowded-actions')).toMatchObject({ buttons: 5 });
+  }, 30000);
+
   it("measures a collection entry's page by its entry layout's sections (#2738)", async () => {
     // An entry's page marks its entry layout's nodes as the collection's template, as the generator writes them.
     const html = monotonous().replaceAll('data-so-ctx="page:p', 'data-so-ctx="template:team');
