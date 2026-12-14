@@ -10,6 +10,9 @@ import { z } from 'zod';
 import { isHelpDestination, type HelpDestination } from './destinations';
 import { isEditorLocale, type EditorLocale } from '../i18n/locales';
 import { externalLink } from '../links';
+import { HELP_ARTICLE_ID, HELP_SECTION_ID, parseHelpRef } from './ref';
+
+export { HELP_ARTICLE_ID, HELP_SECTION_ID, parseHelpRef };
 
 /** What is wrong with a file, and where: `line` and `column` count from 1 in the file as written. */
 export interface HelpProblem {
@@ -43,6 +46,11 @@ export interface HelpSection {
   text: string;
   /** Markdown for the reader: the section's source under its heading, markers left out. */
   markdown: string;
+  /**
+   * The words it sets apart, for search to prefer over its running text: control labels in bold (**Saved versions**)
+   * and code (`.wpress`), each once, in the order first written.
+   */
+  terms: string[];
   references: HelpReference[];
   /** Where its heading is, or for the opening where its first block is. */
   line: number;
@@ -65,11 +73,6 @@ export interface HelpArticle {
 export type HelpPath =
   { kind: 'article'; locale: EditorLocale } | { kind: 'skipped'; reason: string } | { kind: 'misplaced'; reason: string };
 
-const SEGMENT = '[a-z0-9]+(?:-[a-z0-9]+)*';
-/** An article ID: lowercase words joined by hyphens, in dot-separated parts (`importing.wordpress`). */
-export const HELP_ARTICLE_ID = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})*$`);
-/** A section ID: lowercase words joined by hyphens (`existing-project`). */
-export const HELP_SECTION_ID = new RegExp(`^${SEGMENT}$`);
 export const HELP_SUMMARY_MAX = 200;
 
 /**
@@ -328,6 +331,7 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
       destinations,
       text: searchText,
       markdown,
+      terms: [...new Set(content.flatMap(setApart).filter(Boolean))],
       references,
       line: span.heading ? at(span.heading).line : at(content[0]).line
     });
@@ -337,16 +341,6 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
   return problems.length
     ? failed()
     : { article: { file, locale: place.locale, id, idLine: keyLine(['id']), title, summary, aliases, sections }, draft: false, problems };
-}
-
-/** `importing.wordpress#existing-project` (without `help:`) as its parts, or null when it isn't one. */
-export function parseHelpRef(ref: string): { article: string; section: string | null } | null {
-  const hash = ref.indexOf('#');
-  const article = hash < 0 ? ref : ref.slice(0, hash);
-  const section = hash < 0 ? null : ref.slice(hash + 1);
-  if (!HELP_ARTICLE_ID.test(article)) return null;
-  if (section !== null && !HELP_SECTION_ID.test(section)) return null;
-  return { article, section };
 }
 
 /** A heading's words as a suggested ID. */
@@ -381,6 +375,13 @@ function inline(nodes: Node[]): string {
     else if (n.children) out += inline(n.children);
   }
   return out;
+}
+
+/** The bold and code text under a block, each as it reads: the labels and file names an article names. */
+function setApart(n: Node): string[] {
+  if (n.type === 'strong') return [inline(n.children ?? []).replace(/\s+/g, ' ').trim()];
+  if (n.type === 'inlineCode') return [String(n.value).replace(/\s+/g, ' ').trim()];
+  return (n.children ?? []).flatMap(setApart);
 }
 
 /** A block's plain text, one entry per paragraph, heading or code block, however deep in lists and quotes. */

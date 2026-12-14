@@ -37,6 +37,8 @@ describe('a Help article', () => {
       ['importing.wordpress#new-project', 'Start a new project from WordPress', ['welcome.wordpress'], 12],
       ['importing.wordpress#existing-project', 'Import into this project', ['import.wordpress', 'history.versions'], 23]
     ]);
+    // Bold labels and code are set apart for search; italics, headings and fenced code stay running text.
+    expect(article!.sections.map((s) => s.terms)).toEqual([['export file'], ['Welcome', '.xml'], []]);
 
     const [opening, steps, existing] = article!.sections;
     expect(opening.text).toBe('Studio reads a WordPress export file (WXR), so nothing on your old site changes.');

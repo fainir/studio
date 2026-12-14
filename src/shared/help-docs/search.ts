@@ -1,0 +1,158 @@
+/**
+ * Keyword search over compiled Studio Help (#5785): the ranking Help uses on its own, and the one a semantic ranking is
+ * later combined with by section reference. It is pure and synchronous, needing only the compiled bundle: no Electron,
+ * AI adapter, model or network, and nothing it shares with the exported website's visitor search.
+ *
+ * A section is found by the words of a query, each counted once, by the best place it appears in the section (see
+ * `HELP_FIELD_WEIGHTS`) and by how few sections carry it. A query of several words finds only sections with at least
+ * two thirds of them, a query that is a section's whole heading, title, alias or control label puts that section first,
+ * and nothing else is added to fill the list. A plain English word of five letters or more that no section has finds
+ * the words one letter away from it, at half weight.
+ */
+import type { EditorLocale } from '../i18n/locales';
+import { readHelpSection } from './reader';
+import { helpLabelKey, tokenizeHelpText, type HelpToken } from './tokenize';
+import { HELP_EXCERPT_MAX, HELP_SEARCH_LIMIT, type HelpBundle, type HelpKeywordIndex, type HelpSearchHit, type HelpSearchQuery } from './types';
+
+const BASE: EditorLocale = 'en';
+/** What a query that is a section's whole label adds to its score. */
+const LABEL_BONUS = 12;
+/** What a word found only one letter away counts for, against the word itself. */
+const FUZZY = 0.5;
+/** What a joined word (`wp-content`) found as separate words counts for, against the word as written. */
+const SPLIT = 0.75;
+/** The shortest word a misspelling is looked for. */
+const FUZZY_MIN = 5;
+
+interface Prepared {
+  terms: Map<string, number>;
+  labels: Map<string, number>;
+}
+const prepared = new WeakMap<HelpKeywordIndex, Prepared>();
+
+function prepare(index: HelpKeywordIndex): Prepared {
+  let found = prepared.get(index);
+  if (!found) {
+    found = { terms: new Map(index.terms.map((t, i) => [t, i])), labels: new Map(index.labels.map((l, i) => [l, i])) };
+    prepared.set(index, found);
+  }
+  return found;
+}
+
+/** Up to `limit` (at most ten) distinct sections for `query`, best first; none for a query with no words to match. */
+export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSearchHit[] {
+  const { catalogue, content, index } = bundle;
+  const limit = Math.max(1, Math.min(HELP_SEARCH_LIMIT, Math.floor(query.limit ?? HELP_SEARCH_LIMIT)));
+  const seen = new Set<string>();
+  const units = tokenizeHelpText(query.text).filter((t) => {
+    const key = `${t.kind}:${t.term}`;
+    return !seen.has(key) && seen.add(key);
+  });
+  if (!units.length) return [];
+
+  const { terms, labels } = prepare(index);
+  const order = new Map(catalogue.sections.map((s, i) => [s.ref, i]));
+  const eligible = (doc: number) => {
+    const d = index.docs[doc];
+    return d !== undefined && (d.locale === query.locale || d.locale === BASE) && order.has(d.ref);
+  };
+  const total = index.docs.length;
+
+  /** Each document a term is in, with its weight times how rare the term is. */
+  const scored = (term: string): Map<number, number> => {
+    const out = new Map<number, number>();
+    const at = terms.get(term);
+    if (at === undefined) return out;
+    const list = index.postings[at];
+    const idf = Math.log(1 + total / Math.max(1, list.length / 2));
+    for (let i = 0; i + 1 < list.length; i += 2) if (eligible(list[i])) out.set(list[i], list[i + 1] * idf);
+    return out;
+  };
+  /** Documents that have every term, each scored by its weakest. */
+  const all = (parts: string[]): Map<number, number> => {
+    if (!parts.length) return new Map();
+    const [first, ...rest] = parts.map(scored);
+    const out = new Map<number, number>();
+    for (const [doc, score] of first) {
+      let low = score;
+      for (const other of rest) low = Math.min(low, other.get(doc) ?? 0);
+      if (low > 0) out.set(doc, low);
+    }
+    return out;
+  };
+
+  const unitScores = (unit: HelpToken): Map<number, number> => {
+    if (unit.kind === 'cjk') return all(unit.parts);
+    const exact = scored(unit.term);
+    if (unit.kind === 'extension') return exact;
+    if (unit.kind === 'joined') {
+      for (const [doc, score] of all(unit.parts)) if (!exact.has(doc)) exact.set(doc, score * SPLIT);
+      return exact;
+    }
+    if (terms.has(unit.term) || unit.raw.length < FUZZY_MIN || !/^[a-z]+$/.test(unit.raw)) return exact;
+    for (const near of index.terms) {
+      if (!/^[a-z]+$/.test(near) || !(withinOneEdit(unit.raw, near) || withinOneEdit(unit.term, near))) continue;
+      for (const [doc, score] of scored(near)) exact.set(doc, Math.max(exact.get(doc) ?? 0, score * FUZZY));
+    }
+    return exact;
+  };
+
+  const score = new Map<number, number>();
+  const matched = new Map<number, number>();
+  for (const unit of units) {
+    for (const [doc, s] of unitScores(unit)) {
+      score.set(doc, (score.get(doc) ?? 0) + s);
+      matched.set(doc, (matched.get(doc) ?? 0) + 1);
+    }
+  }
+  const whole = new Set<number>();
+  const label = labels.get(helpLabelKey(query.text));
+  if (label !== undefined) for (const doc of index.labelDocs[label]) if (eligible(doc)) whole.add(doc);
+
+  // A word of one or two letters on its own matches too much running text: only a label that is exactly it counts.
+  const lone = units.length === 1 && units[0].kind === 'word' && units[0].raw.length <= 2;
+  const needed = Math.ceil((2 * units.length) / 3);
+  const best = new Map<string, number>();
+  for (const doc of new Set([...score.keys(), ...whole])) {
+    if (!whole.has(doc) && (lone || (matched.get(doc) ?? 0) < needed)) continue;
+    const value = (score.get(doc) ?? 0) + (whole.has(doc) ? LABEL_BONUS : 0);
+    const ref = index.docs[doc].ref;
+    best.set(ref, Math.max(best.get(ref) ?? 0, Math.round(value * 1e6) / 1e6));
+  }
+
+  const ranked = [...best].sort(([a, x], [b, y]) => y - x || order.get(a)! - order.get(b)!);
+  const hits: HelpSearchHit[] = [];
+  for (const [ref, value] of ranked) {
+    if (hits.length === limit) break;
+    const read = readHelpSection(content, ref, query.locale);
+    if (read.status !== 'ok') continue;
+    const { markdown: _markdown, text, destinations: _destinations, ...summary } = read.section;
+    hits.push({ ...summary, rank: hits.length + 1, score: value, excerpt: excerpt(text) });
+  }
+  return hits;
+}
+
+/** The start of a section's text on one line, cut at a word where there is one, at most `HELP_EXCERPT_MAX` long. */
+export function excerpt(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const chars = [...flat];
+  if (chars.length <= HELP_EXCERPT_MAX) return flat;
+  const cut = chars.slice(0, HELP_EXCERPT_MAX - 1).join('');
+  const space = cut.lastIndexOf(' ');
+  return (space > HELP_EXCERPT_MAX / 2 ? cut.slice(0, space) : cut).trimEnd() + '…';
+}
+
+/** Whether `a` becomes `b` by one letter added, removed or changed, or two neighbours swapped. */
+export function withinOneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0;
+  while (i < la && i < lb && a[i] === b[i]) i++;
+  if (la === lb) {
+    if (a.slice(i + 1) === b.slice(i + 1)) return true;
+    return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
+  }
+  return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
