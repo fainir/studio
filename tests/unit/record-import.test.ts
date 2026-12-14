@@ -1835,6 +1835,7 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
       '<h4>Further reading</h4><blockquote>Sow little and often.</blockquote>';
     const p = plan(s, [header, ['Winter sowing', 'winter', html, '']]);
     expect(p.problems).toEqual([]);
+    expect(p.pictureLinks).toEqual([{ row: 0, column: 2, pictures: 1 }]);
     expect(summaryOf(s, p, 'winter')).toEqual([
       // A field's text has no section headings: the first heading is the next level down.
       { type: 'h3', spans: [{ text: 'Before the frost' }] },
@@ -1851,12 +1852,91 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
         ]
       },
       { type: 'ul', items: [[{ text: 'Garlic' }], [{ text: 'Broad ' }, { text: 'beans', strong: true }]] },
+      // A picture with no description or caption is still a way to it (#6272).
+      { type: 'p', spans: [{ text: 'Picture', link: { type: 'url', target: 'https://cdn.prod.website-files.com/a/b.jpg' } }] },
       { type: 'h4', spans: [{ text: 'Further reading' }] },
       { type: 'blockquote', spans: [{ text: 'Sow little and often.' }] }
     ]);
-    // The same file again changes nothing: the text read from the HTML is the entry's.
+    // The same file again changes nothing: the text read from the HTML is the entry's, and nothing is said again.
     const again = plan(apply(s, p), [header, ['Winter sowing', 'winter', html, '']], 'update');
-    expect([again.problems, again.unchanged, again.updates]).toEqual([[], 1, 0]);
+    expect([again.problems, again.unchanged, again.updates, again.pictureLinks]).toEqual([[], 1, 0, []]);
+  });
+
+  it('keeps each picture of an HTML cell as a link to it, with its description and caption, in its place, and names its cell (#6272)', () => {
+    const s = courses();
+    const photo = 'https://images.example.com/proof-4.jpg';
+    const figure =
+      `<p>Proofs follow.</p><figure><img src='${photo}' alt='Proof 4'><figcaption>Compare the two editions.</figcaption></figure>` +
+      '<p>Made on Monday.</p>';
+    const inline = `<p>Close up</p><p><img src='${photo}' alt='Last print'></p><p>End of run.</p>`;
+    const captioned = `<figure><img src="data:image/png;base64,AAAA" alt=""><figcaption>The <em>first</em> state.</figcaption></figure>`;
+    const p = plan(s, [
+      header,
+      ['Zola Page', 'zola-page', figure, ''],
+      ['Remy Pine', 'remy-pine', inline, ''],
+      ['Plain', 'plain', '<p>No pictures here.</p>', ''],
+      ['Embedded', 'embedded', captioned, '']
+    ]);
+    expect(p.problems).toEqual([]);
+    const link = { type: 'url', target: photo };
+    expect(summaryOf(s, p, 'zola-page')).toEqual([
+      { type: 'p', spans: [{ text: 'Proofs follow.' }] },
+      { type: 'p', spans: [{ text: 'Proof 4', link }] },
+      { type: 'p', spans: [{ text: 'Compare the two editions.' }] },
+      { type: 'p', spans: [{ text: 'Made on Monday.' }] }
+    ]);
+    expect(summaryOf(s, p, 'remy-pine')).toEqual([
+      { type: 'p', spans: [{ text: 'Close up' }] },
+      { type: 'p', spans: [{ text: 'Last print', link }] },
+      { type: 'p', spans: [{ text: 'End of run.' }] }
+    ]);
+    // A picture held in the page itself has no address to link to: its caption alone is kept.
+    expect(summaryOf(s, p, 'embedded')).toEqual([{ type: 'p', spans: [{ text: 'The first state.' }] }]);
+    // Each cell named by its record and column, for the review to say: the plain one is not.
+    expect(p.pictureLinks).toEqual([
+      { row: 0, column: 2, pictures: 1 },
+      { row: 1, column: 2, pictures: 1 },
+      { row: 3, column: 2, pictures: 1 }
+    ]);
+  });
+
+  it('links each of a cell’s pictures to its own address, a lazy one’s real address, and never one on the old site’s own (#6272)', () => {
+    const s = courses();
+    // An earlier row makes /courses/clay/: a picture's address of the old site's is still no link to it.
+    const html =
+      `<p><img src='https://cdn.example.com/blank.gif' data-src='https://cdn.example.com/front.jpg' alt='Front'></p>` +
+      `<p>Between them.</p><p><img src='https://cdn.example.com/back.jpg' alt='Back'></p><p><img src='/courses/clay' alt='Clay'></p>`;
+    const p = plan(s, [header, ['Clay', 'clay', '', ''], ['Plates', 'plates', html, '']]);
+    expect(p.problems).toEqual([]);
+    expect(summaryOf(s, p, 'plates')).toEqual([
+      { type: 'p', spans: [{ text: 'Front', link: { type: 'url', target: 'https://cdn.example.com/front.jpg' } }] },
+      { type: 'p', spans: [{ text: 'Between them.' }] },
+      { type: 'p', spans: [{ text: 'Back', link: { type: 'url', target: 'https://cdn.example.com/back.jpg' } }] },
+      { type: 'p', spans: [{ text: 'Clay' }] }
+    ]);
+    expect(p.pictureLinks).toEqual([{ row: 1, column: 2, pictures: 3 }]);
+  });
+
+  it('never stops an import for its pictures’ links: past their own limit, a picture takes a shorter address or keeps its words (#6272)', () => {
+    const s = courses();
+    const long = (i: number) => `https://cdn.example.com/${String(i).padStart(2, '0')}/${'a'.repeat(4000)}.jpg`;
+    const html =
+      Array.from(
+        { length: 30 },
+        (_, i) => `<p><img src='https://cdn.example.com/${i}.jpg' data-src='${long(i)}' alt='Plate ${i}'></p>`
+      ).join('') +
+      // The text's own link counts apart: with the pictures', the cell's links go past what the text's may add up to.
+      `<p><a href='https://example.com/${'b'.repeat(9000)}'>Notes</a></p>`;
+    const p = plan(s, [header, ['Plates', 'plates', html, '']]);
+    expect(p.problems).toEqual([]);
+    const targets = (summaryOf(s, p, 'plates') as Array<{ spans: Array<{ link?: { target: string } }> }>).map(
+      (b) => b.spans[0].link?.target
+    );
+    // The long addresses while they fit, then each picture's short one.
+    expect(targets.slice(0, 30).filter((t) => t?.length && t.length > 4000)).toHaveLength(24);
+    expect(targets.slice(24, 30)).toEqual(Array.from({ length: 6 }, (_, i) => `https://cdn.example.com/${i + 24}.jpg`));
+    expect(targets[30]).toBe(`https://example.com/${'b'.repeat(9000)}`);
+    expect(p.pictureLinks).toEqual([{ row: 0, column: 2, pictures: 30 }]);
   });
 
   it('reads a Framer cell after a comment, keeps a link to a page of the site, and keeps the words of a link it can’t', () => {

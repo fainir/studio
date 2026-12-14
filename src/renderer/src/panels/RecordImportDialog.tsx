@@ -32,6 +32,8 @@ const PROBLEMS_SHOWN = 12;
 const TERMS_SHOWN = 6;
 /** The most records the review names whose titles are shortened: more are counted. */
 const SHORTENED_SHOWN = 3;
+/** The most cells the review names whose pictures are kept as links: more are counted. */
+const PICTURE_LINKS_SHOWN = 3;
 /** The most records the review names with a status it doesn't know, each with its status: the rest are counted. */
 const OTHER_STATUS_SHOWN = 3;
 /** How much of a status the review quotes. */
@@ -307,8 +309,12 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       ]
         .filter(Boolean)
         .join(' and ');
+      // Pictures in formatted text are links to them now (#6272): said again once it lands, as the review said it.
+      const linked = planned.pictureLinks.reduce((n, l) => n + l.pictures, 0);
       toast(
-        done ? `${done} in ${name}.` : `Nothing changed in ${name}: its ${nouns} already show those pictures.`,
+        done
+          ? `${done} in ${name}.${linked ? ` ${counted(linked, 'picture in formatted text is', 'pictures in formatted text are')} kept as text, linked to ${linked === 1 ? 'the picture where it has' : 'each picture where it has'} a web address.` : ''}`
+          : `Nothing changed in ${name}: its ${nouns} already show those pictures.`,
         'info',
         r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined
       );
@@ -367,6 +373,21 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
           : (names[0] ?? '')
         : counted(rows.length, table.format === 'csv' ? 'row' : 'record', table.format === 'csv' ? 'rows' : 'records');
     return `${which}, ${rows.length > 1 ? 'each ' : ''}to fit the ${RECORD_TITLE_MAX} characters a title can have`;
+  })();
+  // The cells of HTML whose pictures are kept as text (#6272), each by its record and field: a few by name, the rest counted.
+  const pictureLinksText = (() => {
+    const cells = plan.pictureLinks;
+    const at = (c: (typeof cells)[number], i: number) => {
+      const t = mapping[c.column];
+      const record = recordName(table, c.row);
+      return `${i ? record.toLowerCase() : record} in ${t ? targetLabel(collection, t) : columnLabel(c.column)}`;
+    };
+    const named = cells.slice(0, PICTURE_LINKS_SHOWN).map(at);
+    const more = cells.length - named.length;
+    if (more) named.push(counted(more, 'more cell', 'more cells'));
+    const which = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : (named[0] ?? '');
+    const pictures = cells.reduce((n, c) => n + c.pictures, 0);
+    return `${which}: a formatted text field holds no pictures, so ${pictures === 1 ? 'the picture is' : 'each picture is'} kept as its description and caption where it has them, linked to the picture where it has a web address`;
   })();
   // The records whose status is neither published nor draft (#5641), each a draft: the first few by name with their
   // status, the rest counted.
@@ -530,7 +551,14 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                       : `${counted(plan.existing, noun, nouns)} already as the file has ${plan.existing === 1 ? 'it' : 'them'}`
                   : '',
                 plan.newTerms ? counted(plan.newTerms, 'new term', 'new terms') : '',
-                plan.shortened.length ? counted(plan.shortened.length, 'title shortened', 'titles shortened') : ''
+                plan.shortened.length ? counted(plan.shortened.length, 'title shortened', 'titles shortened') : '',
+                plan.pictureLinks.length
+                  ? counted(
+                      plan.pictureLinks.reduce((n, l) => n + l.pictures, 0),
+                      'picture kept as text',
+                      'pictures kept as text'
+                    )
+                  : ''
               ]
                 .filter(Boolean)
                 .join('; ')}.`.replace(/^./, (c) => c.toUpperCase()),
@@ -951,6 +979,11 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
               plan.shortened.length > 0 && [
                 plan.shortened.length === 1 ? 'Title shortened' : 'Titles shortened',
                 <span data-testid="record-import-shortened">{shortenedText}</span>
+              ],
+            !blocked &&
+              plan.pictureLinks.length > 0 && [
+                plan.pictureLinks.reduce((n, l) => n + l.pictures, 0) === 1 ? 'Picture kept as text' : 'Pictures kept as text',
+                <span data-testid="record-import-picture-links">{pictureLinksText}</span>
               ],
             !blocked &&
               plan.otherStatus.length > 0 && [
