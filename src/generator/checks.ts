@@ -2916,7 +2916,7 @@ export function renderedContentKnown(
     !!image.assetId && !!f && followsPageField(state, tree, placementId, f) && followsPage(placedValue(state, tree, placementId, f));
   walkRendered(state, tree, {
     loopsOnce,
-    text: (n, scope, reportId, inDef, def) => {
+    text: (n, scope, reportId, inDef) => {
       const value = evaluate(n.text, scope);
       push({
         nodeId: reportId,
@@ -4985,7 +4985,7 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
         });
       sized(from, scope);
     },
-    text: (n, scope, reportId, inDef) => {
+    text: (n, scope, reportId, inDef, def) => {
       const from = out.length;
       if (n.rich)
         richLinks(evaluate(n.text, scope)).forEach((sp, i) =>
