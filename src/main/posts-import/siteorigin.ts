@@ -117,7 +117,9 @@ function unserialize(text: string, lenient: boolean): Value | undefined {
     at++;
     expect(':');
     const digits = until(';');
-    const n = int(digits);
+    // PHP's integers run to 19 digits and a sign.
+    if (!/^-?\d{1,19}$/.test(digits)) fail();
+    const n = Number(digits);
     return Number.isSafeInteger(n) ? n : digits;
   };
   const value = (depth: number): Value => {

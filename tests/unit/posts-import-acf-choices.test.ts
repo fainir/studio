@@ -181,6 +181,7 @@ describe('ACF select and radio choices (#6205)', () => {
       ['statusCode', true],
       ['floorLabel', undefined]
     ]);
+    expect(relabel.plan.customFields!.changes!.map((c) => [c.name, c.relabel])).toEqual([['statusCode', true]]);
     const skipped = applyOperations(state, planOperations(selectPlan(relabel.plan, 'skip'), new Map())).state;
     expect(skipped.collections.posts.settings.fields!.statusCode).toMatchObject({
       options: expect.arrayContaining([{ value: '10', label: 'Open for viewings' }])
@@ -325,6 +326,7 @@ describe('ACF select and radio choices (#6205)', () => {
     }));
     expect(state.collections.posts.settings.fields!.floorLabel).toMatchObject({
       type: 'enum',
+      default: 'mezz',
       options: [NONE, { value: 'g', label: 'Ground floor' }, { value: 'lg', label: 'Lower ground' }, { value: 'mezz', label: 'mezz' }]
     });
   });
@@ -343,6 +345,8 @@ describe('ACF select and radio choices (#6205)', () => {
     expect(offerCustomFields([{ floor: a }, { floor: b }], {}, new Set())[0]).toMatchObject({ type: 'string' });
     expect(offerCustomFields([{ floor: a }, { floor: { value: 'g' } }], {}, new Set())[0]).toMatchObject({ type: 'string' });
     expect(offerCustomFields([{ floor: a }, { floor: a }], {}, new Set())[0]).toMatchObject({ type: 'enum' });
+    // Two fields' lists of the same choices are the same choices.
+    expect(offerCustomFields([{ floor: a }, { floor: structuredClone(a) }], {}, new Set())[0]).toMatchObject({ type: 'enum' });
     // A blank choice is the choice of none, first whatever ACF's order.
     const blankLast = {
       value: 'g',
@@ -378,6 +382,7 @@ describe('ACF select and radio choices (#6205)', () => {
     // Whole-number keys past what a JS number holds exactly keep their digits.
     const big = phpUnserialize(`a:2:{i:9007199254740992;s:1:"a";i:9007199254740993;s:1:"b";}`) as Obj;
     expect(orderedKeys(big)).toEqual(['9007199254740992', '9007199254740993']);
+    expect(Object.keys(phpUnserialize(`a:1:{i:-9223372036854775808;s:1:"a";}`) as Obj)).toEqual(['-9223372036854775808']);
     expect(Object.values(big)).toEqual(['a', 'b']);
     // A field of another type keeps its type alone.
     expect(acfSettingsKept(`a:2:{${s('type')}${s('text')}${s('default_value')}${s('secret')}}`)).toBe('a:1:{s:4:"type";s:4:"text";}');

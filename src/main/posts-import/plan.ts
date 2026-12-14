@@ -94,7 +94,7 @@ import { headingId, pictureLink, type AnchoredHeading, type LinkedImageBlock } f
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOperations } from '@pipeline/apply';
-import { introducedProblems } from '@pipeline/validate';
+import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@pipeline/validate';
 import {
   DEFAULT_TEXT_MAX,
   MAX_CAPTION,
@@ -2365,6 +2365,9 @@ export function planPostImport(
   }
   // A choice field an earlier import made for the key takes ACF's labels as this export has them, and the choices it
   // lacks (#6205): every value it had stays, so no entry's choice moves. Content mode keeps the fields as they are.
+  /** What saving refuses a change for, as the project has it: worked out once, and only when a choice is added. */
+  const savingProblems = (s: ProjectState) => validateState(s, { sectionLinks: false }).filter(blocksSaving);
+  let savingBefore: Diagnostic[] | undefined;
   for (const o of chosenFields) {
     const field = ownFields[o.name];
     // A list's one cell is the choice (#6204), its options the cell's.
@@ -2377,23 +2380,24 @@ export function planPostImport(
     const withOptions = (options: EnumProp['options']): CollectionFieldSchema =>
       (field.type === 'list' ? { ...field, fields: { ...field.fields, [LIST_CELL]: { ...own, options } } } : { ...own, options }) as CollectionFieldSchema;
     if (contentModeOn(state) || fieldChanges.some((c) => c.name === o.name)) continue;
-    // Tried as the import makes it: a placed section's choice that this field fills may not offer a new one, which the
-    // project's checks would refuse (and a value that isn't one of the field's is left out, as the post says). Then the
-    // labels alone, which no entry's value or what reads it depends on.
+    // Tried as the import makes it: a placed section's choice that this field fills may not offer a new one, which saving
+    // would refuse (and a value that isn't one of the field's is left out, as the post says). Then the labels alone,
+    // which no entry's value or what reads it depends on, so they need no check of the whole project.
     const fits = (options: EnumProp['options'] | undefined, checked: boolean) => {
       if (!options || JSON.stringify(options) === JSON.stringify(own.options)) return false;
       try {
         const fields = { ...ownFields, [o.name]: withOptions(options) };
         const op = { type: 'collection.update', collectionId: existing!.settings.id, fields } as EditOperation;
         const after = applyOperations(state, [op]).state;
-        return !checked || !introducedProblems(state, after).some((d) => d.severity === 'error');
+        return !checked || !introducedDiagnostics((savingBefore ??= savingProblems(state)), savingProblems(after)).length;
       } catch {
         return false;
       }
     };
-    const added = mergedOptions(own.options, o);
     const relabelled = mergedOptions(own.options, o, false);
-    const options = fits(added, true) ? added : fits(relabelled, false) ? relabelled : undefined;
+    const added = mergedOptions(own.options, o);
+    const adds = !!added && added.length > own.options.length;
+    const options = adds && fits(added, true) ? added : fits(relabelled, false) ? relabelled : undefined;
     if (options) {
       fieldChanges.push({ name: o.name, schema: withOptions(options), values: {}, relabel: true });
       o.relabel = true;
