@@ -127,11 +127,11 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
   const saves = () => page.evaluate<number>('window.saves.length');
 
   /** The save on its way is refused as the engine itself refuses it (the main process passes its error on whole). */
-  const refuseSave = async () => {
+  const refuseSave = async (...has: EditOperation[]) => {
     const [op] = await page.evaluate<EditOperation[]>('window.saves[0].batch.operations');
     let error: unknown;
     try {
-      applyOperations(before, [op]);
+      applyOperations(applyOperations(before, has).state, [op]);
     } catch (e) {
       const { code, message, details } = e as { code: string; message: string; details?: unknown };
       error = { code, message, details, recoverable: true };
@@ -153,7 +153,7 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       await show(state);
       await page.getByRole('button', { name: 'Add redirect' }).click();
       const old = page.getByRole('textbox', { name: 'Old address' });
-      await old.fill('/spring_market/');
+      await old.fill('/spring!market/');
       await page.getByRole('radio', { name: kind }).check();
       const target =
         kind === 'An address'
@@ -166,10 +166,10 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       await expect.poll(saves).toBe(1);
       await refuseSave();
       await expect.poll(() => old.getAttribute('aria-invalid')).toBe('true');
-      await expect.poll(() => page.evaluate('document.activeElement?.value')).toBe('/spring_market/');
+      await expect.poll(() => page.evaluate('document.activeElement?.value')).toBe('/spring!market/');
       const described = (await old.getAttribute('aria-describedby'))!.split(' ');
       const said = await Promise.all(described.map((id) => page.locator(`[id="${id}"]`).textContent()));
-      expect(said.join(' ')).toContain('spring_market');
+      expect(said.join(' ')).toContain('spring!market');
       expect(await target.getAttribute('aria-invalid')).toBeNull();
       expect(await target.inputValue()).toBe(chosen);
     });
@@ -401,38 +401,25 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([
       { type: 'redirect.add', from: '/boulangerie maison/', pageId: about }
     ]);
-    /** Answers the save waiting with what the engine says of it, against a project that has `has` too. */
-    const refuse = async (...has: EditOperation[]) => {
-      const op = (await page.evaluate('window.saves[0].batch.operations[0]')) as EditOperation;
-      let message = '';
-      try {
-        applyOperations(applyOperations(before, has).state, [op]);
-      } catch (e) {
-        message = (e as Error).message;
-      }
-      expect(message).not.toBe('');
-      await page.evaluate(
-        `window.saves.shift().resolve({ ok: false, error: { code: 'OPERATION_FAILED', message: ${JSON.stringify(message)} } })`
-      );
-      await expect.poll(() => form.locator('.field-error').allInnerTexts()).toEqual([message]);
-    };
     await page.evaluate('window.saves.shift().resolve({ ok: false, error: { code: "OPERATION_FAILED", message: "Not now." } })');
     await expect.poll(() => form.locator('.field-error').allInnerTexts()).toEqual(['Not now.']);
     // What the address itself can't be is said at it, not at where it goes: one of the website's own, or one that reads
     // as another once decoded again, which shows and is sent as it was pasted.
-    for (const [typed, sent] of [
-      ['/api/été', '/api/été'],
-      ['https://old.example.com/caf%25C3%25A9/', '/caf%25C3%25A9/'],
-      ['https://old.example.com/menu%20', '/menu%20']
-    ]) {
+    for (const [typed, sent, said] of [
+      ['/api/été', '/api/été', /kept for the website’s own files/],
+      ['https://old.example.com/caf%25C3%25A9/', '/caf%25C3%25A9/', /can’t read the “%” in it/],
+      ['https://old.example.com/menu%20', '/menu%20', /starts or ends with a space/]
+    ] as const) {
       await from.fill(typed);
       await from.blur();
       expect(await from.inputValue()).toBe(sent);
       await add.click();
       await expect.poll(saves, { message: typed }).toBe(1);
       expect(await page.evaluate('window.saves[0].batch.operations[0].from')).toBe(sent);
-      await refuse();
-      expect(await from.getAttribute('aria-invalid'), typed).toBe('true');
+      await refuseSave();
+      await expect.poll(() => from.getAttribute('aria-invalid'), { message: typed }).toBe('true');
+      // In the form's own words for that address, each a different one.
+      expect(await form.locator('.field-error').allInnerTexts()).toEqual([expect.stringMatching(said)]);
     }
     // A loop is about where it goes.
     await from.fill('/b/');
@@ -441,8 +428,9 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     await to.fill('/c/');
     await add.click();
     await expect.poll(saves).toBe(1);
-    await refuse({ type: 'redirect.add', from: '/c/', to: '/b/' });
-    expect(await to.getAttribute('aria-invalid')).toBe('true');
+    await refuseSave({ type: 'redirect.add', from: '/c/', to: '/b/' });
+    await expect.poll(() => to.getAttribute('aria-invalid')).toBe('true');
+    expect(await form.locator('.field-error').allInnerTexts()).toEqual([expect.stringMatching(/a loop of old addresses/)]);
     expect(await from.getAttribute('aria-invalid')).not.toBe('true');
   });
 
