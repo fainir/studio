@@ -115,7 +115,7 @@ describe('links carried into a redesign', () => {
     expect(found).toHaveLength(5);
     expect(found.every((d) => d.formerPageId === catering)).toBe(true);
     expect(found.map((d) => d.message)).toContain(
-      'Cardamom buns (Seasonal notes): a link in its text (“advance order”) went to “Catering and orders” at /catering/ before the redesign, and now goes nowhere. Choose a page for it.'
+      'Seasonal notes: “Cardamom buns”: a link in its text (“advance order”) went to “Catering and orders” at /catering/ before the redesign, and now goes nowhere. Choose a page for it.'
     );
     const inText = found.find((d) => d.owner?.id === 'en_buns' && d.site?.startsWith('body'))!;
     const inField = found.find((d) => d.owner?.id === 'en_buns' && d.site?.startsWith('values'))!;
