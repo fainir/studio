@@ -179,9 +179,15 @@ function derivePalette(
     }
     return out;
   };
-  // The made colours laid over `from`, as the dark palette's are over the light one.
-  const readable = (made: Record<string, DarkColorValue>) =>
-    !evaluatePairs(withDarkPalette([...from], made), pairs).some((r) => r.status === 'fail');
+  // The made colours laid over `from`, as the dark palette's are over the light one: readable, and with a page of the
+  // target's kind. A kept link can leave the page on the other side (a background that follows a dark section's
+  // colour stays dark in a light palette), and then the palette is made again without links.
+  const readable = (made: Record<string, DarkColorValue>) => {
+    const laid = withDarkPalette([...from], made);
+    const L = backgroundLightness(laid);
+    if (L !== null && (target === 'dark') !== L < 0.5) return false;
+    return !evaluatePairs(laid, pairs).some((r) => r.status === 'fail');
+  };
   const tries = [attempt(true, MAX_CHROMA[target]), attempt(false, MAX_CHROMA[target]), attempt(false, 0)];
   return tries.find(readable) ?? tries[tries.length - 1];
 }
@@ -207,11 +213,17 @@ export function deriveLightPalette(
   return derivePalette('light', dark, themeDefaults, pairs);
 }
 
+/** How light a palette's page background is (OKLab), links followed; none for one that is not a plain opaque colour. */
+export function backgroundLightness(tokens: readonly TokenDef[]): number | null {
+  const rgb = parseColor(resolvedCss(tokens, 'color.background') ?? '');
+  return rgb && rgb.a >= 1 ? rgbToOklab(rgb)[0] : null;
+}
+
 /**
- * Whether a palette reads as dark: its page background, links followed, is darker than mid grey (OKLab lightness
- * under 0.5). A site whose own colours do is offered a light palette made from them, its own kept as the dark one.
+ * Whether a palette reads as dark: its page background is darker than mid grey (OKLab lightness under 0.5). A site
+ * whose own colours do is offered a light palette made from them, its own kept as the dark one.
  */
 export function paletteReadsDark(tokens: readonly TokenDef[]): boolean {
-  const rgb = parseColor(resolvedCss(tokens, 'color.background') ?? '');
-  return !!rgb && rgb.a >= 1 && rgbToOklab(rgb)[0] < 0.5;
+  const L = backgroundLightness(tokens);
+  return L !== null && L < 0.5;
 }

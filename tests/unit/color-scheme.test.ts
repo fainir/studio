@@ -156,6 +156,14 @@ describe('a light palette made from a dark one (#5771)', () => {
     expect(L(shown(made, 'light', 'color.background'))).toBeGreaterThan(0.95);
     expect(L(shown(made, 'light', 'color.text'))).toBeLessThan(0.3);
     expect(L(shown(made, 'light', 'color.brand'))).toBeLessThan(0.5);
+    // Night's mint brand stays a green, with color enough to read as one.
+    const hue = (css: string | null) => {
+      const [, a, b] = rgbToOklab(parseColor(css ?? '')!);
+      return { h: (Math.atan2(b, a) * 180) / Math.PI, c: Math.hypot(a, b) };
+    };
+    const [was, now] = [hue(shown(s, 'light', 'color.brand')), hue(shown(made, 'light', 'color.brand'))];
+    expect(now.c).toBeGreaterThan(0.03);
+    expect(Math.abs(((now.h - was.h + 540) % 360) - 180)).toBeLessThan(15);
     expect(failing(made, 'light')).toEqual([]);
     expect(failing(made, 'dark')).toEqual(failing(s, 'light'));
     expect(paletteReadsDark(effectiveTokens(made))).toBe(false);
@@ -211,6 +219,25 @@ describe('a light palette made from a dark one (#5771)', () => {
     expect(shown(fromStaged, 'dark', 'color.background')).toBe('#111614');
   });
 
+  it('makes the page light even where the dark design’s page follows its dark sections’ colors', () => {
+    // Kept as links, the page would follow the light palette's dark section, and the text its light ink: readable, but
+    // still a dark page. The palette is made again without links.
+    const s = run(
+      night(),
+      { type: 'token.set', tokenId: 'color.background', value: { token: 'color.inverse' } },
+      { type: 'token.set', tokenId: 'color.text', value: { token: 'color.on-inverse' } }
+    );
+    const made = lightFromDark(s);
+    expect(made.tokens.darkOverrides?.['color.background']).toEqual({ token: 'color.inverse' });
+    expect(L(shown(made, 'light', 'color.background'))).toBeGreaterThan(0.95);
+    expect(L(shown(made, 'light', 'color.text'))).toBeLessThan(0.3);
+    expect(failing(made, 'light')).toEqual([]);
+    // With only the text pair declared, the linked page reads well and is still dark: that alone makes it again.
+    const text: ContrastPair[] = [{ id: 'text', use: 'Text', fg: 'color.text', bg: 'color.background', state: 'rest', group: 'text' }];
+    const light = deriveLightPalette(effectiveTokens(s), getTheme(s.site.themeId).tokens, text);
+    expect(paletteReadsDark(withDarkPalette(effectiveTokens(s), light))).toBe(false);
+  });
+
   it('keeps a link between theme colors as a link in both palettes', () => {
     const s = run(night(), { type: 'token.set', tokenId: 'color.brand-strong', value: { token: 'color.brand' } });
     const made = lightFromDark(s);
@@ -229,21 +256,31 @@ describe('a light palette made from a dark one (#5771)', () => {
     const op = validateOperation({ type: 'token.setColorScheme', mode: 'toggle', lightFromDark: true });
     expect(op).toMatchObject({ ok: true });
     expect(JSON.stringify(op)).toContain('lightFromDark');
-    // A background that cannot be read, or a translucent one, is not called dark.
+    // A background that cannot be read, or a translucent one, is not called dark, and is refused as such, not as light.
     const glass = run(fresh(), { type: 'token.set', tokenId: 'color.background', value: 'rgb(0 0 0 / 0.5)' });
     expect(paletteReadsDark(effectiveTokens(glass))).toBe(false);
+    expect(() => lightFromDark(glass)).toThrow(/not a plain color/);
+    const mixed = run(night(), { type: 'token.set', tokenId: 'color.background', value: 'color-mix(in srgb, black 90%, #111614)' });
+    expect(() => lightFromDark(mixed)).toThrow(/not a plain color/);
   });
 
   it('makes a light palette from a theme with roles of its own, keeping each hue', () => {
     const theme: TokenDef[] = [
       { id: 'color.paper', label: 'Paper', group: 'color', value: '#101418' },
-      { id: 'color.ink', label: 'Ink', group: 'color', value: '#e8e8e8' }
+      { id: 'color.ink', label: 'Ink', group: 'color', value: '#e8e8e8' },
+      { id: 'color.sea', label: 'Sea', group: 'color', value: '#5fa8e8' }
     ];
     const pairs: ContrastPair[] = [{ id: 'ink', use: 'Ink on paper', fg: 'color.ink', bg: 'color.paper', state: 'rest', group: 'ink' }];
     const light = deriveLightPalette(theme, theme, pairs);
     expect(L(String(light['color.paper']))).toBeGreaterThan(0.85);
     expect(L(String(light['color.ink']))).toBeLessThan(0.3);
     expect(evaluatePairs(withDarkPalette(theme, light), pairs).every((r) => r.status === 'pass')).toBe(true);
+    // A blue stays a blue, mirrored darker, with its color kept.
+    const [Ls, a, b] = rgbToOklab(parseColor(String(light['color.sea']))!);
+    const [L0, a0, b0] = rgbToOklab(parseColor('#5fa8e8')!);
+    expect(Ls).toBeLessThan(L0);
+    expect(Math.hypot(a, b)).toBeGreaterThan(0.08);
+    expect(Math.abs(Math.atan2(b, a) - Math.atan2(b0, a0))).toBeLessThan(0.15);
   });
 });
 

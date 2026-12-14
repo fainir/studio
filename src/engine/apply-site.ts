@@ -78,7 +78,7 @@ import {
   forEachTokenRef,
   type TokenRefSite
 } from './tokens';
-import { darkValue, deriveDarkPalette, deriveLightPalette, hasDarkPalette, paletteReadsDark, resolvedCss } from '@shared/color-scheme';
+import { backgroundLightness, darkValue, deriveDarkPalette, deriveLightPalette, hasDarkPalette, resolvedCss } from '@shared/color-scheme';
 import type { OpResult } from './apply-types';
 import { own } from './apply-helpers';
 import { GRID_COLUMNS, GRID_COLUMNS_RANGE, gridColumnsError, gridColumnsValue } from '@shared/site-grid';
@@ -265,8 +265,12 @@ function lightPaletteFromDark(state: ProjectState) {
   const t = state.tokens;
   const theme = siteTheme(state);
   const current = effectiveTokens(state);
-  if (!paletteReadsDark(current))
-    fail('The site’s colors are light already, so there is no dark design to keep. Make the dark colors from them instead.');
+  const L = backgroundLightness(current);
+  if (L === null)
+    fail(
+      'The page background is not a plain color that reads as light or dark, so no light colors can be made from it. Give the page background a plain color first.'
+    );
+  if (L >= 0.5) fail('The site’s colors are light already, so there is no dark design to keep. Make the dark colors from them instead.');
   const themeIds = new Set(theme.tokens.filter((d) => d.group === 'color').map((d) => d.id));
   const was = t.darkOverrides && typeof t.darkOverrides === 'object' ? t.darkOverrides : {};
   const dark: NonNullable<typeof t.darkOverrides> = {};

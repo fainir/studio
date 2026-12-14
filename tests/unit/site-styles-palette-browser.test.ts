@@ -207,12 +207,33 @@ describe.skipIf(!browserInstalled)('Site styles shows the palette the canvas pre
     expect(await p.getByRole('button', { name: 'Make light colors', description: note }).count()).toBe(1);
     let batch = await sent(p, 'Make light colors');
     expect(batch.operations).toEqual([{ type: 'token.setColorScheme', mode: 'toggle', lightFromDark: true }]);
+    // Refused if the project moved on from the palettes the offer was made from.
+    expect(batch.expectedRevision).toBe(1);
     await page?.context().close();
     // With one palette, it turns the palettes on as well, following the visitor's device.
     p = await open('light', 'light', night);
     expect(await p.getByRole('radiogroup', { name: 'Visitors see' }).getByRole('radio', { checked: true }).innerText()).toBe('One palette');
     batch = await sent(p, 'Add light colors');
     expect(batch.operations).toEqual([{ type: 'token.setColorScheme', mode: 'system', lightFromDark: true }]);
+    await page?.context().close();
+    // Dark colors kept from when light and dark was last on are out of sight: the offer says it replaces them.
+    const kept = applyOperations(toggled, [{ type: 'token.setColorScheme', mode: 'single' }]).state;
+    p = await open('light', 'light', kept);
+    await expect
+      .poll(() =>
+        p
+          .getByRole('button', {
+            name: 'Add light colors',
+            description: /replaces the dark colors kept from when light and dark was last on/
+          })
+          .count()
+      )
+      .toBe(1);
+    await page?.context().close();
+    // A dark palette made light by hand is a light counterpart already: nothing is offered.
+    const handMade = applyOperations(toggled, [{ type: 'token.set', tokenId: 'color.background', value: '#fbfaf7', scheme: 'dark' }]).state;
+    p = await open('light', 'light', handMade);
+    expect(await p.getByRole('button', { name: /light colors$/ }).count()).toBe(0);
     await page?.context().close();
     // A site whose colors are light is not offered it.
     p = await open('light', 'dark');
