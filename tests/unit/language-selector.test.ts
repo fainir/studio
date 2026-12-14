@@ -102,6 +102,7 @@ describe('what the selector calls each language', () => {
     expect(Object.fromEntries(switcher)).toEqual(Object.fromEntries(selector));
     // The exported layout writes those names, the current language's among them.
     const layout = generateProject(s).get(LAYOUT)!;
+    expect(layout).toContain('Français (Canada)');
     expect(layout).not.toMatch(/canadien/i);
   });
 
