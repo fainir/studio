@@ -22,6 +22,11 @@ export function useProse(): Partial<ContentLanguage> {
   return useContext(ContentLanguageContext) ?? {};
 }
 
+/** A language on this site, and the way it runs there. */
+export function contentLanguage(site: ProjectState['site'], lang: string): ContentLanguage {
+  return { lang, dir: directionIn(site, lang) };
+}
+
 /** The language a page's words, its title included, are written in, and the way they run. */
 export function pageContentLanguage(site: ProjectState['site'], page: PageDoc): ContentLanguage {
   return { lang: pageLanguage(site, page), dir: pageDirection(site, page) };

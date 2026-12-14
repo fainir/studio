@@ -24,7 +24,7 @@ import {
   type RefObject,
   type TextareaHTMLAttributes
 } from 'react';
-import { ContentLanguageContext } from '../lib/content-language';
+import { ContentLanguageContext, type ContentLanguage } from '../lib/content-language';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { createPortal, flushSync } from 'react-dom';
 import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Info, Pencil, X } from 'lucide-react';
@@ -96,6 +96,7 @@ import {
 import { useDraftCopyCards } from '../lib/draft-recovery';
 import { runPhase } from '../lib/savestate';
 import { useEditorDirection } from '../lib/i18n';
+import { ltrPath } from '../lib/ltr-path';
 import { rowStep } from '../lib/row-keys';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
 import type { ProjectSnapshot } from '@shared/api';
@@ -417,6 +418,10 @@ export interface MenuItem {
   icon?: ReactNode;
   shortcut?: string;
   hint?: string;
+  /** The language of a label the author wrote (a page's title), so it keeps its own order among the editor's words. */
+  labelLanguage?: ContentLanguage;
+  /** For a hint that is an address: it reads left to right however the editor does. */
+  hintDir?: 'ltr';
   /** A second, quieter line under the label that says what the item means, or why a refused action is refused. */
   description?: string;
   /** A row that states a fact rather than offering an action (see above); its `icon` is not drawn. */
@@ -713,12 +718,22 @@ export function Menu({
               </span>
             ) : (
               <span className="grow">
-                {it.label}
+                {it.labelLanguage ? (
+                  <bdi className="directed-title" lang={it.labelLanguage.lang} dir={it.labelLanguage.dir}>
+                    {it.label}
+                  </bdi>
+                ) : (
+                  it.label
+                )}
                 {it.marked && <span className="menu-dot" aria-hidden="true" />}
               </span>
             )}
             {it.badge && !it.description && <span className="badge menu-badge">{it.badge}</span>}
-            {it.hint && <span className="hint">{it.hint}</span>}
+            {it.hint && (
+              <span className="hint" dir={it.hintDir}>
+                {it.hintDir ? ltrPath(it.hint) : it.hint}
+              </span>
+            )}
             {it.action && <span className="menu-action">{it.action}</span>}
             {/* Written the Mac way (⌘D, ⌫) and named as this platform names the keys. */}
             {it.shortcut && !it.description && <span className="kbd">{shortcutLabel(it.shortcut, api.platform)}</span>}

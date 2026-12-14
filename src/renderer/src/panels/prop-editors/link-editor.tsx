@@ -5,6 +5,8 @@ import { hasStorefront } from '@engine/storefront-templates';
 import { storefrontPath } from '@shared/storefront/routes';
 import { checkPaymentLink, PAYMENT_PRICE_MAX, PAYMENT_PROVIDERS, paymentLinkCaution, priceText, providerList } from '@shared/payment-links';
 import { type PendingEdit, toast, useStore } from '../../store';
+import { pageContentLanguage } from '../../lib/content-language';
+import { ltrPath } from '../../lib/ltr-path';
 import { isImeComposing } from '../../lib/ime';
 import { linkFieldProblem } from '../../lib/link-problems';
 import { DraftInput, SwitchRow } from '../../components/ui';
@@ -909,9 +911,13 @@ export function PagePicker({
       >
         {page ? (
           <>
-            <span className="insp-page-title">{page.title}</span>
+            <span className="insp-page-title" {...pageContentLanguage(state.site, page)}>
+              {page.title}
+            </span>
             {draft && <span className="badge">Draft</span>}
-            <span className="insp-page-route">{page.route}</span>
+            <span className="insp-page-route" dir="ltr">
+              {ltrPath(page.route)}
+            </span>
           </>
         ) : (
           <span className="insp-page-title faint">Choose a page…</span>
@@ -965,10 +971,14 @@ export function PagePicker({
                 onClick={() => choose(p)}
               >
                 <span className="insp-page-name">
-                  <span className="insp-page-title">{state.pages[p].title}</span>
+                  <span className="insp-page-title">
+                    <bdi {...pageContentLanguage(state.site, state.pages[p])}>{state.pages[p].title}</bdi>
+                  </span>
                   {isDraftPage(state, state.pages[p]) && <span className="badge">Draft</span>}
                 </span>
-                <span className="insp-page-route">{state.pages[p].route}</span>
+                <span className="insp-page-route">
+                  <bdi dir="ltr">{ltrPath(state.pages[p].route)}</bdi>
+                </span>
                 {p === value && (
                   <>
                     <Check aria-hidden="true" className="insp-page-check" />

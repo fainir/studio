@@ -14,7 +14,7 @@ import {
 import { collectionLanguage, pageDirection, pageLanguage } from '@shared/languages';
 import { headerMenu } from '@engine/tree';
 import { editHeaderMenu } from '../lib/edit-header-menu';
-import { ContentLanguageContext } from '../lib/content-language';
+import { contentLanguage, ContentLanguageContext, pageContentLanguage } from '../lib/content-language';
 import {
   ArrowLeft,
   Check,
@@ -66,7 +66,8 @@ import { entrySlugProblem } from '@engine/collections';
 import { PageAddressField } from '../components/PageAddressField';
 import { entryNounLower } from '@shared/content';
 import { isImeComposing } from '../lib/ime';
-import { ltrText } from '../lib/i18n';
+import { directedText, ltrText } from '../lib/i18n';
+import { ltrPath } from '../lib/ltr-path';
 import {
   allClear,
   ALWAYS_WARNINGS,
@@ -181,39 +182,53 @@ export function SeoPanel() {
     // And again once the report draws the rows: opened on a document before it was ready, its row was not there yet.
   }, [chosen, !seo]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!state) return null;
-  const documentRow = ({ d, place, of }: SeoListRow) => (
-    <div
-      role="listitem"
-      data-row={d.key}
-      aria-posinset={place}
-      aria-setsize={of}
-      className={`seo-row${d.key === chosen ? ' current' : ''}`}
-    >
-      <Tooltip label={d.title} state={ltrText(d.address)} skip={untruncated}>
-        <button
-          className="seo-open"
-          data-seo={d.key}
-          tabIndex={d.key === stop ? 0 : -1}
-          aria-current={d.key === chosen || undefined}
-          onFocus={() => setFocused(d.key)}
-          onClick={() => seoDocument(getState().snapshot?.state, d.subject) && setState({ seoSubject: d.subject })}
-        >
-          <span className="seo-row-title">
-            {d.home && <House role="img" aria-label="Home page" />}
-            <span className="ellipsis">{d.title}</span>
-          </span>
-          <span className="seo-row-meta">
-            <span className="seo-row-address ellipsis" dir="ltr">
-              {d.address}
+  // The language a row's title is written in: its page's, or its collection's for an entry or an archive.
+  const titleLanguage = ({ subject }: SeoListRow['d']) =>
+    subject.kind === 'page'
+      ? Object.hasOwn(state.pages, subject.pageId)
+        ? pageContentLanguage(state.site, state.pages[subject.pageId])
+        : undefined
+      : Object.hasOwn(state.collections, subject.collectionId)
+        ? contentLanguage(state.site, collectionLanguage(state, state.collections[subject.collectionId].settings))
+        : undefined;
+  const documentRow = ({ d, place, of }: SeoListRow) => {
+    const language = titleLanguage(d);
+    return (
+      <div
+        role="listitem"
+        data-row={d.key}
+        aria-posinset={place}
+        aria-setsize={of}
+        className={`seo-row${d.key === chosen ? ' current' : ''}`}
+      >
+        <Tooltip label={directedText(d.title, language?.dir)} state={ltrText(ltrPath(d.address))} skip={untruncated}>
+          <button
+            className="seo-open"
+            data-seo={d.key}
+            tabIndex={d.key === stop ? 0 : -1}
+            aria-current={d.key === chosen || undefined}
+            onFocus={() => setFocused(d.key)}
+            onClick={() => seoDocument(getState().snapshot?.state, d.subject) && setState({ seoSubject: d.subject })}
+          >
+            <span className="seo-row-title">
+              {d.home && <House role="img" aria-label="Home page" />}
+              <span className="ellipsis" lang={language?.lang} dir={language?.dir}>
+                {d.title}
+              </span>
             </span>
-            {d.subject.kind === 'archive' && <span className="badge">{d.archiveKind}</span>}
-            {d.draft ? <span className="badge">Draft</span> : d.scheduled && <span className="badge">Scheduled</span>}
-            <LevelMark level={levels.get(d.key)} draft={d.draft || !!d.scheduled} />
-          </span>
-        </button>
-      </Tooltip>
-    </div>
-  );
+            <span className="seo-row-meta">
+              <span className="seo-row-address ellipsis" dir="ltr">
+                {ltrPath(d.address)}
+              </span>
+              {d.subject.kind === 'archive' && <span className="badge">{d.archiveKind}</span>}
+              {d.draft ? <span className="badge">Draft</span> : d.scheduled && <span className="badge">Scheduled</span>}
+              <LevelMark level={levels.get(d.key)} draft={d.draft || !!d.scheduled} />
+            </span>
+          </button>
+        </Tooltip>
+      </div>
+    );
+  };
   const blocks: RowBlock<SeoListRow>[] = [
     {
       key: 'overview',

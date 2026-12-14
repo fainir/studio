@@ -155,6 +155,9 @@ import { keepingPages } from '../lib/small-window-pages';
 import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { collectionPages, indexRowId } from '../lib/collection-pages';
+import { contentLanguage, pageContentLanguage, type ContentLanguage } from '../lib/content-language';
+import { ltrText } from '../lib/i18n';
+import { ltrPath } from '../lib/ltr-path';
 import { pageAddress, previewPlace, readyMadeIndex } from '../lib/preview-place';
 import { selectCollectionPage } from './collection-preview';
 import { fold, folded } from '@shared/fold';
@@ -251,6 +254,8 @@ interface Cmd {
   verb?: string;
   /** What tells entries with the same label apart, such as a page's address. Shown, spoken and searched with the label. */
   detail?: string;
+  /** The language of the page's title in the label, so it keeps its own order among the editor's words. */
+  titleLanguage?: ContentLanguage;
   group: string;
   icon: React.ReactNode;
   /** The row of Settings' Keyboard shortcuts that is this command's: its keys are shown, so the menu teaches them and the
@@ -703,6 +708,7 @@ export function CommandMenu() {
         verb: 'Go to ',
         label: `Go to ${p.title}`,
         detail: p.address,
+        titleLanguage: pageContentLanguage(st.site, st.pages[p.id]),
         group: 'Page',
         icon: p.home ? <House /> : <FileText />,
         run: () => selectPage(p.id)
@@ -712,6 +718,7 @@ export function CommandMenu() {
         verb: 'Go to ',
         label: `Go to ${p.title}`,
         detail: p.route,
+        titleLanguage: contentLanguage(st.site, p.language),
         keywords: `collection page index archive ${editIndex ? 'edit' : 'view'} ${p.menuLabels.join(' ')}`,
         group: 'Page',
         kind: 'Collection page',
@@ -2526,11 +2533,13 @@ export function CommandMenu() {
                 const current = c.id === `page:${pageShown}`;
                 // A long title takes the whole first line and its address goes under it, so neither is cut short twice.
                 const stacked = !c.place && !!c.detail && c.label.length - (c.verb?.length ?? 0) + c.detail.length > LONG_ROW;
+                // A page's address, as against a summary: it reads left to right.
+                const path = c.detail?.startsWith('/') ? ltrPath(c.detail) : undefined;
                 const address = !c.place && c.detail && (
-                  <Tooltip label={c.detail} side="top">
+                  <Tooltip label={path ? ltrText(path) : c.detail} side="top">
                     <span className={stacked ? 'cmdk-place cmdk-address' : 'hint cmdk-address'} dir="rtl">
-                      <bdi>
-                        <Marked text={c.detail} query={q} />
+                      <bdi dir={path ? 'ltr' : undefined}>
+                        <Marked text={path ?? c.detail} query={q} />
                       </bdi>
                     </span>
                   </Tooltip>
@@ -2547,6 +2556,10 @@ export function CommandMenu() {
                         <mark>{q.trim()}</mark>
                         {c.label.slice(c.label.lastIndexOf('”'))}
                       </>
+                    ) : c.titleLanguage ? (
+                      <bdi className="directed-title" lang={c.titleLanguage.lang} dir={c.titleLanguage.dir}>
+                        <Marked text={c.label.slice(c.verb?.length ?? 0)} query={q} />
+                      </bdi>
                     ) : (
                       <Marked text={c.verb ? c.label.slice(c.verb.length) : c.label} query={q} />
                     )}

@@ -524,3 +524,12 @@ describe('review regressions', () => {
     expect(collectionDirection(rtl, rtl.collections.posts.settings)).toBe('rtl');
   });
 });
+
+describe('a damaged translated Home (#6082)', () => {
+  it('names no section, so a list asking a collection’s language still draws', () => {
+    const { s, arHome } = bilingual();
+    const damaged = structuredClone(s);
+    delete (damaged.pages[arHome] as { route?: string }).route;
+    expect(collectionLanguage(damaged, { route: '/ar/news/' })).toBe(damaged.site.language ?? 'en');
+  });
+});

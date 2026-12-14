@@ -25,6 +25,9 @@ const ENTRY = [
   `import { Toolbar } from ${renderer('panels/Toolbar')};`,
   `import { setState, useStore } from ${renderer('store')};`,
   `import { setShownPageReturn } from ${renderer('lib/actions')};`,
+  `import { followEditorLocale, setEditorLocale } from ${renderer('lib/i18n')};`,
+  'followEditorLocale();',
+  'window.setLocale = setEditorLocale;',
   // The canvas's part, which takes the frame back to the page the editor shows.
   'window.returns = 0;',
   'setShownPageReturn(() => { window.returns++; useStore.setState({ sitePreviewAt: null }); });',
@@ -433,6 +436,54 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await snapshot({ ...state, collections: {} });
     expect(await place()).toBe(home);
     expect(await homeGlyphs()).toBe(1);
+  });
+
+  // Whether the first run of text is drawn left of the second, inside the element the selector names.
+  const drawnBefore = (selector: string, first: string, second: string) =>
+    page.evaluate<boolean>(`(() => {
+      const box = document.querySelector(${JSON.stringify(selector)});
+      const left = (run) => {
+        const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+        for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+          const at = node.textContent.indexOf(run);
+          if (at < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + run.length);
+          return range.getBoundingClientRect().left;
+        }
+        throw new Error(run + ' is not there');
+      };
+      return left(${JSON.stringify(first)}) < left(${JSON.stringify(second)});
+    })()`);
+
+  it.each(['en', 'ar'])('reads a page title its own way and its address left to right in the %s editor (#6082)', async (locale) => {
+    const [, dated, arabic] = state.site.pageOrder;
+    const next = structuredClone(state);
+    next.pages[dated].title = 'Write for us!';
+    next.pages[dated].route = '/2027/submissions/writing/';
+    next.pages[arabic].title = 'زوروا A2!';
+    next.pages[arabic].language = 'ar-EG';
+    // Two neighbouring right-to-left segments, which one left-to-right run alone would swap.
+    next.pages[arabic].route = '/مدونة/اخبار/';
+    await set({
+      pageId: arabic,
+      snapshot: { state: next, revision: 2, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } }
+    });
+    await page.evaluate((l) => (globalThis as unknown as { setLocale: (l: string) => Promise<void> }).setLocale(l), locale);
+    await page.waitForFunction(`document.documentElement.dir === '${locale === 'ar' ? 'rtl' : 'ltr'}'`);
+    const name = page.locator('.toolbar-page .page .ellipsis');
+    expect([await name.getAttribute('lang'), await name.getAttribute('dir')]).toEqual(['ar-EG', 'rtl']);
+    // Right to left: the exclamation mark ends the title on its left.
+    expect(await drawnBefore('.toolbar-page .page .ellipsis', '!', 'A2')).toBe(true);
+    await page.locator('.toolbar-page').click();
+    await page.locator('[role="menu"]').waitFor();
+    expect(await drawnBefore('[role="menu"] [aria-checked="true"] .grow', '!', 'A2')).toBe(true);
+    expect(await page.locator('[role="menu"] [aria-checked="true"] .grow bdi').getAttribute('lang')).toBe('ar-EG');
+    // Left to right in either editor: the exclamation mark ends the English title on its right.
+    expect(await drawnBefore('[role="menu"]', 'Write', '!')).toBe(true);
+    expect(await drawnBefore('[role="menu"]', '2027', 'submissions')).toBe(true);
+    expect(await drawnBefore('[role="menu"]', 'مدونة', 'اخبار')).toBe(true);
   });
 
   it('checks no page in the menu while a layout is open', async () => {

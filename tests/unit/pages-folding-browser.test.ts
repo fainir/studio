@@ -986,6 +986,31 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       }
     }));
 
+  it('keeps right-to-left folders and the page’s own segment in the address’s order (#6082)', () =>
+    withPanel(async (page) => {
+      await page.evaluate(`document.getElementById('editor-sidebar').style.width = '420px'`);
+      await setRoute(page, 'Journal', '/مدونة/2027/اخبار/اليوم/');
+      await expect.poll(() => row(page, 'Journal').locator('.page-route-leaf').textContent()).toContain('اليوم');
+      await page.evaluate('document.fonts.ready');
+      // Where each segment is drawn, left to right as the address is written.
+      const lefts = await page.evaluate<number[]>(`(() => {
+        const route = document.querySelector('[data-page="${idOf('Journal')}"] .page-route');
+        return ['مدونة', '2027', 'اخبار', 'اليوم'].map((segment) => {
+          const walk = document.createTreeWalker(route, NodeFilter.SHOW_TEXT);
+          for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+            const at = node.textContent.indexOf(segment);
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + segment.length);
+            return range.getBoundingClientRect().left;
+          }
+          throw new Error(segment + ' is not drawn');
+        });
+      })()`);
+      expect(lefts).toEqual([...lefts].sort((a, b) => a - b));
+    }));
+
   it('moves a folded page, by keys and by a drop beside another, with everything under it', () =>
     withPanel(async (page) => {
       const moves = () =>

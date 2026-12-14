@@ -1,7 +1,7 @@
 import './LayersPanel.css';
 import { entryNounLower } from '@shared/content';
 import { hiddenBecause, partRules, partShown } from '../lib/layout-parts';
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import {
   Lock,
@@ -148,7 +148,10 @@ import { sameSlotTarget, shownSlots, type SlotTarget } from '@shared/slot-target
 import { askAiHint } from '../lib/ask-ai-key';
 import { perfCount } from '../lib/perf';
 import { pageMenuItems } from '../lib/page-switch';
-import { collectionPageMenuItems } from '../lib/collection-pages';
+import { collectionPageMenuItems, collectionPages, indexRowId } from '../lib/collection-pages';
+import { contentLanguage, pageContentLanguage, type ContentLanguage } from '../lib/content-language';
+import { directedText } from '../lib/i18n';
+import { ltrPath } from '../lib/ltr-path';
 import { previewAddress, pageAddress, previewPlace } from '../lib/preview-place';
 import { selectCollectionPage, showIndexSettings } from './collection-preview';
 import {
@@ -583,7 +586,21 @@ const SECTION_HEADS: Record<
   footer: { icon: <PanelBottom />, label: () => 'Shared footer' }
 };
 
-function LayersSubject({ subject, menu }: { subject: string; menu: ReturnType<typeof useMenu> }) {
+function LayersSubject({
+  subject,
+  language,
+  shown = subject,
+  tip = directedText(subject, language?.dir),
+  menu
+}: {
+  subject: string;
+  /** The subject as it is drawn and as its tooltip says it, when part of it is in a language of its own. */
+  shown?: ReactNode;
+  tip?: string;
+  /** How the subject reads: a page's title in its own language, an address left to right; else as the editor does. */
+  language?: Partial<ContentLanguage>;
+  menu: ReturnType<typeof useMenu>;
+}) {
   /** The switcher's pages, read again while it is open so a page added, renamed or removed meanwhile shows as it is. */
   const subjectRows = (): MenuItem[] => {
     const s = getState();
@@ -599,14 +616,16 @@ function LayersSubject({ subject, menu }: { subject: string; menu: ReturnType<ty
   };
   return (
     <h3 className="layers-subject-head">
-      <Tooltip side="right" label={subject} clipped>
+      <Tooltip side="right" label={tip} clipped>
         <button
           className="layers-subject"
           {...menu.triggerProps('subject')}
           aria-label={`${subject}, switch page`}
           onClick={(e) => menu.openAt(e.currentTarget, subjectRows, 'Pages')}
         >
-          <span className="ellipsis">{subject}</span>
+          <span className="ellipsis" lang={language?.lang} dir={language?.dir}>
+            {shown}
+          </span>
           <ChevronDown aria-hidden="true" />
         </button>
       </Tooltip>
@@ -629,10 +648,29 @@ function PreviewLayers({ path }: { path: string }) {
   const place = previewPlace(state, path);
   const id = place.kind === 'index' ? place.collectionId : null;
   const settings = id ? state.collections[id].settings : null;
+  const index = id ? collectionPages(state).get(indexRowId(id)) : undefined;
   return (
     <>
       <div className="panel-head">
-        <LayersSubject subject={place.kind === 'index' ? place.name : path} menu={menu} />
+        <LayersSubject
+          subject={place.kind === 'index' ? place.name : path}
+          language={place.kind === 'index' ? undefined : { dir: 'ltr' }}
+          shown={
+            index ? (
+              <>
+                <bdi {...contentLanguage(state.site, index.language)}>{index.title}</bdi> index
+              </>
+            ) : (
+              ltrPath(path)
+            )
+          }
+          tip={
+            index
+              ? `${directedText(index.title, contentLanguage(state.site, index.language).dir)} index`
+              : directedText(ltrPath(path), 'ltr')
+          }
+          menu={menu}
+        />
       </div>
       <div className="panel-body">
         <div className="layers-empty layers-preview-note">
@@ -2233,7 +2271,11 @@ function LayersTree() {
       {/* What the panel shows, which changes with what the canvas opens: a page, or a layout or component named with
           its kind so it is never taken for a page. It is also a page switcher, a closer way in than the toolbar's. */}
       <div className="panel-head">
-        <LayersSubject subject={subject} menu={menu} />
+        <LayersSubject
+          subject={subject}
+          language={defOwner || (layout && templateMode) ? undefined : pageContentLanguage(st.site, page)}
+          menu={menu}
+        />
         {/* Opening and closing branches is the viewer's own, so a project that cannot be changed offers it too. */}
         {!outline && layerOptions.length > 0 && (
           <Tooltip side="right" label="Layers options">

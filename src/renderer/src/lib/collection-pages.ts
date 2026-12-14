@@ -1,6 +1,7 @@
 /** The listing pages a collection adds to the site. These are destinations, never page documents or part of pageOrder. */
 import { linkIndexes } from './link-indexes';
 import { collectionLanguage } from '@shared/languages';
+import { contentLanguage } from './content-language';
 import type { LinkValue, ProjectState } from '@shared/types';
 import { menuItems } from '@engine/header-order';
 import { headerMenu, headerMenuRoom } from '@engine/tree';
@@ -67,7 +68,9 @@ export function collectionPageMenuItems(
       id: page.id,
       label: page.title,
       checked: page.collectionId === checked,
+      labelLanguage: contentLanguage(state.site, page.language),
       hint: page.route,
+      hintDir: 'ltr' as const,
       onSelect: () => void open(page.collectionId)
     }))
   ];
