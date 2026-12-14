@@ -753,6 +753,78 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     }
   });
 
+  it('says a canceled request is canceled, and a new one is waiting again, under the same name (#5822)', async () => {
+    const s = await scene();
+    const said = () => s.tab.textContent('#announce');
+    try {
+      for (let round = 0; round < 2; round++) {
+        await ask(s, 'Imani Jacobs');
+        await s.tab.waitForSelector('[data-phase="pending"]');
+        await expect.poll(said).toContain('Waiting for the host. You asked to join as Imani Jacobs.');
+        // From the keyboard, which the guard against a double tap landing on Cancel never holds back.
+        await s.tab.press('#screen-cancel', 'Enter');
+        const roster = await s.host.next('room:roster');
+        expect(roster.participants.filter((p) => p.status === 'pending')).toEqual([]);
+        await s.tab.waitForSelector('[data-phase="name"]');
+        await expect.poll(said).toContain('Your request to join was canceled.');
+        expect(await said()).not.toContain('Waiting');
+        expect(await s.tab.evaluate(`document.activeElement?.id`)).toBe('name');
+        // Nothing comes back to say the guest is still waiting; the wait also outlasts the guard against a double tap
+        // landing on Ask to join, so the next round's click asks.
+        await wait(800);
+        expect(await said()).toBe('Your request to join was canceled. You can ask to join again.');
+      }
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('drops what it last said in the room when the session ends, a note sent included (#5822)', async () => {
+    const s = await scene({ projectName: 'Signal Hill Design Office' });
+    const said = () => s.tab.textContent('#announce');
+    try {
+      const guestId = await ask(s);
+      await admit(s, guestId);
+      await expect.poll(said).toContain('Live: you’re watching Signal Hill Design Office');
+      s.host.send('host-to-relay', { type: 'room:end' });
+      await s.tab.waitForSelector('[data-phase="ended"]');
+      await expect.poll(() => s.tab.textContent('#screen-title')).toBe('The host ended the session');
+      // The end screen's heading takes focus; the reason that renames it in place is said, and nothing left over says
+      // the guest is still watching.
+      expect(await s.tab.evaluate(`document.activeElement?.id`)).toBe('screen-title');
+      await expect.poll(said).toBe('The host ended the session');
+    } finally {
+      await s.done();
+    }
+
+    const t = await scene();
+    const tSaid = () => t.tab.textContent('#announce');
+    try {
+      const guestId = await ask(t);
+      await admit(t, guestId);
+      const list = await t.host.next('rpc:request');
+      const answer = (requestId: string, method: 'notes.list' | 'notes.add', result: unknown) =>
+        t.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method, ok: true, result });
+      answer(list.requestId, 'notes.list', { notes: [], guestNotes: true });
+      await t.tab.click('#notes-button');
+      const opened = await t.host.next('rpc:request');
+      answer(opened.requestId, 'notes.list', { notes: [], guestNotes: true });
+      await poll(async () => !!(await t.tab.textContent('#note-where'))?.includes('(Home)'), 'the note for the page shown');
+      await t.tab.fill('#note-text', 'Bigger logo');
+      await t.tab.click('#note-send');
+      const add = await t.host.next('rpc:request');
+      expect(add.method).toBe('notes.add');
+      answer(add.requestId, 'notes.add', { note: { id: 'n1' } });
+      await expect.poll(tSaid).toContain('Note sent to the host.');
+      t.host.send('host-to-relay', { type: 'room:end' });
+      await t.tab.waitForSelector('[data-phase="ended"]');
+      await expect.poll(() => t.tab.textContent('#screen-title')).toBe('The host ended the session');
+      await expect.poll(tSaid).toBe('The host ended the session');
+    } finally {
+      await t.done();
+    }
+  });
+
   it('points at what the guest clicks, for the host alone, without the click doing anything else, and stops on Escape (#768)', async () => {
     // The editor's preview marks each element with where it is in the project (src/generator, idAttrs).
     const marked = `<!doctype html><html><head><title>Home</title></head><body style="margin:0"><h1>Home</h1><div style="height:1200px"></div><section data-so-ctx="page:pg_home|n_card" data-so-node="n_title" data-so-items="it%2C1,it_2"><a id="go" href="/about/" style="display:block;height:40px">About</a></section><div style="height:1200px"></div></body></html>`;
