@@ -379,11 +379,13 @@ function inline(nodes: Node[]): string {
 
 /** The bold and code text under a block, each as it reads: the labels and file names an article names. */
 function setApart(n: Node): string[] {
+  // A bold label as a whole, and any code inside it on its own: **the `ID` field** names `ID` too.
   if (n.type === 'strong')
     return [
       inline(n.children ?? [])
         .replace(/\s+/g, ' ')
-        .trim()
+        .trim(),
+      ...(n.children ?? []).flatMap(setApart)
     ];
   if (n.type === 'inlineCode') return [String(n.value).replace(/\s+/g, ' ').trim()];
   return (n.children ?? []).flatMap(setApart);

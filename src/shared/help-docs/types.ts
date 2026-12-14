@@ -23,7 +23,10 @@ export interface HelpCatalogueEntry {
   anchor: string | null;
 }
 
-/** Each locale's own words. English has every article and section; another locale has only what it translates. */
+/**
+ * Each locale's own words. English has every article and section; another locale has only what it translates. Like the
+ * catalogue and the index, it is read-only once compiled: the reader keeps lookups of it.
+ */
 export interface HelpContent {
   locales: HelpLocaleContent[];
 }
@@ -63,6 +66,13 @@ export interface HelpKeywordIndex {
   terms: string[];
   /** For the term at the same position, `[doc, weight, doc, weight, …]` in document order. */
   postings: number[][];
+  /**
+   * English words as written whose term is their stem (`publishing` for `publish`), in code-unit order, so a
+   * misspelling of the word as written (`publishign`) still finds the stem.
+   */
+  forms: string[];
+  /** For the form at the same position, the position of its stem in `terms`. */
+  formTerms: number[];
   /** Whole labels (headings, titles, aliases, UI terms) as `helpLabelKey` reads them, in code-unit order. */
   labels: string[];
   /** For the label at the same position, the documents that carry it, in document order. */

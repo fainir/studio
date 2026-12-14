@@ -85,7 +85,9 @@ describe('compiling Help', () => {
   });
 
   it('compiles the same files to the same bytes, whatever their order or names', () => {
-    const again = compile([...FILES].reverse().map((f) => ({ ...f, path: f.path.replace(/\/([^/]+)\.md$/, '/renamed-$1.md') })));
+    // Reversed, and renamed so file names sort in another order again.
+    const names = ['m', 'b', 'z', 'a', 'q', 'c', 'k'];
+    const again = compile([...FILES].reverse().map((f, i) => ({ ...f, path: f.path.replace(/[^/]+\.md$/, `${names[i]}.md`) })));
     expect(JSON.stringify(again)).toBe(JSON.stringify(BUNDLE));
     expect(JSON.parse(JSON.stringify(BUNDLE))).toEqual(BUNDLE);
   });
@@ -114,6 +116,9 @@ describe('compiling Help', () => {
 
     // An index left over from before the deletion never points one of its old sections at another.
     expect(searchHelp({ ...without, index: BUNDLE.index }, { text: 'separately', locale: 'en' })).toEqual([]);
+    // Nor does a catalogue that no longer lists a section the index and content still have.
+    const catalogue = { sections: BUNDLE.catalogue.sections.filter((s) => s.ref !== 'history.versions#branch') };
+    expect(searchHelp({ ...BUNDLE, catalogue }, { text: 'separately', locale: 'en' })).toEqual([]);
   });
 
   it('drops the words of a heading once it is reworded, keeping its reference', () => {
@@ -125,6 +130,9 @@ describe('compiling Help', () => {
     expect(refs('corners', 'en', reworded)).toEqual(['media.pictures#crop']); // its text is unchanged
     expect(refs('trim')).toEqual([]);
     expect(refs('trim', 'en', reworded)).toEqual(['media.pictures#crop']);
+    // `crop` is left only in its running text.
+    const score = (bundle: HelpBundle) => searchHelp(bundle, { text: 'crop', locale: 'en' })[0].score;
+    expect(score(reworded)).toBeLessThan(score(BUNDLE));
     expect(readHelpSection(reworded.content, 'media.pictures#crop', 'en')).toMatchObject({
       status: 'ok',
       section: { heading: 'Trim an image' }
@@ -153,8 +161,10 @@ describe('reading a Help section', () => {
       }
     });
     if (read.status !== 'ok') throw new Error('unreachable');
-    expect(read.section.markdown).toMatch(/^Import adds to what is there/);
-    expect(read.section.text).toMatch(/^Import adds to what is there/);
+    const source = readHelpCorpus(FILES).locales.get('en')!.get('importing.wordpress')!.sections[2];
+    expect(read.section.markdown).toBe(source.markdown);
+    expect(read.section.text).toBe(source.text);
+    expect(read.section.markdown).toMatch(/^Import adds to what is there[\s\S]*### Before you start[\s\S]*nothing is duplicated\.$/);
     expect(readHelpSection(BUNDLE.content, 'importing.wordpress', 'en')).toMatchObject({
       status: 'ok',
       section: { ref: 'importing.wordpress', anchor: null, heading: 'Import a WordPress site' }
@@ -179,7 +189,21 @@ describe('reading a Help section', () => {
   it("reads a translated section in the locale's words and falls back to English for the rest, under the translated title", () => {
     expect(readHelpSection(BUNDLE.content, 'importing.wordpress#existing-project', 'ar')).toMatchObject({
       status: 'ok',
-      section: { heading: 'الاستيراد إلى هذا المشروع', articleTitle: 'استيراد موقع ووردبريس', locale: 'ar', anchor: 'existing-project' }
+      section: {
+        heading: 'الاستيراد إلى هذا المشروع',
+        articleTitle: 'استيراد موقع ووردبريس',
+        locale: 'ar',
+        anchor: 'existing-project',
+        markdown: 'يضيف الاستيراد إلى ما هو موجود.',
+        text: 'يضيف الاستيراد إلى ما هو موجود.',
+        // The translation names no destinations: the editor actions are Studio's, so they are English's.
+        destinations: ['import.wordpress', 'history.versions']
+      }
+    });
+    // A whole-article reference opens at the opening, read in English where the locale has not translated it.
+    expect(readHelpSection(BUNDLE.content, 'importing.wordpress', 'zh-CN')).toMatchObject({
+      status: 'ok',
+      section: { ref: 'importing.wordpress', anchor: null, locale: 'en', articleTitle: '导入 WordPress 网站' }
     });
     expect(readHelpSection(BUNDLE.content, 'importing.wordpress#new-project', 'ar')).toMatchObject({
       status: 'ok',
@@ -309,6 +333,8 @@ describe('searching Help', () => {
     ]);
     expect(refs('导入项目', 'zh-CN')).toEqual(['importing.wordpress#existing-project']);
     expect(refs('导出', 'zh-CN')).toEqual([]);
+    // Every pair of a run must be there, not just the first.
+    expect(refs('导入网页', 'zh-CN')).toEqual([]);
   });
 
   it('breaks ties by reading order and cuts at ten the same way every time', () => {
@@ -324,6 +350,66 @@ describe('searching Help', () => {
     expect(new Set(first.map((h) => h.score)).size).toBe(1);
     expect(searchHelp(bundle, { text: 'gadget', locale: 'en' })).toEqual(first);
     expect(searchHelp(compile([{ path: 'en/other-name.md', source: many }]), { text: 'gadget', locale: 'en' })).toEqual(first);
+  });
+});
+
+describe('searching Help at its edges', () => {
+  /** Refs found for `text` in a one-article corpus with these sections. */
+  const find = (body: string, text: string, limit?: number) =>
+    searchHelp(compile([{ path: 'en/edge.md', source: doc({ id: 'edge', title: 'Edge cases', summary: 'Edges.' }, body) }]), {
+      text,
+      locale: 'en',
+      limit
+    }).map((h) => h.ref);
+
+  it('compares a whole label as written, so Save is not Saved', () => {
+    expect(find('## Saved copies {#saved}\n\nOld copies stay.\n\n## Save {#save}\n\nKeep your changes.', 'Save')).toEqual([
+      'edge#save',
+      'edge#saved'
+    ]);
+  });
+
+  it('finds a label that is only a stopword or a short word, and code inside bold on its own', () => {
+    const body = 'Type **in** for inches.\n\n## Fields {#fields}\n\nFill in **the `ID` field** first.';
+    expect(find(body, 'in')).toEqual(['edge']);
+    expect(find(body, 'ID')).toEqual(['edge#fields']);
+  });
+
+  it('keeps every part of a joined word, so in-app is not just app', () => {
+    expect(find('Buy **in-app** extras.\n\n## Menus {#menus}\n\nThe app menu.', 'in-app')).toEqual(['edge']);
+  });
+
+  it('finds an extension at the end of a longer file name, and an extension by its stemmed word', () => {
+    expect(find('Upload `backup.sql.gz` here.', '.sql.gz')).toEqual(['edge']);
+    expect(find('Upload `backup.sql.gz` here.', '.gz')).toEqual(['edge']);
+    expect(find('Each `.svelte` component.\n\n## Frameworks {#frameworks}\n\nSvelte is the framework.', 'svelte')).toEqual([
+      'edge',
+      'edge#frameworks'
+    ]);
+  });
+
+  it('keeps a stem of three letters whole', () => {
+    expect(find('Adding a block is quick.', 'add')).toEqual(['edge']);
+    expect(find('It was added.', 'add')).toEqual(['edge']);
+  });
+
+  it('finds a misspelling of an inflected word, and never guesses from a short stem', () => {
+    expect(find('Publishing comes later.', 'publishign')).toEqual(['edge']);
+    expect(find('Fix it first.', 'files')).toEqual([]);
+    // Two forms of one word count once, whichever comes first.
+    expect(find('Ask the publisher.', 'publish published')).toEqual(['edge']);
+    expect(find('Ask the publisher.', 'published publish')).toEqual(['edge']);
+  });
+
+  it('reads a CJK run that starts outside the Basic Multilingual Plane', () => {
+    expect(find('去𠮷野家吃饭。', '野家')).toEqual(['edge']);
+    expect(find('去𠮷野家吃饭。', '𠮷野')).toEqual(['edge']);
+  });
+
+  it('never returns more than ten, whatever limit it is given', () => {
+    const body = Array.from({ length: 12 }, (_, i) => `## Topic ${i} {#topic-${i}}\n\nThe gadget panel.`).join('\n\n');
+    for (const limit of [Number.NaN, Infinity, 50, -1, 2.5])
+      expect(find(body, 'gadget', limit).length, String(limit)).toBe(limit === 2.5 ? 2 : limit === -1 ? 1 : 10);
   });
 });
 
@@ -350,6 +436,8 @@ describe('Help search words', () => {
     expect(withinOneEdit('wordpresx', 'wordpress')).toBe(true);
     expect(withinOneEdit('wpress', 'wordpress')).toBe(false);
     expect(withinOneEdit('wrodpres', 'wordpress')).toBe(false);
+    expect(withinOneEdit('wordpresss', 'wordpress')).toBe(true);
+    expect(withinOneEdit('wordpressxx', 'wordpress')).toBe(false);
   });
 
   it('cuts a long excerpt at a word, within its bound', () => {
@@ -358,6 +446,10 @@ describe('Help search words', () => {
     expect([...cut].length).toBeLessThanOrEqual(200);
     expect(cut).toMatch(/word…$/);
     expect([...excerpt('导'.repeat(300))].length).toBe(200);
+    // Characters outside the Basic Multilingual Plane are never split in half.
+    const astral = excerpt('𠮷'.repeat(300));
+    expect([...astral].length).toBe(200);
+    expect(astral).toBe('𠮷'.repeat(199) + '…');
     expect(excerpt('Line one.\nLine two.')).toBe('Line one. Line two.');
   });
 });

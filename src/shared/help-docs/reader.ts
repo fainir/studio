@@ -60,7 +60,8 @@ export function readHelpSection(content: HelpContent, ref: string, locale: Edito
       locale: own ? locale : BASE,
       markdown: section.markdown,
       text: section.text,
-      destinations: section.destinations
+      // What a section links to in the editor is Studio's, not the translation's, so it is always the English one.
+      destinations: base.destinations
     }
   };
 }

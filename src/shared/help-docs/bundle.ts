@@ -28,9 +28,11 @@ export function compileHelp(corpus: HelpCorpus): HelpBundle {
   const docs: HelpKeywordIndex['docs'] = [];
   const postings = new Map<string, Map<number, number>>();
   const labels = new Map<string, Set<number>>();
+  const forms = new Map<string, string>();
 
   const post = (doc: number, text: string, weight: number) => {
     for (const token of tokenizeHelpText(text)) {
+      if (token.kind === 'word' && token.raw !== token.term) forms.set(token.raw, token.term);
       for (const term of indexTermsOf(token)) {
         const docsOf = postings.get(term) ?? new Map<number, number>();
         postings.set(term, docsOf);
@@ -92,10 +94,14 @@ export function compileHelp(corpus: HelpCorpus): HelpBundle {
 
   const terms = [...postings.keys()].sort(compare);
   const labelKeys = [...labels.keys()].sort(compare);
+  const formKeys = [...forms.keys()].sort(compare);
+  const termAt = new Map(terms.map((t, i) => [t, i]));
   const index: HelpKeywordIndex = {
     docs,
     terms,
     postings: terms.map((t) => [...postings.get(t)!].sort(([a], [b]) => a - b).flatMap(([doc, weight]) => [doc, weight])),
+    forms: formKeys,
+    formTerms: formKeys.map((f) => termAt.get(forms.get(f)!)!),
     labels: labelKeys,
     labelDocs: labelKeys.map((k) => [...labels.get(k)!].sort((a, b) => a - b))
   };

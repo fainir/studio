@@ -106,6 +106,14 @@ describe('a Help article', () => {
     }
   });
 
+  it('sets apart bold labels, and code on its own even inside bold', () => {
+    expect(parseHelpArticle(FILE, article('Fill in **the `ID` field**, then `.wpress`.')).article!.sections[0].terms).toEqual([
+      'the ID field',
+      'ID',
+      '.wpress'
+    ]);
+  });
+
   it('reads the same with a byte order mark and Windows line endings', () => {
     const windows = parseHelpArticle(FILE, '﻿' + WORDPRESS.replace(/\n/g, '\r\n'));
     expect(windows.problems).toEqual([]);

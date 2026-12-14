@@ -74,8 +74,11 @@ export function stemHelpWord(word: string): string {
   return w;
 }
 
-/** `running` loses one of its doubled consonants; `install`, `press` and `buzz` keep theirs. */
-const undouble = (w: string) => (/([b-df-hj-km-np-rtv-z])\1$/.test(w) && !/(?:ll|ss|zz)$/.test(w) ? w.slice(0, -1) : w);
+/**
+ * `running` loses one of its doubled consonants; `install`, `press` and `buzz` keep theirs, and so does a stem that would
+ * be left shorter than three letters (`adding` is `add`, as `add` is).
+ */
+const undouble = (w: string) => (w.length > 3 && /([b-df-hj-km-np-rtv-z])\1$/.test(w) && !/(?:ll|ss|zz)$/.test(w) ? w.slice(0, -1) : w);
 
 /** Overlapping character pairs of a run of CJK text, or the character alone. */
 function bigrams(run: string): string[] {
@@ -89,19 +92,30 @@ function bigrams(run: string): string[] {
 /** The plain-word term of a part: stemmed English, anything else as written. */
 const termOf = (part: string) => stemHelpWord(part);
 
-/** The terms a token is indexed under: its own and its parts', or for CJK only its character pairs. */
-export const indexTermsOf = (token: HelpToken): string[] =>
-  token.kind === 'cjk' ? token.parts : token.kind === 'word' ? [token.term] : [token.term, ...token.parts];
+/**
+ * The terms a token is indexed under: its own and its parts', or for CJK only its character pairs. A dotted name is
+ * also indexed by each extension it ends with, so `backup.sql.gz` is found by `.sql.gz` and `.gz`.
+ */
+export function indexTermsOf(token: HelpToken): string[] {
+  if (token.kind === 'cjk') return token.parts;
+  if (token.kind === 'word') return [token.term];
+  const extensions: string[] = [];
+  for (let at = token.term.indexOf('.', 1); at > 0; at = token.term.indexOf('.', at + 1)) extensions.push(token.term.slice(at));
+  return [token.term, ...extensions, ...token.parts];
+}
 
-/** A label (a heading, title, alias or UI term) or a whole query as one comparable key: its terms, stopwords kept. */
+/**
+ * A label (a heading, title, alias or UI term) or a whole query as one comparable key: its words as written, case and
+ * accents aside, stopwords kept and nothing stemmed, so `Save` is not `Saved`.
+ */
 export const helpLabelKey = (text: string): string =>
   tokenizeHelpText(text, true)
-    .map((t) => t.term)
+    .map((t) => t.raw)
     .join(' ');
 
 /**
- * The words of `text` in order, each as the term it is found by. Stopwords are left out unless `keepStopwords` is set
- * (the index of a heading or title keeps every word, so an exact title can still be matched as a whole elsewhere).
+ * The words of `text` in order, each as the term it is found by. Plain stopwords are left out unless `keepStopwords`
+ * is set, as it is for comparing a whole label.
  */
 export function tokenizeHelpText(text: string, keepStopwords = false): HelpToken[] {
   const out: HelpToken[] = [];
@@ -109,18 +123,20 @@ export function tokenizeHelpText(text: string, keepStopwords = false): HelpToken
   const spaced = normalizeHelpText(text).replace(CJK_RUN, ' $& ');
   for (const match of spaced.matchAll(WORD)) {
     const word = match[0];
-    if (CJK.test(word[word.startsWith('.') ? 1 : 0] ?? '')) {
+    // CJK runs were spaced apart above, so a word with any CJK in it is all CJK.
+    if (CJK.test(word)) {
       const run = word.replace(/^\./, '');
       out.push({ kind: 'cjk', term: run, raw: run, parts: bigrams(run) });
       continue;
     }
     const pieces = word.split(/[._-]/).filter(Boolean);
     if (word.startsWith('.')) {
-      out.push({ kind: 'extension', term: word, raw: word, parts: pieces });
+      out.push({ kind: 'extension', term: word, raw: word, parts: pieces.map(termOf) });
       continue;
     }
     if (pieces.length > 1) {
-      out.push({ kind: 'joined', term: word, raw: word, parts: pieces.filter((p) => keepStopwords || !STOPWORDS.has(p)).map(termOf) });
+      // Every part counts, stopwords too: `in-app` is not just `app`.
+      out.push({ kind: 'joined', term: word, raw: word, parts: pieces.map(termOf) });
       continue;
     }
     if (!keepStopwords && STOPWORDS.has(word)) continue;

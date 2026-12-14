@@ -31,6 +31,9 @@ const SPLIT = 0.75;
 /** The shortest word a misspelling is looked for. */
 const FUZZY_MIN = 5;
 
+/** A word of the query, with each form it was written in. */
+type Unit = HelpToken & { raws: string[] };
+
 interface Prepared {
   terms: Map<string, number>;
   labels: Map<string, number>;
@@ -49,13 +52,19 @@ function prepare(index: HelpKeywordIndex): Prepared {
 /** Up to `limit` (at most ten) distinct sections for `query`, best first; none for a query with no words to match. */
 export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSearchHit[] {
   const { catalogue, content, index } = bundle;
-  const limit = Math.max(1, Math.min(HELP_SEARCH_LIMIT, Math.floor(query.limit ?? HELP_SEARCH_LIMIT)));
-  const seen = new Set<string>();
-  const units = tokenizeHelpText(query.text).filter((t) => {
-    const key = `${t.kind}:${t.term}`;
-    return !seen.has(key) && seen.add(key);
-  });
-  if (!units.length) return [];
+  const asked = Number.isFinite(query.limit) ? Math.floor(query.limit!) : HELP_SEARCH_LIMIT;
+  const limit = Math.max(1, Math.min(HELP_SEARCH_LIMIT, asked));
+  // A word written twice, or in two forms with one stem (`publish published`), is one unit that remembers each form.
+  const byTerm = new Map<string, Unit>();
+  for (const token of tokenizeHelpText(query.text)) {
+    const key = `${token.kind}:${token.term}`;
+    const unit = byTerm.get(key);
+    if (!unit) byTerm.set(key, { ...token, raws: [token.raw] });
+    else if (!unit.raws.includes(token.raw)) unit.raws.push(token.raw);
+  }
+  const units = [...byTerm.values()];
+  const key = helpLabelKey(query.text);
+  if (!units.length && !key) return [];
 
   const { terms, labels } = prepare(index);
   const order = new Map(catalogue.sections.map((s, i) => [s.ref, i]));
@@ -88,7 +97,7 @@ export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSear
     return out;
   };
 
-  const unitScores = (unit: HelpToken): Map<number, number> => {
+  const unitScores = (unit: Unit): Map<number, number> => {
     if (unit.kind === 'cjk') return all(unit.parts);
     const exact = scored(unit.term);
     if (unit.kind === 'extension') return exact;
@@ -96,11 +105,17 @@ export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSear
       for (const [doc, score] of all(unit.parts)) if (!exact.has(doc)) exact.set(doc, score * SPLIT);
       return exact;
     }
-    if (terms.has(unit.term) || unit.raw.length < FUZZY_MIN || !/^[a-z]+$/.test(unit.raw)) return exact;
-    for (const near of index.terms) {
-      if (!/^[a-z]+$/.test(near) || !(withinOneEdit(unit.raw, near) || withinOneEdit(unit.term, near))) continue;
-      for (const [doc, score] of scored(near)) exact.set(doc, Math.max(exact.get(doc) ?? 0, score * FUZZY));
-    }
+    if (terms.has(unit.term)) return exact;
+    // Each form long enough to guess at: the words as written, and their stem.
+    const tries = [...unit.raws, unit.term].filter((w) => w.length >= FUZZY_MIN && /^[a-z]+$/.test(w));
+    if (!tries.length) return exact;
+    const near = (word: string) => /^[a-z]+$/.test(word) && tries.some((t) => withinOneEdit(t, word));
+    const found = new Set<string>();
+    for (const term of index.terms) if (near(term)) found.add(term);
+    index.forms.forEach((form, i) => {
+      if (near(form)) found.add(index.terms[index.formTerms[i]]);
+    });
+    for (const term of found) for (const [doc, score] of scored(term)) exact.set(doc, Math.max(exact.get(doc) ?? 0, score * FUZZY));
     return exact;
   };
 
@@ -113,7 +128,7 @@ export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSear
     }
   }
   const whole = new Set<number>();
-  const label = labels.get(helpLabelKey(query.text));
+  const label = labels.get(key);
   if (label !== undefined) for (const doc of index.labelDocs[label]) if (eligible(doc)) whole.add(doc);
 
   // A word of one or two letters on its own matches too much running text: only a label that is exactly it counts.
