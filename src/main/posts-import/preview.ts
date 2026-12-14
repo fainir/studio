@@ -119,9 +119,17 @@ const archiveRedirects = (plan: PostImportPlan) => {
     ],
     ...(plan.feedRedirect && !plan.feedRedirect.lost ? { feed: plan.feedRedirect.from } : {}),
     ...unknownArchives(plan),
-    ...(unverified.length ? { unverified } : {})
+    ...(unverified.length ? { unverified } : {}),
+    ...numberedPages(plan, known)
   };
 };
+
+/** The later pages of the old archives among those kept (#6286), with how many posts a page listed there and here. */
+function numberedPages(plan: PostImportPlan, kept: Array<{ from: string }>): Pick<PostImportArchiveRedirects, 'numbered'> {
+  const addresses = kept.filter((r) => plan.archiveSources[addressKey(r.from)]?.numbered).length;
+  const sizes = plan.archivePageSizes;
+  return addresses && sizes ? { numbered: { addresses, ...sizes } } : {};
+}
 
 /**
  * The groupings of a WordPress site's own taxonomies whose terms' old archive addresses aren't known (#6153), each with

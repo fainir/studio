@@ -4016,6 +4016,13 @@ export interface PostImportArchiveRedirects {
    * none is known to be one of the old site's addresses. Absent for none.
    */
   unverified?: Array<{ grouping: 'categories' | 'tags'; folder: string; addresses: number }>;
+  /**
+   * The later pages of the old site's posts page and archives (`/latest/page/3/`, #6286) among those kept: how many, and
+   * how many posts a page listed there (`there`, absent when an export doesn't say) and lists here (`here`). Each goes
+   * to the page here that lists the post it listed first, or with `there` unknown to the page of its own number, and
+   * never to a page the archive here doesn't have. Absent for none.
+   */
+  numbered?: { addresses: number; there?: number; here: number };
 }
 
 /**

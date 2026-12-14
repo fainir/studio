@@ -217,6 +217,8 @@ export const WORDPRESS_OPTIONS: ReadonlySet<string> = new Set([
   'elementor_active_kit',
   'elementor_experiment-additional_custom_breakpoints',
   'page_for_posts',
+  // How many posts each page of the posts page and archives listed (#6286).
+  'posts_per_page',
   'site_icon',
   'upload_path',
   'upload_url_path',

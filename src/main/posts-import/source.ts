@@ -645,6 +645,11 @@ export interface ParsedSource {
    * have no address of their own to keep.
    */
   wordpressFolders?: WordPressFolders | null;
+  /**
+   * How many posts each page of a WordPress site's posts page and archives listed (#6286), from a source that keeps its
+   * settings (a database), 0 when it listed every post on one page: absent for an export, which doesn't say.
+   */
+  postsPerPage?: number;
   /** Each WordPress category under another, by its slug: its address under the category folder, its parents' slugs first (`essen/kuchen`). */
   categoryPaths?: Record<string, string>;
   /**

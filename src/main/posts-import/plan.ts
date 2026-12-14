@@ -43,6 +43,7 @@ export { postImportTargetProblem } from '@shared/collections';
 import {
   POSTS_COLLECTION_ID,
   archiveFolders,
+  archivePageSize,
   groupingFolder,
   pagesPrefix,
   archiveRouteOwner,
@@ -720,8 +721,16 @@ export interface PostImportPlan {
       life?: string;
       /** Its address is in a folder guessed for this grouping (archiveGuessed): not known to be the old site's. */
       unverified?: 'categories' | 'tags';
+      /** It is a later page of an old archive (`…/page/2/`, #6286), sent to the page here that lists its first post. */
+      numbered?: true;
     }
   >;
+  /**
+   * How many posts a page listed on the old site (`there`, absent when the source doesn't say, as an export doesn't) and
+   * how many a page lists here (`here`), when the import keeps an old archive's later pages (#6286): the review says how
+   * they are matched.
+   */
+  archivePageSizes?: { there?: number; here: number };
   /** The posts that bring each lost address's term, by its spelling as the old site had it, kept apart from `archiveSources`: a
    *  lost address is the old site's spelling, a kept one the website's route, and the two can read alike. */
   archiveLostSources: Record<string, string[]>;
@@ -3355,6 +3364,7 @@ export function planPostImport(
   const archiveGuessed: NonNullable<PostImportPlan['archiveGuessed']> = [];
   const archiveAsides: NonNullable<PostImportPlan['archiveAsides']> = [];
   const archiveSources: PostImportPlan['archiveSources'] = {};
+  let archivePageSizes: PostImportPlan['archivePageSizes'];
   const archiveLife: PostImportPlan['archiveLife'] = {};
   const archiveLostSources: PostImportPlan['archiveLostSources'] = {};
   const archiveTermsLive: PostImportPlan['archiveTermsLive'] = { skip: [], update: [] };
@@ -3472,6 +3482,7 @@ export function planPostImport(
     // An author's old address is brought by the posts that credit their profile once imported (#4339): one whose post
     // already here keeps another byline brings none.
     const plannedByKey = new Map(posts.map((p) => [p.key, p]));
+    const sourceByKey = new Map(source.posts.map((sp) => [sp.key, sp]));
     const crediting = (keys: string[], authorId: string) =>
       keys.filter((key) => plannedByKey.has(key) && creditedTo(plannedByKey.get(key)!).includes(authorId));
     // Each author the posts are by, by the slug their archive's address spells, with the posts that bring them and the
@@ -3630,6 +3641,7 @@ export function planPostImport(
         const end = endOf(was);
         if (typeof end.to === 'string' && splitRedirectTarget(end.to).path === to) {
           see('existing');
+          keepLaterPages();
           return null;
         }
         // An author's archive in another collection, which an import into that one sent it to (#4339): it stays there.
@@ -3676,20 +3688,87 @@ export function planPostImport(
       sent.set(asked, to);
       if (own) ownArchives.add(k);
       see('redirect');
-      const waits = (live: boolean) => (live ? {} : { pending: true as const });
-      archiveRedirects.push({
-        from,
-        to,
-        ...(tax ? waits(liveSkipping(tax, term.id)) : author ? waits(authorLiveSkipping(author)) : {})
-      });
-      archiveSources[k] = {
-        keys: author ? crediting(term.keys, author) : term.keys,
-        ...(tax ? { life: `${tax}\n${term.id}` } : author ? { life: `@author\n${author}` } : {}),
-        ...((tax ? !liveUpdating(tax, term.id) : author ? !authorLiveUpdating(author) : false) ? { updatePending: true as const } : {}),
-        ...(author ? { authorId: author } : {}),
-        ...(unverified && (tax === 'categories' || tax === 'tags') ? { unverified: tax } : {})
-      };
+      archiveRedirects.push({ from, to, ...waiting() });
+      archiveSources[k] = sourceOf(term.keys);
+      keepLaterPages();
       return to;
+
+      /** Whether the archive it goes to waits for a published post, as the posts already here are skipped. */
+      function waiting(): { pending?: true } {
+        const live = tax ? liveSkipping(tax, term.id) : author ? authorLiveSkipping(author) : true;
+        return live ? {} : { pending: true };
+      }
+      /** What brings it and what has its archive there (archiveSources), for the posts of `keys`. */
+      function sourceOf(keys: string[]): PostImportPlan['archiveSources'][string] {
+        return {
+          keys: author ? crediting(keys, author) : keys,
+          ...(tax ? { life: `${tax}\n${term.id}` } : author ? { life: `@author\n${author}` } : {}),
+          ...((tax ? !liveUpdating(tax, term.id) : author ? !authorLiveUpdating(author) : false) ? { updatePending: true as const } : {}),
+          ...(author ? { authorId: author } : {}),
+          ...(unverified && (tax === 'categories' || tax === 'tags') ? { unverified: tax } : {})
+        };
+      }
+      /**
+       * The later pages of the old archive (`…/page/2/` on, #6286), now that its first page goes to `to`: each to the page
+       * here that lists the post it listed first, as both list the posts newest first, while this archive has that page.
+       * WordPress's page size is its Reading setting (`postsPerPage`); an export doesn't say it, so each goes to the page
+       * of its own number then, as many as this archive has. One of an author's old archive going to the collection's
+       * index has no later pages here, and one whose address anything else has, or that the import's budget can't take,
+       * is left out.
+       */
+      function keepLaterPages(): void {
+        // Only an archive with later pages of the same posts here: a term's, an author's own, or the index.
+        if (!tax && term.id !== '' && !author) return;
+        const series = (p: PlannedPost) => (tax ? listed(p, tax, term.id) : author ? creditedTo(p).includes(author) : true);
+        // The posts the archive lists here once the import is in: those published already, and each new published post.
+        const shown =
+          filed.filter((e) => (tax ? hasTerm(e, tax, term.id) : author ? entryAuthorIds(e).includes(author) : true)).length +
+          posts.filter((p) => !p.existing && !p.draft && series(p)).length;
+        const size = archivePageSize(existing?.settings);
+        const pagesHere = Math.ceil(shown / size);
+        // The posts the old archive listed: those the old site had published (with a password or without).
+        const keys = term.id === '' && !tax ? source.posts.map((sp) => sp.key) : term.keys;
+        const oldSize = source.postsPerPage;
+        const listedThere = keys.filter((key) => {
+          const sp = sourceByKey.get(key);
+          return !!sp && (!sp.draft || !!sp.wasLive);
+        }).length;
+        const pagesThere = oldSize === undefined ? pagesHere : oldSize === 0 ? 1 : Math.ceil(listedThere / oldSize);
+        const pageTo = (n: number) =>
+          author
+            ? authorArchiveRoute(route, profileSlug.get(author)!, n)
+            : archiveRoute(route, tax ? { taxonomy: tax, id: term.id } : undefined, n);
+        const row = archiveSeen[archiveSeen.length - 1];
+        for (let n = 2; n <= pagesThere; n++) {
+          const at = oldSize === undefined ? n : Math.floor(((n - 1) * oldSize) / size) + 1;
+          if (at > pagesHere) break;
+          if (redirects.size + aliases.size + archiveRedirects.length + parked >= MAX_IMPORT_REDIRECTS) break;
+          const later = `${from}page/${n}/`;
+          const key = lower(later);
+          const laterTo = pageTo(at);
+          if (
+            sent.has(key) ||
+            kept.has(key) ||
+            redirects.has(key) ||
+            Object.hasOwn(postAddresses, key) ||
+            pageRoutes.has(key) ||
+            pageRedirects.has(key) ||
+            aliases.has(key) ||
+            planned.has(key) ||
+            taken.has(key) ||
+            lower(laterTo) === key ||
+            redirectSourceProblem(later) ||
+            (underArchiveFolder(route, later, folders) && archivePathTail(route, key, folders) !== null) ||
+            archiveRouteOwner(state, later, collectionId)
+          )
+            continue;
+          sent.set(key, laterTo);
+          archiveRedirects.push({ from: later, to: laterTo, ...waiting() });
+          archiveSources[key] = { ...sourceOf(keys), numbered: true };
+          archiveSeen.push({ ...row, address: `${address}page/${n}/`, route: later, status: 'redirect', to: laterTo, keys });
+          archivePageSizes ??= { ...(oldSize !== undefined ? { there: oldSize } : {}), here: size };
+        }
+      }
     };
     // The page that listed its latest posts first (#4102), which the collection's index is here, there either way: its
     // address is never a term's. Kept with any post or page the import brings, however the posts already here are
@@ -4110,6 +4189,7 @@ export function planPostImport(
     ...(feedKept ? { feedKept } : {}),
     ...(archiveSeen.length ? { archiveSeen } : {}),
     archiveSources,
+    ...(archivePageSizes ? { archivePageSizes } : {}),
     archiveLife,
     ...(Object.keys(draftLinkNotes).length ? { draftLinkNotes } : {}),
     ...(Object.keys(draftPostLinkNotes).length ? { draftPostLinkNotes } : {}),
