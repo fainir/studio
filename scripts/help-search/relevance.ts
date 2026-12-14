@@ -94,7 +94,7 @@ export function parseQuestions(yaml: string, known: ReadonlySet<string>): Questi
 export function loadRelevanceSet(shippedDir = HELP_SOURCE_DIR, dir = RELEVANCE_DIR): RelevanceSet {
   const english = (root: string, as: string) =>
     readHelpSources(root)
-      .files.filter((f) => f.path.startsWith('en/'))
+      .filter((f) => f.path.startsWith('en/'))
       .map((f) => ({ path: f.path.replace('en/', as), source: f.source.replace(/\r\n/g, '\n') }));
   // The sample articles get a folder of their own, so one never shares a path with a shipped article or draft.
   const files = [...english(shippedDir, 'en/'), ...english(dir, 'en/relevance-samples/')];
