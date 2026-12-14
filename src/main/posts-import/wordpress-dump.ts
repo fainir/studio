@@ -99,7 +99,10 @@ const WORKING_OPTIONS = new Set([
   'woocommerce_permalinks',
   'rewrite_rules',
   'polylang',
-  'sticky_posts'
+  'sticky_posts',
+  'woocommerce_version',
+  'rank-math-options-titles',
+  'rank-math-options-general'
 ]);
 
 /**
@@ -118,6 +121,10 @@ const PRIMARY_CATEGORY_PLUGINS: ReadonlyArray<readonly [string, string, Wordpres
  */
 const ELEMENTOR_KIT_META = new Set(['_elementor_template_type', '_elementor_page_settings']);
 
+/** The meta keys Rank Math and Yoast mark a product's primary category in (#6180). */
+const RANK_MATH_PRIMARY_PRODUCT_CAT = 'rank_math_primary_product_cat';
+const YOAST_PRIMARY_PRODUCT_CAT = '_yoast_wpseo_primary_product_cat';
+
 /** The meta of an attachment the import reads: its file, its sizes, its description. Kept only for attachments. */
 const ATTACHMENT_META = new Set(['_wp_attached_file', '_wp_attachment_metadata', '_wp_attachment_image_alt']);
 
@@ -135,6 +142,8 @@ export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set([
   'footnotes',
   ...SEO_META_KEYS,
   ...PRIMARY_CATEGORY_PLUGINS.map(([, key]) => key),
+  RANK_MATH_PRIMARY_PRODUCT_CAT,
+  YOAST_PRIMARY_PRODUCT_CAT,
   ...ATTACHMENT_META,
   ...MENU_ITEM_META,
   ...EVENT_META_KEYS
@@ -633,6 +642,8 @@ function assemble(
   const terms: WordPressTerm[] = [];
   const filedAs = new Map<string, WordPressTerm>();
   const categoryParents = new Map<string, string>();
+  // WooCommerce's product categories by term ID, each with the ID of the one it is under (`0` for none).
+  const productCats = new Map<string, WordPressTerm & { parent: string }>();
   for (const [ttId, t] of kept.taxonomies) {
     const term = kept.terms.get(t.termId);
     if (!term || !t.taxonomy) continue;
@@ -647,6 +658,7 @@ function assemble(
     filedAs.set(ttId, entry);
     terms.push(entry);
     if (t.taxonomy === 'category') categoryParents.set(t.termId, t.parent);
+    if (t.taxonomy === 'product_cat') productCats.set(t.termId, { ...entry, parent: t.parent });
   }
   kept.terms.clear();
   kept.taxonomies.clear();
@@ -764,12 +776,29 @@ function assemble(
   });
   // An item whose address its language can't say, or an attachment under such an item, has none, never a guess.
   const unsure = (id: string) => !!translations.note && (strange.has(id) || (!translations.languages && languageOf.has(id)));
+  const titles = phpUnserialize(option('rank-math-options-titles'));
+  const general = phpUnserialize(option('rank-math-options-general'));
+  const rankMathGeneral: Record<string, unknown> = general && typeof general === 'object' && !Array.isArray(general) ? general : {};
+  const shopRules: ProductCategoryRules = {
+    cats: productCats,
+    version: option('woocommerce_version'),
+    // Rank Math addresses a product by its primary category only while its product type's primary taxonomy is set.
+    rankMath: !activePlugins.some((a) => a.startsWith('seo-by-rank-math/'))
+      ? 'inactive'
+      : titles && typeof titles === 'object' && !Array.isArray(titles)
+        ? phpTruthy(titles.pt_product_primary_taxonomy)
+          ? 'on'
+          : 'reorders'
+        : 'unknown',
+    yoast: activePlugins.some((a) => a.startsWith('wordpress-seo/') || a.startsWith('wpseo-woocommerce/')),
+    english: !option('WPLANG') || /^en(?:_|$)/i.test(option('WPLANG'))
+  };
   const links = new Permalinks(
     home,
     option('permalink_structure'),
     posts,
     typeBases(option('rewrite_rules')),
-    productBase && !productBase.includes('%') ? productBase : 'product',
+    productBase || 'product',
     option('show_on_front') === 'page' ? option('page_on_front') : '',
     (id) => {
       const filed = (kept.relationships.get(id) ?? []).flatMap((tt) => {
@@ -778,7 +807,21 @@ function assemble(
       });
       return categoryPath(filed, metas.get(id) ?? NO_META, primaryKeys, categories, categoryParents, option('default_category'));
     },
-    translations.languages
+    translations.languages,
+    (id) => {
+      const relations = kept.relationships.get(id) ?? [];
+      // A term it is filed under that the backup doesn't hold may be one of its categories.
+      if (relations.some((tt) => !filedAs.has(tt))) return { unsure: 'a category it is filed under is missing from the backup' };
+      const filed = relations.flatMap((tt) => {
+        const t = filedAs.get(tt);
+        return t?.taxonomy === 'product_cat' ? (productCats.get(t.id) ?? []) : [];
+      });
+      return productCategoryPath(filed, metas.get(id) ?? NO_META, shopRules);
+    },
+    // Rank Math can take the shop's base out of its products' addresses, in a way of its own.
+    shopRules.rankMath !== 'inactive' && rankMathGeneral.wc_remove_product_base === 'on'
+      ? 'Rank Math takes the shop’s base out of product addresses'
+      : ''
   );
 
   const items: WordPressItem[] = [];
@@ -812,6 +855,7 @@ function assemble(
       author: kept.users.has(author) ? author : '',
       link: unsure(id) || (type === 'attachment' && unsure(trimmed(p, 'post_parent'))) ? '' : links.of(p),
       ...(links.guessed.has(id) ? { guessed: links.guessed.get(id)! } : {}),
+      ...(links.unsure.has(id) ? { linkUnsure: links.unsure.get(id)! } : {}),
       terms: filed.length ? filed.map(({ taxonomy, slug, name }) => ({ taxonomy, slug, name })) : NO_TERMS,
       ...(type === 'post' && sticky.has(id) ? { sticky: true as const } : {}),
       meta,
@@ -932,6 +976,100 @@ function categoryPath(
     path.unshift(term.slug);
   }
   return path.join('/');
+}
+
+/** What decides the category a product's address names (#6180): see productCategoryPath. */
+interface ProductCategoryRules {
+  /** WooCommerce's product categories by term ID, each with the ID of the one it is under (`0` for none). */
+  cats: ReadonlyMap<string, WordPressTerm & { parent: string }>;
+  /** WooCommerce's version (`woocommerce_version`), empty when the backup names none. */
+  version: string;
+  /**
+   * Rank Math, which lists a product's primary category first while it is active (`reorders`), and names it in the
+   * product's address while its products' primary taxonomy is set (`on`): `unknown` when its settings are missing.
+   */
+  rankMath: 'inactive' | 'reorders' | 'on' | 'unknown';
+  /** Whether a Yoast plugin is active, which may name a product's primary category in its address. */
+  yoast: boolean;
+  /** Whether the site is in English, where WooCommerce calls a product in no category `uncategorized`. */
+  english: boolean;
+}
+
+/** A product's category path for its address, or why the backup can't tell it. */
+type ProductCategory = { path: string } | { unsure: string };
+
+/**
+ * The category a product's address names when WooCommerce's product base holds `%product_cat%`
+ * (`wc_product_post_type_link`): of the categories it is filed under, the one with the most categories above it, with
+ * those above it (`tableware/plates`). Before WooCommerce 10.5 it was the first by its parent's ID, highest first, then by
+ * its own ID. Rank Math names its primary one instead while that is set for products. A product in none names
+ * `uncategorized`.
+ *
+ * Unsure when the backup can't tell which: a category above one is missing or loops, two are equally deep (WordPress
+ * lists them in an order the backup can't tell, with only Rank Math's mark first), the two rules disagree on a site whose
+ * WooCommerce may follow either, an active SEO plugin marks another, or the site's language gives `uncategorized`
+ * another name.
+ */
+function productCategoryPath(
+  filed: ReadonlyArray<WordPressTerm & { parent: string }>,
+  meta: PostMeta,
+  rules: ProductCategoryRules
+): ProductCategory {
+  if (!filed.length)
+    return rules.english ? { path: 'uncategorized' } : { unsure: 'WooCommerce names a product in no category in the site’s language' };
+  const chains = new Map<string, string[]>();
+  for (const term of filed) {
+    const chain = [term.slug];
+    const seen = new Set([term.id]);
+    for (let parent = term.parent; parent !== '0' && parent !== '';) {
+      if (seen.has(parent)) return { unsure: 'its categories are each filed under the other' };
+      const above = rules.cats.get(parent);
+      if (!above) return { unsure: 'the backup is missing a parent of one of its categories' };
+      seen.add(parent);
+      chain.unshift(above.slug);
+      parent = above.parent;
+    }
+    chains.set(term.id, chain);
+  }
+  const depth = (t: WordPressTerm) => chains.get(t.id)!.length;
+  const marked = (key: string) => {
+    const id = meta.get(key)?.trim();
+    return id ? filed.find((t) => t.id === id) : undefined;
+  };
+  // As `get_the_terms` lists them, Rank Math's primary one first. The rest come in the shop's own order of its
+  // categories, or by name, depending on the term cache: the backup can't tell which comes first.
+  const rankMark = rules.rankMath === 'inactive' ? undefined : marked(RANK_MATH_PRIMARY_PRODUCT_CAT);
+  const ordered = rankMark ? [rankMark, ...filed.filter((t) => t !== rankMark)] : [...filed];
+  // From 10.5: the deepest, the first of those alike, which only Rank Math's mark settles.
+  const deepest = ordered.reduce((best, t) => (depth(t) > depth(best) ? t : best), ordered[0]);
+  const tied = deepest !== rankMark && ordered.some((t) => t !== deepest && depth(t) === depth(deepest));
+  // Before 10.5: by the ID of the one it is under, highest first, then by its own ID.
+  const legacy = [...ordered].sort((a, b) => byId(b.parent, a.parent) || byId(a.id, b.id))[0];
+  const version = /^(\d+)\.(\d+)(?:\.\d+)?(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$/.exec(rules.version.trim());
+  const [major, minor] = version ? [Number(version[1]), Number(version[2])] : [NaN, NaN];
+  const older = major < 10 || (major === 10 && minor < 5);
+  const newer = major > 10 || (major === 10 && minor >= 5);
+  const pick = (term: WordPressTerm & { parent: string }) => (rankMark && rules.rankMath === 'on' ? rankMark : term);
+  const chosen = pick(older ? legacy : deepest);
+  // Before 10.5, the IDs settle it; from it, a tie between equally deep ones doesn't, unless Rank Math names its own.
+  const settled = !tied || (!!rankMark && rules.rankMath === 'on');
+  if (!older && !newer && (pick(legacy) !== pick(deepest) || !settled))
+    return { unsure: 'the backup doesn’t say which version of WooCommerce chose among its categories' };
+  if (newer && !settled) return { unsure: 'two of its categories are equally deep, and the backup doesn’t say which comes first' };
+  if (rankMark && rules.rankMath === 'unknown' && rankMark !== chosen)
+    return { unsure: 'Rank Math marks another of its categories primary, and the backup doesn’t say whether that counts' };
+  const yoastMark = rules.yoast ? marked(YOAST_PRIMARY_PRODUCT_CAT) : undefined;
+  if (yoastMark && yoastMark !== chosen) return { unsure: 'Yoast marks another of its categories primary' };
+  return { path: chains.get(chosen.id)!.join('/') };
+}
+
+/** PHP's truthiness of an unserialized setting. */
+function phpTruthy(value: unknown): boolean {
+  if (typeof value === 'string') return value !== '' && value !== '0';
+  if (typeof value === 'number') return value !== 0;
+  if (Array.isArray(value)) return value.length > 0;
+  if (value && typeof value === 'object') return Object.keys(value).length > 0;
+  return !!value;
 }
 
 /**
@@ -1110,6 +1248,8 @@ class Permalinks {
    * author confirms one.
    */
   readonly guessed = new Map<string, { base: string; path: string }>();
+  /** The items whose address the backup can't tell (#6180), with why: their address is left empty. */
+  readonly unsure = new Map<string, string>();
 
   constructor(
     private readonly home: string,
@@ -1124,7 +1264,11 @@ class Permalinks {
     /** The category path a post's address names for `%category%`. */
     private readonly categoryOf: (id: string) => string,
     /** The site's languages, when Polylang translates it (#6172): each translation's address says its language. */
-    private readonly languages?: Languages
+    private readonly languages?: Languages,
+    /** The category path a product's address names for `%product_cat%`, or why the backup can't tell it. */
+    private readonly productCategoryOf: (id: string) => ProductCategory = () => ({ path: 'uncategorized' }),
+    /** Why no product's address can be told from the backup, when none can (#6180). */
+    private readonly productsUnsure = ''
   ) {
     this.structure = structure && !structure.startsWith('/') ? `/${structure}` : structure;
     const tag = this.structure.indexOf('%');
@@ -1241,6 +1385,60 @@ class Permalinks {
   }
 
   /**
+   * WooCommerce's product base with its tags filled in (`wc_product_post_type_link`): its date's, its ID, and its
+   * category's path for `%product_cat%` and `%category%` (#6180). Null, with the product marked unsure, when the backup
+   * can't tell its category, or the base names a tag WooCommerce doesn't fill.
+   */
+  private productPath(p: Row): string | null {
+    const base = this.productBase;
+    const id = trimmed(p, 'ID');
+    if (this.productsUnsure) {
+      this.unsure.set(id, this.productsUnsure);
+      return null;
+    }
+    if (!base.includes('%')) return base;
+    const [date = '', time = ''] = trimmed(p, 'post_date').split(' ');
+    const [year = '', month = '', day = ''] = date.split('-');
+    const [hour = '', minute = '', second = ''] = time.split(':');
+    let category: ProductCategory | undefined;
+    const categoryPath = () => {
+      category ??= this.productCategoryOf(id);
+      return 'path' in category ? category.path : '';
+    };
+    const tokens: Record<string, () => string> = {
+      '%year%': () => year,
+      '%monthnum%': () => month,
+      '%day%': () => day,
+      '%hour%': () => hour,
+      '%minute%': () => minute,
+      '%second%': () => second,
+      '%post_id%': () => id,
+      '%category%': categoryPath,
+      '%product_cat%': categoryPath
+    };
+    let unknown = false;
+    // Its tags; a tag WooCommerce doesn't fill, standing as a part of the address of its own (`/%feed%/`) or named so it
+    // can't be a letter spelled escaped (`%product_brand%`); and a letter it spells escaped (`%e5%ae%b6`), kept as it is.
+    const filled = base.replace(
+      /%(?:year|monthnum|day|hour|minute|second|post_id|category|product_cat)%|(?<=^|\/)%[a-z_]+%(?=\/|$)|%(?![0-9A-Fa-f]{2})[a-z_]+%|%[0-9A-Fa-f]{2}/g,
+      (t) => {
+        if (Object.hasOwn(tokens, t)) return tokens[t]();
+        if (!/^%[0-9A-Fa-f]{2}$/.test(t)) unknown = true;
+        return t;
+      }
+    );
+    if (category && 'unsure' in category) {
+      this.unsure.set(id, category.unsure);
+      return null;
+    }
+    if (unknown) {
+      this.unsure.set(id, 'the shop’s product base names a tag WooCommerce doesn’t fill');
+      return null;
+    }
+    return filled;
+  }
+
+  /**
    * `get_post_permalink`: at the base the site's rewrite rules give the type (#6154), or a WooCommerce product at its
    * shop's. Any other type's base is not known: WordPress's is a guess (its name under the structure's front) that a
    * type registering its own (`event` for `tribe_events`) proves wrong, so the item has no address until the author
@@ -1252,7 +1450,10 @@ class Permalinks {
     const path = (known ? known.nested : this.hierarchical.has(type)) ? this.uri(p) : trimmed(p, 'post_name');
     const addressed = ADDRESSED.has(this.status(p));
     if (this.structure && addressed && known) return this.url(this.trailing(`${known.base}${path}`));
-    if (this.structure && addressed && type === 'product') return this.url(this.trailing(`${this.root}${this.productBase}/${path}`));
+    if (this.structure && addressed && type === 'product') {
+      const base = this.productPath(p);
+      return base === null ? '' : this.url(this.trailing(`${this.root}${base}/${path}`));
+    }
     if (this.structure && addressed) {
       this.guessed.set(trimmed(p, 'ID'), { base: untrailed(`${this.front}${type}`).replace(/^\/+/, ''), path: this.trailing(path) });
       return '';

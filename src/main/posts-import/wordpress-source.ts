@@ -932,17 +932,16 @@ export async function wordpressSource(
     const links = linkNotes();
     /** Links named above whose words alone are kept, which the report's count then leaves out. */
     let namedLost = 0;
-    const link = siteLink(
-      base,
-      links,
-      false,
-      (href, picture) => {
-        if (!picture) namedLost++;
-        links.add(href, `${lostFrom(picture)}: its address could not be kept.`);
-        return null;
-      },
-      !ownLink && !!item.guessed
-    );
+    const lost = (href: string, picture: boolean): null => {
+      if (!picture) namedLost++;
+      links.add(href, `${lostFrom(picture)}: its address could not be kept.`);
+      return null;
+    };
+    const onSite = siteLink(base, links, false, lost, !ownLink && !!item.guessed);
+    // An address from where it was (`../shipping/`), when where it was isn't known (#6180), could be anywhere.
+    const fromHere = (href: string) => !/^(?:[A-Za-z][A-Za-z0-9+.-]*:|\/|\?|#|$)/.test(href.trim());
+    const link: typeof onSite = (href, newTab, rel, picture) =>
+      item.linkUnsure && fromHere(href) ? lost(href.trim(), picture === true) : onSite(href, newTab, rel, picture);
     // A Query Loop's message for no results is WordPress's to show while it finds none, never the page's words (#6159).
     const listMessages = withoutListMessages(item.content);
     const content = listMessages.text;
@@ -1263,10 +1262,17 @@ export async function wordpressSource(
     const custom = customFields ? { customFields } : {};
     // An event's status, schedule, cost and venue (#6155), which its page showed beside its text.
     const event = eventDetails(item.type, meta, venues, language, !('failed' in read));
+    // A published one whose old address the source leaves in doubt (#6180): never counted as kept, and the author told.
+    const unsure = item.linkUnsure && status.live ? item.linkUnsure : '';
+    const unsureNotes = unsure
+      ? [`Its old address couldn’t be worked out, because ${unsure}. Check it on the old site; nothing redirects from it.`]
+      : [];
+    const unfit = unsure ? { unfitAddresses: 1 } : {};
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
       add({
         ...failed,
+        ...unfit,
         // Who wrote it is known even when its text is not: a new draft of it is credited to them.
         ...credit(item.author),
         ...(status.live ? { wasLive: true as const } : {}),
@@ -1274,7 +1280,7 @@ export async function wordpressSource(
         ...custom,
         ...(search.seo ? { seo: search.seo } : {}),
         ...migrationOf(search, shared, [], item, oldPath),
-        notes: [...failed.notes, ...(event?.notes ?? []), ...search.notes, ...shared.notes]
+        notes: [...failed.notes, ...(event?.notes ?? []), ...unsureNotes, ...search.notes, ...shared.notes]
       });
       continue;
     }
@@ -1284,7 +1290,7 @@ export async function wordpressSource(
     const thumbAlt = thumbPicture?.alt.replace(/\s+/g, ' ').trim();
     const login = item.author;
     const { date } = about;
-    const notes = [...(event?.notes ?? []), ...read.notes, ...wooBlocksNote(item.content), ...search.notes, ...shared.notes];
+    const notes = [...(event?.notes ?? []), ...read.notes, ...wooBlocksNote(item.content), ...unsureNotes, ...search.notes, ...shared.notes];
     if (thumbId && !thumbUrl) notes.push(`Its featured picture was left out: ${notIncluded}`);
     add({
       key,
@@ -1312,6 +1318,7 @@ export async function wordpressSource(
           : {}),
       ...shared.keys,
       ...(oldPath ? { oldPath } : {}),
+      ...unfit,
       ...(search.seo ? { seo: search.seo } : {}),
       ...custom,
       ...migrationOf(search, shared, read.shortcodes, item, oldPath, thumbId && !thumbUrl ? thumbId : undefined),
