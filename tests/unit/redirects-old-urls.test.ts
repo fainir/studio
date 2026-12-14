@@ -20,6 +20,7 @@ import { readProject, stateToDocs } from '../../src/main/project/documents';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
+import { migrationBatch } from '../../src/main/posts-import/wordpress-migration';
 
 const OLD = 'https://harbourkitchen.example/newsletter';
 const scratch = mkdtempSync(join(tmpdir(), 'redirects-old-urls-'));
@@ -535,6 +536,41 @@ describe('issue 6121: a page whose old address has an accent', () => {
     const s = run(state, ...planOperations(plan, new Map()));
     expect(s.pages[page.pageId].route).toBe('/\u30ac\u30a4\u30c9/');
     expect(errors(publish(s, at))).toEqual([]);
+  });
+
+  it('issue 6120: names a tag archive spelled with its accents apart as left out, beside the one the website keeps', async () => {
+    const at = 'https://harbourkitchen.example';
+    const tag = (slug: string) => `<category domain="post_tag" nicename="${slug}"><![CDATA[Café]]></category>`;
+    const post = (id: number, slug: string) => item(id, 'post', `${at}/supper-${id}/`, `Supper ${id}`, tag(slug));
+    const file = join(scratch, 'tags-6120.xml');
+    writeFileSync(
+      file,
+      `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${at}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${at}/</wp:base_site_url><wp:base_blog_url>${at}/</wp:base_blog_url>${post(11, 'caf%c3%a9')}${post(12, 'cafe%cc%81')}</channel></rss>`
+    );
+    const state = site();
+    const plan = selectPlan(planPostImport(state, await readWordPress(file, {}, () => undefined, undefined, true), '2026-11-24'), 'skip');
+    const tags = (plan.archiveSeen ?? []).filter((a) => a.kind === 'tag');
+    expect(tags.map((a) => [a.address, a.status])).toEqual([
+      ['/tag/caf\u00e9/', 'redirect'],
+      ['/tag/cafe\u0301/', 'unmapped']
+    ]);
+    expect(tags[1].reason).toBe('some hosts read it and /tag/caf\u00e9/, another of the old site’s addresses, as one address');
+    const batch = migrationBatch({
+      id: 'wm_test6120',
+      importedAt: '2026-12-01T10:00:00.000Z',
+      plan,
+      reviewed: plan,
+      assetIds: new Map(),
+      refused: [],
+      before: state
+    })!;
+    expect(batch.urls.filter((u) => u.kind === 'tag').map((u) => [u.from, u.status])).toEqual([
+      ['/tag/caf\u00e9/', 'redirect'],
+      ['/tag/cafe\u0301/', 'unmapped']
+    ]);
+    // What the import makes is what saving allows: one redirect, at the first spelling.
+    const s = run(state, ...planOperations(plan, new Map()));
+    expect((s.site.redirects ?? []).filter((r) => r.from.startsWith('/tag/'))).toMatchObject([{ from: '/tag/caf\u00e9/' }]);
   });
 
   const cafePage = (link: string) => item(4, 'page', link, 'Café du Port', '<wp:post_name>cafe-du-port</wp:post_name>');

@@ -2825,6 +2825,8 @@ export function planPostImport(
     };
     // Each old address once, by where it sends visitors (null: it can't be kept, or needs nothing).
     const sent = new Map<string, string | null>();
+    // How the old site spelled the first of each, so another spelling of it (#6120) is named rather than passed over.
+    const spelled = new Map<string, string>();
     // `address` is the old site's, as it spelled it from its host's root.
     // `tax` is null for an author's archive, which goes to their profile's archive (`authorId`, #4339) while the
     // collection has authors' archives, waiting for a published post as a term's does; else to the collection's index,
@@ -2834,8 +2836,14 @@ export function planPostImport(
       const from = keptAddress(mount, address);
       // Once by the website's address; one outside the folder (matched as it is spelled) by its own spelling.
       const asked = from === null ? `\0${address}` : lower(from);
-      if (sent.has(asked)) return sent.get(asked)!;
-      sent.set(asked, null);
+      // Another spelling of an address already decided on (its capitals, or its accents written apart, #6120): the
+      // website keeps one of them, and the migration record names this one as left out, saying why.
+      const twin = from !== null && sent.has(asked) && spelled.get(asked) !== from ? spelled.get(asked) : undefined;
+      if (sent.has(asked) && twin === undefined) return sent.get(asked)!;
+      if (twin === undefined) {
+        sent.set(asked, null);
+        if (from !== null) spelled.set(asked, from);
+      }
       const to = author
         ? authorArchiveRoute(route, profileSlug.get(author)!, 1)
         : tax
@@ -2863,6 +2871,13 @@ export function planPostImport(
         see('unmapped', reason);
         return null;
       };
+      if (twin !== undefined) {
+        const reason = `some hosts read it and ${twin}, another of the old site’s addresses, as one address`;
+        archiveRedirectsLost.push({ from: address, to, reason });
+        archiveLostSources[lower(address)] = [...new Set([...(archiveLostSources[lower(address)] ?? []), ...term.keys])];
+        see('unmapped', reason);
+        return sent.get(asked)!;
+      }
       if (from === null) return lose(outside(mount));
       const k = lower(from);
       // An imported post's own old address goes on to that post.
