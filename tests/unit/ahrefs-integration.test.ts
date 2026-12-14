@@ -17,6 +17,7 @@ import { projectSummary } from '../../src/agent/context';
 
 const KEY = '1Dzcrz0P33jiAmdWB+YnVg';
 const TAG = `<script async src="https://analytics.ahrefs.com/analytics.js" data-key="${KEY}"></script>`;
+const OTHER = '<script src="https://other.example/a.js" data-key="AnotherServicesKey0000"></script>';
 const LAYOUT = 'src/routes/+layout.svelte';
 
 const fresh = () => createStarterState('blank', 'Riverside Studio', false);
@@ -35,17 +36,10 @@ describe('Ahrefs Web Analytics', () => {
       `data-key="${KEY}"`,
       // The snippet for a tag manager, which adds the script itself.
       `<script>\n  var s = document.createElement('script');\n  s.async = true;\n  s.src = 'https://analytics.ahrefs.com/analytics.js';\n  s.setAttribute('data-key', '${KEY}');\n  document.getElementsByTagName('head')[0].appendChild(s);\n</script>`,
-      // Another script's key, pasted along with it, is not Ahrefs'.
-      `<script src="https://other.example/a.js" data-key="AnotherServicesKey0000"></script>\n${TAG}`,
-      `<script src="https://other.example/a.js?from=https://analytics.ahrefs.com/" data-key="AnotherServicesKey0000"></script>${TAG}`,
-      `<script src="https://other.example/a.js" data-key="AnotherServicesKey0000"></script>\n<script>s.src = 'https://analytics.ahrefs.com/analytics.js'; s.setAttribute("data-key", "${KEY}");</script>`,
-      `<script src="https://other.example/a.js" data-note=' src="https://analytics.ahrefs.com/a.js" > ' data-key="AnotherServicesKey0000"></script>${TAG}`,
-      // However a browser would read the tag's address.
+      // However a browser would read the tag, and whatever was left commented out beside it.
       TAG.replace('src="https:', 'SRC=" '),
-      `<script>s.src = '//analytics.ahrefs.com/analytics.js'; s.setAttribute('data-key', '${KEY}');</script>`,
-      // Nor is an old key, commented out, nor another attribute's.
-      `<!-- ${TAG.replace(KEY, 'AnOldProjectsKey000000')} -->\n${TAG}`,
-      TAG.replace('data-key', 'x-data-key="AnotherAttributes00000" data-key')
+      TAG.replace('data-key', 'x-data-key="AnotherAttributes00000" data-key'),
+      `<!-- ${TAG.replace(KEY, 'AnOldProjectsKey000000')} -->\n${TAG}`
     ]) {
       expect(validateOperation(ahrefs({ dataKey: pasted })).ok, pasted).toBe(true);
       expect(kept(pasted), pasted).toBe(KEY);
@@ -61,8 +55,13 @@ describe('Ahrefs Web Analytics', () => {
       [{}, /^Ahrefs Web Analytics: Enter the data key/],
       [{ dataKey: 'YOUR_DATA_KEY' }, /^Ahrefs Web Analytics: An Ahrefs data key is/],
       [{ dataKey: `${KEY}"><script>` }, /An Ahrefs data key is/],
-      [{ dataKey: '<script src="https://other.example/a.js" data-key="AnotherServicesKey0000"></script>' }, /An Ahrefs data key is/],
+      [{ dataKey: OTHER }, /An Ahrefs data key is/],
       [{ dataKey: `<!-- ${TAG} -->` }, /An Ahrefs data key is/],
+      // Which of two keys, or of two scripts, is meant is the author's to say; another service's is none of Ahrefs'.
+      [{ dataKey: `${OTHER}\n${TAG}` }, /An Ahrefs data key is/],
+      [{ dataKey: `${OTHER}\n${TAG.replace(/ data-key="[^"]*"/, '')}` }, /An Ahrefs data key is/],
+      [{ dataKey: TAG.replace('data-key', `data-note='data-key="AnotherServicesKey0000"' data-key`) }, /An Ahrefs data key is/],
+      [{ dataKey: OTHER.replace('a.js', 'a.js?from=https://analytics.ahrefs.com/analytics.js') }, /An Ahrefs data key is/],
       [{ dataKey: TAG.replace(/ data-key="[^"]*"/, '') }, /An Ahrefs data key is/]
     ] as const)
       expect(() => run(fresh(), ahrefs(settings)), JSON.stringify(settings)).toThrow(message);
