@@ -1715,12 +1715,11 @@ export async function wordpressSource(
     const job = jobDetails(item.type, meta, siteOrigin, !('failed' in read));
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
-      const failedIn = polylang(item).language;
       add({
         ...failed,
         ...postTypeOf(item),
         ...unfit,
-        ...(failedIn ? { language: failedIn } : {}),
+        ...polylang(item),
         // Who wrote it is known even when its text is not: a new draft of it is credited to them.
         ...credit(item.author),
         ...(status.live ? { wasLive: true as const } : {}),
@@ -1760,7 +1759,6 @@ export async function wordpressSource(
       ...(sharedNotes.get(key) ?? [])
     ];
     if (thumbId && !thumbUrl) notes.push(`Its featured picture was left out: ${notIncluded}`);
-    const postIn = polylang(item).language;
     add({
       key,
       ...postIdOf(item),
@@ -1769,7 +1767,7 @@ export async function wordpressSource(
       slug: decodeSlug(item.slug.slice(0, 400)),
       date,
       ...postTypeOf(item),
-      ...(postIn ? { language: postIn } : {}),
+      ...polylang(item),
       draft: status.draft || !date || !!read.draftReason,
       ...(status.reason
         ? { draftReason: status.reason }

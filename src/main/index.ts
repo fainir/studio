@@ -2136,6 +2136,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     menus,
     brandTokens,
     translations,
+    editions,
     keepPosts,
     keepPages,
     postsPage,
@@ -2149,6 +2150,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     menus?: unknown;
     brandTokens?: unknown;
     translations?: unknown;
+    editions?: unknown;
     keepPosts?: unknown;
     keepPages?: unknown;
     postsPage?: unknown;
@@ -2184,6 +2186,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     ...(typeof brandTokens === 'boolean' ? { brandTokens } : {}),
     ...(typeof removeStarterContent === 'boolean' ? { removeStarterContent } : {}),
     ...(typeof translations === 'boolean' ? { translations } : {}),
+    ...(typeof editions === 'boolean' ? { editions } : {}),
     // A WordPress page's ID (#6127), which the controller takes only when the review offered it, or null for none.
     // One too long to be an ID is kept as far as it can be refused, never left out (which keeps the one named before).
     ...(postsPage === null ? { postsPage } : typeof postsPage === 'string' ? { postsPage: postsPage.slice(0, 40) } : {}),

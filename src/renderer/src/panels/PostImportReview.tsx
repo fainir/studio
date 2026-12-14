@@ -903,6 +903,7 @@ export function PostImportReviewModal({
     | 'front'
     | 'postsPage'
     | 'translations'
+    | 'editions'
     | 'download'
     | `starter:${string}`
     | `settings:${string}`
@@ -912,6 +913,7 @@ export function PostImportReviewModal({
   >(null);
   const postsPageRef = useRef<HTMLSelectElement>(null);
   const translationsRef = useRef<HTMLInputElement>(null);
+  const editionsRef = useRef<HTMLInputElement>(null);
   // The fields whose kind the export and the project disagree on (#6144), each with its choice.
   const kindsRef = useRef<HTMLDivElement>(null);
   // The fields whose values may be read as links to the posts they name (#6146), each with its choice.
@@ -948,7 +950,9 @@ export function PostImportReviewModal({
           ? postsPageRef.current
           : was === 'translations'
             ? translationsRef.current
-            : was.startsWith('starter:')
+            : was === 'editions'
+              ? editionsRef.current
+              : was.startsWith('starter:')
               ? startersRef.current
               : was.startsWith('settings:')
                 ? settingsRef.current
@@ -971,6 +975,7 @@ export function PostImportReviewModal({
     if (was === 'front') return frontRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
     if (was === 'postsPage') return postsPageRef.current?.focus();
     if (was === 'translations') return translationsRef.current?.focus();
+    if (was === 'editions') return editionsRef.current?.focus();
     // Not read again: focus goes back to the button pressed, which stays.
     if (was === 'download') return downloadRef.current?.focus();
     if (was === 'types' && typesApplyRef.current && !typesApplyRef.current.disabled) return typesApplyRef.current.focus();
@@ -1061,6 +1066,9 @@ export function PostImportReviewModal({
   // which reads the review again so it checks the very batch Import makes. Each page keeps its language either way, and
   // Content mode never links them.
   const offersTranslations = !!preview.translations?.sets && !inContentMode;
+  // The posts in each other language than their collection's (#6313): each language's in a collection of its own, linked
+  // to it as its version in that language, unless unticked, which reads the review again. Never in Content mode.
+  const offersEditions = !!preview.editions?.collections.length && !inContentMode;
   // The old site's menus (#3706), each put in place of the header's or footer's links, or left out: the part its theme
   // location suggests until the author chooses, while it can go there. One menu goes in each part.
   const [menuChoice, setMenuChoice] = useState<Record<string, MenuPart | 'none'>>({});
@@ -1441,6 +1449,7 @@ export function PostImportReviewModal({
     convertFields,
     linkFields,
     translations,
+    editions,
     from = 'types'
   }: {
     download?: PostImportExisting;
@@ -1456,11 +1465,14 @@ export function PostImportReviewModal({
     linkFields?: string[];
     /** Whether the translation plugin's sets of pages are linked (#6173): left out, the review's choice stays. */
     translations?: boolean;
+    /** Whether each other language's posts go to a collection of their own (#6313): left out, the review's choice stays. */
+    editions?: boolean;
     from?:
       | 'types'
       | 'front'
       | 'postsPage'
       | 'translations'
+      | 'editions'
       | `starter:${string}`
       | `settings:${string}`
       | `convert:${string}`
@@ -1486,10 +1498,10 @@ export function PostImportReviewModal({
       // The starter pages chosen to be replaced (#3097) stay chosen through every read again.
       const replacing = replaceStarter.length > 0;
       // A review of the old site's settings (#3705) says every choice, those of its settings too. The old posts page
-      // (#6127), the fields to change (#6144) and the linked translations (#6173) are said only when they are the choice
-      // made: any other read again keeps the ones named.
+      // (#6127), the fields to change (#6144), the linked translations (#6173) and the languages' collections (#6313) are
+      // said only when they are the choice made: any other read again keeps the ones named.
       r =
-        postsPage !== undefined || convertFields || linkFields || sendBases || translations !== undefined
+        postsPage !== undefined || convertFields || linkFields || sendBases || translations !== undefined || editions !== undefined
           ? await api.project.refreshPostImport(
               preview.id,
               opening,
@@ -1504,7 +1516,8 @@ export function PostImportReviewModal({
                 ...(convertFields ? { convertFields } : {}),
                 ...(linkFields ? { linkFields } : {}),
                 ...(sendBases ? { typeBases: confirmedBases(sending) } : {}),
-                ...(translations !== undefined ? { translations } : {})
+                ...(translations !== undefined ? { translations } : {}),
+                ...(editions !== undefined ? { editions } : {})
               }
             )
           : preview.settings
@@ -3363,7 +3376,7 @@ export function PostImportReviewModal({
       </div>
     ),
     // Shown in a review that can't be imported while its pages could be linked: the choice may be what changes that.
-    (!blocked || offersTranslations) && preview.translations && (
+    (!blocked || offersTranslations || offersEditions) && preview.translations && (
       <div key="languages" className="post-import-choice" data-testid="post-import-translations">
         <h4 className="post-import-choice-title" id={`post-import-languages-${preview.id}`}>
           Languages
@@ -3410,6 +3423,38 @@ export function PostImportReviewModal({
             />{' '}
             {`Link the ${preview.translations.pages} pages that are versions of each other as translations`}
           </label>
+        )}
+        {offersEditions && (
+          <div data-testid="post-import-editions">
+            <label className="post-import-menu">
+              <input
+                ref={editionsRef}
+                type="checkbox"
+                checked={preview.editions!.chosen}
+                disabled={busy || reading}
+                onChange={(e) => void reread({ editions: e.target.checked, from: 'editions' })}
+                onKeyDown={(e) => enterToggles(e, () => void reread({ editions: !preview.editions!.chosen, from: 'editions' }))}
+              />{' '}
+              Give each language’s posts a collection of its own
+            </label>
+            <p className="post-import-choice-note">
+              {`Each is linked to ${preview.collection.name} as its version in that language, so its posts keep their language and the way it is written`}
+              {preview.editions!.chosen && preview.editions!.sets > 0
+                ? ', and each post’s versions in other languages are linked as its translations, which name each other for search engines.'
+                : '.'}
+            </p>
+            {preview.editions!.chosen && (
+              <ul className="import-summary-list">
+                {preview.editions!.collections.map((c) => (
+                  <li key={c.route}>
+                    {`${languageName(c.language)}: ${c.name} at `}
+                    <code>{c.route}</code>
+                    {`, ${plural(c.posts, 'post', 'posts')}${c.create ? '' : ', a collection already here'}`}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </div>
     ),

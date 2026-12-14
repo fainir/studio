@@ -3887,6 +3887,18 @@ export interface PostImportPreview {
     posts: number;
   };
   /**
+   * The collections of their own the posts in each other language than their collection's can go to (#6313): each
+   * language's, made by the import (`create`) at its address and linked to the collection as its version in that
+   * language, or the version already here, with how many new posts are in that language. `chosen`, whether this review
+   * puts them there, as the author chooses with refreshPostImport (PostImportChoices.editions); `sets`, how many of the
+   * plugin's sets of posts it then links as translations of each other.
+   */
+  editions?: {
+    collections: Array<{ name: string; route: string; language: string; create: boolean; posts: number }>;
+    chosen: boolean;
+    sets: number;
+  };
+  /**
    * The old site's addresses the posts and new pages still link to, each with how many posts (and pages) link to it,
    * most linked first. `to` is where the import keeps it working: an old category's or tag's archive (`pending` while
    * no published post is filed under it, so the archive is not there yet), or an imported post's new address (`post`;
@@ -4058,6 +4070,12 @@ export interface PostImportChoices {
    * review's choice, linked at first. Each page keeps its language either way.
    */
   translations?: boolean;
+  /**
+   * Whether the posts in each other language than their collection's go to a collection of their own, linked to it as
+   * its version in that language (PostImportPreview.editions, #6313), chosen by reading the review again: left out, a
+   * read again keeps the review's choice, chosen at first. Unchosen, every post is in the collection's language.
+   */
+  editions?: boolean;
   /**
    * The posts already here, by their entries (PostImportPreviewPost.key), that updating leaves as they are (#5708): the
    * rest are updated. Only with `update`, and only those the review offers to update.

@@ -18,6 +18,7 @@ import { languageName } from '@shared/translation-copy';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SourcePage, SourcePost } from './source';
 import type { PlannedPage, PlannedPost } from './plan';
+import { writtenIn } from './plan-editions';
 
 /** What a translation plugin says of an import's pages and posts, as the review shows it and the import links them. */
 export interface PlannedTranslations {
@@ -35,6 +36,11 @@ export interface PlannedTranslations {
   pages: number;
   /** The posts in a language other than their collection's, which keep the collection's: each says so in its notes. */
   posts: number;
+  /**
+   * The language the posts' collection is in once the import is done, with the pages already here left as they are
+   * (`skip`) or updated (`update`): what its collections for other languages (#6313) are checked against.
+   */
+  collection: { skip: string; update: string };
 }
 
 /** A language as the review's notes name it: by its name (“French (France)”), or its code where the system has none. */
@@ -47,14 +53,16 @@ const named = (code: string) => {
  * The translations of `planned`, made from `source` against `state`, with the site in language `site` and the posts'
  * collection's settings `collection` (its own language and address) once the import is done: with `link`, the links
  * that make each set's pages translations. Undefined when the plugin gives none of them a language. Notes are added to
- * the planned pages and posts they are about.
+ * the planned pages and posts they are about; one of the posts `placed` in a collection of their own language
+ * (#6313) is in its language, and has none.
  */
 export function planTranslations(
   state: ProjectState,
   source: { pages: readonly SourcePage[]; posts: readonly SourcePost[] },
   planned: { pages: readonly PlannedPage[]; posts: readonly PlannedPost[] },
   languages: { site: string; collection: { language?: unknown; route?: unknown } },
-  link = true
+  link = true,
+  placed: ReadonlySet<string> = new Set()
 ): PlannedTranslations | undefined {
   const sourcePages = new Map(source.pages.map((p) => [p.key, p]));
   const sourcePosts = new Map(source.posts.map((p) => [p.key, p]));
@@ -183,18 +191,11 @@ export function planTranslations(
     const base = pagesAfter(state, planned.pages, languages.site, update);
     return collectionLanguage({ site: base.site, pages: link ? withGroups(base.pages, linked) : base.pages }, languages.collection);
   });
-  const written = (code: string) => {
-    try {
-      const l = new Intl.Locale(languageKey(code)).maximize();
-      return `${l.language}-${l.script ?? ''}`;
-    } catch {
-      return languageKey(code).split('-')[0];
-    }
-  };
+  const written = writtenIn;
   let posts = 0;
   for (const p of planned.posts) {
     const language = sourcePosts.get(p.key)?.language;
-    if (!language || (written(language) === written(collection) && written(language) === written(updated))) continue;
+    if (!language || placed.has(p.key) || (written(language) === written(collection) && written(language) === written(updated))) continue;
     posts++;
     const here =
       written(collection) === written(updated)
@@ -205,8 +206,16 @@ export function planTranslations(
     );
   }
   // One language with nothing to link or call out is nothing to show: each page has its language already.
-  if (counts.size < 2 && !posts && !linked.length) return undefined;
-  return { languages: [...counts.values()], links, linked: link, sets: linked.length, pages: linkedPages, posts };
+  if (counts.size < 2 && !posts && !linked.length && !placed.size) return undefined;
+  return {
+    languages: [...counts.values()],
+    links,
+    linked: link,
+    sets: linked.length,
+    pages: linkedPages,
+    posts,
+    collection: { skip: collection, update: updated }
+  };
 }
 
 /** Whether any collection or entry is linked to a version of itself in another language: only then can a section clash. */

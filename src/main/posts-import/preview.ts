@@ -379,6 +379,21 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
           }
         }
       : {}),
+    ...(plan.editions
+      ? {
+          editions: {
+            collections: plan.editions.editions.map((e) => ({
+              name: e.name,
+              route: e.route,
+              language: e.language,
+              create: e.create,
+              posts: e.posts
+            })),
+            chosen: plan.editions.chosen,
+            sets: plan.editions.sets
+          }
+        }
+      : {}),
     archiveRedirects: archiveRedirects(skip),
     ...authors(skip),
     oldSiteLinks: skip.oldSiteLinks,
