@@ -44,7 +44,10 @@ describe('the invite link’s page', () => {
     expect(html).toContain(`data-protocol-version="${LIVE_PROTOCOL_VERSION}"`);
     expect(html).toContain('<form id="join"');
     expect(html).toContain('<title>Live session · SiteOrigin Studio</title>');
-    expect(html).toContain('alt="" width="32" height="32">SiteOrigin Studio</p>');
+    // The bar is there from arrival, naming only the product until the guest is let in.
+    expect(html).toContain(
+      '<img class="mark" src="/_viewer/mark.svg" alt="" width="24" height="24"><span class="site-stack"><span class="site" id="site-title" tabindex="-1">SiteOrigin Studio</span>'
+    );
     // Nothing of the site is in the page until the guest is let in: the frame is made by the script only then.
     expect(html).not.toContain('<iframe');
     const csp = page.headers.get('content-security-policy')!;

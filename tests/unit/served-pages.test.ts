@@ -39,8 +39,8 @@ describe('the status page', () => {
     expect(html).toContain('href="/base/&#34;&#62;&#60;script&#62;"');
     expect(html).not.toMatch(/<script/);
     expect(html).toContain('<main class="screen">');
-    expect(html).toContain('<img src="https://relay.test/_viewer/mark.svg" alt=""');
-    expect(html).toContain('<span class="brand-label">Export preview</span>');
+    expect(html).toContain('<img class="mark" src="https://relay.test/_viewer/mark.svg" alt=""');
+    expect(html).toContain('<span class="bar-label">Export preview</span>');
   });
 
   it('draws the brand as the mark and the name alone when no label is given, on a sign-in page and the relay home page', () => {
@@ -51,9 +51,8 @@ describe('the status page', () => {
       icon: 'done',
       brand: { mark: 'inline' }
     });
-    expect(html).toContain('<span>SiteOrigin Studio</span>');
-    expect(html).not.toContain('class="brand-sep"');
-    expect(html).not.toContain('class="brand-label"');
+    expect(html).toContain('<span class="bar-name">SiteOrigin Studio</span></header>');
+    expect(html).not.toContain('class="bar-label"');
     expect(html).not.toContain('·</span>');
     const home = homePageHtml('https://relay.test', 'https://relay.test/_viewer/mark.svg');
     expect(home).toContain('<span>SiteOrigin Studio</span></header>');
@@ -74,7 +73,7 @@ describe('the status page', () => {
     });
     expect(html).toContain('<main class="veil"><div class="notice">');
     expect(html).toContain('<h2>Gone</h2>');
-    expect(html).not.toContain('class="brand"');
+    expect(html).not.toContain('class="bar"');
     expect(html).toContain('<script src="https://p.test/b.js" data-refused></script>');
   });
 });
@@ -381,7 +380,7 @@ describe('the exported website’s preview pages', () => {
     expect(html).toContain('<h1>Page not found</h1>');
     expect(html).toContain('<code>/demo/&#60;b&#62;pricing&#60;/b&#62;/</code>');
     expect(html).toContain('<a class="btn" href="/demo/">Go to the home page</a>');
-    expect(html).toContain('<span class="brand-label">Export preview</span>');
+    expect(html).toContain('<span class="bar-label">Export preview</span>');
     expect(html).not.toContain('<img');
   });
 
