@@ -265,4 +265,30 @@ describe.skipIf(!browserInstalled)('the SEO view’s Sitemap tab (#4550)', { tim
     // Nothing to switch where the setting is not what leaves it out.
     expect(await page.getByRole('button', { name: /search engines: (Press|Plans)$/ }).count()).toBe(0);
   });
+
+  it('wraps a long name and path in full, so twin rows stay apart before a switch (#5701)', async () => {
+    const twins = run(
+      seoSite().state,
+      { type: 'page.create', pageId: 'pg_env', title: 'Architecture and environmental design', route: '/studio/architecture-and-environmental-design/' },
+      { type: 'page.create', pageId: 'pg_int', title: 'Architecture and interior design', route: '/studio/architecture-and-interior-design/' }
+    );
+    const page = await open(twins);
+    await page.setViewportSize({ width: 800, height: 700 });
+    for (const css of ['SeoView.css', 'SeoSitemap.css']) await page.addStyleTag({ path: resolve('src/renderer/src/panels', css) });
+    for (const [name, path] of [
+      ['Architecture and environmental design', '/studio/architecture-and-environmental-design/'],
+      ['Architecture and interior design', '/studio/architecture-and-interior-design/']
+    ]) {
+      const row = page.locator('.seo-sm-table tbody tr', { hasText: path });
+      // A string: the tests' types have no DOM. Clipped text overflows its own box or ends in an ellipsis.
+      const clipped = await page.evaluate(`(() =>
+        [...document.querySelectorAll('.seo-sm-table tbody tr')]
+          .filter((r) => r.textContent.includes(${JSON.stringify(path)}))
+          .flatMap((r) => [...r.querySelectorAll('.seo-sm-label, .seo-sm-path code')])
+          .filter((n) => n.scrollWidth > n.clientWidth || getComputedStyle(n).textOverflow === 'ellipsis').length)()`);
+      expect(clipped).toBe(0);
+      expect(await row.locator('.seo-sm-label').innerText()).toBe(name);
+      expect(await row.locator('.seo-sm-path code').innerText()).toContain(path);
+    }
+  });
 });
