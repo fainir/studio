@@ -532,7 +532,7 @@ interface Records {
 export class BackupStore {
   /** The records as read once, then as changed: one read however many ask at once, so no change lands in a copy. */
   private cache: Promise<Records> | null = null;
-  /** Records taken but not yet written (a write that failed): a change that leaves one as it is still writes it. */
+  /** Records taken but not yet written (a write that failed): while there are any, every update writes them. */
   private unwritten = new Set<string>();
   private writes: Promise<unknown> = Promise.resolve();
 
@@ -608,7 +608,7 @@ export class BackupStore {
       const all = read.records;
       const was = all[key] ?? null;
       const next = change(was);
-      if (next === was && !this.unwritten.has(key)) return next;
+      if (next === was && !this.unwritten.size) return next;
       const after = { ...all };
       if (next) after[key] = next;
       else delete after[key];

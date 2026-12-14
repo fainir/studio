@@ -869,6 +869,7 @@ describe('the records of every project’s backups', () => {
     writeFileSync(file, whole);
     expect(await new BackupStore(() => file).move(a, c)).toBe(true);
     expect(await new BackupStore(() => file).get(c)).toEqual(record('/Volumes/A'));
+    expect(await new BackupStore(() => file).get(a)).toBeNull();
     // A file put back after none was found is read, never written over.
     rmSync(file);
     const fresh = new BackupStore(() => file);

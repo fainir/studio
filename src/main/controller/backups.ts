@@ -524,7 +524,8 @@ export class ProjectBackups {
           was.provider !== o.folder.provider ||
           was.sameDisk !== o.folder.sameDisk));
     // Read again after they couldn't be (#6462): what is owed, on record or saved meanwhile, is planned and kept.
-    if (looked && was.unreadable && !o.unreadable) this.recovered(o);
+    // A record found that wasn't before counts too (the file was missing for a while as it was set right).
+    if (looked && !o.unreadable && (was.unreadable || (!was.record && o.record))) this.recovered(o);
     if (moved) this.deps.broadcast();
     this.planRecheck(o);
   }
