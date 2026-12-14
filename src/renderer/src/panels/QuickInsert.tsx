@@ -436,7 +436,7 @@ export function QuickInsert({
                     >
                       {sketch ? (
                         <span className="insert-thumb qi-thumb" aria-hidden="true">
-                          <SectionSketch id={it.spec.componentId!} />
+                          <SectionSketch id={it.spec.componentId} />
                         </span>
                       ) : layout ? (
                         <span className="qi-mini" aria-hidden="true">
