@@ -32,6 +32,7 @@ import type {
   ImageValue,
   InstanceNode,
   LinkValue,
+  ListItem,
   NodeTree,
   OwnerRef,
   PageDoc,
@@ -96,7 +97,18 @@ import {
 import { TRANSLATION_REVIEW_CODE, translationsToReview } from '@shared/translation-review';
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
 import { handlesProblems, isVariableStyleKey, partVariable, partVariablesProblems, variableValueProblem } from '@shared/part-variables';
-import { EngineError, allTrees, childLists, displayName, instancesOf, subtreeIds, templateTrees } from '@engine/tree';
+import {
+  EngineError,
+  allTrees,
+  childLists,
+  displayName,
+  instancesOf,
+  itemLinkPairs,
+  propLinkPairs,
+  subtreeIds,
+  templateTrees
+} from '@engine/tree';
+import { contactMismatch } from '@shared/contact-links';
 import { isShellLanguageMark } from '@shared/shell-languages';
 import { normalizeTable } from '@engine/table';
 import { missingScrimColor } from '@engine/tokens';
@@ -2115,6 +2127,7 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
   const live = publishedState(state);
   append(rest, sampleContentDiagnostics(state, live, websiteTrees(live), keep));
   append(rest, localUrlDiagnostics(state));
+  append(rest, contactLinkDiagnostics(state, live));
   append(rest, paymentLinkDiagnostics(state));
   append(rest, apiActionDiagnostics(state));
   append(rest, protectedPageDiagnostics(state));
@@ -2657,6 +2670,96 @@ export function localUrlDiagnostics(state: ProjectState): Diagnostic[] {
           site: JSON.stringify([n.id, prop]),
           at: { prop }
         });
+      }
+    }
+  }
+  return out;
+}
+
+export const CONTACT_LINK_MISMATCH = 'CONTACT_LINK_MISMATCH';
+
+/**
+ * Buttons and links whose words show an address or number the link doesn't open (#6075): "Call +49 30/1234567" that
+ * dials +27215550150 offers a visitor who reads it one office and one who taps it another. Each a section's own text
+ * and link, or two fields of one of its list's items, where the website shows it.
+ */
+export function contactLinkDiagnostics(state: ProjectState, live: ProjectState = publishedState(state)): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  // Each design's pairs, read once a pass: every one, a destination two texts share included, since each text is flagged
+  // on its own.
+  type Pairs = { props: Array<{ text: string; link: string }>; nested: Map<string, Array<{ text: string; link: string }>> };
+  const pairsOf = new Map<string, Pairs>();
+  const pairs = (def: ComponentDefinition): Pairs => {
+    let p = pairsOf.get(def.id);
+    if (!p) {
+      const nested = new Map<string, Array<{ text: string; link: string }>>();
+      for (const [prop, schema] of Object.entries(def.properties)) {
+        const found =
+          schema?.type === 'list'
+            ? itemLinkPairs(def, prop, true)
+            : schema?.type === 'object'
+              ? propLinkPairs(def, { object: prop, every: true })
+              : [];
+        if (found.length) nested.set(prop, found);
+      }
+      p = { props: propLinkPairs(def, { every: true }), nested };
+      pairsOf.set(def.id, p);
+    }
+    return p;
+  };
+  const given = (v: unknown, fallback: unknown) => (v === undefined || v === null ? fallback : v);
+  // The website's trees and the project's own designs they place, whose sections a Site details change reaches too.
+  const trees = renderedTrees(live).filter((t) => t.owner.kind !== 'component' || live.components[t.owner.id]?.owner !== 'theme');
+  for (const { owner, tree, label } of trees) {
+    for (const n of shownNodes(tree)) {
+      if (n.kind !== 'instance') continue;
+      const def = Object.hasOwn(live.components, n.definitionId) ? live.components[n.definitionId] : undefined;
+      if (!def) continue;
+      const { props: own, nested } = pairs(def);
+      if (!own.length && !nested.size) continue;
+      const props = n.props && typeof n.props === 'object' ? n.props : {};
+      const shown = (prop: string) => given(Object.hasOwn(props, prop) ? props[prop] : undefined, def.properties[prop]?.default);
+      const flag = (text: unknown, link: unknown, at: { prop: string; itemId?: string; field?: string }, to: string) => {
+        if (isBinding(text) || isBinding(link)) return;
+        const m = contactMismatch(text, link);
+        if (!m) return;
+        const verb = m.opens.startsWith('mailto:') ? 'emails' : 'calls';
+        const name = def.properties[at.prop]?.label ?? at.prop;
+        const what = at.itemId !== undefined ? `a “${name}” item of ${displayName(live, n)}` : `the “${name}” of ${displayName(live, n)}`;
+        out.push({
+          severity: 'warning',
+          code: CONTACT_LINK_MISMATCH,
+          message: `${label}: ${what} says “${m.shown}”, but its link ${verb} ${m.opens.replace(/^(mailto|tel):/i, '')}, so visitors who read it and visitors who tap it reach different places. Change the words or the link so they agree.`,
+          owner,
+          nodeId: n.id,
+          site: JSON.stringify([n.id, at.prop, at.itemId ?? null, at.field ?? null, to]),
+          at
+        });
+      };
+      for (const { text, link } of own) flag(shown(text), shown(link), { prop: text }, link);
+      for (const [prop, found] of nested) {
+        const schema = def.properties[prop];
+        if (schema?.type === 'object') {
+          const value = shown(prop);
+          if (!value || typeof value !== 'object' || isBinding(value)) continue;
+          const base = schema.default && typeof schema.default === 'object' ? (schema.default as Record<string, unknown>) : {};
+          // As the generator reads a field: the placement's own (null its field's default), else the object's default.
+          const field = (f: string) =>
+            given(
+              Object.hasOwn(value, f) ? (value as Record<string, unknown>)[f] : Object.hasOwn(base, f) ? base[f] : undefined,
+              schema.fields[f]?.default
+            );
+          for (const { text, link } of found) flag(field(text), field(link), { prop, field: text }, link);
+          continue;
+        }
+        if (schema?.type !== 'list' || schema.feed || Object.hasOwn(n.listSources ?? {}, prop)) continue;
+        const items = shown(prop);
+        if (!Array.isArray(items)) continue;
+        for (const item of items as ListItem[]) {
+          if (!item || typeof item !== 'object' || typeof item.id !== 'string') continue;
+          const field = (f: string) => given(Object.hasOwn(item, f) ? item[f] : undefined, schema.fields[f]?.default);
+          for (const { text, link } of found) flag(field(text), field(link), { prop, itemId: item.id, field: text }, link);
+        }
       }
     }
   }

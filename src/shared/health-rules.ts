@@ -69,6 +69,7 @@ export const HEALTH_RULES: Readonly<Record<string, string>> = {
   ASSET_NOT_IMAGE: 'Files used as images that aren’t pictures',
   ASSET_FILE_MISSING: 'Library files missing from the folder',
   CODE_PROP_LOCAL_URL: 'Code components linking to this computer',
+  CONTACT_LINK_MISMATCH: 'Buttons that call or email something other than their words',
   PAYMENT_LINK: 'Payment links to check before publishing',
   PAGE_PASSWORD_UNCHECKED: 'Password protected pages the website can’t check',
   // Collections and posts.

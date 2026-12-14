@@ -9,8 +9,8 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { item, prop } from '@catalogue/dsl';
 import { foundationDesign } from './packs';
 
-/** The release's definition with its tree drawn as a managed design, under the same ID and properties. */
-function managedLike(release: ComponentDefinition, build: Parameters<typeof foundationDesign>[0]['build']): ComponentDefinition {
+/** The release's definition with its tree drawn as a managed design, under the same ID and properties: `build` draws it. */
+export function managedDesign(release: ComponentDefinition, build: Parameters<typeof foundationDesign>[0]['build']): ComponentDefinition {
   const def = foundationDesign({ componentId: release.componentId, name: release.name, properties: structuredClone(release.properties), parts: {}, build });
   if (def.id !== release.id) throw new Error(`The managed ${release.componentId} is ${def.id}, not the release's ${release.id}.`);
   return def;
@@ -18,7 +18,7 @@ function managedLike(release: ComponentDefinition, build: Parameters<typeof foun
 
 /** Contact details: a heading, then a method per item whose value is a link that opens the item's link. */
 export const managedContactDetails = (release: ComponentDefinition): ComponentDefinition =>
-  managedLike(release, (b) =>
+  managedDesign(release, (b) =>
     b.el('root', 'section', { name: 'Section' }, [
       b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
       b.el('list', 'ul', { name: 'Contact list' }, [
@@ -34,7 +34,7 @@ export const managedContactDetails = (release: ComponentDefinition): ComponentDe
 
 /** The footer: the site's name, then a contact link per item, which shows its label and opens its destination. */
 export const managedFooter = (release: ComponentDefinition): ComponentDefinition =>
-  managedLike(release, (b) =>
+  managedDesign(release, (b) =>
     b.el('root', 'footer', { name: 'Footer' }, [
       b.text('site-name', 'p', prop('siteName'), { name: 'Site name' }),
       b.el('contact-list', 'ul', { name: 'Contact' }, [b.repeat('contact-items', 'contact', [b.el('contact-item', 'li', { name: 'Contact detail' }, [b.link('contact-link', item('link'), item('label'), 'plain', { name: 'Link' })])])])

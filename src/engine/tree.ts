@@ -187,6 +187,124 @@ export function itemLinkPairs(def: ComponentDefinition, listProp: string, every 
   return every ? pairs : pairs.filter((p) => pairs.filter((q) => q.link === p.link).length === 1);
 }
 
+/**
+ * The fields of a list's items whose words a design also shows on a link to somewhere else (an item's label on a
+ * WhatsApp button as well as its call button), so no one destination is theirs. itemLinkPairs leaves such links out,
+ * as they open no field.
+ */
+export function itemSharedTexts(def: ComponentDefinition, listProp: string): Set<string> {
+  const out = new Set<string>();
+  if (def.tree) {
+    // Each node's nearest enclosing repeat, from one map of parents (enclosingRepeatProp, without a walk per node).
+    const nodes = def.tree.nodes;
+    const parent = new Map<string, string>();
+    for (const n of Object.values(nodes)) for (const cl of childLists(n)) for (const c of cl.ids ?? []) parent.set(c, n.id);
+    const repeatOf = new Map<string, string | undefined>();
+    const enclosing = (id: string): string | undefined => {
+      if (repeatOf.has(id)) return repeatOf.get(id);
+      // Marked before the walk up, so a damaged tree that loops ends.
+      repeatOf.set(id, undefined);
+      const up = parent.get(id);
+      const p = up === undefined ? undefined : nodes[up];
+      const found = !p ? undefined : p.kind === 'repeat' ? repeatProp(p) : enclosing(p.id);
+      repeatOf.set(id, found);
+      return found;
+    };
+    const inList = Object.values(nodes).filter((n) => enclosing(n.id) === listProp);
+    const shown = new Map<string, number>();
+    for (const n of inList) {
+      const words = n.kind === 'link' ? n.label : n.kind === 'text' && !n.rich ? n.text : undefined;
+      if (!isBinding(words) || !('$item' in words)) continue;
+      const to = n.kind === 'link' ? n.link : n.kind === 'text' ? n.link : undefined;
+      // Only a link to the item's own field pairs its words; any other read of them shows them somewhere else.
+      if (to && isBinding(to) && '$item' in to) shown.set(words.$item, (shown.get(words.$item) ?? 0) + 1);
+    }
+    // An item's words read anywhere else in the repeat (handed on to a section inside it) are shown elsewhere too.
+    const item = (b: unknown) => (isBinding(b) && '$item' in b && typeof b.$item === 'string' ? b.$item : undefined);
+    for (const [name, count] of bindingUses(Object.fromEntries(inList.map((n) => [n.id, n])), item))
+      if (shown.has(name) && count > shown.get(name)!) out.add(name);
+  } else if (def.kind === 'code') {
+    const links = codeItemLinks(def.source ?? '', listProp);
+    for (const l of links) if (l.blocked) out.add(l.text);
+    // A marker on a tag that is no SoLink (a plain <a>) shows the item's words with that tag's own destination.
+    for (const [name, count] of markedProps(def.source ?? '', listProp))
+      if (count > links.filter((l) => l.text === name).length) out.add(name);
+  }
+  return out;
+}
+
+/**
+ * The links a design draws whose visible text and destination are two of its own properties (a call button's
+ * `actionLabel` and `actionLink`), or, given `object`, two fields of that object property (`action.label` and
+ * `action.link`): `{ text, link }` names, read as itemLinkPairs reads a list's. A destination shared by two texts, or a
+ * text shown with two destinations, belongs to no one pair, so both are left out unless `every` pair is asked for.
+ */
+export function propLinkPairs(
+  def: ComponentDefinition,
+  { object, every = false }: { object?: string; every?: boolean } = {}
+): Array<{ text: string; link: string }> {
+  const shown: Array<{ text: string; link: string; blocked?: true }> = [];
+  const own = (b: unknown): string | undefined => {
+    if (!isBinding(b) || !('$prop' in b) || typeof b.$prop !== 'string') return undefined;
+    if (object === undefined) return b.field === undefined ? b.$prop : undefined;
+    return b.$prop === object && typeof b.field === 'string' && !b.field.includes('.') ? b.field : undefined;
+  };
+  if (def.tree) {
+    for (const n of Object.values(def.tree.nodes)) {
+      const words = n.kind === 'link' ? own(n.label) : n.kind === 'text' && !n.rich ? own(n.text) : undefined;
+      const to = n.kind === 'link' || n.kind === 'text' ? own(n.link) : undefined;
+      if (words && to) shown.push({ text: words, link: to });
+      // The same words on a link to somewhere of its own share them with another destination.
+      else if (words && (n.kind === 'link' || (n.kind === 'text' && n.link)))
+        shown.push({ text: words, link: `${OTHER}${n.id}`, blocked: true });
+    }
+    // Words the design reads anywhere else (handed on to a section inside it, a condition) may show beside another
+    // destination, so they belong to no one pair.
+    for (const [name, count] of bindingUses(def.tree.nodes, own))
+      for (let k = shown.filter((p) => p.text === name).length; k < count; k++)
+        shown.push({ text: name, link: `${OTHER}use:${k}`, blocked: true });
+    // The whole object handed on (`{ $prop: 'action' }`) shows every field of it somewhere else.
+    if (object !== undefined) {
+      const whole = (b: unknown) => (isBinding(b) && '$prop' in b && b.$prop === object && b.field === undefined ? object : undefined);
+      if (bindingUses(def.tree.nodes, whole).size)
+        for (const p of [...shown]) shown.push({ text: p.text, link: `${OTHER}whole`, blocked: true });
+    }
+  } else if (def.kind === 'code' && object === undefined && def.owner === 'theme') {
+    // Only a theme's own designs, whose markup SiteOrigin ships and tests: what a project's hand-written Svelte shows
+    // can't be told from its source, so its labels are left as they were.
+    const links = codeItemLinks(def.source ?? '', PROPS);
+    shown.push(...links);
+    // The editor's marker names every text a code component shows; one on a tag read above as no link (a plain <a>, a
+    // <span>) still shows the words, with whatever destination that tag has.
+    const source = def.source ?? '';
+    for (const [name, count] of markedProps(source))
+      for (let k = links.filter((l) => l.text === name).length; k < count; k++)
+        shown.push({ text: name, link: `${OTHER}marked:${k}`, blocked: true });
+    // An unmarked output of the same words (`<a href="tel:…">{actionLabel}</a>`) shows them somewhere else too.
+    for (const name of new Set(links.map((l) => l.text)))
+      if (bareOutputs(source, name) > links.filter((l) => l.text === name).length)
+        shown.push({ text: name, link: `${OTHER}output`, blocked: true });
+  }
+  const holder = object === undefined ? undefined : Object.hasOwn(def.properties, object) ? def.properties[object] : undefined;
+  if (object !== undefined && holder?.type !== 'object') return [];
+  const fields = holder?.type === 'object' ? holder.fields : def.properties;
+  const found = new Map<string, { text: string; link: string; blocked?: true }>();
+  for (const { text, link, blocked } of shown) {
+    const t = Object.hasOwn(fields, text) ? fields[text] : undefined;
+    const l = Object.hasOwn(fields, link) ? fields[link] : undefined;
+    // A link inside a block, or to an address of its own, counts whatever its destination is named.
+    if (t?.type !== 'string' || (l?.type !== 'link' && !blocked)) continue;
+    // The same pair outside a block as well as inside one is the outside one's.
+    const key = `${text}\u0000${link}`;
+    const was = found.get(key);
+    found.set(key, blocked && (!was || was.blocked) ? { text, link, blocked } : { text, link });
+  }
+  const all = [...found.values()];
+  // A pair inside a block is never one itself, but its words or destination being shown there makes the others shared.
+  const pairs = all.filter((p) => !p.blocked).map(({ text, link }) => ({ text, link }));
+  return every ? pairs : pairs.filter((p) => all.filter((q) => q.link === p.link || q.text === p.text).length === 1);
+}
+
 /** `name.field` alone: an item's field, as a link's destination or its only content. */
 const ITEM_FIELD = /^\s*([A-Za-z_$][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)\s*$/;
 /** A link's whole content: `{expression}`, or `{@render snippet(expression)}`, which shows that one value its own way. */
@@ -212,8 +330,17 @@ const ITEM_TEXT_HOOK = new RegExp(
   `^\\s*${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\.([A-Za-z][\\w]*)\\1\\s*,\\s*([A-Za-z_$][\\w$]*)\\s*\\.`
 );
 /** The SoLinks of a code source, read once per source. */
+/** A property's own name, alone. */
+const PROP_NAME = /^\s*([A-Za-z_$][\w$]*)\s*$/;
+/** The text hook's call for a property of the design's own: its name, and no item. */
+const PROP_TEXT_HOOK = new RegExp(`^\\s*${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\1\\s*\\)\\s*$`);
+/** The start of a destination that is no property (a link's own address), which pairs nothing but shares the words. */
+const OTHER = '\u0000other:';
+/** Where codeItemLinks keeps the links whose text and destination are the design's own properties, not a list's. */
+const PROPS = '\u0000props';
 const codeLinkCache = new Map<string, CodeItemLink[]>();
-type CodeItemLink = { list: string; text: string; link: string };
+/** `blocked`: a link inside an each or snippet block, which pairs nothing but shares what it shows (propLinkPairs). */
+type CodeItemLink = { list: string; text: string; link: string; blocked?: true };
 
 /**
  * The links a code component draws for each item of a list, read from the marker that already tells the canvas which
@@ -223,14 +350,14 @@ type CodeItemLink = { list: string; text: string; link: string };
  * names the list, so no reading of the blocks around it is needed; a link whose marker, destination and content are not all the same item's, or whose tag spreads attributes
  * that could replace the link, pairs nothing.
  */
-function codeItemLinks(source: string, listProp: string): Array<{ text: string; link: string }> {
+function codeItemLinks(source: string, listProp: string): Array<{ text: string; link: string; blocked?: true }> {
   let links = codeLinkCache.get(source);
   if (!links) {
     links = readCodeItemLinks(source);
     if (codeLinkCache.size >= 64) codeLinkCache.delete(codeLinkCache.keys().next().value!);
     codeLinkCache.set(source, links);
   }
-  return links.filter((l) => l.list === listProp).map(({ text, link }) => ({ text, link }));
+  return links.filter((l) => l.list === listProp).map(({ text, link, blocked }) => ({ text, link, ...(blocked ? { blocked } : {}) }));
 }
 
 /**
@@ -264,13 +391,165 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     const to = tag.attrs.get('link');
     const link = to && ITEM_FIELD.exec(to);
     // An href or a click handler of its own decides where the link goes instead.
-    if (!shown || !hook || !link || [...tag.attrs.keys()].some((k) => k === 'href' || /^on(:|[a-z])/i.test(k))) continue;
+    // `<SoLink data-so-text={so_text?.('actionLabel')} link={actionLink}>{actionLabel}</SoLink>`: two of the design's own
+    // properties, outside every block and unless the markup makes a value of the same name (`{@const}`).
+    const word = content && content[1] === undefined ? PROP_NAME.exec(content[3]) : null;
+    const prop = marker && PROP_TEXT_HOOK.exec(marker);
+    const dest = to && PROP_NAME.exec(to);
+    // An href or a click handler of its own decides where the link goes instead.
+    const elsewhere = [...tag.attrs.keys()].some((k) => k === 'href' || k === '...' || /^on(:|[a-z])/i.test(k));
+    // The design's own words on a link to somewhere else share them with another destination.
+    // So are its marked words on a link laid out in a way not read here (`<span>{actionLabel}</span>`).
+    if (prop && !(word && prop[2] === word[1] && dest && !elsewhere)) {
+      out.push({ list: PROPS, text: prop[2], link: `${OTHER}${at}`, blocked: true });
+      continue;
+    }
+    if (word && prop && dest && prop[2] === word[1]) {
+      // Inside an each or snippet block the names may be the block's own (`{#each rows as actionLink}`), so only a link
+      // outside every block pairs; a value the markup makes (`{@const}`) is its own anywhere.
+      // A name is the placement's only when the script takes it from `$props()` under its own name; Svelte refuses
+      // another declaration of it at the top of the script, so nothing else there can stand in for it.
+      const props = ownProps(source);
+      // `{@const name = …}` or `{@const { name } = …}` makes a value of the markup's own.
+      const made = (name: string) =>
+        !props.has(name) || new RegExp(`\\{@const\\s+[^=}]*?(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(source);
+      // One inside a block still shares its words or destination with the links outside it, so it is kept to count.
+      if (inBlock(source, at)) out.push({ list: PROPS, text: word[1], link: dest[1], blocked: true });
+      else if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
+      // The design's own words beside a destination the markup makes (`link={fixedLink}`) are shown somewhere else too.
+      else if (!made(word[1])) out.push({ list: PROPS, text: word[1], link: `${OTHER}${at}`, blocked: true });
+      continue;
+    }
+    if (!hook) continue;
+    // The item's marked words on a link whose destination isn't the item's field are shown with another destination,
+    // however the link's content lays them out (`<span>{item.value}</span>`).
+    if (!(link && link[1] === hook[4] && !elsewhere && !tag.attrs.has('{}'))) {
+      out.push({ list: hook[2], text: hook[3], link: `${OTHER}${at}`, blocked: true });
+      continue;
+    }
+    // Content laid out in a way not read here (`<span>{item.value}</span>`) still shows the marked words.
+    if (!shown) {
+      out.push({ list: hook[2], text: hook[3], link: `${OTHER}${at}`, blocked: true });
+      continue;
+    }
     const [, item, text] = shown;
     // An item made in the markup (`{@const item = …}`) is not the stored one, whatever its ID.
     if (new RegExp(`\\{@const\\s+${item.replace(/\$/g, '\\$')}\\b`).test(source)) continue;
-    if (hook[4] === item && link[1] === item && hook[3] === text) out.push({ list: hook[2], text, link: link[2] });
+    if (hook[4] !== item || hook[3] !== text) continue;
+    if (link && link[1] === item && !elsewhere) out.push({ list: hook[2], text, link: link[2] });
+    // The item's words on a link to somewhere else (`link={whatsapp}`, an href) are shown with another destination.
+    else out.push({ list: hook[2], text, link: `${OTHER}${at}`, blocked: true });
   }
   return out;
+}
+
+/** How many times a source's markup outputs a name on its own (`{actionLabel}`), scripts, styles and comments aside. */
+function bareOutputs(source: string, name: string): number {
+  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+  return [...markup.matchAll(new RegExp(`\\{\\s*${name.replace(/\$/g, '\\$')}\\s*\\}`, 'g'))].length;
+}
+
+/** How many times nodes read each name a binding reader (`read`) finds in them, through every value they hold. */
+function bindingUses(nodes: Record<string, GraphNode>, read: (b: unknown) => string | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  const walk = (v: unknown, depth: number) => {
+    if (!v || typeof v !== 'object' || depth > 12) return;
+    const name = read(v);
+    if (name !== undefined) {
+      out.set(name, (out.get(name) ?? 0) + 1);
+      return;
+    }
+    for (const x of Array.isArray(v) ? v : Object.values(v)) walk(x, depth + 1);
+  };
+  for (const n of Object.values(nodes)) walk(n, 0);
+  return out;
+}
+
+/**
+ * How many times a source's markup marks each of the design's own texts (`so_text?.('actionLabel')`), or, given a list,
+ * each field of its items (`so_text?.('items.value', item.id)`).
+ */
+function markedProps(source: string, list?: string): Map<string, number> {
+  const out = new Map<string, number>();
+  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+  const name = list === undefined ? '([A-Za-z][\\w]*)' : `${list.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.([A-Za-z][\\w]*)`;
+  const close = list === undefined ? '\\s*\\)' : '\\s*,';
+  for (const m of markup.matchAll(new RegExp(`${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])${name}\\1${close}`, 'g')))
+    out.set(m[2], (out.get(m[2]) ?? 0) + 1);
+  return out;
+}
+
+/** The names a component's script takes from `$props()` under their own names (`let { label, link = null } = $props()`). */
+const ownPropsCache = new Map<string, Set<string>>();
+function ownProps(source: string): Set<string> {
+  const known = ownPropsCache.get(source);
+  if (known) return known;
+  const out = new Set<string>();
+  // Comments say nothing about what the script takes; strings are kept, as the scan below steps over them.
+  const src = source.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|(?<![:'"`\\])\/\/[^\n]*/g, (c) => ' '.repeat(c.length));
+  const call = /\$props\s*\(\s*\)/.exec(src);
+  // Back from the call to the nearest `let {` or `const {` before it, the destructuring, a type after it aside.
+  const head = call ? [...src.slice(0, call.index).matchAll(/\b(?:let|const)\s*\{/g)].pop() : undefined;
+  const open = head ? head.index + head[0].length - 1 : -1;
+  if (call && open >= 0) {
+    // Each entry at the top level, up to the brace that closes the destructuring: `name`, `name = default`,
+    // `name: alias`, `...rest`.
+    let d = 0;
+    let start = open + 1;
+    const entry = (t: string) => {
+      const m = /^\s*([A-Za-z_$][\w$]*)\s*(=|$)/.exec(t);
+      if (m) out.add(m[1]);
+    };
+    for (let i = open + 1; i < call.index; i++) {
+      const c = src[i];
+      if (c === '"' || c === "'" || c === '`') {
+        // To the quote that closes the string, past escaped ones ('Call O\'Brien').
+        let q = i + 1;
+        while (q < src.length && src[q] !== c) q += src[q] === '\\' ? 2 : 1;
+        if (q >= src.length) break;
+        i = q;
+      } else if ('([{'.includes(c)) d++;
+      else if (')]}'.includes(c) && --d < 0) {
+        entry(src.slice(start, i));
+        // A name the script assigns again (`link = { … }`) shows the script's value, not the placement's; a helper's
+        // own declaration of the same name (`const link = …`) is not an assignment to it.
+        const rest = [
+          ...(src.slice(0, open) + ' '.repeat(i + 1 - open) + src.slice(i + 1)).matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)
+        ]
+          .map((m) => m[1])
+          .join('\n');
+        for (const name of [...out])
+          if (new RegExp(`(?<![\\w$.]|\\b(?:let|const|var)\\s+)${name.replace(/\$/g, '\\$')}\\s*(?:[-+*/|&?]{0,2})=(?![=>])`).test(rest))
+            out.delete(name);
+        break;
+      } else if (c === ',' && d === 0) {
+        entry(src.slice(start, i));
+        start = i + 1;
+      }
+    }
+  }
+  if (ownPropsCache.size >= 64) ownPropsCache.delete(ownPropsCache.keys().next().value!);
+  ownPropsCache.set(source, out);
+  return out;
+}
+
+/**
+ * Whether an `{#each}`, `{#snippet}` or `{#await}` block is still open at `at` in a source. A block tag in a script, a style or a
+ * comment opens or closes nothing; the script goes first, so a string in it that reads like a comment's start can't
+ * hide the markup after it.
+ */
+function inBlock(source: string, at: number): boolean {
+  const blank = (c: string) => ' '.repeat(c.length);
+  const before = source
+    .slice(0, at)
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, blank)
+    .replace(/<!--[\s\S]*?-->/g, blank);
+  const open = { each: 0, snippet: 0, await: 0 };
+  for (const m of before.matchAll(/\{([#/])(each|snippet|await)\b/g)) {
+    const kind = m[2] as 'each' | 'snippet' | 'await';
+    open[kind] = Math.max(0, open[kind] + (m[1] === '#' ? 1 : -1));
+  }
+  return open.each > 0 || open.snippet > 0 || open.await > 0;
 }
 
 /**
@@ -300,8 +579,17 @@ function readTag(src: string, from: number): { attrs: Map<string, string> | null
     while (/\s/.test(src[i] ?? '')) i++;
     if (src[i] === '>') return { attrs, end: i + 1 };
     if (src.startsWith('/>', i)) return { attrs: null, end: i + 2 };
-    // A spread, or the `{link}` shorthand: either way what the link opens is not read here.
-    if (src[i] === '{') return { attrs: null, end: i + 1 };
+    // The `{link}` shorthand is `link={link}`; a spread could set anything, so a tag with one reads as nothing.
+    if (src[i] === '{') {
+      if (/^\{\s*\.\.\./.test(src.slice(i, i + 20))) return { attrs: null, end: i + 1 };
+      const v = expression();
+      const short = v === null ? null : /^\s*([A-Za-z_$][\w$]*)\s*$/.exec(v);
+      if (!short || attrs.has(short[1])) return { attrs: null, end: i };
+      attrs.set(short[1], short[1]);
+      // Noted, so a list's links read as they did before the shorthand was read (itemLinkPairs).
+      attrs.set('{}', '');
+      continue;
+    }
     const name = /^[^\s=/>"'{}<]+/.exec(src.slice(i, i + 200));
     if (!name) return { attrs: null, end: i };
     i += name[0].length;
