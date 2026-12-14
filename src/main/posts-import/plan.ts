@@ -5626,7 +5626,7 @@ function planPageText(
     );
   if (paged)
     notes.push(
-      `${paged === 1 ? 'Its Query Loop lists' : `${paged} of its Query Loops list`} the newest posts in a Posts section, without the pages of older posts the old site linked to.`
+      `${paged === 1 ? 'Its list of posts shows' : `${paged} of its lists of posts show`} the newest posts in a Posts section, without the pages of older posts the old site linked to.`
     );
   if (sticky)
     notes.push(

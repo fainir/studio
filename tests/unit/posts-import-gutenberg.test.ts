@@ -718,7 +718,7 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     // Its pages of older posts are not part of it, and the review says so.
     const page = plan.pages.find((p) => p.title === 'Stories from the kiln')!;
     expect(page.notes).toEqual([
-      'Its Query Loop lists the newest posts in a Posts section, without the pages of older posts the old site linked to.'
+      'Its list of posts shows the newest posts in a Posts section, without the pages of older posts the old site linked to.'
     ]);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
@@ -814,6 +814,83 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
       variants: { layout: 'grid' },
       props: { columns: '4', count: 3, showReadMore: true, readMoreLabel: 'Read the field notes', showExcerpt: false }
     });
+  });
+
+  it('lists a Spectra Post Grid’s posts in a grid as it showed them, and says one it can’t bring was left out (#6283)', async () => {
+    const s = site();
+    const grid =
+      '<!-- wp:uagb/post-grid {"btnBorderStyle":"none","block_id":"81aba991","postsToShow":3,"displayPostAuthor":true,"displayPostComment":false} /-->';
+    const { plan, after } = commit(s, await read(wxr([STORIES(grid), ...POSTS], [], TERMS), s));
+    const shown = sections(after, '/stories/');
+    expect(shown.map((x) => x.componentId)).toEqual(['content.text', 'blog.posts', 'content.text']);
+    // Spectra's own defaults: a picture, the date and an excerpt, three columns, and its Read More link.
+    expect(shown[1]).toMatchObject({
+      variants: { layout: 'grid' },
+      props: {
+        count: 3,
+        columns: '3',
+        category: '',
+        tag: '',
+        showExcerpt: true,
+        showDate: true,
+        showAuthor: true,
+        showCategories: false,
+        showReadMore: true,
+        readMoreLabel: 'Read more'
+      }
+    });
+    expect(listed(after, '/stories/')).toEqual([['Kiln note 3', 'Kiln note 2', 'Kiln note 1']]);
+    expect(text(shown[2].props.body as RichText)).toEqual(['p:Classes hold eight.']);
+    expect(plan.pages.find((p) => p.title === 'Stories from the kiln')!.notes).toEqual([]);
+    // Of one category, with its own words for the link and its taxonomy shown, without pictures, and paged.
+    const kiln =
+      '<!-- wp:uagb/post-grid {"categories":"7","displayPostTaxonomy":true,"ctaText":"Open the note","displayPostImage":false,"postPagination":true} /-->';
+    const one = commit(s, await read(wxr([STORIES(kiln), ...POSTS], [], TERMS), s));
+    expect(sections(one.after, '/stories/')[1]).toMatchObject({
+      variants: { layout: 'text' },
+      props: { category: 'Kiln', count: 6, showCategories: true, readMoreLabel: 'Open the note' }
+    });
+    expect(listed(one.after, '/stories/')).toEqual([['Kiln note 2', 'Kiln note 1']]);
+    expect(one.plan.pages[0].notes).toEqual([
+      'Its list of posts shows the newest posts in a Posts section, without the pages of older posts the old site linked to.'
+    ]);
+    // One column is a list, and no link means none.
+    const single = '<!-- wp:uagb/post-grid {"columns":1,"displayPostLink":false} /-->';
+    expect(sections(commit(s, await read(wxr([STORIES(single), ...POSTS], [], TERMS), s)).after, '/stories/')[1]).toMatchObject({
+      variants: { layout: 'standard' },
+      props: { showReadMore: false }
+    });
+    // Any list it can't bring is said to be left out, never passed over as a page that comes in as it is.
+    const note = 'A list of posts WordPress filled in where it was shown was left out: a Posts section can’t list the posts it chose.';
+    for (const list of [
+      '<!-- wp:uagb/post-grid {"orderBy":"title"} /-->',
+      '<!-- wp:uagb/post-grid {"order":"asc"} /-->',
+      '<!-- wp:uagb/post-grid {"postType":"page"} /-->',
+      '<!-- wp:uagb/post-grid {"enableOffset":true,"postsOffset":2} /-->',
+      '<!-- wp:uagb/post-grid {"displayPostContentRadio":"full_post"} /-->',
+      '<!-- wp:uagb/post-grid {"displayPostTitle":false} /-->',
+      '<!-- wp:uagb/post-grid {"categories":"7","taxonomyType":"product_cat"} /-->',
+      '<!-- wp:uagb/post-masonry {"postsToShow":3} /-->',
+      '<!-- wp:uagb/post-carousel /-->',
+      '<!-- wp:uagb/post-timeline /-->'
+    ]) {
+      const { plan, after } = commit(s, await read(wxr([STORIES(list), ...POSTS], [], TERMS), s));
+      expect(
+        sections(after, '/stories/').map((x) => x.componentId),
+        list
+      ).toEqual(['content.text']);
+      expect(plan.pages[0].notes, list).toContain(note);
+    }
+    // An offset that is switched off, or 0, skips nothing.
+    for (const list of [
+      '<!-- wp:uagb/post-grid {"enableOffset":false,"postsOffset":2} /-->',
+      '<!-- wp:uagb/post-grid {"enableOffset":true} /-->'
+    ])
+      expect(
+        sections(commit(s, await read(wxr([STORIES(list), ...POSTS], [], TERMS), s)).after, '/stories/').map((x) => x.componentId),
+        list
+      ).toContain('blog.posts');
+    expect(postListCount('<!-- wp:uagb/post-grid /-->\n<!-- wp:uagb/post-grid-child /-->\n<!-- wp:uagb/post-masonry {} /-->')).toBe(2);
   });
 
   it('says a list it can’t bring was left out, its message for no results never shown in its place', async () => {
