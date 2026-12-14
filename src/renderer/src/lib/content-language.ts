@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { ElementRef, ProjectState } from '@shared/types';
+import type { ElementRef, PageDoc, ProjectState } from '@shared/types';
 import { directionIn, pageDirection, pageLanguage, siteDirection, siteLanguage, type TextDirection } from '@shared/languages';
 import { isShellPart } from '@shared/page-shell';
 import { shellMarkOf } from '@shared/shell-languages';
@@ -22,6 +22,11 @@ export function useProse(): Partial<ContentLanguage> {
   return useContext(ContentLanguageContext) ?? {};
 }
 
+/** The language a page's words, its title included, are written in, and the way they run. */
+export function pageContentLanguage(site: ProjectState['site'], page: PageDoc): ContentLanguage {
+  return { lang: pageLanguage(site, page), dir: pageDirection(site, page) };
+}
+
 /**
  * The language of what is selected, or of the page shown with nothing selected: a page's own language, a header's or
  * footer's language version (the shared one is in the site's language), and the site's language for anything else (a
@@ -37,7 +42,7 @@ export function contentLanguageOf(
   const { site } = state;
   const ofPage = (id: string): ContentLanguage | null => {
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
-    return page ? { lang: pageLanguage(site, page), dir: pageDirection(site, page) } : null;
+    return page ? pageContentLanguage(site, page) : null;
   };
   const ofSite = { lang: siteLanguage(site), dir: siteDirection(site) };
   // Editing a component everywhere edits its design, shared by pages of every language, whichever page it was entered from.

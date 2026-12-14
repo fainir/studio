@@ -95,7 +95,9 @@ function site(content: boolean): ProjectState {
   const state = applyOperations(start, [
     { type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' },
     // At the top level, under folders no page uses, so Inside names its address.
-    { type: 'page.create', pageId: 'pg_writing', title: 'Write for us', route: '/2027/submissions/writing/' }
+    { type: 'page.create', pageId: 'pg_writing', title: 'Write for us', route: '/2027/submissions/writing/' },
+    { type: 'page.create', pageId: 'pg_arabic', title: 'مواعيد زيارة Studio 2027!', route: '/visit/' },
+    { type: 'page.update', pageId: 'pg_arabic', language: 'ar-EG' }
   ]).state;
   return content ? { ...state, manifest: { ...state.manifest, editingMode: 'content' } } : state;
 }
@@ -182,5 +184,15 @@ describe.skipIf(!browserInstalled)('Page settings in Content mode (#5243)', { ti
     await open(true, { pageId: 'pg_writing', dir: 'rtl' });
     expect(await address().getAttribute('readonly')).not.toBeNull();
     expect(await directionOf(address())).toBe('ltr');
+  });
+
+  it('keeps the page’s title in its own language’s order in the heading, as in the Title field (#5919)', async () => {
+    await open(false, { pageId: 'pg_arabic' });
+    const heading = page.locator('.insp-name h3 bdi');
+    expect(await heading.textContent()).toBe('مواعيد زيارة Studio 2027!');
+    expect(await heading.getAttribute('lang')).toBe('ar-EG');
+    expect(await directionOf(heading)).toBe('rtl');
+    // The heading itself stays where the editor's own words are.
+    expect(await directionOf(page.locator('.insp-name h3'))).toBe('ltr');
   });
 });
