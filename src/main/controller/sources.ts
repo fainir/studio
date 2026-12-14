@@ -276,7 +276,7 @@ export class SourceCoordinator {
    * since the review, or the import is called off.
    */
   async importRecords(request: RecordImportRequest): Promise<RecordImportResult> {
-    const { opening, requestId, collectionId, table, existing, newStatus, expectedRevision, label } = request;
+    const { opening, requestId, collectionId, table, existing, newStatus, matchItems, expectedRevision, label } = request;
     const s = this.context.session;
     const closed = { ok: false as const, message: 'The project was closed before the records were imported.' };
     const stale = {
@@ -313,7 +313,10 @@ export class SourceCoordinator {
       JSON.stringify(table.rows).length > 3 * MAX_RECORD_FILE_BYTES
     )
       return { ok: false, message: 'The import can’t be read as the review gave it, so nothing was imported. Review it again.' };
-    const plan = planRecordImport(s.state, collectionId, table, request.mapping as RecordMapping, existing, { newStatus });
+    const plan = planRecordImport(s.state, collectionId, table, request.mapping as RecordMapping, existing, {
+      newStatus,
+      matchItems
+    });
     if (plan.problems.length)
       return { ok: false, problems: plan.problems.map((message) => ({ message, column: plan.problemColumn[message] })) };
     const urls = [...new Set(plan.records.flatMap((r) => r.pictures ?? []).map((p) => p.url))];
@@ -397,8 +400,10 @@ export class SourceCoordinator {
           }
           const counts = { creates: 0, published: 0, updates: 0 };
           const entries = s.state.collections[collectionId]?.entries ?? {};
-          const ops = plan.records.flatMap(({ op, pictures }) => {
+          const ops = plan.records.flatMap(({ op, pictures, move }) => {
             const out = { ...op } as Record<string, unknown>;
+            // An entry's move to its Webflow item's new slug: its record's own operation is the one counted.
+            if (move) return [op];
             if (pictures?.length) {
               const values = { ...((out.values as Record<string, unknown> | undefined) ?? {}) };
               const entry = op.type === 'entry.update' ? entries[op.entryId] : undefined;

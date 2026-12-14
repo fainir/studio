@@ -250,9 +250,11 @@ function operationProblem(
       );
     }
     case 'entry.create':
-      // An old address kept working, or a record of where a post came from, is the site's setup.
-      return op.redirectFrom !== undefined || op.imported !== undefined ? STRUCTURE : null;
+      // An old address kept working, or a record of where a post came from, is the site's setup. A Webflow item's IDs
+      // (#6271) are the record's own, which only tell its entry on the next export of the same items.
+      return op.redirectFrom !== undefined || (op.imported !== undefined && op.imported.kind !== 'webflow') ? STRUCTURE : null;
     case 'entry.update':
+      return op.imported !== undefined && op.imported.kind !== 'webflow' ? STRUCTURE : null;
     case 'entry.reorder':
     case 'entry.remove':
     // The project's private brief and to-do list never reach the site.

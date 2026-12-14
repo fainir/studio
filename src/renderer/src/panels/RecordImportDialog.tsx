@@ -127,6 +127,8 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   const [mapping, setMapping] = useState<RecordMapping>(suggested);
   const [existing, setExisting] = useState<ExistingRecords>('skip');
   const [newStatus, setNewStatus] = useState<NewRecordStatus>('draft');
+  // Whether a Webflow export's items are matched to the entries they were imported as by their IDs (#6271), or by slug alone.
+  const [matchItems, setMatchItems] = useState(true);
   const [busy, setBusy] = useState(false);
   // An import downloading its pictures (#5394), by the name Cancel calls it off by.
   const [downloading, setDownloading] = useState<string | null>(null);
@@ -164,8 +166,8 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   });
   // Planned again only when the project or a choice changes, never for anything else the snapshot carries.
   const planned = useMemo(
-    () => (state && collection ? planRecordImport(state, collectionId, table, mapping, existing, { newStatus }) : null),
-    [state, collection, collectionId, table, mapping, existing, newStatus]
+    () => (state && collection ? planRecordImport(state, collectionId, table, mapping, existing, { newStatus, matchItems }) : null),
+    [state, collection, collectionId, table, mapping, existing, newStatus, matchItems]
   );
   // What updating would do, said beside the choice before it is made.
   const updating = useMemo(
@@ -173,17 +175,17 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       existing === 'update'
         ? planned
         : state && collection && planned?.existing && !planned.problems.length
-          ? planRecordImport(state, collectionId, table, mapping, 'update', { newStatus })
+          ? planRecordImport(state, collectionId, table, mapping, 'update', { newStatus, matchItems })
           : null,
-    [existing, planned, state, collection, collectionId, table, mapping, newStatus]
+    [existing, planned, state, collection, collectionId, table, mapping, newStatus, matchItems]
   );
   // While updating is chosen and something stops it, what skipping would do: a way past problems only updating meets.
   const skipping = useMemo(
     () =>
       existing === 'update' && state && collection && planned?.problems.length
-        ? planRecordImport(state, collectionId, table, mapping, 'skip', { newStatus })
+        ? planRecordImport(state, collectionId, table, mapping, 'skip', { newStatus, matchItems })
         : null,
-    [existing, planned, state, collection, collectionId, table, mapping, newStatus]
+    [existing, planned, state, collection, collectionId, table, mapping, newStatus, matchItems]
   );
   if (!snap || !collection || !planned) return null;
   // In a preview, each column of pictures stops the import, marked at its column, until it is left out.
@@ -250,6 +252,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
     };
   const chooseExisting = pick(setExisting);
   const chooseStatus = pick(setNewStatus);
+  const chooseItems = pick(setMatchItems);
   // Enter chooses a radio, as Space and the arrows do.
   const enterChooses = (on: () => void) => (e: KeyboardEvent<HTMLInputElement>) => enterToggles(e, on);
   const run = async () => {
@@ -270,6 +273,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
             mapping,
             existing,
             newStatus,
+            matchItems,
             expectedRevision: snap.revision,
             label: action
           })
@@ -460,7 +464,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   // The entries updating changes, by their titles here, with what it does to their status: listed before it is chosen.
   const updated =
     !blocked && updating && !updating.problems.length
-      ? updating.records.filter((r) => (r.op as { type: string }).type === 'entry.update')
+      ? updating.records.filter((r) => !r.move && (r.op as { type: string }).type === 'entry.update')
       : [];
   // An entry updating changes: its title here, which way its status goes, and the other details the file changes in it.
   const titleOf = (r: (typeof updated)[number]) => {
@@ -468,6 +472,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       entryId?: string;
       draft?: boolean;
       title?: unknown;
+      slug?: unknown;
       excerpt?: unknown;
       publishedAt?: unknown;
       updatedAt?: unknown;
@@ -477,7 +482,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
     };
     const e = o.entryId && Object.hasOwn(collection.entries, o.entryId) ? collection.entries[o.entryId] : undefined;
     const details = [
-      ...(['title', 'excerpt', 'publishedAt', 'updatedAt'] as const).filter((k) => o[k] !== undefined),
+      ...(['title', 'slug', 'excerpt', 'publishedAt', 'updatedAt'] as const).filter((k) => o[k] !== undefined),
       ...(o.authors !== undefined ? (['author'] as const) : []),
       ...Object.keys(o.terms ?? {}).map((t) => `terms:${t}` as const),
       ...[...Object.keys(o.values ?? {}), ...(r.pictures ?? []).map((p) => p.field)].map((f) => `field:${f}` as const)
@@ -567,6 +572,8 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
         .filter(Boolean)
         .join(' ')
     : '';
+  // The entries a Webflow export's items move, as updating would move them: listed whichever is chosen for the rest.
+  const moves = (existing === 'update' ? plan : updating && !updating.problems.length ? updating : null)?.moved ?? [];
   const choices = [
     // Offered only while a new record takes it: one whose status the file leaves blank, or has no column for.
     !blocked && plan.defaulted > 0 && (
@@ -731,6 +738,90 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                   </li>
                 );
               })}
+            </ul>
+          </ReviewDisclosure>
+        )}
+      </div>
+    ),
+    // A Webflow export's items at a new slug (#6271): the entries they were imported as, moved, or new entries beside them.
+    // Once matching by slug alone is chosen it stays offered, so a later choice can't hide it while it still applies.
+    (plan.itemMoves > 0 || plan.itemConflicts > 0 || !matchItems) && (
+      <div key="items" className="post-import-choice">
+        <h4 className="post-import-choice-title" id={`${uid}-items-title`}>
+          {plan.itemMoves > 0
+            ? `The ${counted(plan.itemMoves, noun, nouns)} at a new slug in Webflow`
+            : `The ${nouns} the file names by their Webflow item`}
+        </h4>
+        <span className="post-import-options" role="radiogroup" aria-labelledby={`${uid}-items-title`}>
+          <ReviewOption
+            input={
+              <input
+                type="radio"
+                name={`${uid}-items`}
+                checked={matchItems}
+                disabled={busy}
+                onChange={() => chooseItems(true)}
+                onKeyDown={enterChooses(() => chooseItems(true))}
+                aria-describedby={`${uid}-items-match-note`}
+                data-testid="record-import-match-items"
+              />
+            }
+            label="Match by Webflow item ID"
+            note={
+              plan.itemMoves === 1
+                ? `It is the ${noun} imported from the same item, kept with its links. Updating moves it to its new slug.`
+                : `Each is the ${noun} imported from the same item, kept with its links. Updating moves them to their new slugs.`
+            }
+            noteId={`${uid}-items-match-note`}
+          />
+          <ReviewOption
+            input={
+              <input
+                type="radio"
+                name={`${uid}-items`}
+                checked={!matchItems}
+                disabled={busy}
+                onChange={() => chooseItems(false)}
+                onKeyDown={enterChooses(() => chooseItems(false))}
+                aria-describedby={`${uid}-items-slug-note`}
+                data-testid="record-import-match-slugs"
+              />
+            }
+            label="Match by slug alone"
+            note={
+              plan.itemMoves === 1
+                ? `A record at a new slug is imported as a new ${noun}, and the ${noun} here stays at the old slug.`
+                : `Records at a new slug are imported as new ${nouns}, and the ${nouns} here stay at the old slugs.`
+            }
+            noteId={`${uid}-items-slug-note`}
+            warn={!matchItems && plan.itemMoves > 0}
+          />
+        </span>
+        {moves.length > 0 && (
+          // Where each entry moves, and where its old address leads then: there to compare before importing.
+          <ReviewDisclosure
+            className="record-import-updated"
+            testId="record-import-moved"
+            summary={
+              existing === 'update'
+                ? `The ${counted(moves.length, `${noun} moved`, `${nouns} moved`)}`
+                : `The ${counted(moves.length, noun, nouns)} updating would move`
+            }
+          >
+            <ul className="import-names single">
+              {moves.map((m) => (
+                <li key={m.row}>
+                  {`${m.title}: `}
+                  <code>{m.fromRoute ?? m.from}</code>
+                  {' → '}
+                  <code>{m.toRoute ?? m.to}</code>
+                  {m.kept !== undefined && (
+                    <span className="muted">
+                      {m.kept ? ', and the old address leads to the new one.' : ', and the old address no longer leads anywhere.'}
+                    </span>
+                  )}
+                </li>
+              ))}
             </ul>
           </ReviewDisclosure>
         )}

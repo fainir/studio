@@ -4070,6 +4070,8 @@ export interface RecordImportRequest {
   mapping: Array<string | null>;
   existing: 'skip' | 'update';
   newStatus: 'draft' | 'published';
+  /** Whether a Webflow export's items are matched to the entries they were imported as by their IDs (#6271). */
+  matchItems: boolean;
   expectedRevision: number;
   label: string;
 }

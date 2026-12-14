@@ -138,6 +138,7 @@ async function opened(replies: Record<string, () => Response>, names: Record<str
       ),
       existing: 'skip',
       newStatus: 'draft',
+      matchItems: true,
       expectedRevision: s.revision,
       label: 'Import 3 courses',
       ...more
