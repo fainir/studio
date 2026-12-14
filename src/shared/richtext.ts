@@ -400,7 +400,7 @@ function isEmailAddress(t: string): boolean {
   const at = t.indexOf('@');
   return at > 0 && t.indexOf('@', at + 1) < 0 && t.slice(at + 2, -1).includes('.');
 }
-const TEL_RE = /^[+0-9 ().-]{3,30}$/;
+const TEL_RE = /^\+?[0-9 ()./-]{3,30}$/;
 const ANCHOR_RE = /^[A-Za-z][\w-]*$/;
 
 /** A telephone number as a tel: link takes it: digits and the usual separators, with at least three digits to dial. */

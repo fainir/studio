@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isTelephone } from '@shared/richtext';
 import type { GraphNode, InstanceNode, LinkValue, ListItem, ProjectState, PropSchema, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -1702,6 +1703,17 @@ describe('the starter’s sample contact details (#15)', () => {
       '+27 21 555 0199',
       '+1 555 (0)0134'
     ]);
+  });
+
+  it('replaces the sample number with a formatted one, kept as written, and refuses a second number (#5700)', () => {
+    const s = fresh();
+    const links = group(s, 'phone').filter((m) => m.field.kind === 'link');
+    expect(links.length).toBeGreaterThan(0);
+    const { after } = apply(s, group(s, 'phone'), '+49 30/1234567');
+    const targets = JSON.stringify({ pages: after.pages, shell: after.site.shell }).matchAll(/"type":"tel","target":"([^"]*)"/g);
+    expect([...targets].map((m) => m[1])).toEqual(expect.arrayContaining(['+49 30/1234567']));
+    expect(isTelephone('+49 30/1234567')).toBe(true);
+    expect(isTelephone('+49 30 1234567 / +1 555 0134')).toBe(false);
   });
 
   it('counts what the published website shows: not a draft, and the shared footer only while a published page shows it', () => {
