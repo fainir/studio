@@ -19,6 +19,7 @@ import { generateProject } from '@generator/index';
 import { headingLevelOps, headingTarget, levelField, pageOutline } from '@shared/outline';
 import { removeRendered, serverHtml } from './generated-site';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
+import { diagnosticHandoff } from '@shared/seoHandoff';
 
 const { managed } = FOUNDATION_AUTHOR;
 afterAll(removeRendered);
@@ -970,6 +971,565 @@ describe('headings as the generated site renders them', () => {
     expect(headingWarnings(withHero)).toEqual([]);
   });
 
+  it('reads Heading 1s shown at complementary sizes as one title at each size, and offers no fix that leaves a size without one (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    const pageRows = (o: ReturnType<typeof pageOutline>) => o.rows.filter((r) => r.heading.owner.kind === 'page');
+    // A desktop hero hidden on phones, and a phone hero hidden at All sizes and shown again on phones.
+    withHeadings(s, home, [
+      { id: 'n_desk', tag: 'h1', text: 'Desktop hero', styles: { phone: { hidden: true } } },
+      { id: 'n_mob', tag: 'h1', text: 'Phone hero', styles: { base: { hidden: true }, phone: { hidden: false } } },
+      { id: 'n_more', tag: 'h2', text: 'Services' }
+    ]);
+    expect(own(s, home).map((h) => [h.text, h.sizes ?? null])).toEqual([
+      ['Desktop hero', ['tablet', 'desktop', 'wide']],
+      ['Phone hero', ['phone']],
+      ['Services', null]
+    ]);
+    expect(headingWarnings(s)).toEqual([]);
+    let outline = pageOutline(s, home);
+    expect(outline.review).toMatchObject({ extraTitles: false, missingTitle: false });
+    // Each is its size's title: neither is a second one, and neither offers Heading 2, which would leave its size without a title.
+    expect(
+      pageRows(outline)
+        .slice(0, 2)
+        .map((r) => [r.title ?? false, r.extraTitle ?? false, r.fix ?? null])
+    ).toEqual([
+      [true, false, null],
+      [true, false, null]
+    ]);
+
+    // The same through hidden ancestors: each hero's heading inside a section that is hidden at the other sizes.
+    withHeadings(s, home, [
+      { id: 'h_desk', tag: 'h1', text: 'Desktop hero' },
+      { id: 'h_mob', tag: 'h1', text: 'Phone hero' }
+    ]);
+    const box = (id: string, child: string, styles: object): GraphNode =>
+      ({ id, kind: 'element', tag: 'section', children: [child], styles }) as GraphNode;
+    s.pages[home].nodes.s_desk = box('s_desk', 'h_desk', { phone: { hidden: true } });
+    s.pages[home].nodes.s_mob = box('s_mob', 'h_mob', { base: { hidden: true }, phone: { hidden: false } });
+    s.pages[home].rootIds = ['s_desk', 's_mob'];
+    expect(own(s, home).map((h) => h.sizes)).toEqual([['tablet', 'desktop', 'wide'], ['phone']]);
+    expect(headingWarnings(s)).toEqual([]);
+    outline = pageOutline(s, home);
+    expect(pageRows(outline).map((r) => r.fix ?? null)).toEqual([null, null]);
+
+    // Overlapping on tablets, they are two titles there, and only the later one is flagged.
+    (s.pages[home].nodes.s_mob as GraphNode & { styles: object }).styles = {
+      base: { hidden: true },
+      phone: { hidden: false },
+      tablet: { hidden: false }
+    };
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MULTIPLE_H1']);
+    outline = pageOutline(s, home);
+    expect(outline.review.extraTitles).toBe(true);
+    expect(pageRows(outline).map((r) => [r.title ?? false, r.extraTitle ?? false])).toEqual([
+      [true, false],
+      [false, true]
+    ]);
+
+    // Two placed sections, as the issue's heroes: each placement's own visibility, set on its root.
+    const { s: heroes, pageId, heroId } = contactWithHero();
+    const introId = heroes.pages[pageId].rootIds[0];
+    (heroes.pages[pageId].nodes[heroId] as InstanceNode).overrides = { root: { phone: { hidden: true } } };
+    (heroes.pages[pageId].nodes[introId] as InstanceNode).overrides = { root: { base: { hidden: true }, phone: { hidden: false } } };
+    expect(
+      own(heroes, pageId)
+        .filter((h) => h.level === 1)
+        .map((h) => [h.text, h.sizes])
+    ).toEqual([
+      ['Let’s talk', ['phone']],
+      [HERO_HEADING, ['tablet', 'desktop', 'wide']]
+    ]);
+    expect(headingWarnings(heroes).filter((d) => d.code.endsWith('_H1'))).toEqual([]);
+    // The same set on the hero's heading part rather than the whole section.
+    (heroes.pages[pageId].nodes[heroId] as InstanceNode).overrides = { heading: { phone: { hidden: true } } };
+    expect(own(heroes, pageId).find((h) => h.text === HERO_HEADING)?.sizes).toEqual(['tablet', 'desktop', 'wide']);
+    expect(headingWarnings(heroes).filter((d) => d.code.endsWith('_H1'))).toEqual([]);
+
+    // A size with no Heading 1 at all, when the others have one, is a missing title there.
+    (s.pages[home].nodes.s_mob as GraphNode & { styles: object }).styles = { base: { hidden: true } };
+    outline = pageOutline(s, home);
+    expect(outline.review).toMatchObject({ missingTitle: true, extraTitles: false });
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
+  });
+
+  it('offers Heading 2 for only as many overlapping titles as leave every size a Heading 1 together (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // A on phones and tablets; B and C on tablets and up. Either B or C can go, not both: desktops would have none.
+    withHeadings(s, home, [
+      { id: 'n_a', tag: 'h1', text: 'A', styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } } },
+      { id: 'n_b', tag: 'h1', text: 'B', styles: { phone: { hidden: true } } },
+      { id: 'n_c', tag: 'h1', text: 'C', styles: { phone: { hidden: true } } }
+    ]);
+    const outline = pageOutline(s, home);
+    expect(outline.review.overlaps).toEqual(['tablet', 'desktop', 'wide']);
+    const rows = outline.rows.filter((r) => r.heading.owner.kind === 'page');
+    // C is the only title on desktops once B is changed: its hint says to keep its level, as the AI's batch keeps it.
+    expect(
+      rows.map((r) => [
+        r.title ?? false,
+        r.extraTitle ?? false,
+        r.extraAt ?? null,
+        r.onlyTitleAt ?? null,
+        r.onlyOnceChanged ?? false,
+        r.fix ?? null
+      ])
+    ).toEqual([
+      [true, false, null, null, false, null],
+      [false, true, ['tablet'], null, false, 2],
+      [false, true, null, ['desktop', 'wide'], true, null]
+    ]);
+    // The warning names the overlap's sizes, and leads to the first heading flagged.
+    const [warning] = headingWarnings(s);
+    expect(warning).toMatchObject({ code: 'HEADING_MULTIPLE_H1', nodeId: 'n_b' });
+    expect(warning.message).toContain('more than one Heading 1 shows on tablet, desktop and wide screens (“A”, “B” and “C”)');
+    // With B made Heading 2, C is the only title on desktops: it is still another on tablets, where only hiding settles it.
+    const fixed = applyOperations(s, headingLevelOps(rows[1].heading, 2)!).state;
+    const after = pageOutline(fixed, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(
+      after.map((r) => [r.extraTitle ?? false, r.extraAt ?? null, r.onlyTitleAt ?? null, r.onlyOnceChanged ?? false, r.fix ?? null])
+    ).toEqual([
+      [false, null, null, false, null],
+      [false, null, null, false, null],
+      [true, ['tablet'], ['desktop', 'wide'], false, null]
+    ]);
+    expect(pageOutline(fixed, home).review).toMatchObject({ overlaps: ['tablet'], titleGaps: [], missingTitle: false });
+
+    // Overlapping at every size between them, though no two show at every size: the warning still names the sizes and
+    // never asks for every other one to be made Heading 2, which would leave desktops without a title.
+    (s.pages[home].nodes.n_c as TextNode).styles = { tablet: { hidden: true } };
+    const mixed = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(mixed.map((r) => [r.extraTitle ?? false, r.onlyTitleAt ?? null, r.fix ?? null])).toEqual([
+      [false, null, null],
+      [true, null, 2],
+      [true, ['desktop', 'wide'], null]
+    ]);
+    const [all] = headingWarnings(s);
+    expect(all.message).toContain('more than one Heading 1 shows at every size');
+    expect(all.message).toContain('make the others Heading 2 where that leaves every size a title');
+  });
+
+  it('weighs a level several headings share, and a level only a design changes, against every size (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    const level = P.choice('Level', 'h1', [
+      ['h1', 'H1'],
+      ['h2', 'H2']
+    ]);
+    // Two headings whose level one setting chooses, one shown on phones and the other everywhere else.
+    const pair = projectDef(
+      s,
+      'p_pair',
+      { level },
+      [
+        { id: 'root', kind: 'element', tag: 'div', children: ['one', 'two'] },
+        { id: 'one', kind: 'text', tag: { $prop: 'level' }, text: 'One' },
+        { id: 'two', kind: 'text', tag: { $prop: 'level' }, text: 'Two' }
+      ],
+      {
+        parts: {
+          root: { nodeId: 'root', label: 'Root' },
+          one: { nodeId: 'one', label: 'One' },
+          two: { nodeId: 'two', label: 'Two' }
+        }
+      }
+    );
+    const inst: InstanceNode = {
+      ...makeInstance(pair, {}),
+      overrides: { one: { base: { hidden: true }, phone: { hidden: false } }, two: { phone: { hidden: true } } }
+    };
+    withHeadings(s, home, [{ id: 'n_p', tag: 'h1', text: 'P', styles: { base: { hidden: true }, phone: { hidden: false } } }]);
+    s.pages[home].nodes[inst.id] = inst;
+    s.pages[home].rootIds.push(inst.id);
+    const rows = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(rows.map((r) => [r.heading.text, r.heading.sizes, r.extraTitle ?? false, r.onlyTitleAt ?? null])).toEqual([
+      ['P', ['phone'], false, null],
+      ['One', ['phone'], true, ['tablet', 'desktop', 'wide']],
+      ['Two', ['tablet', 'desktop', 'wide'], false, null]
+    ]);
+
+    // A on phones and tablets, B (a design's own Heading 1) and C on tablets and up: C's one-click change is offered,
+    // and B, which only a change to its design could lower, keeps its level for desktops.
+    const fixedDef = projectDef(s, 'p_fixed', {}, [{ id: 'title', kind: 'text', tag: 'h1', text: 'B' }]);
+    const b: InstanceNode = { ...makeInstance(fixedDef, {}), overrides: { root: { phone: { hidden: true } } } };
+    withHeadings(s, home, [
+      { id: 'n_a', tag: 'h1', text: 'A', styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } } },
+      { id: 'n_c', tag: 'h1', text: 'C', styles: { phone: { hidden: true } } }
+    ]);
+    s.pages[home].nodes[b.id] = b;
+    s.pages[home].rootIds.splice(1, 0, b.id);
+    const mixed = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(mixed.map((r) => [r.heading.text, r.onlyTitleAt ?? null, r.onlyOnceChanged ?? false, r.fix ?? null])).toEqual([
+      ['A', null, false, null],
+      ['B', ['desktop', 'wide'], true, null],
+      ['C', null, false, 2]
+    ]);
+  });
+
+  it('reads a heading inside a part of a placed section that the placement hides at some sizes (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // A section whose title sits in a container part, the container hidden on phones; then a phone-only title.
+    const hero = projectDef(
+      s,
+      'p_hero',
+      {},
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['wrap'] },
+        { id: 'wrap', kind: 'element', tag: 'div', children: ['title'] },
+        { id: 'title', kind: 'text', tag: 'h1', text: 'Hero' }
+      ],
+      { parts: { root: { nodeId: 'root', label: 'Section' }, wrap: { nodeId: 'wrap', label: 'Container' } } }
+    );
+    const inst: InstanceNode = { ...makeInstance(hero, {}), overrides: { wrap: { phone: { hidden: true } } } };
+    withHeadings(s, home, [{ id: 'n_p', tag: 'h1', text: 'P', styles: { base: { hidden: true }, phone: { hidden: false } } }]);
+    s.pages[home].nodes[inst.id] = inst;
+    s.pages[home].rootIds.unshift(inst.id);
+    expect(own(s, home).map((h) => [h.text, h.sizes])).toEqual([
+      ['Hero', ['tablet', 'desktop', 'wide']],
+      ['P', ['phone']]
+    ]);
+    // The phone title is the only one there: not flagged, and not offered Heading 2.
+    const rows = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(rows.map((r) => [r.extraTitle ?? false, r.fix ?? null])).toEqual([
+      [false, null],
+      [false, null]
+    ]);
+    expect(headingWarnings(s)).toEqual([]);
+    // A rule for a narrow query container on another part may undo the hide (two parts may name one element): the hero
+    // is then not certainly hidden on phones, and both titles are reported, as before sizes were read.
+    (s.pages[home].nodes[inst.id] as InstanceNode).overrides = {
+      wrap: { phone: { hidden: true } },
+      root: { 'cq-narrow': { layout: 'block' } }
+    } as never;
+    expect(own(s, home).find((h) => h.text === 'Hero')?.sizesUnsure).toBe(true);
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MULTIPLE_H1']);
+    (s.pages[home].nodes[inst.id] as InstanceNode).overrides = { wrap: { phone: { hidden: true } } };
+    // A hand-edited variant axis left empty is read past.
+    hero.variantAxes = {
+      look: null,
+      tone: { label: 'Tone', default: 'b', options: { a: null, b: { label: 'B', styles: { root: { wide: { hidden: false } } } } } }
+    } as never;
+    expect(() => own(s, home)).not.toThrow();
+    delete hero.variantAxes;
+
+    // A component placed inside the container: its heading is hidden on phones with the container.
+    const inner = projectDef(s, 'p_inner_title', {}, [{ id: 'title', kind: 'text', tag: 'h1', text: 'Inner' }]);
+    const nest = projectDef(
+      s,
+      'p_nest',
+      {},
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['wrap'] },
+        { id: 'wrap', kind: 'element', tag: 'div', children: ['nested'] },
+        { ...makeInstance(inner, {}), id: 'nested' }
+      ],
+      { parts: { root: { nodeId: 'root', label: 'Section' }, wrap: { nodeId: 'wrap', label: 'Container' } } }
+    );
+    const nestInst: InstanceNode = { ...makeInstance(nest, {}), overrides: { wrap: { phone: { hidden: true } } } };
+    delete s.pages[home].nodes[inst.id];
+    s.pages[home].nodes[nestInst.id] = nestInst;
+    s.pages[home].rootIds[0] = nestInst.id;
+    // A heading in a nested component, which its own design may show or hide at any size: read as shown at every size,
+    // as before sizes were read, so the phone's two titles are reported, and neither is offered as the one to change.
+    expect(own(s, home).map((h) => [h.text, h.sizes, h.sizesUnsure ?? false])).toEqual([
+      ['Inner', undefined, true],
+      ['P', ['phone'], false]
+    ]);
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MULTIPLE_H1']);
+    expect(
+      pageOutline(s, home)
+        .rows.filter((r) => r.fix)
+        .map((r) => r.heading.text)
+    ).toEqual([]);
+
+    // A hand-edited design whose detached node lists itself and the title as children still reads, once.
+    const looped = projectDef(
+      s,
+      'p_looped',
+      {},
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['wrap'] },
+        { id: 'wrap', kind: 'element', tag: 'div', children: ['title'] },
+        { id: 'title', kind: 'text', tag: 'h1', text: 'Looped' },
+        { id: 'loop', kind: 'element', tag: 'div', children: ['loop', 'title'] }
+      ],
+      { parts: { root: { nodeId: 'root', label: 'Section' }, wrap: { nodeId: 'wrap', label: 'Container' } } }
+    );
+    const loopInst = makeInstance(looped, {});
+    s.pages[home].nodes[loopInst.id] = loopInst;
+    s.pages[home].rootIds.push(loopInst.id);
+    expect(own(s, home).map((h) => h.text)).toEqual(['Inner', 'P', 'Looped']);
+  });
+
+  it('never takes a heading whose sizes are not certain as the title left at a size (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // A component inside a section: its design could hide its Heading 1 at sizes the page cannot read.
+    const inner = projectDef(s, 'p_unsure_title', {}, [{ id: 'title', kind: 'text', tag: 'h1', text: 'Inner' }]);
+    const outer = projectDef(s, 'p_unsure', {}, [
+      { id: 'root', kind: 'element', tag: 'section', children: ['nested'] },
+      { ...makeInstance(inner, {}), id: 'nested' }
+    ]);
+    const placed = makeInstance(outer, {});
+    withHeadings(s, home, [{ id: 'n_p', tag: 'h1', text: 'P', styles: { base: { hidden: true }, phone: { hidden: false } } }]);
+    s.pages[home].nodes[placed.id] = placed;
+    s.pages[home].rootIds.unshift(placed.id);
+    const outline = pageOutline(s, home);
+    const rows = outline.rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(rows.map((r) => [r.heading.text, r.heading.sizesUnsure ?? false])).toEqual([
+      ['Inner', true],
+      ['P', false]
+    ]);
+    // P is another title on phones, but the only one surely shown there: kept, with no fix, and none for the AI either.
+    expect(rows[1]).toMatchObject({ extraTitle: true, onlyTitleAt: ['phone'] });
+    expect(rows[1].fix).toBeUndefined();
+    const [warning] = headingWarnings(s);
+    expect(warning.code).toBe('HEADING_MULTIPLE_H1');
+    expect(diagnosticHandoff(s, warning)).toBeNull();
+    // An all-size page title surely covers phones: P can then be made Heading 2, and the AI is asked to keep each size's title.
+    s.pages[home].nodes.n_top = { id: 'n_top', kind: 'text', tag: 'h1', text: 'Top' };
+    s.pages[home].rootIds.unshift('n_top');
+    const fixed = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(fixed.find((r) => r.heading.text === 'P')?.fix).toBe(2);
+
+    // Page content shown through a design's slot is not certain either: the design may hide the slot at some sizes.
+    const slotted = projectDef(
+      s,
+      'p_slotted',
+      {},
+      [
+        { id: 'root', kind: 'element', tag: 'div', children: ['wrap'] },
+        { id: 'wrap', kind: 'element', tag: 'div', children: ['outlet'], styles: { phone: { hidden: true } } },
+        { id: 'outlet', kind: 'slot', slot: 'content' }
+      ],
+      { slots: { content: { label: 'Content' } } }
+    );
+    const holder: InstanceNode = { ...makeInstance(slotted, {}), slots: { content: ['n_in'] } };
+    withHeadings(s, home, [{ id: 'n_q', tag: 'h1', text: 'Q', styles: { base: { hidden: true }, phone: { hidden: false } } }]);
+    s.pages[home].nodes[holder.id] = holder;
+    s.pages[home].nodes.n_in = { id: 'n_in', kind: 'text', tag: 'h1', text: 'In' };
+    s.pages[home].rootIds.unshift(holder.id);
+    const viaSlot = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(viaSlot.map((r) => [r.heading.text, r.heading.sizesUnsure ?? false, r.fix ?? null])).toEqual([
+      ['In', true, null],
+      ['Q', false, null]
+    ]);
+    expect(viaSlot[1].onlyTitleAt).toEqual(['phone']);
+    // The warning still names the possible overlap, and never asks for a heading to be hidden: Q may be the phone's only title.
+    const [slotWarning] = headingWarnings(s);
+    expect(slotWarning.code).toBe('HEADING_MULTIPLE_H1');
+    expect(slotWarning.message).toContain('Check in Preview which heading titles the page on phone');
+    expect(slotWarning.message).not.toMatch(/\bhide\b/i);
+
+    // A placed design's own heading shown through the page's slot content, and a page heading whose container-width
+    // styles may hide it, are not certain either.
+    const managed = projectDef(s, 'p_slot_title', {}, [{ id: 'title', kind: 'text', tag: 'h1', text: 'Managed' }]);
+    const inHolder = { ...makeInstance(managed, {}), id: 'n_managed' };
+    s.pages[home].nodes.n_managed = inHolder;
+    (s.pages[home].nodes[holder.id] as InstanceNode).slots = { content: ['n_managed'] };
+    delete s.pages[home].nodes.n_in;
+    expect(own(s, home).map((h) => [h.text, h.sizesUnsure ?? false])).toEqual([
+      ['Managed', true],
+      ['Q', false]
+    ]);
+    withHeadings(s, home, [
+      { id: 'n_cq', tag: 'h1', text: 'Narrow', styles: { 'cq-narrow': { customCss: 'display: none;' } } as never },
+      { id: 'n_r', tag: 'h1', text: 'R', styles: { base: { hidden: true }, phone: { hidden: false } } }
+    ]);
+    const cq = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(cq.map((r) => [r.heading.text, r.heading.sizesUnsure ?? false, r.fix ?? null])).toEqual([
+      ['Narrow', true, null],
+      ['R', false, null]
+    ]);
+    // Custom CSS that sets a display or a visibility, which the page does not read (whether the stylesheet keeps it, and
+    // what wins), and a disclosure shut until opened, likewise; custom CSS that sets neither is read past.
+    for (const customCss of [
+      'display: var(--shown);',
+      'display: block;',
+      'display: none !important;',
+      'display: none; pos: relative',
+      'visibility: hidden'
+    ]) {
+      (s.pages[home].nodes.n_cq as TextNode).styles = { phone: { customCss } };
+      expect(own(s, home)[0].sizesUnsure).toBe(true);
+    }
+    (s.pages[home].nodes.n_cq as TextNode).styles = { base: { customCss: 'color: red;' } };
+    expect(own(s, home)[0].sizesUnsure).toBeUndefined();
+    // A display a browser ignores leaves the hide behind it in force.
+    (s.pages[home].nodes.n_cq as TextNode).styles = {
+      base: { customCss: 'display: none;' },
+      phone: { customCss: 'display: inlineblock;' }
+    };
+    expect(own(s, home)[0].sizesUnsure).toBe(true);
+    (s.pages[home].nodes.n_cq as TextNode).styles = {
+      base: { customCss: 'display: none;' },
+      phone: { customCss: 'display: block !bogus;' }
+    };
+    expect(own(s, home)[0].sizesUnsure).toBe(true);
+    // Hidden on phones, with an arrangement for a narrow query container, which writes a display there that may win.
+    (s.pages[home].nodes.n_cq as TextNode).styles = { phone: { hidden: true }, 'cq-narrow': { layout: 'block' } } as never;
+    expect(own(s, home)[0].sizesUnsure).toBe(true);
+    // The same arrangement with no hide shows nothing the sizes don't.
+    (s.pages[home].nodes.n_cq as TextNode).styles = { 'cq-narrow': { layout: 'block' } } as never;
+    expect(own(s, home)[0].sizesUnsure).toBeUndefined();
+    s.pages[home].nodes.n_details = { id: 'n_details', kind: 'element', tag: 'details', children: ['n_cq'] } as GraphNode;
+    s.pages[home].rootIds[0] = 'n_details';
+    expect(own(s, home)[0]).toMatchObject({ text: 'Narrow', sizesUnsure: true });
+    // A placed section's heading its design shows on a UI state, which a visitor's choice may turn off; a condition on
+    // the placement's own property is read as it stands.
+    const shown = projectDef(
+      s,
+      'p_when',
+      { show: P.bool('Show', true) },
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['title', 'fixed'] },
+        { id: 'title', kind: 'text', tag: 'h1', text: 'When', when: { $state: 'open' } },
+        { id: 'fixed', kind: 'text', tag: 'h1', text: 'Prop', when: { $prop: 'show' } }
+      ],
+      { state: { open: { type: 'boolean', label: 'Open', initial: true } } }
+    );
+    const shownInst = makeInstance(shown, {});
+    s.pages[home].nodes[shownInst.id] = shownInst;
+    s.pages[home].rootIds.push(shownInst.id);
+    expect(own(s, home).find((h) => h.text === 'When')?.sizesUnsure).toBe(true);
+    expect(own(s, home).find((h) => h.text === 'Prop')?.sizesUnsure).toBeUndefined();
+    // An element whose tag a binding chooses could be a disclosure.
+    s.pages[home].nodes.n_details = { id: 'n_details', kind: 'element', tag: { $prop: 'tag' }, children: ['n_cq'] } as never;
+    expect(own(s, home)[0].sizesUnsure).toBe(true);
+    // A visibility setting beside custom CSS that sets a display: the stylesheet decides which wins, so it is uncertain,
+    // and no heading is offered as the missing title of a size it may show at.
+    withHeadings(s, home, [
+      {
+        id: 'n_mixed',
+        tag: 'h1',
+        text: 'Mixed',
+        styles: { base: { hidden: true, customCss: 'display: block;' }, phone: { customCss: 'display: block;' } }
+      },
+      { id: 'n_sub', tag: 'h2', text: 'Sub', styles: { phone: { hidden: true } } }
+    ]);
+    const mixed = pageOutline(s, home);
+    expect(mixed.rows.find((r) => r.heading.text === 'Mixed')?.heading.sizesUnsure).toBe(true);
+    expect(mixed.titleFix).toBeUndefined();
+  });
+
+  it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // A phone introduction at Heading 2, and a title for every other size.
+    withHeadings(s, home, [
+      { id: 'n_intro', tag: 'h2', text: 'Intro', styles: { base: { hidden: true }, phone: { hidden: false } } },
+      { id: 'n_title', tag: 'h1', text: 'Title', styles: { phone: { hidden: true } } }
+    ]);
+    let outline = pageOutline(s, home);
+    expect(outline.review).toMatchObject({ missingTitle: true, titleGaps: ['phone'] });
+    // Which heading should title the page there is the author's to check: nothing is offered.
+    expect(outline.titleFix).toBeUndefined();
+    const [warning] = headingWarnings(s);
+    expect(warning).toMatchObject({ code: 'HEADING_MISSING_H1' });
+    expect(warning.message).toContain('no heading shown on phone is a Heading 1');
+    expect(warning.message).toContain('Check in Preview which heading titles the page on phone');
+    // A heading shown at every size would be a second title elsewhere: not offered.
+    (s.pages[home].nodes.n_intro as TextNode).styles = {};
+    outline = pageOutline(s, home);
+    expect(outline.review.titleGaps).toEqual(['phone']);
+    expect(outline.titleFix).toBeUndefined();
+    // Nor one whose sizes are not certain, inside a component within a section, which may be hidden on phones too.
+    const inner = projectDef(s, 'p_gap_inner', {}, [{ id: 'title', kind: 'text', tag: { $prop: 'lvl' }, text: 'Nested' }]);
+    inner.properties = {
+      lvl: P.choice('Level', 'h2', [
+        ['h1', 'H1'],
+        ['h2', 'H2']
+      ])
+    };
+    const wrapper = projectDef(
+      s,
+      'p_gap_outer',
+      {
+        level: P.choice('Level', 'h2', [
+          ['h1', 'H1'],
+          ['h2', 'H2']
+        ])
+      },
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['nested'] },
+        { ...makeInstance(inner, {}), id: 'nested', props: { lvl: { $prop: 'level' } } }
+      ]
+    );
+    const placedNest: InstanceNode = {
+      ...makeInstance(wrapper, {}),
+      props: { level: 'h2' },
+      overrides: { root: { base: { hidden: true }, phone: { hidden: false } } }
+    };
+    s.pages[home].nodes[placedNest.id] = placedNest;
+    s.pages[home].rootIds = [placedNest.id, 'n_title'];
+    outline = pageOutline(s, home);
+    expect(outline.review.titleGaps).toEqual(['phone']);
+    // Its level is the placement's to change, so only its uncertain sizes keep it from being offered.
+    expect(outline.rows.find((r) => r.heading.text === 'Nested')?.heading).toMatchObject({ sizesUnsure: true, levels: [1, 2] });
+    expect(outline.titleFix).toBeUndefined();
+
+    // Custom code, whose headings are not read, may hold a title at any size: a hide on its placement reaches only the
+    // element the code gives the placement's class.
+    s.components.code_banner = {
+      ...projectDef(s, 'code_banner', {}, [{ id: 'x', kind: 'divider' }]),
+      kind: 'code',
+      tree: undefined,
+      source: '<h1>Welcome</h1>'
+    };
+    const code = makeInstance(s.components.code_banner, {});
+    s.pages[home].nodes[code.id] = code;
+    s.pages[home].rootIds.push(code.id);
+    expect(headingWarnings(s)).toEqual([]);
+    (s.pages[home].nodes[code.id] as InstanceNode).overrides = { root: { phone: { hidden: true } } };
+    expect(headingWarnings(s)).toEqual([]);
+    // With the code's title the only one, no heading is offered as the page's title.
+    s.pages[home].nodes.n_intro = { id: 'n_intro', kind: 'text', tag: 'h2', text: 'Intro' } as GraphNode;
+    s.pages[home].rootIds = ['n_intro', code.id];
+    outline = pageOutline(s, home);
+    expect(outline.review.missingTitle).toBe(false);
+    expect(outline.titleFix).toBeUndefined();
+    // With no code and no Heading 1 anywhere, the first heading is offered, as before.
+    s.pages[home].rootIds = ['n_intro'];
+    expect(pageOutline(s, home).titleFix?.heading.text).toBe('Intro');
+  });
+
+  it('names only the Heading 1s that show together, and reads a heading inside sections hidden at different sizes (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    withHeadings(s, home, [
+      { id: 'n_desk', tag: 'h1', text: 'Desk', styles: { base: { hidden: true }, desktop: { hidden: false } } },
+      { id: 'n_x', tag: 'h1', text: 'X', styles: { base: { hidden: true }, tablet: { hidden: false } } },
+      { id: 'n_y', tag: 'h1', text: 'Y', styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } } }
+    ]);
+    const [warning] = headingWarnings(s);
+    expect(warning.message).toContain('more than one Heading 1 shows on tablet (“X” and “Y”)');
+    // A heading hidden on wide screens, inside a section hidden on phones: tablets and desktops.
+    s.pages[home].nodes.s_box = {
+      id: 's_box',
+      kind: 'element',
+      tag: 'section',
+      children: ['n_in'],
+      styles: { phone: { hidden: true } }
+    } as GraphNode;
+    s.pages[home].nodes.n_in = { id: 'n_in', kind: 'text', tag: 'h2', text: 'Inside', styles: { wide: { hidden: true } } } as GraphNode;
+    s.pages[home].rootIds.push('s_box');
+    expect(own(s, home).find((h) => h.text === 'Inside')?.sizes).toEqual(['tablet', 'desktop']);
+    // Shown only on phones inside a section hidden on phones: the sizes read here leave it none, but its own styles do
+    // not hide it everywhere, so it stays, as not certain, read as shown at every size.
+    s.pages[home].nodes.n_in = {
+      id: 'n_in',
+      kind: 'text',
+      tag: 'h2',
+      text: 'Inside',
+      styles: { base: { hidden: true }, phone: { hidden: false } }
+    } as GraphNode;
+    const inside = own(s, home).find((h) => h.text === 'Inside')!;
+    expect([inside.sizes, inside.sizesUnsure]).toEqual([undefined, true]);
+  });
+
   it('cannot say a page with custom code has no title, since the code’s headings are unknown', () => {
     const s = fresh();
     const home = s.site.homePageId;
@@ -1297,6 +1857,39 @@ describe('page outline rows and fixes', () => {
     const row = pageOutline(s, home).rows.find((r) => r.heading.text === 'Second')!;
     expect(row).toMatchObject({ extraTitle: true, heading: { levelConditions: true } });
     expect(row.fix).toBeUndefined();
+  });
+
+  it('offers no one-step fix for a level a property’s conditional default follows, when the design reads that property (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // “Show” defaults to true only while the level is Heading 1, and decides whether the first title shows.
+    const def = projectDef(
+      s,
+      'p_follow',
+      {
+        level: P.choice('Level', 'h1', [
+          ['h1', 'H1'],
+          ['h2', 'H2']
+        ]),
+        show: { ...P.bool('Show', false), conditionalDefaults: [{ when: { prop: 'level', equals: 'h1' }, value: true }] }
+      },
+      [
+        { id: 'root', kind: 'element', tag: 'div', children: ['first', 'title'] },
+        { id: 'first', kind: 'text', tag: 'h1', text: 'Shown', when: { $prop: 'show' } },
+        { id: 'title', kind: 'text', tag: { $prop: 'level' }, text: 'Second' }
+      ]
+    );
+    const inst = makeInstance(def, {});
+    s.pages[home].nodes[inst.id] = inst;
+    s.pages[home].rootIds = [inst.id];
+    const row = pageOutline(s, home).rows.find((r) => r.heading.text === 'Second')!;
+    expect(row).toMatchObject({ extraTitle: true, heading: { levelConditions: true } });
+    expect(row.fix).toBeUndefined();
+    // Conditional defaults a hand-edited file left malformed are read as following nothing.
+    (def.properties.show as { conditionalDefaults?: unknown }).conditionalDefaults = {};
+    expect(() => pageOutline(s, home)).not.toThrow();
+    (def.properties.show as { conditionalDefaults?: unknown }).conditionalDefaults = [{ value: true }, null];
+    expect(() => pageOutline(s, home)).not.toThrow();
   });
 
   it('keys each row apart, even headings a list shows through one nested placement', () => {

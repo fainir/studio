@@ -303,7 +303,7 @@ export const SIZES: Size[] = [...SCREEN_SIZES];
 type Layer = { styles?: ResponsiveStyles; tier: number; weaker?: ResponsiveStyles[]; partId?: string | null };
 
 const partOf = (def: ComponentDefinition | undefined, nodeId: string) =>
-  def ? Object.entries(def.parts).find(([, p]) => p.nodeId === nodeId)?.[0] : undefined;
+  def ? Object.entries(def.parts ?? {}).find(([, p]) => p.nodeId === nodeId)?.[0] : undefined;
 const defOf = (state: ProjectState, n: InstanceNode) =>
   Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
 const present = (list: Array<ResponsiveStyles | undefined>) => list.filter((x): x is ResponsiveStyles => !!x);
@@ -319,14 +319,14 @@ function placedStyles(def: ComponentDefinition, n: InstanceNode, nodeId: string)
   const chosen = selectedVariantStyles(def, n.variants, nodeId);
   const options: Layer[] = chosen.map((styles) => {
     // An option's "show" undoes a hide from the design or from any option of an earlier axis.
-    const at = axes.findIndex(([, a]) => Object.values(a.options).some((o) => o.styles?.[nodeId] === styles));
-    const earlier = axes.slice(0, Math.max(0, at)).flatMap(([, a]) => Object.values(a.options).map((o) => o.styles?.[nodeId]));
+    const at = axes.findIndex(([, a]) => Object.values(a?.options ?? {}).some((o) => o?.styles?.[nodeId] === styles));
+    const earlier = axes.slice(0, Math.max(0, at)).flatMap(([, a]) => Object.values(a?.options ?? {}).map((o) => o?.styles?.[nodeId]));
     return { styles, tier: 1, weaker: present([design, ...earlier]), partId: null };
   });
   const isRoot = nodeId === def.tree?.rootIds[0];
   const overrides = Object.keys(n.overrides ?? {})
     .sort()
-    .filter((pid) => (pid === 'root' ? isRoot : def.parts[pid]?.nodeId === nodeId));
+    .filter((pid) => (pid === 'root' ? isRoot : def.parts?.[pid]?.nodeId === nodeId));
   // The part a change writes is the one Layers and the inspector name, even before it holds anything.
   const own = isRoot ? 'root' : partOf(def, nodeId);
   if (own && !overrides.includes(own)) overrides.push(own);
@@ -348,7 +348,8 @@ function visibilityStyles(state: ProjectState, n: GraphNode, partId?: string): L
   if (n.kind !== 'instance') return partId ? [] : [{ styles: n.styles, tier: 0 }];
   const def = defOf(state, n);
   const pid = partId ?? 'root';
-  const declared = !!def && Object.hasOwn(def.parts, pid);
+  // A hand-edited definition may declare no parts at all.
+  const declared = !!def?.parts && Object.hasOwn(def.parts, pid);
   const nodeId = declared ? def!.parts[pid].nodeId : pid === 'root' ? def?.tree?.rootIds[0] : undefined;
   if (def && nodeId) return placedStyles(def, n, nodeId);
   return def && (pid === 'root' || declared) ? [{ styles: n.overrides?.[pid], tier: 2, partId: pid }] : [];

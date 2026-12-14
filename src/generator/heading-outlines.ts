@@ -2,10 +2,11 @@
  * The heading outline: the headings a page, a shared header or footer, or a collection layout renders, in the order a
  * screen reader reads them, with the review of that outline.
  */
-import { SCREEN_SIZES } from '@shared/responsive-scopes';
-import type { ComponentDefinition, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
+import { SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
+import { ownVisibility } from '@shared/layers';
+import type { ComponentDefinition, ConditionalDefault, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
-import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isEntryBinding } from '@shared/types';
+import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isContainerScope, isEntryBinding, isStateRef } from '@shared/types';
 import { isTextBlock, toRichText, type RichText } from '@shared/richtext';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
@@ -80,6 +81,16 @@ export interface OutlineHeading {
   levelFromSection?: boolean;
   /** In a collection's layout, a heading that shows a field of each entry (its title, say): the field, by its label. */
   field?: string;
+  /**
+   * The screen sizes it shows at, in size order, where the page hides it (or a section around it) at the others.
+   * Absent when it shows at every size.
+   */
+  sizes?: ScreenSize[];
+  /**
+   * Its sizes are as far as the page can tell, not certain: a component inside a section, a list's item, or code may
+   * hide it at more sizes. Such a heading is never taken as a size's only remaining title when another is changed.
+   */
+  sizesUnsure?: boolean;
 }
 
 const levelOf = (tag: unknown) => (typeof tag === 'string' && HEADING.test(tag) ? Number(tag[1]) : 0);
@@ -126,9 +137,13 @@ export function renderedTag(
  * The headings a page renders, in order, and whether it places code whose headings cannot be read here. Headings
  * hidden at every size are left out, as screen readers never reach them.
  */
-function collectHeadings(state: ProjectState, pageId: string, shell: boolean): { outline: OutlineHeading[]; uninspected: boolean } {
+function collectHeadings(
+  state: ProjectState,
+  pageId: string,
+  shell: boolean
+): { outline: OutlineHeading[]; uninspected: boolean; uninspectedAt: ScreenSize[] } {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
-  if (!page) return { outline: [], uninspected: false };
+  if (!page) return { outline: [], uninspected: false, uninspectedAt: [] };
   const trees: Array<[OwnerRef, NodeTree]> = [[{ kind: 'page', id: page.id }, page]];
   // The shared header and footer the page shows, each in its place around the page's own content.
   if (shell && showsPart(page, 'header')) trees.unshift([{ kind: 'shell', id: 'header' }, pageShell(state, page, 'header')]);
@@ -156,20 +171,100 @@ const parentsOf = new WeakMap<ComponentDefinition, Map<string, string>>();
  * The declared part (other than the root) a node of a shipped section's design is, or is the nearest one inside: the
  * part a click on it in the canvas selects, as a team member's name heading inside its `name` part.
  */
-function enclosingPart(def: ComponentDefinition, nodeId: string): string | undefined {
-  const nodes = def.tree?.nodes ?? {};
+const enclosingPart = (def: ComponentDefinition, nodeId: string): string | undefined => partsAround(def, nodeId)[0];
+
+/** A node of a design and the nodes around it, from it out to the design's root. */
+function pathOut(def: ComponentDefinition, nodeId: string): string[] {
   let parents = parentsOf.get(def);
   if (!parents) {
     parents = new Map();
-    for (const [id, n] of Object.entries(nodes))
+    for (const [id, n] of Object.entries(def.tree?.nodes ?? {}))
       for (const c of 'children' in n && Array.isArray(n.children) ? n.children : []) parents.set(c, id);
     parentsOf.set(def, parents);
   }
-  for (let at: string | undefined = nodeId; at; at = parents.get(at)) {
-    const partId = Object.entries(def.parts).find(([, part]) => part.nodeId === at)?.[0];
-    if (partId && partId !== 'root') return partId;
+  const out: string[] = [];
+  // A hand-edited design may list a node as its own ancestor: each is visited once.
+  for (let at: string | undefined = nodeId; at && !out.includes(at); at = parents.get(at)) out.push(at);
+  return out;
+}
+
+/** The declared parts (other than the root) a node of a design is or is inside, the nearest first. */
+function partsAround(def: ComponentDefinition, nodeId: string): string[] {
+  const out: string[] = [];
+  for (const at of pathOut(def, nodeId)) {
+    const partId = Object.entries(def.parts ?? {}).find(([, part]) => part.nodeId === at)?.[0];
+    if (partId && partId !== 'root') out.push(partId);
   }
-  return undefined;
+  return out;
+}
+
+/** A style record's custom CSS, when it is text (a hand-edited file may hold anything there). */
+const cssOf = (st: object) => {
+  const css = (st as Record<string, unknown>).customCss;
+  return typeof css === 'string' ? css : '';
+};
+
+/**
+ * Custom CSS whose effect on whether an element shows the page cannot read: a display that is not one plain keyword a
+ * browser applies (a variable, a typo or several values), or a visibility that hides it.
+ */
+const opaqueCss = (css: unknown) =>
+  // A display or visibility in custom CSS: what the stylesheet keeps of it, and what wins, is not read here (the generator
+  // drops a record it cannot use, and a browser ignores a value it does not know).
+  typeof css === 'string' && /(?:^|[;{\s])(?:display|(?:content-)?visibility)\s*:/i.test(css);
+
+/** Whether styles hide an element at some size, or could: any visibility setting, or custom CSS that hides it. */
+const mayHide = (styles: unknown) =>
+  !!styles &&
+  typeof styles === 'object' &&
+  Object.values(styles).some((st) => {
+    if (!st || typeof st !== 'object') return false;
+    const { hidden, customCss } = st as Record<string, unknown>;
+    return hidden !== undefined || (typeof customCss === 'string' && /display\s*:\s*none/i.test(customCss)) || opaqueCss(customCss);
+  });
+
+/**
+ * Whether styles may hide an element where the page's screen sizes cannot tell: in a width range of the query container
+ * around it or an interactive state, or through custom CSS whose effect cannot be read.
+ */
+const unreadHide = (...all: unknown[]): boolean => {
+  const records = all
+    .flatMap((styles) => (styles && typeof styles === 'object' ? Object.entries(styles) : []))
+    .filter((e): e is [string, Record<string, unknown>] => !!e[1] && typeof e[1] === 'object');
+  // A rule for a width range of the query container around it, or an interactive state.
+  const unsized = ([scope, st]: [string, Record<string, unknown>]) =>
+    (isContainerScope(scope.split(':')[0]) || scope.includes(':')) && Object.keys(st).length > 0;
+  return (
+    // Where it hides at some screen size, a visibility setting beside custom CSS that sets a display, or any rule for a
+    // container width or a state (an arrangement there writes a display too): which wins where is the stylesheet's to say.
+    (records.some(([, st]) => st.hidden !== undefined) && records.some(([, st]) => /display\s*:/i.test(cssOf(st)))) ||
+    (all.some(mayHide) && records.some(unsized)) ||
+    records.some(([scope, st]) => (unsized([scope, st]) && mayHide({ [scope]: st })) || opaqueCss(st.customCss))
+  );
+};
+
+/** Whether a node may hide what is inside it in a way its styles at each screen size do not say: a disclosure or dialog shut until opened, or styles read above. */
+const hidesUnread = (n: GraphNode): boolean =>
+  // A condition on UI state, which a visitor's choice (a disclosure's, say) may turn off after the page opens.
+  isStateRef(conditionRef(n.when)) ||
+  isStateRef(conditionRef(n.unless)) ||
+  // A tag a binding chooses could be a disclosure too.
+  (n.kind === 'element' && (typeof n.tag !== 'string' || n.tag === 'details' || !!n.overlay)) ||
+  unreadHide(n.styles) ||
+  // A placement's part overrides together: two parts may name one element, so one's rule may undo another's hide.
+  (n.kind === 'instance' && unreadHide(...Object.values(n.overrides ?? {})));
+
+/**
+ * Whether nothing in a design between its root and a node (that node included) hides it at some sizes by itself or
+ * through an option: the sizes its placement's parts show at are then the node's own.
+ */
+function plainPath(def: ComponentDefinition, nodeId: string): boolean {
+  const nodes = def.tree?.nodes ?? {};
+  const options = Object.values(def.variantAxes ?? {}).flatMap((a) => Object.values(a?.options ?? {}));
+  return pathOut(def, nodeId).every(
+    (id) =>
+      Object.hasOwn(nodes, id) && !mayHide(nodes[id].styles) && !hidesUnread(nodes[id]) && !options.some((o) => mayHide(o?.styles?.[id]))
+  );
 }
 
 /** Whether anything inside a node could show a heading: heading text, rich text, or a placed component. */
@@ -216,14 +311,51 @@ function located(
 function headingsIn(
   state: ProjectState,
   trees: Array<[OwnerRef, NodeTree]>
-): { outline: OutlineHeading[]; uninspected: boolean; breaks: number[] } {
+): { outline: OutlineHeading[]; uninspected: boolean; uninspectedAt: ScreenSize[]; breaks: number[] } {
   const out: OutlineHeading[] = [];
   let uninspected = false;
+  // The sizes that code whose headings cannot be read shows at: a title may be among them there.
+  const uninspectedAt = new Set<ScreenSize>();
   // Where an entry's own text shows, in a collection's layout: its headings are the entry's, so before them is not known.
   const breaks: number[] = [];
   // The headings shown through each slot: a slot shown again (by a second slot of that name) repeats them.
   const bySlot = new Map<string, OutlineHeading[]>();
-  const add = (h: OutlineHeading, scope: Scope) => {
+  let showing: ScreenSize[][] = [];
+  // The page placements around the node being walked (slot content is walked inside the placement showing it), and
+  // the page nodes around it that may hide it where their screen-size styles do not say (hidesUnread): either may hide
+  // a heading where the page's screen sizes cannot tell.
+  let around: Array<{ placement?: string; container: boolean }> = [];
+  let walking: NodeTree | undefined;
+  const add = (h: OutlineHeading, scope: Scope, sizeParts?: string[], known = false) => {
+    let sizes: readonly ScreenSize[] = showing[showing.length - 1] ?? SIZES;
+    // The parts of a section placed on the page that the heading is or is inside, as the placement shows them: its
+    // heading, or the container around it, hidden on phones, say. Not for a list's items, which each may show a part
+    // again where the placement hides it for all of them.
+    const listed = !!(h.itemPath?.length || scope.item || scope.multiple);
+    const inst = walking && Object.hasOwn(walking.nodes, h.nodeId) ? walking.nodes[h.nodeId] : undefined;
+    if (!listed && inst?.kind === 'instance') {
+      let parts = sizeParts ?? (h.direct && h.partId ? [h.partId] : []);
+      // A heading of a component placed inside the section's design: the parts around that inner placement.
+      const trail = (scope.trail ?? '').split('/').filter(Boolean);
+      const outer = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
+      if (!sizeParts && !h.direct && outer && trail.length > 1 && trail[0] === h.nodeId && !trail[1].includes('['))
+        parts = partsAround(outer, trail[1]);
+      let left = sizes;
+      for (const part of parts) {
+        const off = ownVisibility(state, inst, part).hiddenAt;
+        left = left.filter((z) => !off.includes(z));
+      }
+      // Hidden at every size by its parts: as on a page node, kept, as not certain.
+      if (left.length) sizes = left;
+      else h.sizesUnsure = true;
+    }
+    // Shown through a design's slot: the design around the slot may hide it at sizes the page cannot read.
+    const inSlot = around.some((a) => a.placement && a.placement !== h.nodeId);
+    if (listed || !known || inSlot || around.some((a) => a.container) || scope.slots?.length || scope.shownIn) h.sizesUnsure = true;
+    // Sizes are given only where they are certain. A heading whose sizes are not is read as shown at every size, as
+    // before sizes were read at all: what hides it may show it more widely than the page can tell, so it is never
+    // read as missing where another title shows, and never counted as the title left at a size.
+    if (!h.sizesUnsure && sizes.length < SIZES.length) h.sizes = [...sizes];
     // Slot content a design shows inside a list renders once per item; a code component's is taken as shown once.
     if (scope.multiple && !scope.codeSlot) h.repeated = true;
     for (const slot of scope.slots ?? []) {
@@ -241,6 +373,11 @@ function headingsIn(
     // Page nodes hidden at every size, from the outermost one in: nothing inside them renders for anyone.
     const hiding: boolean[] = [];
     let hidden = 0;
+    // The sizes the page node being walked shows at, with every page node around it: a section hidden on phones
+    // hides its headings there, whatever their own styles say.
+    showing = [[...SIZES]];
+    around = [];
+    walking = tree;
     walkRendered(state, tree, {
       // Foundation's sections, through the designs that stand for their markup (as the Markdown copies read them).
       outline: (def) => shippedOutline(state, def),
@@ -256,11 +393,23 @@ function headingsIn(
       enter: (n) => {
         // A collection loop the walk does not list (an index's cards): its headings are each entry's, so before them is not known.
         if (n.kind === 'repeat' && mayShowHeadings(tree, n)) breaks.push(out.length);
+        const off = ownVisibility(state, n).hiddenAt;
+        const outer = showing[showing.length - 1];
+        const sizes = outer.filter((z) => !off.includes(z));
+        // Left out only where its own styles hide it at every size. Where the sizes read here leave it none otherwise,
+        // the stylesheet may still show it: it keeps the sizes around it, as not certain.
         const hides = hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined);
+        showing.push(sizes.length ? sizes : outer);
+        around.push({
+          ...(n.kind === 'instance' ? { placement: n.id } : {}),
+          container: hidesUnread(n) || (!sizes.length && !hides)
+        });
         hiding.push(hides);
         if (hides) hidden++;
       },
       leave: () => {
+        showing.pop();
+        around.pop();
         if (hiding.pop()) hidden--;
       },
       again: (slot) => {
@@ -282,7 +431,9 @@ function headingsIn(
         const where = located(owner, n, scope, reportId, inDef, def, true);
         add(
           { level, text: String(label).replace(/\s+/g, ' ').trim(), ...where, ...(where.direct ? { levelFromSection: true } : {}) },
-          scope
+          scope,
+          where.direct && def ? partsAround(def, n.id) : undefined,
+          !inDef || (!!where.direct && !!def && plainPath(def, n.id))
         );
       },
       text: (n, scope, reportId, inDef, def) => {
@@ -291,6 +442,9 @@ function headingsIn(
         const outlined = !!def && state.components[def.id] !== def;
         if (outlined && headingInMarkdownOnly(n)) return;
         const where = located(owner, n, scope, reportId, inDef, def, outlined);
+        const parts = where.direct && def ? partsAround(def, n.id) : undefined;
+        // The page's own heading, or one of a section placed on it with nothing in its design hiding it at some sizes.
+        const known = !inDef || (!!where.direct && !!def && plainPath(def, n.id));
         if (n.rich) {
           const v = evaluate(n.text, scope);
           if (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string') breaks.push(out.length);
@@ -313,7 +467,9 @@ function headingsIn(
                 rich: true,
                 ...source
               },
-              scope
+              scope,
+              parts,
+              known
             );
           });
           return;
@@ -336,7 +492,7 @@ function headingsIn(
             schema?.type === 'enum' ? schema.options.map((o) => levelOf(o.value)).filter((l) => l && shown.levels?.includes(l)) : [];
           if (f && levels.length) Object.assign(heading, { levelSource: { kind: 'prop', ...f }, levels });
         }
-        add(heading, scope);
+        add(heading, scope, parts, known);
       },
       code: (def, props, reportId, _placement, n, scope, inDef) => {
         if (hidden) return;
@@ -355,12 +511,20 @@ function headingsIn(
           return;
         const which = compare ? asShipped : shippedCode(state, def);
         // Other code's headings are not known here: the page's review cannot say it has no title.
-        if (!which && !isMenuSection(def) && !isScheduleSection(def)) uninspected ||= owner.kind !== 'shell';
+        if (!which && !isMenuSection(def) && !isScheduleSection(def) && owner.kind !== 'shell') {
+          uninspected = true;
+          // At the sizes it shows at, or every size where what hides it there cannot all be read.
+          // At every size: a hide on its placement reaches only the element the code gives the placement's class.
+          for (const z of SIZES) uninspectedAt.add(z);
+        }
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
           if (!level || typeof text !== 'string' || !text.trim()) return;
+          // Placed on the page, its heading part as the placement shows it, also where the outline selects the placement.
+          const part = extra.partId ?? (!inDef && def.parts && Object.hasOwn(def.parts, 'heading') ? 'heading' : undefined);
           add(
             { level, text: text.replace(/\s+/g, ' ').trim(), owner, nodeId: reportId, ...(inDef ? { direct: false } : {}), ...extra },
-            scope
+            scope,
+            inDef || !part ? undefined : [part]
           );
         };
         // The footer's column headings: each column of links that has some, then the contact details', each shown with
@@ -447,7 +611,7 @@ function headingsIn(
       (conditions.has(fieldKey(h.owner, h.nodeId, h.levelSource)) || readByDesign(state, h.owner, h.nodeId, h.levelSource))
     )
       h.levelConditions = true;
-  return { outline: out, uninspected, breaks };
+  return { outline: out, uninspected, uninspectedAt: SIZES.filter((z) => uninspectedAt.has(z)), breaks };
 }
 
 /**
@@ -472,13 +636,33 @@ function readByDesign(state: ProjectState, owner: OwnerRef, nodeId: string, f: P
   const inst = tree && Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
   const def =
     inst?.kind === 'instance' && Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
+  // The property itself, and every property whose default follows it (through a conditional default, at any remove):
+  // changing it changes what they show too.
+  const props = new Set(f.itemId ? [] : [f.prop]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [name, schema] of Object.entries(def?.properties ?? {}))
+      if (
+        !props.has(name) &&
+        // A hand-edited file may hold anything here.
+        [(schema as { conditionalDefaults?: unknown }).conditionalDefaults].flat().some((d) => {
+          const when = (d as Partial<ConditionalDefault> | null)?.when as Record<string, unknown> | undefined;
+          return !!when && typeof when === 'object' && typeof when.prop === 'string' && props.has(when.prop);
+        })
+      ) {
+        props.add(name);
+        grew = true;
+      }
+  }
   const reads = (c: unknown) => {
     const ref = conditionRef(c);
     return (
       !!ref &&
       (f.itemId
         ? '$item' in ref && ref.$item === f.field
-        : '$prop' in ref && ref.$prop === f.prop && (f.field === undefined || ref.field === undefined || ref.field === f.field))
+        : '$prop' in ref &&
+          props.has(ref.$prop) &&
+          (ref.$prop !== f.prop || f.field === undefined || ref.field === undefined || ref.field === f.field))
     );
   };
   return Object.values(def?.tree?.nodes ?? {}).some((n) => reads(n.when) || reads(n.unless));
@@ -497,30 +681,56 @@ export function headingOutline(state: ProjectState, pageId: string): OutlineHead
 export interface HeadingReview {
   /** The page's own Heading 1s: its title, or more than one where only one is meant. */
   titles: number[];
-  /** More Heading 1s than one: a heading rendered more than once counts each time. */
+  /**
+   * The Heading 1s that are another title at some size: shown where an earlier one (or the website's own) is, or
+   * shown more than once. A subset of `titles`.
+   */
+  extra: number[];
+  /** More Heading 1s than one at some size: a heading rendered more than once counts each time. */
   extraTitles: boolean;
-  /** The page has content but none of its headings is a Heading 1. */
+  /** The sizes that have more than one Heading 1, in size order. */
+  overlaps: ScreenSize[];
+  /** The page has content but no Heading 1 at some size. */
   missingTitle: boolean;
+  /** The sizes no Heading 1 shows at, in size order (every size when the page has none), where code that cannot be read shows nothing either. */
+  titleGaps: ScreenSize[];
   /** Headings more than one level below the heading before them, and the level that would follow on from it. */
   skips: Array<{ index: number; after: number; suggest: number }>;
   /** The website gives these headings' page its Heading 1 above them (a collection's index): every one listed is another. */
   titled?: boolean;
 }
 
+/** The sizes a heading of the outline shows at. */
+export const headingSizes = (h: OutlineHeading): readonly ScreenSize[] => h.sizes ?? SIZES;
+
+/** How many titles each heading counts as: a heading rendered more than once counts twice, as any second title does. */
+export const titleWeight = (h: OutlineHeading) => (h.repeated ? 2 : 1);
+
 /**
- * Review a page's outline the way a screen reader's heading list presents it: one Heading 1 as the page's title,
- * and each heading at most one level below the one before it. Only the page's own headings count: the shared header
- * and footer are the same on every page, so they neither give a page its title nor leave a gap in its outline.
+ * Review a page's outline the way a screen reader's heading list presents it, at each screen size: one Heading 1 as
+ * the page's title, and each heading at most one level below the one before it. A page that shows one hero on phones
+ * and another elsewhere has one title at every size. Only the page's own headings count: the shared header and footer
+ * are the same on every page, so they neither give a page its title nor leave a gap in its outline.
  */
 export function reviewHeadings(
   outline: OutlineHeading[],
   hasContent: boolean,
   uninspected = false,
-  opts: { titled?: boolean; breaks?: number[] } = {}
+  opts: { titled?: boolean; breaks?: number[]; uninspectedAt?: readonly ScreenSize[] } = {}
 ): HeadingReview {
   const own = outline.map((h, index) => ({ h, index })).filter(({ h }) => h.owner.kind !== 'shell');
   const titles = own.filter(({ h }) => h.level === 1).map(({ index }) => index);
-  const shown = titles.reduce((n, i) => n + (outline[i].repeated ? 2 : 1), opts.titled ? 1 : 0);
+  // The titles each size shows so far, the website's own first.
+  const count = new Map<ScreenSize, number>(SIZES.map((z) => [z, opts.titled ? 1 : 0]));
+  const extra: number[] = [];
+  for (const i of titles) {
+    const h = outline[i];
+    const sizes = headingSizes(h);
+    if (h.repeated || sizes.some((z) => count.get(z)! > 0)) extra.push(i);
+    for (const z of sizes) count.set(z, count.get(z)! + titleWeight(h));
+  }
+  const overlaps = SIZES.filter((z) => count.get(z)! > 1);
+  const titleGaps = SIZES.filter((z) => count.get(z) === 0);
   const skips: HeadingReview['skips'] = [];
   // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
   let after = opts.titled ? 1 : 0;
@@ -531,11 +741,16 @@ export function reviewHeadings(
     after = h.level;
     at = index;
   }
-  // Code whose headings cannot be read may hold the title.
+  // Code whose headings cannot be read may hold the title, at the sizes it shows at (every size, when not said).
+  const unread = opts.uninspectedAt ?? (uninspected ? SIZES : []);
+  const missing = hasContent && !opts.titled ? titleGaps.filter((z) => !unread.includes(z)) : [];
   return {
     titles,
-    extraTitles: shown > 1,
-    missingTitle: hasContent && !titles.length && !uninspected && !opts.titled,
+    extra,
+    extraTitles: overlaps.length > 0,
+    overlaps,
+    missingTitle: missing.length > 0,
+    titleGaps: missing,
     skips,
     ...(opts.titled ? { titled: true } : {})
   };
@@ -550,9 +765,9 @@ export function pageHeadings(
   pageId: string,
   opts: { shell?: boolean } = {}
 ): { outline: OutlineHeading[]; review: HeadingReview; uninspected: boolean } {
-  const { outline, uninspected } = collectHeadings(state, pageId, opts.shell !== false);
+  const { outline, uninspected, uninspectedAt } = collectHeadings(state, pageId, opts.shell !== false);
   const hasContent = Object.hasOwn(state.pages, pageId) && !!state.pages[pageId].rootIds.length;
-  return { outline, review: reviewHeadings(outline, hasContent, uninspected), uninspected };
+  return { outline, review: reviewHeadings(outline, hasContent, uninspected, { uninspectedAt }), uninspected };
 }
 
 /**
@@ -573,7 +788,7 @@ export function layoutOutline(
         : undefined;
   if (!collection || !tree || typeof tree !== 'object' || !Array.isArray(tree.rootIds) || !tree.nodes || typeof tree.nodes !== 'object')
     return { outline: [], review: reviewHeadings([], false), uninspected: false };
-  const { outline, uninspected, breaks } = headingsIn(state, [[owner, tree]]);
+  const { outline, uninspected, uninspectedAt, breaks } = headingsIn(state, [[owner, tree]]);
   for (const h of outline) {
     const label = h.field ? entryFieldLabel(collection, h.field) : undefined;
     // A hand-edited field label that is not words keeps the field's key.
@@ -581,7 +796,7 @@ export function layoutOutline(
   }
   return {
     outline,
-    review: reviewHeadings(outline, !!tree.rootIds.length, uninspected, { titled: owner.kind === 'archive', breaks }),
+    review: reviewHeadings(outline, !!tree.rootIds.length, uninspected, { titled: owner.kind === 'archive', breaks, uninspectedAt }),
     uninspected
   };
 }

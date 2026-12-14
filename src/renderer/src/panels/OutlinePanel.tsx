@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CircleCheck, FileText, Info, PanelBottom, PanelTop, Plus, TriangleAlert } from 'lucide-react';
 import { sameRef, type ElementRef, type ProjectState } from '@shared/types';
+import { SIZES, sizesText, type Size } from '@shared/layers';
 import type { OutlineHeading } from '@generator/checks';
 import { applyOps, getState, setState, useStore } from '../store';
 import { openInsertSearch } from '../lib/insert-focus';
@@ -24,7 +25,10 @@ const WHERE: Record<string, string> = { header: 'Shared header', footer: 'Shared
 
 /** What a flagged row is flagged for, for its flag line and its accessible name. */
 function rowFlag(r: OutlineRow): string | null {
-  if (r.extraTitle) return r.heading.repeated && !r.fix ? 'Heading 1 shown more than once' : 'Another Heading 1';
+  if (r.extraTitle)
+    return r.heading.repeated && !r.fix
+      ? 'Heading 1 shown more than once'
+      : `Another Heading 1${r.extraAt ? ` ${sizesText(r.extraAt)}` : ''}`;
   if (r.skip) return `Skips Heading ${r.skip.suggest}`;
   return null;
 }
@@ -58,6 +62,8 @@ function flagHint(r: OutlineRow, titled = false): string | null {
     return 'It repeats on each index page, which has its own Heading 1 already: give it a lower level.';
   if (r.extraTitle && h.repeated)
     return 'It repeats on this page, so each copy counts as another title. Give it a lower level, and the page a title shown once.';
+  // The only title at another size: a lower level would leave that size without one, so the overlap is hidden instead.
+  if (r.extraTitle && r.onlyTitleAt) return keepHint(r, r.onlyTitleAt);
   const n = wanted(r);
   // Rich text has Heading 3 and 4 subheadings only (Heading 2 in an article's text), set with the buttons above it.
   if (h.rich) {
@@ -80,6 +86,14 @@ function flagHint(r: OutlineRow, titled = false): string | null {
     : `Change it to Heading ${n} in the Inspector.`;
 }
 
+/** Why a flagged Heading 1 keeps its level, `only` being the sizes a lower one would leave without a title, and what to do instead. */
+function keepHint(r: OutlineRow, only: Size[]): string {
+  const lead = r.onlyOnceChanged ? 'Once the other flagged Heading 1s are changed, a lower level' : 'A lower level';
+  // Where it is another title: which of the two should title the page there is the author's to check, not hide blind.
+  const both = (r.extraAt ?? r.heading.sizes ?? SIZES).filter((z) => !only.includes(z));
+  return `${lead} could leave no Heading 1 ${sizesText(only)}, so keep it Heading 1${both.length ? `. Check in Preview which heading titles the page ${sizesText(both)}` : ''}.`;
+}
+
 /** What else changes with a level chosen once for several headings, named where it can be. */
 function changesWith(others: string[] = []): string {
   const q = (words: string) => `“${words.length > 40 ? `${words.slice(0, 39).trimEnd()}…` : words}”`;
@@ -94,16 +108,19 @@ const editable = (state: ProjectState, r: OutlineRow) =>
   !r.fix &&
   !!(r.extraTitle || r.skip) &&
   !(r.extraTitle && r.heading.repeated) &&
+  !(r.extraTitle && r.onlyTitleAt) &&
   !r.heading.rich &&
   offered(r) &&
   !!levelField(state, r.heading);
 
 /** "A second Heading 1 and a heading that skips a level": the page's flagged headings, counted as headings. */
-function diagnosis(rows: OutlineRow[]): string {
+function diagnosis(rows: OutlineRow[], overlaps: readonly Size[]): string {
   const titles = rows.filter((r) => r.extraTitle).length;
   const skips = rows.filter((r) => r.skip && !r.extraTitle).length;
+  // Shown together at some sizes only: where they are.
+  const at = overlaps.length && overlaps.length < SIZES.length ? ` ${sizesText([...overlaps])}` : '';
   const parts = [
-    titles ? (titles === 1 ? 'a second Heading 1' : `${titles} more Heading 1s`) : '',
+    titles ? (titles === 1 ? `a second Heading 1${at}` : `${titles} more Heading 1s${at}`) : '',
     skips ? (skips === 1 ? 'a heading that skips a level' : `${skips} headings that skip levels`) : ''
   ].filter(Boolean);
   const text = parts.join(' and ');
@@ -331,16 +348,22 @@ export function OutlinePanel({
         {flagged === 1 ? 'Go to warning' : 'Go to first warning'}
       </button>
     ) : null;
+  // Titles shown at different sizes (a phone hero and a desktop one) are one at each size.
+  const eachSize = review.titles.length > 1 ? ' at each screen size' : '';
+  // A title missing at some sizes only: where it is missing.
+  const gapsAt = review.titleGaps.length < SIZES.length ? ` ${sizesText([...review.titleGaps])}` : '';
   const summary = review.missingTitle ? (
     <div className="scope-note instance outline-check" role="note">
       <TriangleAlert aria-hidden="true" />
       <span className="grow">
-        <strong>No main heading.</strong> Screen readers have no Heading 1 to start from. {promise}
+        <strong>No main heading{gapsAt}.</strong> Screen readers have no Heading 1 to start from{gapsAt && ' there'}. {promise}
         {!titleFix &&
           !held &&
           rows.length > 0 &&
-          ' In the Inspector, choose Heading 1 for the heading that titles this page, or add a section that starts with a title.'}
-        {flagged > 0 && ` ${flagged === 1 ? 'One heading also skips a level' : `${flagged} headings also skip a level`}.`}
+          (gapsAt
+            ? ` Check in Preview which heading titles the page${gapsAt}: if none is a Heading 1, give it one shown only there.`
+            : ' In the Inspector, choose Heading 1 for the heading that titles this page, or add a section that starts with a title.')}
+        {flagged > 0 && ` The page also has ${diagnosis(rows, review.overlaps).replace(/^A/, 'a')}.`}
         {titleFix && !held ? (
           <button className="btn btn-sm outline-summary-action" onClick={() => setLevel(titleFix, 1)}>
             Make “{headingWords(titleFix.heading)}” Heading 1
@@ -354,7 +377,7 @@ export function OutlinePanel({
     <div className="scope-note instance outline-check" role="note">
       <TriangleAlert aria-hidden="true" />
       <span className="grow">
-        <strong>{diagnosis(rows)}.</strong> {promise}
+        <strong>{diagnosis(rows, review.overlaps)}.</strong> {promise}
         {goTo}
       </span>
     </div>
@@ -381,8 +404,8 @@ export function OutlinePanel({
       {/* Custom code's headings are not read here: the verdict covers only those listed, and says so where it is read. */}
       <span className="grow">
         {outline.uninspected
-          ? 'One main heading, no skipped levels among those listed. Custom code isn’t read here: check it in Preview.'
-          : 'One main heading, no skipped levels.'}
+          ? `One main heading${eachSize}, no skipped levels among those listed. Custom code isn’t read here: check it in Preview.`
+          : `One main heading${eachSize}, no skipped levels.`}
       </span>
     </div>
   ) : null;

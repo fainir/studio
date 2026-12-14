@@ -1,4 +1,6 @@
 import type { ExportNote } from '@shared/api';
+import { SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
+import { sizesText } from '@shared/layers';
 import { clickActionConflict, clickActionProblem, workingClickAction } from '@shared/button-actions';
 import { runsOnNode } from '@shared/deploy-target';
 import { collectionProtected, pageProtected, protectedDocuments, routeProtectionApplies } from '@shared/route-protection';
@@ -2801,41 +2803,64 @@ function outlineDiagnostics(
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   const page = owner.kind === 'page';
+  // The sizes a finding holds at, named where it is not every size: "on phone", "on tablet and desktop".
+  const some = (sizes: readonly ScreenSize[]) => (sizes.length < SCREEN_SIZES.length ? sizesText([...sizes]) : '');
   if (review.missingTitle) {
     // A layout's warning leads to the heading that could be its title; a page's outline says which.
-    const first = page ? undefined : outline.find((h) => h.owner.kind !== 'shell');
+    const gaps = some(review.titleGaps);
+    const first = page
+      ? undefined
+      : outline.find((h) => h.owner.kind !== 'shell' && (h.sizes ?? SCREEN_SIZES).some((z) => review.titleGaps.includes(z)));
+    const what = page ? 'the page has' : 'the pages it shows have';
     out.push({
       severity: 'warning',
       code: 'HEADING_MISSING_H1',
-      message: page
-        ? `${label}: no heading is a Heading 1, so the page has no title for screen readers to announce. Make the page’s main heading Heading 1.`
-        : `${label}: no heading is a Heading 1, so the pages it shows have no title for screen readers to announce. Make the layout’s main heading Heading 1.`,
+      message: gaps
+        ? `${label}: no heading shown ${gaps} is a Heading 1, so ${what} no title for screen readers to announce there. Check in Preview which heading titles the page ${gaps}: if none is a Heading 1, give it one shown only there.`
+        : page
+          ? `${label}: no heading is a Heading 1, so the page has no title for screen readers to announce. Make the page’s main heading Heading 1.`
+          : `${label}: no heading is a Heading 1, so the pages it shows have no title for screen readers to announce. Make the layout’s main heading Heading 1.`,
       owner,
       ...(first ? { nodeId: first.nodeId } : {})
     });
   }
   if (review.extraTitles) {
-    const titles = review.titles.map((i) => outline[i]);
+    // The Heading 1s shown where another is: at a size with one title only, a Heading 1 is that size's title.
+    const titles = review.titles.map((i) => outline[i]).filter((h) => (h.sizes ?? SCREEN_SIZES).some((z) => review.overlaps.includes(z)));
     const names = listed([...new Set(titles.map(headingName))]);
+    const flagged = outline[review.extra[0] ?? review.titles[0]];
+    // Named by size wherever the titles involved show at different sizes, even when together they overlap at every size:
+    // keeping one and making the others Heading 2 could then leave a size without one.
+    const at = titles.some((h) => h.sizes) ? sizesText([...review.overlaps]) : '';
     if (review.titled) {
       // An index's pages have the collection's name as their Heading 1 already: every one in its layout is another.
       out.push({
         severity: 'warning',
         code: 'HEADING_MULTIPLE_H1',
-        message: `${label}: the index’s own heading is its Heading 1, and ${names} ${titles.length === 1 && !titles[0].repeated ? 'is another' : 'are more'}, so screen readers announce more than one page title. ${titles.length === 1 ? 'Make it Heading 2, unless it is meant to be one' : 'Make them Heading 2, unless they are meant to be titles'}.`,
+        message: `${label}: the index’s own heading is its Heading 1, and ${names} ${titles.length === 1 && !titles[0].repeated ? 'is another' : 'are more'}${at ? ` ${at}` : ''}, so screen readers announce more than one page title. ${titles.length === 1 ? 'Make it Heading 2, unless it is meant to be one' : 'Make them Heading 2, unless they are meant to be titles'}.`,
         owner,
-        nodeId: titles[0].nodeId
+        nodeId: flagged.nodeId
+      });
+    } else if (at) {
+      // Shown at different sizes: a heading that is the only title at another size keeps its level there.
+      const lead =
+        titles.length === 1 ? `the Heading 1 ${names} is shown more than once ${at}` : `more than one Heading 1 shows ${at} (${names})`;
+      out.push({
+        severity: 'warning',
+        code: 'HEADING_MULTIPLE_H1',
+        message: `${label}: ${lead}, so screen readers announce more than one page title there. Check in Preview which heading titles the page ${at}, and make the others Heading 2 where that leaves every size a title, unless they are meant to be titles.`,
+        owner,
+        nodeId: flagged.nodeId
       });
     } else {
       const lead =
         titles.length === 1 ? `the Heading 1 ${names} is shown more than once` : `${titles.length} headings are Heading 1s (${names})`;
-      const second = titles[1] ?? titles[0];
       out.push({
         severity: 'warning',
         code: 'HEADING_MULTIPLE_H1',
         message: `${label}: ${lead}, so screen readers announce more than one page title. Keep the ${page ? 'page’s' : 'layout’s'} title as Heading 1 and make the others Heading 2, unless they are meant to be titles.`,
         owner,
-        nodeId: second.nodeId
+        nodeId: flagged.nodeId
       });
     }
   }
