@@ -714,8 +714,10 @@ function onClose(code) {
     // The status came first; the close only says more about why the session ended.
     if (phase === 'ended' && !endingReason) {
       endingReason = true;
-      if (code === CLOSE_CODES.HOST_GONE) return setPhase('host-gone');
-      render();
+      if (code === CLOSE_CODES.HOST_GONE) setPhase('host-gone');
+      else render();
+      // The heading keeps focus while its words change, and is not read again: the reason is said (#5822).
+      announce(ui.screenTitle.textContent ?? '');
     }
     return;
   }

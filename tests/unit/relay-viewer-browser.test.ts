@@ -770,7 +770,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
         expect(await s.tab.evaluate(() => document.activeElement?.id)).toBe('name');
         // Nothing comes back to say the guest is still waiting.
         await wait(300);
-        expect(await said()).not.toContain('Waiting');
+        expect(await said()).toBe('Your request to join was canceled. You can ask to join again.');
       }
     } finally {
       await s.done();
@@ -787,9 +787,10 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       s.host.send('host-to-relay', { type: 'room:end' });
       await s.tab.waitForSelector('[data-phase="ended"]');
       await expect.poll(() => s.tab.textContent('#screen-title')).toBe('The host ended the session');
-      // The end screen's heading takes focus and says it; nothing left over says the guest is still watching.
+      // The end screen's heading takes focus; the reason that renames it in place is said, and nothing left over says
+      // the guest is still watching.
       expect(await s.tab.evaluate(() => document.activeElement?.id)).toBe('screen-title');
-      expect(await said()).toBe('');
+      await expect.poll(said).toBe('The host ended the session');
     } finally {
       await s.done();
     }
@@ -816,7 +817,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       t.host.send('host-to-relay', { type: 'room:end' });
       await t.tab.waitForSelector('[data-phase="ended"]');
       await expect.poll(() => t.tab.textContent('#screen-title')).toBe('The host ended the session');
-      expect(await tSaid()).toBe('');
+      await expect.poll(tSaid).toBe('The host ended the session');
     } finally {
       await t.done();
     }
