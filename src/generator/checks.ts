@@ -4770,6 +4770,29 @@ interface RenderedLink {
   inTable?: boolean;
   /** For a link to a section: the sizes it is hidden at, or may be. Absent when it surely shows at every size. */
   hiddenAt?: ReadonlySet<Size>;
+  /** Set in a component's design, the same in every placement: no field of the placement fills it in (#6046). */
+  fixed?: boolean;
+}
+
+/**
+ * Whether a value in a design is the design's own, the same in every placement: one that no field of the placement
+ * fills in, through however many designs hand it down, and that no collection's rows or entry gives either.
+ */
+const designGives = (v: unknown, scope: Scope): boolean =>
+  !isBinding(v) || (!placementField(v, scope) && !fromRow(v, scope) && !isEntryBinding(v));
+
+/**
+ * Whether a code component placed in a design gets the link its key names (`prop`, `prop:field` or
+ * `prop:item:field`, see codeLinks) from that design alone: the property's value there, or the object's field or
+ * list item's field the design writes out, reads nothing the placement fills in.
+ */
+function designGivesCode(n: GraphNode, at: string[], scope: Scope): boolean {
+  const whole = n.kind === 'instance' ? n.props[at[0]] : undefined;
+  if (isBinding(whole) || at.length < 2 || !whole || typeof whole !== 'object') return designGives(whole, scope);
+  const part = Array.isArray(whole)
+    ? (whole as Array<Record<string, unknown>>).find((x) => !!x && typeof x === 'object' && String(x.id) === at[1])?.[at[2]]
+    : (whole as Record<string, unknown>)[at[1]];
+  return designGives(part, scope);
 }
 
 const isLinkValue = (v: unknown): v is LinkValue =>
@@ -4918,7 +4941,7 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
     again: (slot) => {
       for (const l of bySlot.get(slot) ?? []) l.hiddenAt = ALL_SIZES;
     },
-    link: (n, scope, reportId) => {
+    link: (n, scope, reportId, inDef) => {
       const from = out.length;
       const link = evaluate(n.link, scope);
       if (isLinkValue(link))
@@ -4928,11 +4951,12 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
           reportId,
           key: at(n, scope),
           inText: false,
-          ...hidden(scope)
+          ...hidden(scope),
+          ...(inDef && designGives(n.link, scope) ? { fixed: true } : {})
         });
       sized(from, scope);
     },
-    text: (n, scope, reportId) => {
+    text: (n, scope, reportId, inDef) => {
       const from = out.length;
       if (n.rich)
         richLinks(evaluate(n.text, scope)).forEach((sp, i) =>
@@ -4943,19 +4967,37 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
         // unlinked (see the generator's linkedContent), so they lead nowhere.
         const link = evaluate(n.link, scope);
         const label = linkWords(n.text, evaluate(n.text, scope));
-        if (isLinkValue(link) && label) out.push({ link, label, reportId, key: at(n, scope), inText: false, ...hidden(scope) });
+        if (isLinkValue(link) && label)
+          out.push({
+            link,
+            label,
+            reportId,
+            key: at(n, scope),
+            inText: false,
+            ...hidden(scope),
+            ...(inDef && designGives(n.link, scope) ? { fixed: true } : {})
+          });
       }
       sized(from, scope);
     },
     // A card links the whole container. One with an action follows its destination only while that action is `link`.
-    node: (n, scope, reportId, _inDef, inside) => {
+    node: (n, scope, reportId, inDef, inside) => {
       path.push({ n, scope, def: inside });
       if (n.kind !== 'element' || n.link === undefined) return;
       if (n.action !== undefined && n.action !== null && (!actionWraps(n) || evaluate(n.action, scope) !== 'link')) return;
       const from = out.length;
       const link = evaluate(n.link, scope);
       if (isLinkValue(link))
-        out.push({ link, label: n.name ?? '', reportId, key: at(n, scope), inText: false, unnamed: true, ...hidden(scope) });
+        out.push({
+          link,
+          label: n.name ?? '',
+          reportId,
+          key: at(n, scope),
+          inText: false,
+          unnamed: true,
+          ...hidden(scope),
+          ...(inDef && designGives(n.link, scope) ? { fixed: true } : {})
+        });
       sized(from, scope);
     },
     code: (def, props, reportId, placement, n, scope, inDef) => {
@@ -4967,6 +5009,11 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
       };
       codeLinks(def, props, reportId, placement, out, shippedCode(state, def), tableAt);
       if (scope.keptHidden) for (const l of out.slice(from)) l.hidden = true;
+      // A link field of a section placed in a design, which that design sets for every placement.
+      if (inDef)
+        for (const l of out.slice(from))
+          if (!l.inText && l.key.startsWith(`${placement}:`) && designGivesCode(n, l.key.slice(placement.length + 1).split(':'), scope))
+            l.fixed = true;
       sized(from, scope, (l) => {
         // Keyed by its property, then its list item (see codeLinks); a table's cell is keyed otherwise.
         const [prop, item] = l.key.startsWith(`${placement}:`) ? l.key.slice(placement.length + 1).split(':') : [];
@@ -5013,6 +5060,11 @@ export interface SectionLinkIssue {
   fragment: string;
   /** The page it goes to, for a link to a section of another page. */
   pageId?: string;
+  /**
+   * For a link a component's design sets, the same in every placement (#6046): that component, placed at `nodeId`.
+   * The placement has no field for it, so it is changed in the design or met by giving a section the ID.
+   */
+  design?: string;
   /** Which rendered link it is: stable while the link stays in the same node and item. */
   key: string;
   /** The pages it shows on that lack the section, for a link to a section of the page it is on. */
@@ -5335,7 +5387,7 @@ export function sectionLinkIssues(
     return entryLinks.get(key)!;
   };
   for (const src of sources)
-    for (const { link, label, reportId, key, inText, hidden, hiddenAt } of linksOf(src)) {
+    for (const { link, label, reportId, key, inText, hidden, hiddenAt, fixed } of linksOf(src)) {
       const id = JSON.stringify([src.owner, reportId, key, link.type, link.target, link.anchor ?? '']);
       const jump = linkFragment(link);
       // A link in a panel shut until a visitor opens it says nothing of the sizes it is seen at.
@@ -5379,9 +5431,12 @@ export function sectionLinkIssues(
         }
       }
       let issue: SectionLinkIssue | null = null;
+      // The component whose design sets the link: the one placed where it is reported.
+      const placedAt = fixed ? src.tree.nodes[reportId] : undefined;
+      const design = placedAt?.kind === 'instance' ? { design: placedAt.definitionId } : {};
       if (link.type === 'page' && link.anchor && Object.hasOwn(state.pages, link.target)) {
         if (!idsOf(link.target, hidden).has(link.anchor))
-          issue = { owner: src.owner, nodeId: reportId, key, label, inText, fragment: link.anchor, pageId: link.target };
+          issue = { owner: src.owner, nodeId: reportId, key, label, inText, fragment: link.anchor, pageId: link.target, ...design };
       } else if (link.type === 'anchor' && link.target) {
         const fragment = link.target.replace(/^#/, '');
         const missing = src.on.filter((p) => !idsOf(p.id, hidden).has(fragment)).map((p) => p.id);
@@ -5404,6 +5459,7 @@ export function sectionLinkIssues(
             inText,
             fragment,
             pages: missing,
+            ...design,
             ...(lacking.length ? { entries: lacking } : {}),
             ...(listing.length ? { archives: listing } : {})
           };
