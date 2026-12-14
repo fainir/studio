@@ -493,15 +493,13 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       await page.evaluate("document.getElementById('add').style.visibility = ''");
       // As SvelteKit does: the drawer is told, then the new page takes focus, before the dialog's close event comes.
       expect(
-        await page.evaluate(async () => {
-          const w = window as unknown as { arrived: Array<(n: unknown) => void> };
-          w.arrived.forEach((f) =>
-            f({ type: 'link', willUnload: false, from: { url: new URL(location.href) }, to: { url: new URL(location.href) } })
-          );
+        await page.evaluate(`(async () => {
+          const here = { url: new URL(location.href) };
+          window.arrived.forEach((f) => f({ type: 'link', willUnload: false, from: here, to: here }));
           for (let i = 0; i < 5 && document.querySelector('dialog.so-cart-drawer[open]'); i++) await Promise.resolve();
-          document.getElementById('after')!.focus();
+          document.getElementById('after').focus();
           return document.activeElement?.id;
-        })
+        })()`)
       ).toBe('after');
       await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(0);
       await page.waitForTimeout(100);
