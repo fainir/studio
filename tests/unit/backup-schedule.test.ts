@@ -52,7 +52,7 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
       };
     },
     pruneBackups: async (folder: string, files: Array<{ folder: string; name: string; at: number }>, keeping: number | (() => number)) => {
-      if (archive.realPrune) return real.pruneBackups(folder, files as Parameters<typeof real.pruneBackups>[1], keeping);
+      if (archive.realPrune) return real.pruneBackups(folder, files as unknown as Parameters<typeof real.pruneBackups>[1], keeping);
       const keep = typeof keeping === 'number' ? keeping : keeping();
       const here = files.filter((f) => f.folder === folder).sort((a, b) => a.at - b.at);
       archive.pruned.push({ folder, keep, count: here.length });
@@ -695,10 +695,15 @@ describe('automatic backups', () => {
       tone: 'warn',
       title: 'The newest backup is missing files the site uses.'
     });
+    // Removed by hand since: it is named no longer, though it is still recorded.
+    rmSync(join(t.folder, complete));
+    const r = await t.backups.backUpNow('o1');
+    expect(r.ok && r.warning).toContain('No backup this computer made in the folder has every file the site uses.');
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 10, lastComplete: null });
     // The files are back: the next backup has them, and the one kept for them goes.
     archive.lacking = 0;
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
-    expect(readdirSync(t.folder)).toEqual([archive.writes[3]!.name]);
+    expect(readdirSync(t.folder)).toEqual([archive.writes[4]!.name]);
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastComplete: null, count: 1 });
   });
 

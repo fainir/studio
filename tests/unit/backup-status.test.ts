@@ -309,6 +309,21 @@ describe('what the status says', () => {
   });
   const status = (over: Partial<BackupStatus> = {}): BackupStatus => ({ copies: [], automatic: null, ...over });
 
+  it('never calls a backup made without files the site uses good, and says which one has them (#6349)', () => {
+    const lacking = auto({ lacking: 10, lastComplete: 'storefront-backup-2026-12-09T09-00-00Z-def456.zip' });
+    expect(backupSummary(status({ automatic: lacking }))).toMatchObject({
+      tone: 'warn',
+      title: 'The newest backup is missing files the site uses.',
+      detail: expect.stringContaining('made without 10 files the site uses')
+    });
+    const failed = backupSummary(status({ automatic: { ...lacking, failure: { message: 'The drive is full.', at: 0 } } }));
+    expect(failed.tone).toBe('danger');
+    expect(failed.detail).not.toContain('last good backup');
+    expect(failed.detail).toContain(
+      'The last backup that has every file, storefront-backup-2026-12-09T09-00-00Z-def456.zip, is kept as well'
+    );
+  });
+
   it('warns when nothing is kept off this computer, of the editable project', () => {
     const s = backupSummary(status());
     expect(s.tone).toBe('warn');

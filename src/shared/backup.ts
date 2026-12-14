@@ -54,7 +54,7 @@ export interface AutomaticBackup {
   pruneProblem: string | null;
   /** How many files the site uses the newest backup was made without (missing or damaged in the project then). */
   lacking: number;
-  /** While the newest backup lacks files, the name of the newest one recorded that has them all, which is kept too. */
+  /** While the newest backup lacks files, the name of the newest one in the folder that has them all, which is kept too. */
   lastComplete: string | null;
   /** A backup is being made now. */
   running: boolean;
@@ -94,7 +94,13 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
     return {
       tone: 'danger',
       title: 'The last automatic backup failed.',
-      detail: [auto.failure.message, auto.lastAt ? `The last good backup was made ${when(auto.lastAt)}.` : null, ...places]
+      detail: [
+        auto.failure.message,
+        // One made without files the site uses isn't called good: what it lacks, and the one that has them, are said.
+        auto.lastAt ? `The last ${auto.lacking ? '' : 'good '}backup was made ${when(auto.lastAt)}.` : null,
+        auto.lacking ? lackingNote(auto.lacking, auto.lastComplete) : null,
+        ...places
+      ]
         .filter(Boolean)
         .join(' ')
     };
@@ -158,5 +164,5 @@ export function lackingNote(lacking: number, complete: string | null): string {
   const what = `The newest backup was made without ${files}: ${lacking === 1 ? 'it is' : 'they are'} missing or damaged in the project. Open Project health to put ${lacking === 1 ? 'it' : 'them'} back.`;
   return complete
     ? `${what} The last backup that has every file, ${complete}, is kept as well until a backup has them again.`
-    : `${what} No backup this computer made in the folder has ${lacking === 1 ? 'it' : 'them all'}.`;
+    : `${what} No backup this computer made in the folder has every file the site uses.`;
 }

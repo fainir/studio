@@ -248,10 +248,11 @@ async function checkOpens(dir: string): Promise<ProjectState> {
  * file of a library image, document, video, recording or font the site uses, as Project health counts it as a problem.
  */
 async function lackingFiles(dir: string, state: ProjectState): Promise<number> {
-  const missing = await findMissingAssetFiles(dir, state.assets.assets);
-  if (!missing.length) return 0;
   const used = assetUsages(state);
-  return missing.reduce((n, m) => n + (used[m.assetId] ? (m.original ? 1 : 0) + m.variants.length : 0), 0);
+  // Only those the site uses are looked at: an unused picture's copies are never read.
+  const assets = Object.fromEntries(Object.entries(state.assets.assets).filter(([id]) => used[id]));
+  const missing = await findMissingAssetFiles(dir, assets);
+  return missing.reduce((n, m) => n + (m.original ? 1 : 0) + m.variants.length, 0);
 }
 
 /**
