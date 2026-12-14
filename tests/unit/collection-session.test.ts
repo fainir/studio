@@ -354,7 +354,11 @@ describe('collections on disk', () => {
     expect(site()).toBeUndefined();
     await ok(
       s.apply(
-        { operations: [{ type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' }] },
+        {
+          operations: [
+            { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' }
+          ]
+        },
         { label: 'Rename category' }
       )
     );

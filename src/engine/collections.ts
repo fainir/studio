@@ -781,7 +781,9 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
   const all = archivePages(state);
   const pages = new Set(all.map((p) => p.route.toLowerCase()));
   const ownPages = new Set(
-    all.filter((p) => p.collectionId === collectionId && p.term?.taxonomy === taxonomy && p.term.id === now).map((p) => p.route.toLowerCase())
+    all
+      .filter((p) => p.collectionId === collectionId && p.term?.taxonomy === taxonomy && p.term.id === now)
+      .map((p) => p.route.toLowerCase())
   );
   // While only drafts are filed under it, its archive will have every page it had.
   const waiting = !ownPages.size && !!termArchiveAwaiter(state)(collectionId, archiveRoute(prefix, term, 1).toLowerCase());
