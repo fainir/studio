@@ -86,7 +86,8 @@ export async function publishToDestination(destinationId: string, name: string):
     return void toast('A publish is already under way. Publish again once it finishes.', 'info');
   const mode = publishModeOf(snap);
   if (!mode) return;
-  const first = firstBlocker(publishStopsNow(s));
+  // From the dialog, which says links to missing sections already, they don't send it back there (#6260).
+  const first = firstBlocker(publishStopsNow(s), s.modal?.kind === 'export');
   if (first) return openPublishDialog(first.at);
   // A forked conversation's design on the canvas (#5406), or one not known yet to be the main design, is confirmed
   // first, outside the Publish dialog, which names it already. The popover it was asked from shows the run after.

@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { describeDraftLink, expiredHeaderNotices, publicUrlNote, publicationIds, withheldTargets, type DraftLink } from '@generator/checks';
 import { publishesBuiltinForms } from '@generator/builtin-forms';
-import type { PageDoc, ProjectState, SiteDoc } from '@shared/types';
+import type { OwnerRef, PageDoc, ProjectState, SiteDoc } from '@shared/types';
 import {
   BUILD_FAILED_UNPLACED,
   EXPORT_CANCELLED,
@@ -95,7 +95,7 @@ import { hostFormNotes, pagesRunsForms, withHostFormNotes } from '@pipeline/webs
 import { publishedState } from '@engine/published-state';
 import { holdingStatus, isPasswordHost, passwordProtected, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
 import { protectsAnyRoute } from '@shared/route-protection';
-import { destinationLabel, entryTextDestination } from '../lib/destinations';
+import { destinationForDiagnostic, destinationLabel, entryTextDestination } from '../lib/destinations';
 import { todayDate } from '@shared/dates';
 import { showProjectNotes, showProjectTasks } from '../lib/project-tasks';
 import { openNotes } from '../lib/notes';
@@ -139,9 +139,11 @@ import { BuildDetails } from './BuildDetails';
 import {
   contentFacts,
   failedSourceSyncs,
+  firstBlocker,
   protectedNotes,
   publishStops,
   websiteReadiness,
+  withoutSectionLinkStops,
   type FailedSourceSync,
   type PublishFocus,
   type ReadinessContent
@@ -173,6 +175,32 @@ const NO_NOTES: ExportNote[] = [];
 const refusedRow = (root: HTMLElement | null): HTMLElement | null =>
   root?.querySelector<HTMLElement>('[data-testid="publish-host"] .host-panel-refused button:not([aria-disabled="true"])') ?? null;
 
+/** A link to a missing section the website's build stops on (#6260), as its row says it, with the way to where it is changed. */
+interface SectionLinkRow {
+  message: string;
+  fix?: { text: string; go: () => void };
+}
+
+/**
+ * Where a link to a missing section is changed: where Project health leads, the writer for one in an entry's text, or
+ * else its element, on a page, entry or collection index that shows it.
+ */
+function sectionLinkRow(state: ProjectState, d: Diagnostic): SectionLinkRow {
+  const owner = d.owner;
+  const nodeId = d.nodeId;
+  const destination: EditorDestination | null =
+    destinationForDiagnostic(state, d) ??
+    (owner?.kind === 'entry'
+      ? entryTextDestination(state, owner.id)
+      : owner && nodeId && ['page', 'shell', 'template', 'archive'].includes(owner.kind)
+        ? { kind: 'element', owner: owner as OwnerRef, nodeId }
+        : null);
+  return destination
+    ? { message: d.message, fix: { text: destinationLabel(destination), go: () => openEditorDestination(destination) } }
+    : { message: d.message };
+}
+const NO_SECTION_LINKS: SectionLinkRow[] = [];
+
 /** Where each thing Publish changes found in its way is shown in the dialog (#2650), but the target, the Public URL and the outcome. */
 const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'>, string> = {
   'read-only': '#export-blocked-read-only',
@@ -181,6 +209,7 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   tools: '[data-testid="export-blocked-tools"]',
   endpoints: '[data-testid="export-server-endpoints"]',
   'draft-links': '[data-testid="export-draft-links"]',
+  'section-links': '[data-testid="export-section-links"]',
   forms: '[data-testid="export-form-note"]',
   search: '[data-testid="export-search-note"]',
   shop: '[data-testid="export-shop-review"]',
@@ -203,6 +232,7 @@ const NO_SYNCS: FailedSourceSync[] = [];
 const EMPTY_READINESS: ReadinessContent = {
   held: null,
   draftsStopWebsite: false,
+  sectionLinkStops: [],
   formNotes: NO_NOTES,
   searchNote: null,
   shopNote: null,
@@ -1556,6 +1586,16 @@ export function ExportModal() {
   // Coming soon or Maintenance (#2616): the website is the holding page alone, so nothing on the whole site's pages stops it.
   const held = readiness?.held ?? null;
   const draftsStopWebsite = !!readiness?.draftsStopWebsite;
+  // Links to sections their pages do not have (#6260): the website's build stops on each, so they are said above the
+  // tabs as what will stop it, before a folder is chosen, rather than among what is only worth checking. They don't
+  // disable the website card or Publish: the build is the last word on IDs the editor can't read (code a project wrote,
+  // a route of its own), and a build that does stop names the link in plain words.
+  const sectionLinkStops = readiness?.sectionLinkStops;
+  const sectionLinks = useMemo(
+    () => (state && sectionLinkStops?.length ? sectionLinkStops.map((d) => sectionLinkRow(state, d)) : NO_SECTION_LINKS),
+    [state, sectionLinkStops]
+  );
+  const sectionsStopWebsite = sectionLinks.length > 0;
   // Drafts are published, scheduled entries waited for (#6021), so each is named as what it is.
   const withheld = state ? withheldTargets(state, draftLinks) : { drafts: 0, scheduled: 0, until: '' };
   const draftTargets = withheld.drafts + withheld.scheduled;
@@ -1614,18 +1654,22 @@ export function ExportModal() {
       state
         ? healthNotesOf(
             state,
-            (diagnostics ?? []).filter(
-              (d) =>
-                d.code !== LOCAL_URL_CODE &&
-                d.code !== API_ACTION_STATIC_CODE &&
-                d.code !== PAYMENT_LINK_CODE &&
-                d.code !== PAGE_PASSWORD_CODE
+            // The links to missing sections said above as stopping the website (#6260) are not counted again as advice.
+            withoutSectionLinkStops(
+              (diagnostics ?? []).filter(
+                (d) =>
+                  d.code !== LOCAL_URL_CODE &&
+                  d.code !== API_ACTION_STATIC_CODE &&
+                  d.code !== PAYMENT_LINK_CODE &&
+                  d.code !== PAGE_PASSWORD_CODE
+              ),
+              sectionLinkStops ?? []
             ),
             unpublished,
             seoReport
           )
         : null,
-    [state, diagnostics, unpublished, seoReport]
+    [state, diagnostics, unpublished, seoReport, sectionLinkStops]
   );
   // What the website card says it publishes: pages named when the list is short and counted when it is long, and a
   // connected store's pages after them (#3605), counted when a static website's build makes them.
@@ -2001,7 +2045,9 @@ export function ExportModal() {
             ? `The published content cannot be exported until the links to ${linksTo} are changed${orDue}. The website can still be exported.`
             : toolsSettingUp
               ? TOOLS_NOTE
-              : 'Both exports are available.');
+              : sectionsStopWebsite
+                ? 'Both exports are available. The website’s build will stop on its links to missing sections until they are changed.'
+                : 'Both exports are available.');
   const [announced, setAnnounced] = useState('');
   const lastAvailability = useRef(availability);
   useEffect(() => {
@@ -2274,18 +2320,23 @@ export function ExportModal() {
   const websiteBlockedBy = [
     ...blockedBy,
     ...(draftsStopWebsite ? ['export-draft-links-summary'] : []),
+    ...(sectionsStopWebsite ? ['export-section-links-summary'] : []),
     ...(toolsSettingUp ? ['export-blocked-tools'] : [])
   ];
   // A change of the way it publishes being saved: what the website card builds is not settled yet (#2525).
-  // Whatever stops the website stops it here as it stops Publish changes (lib/publish-readiness.ts): the same blockers.
+  // Whatever stops the website stops it here as it stops Publish changes (lib/publish-readiness.ts): the same blockers,
+  // but links to missing sections, which Publish changes opens the dialog at and the dialog says above the tabs (#6260).
   const websiteUnavailable =
-    publishStops({
-      readOnly,
-      aiBusy,
-      heldBack,
-      toolsSettingUp,
-      ...contentFacts(readiness ? { ...readiness, protectedNotes: protectedPageNotes, sourceSyncs } : EMPTY_READINESS, keptValues)
-    }).some((stop) => stop.kind === 'blocker') || modeSaving;
+    !!firstBlocker(
+      publishStops({
+        readOnly,
+        aiBusy,
+        heldBack,
+        toolsSettingUp,
+        ...contentFacts(readiness ? { ...readiness, protectedNotes: protectedPageNotes, sourceSyncs } : EMPTY_READINESS, keptValues)
+      }),
+      true
+    ) || modeSaving;
   // Published content only leaves the drafts out too, so links to them stop it as they stop the website (#2140).
   const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
   const sourceBlockedBy = [...blockedBy, ...(publishedOnly && draftLinks.length ? ['export-draft-links-summary'] : [])];
@@ -2615,6 +2666,13 @@ export function ExportModal() {
     note?.querySelector<HTMLElement>('li button:not(:disabled)')?.focus();
   };
 
+  // The links to missing sections, brought into view from above the cards, focus on the first one's button.
+  const showSectionLinks = () => {
+    const note = rootRef.current?.querySelector<HTMLElement>('[data-testid="export-section-links"]');
+    note?.scrollIntoView({ block: 'start' });
+    note?.querySelector<HTMLElement>('li button:not(:disabled)')?.focus();
+  };
+
   // Why a card can't start, said directly above the cards (#2752): the banners that say so sit higher in the body, which
   // can have scrolled them out of sight while the cards are in view. One line for each cause, the one that has to be
   // cleared first alone, naming what it stops.
@@ -2658,7 +2716,21 @@ export function ExportModal() {
           : { text: 'Show links', name: `Show links to ${linksTo}`, go: showDraftLinks }
       });
     }
-    // The website's own waits, which a link to a draft that stops it outlasts.
+    if (state && sectionsStopWebsite) {
+      const only = sectionLinks.length === 1 ? sectionLinks[0].fix : undefined;
+      lines.push({
+        key: 'section-links',
+        danger: true,
+        text:
+          sectionLinks.length === 1
+            ? 'A link to a missing section will stop the website export.'
+            : `${sectionLinks.length} links to missing sections will stop the website export.`,
+        fix: only
+          ? { text: only.text, name: `${only.text} to fix: ${sectionLinks[0].message}`, go: only.go }
+          : { text: 'Show links', name: 'Show links to missing sections', go: showSectionLinks }
+      });
+    }
+    // The website's own waits, which a link that stops it outlasts.
     if (!draftsStopWebsite && toolsSettingUp)
       lines.push({ key: 'tools', text: 'The website export waits for the website tools to be set up.' });
     else if (!draftsStopWebsite && modeSaving)
@@ -3486,9 +3558,11 @@ export function ExportModal() {
                 ? 'export-blocked-conflict'
                 : draftsShown
                   ? 'export-draft-links-summary'
-                  : toolsSettingUp
-                    ? 'export-blocked-tools'
-                    : undefined
+                  : sectionsStopWebsite
+                    ? 'export-section-links-summary'
+                    : toolsSettingUp
+                      ? 'export-blocked-tools'
+                      : undefined
       }
       onClose={close}
       opener={opener}
@@ -3773,6 +3847,41 @@ export function ExportModal() {
                         </li>
                       );
                     })}
+                  </ul>
+                </div>
+              </div>
+            )}
+            {state && sectionsStopWebsite && (
+              <div className="scope-note danger export-blocker" data-testid="export-section-links">
+                <CircleAlert />
+                <div className="export-note-body">
+                  <div className="export-blocker-head">
+                    <span className="export-blocker-text" id="export-section-links-summary">
+                      <strong>
+                        {sectionLinks.length === 1
+                          ? `A link to a missing section will stop the ${tab === 'publish' ? 'website being published' : 'website export'}.`
+                          : `${sectionLinks.length} links to missing sections will stop the ${tab === 'publish' ? 'website being published' : 'website export'}.`}
+                      </strong>{' '}
+                      <span>
+                        The website’s build checks every link to a section, and stops on one whose page has no section with that ID. Change{' '}
+                        {sectionLinks.length === 1 ? 'it' : 'them'}, or give the page that section.
+                        {!blocked && ' The editable project isn’t affected.'}
+                      </span>
+                    </span>
+                  </div>
+                  <ul className="export-draft-links">
+                    {sectionLinks.map((n, i) => (
+                      <li key={i} data-testid="export-section-link">
+                        <span className="grow" id={`export-section-link-${i}`}>
+                          {n.message}
+                        </span>
+                        {n.fix && (
+                          <button className="btn btn-sm" disabled={locked} aria-describedby={`export-section-link-${i}`} onClick={n.fix.go}>
+                            {n.fix.text}
+                          </button>
+                        )}
+                      </li>
+                    ))}
                   </ul>
                 </div>
               </div>

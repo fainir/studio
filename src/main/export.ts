@@ -3633,6 +3633,8 @@ export function blankPageWarnings(state: ProjectState): string[] {
  * prerender checks every #fragment), the links Project health found lead the details.
  */
 const MISSING_ID = /no element with `?id|handleMissingId|prerender_missing_id/i;
+/** The ID and page a build line names as missing, however SvelteKit quotes them: `id="team"` on `/about/`. */
+const MISSING_ID_ON = /no element with `?id="([^"]*)"`? exists on (?:`([^`]+)`|(\S+))/;
 
 export function explainBuildFailure(
   state: ProjectState,
@@ -3656,24 +3658,33 @@ export function explainBuildFailure(
     const message = redirected.message;
     return { message, warnings: redirected.warnings, details: read.report(message), fixes: redirected.fixes };
   }
-  // The lines that name the page and the missing ID come first, so a long build log cannot push them out.
+  // The build's lines that name the page and the missing ID.
   const named = all
     .flatMap((d) => d.split('\n'))
     .filter((l) => MISSING_ID.test(l))
     .map((l) => l.trim());
-  const details = [...new Set([...named, ...all])];
+  // What the build named, said in the editor's words (#6260): SvelteKit's own lines, with their advice to write a
+  // handleMissingId hook, stay in the details.
+  const said = [
+    ...new Set(
+      named.flatMap((l) => {
+        const found = MISSING_ID_ON.exec(l);
+        return found ? [`A link goes to #${found[1]} on ${found[2] ?? found[3]}, but that page has no section with that ID.`] : [];
+      })
+    )
+  ];
   const broken = brokenSectionLinks(state);
   // Project health cannot see IDs a code component computes or hides, so the build may know of a link it does not.
   if (!broken.length)
     return done(
-      'The production build failed because a link goes to a section its page does not have. The details below name the page and the missing ID.',
-      details.slice(0, 8)
+      'The production build failed because a link goes to a section its page does not have. The page and the missing ID are named below.',
+      said.slice(0, 8)
     );
-  // The build's own lines keep a place however many links Project health lists: they may name one it missed.
-  const kept = named.slice(0, 3);
+  // What the build named keeps a place however many links Project health lists: it may name one Project health missed.
+  const kept = said.slice(0, 3);
   return done(
     `The production build failed because ${broken.length === 1 ? 'a link goes to a section its page does not have' : 'links go to sections their pages do not have'}. Choose a section for ${broken.length === 1 ? 'the link' : 'each link'} in Project health, then export again.`,
-    [...new Set([...broken.slice(0, 8 - kept.length), ...kept, ...details])].slice(0, 8)
+    [...new Set([...broken.slice(0, 8 - kept.length), ...kept, ...said])].slice(0, 8)
   );
 }
 
@@ -3724,7 +3735,7 @@ export function redirectSectionFailure(
     return (mount && (path === mount || path.startsWith(`${mount}/`)) ? path.slice(mount.length) || '/' : path).toLowerCase();
   };
   const byFrom = new Map(pages.map((r) => [r.from.toLowerCase(), r]));
-  const found: { from: string; id: string; title: string; to: string; line: string }[] = [];
+  const found: { from: string; id: string; title: string; to: string }[] = [];
   const lines = entries.flatMap((e) => e.split('\n'));
   for (let i = 0; i < lines.length; i++) {
     const m = missingSectionLine(lines[i]);
@@ -3738,7 +3749,7 @@ export function redirectSectionFailure(
       // The redirect's own link: to the page the build refused, with its section. A redirect's page also shows the
       // header and footer, whose own links the build names it for too.
       if (!r || r.to.toLowerCase() !== at || sectionId(r.hash) !== id || found.some((f) => f.from === r.from)) continue;
-      found.push({ from: r.from, id, title: r.page?.title ?? r.entry?.entry.title ?? r.title, to: r.to, line: lines[i].trim() });
+      found.push({ from: r.from, id, title: r.page?.title ?? r.entry?.entry.title ?? r.title, to: r.to });
     }
   }
   if (!found.length) return null;
@@ -3747,10 +3758,9 @@ export function redirectSectionFailure(
     found.length === 1
       ? `The production build failed because the redirect from ${one.from} sends visitors to #${one.id} on ${one.title} (${one.to}), which has no section with that ID. Choose a section the page has, or remove #${one.id}, in Site settings under Redirects, then export again.`
       : `The production build failed because ${found.length} redirects send visitors to sections their pages do not have. Choose a section each page has, or remove the section, in Site settings under Redirects, then export again.`;
-  const warnings = [
-    ...(found.length > 1 ? found.slice(0, 6).map((f) => `The redirect from ${f.from} goes to #${f.id} on ${f.title} (${f.to}).`) : []),
-    ...new Set(found.map((f) => f.line))
-  ].slice(0, 8);
+  // Named in the editor's words: SvelteKit's own lines, with their handleMissingId advice, stay in the details (#6260).
+  const warnings =
+    found.length > 1 ? found.slice(0, 8).map((f) => `The redirect from ${f.from} goes to #${f.id} on ${f.title} (${f.to}).`) : [];
   return { message, warnings, fixes: found.map((f) => ({ kind: 'site', field: 'redirects', from: f.from })) };
 }
 

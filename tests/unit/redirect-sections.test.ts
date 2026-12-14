@@ -313,6 +313,9 @@ describe('a build stopped by a redirect to a missing section', () => {
     const r = explainBuildFailure(live, { error: 'Prerendering failed', logs: [refusal('/studio/about/', 'team', '/studio/summer/')] });
     expect(r.message).toMatch(/the redirect from \/summer\/ sends visitors to #team on About/);
     expect(r.fixes).toEqual([{ kind: 'site', field: 'redirects', from: '/summer/' }]);
+    // SvelteKit's own line stays in the technical details, out of the visible warnings (#6260).
+    expect(r.warnings.join('\n')).not.toMatch(/prerender_missing_id|following pages contain/);
+    expect(r.details).toContain('[prerender_missing_id]');
   });
 
   it('reads an ID with a space, as SvelteKit prints a decoded %20', () => {
@@ -341,6 +344,9 @@ describe('a build stopped by a redirect to a missing section', () => {
     });
     expect(r.message).toMatch(/2 redirects send visitors to sections their pages do not have/);
     expect(r.fixes?.map((f) => (f as { from?: string }).from).sort()).toEqual(['/campaign/', '/summer/']);
+    // Each named in the editor's words, SvelteKit's own line kept to the details (#6260).
+    expect(r.warnings.every((w) => w.startsWith('The redirect from '))).toBe(true);
+    expect(r.warnings).toHaveLength(2);
     // A page's own link, with no redirect at its address, is the links Project health lists.
     const other = explainBuildFailure(live, {
       error: 'Prerendering failed',
