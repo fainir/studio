@@ -162,6 +162,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'rollbackPackageChange',
       'cancelPackageChange',
       'checkCreateDestination',
+      'suggestRedesignFolder',
       'setPackageRegistryConsent',
       'searchPackages',
       'packageDetails',

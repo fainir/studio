@@ -544,6 +544,50 @@ describe('a redesigned copy (#4991)', () => {
     expect(c.session!.state.site).toMatchObject({ name: 'New Look', description: 'Hand-thrown pottery from the valley.' });
     expect(existsSync(join(from, 'siteorigin.project.json'))).toBe(true);
   });
+
+  it('keeps the site’s name in a free folder beside the original, and again for a second copy (#5929)', async () => {
+    const { c, parent } = setup();
+    const named = { ...opts(parent), name: 'The Monday Loaf', starter: 'blank' as const };
+    const made = await c.create(named);
+    const original = c.session!.dir;
+    const folder = await c.suggestRedesignFolder('The Monday Loaf', 'Foundation', parent);
+    expect(folder).toBe('the-monday-loaf-foundation');
+    expect(await c.checkCreateDestination('The Monday Loaf', parent, original, folder)).toBeNull();
+    const copy = await c.create({ ...named, folder, redesign: true, redesignOpening: made.workspaceKey });
+    expect(copy).toEqual({ ok: true, workspaceKey: expect.any(String) });
+    expect(c.session!.dir).toBe(join(parent, folder));
+    expect(c.session!.state.site.name).toBe('The Monday Loaf');
+    expect(existsSync(join(original, 'siteorigin.project.json'))).toBe(true);
+    // The same design again: the next free folder, past one that is only an empty folder or a link that leads nowhere.
+    mkdirSync(join(parent, `${folder}-2`));
+    symlinkSync(join(parent, 'gone'), join(parent, `${folder}-3`));
+    expect(await c.suggestRedesignFolder('The Monday Loaf', 'Foundation', parent)).toBe(`${folder}-4`);
+  });
+
+  it('says a taken folder of its own is about the folder, and is never made inside the original (#5929)', async () => {
+    const { c, parent } = setup();
+    const named = { ...opts(parent), name: 'The Monday Loaf', starter: 'blank' as const };
+    const made = await c.create(named);
+    const original = c.session!.dir;
+    const before = tree(original);
+    const folder = 'the-monday-loaf-foundation';
+    mkdirSync(join(parent, folder));
+    writeFileSync(join(parent, folder, 'notes.txt'), 'theirs');
+    const message = `${join(parent, folder)} already exists and is not empty. Choose another folder.`;
+    expect(await c.checkCreateDestination('The Monday Loaf', parent, original, folder)).toEqual({ about: 'location', message });
+    const redesign = { ...named, folder, redesign: true, redesignOpening: made.workspaceKey };
+    expect(await c.create(redesign)).toEqual({ ok: false, message });
+    expect(readdirSync(join(parent, folder))).toEqual(['notes.txt']);
+    // The original's own folder chosen to put the copy in.
+    expect(await c.create({ ...redesign, parentDir: original })).toEqual({
+      ok: false,
+      message: expect.stringMatching(/^The project can’t be made inside the-monday-loaf/)
+    });
+    // A folder that is a path is no folder's name.
+    expect((await c.create({ ...redesign, folder: '../outside' })).ok).toBe(false);
+    expect(tree(original)).toEqual(before);
+    expect(c.session!.dir).toBe(original);
+  });
 });
 
 describe('New project whose editor opens before its website tools are set up (#3830)', () => {

@@ -38,6 +38,8 @@ const ENTRY = [
   'window.__search = (...args) => searchProjectDesigns(window.__view, window.__packs, ...args);',
   'registerPacks(window.__packs);',
   "useStore.setState({ packs: { ready: true, refused: [], userDir: '' } });",
+  // The project open behind the dialog, which a redesign copies (#5929).
+  'if (window.__open) useStore.setState({ snapshot: window.__open });',
   // A design arriving from elsewhere (#5141), and the way back to it, set by the test before the page loads.
   'const props = window.__props || {};',
   'const back = window.__back ? { onBack: () => { window.__backed = (window.__backed || 0) + 1; } } : {};',
@@ -87,6 +89,18 @@ const BRIDGE = `
         return window.__hold ? new Promise((done) => window.__held.push(() => done(reply))) : reply;
       }
       case 'dialogs.chooseFolder': return window.__folder ?? null;
+      case 'projects.suggestRedesignFolder': {
+        // The first free one in the folder asked about, as main finds it, held until the test lets it answer.
+        const [name, theme, parent] = args;
+        const first = (name + ' ' + theme).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        const find = () => {
+          for (let n = 1; ; n++) {
+            const folder = n > 1 ? first + '-' + n : first;
+            if (!(window.__taken || []).includes(parent + '/' + folder)) return folder;
+          }
+        };
+        return window.__holdFolder ? new Promise((done) => { window.__answerFolder = () => done(find()); }) : find();
+      }
       case 'projects.checkCreateDestination':
         window.__checks.push(args);
         // Held until the test answers it or makes it fail, as a check of a slow or unreachable folder.
@@ -95,6 +109,7 @@ const BRIDGE = `
             window.__answerDestination = () => done(window.__destination ?? null);
             window.__failDestination = () => fail(new Error('The folder could not be checked.'));
           });
+        if (args[1].includes('#')) return { about: 'location', message: 'The preview can’t run from a folder whose path contains “#”.' };
         return window.__destination ?? null;
       case 'app.installCatalogueTheme': {
         const r = args[0];
@@ -451,8 +466,12 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     back = false,
     holdRead = false,
     refuse = [],
-    noPreviews = false
+    noPreviews = false,
+    project = null,
+    title = 'New project'
   }: {
+    project?: unknown;
+    title?: string;
     installed?: ThemePack[];
     catalogue?: ThemeCatalogueView;
     check?: ThemeCatalogueView;
@@ -475,7 +494,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    const setup = `window.__dev = ${dev}; window.__hold = ${hold}; window.__held = []; window.__view = ${json(catalogue)}; window.__checkView = ${json(check ?? null)}; window.__holdCheck = ${holdCheck}; window.__offlineCovers = ${json(offlineCovers)}; window.__props = ${json(props ?? null)}; window.__back = ${back}; window.__holdRead = ${holdRead}; window.__refuse = ${json(refuse)}; window.__noPreviews = ${noPreviews};`;
+    const setup = `window.__dev = ${dev}; window.__hold = ${hold}; window.__held = []; window.__view = ${json(catalogue)}; window.__checkView = ${json(check ?? null)}; window.__holdCheck = ${holdCheck}; window.__offlineCovers = ${json(offlineCovers)}; window.__props = ${json(props ?? null)}; window.__back = ${back}; window.__holdRead = ${holdRead}; window.__refuse = ${json(refuse)}; window.__noPreviews = ${noPreviews}; window.__open = ${json(project)};`;
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -485,7 +504,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
           })
     );
     await page.goto(`${SITE}/`);
-    await page.getByRole('dialog', { name: 'New project' }).waitFor();
+    await page.getByRole('dialog', { name: title }).waitFor();
   }
   beforeEach(() => {
     errors = [];
@@ -1198,6 +1217,86 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(() => error.count()).toBe(0);
     await expect.poll(() => page.evaluate(`document.activeElement.textContent`)).toBe('Choose…');
     expect(await create.isDisabled()).toBe(false);
+  });
+
+  it('starts a redesigned copy in a free folder beside the original, with the site’s name kept and no error (#5929)', async () => {
+    await open({
+      props: { redesign: { themeId: foundation.id, opening: 'w1' } },
+      project: { dir: '/Users/test/Clients/the-monday-loaf', workspaceKey: 'w1', state: { site: { name: 'The Monday Loaf', themeId: 'cruet' } } },
+      title: 'Redesign with another theme'
+    });
+    await card(kitNames[0]).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    const name = page.locator('#new-project-name');
+    const path = page.locator('#new-project-path .path-text');
+    const error = page.locator('#new-project-error');
+    const create = page.getByRole('button', { name: 'Create project' });
+    const suffix = foundation.name.toLowerCase();
+    const beside = `/Users/test/Clients/the-monday-loaf-${suffix}`;
+    expect(await name.inputValue()).toBe('The Monday Loaf');
+    // Where it goes is in view, with nothing to answer.
+    await expect.poll(() => path.textContent()).toBe(beside);
+    expect(await path.isVisible()).toBe(true);
+    await expect
+      .poll(() => page.evaluate(`window.__checks.at(-1)`))
+      .toEqual(['The Monday Loaf', '/Users/test/Clients', '/Users/test/Clients/the-monday-loaf', `the-monday-loaf-${suffix}`]);
+    expect(await name.getAttribute('aria-invalid')).toBe(null);
+    expect(await error.count()).toBe(0);
+    await expect.poll(() => create.isDisabled()).toBe(false);
+    // Create waits for the folder of the name now typed, so the one shown is the one made.
+    await page.evaluate(`window.__holdFolder = true; window.__taken = ['/Users/test/Clients/the-loaf-${suffix}']`);
+    await name.fill('The Loaf');
+    await expect.poll(() => page.evaluate(`typeof window.__answerFolder`)).toBe('function');
+    expect(await create.isDisabled()).toBe(true);
+    await page.evaluate(`window.__holdFolder = false; window.__answerFolder()`);
+    await expect.poll(() => path.textContent()).toBe(`/Users/test/Clients/the-loaf-${suffix}-2`);
+    await name.fill('The Monday Loaf');
+    await expect.poll(() => path.textContent()).toBe(beside);
+    await expect.poll(() => create.isDisabled()).toBe(false);
+    await create.click();
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
+    expect((await calls('projects.create'))[0][1]).toMatchObject({
+      name: 'The Monday Loaf',
+      parentDir: '/Users/test/Clients',
+      folder: `the-monday-loaf-${suffix}`,
+      redesign: true,
+      redesignOpening: 'w1'
+    });
+    // Taken while it was set up: said of the folder, with the name left valid and focus on the folder's own button.
+    const taken = `${beside} already exists and is not empty. Choose another folder.`;
+    await page.evaluate(
+      `window.__taken = [${JSON.stringify(beside)}]; window.__finishCreate({ ok: false, message: ${JSON.stringify(taken)} })`
+    );
+    await expect.poll(() => error.textContent()).toBe(taken);
+    expect(await name.getAttribute('aria-invalid')).toBe(null);
+    expect(await name.getAttribute('aria-describedby')).toBe(null);
+    expect(await create.isDisabled()).toBe(true);
+    await expect.poll(() => page.evaluate(`document.activeElement.textContent`)).toBe('Choose…');
+    expect(await page.getByRole('button', { name: 'Choose…' }).getAttribute('aria-describedby')).toContain('new-project-error');
+    // Checked again, the next free folder is suggested and the problem goes.
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect.poll(() => path.textContent()).toBe(`${beside}-2`);
+    await expect.poll(() => error.count()).toBe(0);
+    await expect.poll(() => create.isDisabled()).toBe(false);
+    await expect.poll(() => page.evaluate(`document.activeElement.textContent`)).toBe('Choose…');
+  });
+
+  it('puts a redesigned copy in the projects folder when nothing can be made beside the original (#5929)', async () => {
+    await open({
+      props: { redesign: { themeId: foundation.id, opening: 'w1' } },
+      project: {
+        dir: '/Volumes/Client #8/the-monday-loaf',
+        workspaceKey: 'w1',
+        state: { site: { name: 'The Monday Loaf', themeId: 'cruet' } }
+      },
+      title: 'Redesign with another theme'
+    });
+    await card(kitNames[0]).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    await expect
+      .poll(() => page.locator('#new-project-path .path-text').textContent())
+      .toBe(`/Users/test/Sites/the-monday-loaf-${foundation.name.toLowerCase()}`);
+    expect(await page.locator('#new-project-error').count()).toBe(0);
   });
 
   it('offers Check again afresh on returning to a taken name whose check was left unanswered for another name', async () => {

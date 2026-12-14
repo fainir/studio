@@ -1386,14 +1386,15 @@ function NewProjectForm({
   const [chosenAgain, setChosenAgain] = useState(0);
   // A redesigned copy keeps the site's name, whose folder is the original's (#5929): it is suggested the first free folder
   // named after the site and the theme, asked for as either changes, and again whenever the folder is chosen or checked
-  // again. Until the answer for what is in the form comes, the first of those names stands in and Create waits.
+  // again. Until the answer for what is in the form comes, the first of those names stands in and Create waits; asked
+  // again for the same form, the folder known stays on show meanwhile.
   const themeName = pickedTheme?.name ?? '';
   const copyOf = redesign && name.trim() && parent && themeName ? JSON.stringify([name.trim(), themeName, parent]) : null;
-  const [copyFolder, setCopyFolder] = useState<{ of: string; folder: string } | null>(null);
+  const [copyFolder, setCopyFolder] = useState<{ of: string; asked: number; folder: string } | null>(null);
   useEffect(() => {
     if (!copyOf) return;
     let current = true;
-    const answered = (folder: string) => current && setCopyFolder({ of: copyOf, folder });
+    const answered = (folder: string) => current && setCopyFolder({ of: copyOf, asked: chosenAgain, folder });
     api.projects
       .suggestRedesignFolder(name.trim(), themeName, parent)
       .then(answered, () => answered(redesignFolderName(name.trim(), themeName)));
@@ -1401,13 +1402,10 @@ function NewProjectForm({
       current = false;
     };
   }, [copyOf, chosenAgain]); // eslint-disable-line react-hooks/exhaustive-deps -- copyOf holds the name, theme and folder
-  const folderKnown = !redesign || (!!copyOf && copyFolder?.of === copyOf);
+  const suggested = copyOf && copyFolder?.of === copyOf ? copyFolder : null;
+  const folderKnown = !redesign || suggested?.asked === chosenAgain;
   // The folder main makes, worked out the same way, so the one shown is the one created.
-  const slug = !redesign
-    ? projectFolderName(name.trim())
-    : folderKnown && copyFolder
-      ? copyFolder.folder
-      : redesignFolderName(name.trim(), themeName);
+  const slug = redesign ? (suggested?.folder ?? redesignFolderName(name.trim(), themeName)) : projectFolderName(name.trim());
   const ownFolder = redesign ? slug : undefined;
 
   const separator = isWindowsPath(parent) ? '\\' : '/';
