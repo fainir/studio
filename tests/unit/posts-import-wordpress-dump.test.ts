@@ -658,11 +658,18 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     expect(postsPageOffer?.pages.map((p) => p.title)).toContain('Journal');
     expect(postsPageOffer?.chosen).toBeUndefined();
     expect(fromDump.postsPageOffer).toBeUndefined();
-    expect({ ...dumped, menus: fromDump.menus!.map((m) => ({ ...m, locations: [] })) }).toEqual({
+    // Only a database's rewrite rules can hint that the site kept a taxonomy registered in code private (#6209): none
+    // of them names `project_type`, where an export can't tell at all.
+    expect([fromDump, fromExport].map((s) => s.taxonomies?.map((t) => [t.key, t.unsure]))).toEqual([
+      [['project_type', 'the site’s address settings never name it, so the old site may have kept them private']],
+      [['project_type', 'the export doesn’t say whether the old site made them public']]
+    ]);
+    expect({ ...dumped, menus: fromDump.menus!.map((m) => ({ ...m, locations: [] })), taxonomies: undefined }).toEqual({
       ...exported,
       pages: fromExport.pages!.filter((p) => p.title !== 'Journal'),
       settings: undefined,
-      skipped: undefined
+      skipped: undefined,
+      taxonomies: undefined
     });
     expect(fromExport.pages!.map((p) => p.title)).toContain('Journal');
     // Named, the export's Journal is what the database's is: left out of the pages, its menu links to the index.

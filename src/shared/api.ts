@@ -3950,6 +3950,12 @@ export interface PostImportArchiveRedirects {
    * An address is never guessed from a taxonomy's key. Absent for none.
    */
   unknown?: Array<{ label: string; terms: number; reason: string }>;
+  /**
+   * The groupings of a WordPress site's own taxonomies whose terms get pages of their own here though nothing the import
+   * reads says the old site made them public (#6209): each one's name and how many of its terms the posts bring, with
+   * why. One the site registered as private brings no terms at all. Absent for none.
+   */
+  unsure?: Array<{ label: string; terms: number; reason: string }>;
 }
 
 /**

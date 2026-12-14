@@ -24,7 +24,7 @@ import {
   type WordPressTerm
 } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
-import { registeredLabels, siteTaxonomies } from './wordpress-taxonomies';
+import { registeredTaxonomies, siteTaxonomies } from './wordpress-taxonomies';
 import { keepSite, keptSite, type KeptSite, type TypeBases } from './kept-site';
 import { decodeXml } from './xml-encoding';
 
@@ -233,7 +233,7 @@ export function readWxr(text: string, label: string, progress?: ReportProgress, 
   for (const { item, id } of byQuery) if (!taken.has(id) && named.get(id) === 1) item.id = id;
   // What the export says of the site's own taxonomies (#6153): the names Advanced Custom Fields registered them with,
   // when it exports its settings. Never where their archives were: an export doesn't say.
-  const taxonomies = siteTaxonomies(site.terms, site.items, registeredLabels(site.items));
+  const taxonomies = siteTaxonomies(site.terms, site.items, registeredTaxonomies(site.items));
   if (taxonomies.length) site.taxonomies = taxonomies;
   return site;
 }

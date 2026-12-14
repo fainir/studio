@@ -1460,9 +1460,12 @@ export function PostImportReviewModal({
   const addressesLost = postAddresses.lost + preview.pageAddresses.lost + chosen.archiveRedirects.lost.length;
   // The groupings of a WordPress site's own taxonomies whose terms' old addresses aren't known (#6153).
   const archivesUnknown = chosen.archiveRedirects.unknown ?? [];
+  // And those whose terms get pages here though nothing says the old site made them public (#6209).
+  const archivesUnsure = chosen.archiveRedirects.unsure ?? [];
   const oldAddresses =
     unverified > 0 ||
     archivesUnknown.length > 0 ||
+    archivesUnsure.length > 0 ||
     postAddresses.kept > 0 ||
     postAddresses.lost > 0 ||
     chosen.archiveRedirects.kept > 0 ||
@@ -3591,6 +3594,18 @@ export function PostImportReviewModal({
                       <li key={`${i}:${label}`}>
                         The old addresses of {plural(n, 'term', 'terms')} in {label} can’t keep working: {reason}. Add a redirect in Site
                         settings, under Redirects, for each one you know.
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {archivesUnsure.length > 0 && (
+                  <ul className="import-summary-list" data-testid="post-import-archives-unsure">
+                    {archivesUnsure.map(({ label, terms: n, reason }, i) => (
+                      <li key={`${i}:${label}`}>
+                        {n === 1
+                          ? `The 1 term in ${label} gets a page of its own`
+                          : `The ${n.toLocaleString()} terms in ${label} get pages of their own`}{' '}
+                        here, though {reason}.
                       </li>
                     ))}
                   </ul>

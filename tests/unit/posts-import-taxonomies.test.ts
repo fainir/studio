@@ -14,7 +14,7 @@ import { applyOperations } from '@pipeline/apply';
 import type { LinkValue, ProjectState, RichBlock } from '@shared/types';
 import { readWxr } from '../../src/main/posts-import/wxr';
 import { readDumpSite } from '../../src/main/posts-import/wordpress-dump';
-import { wordpressSource } from '../../src/main/posts-import/wordpress-source';
+import { keptItem, keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import {
   checkPlan,
@@ -25,9 +25,16 @@ import {
   type PostImportPlan
 } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
-import { registeredLabels, rewriteArchives, taxonomyLabel, termPaths } from '../../src/main/posts-import/wordpress-taxonomies';
+import {
+  registeredTaxonomies,
+  rewriteArchives,
+  rewriteTaxonomies,
+  siteTaxonomies,
+  taxonomyLabel,
+  termPaths
+} from '../../src/main/posts-import/wordpress-taxonomies';
 import type { ParsedSource } from '../../src/main/posts-import/source';
-import type { WordPressItem, WordPressTerm } from '../../src/main/posts-import/wordpress-site';
+import type { WordPressItem, WordPressSite, WordPressTerm } from '../../src/main/posts-import/wordpress-site';
 import { postMeta } from '../../src/main/posts-import/wordpress-meta';
 import { WORDPRESS_MIGRATION_URL } from '@shared/wordpress-migration';
 import { dumpOfSite } from './wordpress-dump-fixture';
@@ -128,14 +135,23 @@ async function fromExport(text: string, postTypes: string[]): Promise<ParsedSour
   return wordpressSource(readWxr(text, 'export.xml'), { label: 'export.xml', pictures: lookup(), pages, postTypes, readFrom: 'export' });
 }
 
-/** The site of export `text` read again from its database's dump, with `options` beside its own (`rewrite_rules`). */
+/** The plugin ACF is active as, whose taxonomies a dump reads only while it is (#6209). */
+const ACF_ACTIVE = 'advanced-custom-fields-pro/acf.php';
+
+/**
+ * The site of export `text` read again from its database's dump, with `options` beside its own (`rewrite_rules`): ACF
+ * active unless they name the active plugins themselves.
+ */
 async function fromDump(
   text: string,
   postTypes: string[],
   options: Array<[string, string]>,
   structure = '/%postname%/'
 ): Promise<ParsedSource> {
-  const bytes = Buffer.from(dumpOfSite(readWxr(text, 'export.xml'), { structure, options }), 'utf8');
+  const plugins: Array<[string, string]> = options.some(([name]) => name === 'active_plugins')
+    ? []
+    : [['active_plugins', ser([ACF_ACTIVE])]];
+  const bytes = Buffer.from(dumpOfSite(readWxr(text, 'export.xml'), { structure, options: [...plugins, ...options] }), 'utf8');
   const site = await readDumpSite(() =>
     (async function* () {
       yield new Uint8Array(bytes);
@@ -162,9 +178,9 @@ describe('a WordPress site’s own taxonomies (#6153)', () => {
     const kalk = site.terms.find((t) => t.taxonomy === 'neighbourhood' && t.slug === 'kalk-bay')!;
     expect(site.terms.find((t) => t.id === kalk.parent)).toMatchObject({ taxonomy: 'neighbourhood', slug: 'cape-town' });
     expect(site.taxonomies).toEqual([
-      { key: 'amenity', label: 'Amenities' },
+      { key: 'amenity', label: 'Amenities', public: true },
       { key: 'feature' },
-      { key: 'neighbourhood', label: 'Neighbourhoods' }
+      { key: 'neighbourhood', label: 'Neighbourhoods', public: true }
     ]);
     const source = await fromExport(HAVEN, ['post', 'property']);
     const [cottage, flat, guide] = source.posts;
@@ -187,7 +203,13 @@ describe('a WordPress site’s own taxonomies (#6153)', () => {
     // A name made from its key where none was registered; and no folder, which an export never says.
     expect(source.taxonomies).toEqual([
       { key: 'amenity', label: 'Amenities', unknown: 'the export doesn’t say where the old site served them' },
-      { key: 'feature', label: 'Feature', unknown: 'the export doesn’t say where the old site served them' },
+      // Registered in code, so nothing says whether the site made it public either (#6209).
+      {
+        key: 'feature',
+        label: 'Feature',
+        unknown: 'the export doesn’t say where the old site served them',
+        unsure: 'the export doesn’t say whether the old site made them public'
+      },
       { key: 'neighbourhood', label: 'Neighbourhoods', unknown: 'the export doesn’t say where the old site served them' }
     ]);
   });
@@ -303,11 +325,13 @@ describe('a WordPress site’s own taxonomies (#6153)', () => {
       ['property'],
       [
         ['rewrite_rules', rules],
-        ['cptui_taxonomies', cptui]
+        ['cptui_taxonomies', cptui],
+        ['active_plugins', ser(['custom-post-type-ui/custom-post-type-ui.php', ACF_ACTIVE])]
       ]
     );
+    // EPL registers `location` in code: its rule places its archives, but says nothing of whether they were public (#6209).
     expect(source.taxonomies).toEqual([
-      { key: 'location', label: 'Location', folder: 'suburb' },
+      { key: 'location', label: 'Location', folder: 'suburb', unsure: 'the database doesn’t say whether the old site made them public' },
       { key: 'tax_feature', label: 'Features', folder: 'feature' }
     ]);
     const plan = planPostImport(state, source, '2026-12-14');
@@ -321,6 +345,9 @@ describe('a WordPress site’s own taxonomies (#6153)', () => {
     ]);
     expect(plan.archiveUnknown).toBeUndefined();
     expect(postImportPreview('r', plan).archiveRedirects.unknown).toBeUndefined();
+    expect(postImportPreview('r', plan).archiveRedirects.unsure).toEqual([
+      { label: 'Location', terms: 2, reason: 'the database doesn’t say whether the old site made them public' }
+    ]);
     const house = plan.posts.find((p) => p.title === 'Millfield house')!;
     expect(links(house.body)).toEqual([
       { type: 'collection', target: 'posts', term: { taxonomy: 'location', id: 'millfield' } },
@@ -372,7 +399,14 @@ describe('a WordPress site’s own taxonomies (#6153)', () => {
     ]);
     const source = await fromDump(NESTED, ['property'], [['rewrite_rules', ser({ 'suburb/(.+?)/?$': 'index.php?location=$matches[1]' })]]);
     expect(source.taxonomies).toEqual([
-      { key: 'location', label: 'Location', folder: 'suburb', hierarchical: true, paths: { millfield: 'western-cape/millfield' } }
+      {
+        key: 'location',
+        label: 'Location',
+        folder: 'suburb',
+        hierarchical: true,
+        paths: { millfield: 'western-cape/millfield' },
+        unsure: 'the database doesn’t say whether the old site made them public'
+      }
     ]);
     const plan = planPostImport(state, source, '2026-12-14');
     expect(plan.archiveRedirects).toEqual([
@@ -793,7 +827,7 @@ describe('what a site says of its own taxonomies (#6153)', () => {
     ]).toEqual([['tax_feature', { folder: 'index.php/feature', hierarchical: true }]]);
   });
 
-  it('reads the names ACF and CPT UI registered a taxonomy with, ACF’s first, never a disabled one or WordPress’s own', () => {
+  it('reads the names and visibility ACF and CPT UI registered a taxonomy with, ACF’s first, never a disabled one or WordPress’s own', () => {
     const acf = (status: string, settings: Record<string, unknown>, title = 'Title'): WordPressItem => ({
       id: '1',
       type: 'acf-taxonomy',
@@ -814,20 +848,38 @@ describe('what a site says of its own taxonomies (#6153)', () => {
       terms: [],
       meta: postMeta([])
     });
-    const labels = registeredLabels(
+    const registered = registeredTaxonomies(
       [
         acf('publish', { taxonomy: 'neighbourhood', labels: { name: 'Neighbourhoods' } }),
         acf('publish', { taxonomy: 'amenity', labels: {} }, 'Amenities'),
         acf('acf-disabled', { taxonomy: 'zone', labels: { name: 'Zones' } }),
         acf('publish', { taxonomy: 'region', labels: { name: 'Regions' }, active: false }),
-        acf('publish', { taxonomy: 'category', labels: { name: 'Sections' } })
+        acf('publish', { taxonomy: 'category', labels: { name: 'Sections' } }),
+        // ACF keeps its switches as booleans: a taxonomy only the admin uses, and one public but not queryable (#6209).
+        acf('publish', { taxonomy: 'editorial_review', labels: { name: 'Editorial review' }, public: false, publicly_queryable: false }),
+        acf('publish', { taxonomy: 'shelf', labels: { name: 'Shelves' }, public: true, publicly_queryable: false }),
+        acf('publish', { taxonomy: 'mood', labels: { name: 'Moods' }, public: false, publicly_queryable: true })
       ],
-      ser({ neighbourhood: { label: 'Areas' }, tax_feature: { label: '<b>Features</b>' }, post_translations: { label: 'Translations' } })
+      ser({
+        neighbourhood: { label: 'Areas' },
+        tax_feature: { label: '<b>Features</b>' },
+        post_translations: { label: 'Translations' },
+        // CPT UI keeps them as words; `publicly_queryable` follows `public` when an older one has none.
+        workflow: { label: 'Workflow', public: 'false' },
+        stage: { label: 'Stages', public: 'false', publicly_queryable: 'true' },
+        unnamed: { public: 'true' }
+      })
     );
-    expect([...labels]).toEqual([
-      ['neighbourhood', 'Neighbourhoods'],
-      ['amenity', 'Amenities'],
-      ['tax_feature', 'Features']
+    expect([...registered]).toEqual([
+      ['neighbourhood', { label: 'Neighbourhoods' }],
+      ['amenity', { label: 'Amenities' }],
+      ['editorial_review', { label: 'Editorial review', private: true }],
+      ['shelf', { label: 'Shelves', private: true }],
+      ['mood', { label: 'Moods' }],
+      ['tax_feature', { label: 'Features' }],
+      ['workflow', { label: 'Workflow', private: true }],
+      ['stage', { label: 'Stages' }],
+      ['unnamed', {}]
     ]);
   });
 
@@ -886,5 +938,290 @@ describe('what a site says of its own taxonomies (#6153)', () => {
     ];
     expect(termPaths(terms, 'location')).toEqual({ 'cape-town': 'western-cape/cape-town', 'kalk-bay': 'western-cape/cape-town/kalk-bay' });
     expect(termPaths(terms, 'category')).toEqual({});
+  });
+});
+
+/** ACF's record of a taxonomy with its switches: `queryable` false keeps its terms from public pages. */
+const acfTaxonomyWith = (id: number, key: string, name: string, queryable: boolean) =>
+  item(
+    id,
+    'acf-taxonomy',
+    name,
+    `taxonomy_${key}`,
+    '',
+    ser({ taxonomy: key, labels: { name, singular_name: name }, active: true, public: queryable, publicly_queryable: queryable })
+  );
+
+/**
+ * A site with an `editorial_review` taxonomy only the admin uses (#6209): two posts filed under its terms, one under a
+ * neighbourhood too, and a header menu linking to one of its terms. `queryable` is what ACF registered it with.
+ */
+const REVIEWED = (queryable: boolean) =>
+  exportOf('https://haven.example', [
+    defined(4, 'neighbourhood', 'kalk-bay', 'Kalk Bay'),
+    defined(5, 'editorial_review', 'legal-hold', 'Legal hold'),
+    defined(6, 'editorial_review', 'embargoed', 'Embargoed'),
+    defined(10, 'nav_menu', 'header', 'Header'),
+    item(
+      11,
+      'post',
+      'Harbour news',
+      'harbour-news',
+      'https://haven.example/harbour-news/',
+      '<p>Hi.</p>',
+      filed('neighbourhood', 'kalk-bay', 'Kalk Bay') +
+        filed('editorial_review', 'legal-hold', 'Legal hold') +
+        filed('editorial_review', 'embargoed', 'Embargoed')
+    ),
+    item(
+      12,
+      'post',
+      'Quiet week',
+      'quiet-week',
+      'https://haven.example/quiet-week/',
+      '<p>Hi.</p>',
+      filed('editorial_review', 'legal-hold', 'Legal hold')
+    ),
+    acfTaxonomy(20, 'neighbourhood', 'Neighbourhoods'),
+    acfTaxonomyWith(21, 'editorial_review', 'Editorial review', queryable),
+    menuItem(30, 1, 'editorial_review', 5)
+  ]);
+
+describe('a WordPress site’s private taxonomies (#6209)', () => {
+  const LEFT_OUT =
+    '2 terms of Editorial review (“Embargoed” and “Legal hold”): the old site kept them private, and here each would get a public page.';
+
+  it('leaves out the terms of a taxonomy ACF registered as private, and says so in the review', async () => {
+    const site = readWxr(REVIEWED(false), 'export.xml');
+    expect(site.taxonomies).toEqual([
+      { key: 'editorial_review', label: 'Editorial review', public: false },
+      { key: 'neighbourhood', label: 'Neighbourhoods', public: true }
+    ]);
+    const source = await fromExport(REVIEWED(false), ['post']);
+    const [news, quiet] = source.posts;
+    expect(news.customTerms).toEqual({ neighbourhood: [{ label: 'Kalk Bay', slug: 'kalk-bay' }] });
+    expect(quiet.customTerms).toBeUndefined();
+    expect(source.taxonomies?.map((t) => t.key)).toEqual(['neighbourhood']);
+    // Still one of the site's own, so an update takes its terms off a post an earlier import filed under them.
+    expect(source.ownTaxonomyKeys).toEqual(['editorial_review', 'neighbourhood']);
+    expect(source.skipped).toContain(LEFT_OUT);
+    // The menu's link to one of its terms has no archive here to reach.
+    expect(source.menus?.[0].items[0].target).toEqual({
+      kind: 'lost',
+      why: 'it links to a grouping the old site kept private, which the import doesn’t bring'
+    });
+    const plan = planPostImport(state, source, '2026-12-14');
+    expect(plan.problems).toEqual([]);
+    expect(Object.keys(plan.taxonomies ?? {})).toEqual(['categories', 'tags', 'neighbourhood']);
+    const preview = postImportPreview('r', plan);
+    expect(preview.skipped).toContain(LEFT_OUT);
+    expect(preview.newTerms.groupings).toEqual([{ label: 'Neighbourhoods', terms: ['Kalk Bay'] }]);
+    expect(preview.archiveRedirects.unknown?.map((u) => u.label)).toEqual(['Neighbourhoods']);
+    const after = imported(state, plan);
+    expect(Object.keys(after.collections.posts.settings.taxonomies ?? {})).not.toContain('editorial-review');
+  });
+
+  it('keeps the terms of one registered as public', async () => {
+    const source = await fromExport(REVIEWED(true), ['post']);
+    expect(source.posts[1].customTerms).toEqual({ editorial_review: [{ label: 'Legal hold', slug: 'legal-hold' }] });
+    expect(source.skipped).not.toContain(LEFT_OUT);
+    expect(source.taxonomies?.find((t) => t.key === 'editorial_review')).toEqual({
+      key: 'editorial_review',
+      label: 'Editorial review',
+      unknown: 'the export doesn’t say where the old site served them'
+    });
+  });
+
+  it('takes a now-private taxonomy’s terms off the posts an update brings', async () => {
+    const once = imported(state, planPostImport(state, await fromExport(REVIEWED(true), ['post']), '2026-12-14'));
+    expect(Object.values(once.collections.posts.entries).find((e) => e.title === 'Quiet week')?.terms).toEqual({
+      'editorial-review': ['legal-hold']
+    });
+    const plan = selectPlan(planPostImport(once, await fromExport(REVIEWED(false), ['post']), '2026-12-14'), 'update');
+    expect(plan.problems).toEqual([]);
+    expect(plan.posts.find((p) => p.title === 'Quiet week')?.terms['editorial-review']).toEqual([]);
+    expect(plan.posts.find((p) => p.title === 'Harbour news')?.terms).toMatchObject({
+      neighbourhood: ['kalk-bay'],
+      'editorial-review': []
+    });
+  });
+
+  it('reads CPT UI’s private taxonomies from a database, and says when the site can’t tell, with its rules’ hint', async () => {
+    const DESK = REVIEWED(true)
+      .replace(/<item><title><!\[CDATA\[Editorial review\]\]>.*?<\/item>/, '')
+      .replace('<wp:term><wp:term_id>4</wp:term_id>', `${defined(7, 'desk', 'metro', 'Metro')}<wp:term><wp:term_id>4</wp:term_id>`)
+      .replace(
+        filed('neighbourhood', 'kalk-bay', 'Kalk Bay'),
+        filed('neighbourhood', 'kalk-bay', 'Kalk Bay') + filed('desk', 'metro', 'Metro')
+      );
+    expect(DESK).not.toContain('acf-taxonomy</wp:post_type><wp:post_name><![CDATA[taxonomy_editorial_review');
+    const rules = ser({
+      'neighbourhood/([^/]+)/?$': 'index.php?neighbourhood=$matches[1]',
+      'category/(.+?)/?$': 'index.php?category_name=$matches[1]'
+    });
+    const source = await fromDump(
+      DESK,
+      ['post'],
+      [
+        ['rewrite_rules', rules],
+        ['cptui_taxonomies', ser({ editorial_review: { label: 'Editorial review', public: 'false' } })],
+        ['active_plugins', ser(['custom-post-type-ui/custom-post-type-ui.php', ACF_ACTIVE])]
+      ]
+    );
+    expect(source.posts[0].customTerms).toEqual({
+      desk: [{ label: 'Metro', slug: 'metro' }],
+      neighbourhood: [{ label: 'Kalk Bay', slug: 'kalk-bay' }]
+    });
+    expect(source.skipped).toContain(LEFT_OUT);
+    // Registered in code and asked for by no rule: a hint, not proof, so its terms come and the review says why.
+    expect(source.taxonomies).toEqual([
+      {
+        key: 'desk',
+        label: 'Desk',
+        unknown: 'the site’s address settings don’t say where it served them',
+        unsure: 'the site’s address settings never name it, so the old site may have kept them private'
+      },
+      { key: 'neighbourhood', label: 'Neighbourhoods', folder: 'neighbourhood' }
+    ]);
+    // A deactivated CPT UI leaves its option behind and registers nothing: its word is no one's.
+    const inactive = await fromDump(
+      DESK,
+      ['post'],
+      [
+        ['rewrite_rules', rules],
+        ['cptui_taxonomies', ser({ editorial_review: { label: 'Editorial review', public: 'false' } })]
+      ]
+    );
+    expect(inactive.posts[1].customTerms).toEqual({ editorial_review: [{ label: 'Legal hold', slug: 'legal-hold' }] });
+    expect(inactive.skipped).not.toContain(LEFT_OUT);
+  });
+
+  it('reads each plugin’s switches as it does, and keeps private a taxonomy either plugin registers so', () => {
+    const acf = (settings: Record<string, unknown>, title = ''): WordPressItem =>
+      readWxr(
+        exportOf('https://haven.example', [item(1, 'acf-taxonomy', title, 'taxonomy_x', '', ser({ active: true, ...settings }))]),
+        'x'
+      ).items[0];
+    const registered = registeredTaxonomies(
+      [
+        // ACF casts what it saved with PHP's `(bool)`: an empty or `0` switch is off.
+        acf({ taxonomy: 'blank', labels: { name: 'Blank' }, public: true, publicly_queryable: '' }),
+        acf({ taxonomy: 'zero', labels: { name: 'Zero' }, public: 1, publicly_queryable: 0 }),
+        acf({ taxonomy: 'one', labels: { name: 'One' }, public: '0', publicly_queryable: '1' }),
+        // A record with none: ACF's own default, on, whatever `public` is.
+        acf({ taxonomy: 'sparse', labels: { name: 'Sparse' }, public: false }),
+        // Public in ACF, private in CPT UI: which registers it last can't be told, so it stays private.
+        acf({ taxonomy: 'desk', labels: { name: 'Desks' }, public: true, publicly_queryable: true }),
+        // No name in ACF: CPT UI's.
+        acf({ taxonomy: 'region', labels: {}, public: true, publicly_queryable: true })
+      ],
+      ser({
+        // CPT UI turns a switch off only for the word: an empty or `0` `publicly_queryable` follows `public`.
+        quiet: { label: 'Quiet', public: 'true', publicly_queryable: '0' },
+        hushed: { label: 'Hushed', public: 'false', publicly_queryable: '' },
+        closed: { label: 'Closed', public: 'true', publicly_queryable: 'false' },
+        desk: { label: 'Desk', public: 'false', publicly_queryable: 'false' },
+        region: { label: 'Regions', public: 'true' }
+      })
+    );
+    expect(Object.fromEntries(registered)).toEqual({
+      blank: { label: 'Blank', private: true },
+      zero: { label: 'Zero', private: true },
+      one: { label: 'One' },
+      sparse: { label: 'Sparse' },
+      desk: { label: 'Desks', private: true },
+      region: { label: 'Regions' },
+      quiet: { label: 'Quiet' },
+      hushed: { label: 'Hushed', private: true },
+      closed: { label: 'Closed', private: true }
+    });
+  });
+
+  it('gives a private taxonomy no archive though WordPress kept a rule for it, and says a rule proves nothing', async () => {
+    const rules = ser({
+      'editorial_review/([^/]+)/?$': 'index.php?editorial_review=$matches[1]',
+      'neighbourhood/([^/]+)/?$': 'index.php?neighbourhood=$matches[1]'
+    });
+    const privately = await fromDump(REVIEWED(false), ['post'], [['rewrite_rules', rules]]);
+    expect(privately.taxonomies?.map((t) => t.key)).toEqual(['neighbourhood']);
+    const plan = planPostImport(state, privately, '2026-12-14');
+    expect(plan.archiveRedirects.map((r) => r.from)).toEqual(['/neighbourhood/kalk-bay/']);
+    expect(plan.visibilityUnknown).toBeUndefined();
+    // Registered in code with a rule for its archives: its terms come, at their old addresses, and the review says
+    // nothing says the old site made them public, since WordPress writes the rule for a private taxonomy too.
+    const inCode = await fromDump(
+      REVIEWED(true).replace(/<item><title><!\[CDATA\[Editorial review\]\]>.*?<\/item>/, ''),
+      ['post'],
+      [['rewrite_rules', rules]]
+    );
+    expect(inCode.taxonomies?.find((t) => t.key === 'editorial_review')).toEqual({
+      key: 'editorial_review',
+      label: 'Editorial review',
+      folder: 'editorial_review',
+      unsure: 'the database doesn’t say whether the old site made them public'
+    });
+    const unsure = planPostImport(state, inCode, '2026-12-14');
+    expect(unsure.archiveRedirects.map((r) => r.from)).toContain('/editorial_review/legal-hold/');
+    expect(postImportPreview('r', unsure).archiveRedirects.unsure).toEqual([
+      { label: 'Editorial review', terms: 2, reason: 'the database doesn’t say whether the old site made them public' }
+    ]);
+    // Rules a site with plain addresses left behind hint at nothing.
+    const plain = await fromDump(
+      REVIEWED(true).replace(/<item><title><!\[CDATA\[Editorial review\]\]>.*?<\/item>/, ''),
+      ['post'],
+      [['rewrite_rules', ser({ 'neighbourhood/([^/]+)/?$': 'index.php?neighbourhood=$matches[1]' })]],
+      ''
+    );
+    expect(plain.taxonomies?.find((t) => t.key === 'editorial_review')?.unsure).toBe(
+      'the database doesn’t say whether the old site made them public'
+    );
+  });
+
+  it('says nothing of WooCommerce’s product categories and tags, which it always makes public', () => {
+    const terms: WordPressTerm[] = [
+      { id: '1', taxonomy: 'product_cat', slug: 'bread', name: 'Bread' },
+      { id: '2', taxonomy: 'pa_colour', slug: 'red', name: 'Red' }
+    ];
+    expect(siteTaxonomies(terms, [], new Map())).toEqual([{ key: 'pa_colour' }, { key: 'product_cat', public: true }]);
+  });
+
+  it('reads ACF’s records in a database whose ACF is active from a folder of another name', async () => {
+    const renamed = await fromDump(REVIEWED(false), ['post'], [['active_plugins', ser(['acf-pro/acf.php'])]]);
+    expect(renamed.posts[1].customTerms).toBeUndefined();
+    expect(renamed.skipped).toContain(LEFT_OUT);
+  });
+
+  it('reads no ACF record in a database whose ACF is deactivated, which registers nothing', async () => {
+    const inactive = await fromDump(REVIEWED(false), ['post'], [['active_plugins', ser([])]]);
+    expect(inactive.posts[1].customTerms).toEqual({ editorial_review: [{ label: 'Legal hold', slug: 'legal-hold' }] });
+    expect(inactive.skipped).not.toContain(LEFT_OUT);
+    expect(inactive.taxonomies?.find((t) => t.key === 'editorial_review')?.unsure).toBe(
+      'the database doesn’t say whether the old site made them public'
+    );
+  });
+
+  it('leaves a private taxonomy’s terms out of a review read again from the site’s saved copy', async () => {
+    const site = readWxr(REVIEWED(false), 'export.xml');
+    const kept: WordPressSite = { ...keptSiteHeader(site), items: site.items.map((i) => keptItem(i)) };
+    expect(kept.taxonomies).toEqual(site.taxonomies);
+    const again = await wordpressSource(kept, { label: 'export.xml', pictures: lookup(), pages, postTypes: ['post'], readFrom: 'export' });
+    expect(again.posts.map((p) => p.customTerms)).toEqual([{ neighbourhood: [{ label: 'Kalk Bay', slug: 'kalk-bay' }] }, undefined]);
+    expect(again.skipped).toContain(LEFT_OUT);
+  });
+
+  it('names the taxonomies no rule asks for, only where the site has rules', () => {
+    const taxonomies = new Set(['location', 'tax_feature', 'desk', 'shelf']);
+    const rules = ser({
+      'suburb/([^/]+)/?$': 'index.php?location=$matches[1]',
+      'feature/([^/]+)/feed/(feed|rss2)/?$': 'index.php?taxonomy=tax_feature&term=$matches[1]&feed=$matches[2]',
+      // A rule asking for it at another address than an archive's still serves it.
+      '([^/]+)/shelf/?$': 'index.php?shelf=$matches[1]',
+      'category/(.+?)/?$': 'index.php?category_name=$matches[1]'
+    });
+    const read = rewriteTaxonomies(rules, taxonomies);
+    expect([...read.archives.keys()]).toEqual(['location']);
+    expect([...read.unserved]).toEqual(['desk']);
+    expect([...rewriteTaxonomies('', taxonomies).unserved]).toEqual([]);
+    expect([...rewriteTaxonomies(ser({}), taxonomies).unserved]).toEqual([]);
   });
 });

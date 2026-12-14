@@ -108,6 +108,14 @@ export interface WordPressTaxonomy {
   folder?: string;
   /** Its archives' addresses name the term's parents before it (`suburb/cape-town/kalk-bay/`). */
   hierarchical?: true;
+  /**
+   * Whether its terms had pages a visitor could open (#6209), as what registered it says (ACF's or CPT UI's `public` and
+   * `publicly_queryable`). Absent when nothing the import reads says: a taxonomy registered in code, whatever rewrite
+   * rules WordPress kept for it (it writes them for a private taxonomy too).
+   */
+  public?: boolean;
+  /** Nothing says whether it was public, and the site's rewrite rules ask for it nowhere: a hint it was private (#6209). */
+  unserved?: true;
 }
 
 /** Polylang's taxonomy of languages (#6173): each term is one of the site's languages, and an item filed under one is in it. */
