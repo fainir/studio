@@ -1,0 +1,632 @@
+/**
+ * Studio Help's main-process service (#5803), on fake time, with stand-in threads that run the real search task in
+ * process, each loading through a loader of its own that counts its loads: the keyword index's, and a stand-in for the
+ * semantic model's. Nothing is loaded or started until a search has a word in it, and listing or reading never loads or
+ * starts anything; searches asked at once share one thread and one load; the thread ends once, three idle minutes after
+ * its last search and never sooner; and giving up, a failure and quitting each let go of exactly what they should.
+ */
+import { getEventListeners } from 'node:events';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { searchHelp } from '@shared/help-docs/search';
+import { helpLabelKey, tokenizeHelpText } from '@shared/help-docs/tokenize';
+import type { HelpSearchHit, HelpSearchQuery } from '@shared/help-docs/types';
+import {
+  createHelpSearchTask,
+  loadKeywordEngine,
+  type HelpEngineLoader,
+  type HelpResources,
+  type HelpSearchInput
+} from '../../src/main/help/engine';
+import {
+  createHelpService,
+  HELP_SEARCH_IDLE_MS,
+  HELP_SEARCH_QUEUE_LIMIT,
+  helpQueryHasWords,
+  type HelpService,
+  type HelpServiceOptions
+} from '../../src/main/help/service';
+import { createThreadPool, THREAD_IDLE_MS, type ThreadHandle } from '../../src/main/thread-pool';
+import type { ThreadReply, ThreadRequest, ThreadTask } from '../../src/main/thread-protocol';
+import { serveTasks } from '../../src/main/thread-service';
+import { HELP_BUNDLE, HELP_FILES } from './helpers/help-bundle';
+
+const RESOURCES: HelpResources = { catalogue: '/help/catalogue.json', content: '/help/content.json', index: '/help/index.json' };
+
+/** Everything already due: a search's input made and sent, the thread's answer, and what the service does with it. */
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((res) => (resolve = res));
+  return { promise, resolve };
+}
+
+const settled = async (p: Promise<unknown>) => {
+  let state = 'pending';
+  p.then(
+    () => (state = 'resolved'),
+    () => (state = 'rejected')
+  );
+  await tick();
+  return state;
+};
+
+const q = (text: string, extra: Partial<HelpSearchQuery> = {}): HelpSearchQuery => ({ text, locale: 'en', ...extra });
+/** What searching the compiled bundle directly finds. */
+const expected = (text: string) => searchHelp(HELP_BUNDLE, q(text));
+const asked = (thread: HelpThread) => thread.requests.map((r) => (r.input as HelpSearchInput).query.text);
+
+/**
+ * A task thread in process: the app's own service (thread-service.ts) answering with the real search task, built for
+ * this thread alone, so what it loads lives exactly as long as it does. Its answers can be held back (a long search),
+ * and so can its exit (a thread slow to end).
+ */
+class HelpThread implements ThreadHandle {
+  readonly requests: ThreadRequest[] = [];
+  terminated = 0;
+  exited = false;
+  holdReplies = false;
+  holdExit = false;
+  private held: ThreadReply[] = [];
+  private listeners = new Map<string, Array<(value: never) => void>>();
+  private serve: (request: ThreadRequest) => void = () => undefined;
+
+  constructor(load: HelpEngineLoader) {
+    const task = createHelpSearchTask(load) as ThreadTask<unknown, unknown>;
+    serveTasks(
+      {
+        on: (_event: 'message', listener: (request: ThreadRequest) => void) => (this.serve = listener),
+        postMessage: (reply) => {
+          if (this.exited) return;
+          if (this.holdReplies) this.held.push(reply);
+          else this.emit('message', reply);
+        }
+      },
+      (name) => (name === 'help-search' ? Promise.resolve(task) : undefined)
+    );
+  }
+  postMessage(request: ThreadRequest) {
+    // Copied as a real thread's message is, and read on the thread's own turn.
+    const copy = structuredClone(request);
+    this.requests.push(copy);
+    queueMicrotask(() => this.serve(copy));
+  }
+  /** Send the answers held back. */
+  release() {
+    for (const reply of this.held.splice(0)) this.emit('message', reply);
+  }
+  on(event: string, listener: (value: never) => void) {
+    this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
+    return this;
+  }
+  emit(event: string, value?: unknown) {
+    for (const l of this.listeners.get(event) ?? []) l(value as never);
+  }
+  ref() {}
+  unref() {}
+  terminate() {
+    this.terminated++;
+    if (!this.holdExit) this.exit();
+    return Promise.resolve(1);
+  }
+  exit() {
+    if (this.exited) return;
+    this.exited = true;
+    queueMicrotask(() => this.emit('exit', 1));
+  }
+}
+
+/** A thread of the app's shared pool that answers every task with its input. */
+class EchoThread implements ThreadHandle {
+  terminated = 0;
+  private listeners = new Map<string, Array<(value: never) => void>>();
+  postMessage(request: ThreadRequest) {
+    queueMicrotask(() => this.emit('message', { id: request.id, ok: true, output: request.input } satisfies ThreadReply));
+  }
+  on(event: string, listener: (value: never) => void) {
+    this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
+    return this;
+  }
+  emit(event: string, value?: unknown) {
+    for (const l of this.listeners.get(event) ?? []) l(value as never);
+  }
+  ref() {}
+  unref() {}
+  terminate() {
+    this.terminated++;
+    queueMicrotask(() => this.emit('exit', 1));
+    return Promise.resolve(1);
+  }
+}
+
+const services: HelpService[] = [];
+afterEach(() => {
+  for (const s of services.splice(0)) s.stop();
+  vi.useRealTimers();
+});
+
+/**
+ * A service on stand-in threads. Each thread loads the keyword index from the bundle's files, then a stand-in for the
+ * semantic model, which can be held back (`control.hold`) or made to fail (`control.fail`, the next that many loads).
+ * Every file read is recorded, the main process's apart from the threads'.
+ */
+function setup(options: Partial<HelpServiceOptions> & { missing?: string[] } = {}) {
+  const files = new Map<string, string>([
+    [RESOURCES.catalogue, HELP_FILES.catalogue],
+    [RESOURCES.content, HELP_FILES.content],
+    [RESOURCES.index, HELP_FILES.index]
+  ]);
+  for (const path of options.missing ?? []) files.delete(path);
+  const threads: HelpThread[] = [];
+  const mainReads: string[] = [];
+  const threadReads: string[] = [];
+  const counts = { keyword: 0, semantic: 0, searched: [] as string[] };
+  const control = { hold: null as ReturnType<typeof deferred> | null, fail: 0 };
+  const reader = (into: string[]) => async (path: string) => {
+    into.push(path);
+    const text = files.get(path);
+    if (text === undefined) throw Object.assign(new Error(`ENOENT: no such file, open '${path}'`), { code: 'ENOENT' });
+    return text;
+  };
+  const load: HelpEngineLoader = async (resources) => {
+    counts.keyword++;
+    const keyword = await loadKeywordEngine(resources, reader(threadReads));
+    if (control.hold) await control.hold.promise;
+    if (control.fail > 0) {
+      control.fail--;
+      throw new Error('the semantic model is damaged');
+    }
+    counts.semantic++;
+    return { search: (query) => (counts.searched.push(query.text), keyword.search(query)) };
+  };
+  const spawn = vi.fn(() => {
+    const t = new HelpThread(load);
+    threads.push(t);
+    return t;
+  });
+  const service = createHelpService({ resources: RESOURCES, spawn, readText: reader(mainReads), ...options });
+  services.push(service);
+  return { service, threads, spawn, files, mainReads, threadReads, counts, control };
+}
+
+describe('loading nothing until a search', () => {
+  it('starts no thread and loads nothing to start with, for blank or wordless text, a listing, a read or a citation', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // The index and catalogue aren't there at all: listing and reading never look for them.
+    const { service, spawn, mainReads, threadReads, counts } = setup({ missing: [RESOURCES.index, RESOURCES.catalogue] });
+    for (const text of ['', '   \n', '?! — …', '++ / --']) await expect(service.search(q(text))).resolves.toEqual([]);
+
+    const list = await service.list('ar');
+    expect(list.map((s) => s.ref)).toEqual(HELP_BUNDLE.catalogue.sections.map((s) => s.ref));
+    expect(list.find((s) => s.ref === 'importing.wordpress#existing-project')).toMatchObject({
+      articleTitle: 'استيراد موقع ووردبريس',
+      heading: 'الاستيراد إلى هذا المشروع',
+      locale: 'ar'
+    });
+    expect(list.find((s) => s.ref === 'importing.wordpress#new-project')).toMatchObject({
+      articleTitle: 'استيراد موقع ووردبريس',
+      heading: 'Start a new project from WordPress',
+      locale: 'en'
+    });
+    expect(list.find((s) => s.ref === 'history.versions#restore')).toMatchObject({
+      articleTitle: 'Saved versions and branches',
+      locale: 'en'
+    });
+
+    await expect(service.read('importing.wordpress#existing-project', 'en')).resolves.toMatchObject({
+      status: 'ok',
+      section: { heading: 'Import into this project', destinations: ['import.wordpress', 'history.versions'] }
+    });
+    // An old citation: one still there, one since deleted, and one that never was a reference.
+    await expect(service.read('history.versions#restore', 'ar')).resolves.toMatchObject({ status: 'ok', section: { locale: 'en' } });
+    await expect(service.read('importing.wordpress#gone', 'en')).resolves.toEqual({
+      status: 'unavailable',
+      ref: 'importing.wordpress#gone',
+      reason: 'unknown'
+    });
+    await expect(service.read('../../etc/passwd', 'en')).resolves.toMatchObject({ status: 'unavailable', reason: 'invalid' });
+
+    vi.advanceTimersByTime(HELP_SEARCH_IDLE_MS * 4);
+    await tick();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(counts).toEqual({ keyword: 0, semantic: 0, searched: [] });
+    expect(threadReads).toEqual([]);
+    expect(new Set(mainReads)).toEqual(new Set([RESOURCES.content]));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('answers only text with no word in it without a thread, where the search itself would find none', () => {
+    const samples = ['', ' ', '?!', '—', '…', '+/-', '™', 'ｗｏｒｄ', 'ﬁle', 'é', 'é', '①', 'ـ', '́', 'WXR', '.sql.gz', '导入', 'the'];
+    for (const text of samples) {
+      const words = tokenizeHelpText(text).length > 0 || helpLabelKey(text) !== '';
+      // Never answered without the search when the search has something to look for.
+      if (words) expect(helpQueryHasWords(text), text).toBe(true);
+    }
+    expect(['', ' ', '?!', '—', '…', '+/-'].map(helpQueryHasWords)).toEqual([false, false, false, false, false, false]);
+    // A compatibility form the search folds into letters.
+    expect(helpQueryHasWords('™')).toBe(true);
+    expect(helpLabelKey('™')).toBe('tm');
+  });
+
+  it('starts one thread for searches asked at once, loads once, and runs a search asked twice once', async () => {
+    const { service, spawn, threads, threadReads, counts, control } = setup();
+    control.hold = deferred();
+    const searches = [service.search(q('wordpress')), service.search(q('saved versions')), service.search(q('wordpress'))];
+    await tick();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(counts).toMatchObject({ keyword: 1, semantic: 0 });
+
+    control.hold.resolve();
+    const [first, second, again] = await Promise.all(searches);
+    expect(first.length).toBeGreaterThan(0);
+    expect(first).toEqual(expected('wordpress'));
+    expect(second.length).toBeGreaterThan(0);
+    expect(second).toEqual(expected('saved versions'));
+    expect(again).toEqual(first);
+    expect(counts).toEqual({ keyword: 1, semantic: 1, searched: ['wordpress', 'saved versions'] });
+
+    // Warm: the same thread and what it loaded.
+    const backup = await service.search(q('backup'));
+    expect(backup.length).toBeGreaterThan(0);
+    expect(backup).toEqual(expected('backup'));
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(counts).toMatchObject({ keyword: 1, semantic: 1 });
+    expect(asked(threads[0])).toEqual(['wordpress', 'saved versions', 'backup']);
+    // Each part read once, on the thread; the main process holds none of them.
+    expect(threadReads.sort()).toEqual([RESOURCES.catalogue, RESOURCES.content, RESOURCES.index].sort());
+  });
+});
+
+describe('the idle thread', () => {
+  it('ends once, three idle minutes after the last search, whatever is listed, read or run on the shared threads meanwhile', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    expect(HELP_SEARCH_IDLE_MS).toBe(180_000);
+    expect(THREAD_IDLE_MS).toBe(30_000);
+    const { service, threads, spawn, counts } = setup();
+    const first = await service.search(q('wordpress'));
+    await tick();
+
+    vi.advanceTimersByTime(100_000);
+    // The app's shared threads keep their own 30 seconds, and their work leaves Help's alone.
+    const echoes: EchoThread[] = [];
+    const shared = createThreadPool(() => (echoes.push(new EchoThread()), echoes.at(-1)!), { size: 1 });
+    await expect(shared.run('echo', { bytes: 1, prepare: () => ({ value: 'unrelated' }) })).resolves.toBe('unrelated');
+    await service.list('en');
+    await service.read('importing.wordpress#existing-project', 'en');
+    await tick();
+
+    vi.advanceTimersByTime(THREAD_IDLE_MS);
+    await tick();
+    expect(echoes[0].terminated).toBe(1);
+    expect(threads[0].terminated).toBe(0);
+    // 179 seconds, and the last millisecond before 180.
+    vi.advanceTimersByTime(179_000 - 100_000 - THREAD_IDLE_MS);
+    await tick();
+    expect(threads[0].terminated).toBe(0);
+    vi.advanceTimersByTime(999);
+    await tick();
+    expect(threads[0].terminated).toBe(0);
+    vi.advanceTimersByTime(1);
+    await tick();
+    expect(threads[0].terminated).toBe(1);
+    vi.advanceTimersByTime(HELP_SEARCH_IDLE_MS * 3);
+    await tick();
+    expect(threads[0].terminated).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // The next search starts a clean thread, which loads once and finds the same.
+    await expect(service.search(q('wordpress'))).resolves.toEqual(first);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(counts).toMatchObject({ keyword: 2, semantic: 2 });
+    shared.stop();
+  });
+
+  it('never ends during a long search or while searches wait, and counts idle time from the end of the last', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { service, threads, spawn } = setup();
+    await service.search(q('pictures'));
+    threads[0].holdReplies = true;
+    const long = service.search(q('wordpress'));
+    vi.advanceTimersByTime(100_000);
+    await tick();
+    const queued = service.search(q('backup'));
+    vi.advanceTimersByTime(HELP_SEARCH_IDLE_MS * 2);
+    await tick();
+    expect(threads[0].terminated).toBe(0);
+    expect(await settled(long)).toBe('pending');
+
+    // The long one answered, the waiting one sent straight after, and long too.
+    threads[0].release();
+    await expect(long).resolves.toEqual(expected('wordpress'));
+    await tick();
+    expect(asked(threads[0])).toEqual(['pictures', 'wordpress', 'backup']);
+    vi.advanceTimersByTime(HELP_SEARCH_IDLE_MS);
+    await tick();
+    expect(threads[0].terminated).toBe(0);
+
+    threads[0].holdReplies = false;
+    threads[0].release();
+    await expect(queued).resolves.toEqual(expected('backup'));
+    vi.advanceTimersByTime(HELP_SEARCH_IDLE_MS - 1);
+    await tick();
+    expect(threads[0].terminated).toBe(0);
+    vi.advanceTimersByTime(1);
+    await tick();
+    expect(threads[0].terminated).toBe(1);
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('at the deadline, keeps a thread a search reaches first, and starts another only once one already ending has exited', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { service, threads, spawn, counts } = setup();
+    const first = await service.search(q('wordpress'));
+    await tick();
+
+    // A search a millisecond before the deadline: the same thread, and the idle time counts again from its end.
+    vi.advanceTimersByTime(HELP_SEARCH_IDLE_MS - 1);
+    await expect(service.search(q('wordpress'))).resolves.toEqual(first);
+    await tick();
+    vi.advanceTimersByTime(1);
+    await tick();
+    expect(threads[0].terminated).toBe(0);
+    vi.advanceTimersByTime(HELP_SEARCH_IDLE_MS - 2);
+    await tick();
+    expect(threads[0].terminated).toBe(0);
+
+    // The deadline first: the thread is told to end, and is slow to.
+    threads[0].holdExit = true;
+    vi.advanceTimersByTime(1);
+    await tick();
+    expect(threads[0].terminated).toBe(1);
+    const late = service.search(q('wordpress'));
+    await tick();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(asked(threads[0])).toHaveLength(2);
+    expect(await settled(late)).toBe('pending');
+
+    threads[0].exit();
+    await expect(late).resolves.toEqual(first);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(counts).toMatchObject({ keyword: 2, semantic: 2 });
+    expect(threads[0].terminated).toBe(1);
+  });
+});
+
+describe('giving up', () => {
+  it('answers a caller who gives up at once, and the rest with the hits, without ending the thread', async () => {
+    const { service, threads } = setup();
+    await service.search(q('pictures'));
+    threads[0].holdReplies = true;
+    const a = new AbortController();
+    const b = new AbortController();
+    const first = service.search(q('wordpress'), { signal: a.signal });
+    const same = service.search(q('wordpress'), { signal: b.signal });
+    const third = service.search(q('wordpress'));
+    await tick();
+
+    a.abort(new Error('typed on'));
+    await expect(first).rejects.toThrow('typed on');
+    b.abort();
+    await expect(same).rejects.toMatchObject({ name: 'AbortError' });
+    threads[0].release();
+    await expect(third).resolves.toEqual(expected('wordpress'));
+    expect(threads[0].terminated).toBe(0);
+    expect(asked(threads[0])).toEqual(['pictures', 'wordpress']);
+    expect(getEventListeners(a.signal, 'abort')).toHaveLength(0);
+    expect(getEventListeners(b.signal, 'abort')).toHaveLength(0);
+  });
+
+  it('finishes a search nobody waits for on its thread, and gives its hits to whoever asks for it meanwhile', async () => {
+    const { service, threads, counts } = setup();
+    await service.search(q('pictures'));
+    threads[0].holdReplies = true;
+    const a = new AbortController();
+    const gone = service.search(q('wordpress'), { signal: a.signal });
+    await tick();
+    a.abort();
+    await expect(gone).rejects.toMatchObject({ name: 'AbortError' });
+
+    const later = service.search(q('wordpress'));
+    threads[0].release();
+    await expect(later).resolves.toEqual(expected('wordpress'));
+    expect(counts.searched).toEqual(['pictures', 'wordpress']);
+    expect(threads[0].terminated).toBe(0);
+  });
+
+  it('sends only the first and the last of a run of keystrokes, each given up for the next, to one thread', async () => {
+    const { service, threads, spawn, counts } = setup();
+    let controller: AbortController | null = null;
+    const typed: Array<Promise<HelpSearchHit[]>> = [];
+    for (const text of ['w', 'wo', 'wor', 'word', 'wordp', 'wordpress']) {
+      controller?.abort();
+      controller = new AbortController();
+      typed.push(service.search(q(text), { signal: controller.signal }));
+    }
+    const results = await Promise.allSettled(typed);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'fulfilled']);
+    expect(results.at(-1)).toEqual({ status: 'fulfilled', value: expected('wordpress') });
+    // The first was already sent when it was given up, and finished; none between was ever sent.
+    expect(counts).toEqual({ keyword: 1, semantic: 1, searched: ['w', 'wordpress'] });
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(threads[0].terminated).toBe(0);
+  });
+
+  it('refuses a new search while the line is full, lets a caller join one in it, and frees a place when one is given up', async () => {
+    expect(HELP_SEARCH_QUEUE_LIMIT).toBe(8);
+    const { service, threads } = setup({ queueLimit: 2 });
+    await service.search(q('pictures'));
+    threads[0].holdReplies = true;
+    const running = service.search(q('wordpress'));
+    const one = service.search(q('backup'));
+    const two = new AbortController();
+    const given = service.search(q('saved versions'), { signal: two.signal });
+    await expect(service.search(q('branch'))).rejects.toMatchObject({ name: 'HelpServiceError', code: 'queue-full' });
+    // Already in line, or already running: joined, not refused.
+    const joined = service.search(q('backup'));
+    const rejoined = service.search(q('wordpress'));
+
+    two.abort();
+    await expect(given).rejects.toMatchObject({ name: 'AbortError' });
+    const branch = service.search(q('branch'));
+    // An omitted limit, ten and NaN are each a search of their own.
+    await expect(service.search(q('backup', { limit: 10 }))).rejects.toMatchObject({ code: 'queue-full' });
+
+    threads[0].holdReplies = false;
+    threads[0].release();
+    await expect(Promise.all([running, one, joined, rejoined, branch])).resolves.toEqual([
+      expected('wordpress'),
+      expected('backup'),
+      expected('backup'),
+      expected('wordpress'),
+      expected('branch')
+    ]);
+    expect(asked(threads[0])).toEqual(['pictures', 'wordpress', 'backup', 'branch']);
+  });
+
+  it('refuses a search whose signal has already aborted, starting nothing', async () => {
+    const { service, spawn } = setup();
+    const reason = new Error('already gone');
+    await expect(service.search(q('wordpress'), { signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe('failure', () => {
+  it('ends a thread whose search failed before the next search can reach it, even one nobody waited for', async () => {
+    const { service, threads, spawn, counts, control } = setup();
+    control.fail = 1;
+    control.hold = deferred();
+    const a = new AbortController();
+    const failing = service.search(q('wordpress'), { signal: a.signal });
+    const next = service.search(q('backup'));
+    await tick();
+    a.abort();
+    await expect(failing).rejects.toMatchObject({ name: 'AbortError' });
+
+    control.hold.resolve();
+    await expect(next).resolves.toEqual(expected('backup'));
+    expect(threads[0].terminated).toBe(1);
+    expect(asked(threads[0])).toEqual(['wordpress']);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(asked(threads[1])).toEqual(['backup']);
+    // The failed load is not tried again for the search that failed.
+    expect(counts).toEqual({ keyword: 2, semantic: 1, searched: ['backup'] });
+  });
+
+  it('answers a failed load as Help being unavailable, and the next search loads again on a clean thread', async () => {
+    const { service, threads, spawn, counts, control } = setup();
+    control.fail = 1;
+    await expect(service.search(q('wordpress'))).rejects.toMatchObject({ name: 'HelpServiceError', code: 'unavailable' });
+    await tick();
+    expect(threads[0].terminated).toBe(1);
+    await expect(service.search(q('wordpress'))).resolves.toEqual(expected('wordpress'));
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(counts).toMatchObject({ keyword: 2, semantic: 1 });
+  });
+
+  it('answers a search whose thread crashed as unavailable, ignores what that thread sends after, and starts another', async () => {
+    const { service, threads, spawn } = setup();
+    await service.search(q('pictures'));
+    threads[0].holdReplies = true;
+    const crashed = service.search(q('wordpress'));
+    const after = service.search(q('backup'));
+    await tick();
+    threads[0].emit('error', new Error('out of memory'));
+    await expect(crashed).rejects.toMatchObject({ code: 'unavailable' });
+    // Its answer, too late.
+    threads[0].release();
+    await expect(after).resolves.toEqual(expected('backup'));
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(threads[0].terminated).toBe(1);
+    expect(asked(threads[1])).toEqual(['backup']);
+  });
+
+  it('answers a missing or damaged bundle as unavailable, and searches again once it is back', async () => {
+    const { service, files, spawn } = setup({ missing: [RESOURCES.index] });
+    await expect(service.search(q('wordpress'))).rejects.toMatchObject({ code: 'unavailable' });
+    files.set(RESOURCES.index, JSON.stringify({ docs: [] }));
+    await expect(service.search(q('wordpress'))).rejects.toMatchObject({ code: 'unavailable' });
+    files.set(RESOURCES.index, HELP_FILES.index);
+    await expect(service.search(q('wordpress'))).resolves.toEqual(expected('wordpress'));
+    expect(spawn).toHaveBeenCalledTimes(3);
+
+    files.delete(RESOURCES.content);
+    await expect(service.list('en')).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(service.read('importing.wordpress', 'en')).rejects.toMatchObject({ code: 'unavailable' });
+    files.set(RESOURCES.content, '{"locales":[{"locale":"en","articles":7}]}');
+    await expect(service.list('en')).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(service.read('importing.wordpress', 'en')).rejects.toMatchObject({ code: 'unavailable' });
+    files.set(RESOURCES.content, HELP_FILES.content);
+    await expect(service.read('importing.wordpress', 'en')).resolves.toMatchObject({ status: 'ok' });
+  });
+});
+
+describe('the search task on its thread', () => {
+  it('shares one load among searches, forgets a load that failed, and loads again for a bundle somewhere else', async () => {
+    let loads = 0;
+    let fail = true;
+    const engine = (resources: HelpResources) => ({
+      search: (query: HelpSearchQuery) => [{ ref: resources.index, text: query.text }] as unknown as HelpSearchHit[]
+    });
+    const task = createHelpSearchTask(async (resources) => {
+      loads++;
+      await Promise.resolve();
+      if (fail) throw new Error('damaged');
+      return engine(resources);
+    });
+    const input = (text: string, index = RESOURCES.index): HelpSearchInput => ({ resources: { ...RESOURCES, index }, query: q(text) });
+    const failed = await Promise.allSettled([task(input('a')), task(input('b'))]);
+    expect(failed.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    expect(loads).toBe(1);
+    fail = false;
+    await expect(Promise.all([task(input('c')), task(input('d'))])).resolves.toEqual([
+      { value: [{ ref: RESOURCES.index, text: 'c' }] },
+      { value: [{ ref: RESOURCES.index, text: 'd' }] }
+    ]);
+    expect(loads).toBe(2);
+    await expect(task(input('e', '/elsewhere/index.json'))).resolves.toEqual({ value: [{ ref: '/elsewhere/index.json', text: 'e' }] });
+    expect(loads).toBe(3);
+  });
+});
+
+describe('quitting', () => {
+  it('during a first load, answers every search as stopped, ends the thread once and starts nothing after', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { service, threads, spawn, control } = setup();
+    control.hold = deferred();
+    const signal = new AbortController().signal;
+    const loading = service.search(q('wordpress'), { signal });
+    const queued = service.search(q('backup'), { signal });
+    await tick();
+    service.stop();
+    await expect(loading).rejects.toMatchObject({ name: 'HelpServiceError', code: 'stopped' });
+    await expect(queued).rejects.toMatchObject({ code: 'stopped' });
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+
+    control.hold.resolve();
+    await tick();
+    expect(threads[0].terminated).toBe(1);
+    await expect(service.search(q('wordpress'))).rejects.toMatchObject({ code: 'stopped' });
+    await expect(service.list('en')).rejects.toMatchObject({ code: 'stopped' });
+    await expect(service.read('importing.wordpress', 'en')).rejects.toMatchObject({ code: 'stopped' });
+    service.stop();
+    vi.advanceTimersByTime(HELP_SEARCH_IDLE_MS * 2);
+    await tick();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(asked(threads[0])).toEqual(['wordpress']);
+    expect(threads[0].terminated).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('while idle, ends the thread at once and leaves no timer behind', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { service, threads } = setup();
+    await service.search(q('wordpress'));
+    await tick();
+    expect(vi.getTimerCount()).toBe(1);
+    service.stop();
+    await tick();
+    expect(threads[0].terminated).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

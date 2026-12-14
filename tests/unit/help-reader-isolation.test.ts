@@ -1,7 +1,8 @@
 /**
  * Reading a Help section loads nothing of search (#5785): not the tokenizer, the search code, the compiler, the
- * article parser or the Markdown and YAML libraries behind it. Each is replaced by a stand-in that records being loaded,
- * and the reader is imported fresh and used on content written out by hand, with no index anywhere.
+ * article parser or the Markdown and YAML libraries behind it, nor, through the main process's Help service, its search
+ * thread's task (#5803). Each is replaced by a stand-in that records being loaded, and the reader is imported fresh and
+ * used on content written out by hand, with no index anywhere.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { packHelp } from '@shared/help-docs/package';
 import type { HelpContent } from '@shared/help-docs/types';
+import type { ThreadHandle } from '../../src/main/thread-pool';
 
 const HEAVY = [
   '@shared/help-docs/tokenize',
@@ -17,7 +19,10 @@ const HEAVY = [
   '@shared/help-docs/article',
   '@shared/help-docs/corpus',
   'js-yaml',
-  'mdast-util-from-markdown'
+  'mdast-util-from-markdown',
+  // The main process's Help search, which lives on a thread of its own (#5803).
+  '../../src/main/help/engine',
+  '../../src/main/thread-tasks/help-search'
 ];
 
 const CONTENT: HelpContent = {
@@ -117,6 +122,33 @@ describe('the Help section reader', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('lists and reads through the main process’s Help service without loading any of them or starting a thread', async () => {
+    vi.resetModules();
+    const loaded: string[] = [];
+    for (const id of HEAVY)
+      vi.doMock(id, () => {
+        loaded.push(id);
+        return {};
+      });
+    const { createHelpService } = await import('../../src/main/help/service');
+    const spawn = vi.fn<() => ThreadHandle>();
+    const service = createHelpService({
+      resources: { catalogue: '/help/catalogue.json', content: '/help/content.json', index: '/help/index.json' },
+      spawn,
+      readText: async () => JSON.stringify(CONTENT)
+    });
+    try {
+      await expect(service.list('en')).resolves.toHaveLength(2);
+      await expect(service.read('importing.wordpress#existing-project', 'en')).resolves.toMatchObject({ status: 'ok' });
+      await expect(service.search({ text: ' … ', locale: 'en' })).resolves.toEqual([]);
+    } finally {
+      service.stop();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(loaded).toEqual([]);
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it('notices when one of them is loaded', async () => {
