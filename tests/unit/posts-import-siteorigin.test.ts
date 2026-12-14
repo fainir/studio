@@ -386,6 +386,7 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
       'h2:Questions',
       'h3:Do you deliver?',
       'p:Within five miles.',
+      expect.stringMatching(/^\[/),
       'blockquote:Best rye in town.',
       'p:Ada, Neighbour',
       'h3:Weekly loaf',
@@ -519,6 +520,98 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(shown.slice(3, 10).map((x) => x.id)).toEqual(['n_wpso1', 'n_wpso2', 'n_wpso3', 'n_wpso4', 'n_wpso5', 'n_wpso6', 'n_wpso7']);
     expect(plan.pages[0].notes).toContain('A Page Builder widget the import can’t bring was left out: “Jetpack Contact Form”.');
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('keeps the links of whole features, testimonials and hero frames with no words of their own, and the features’ pictures (#6254)', async () => {
+    const widgets = (): Array<[string, Record<string, unknown>]> => [
+      [
+        'SiteOrigin_Widget_Features_Widget',
+        {
+          link_feature: 'on',
+          icon_link: 'on',
+          features: [
+            { title: 'Piano lessons', text: 'Weekly.', icon_image: 51, more_url: 'post: 21', more_text: '' },
+            { title: 'Guitar club', text: 'Saturdays.', icon_image: 52, more_url: 'https://guitar.example/', more_text: '' }
+          ]
+        }
+      ],
+      [
+        'SiteOrigin_Widgets_Testimonials_Widget',
+        { testimonials: [{ name: 'Dev Nolan', location: 'Tutor', text: 'Come and play.', image: 51, url: 'post: 21' }] }
+      ],
+      [
+        'SiteOrigin_Widget_Hero_Widget',
+        { frames: [{ content: '<h2>Spring concert</h2><p>Open this banner to reserve your seat.</p>', background: { url: 'post: 22' } }] }
+      ]
+    ];
+    const export_ = (type: 'page' | 'post', body: string, ...more: string[]) =>
+      wxr(
+        [
+          entry(type, 20, 'Lessons', 'lessons', body, ...more),
+          entry('page', 21, 'Piano', 'piano', '<p>Keys.</p>'),
+          entry('page', 22, 'Booking', 'booking', '<p>Seats.</p>'),
+          attachment(51, '2020/01/dev.jpg', 'Dev'),
+          attachment(52, '2020/01/guitar.jpg', 'Guitar')
+        ],
+        ['2020/01/dev.jpg', '2020/01/guitar.jpg']
+      );
+
+    // As the site's sections: every link kept, named by its card's title or its frame's heading.
+    const s = site();
+    const { after } = commit(s, await read(export_('page', layoutBlock(layout(...widgets()))), s));
+    const piano = pageAt(after, '/piano/');
+    const booking = pageAt(after, '/booking/');
+    const shown = sections(after, '/lessons/');
+    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'features.grid', 'content.text', 'hero.centered']);
+    const [, features, quotes, hero] = shown;
+    expect(features.props.items).toMatchObject([
+      {
+        title: 'Piano lessons',
+        image: { assetId: expect.stringMatching(/^a_so/) },
+        linkLabel: 'Piano lessons',
+        link: { type: 'page', target: piano.id }
+      },
+      {
+        title: 'Guitar club',
+        image: { assetId: expect.stringMatching(/^a_so/) },
+        linkLabel: 'Guitar club',
+        link: { type: 'url', target: 'https://guitar.example/' }
+      }
+    ]);
+    // A testimonial's link, which the site's quotes can't hold, is on its name in the page's text, beside its portrait.
+    const body = quotes.props.body as RichText;
+    expect(text(body)).toEqual([expect.stringMatching(/^\[/), 'blockquote:Come and play.', 'p:Dev Nolan, Tutor']);
+    expect(JSON.stringify(body)).toContain(`{"type":"page","target":"${piano.id}"}`);
+    expect(hero.props).toMatchObject({
+      heading: 'Spring concert',
+      lead: 'Open this banner to reserve your seat.',
+      primaryLabel: 'Spring concert',
+      primaryLink: { type: 'page', target: booking.id }
+    });
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+
+    // As a classic post's text: the same pictures and links, each on its title, name or heading.
+    const c = site();
+    const source = await read(export_('post', '', meta('panels_data', ser(layout(...widgets())))), c);
+    expect(text(source.posts[0].body)).toEqual([
+      expect.stringMatching(/^\[/),
+      'h3:Piano lessons',
+      'p:Weekly.',
+      expect.stringMatching(/^\[/),
+      'h3:Guitar club',
+      'p:Saturdays.',
+      expect.stringMatching(/^\[/),
+      'blockquote:Come and play.',
+      'p:Dev Nolan, Tutor',
+      'h2:Spring concert',
+      'p:Open this banner to reserve your seat.',
+      'p:Spring concert'
+    ]);
+    const { after: classic } = commit(c, source);
+    const story = JSON.stringify(Object.values(classic.collections.posts.entries).find((e) => e.title === 'Lessons')!.body);
+    expect(story.match(new RegExp(`\\{"type":"page","target":"${pageAt(classic, '/piano/').id}"\\}`, 'g'))).toHaveLength(2);
+    expect(story).toContain(`{"type":"page","target":"${pageAt(classic, '/booking/').id}"}`);
+    expect(story).toContain('https://guitar.example/');
   });
 
   it('puts a widget a section can’t hold into the page’s text, and a hero whose picture is missing shows its words alone', async () => {
