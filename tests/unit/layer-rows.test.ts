@@ -425,13 +425,20 @@ describe('Finding in Layers (#4168)', () => {
     properties: {
       heading: P.str('Heading', 'Atelier du samedi'),
       bookingLabel: P.str('Booking label', 'Voir le programme'),
-      link: { ...P.link('Booking page'), default: { type: 'url', target: 'https://example.com/' } }
+      link: P.link('Booking page', { type: 'url', target: 'https://example.com/' }),
+      terms: P.rich('Terms', ['Places are limited'])
     },
-    parts: { root: { nodeId: 'root', label: 'Booking card', styleControls: [] } },
+    parts: {
+      root: { nodeId: 'root', label: 'Booking card', styleControls: [] },
+      // Named for words only the button says.
+      note: { nodeId: 'note', label: 'Programme', styleControls: [] }
+    },
     build: (b) =>
       b.el('root', 'section', { name: 'Booking card' }, [
         b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
-        b.link('action', prop('link'), prop('bookingLabel'), 'primary', { name: 'Button' })
+        b.link('action', prop('link'), prop('bookingLabel'), 'primary', { name: 'Button' }),
+        b.rich('terms', prop('terms'), { name: 'Terms' }),
+        b.text('note', 'p', 'Sur inscription', { name: 'Note' })
       ])
   });
 
@@ -455,12 +462,24 @@ describe('Finding in Layers (#4168)', () => {
     // Each placement's own words, on that placement alone.
     expect(matches('parents')).toEqual([layerKey(owner, given.id)]);
     expect(matches('PREVENIR les parents')).toEqual([layerKey(owner, given.id)]);
-    // An inherited default, at the top of the page and inside a slot; never where it was replaced.
+    // An inherited default, at the top of the page and inside a slot; never where it was replaced. A part named for
+    // one of the words is no reason to miss them.
     expect(matches('voir programme')).toEqual([layerKey(owner, kept.id), layerKey(owner, slotted)]);
+    expect(matches('programme')).toContain(layerKey(owner, kept.id));
+    // Rich text counts, and a part's own words stay on its row.
+    expect(matches('places limited')).toHaveLength(3);
+    expect(matches('inscription')).toEqual([kept.id, given.id, slotted].map((id) => partKey(owner, id, 'note')));
     // The layer's name and the words it shows are searched together.
     expect(matches('booking card parents')).toEqual([layerKey(owner, given.id)]);
     // Words a layer in its slot shows are that layer's, not the holder's.
     expect(matches('voir programme')).not.toContain(layerKey(owner, holder.id));
+    // A list of entries with none to show yet, as an archive's layout holds its cards.
+    const card = state.pages[pageId].nodes[given.id];
+    const loop = { id: 'loop', kind: 'repeat' as const, list: { $prop: 'posts' }, children: [card.id] };
+    const tree = { rootIds: [loop.id], nodes: { [loop.id]: loop, [card.id]: card } };
+    expect([...findLayers(state, [{ owner, tree, ids: tree.rootIds, path: [] }], 'parents', 'desktop')!.matches]).toEqual([
+      layerKey(owner, card.id)
+    ]);
   });
 
   it('counts every row a find searches, parts and slots included (#5235)', () => {

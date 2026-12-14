@@ -435,14 +435,29 @@ function rowFindText(state: ProjectState, r: ItemRow): string {
 const partFindText = (state: ProjectState, n: InstanceNode, pid: string) =>
   [state.components[n.definitionId]?.parts[pid]?.label ?? '', partWords(state, n, pid)].join(' ');
 
+/** Kept per copy of the project: a find runs on every keystroke, and a large table takes a while to read. */
+const shownByState = new WeakMap<ProjectState, WeakMap<NodeTree, ReadonlyMap<string, string>>>();
+
 /**
- * Per placement in a tree, every word it shows (#6062), its own and the defaults it keeps, as Find and replace reads
- * them: what a design says outside any part is on no other row. Slot content is its own layers', not the placement's.
+ * Per placement in a tree, every word it shows (#6062), its own and the defaults it keeps, folded, from the fields Find
+ * and replace reads: what a design says outside any part is on no other row. Slot content is its own layers', not the
+ * placement's. Read from the placements themselves, so one inside a list of entries is read without any entries.
  */
 function shownWords(state: ProjectState, tree: NodeTree): ReadonlyMap<string, string> {
-  const out = new Map<string, string>();
-  for (const c of renderedContent(state, tree)) if (c.kind === 'text') out.set(c.nodeId, `${out.get(c.nodeId) ?? ''} ${wordsOf(c.value)}`);
-  return out;
+  let trees = shownByState.get(state);
+  if (!trees) shownByState.set(state, (trees = new WeakMap()));
+  let byId = trees.get(tree);
+  if (byId) return byId;
+  const rootIds = Object.values(tree.nodes).flatMap((n) => (n.kind === 'instance' ? [n.id] : []));
+  const words = new Map<string, string[]>();
+  for (const c of renderedContent(state, { rootIds, nodes: tree.nodes })) {
+    if (c.kind !== 'text') continue;
+    const list = words.get(c.nodeId);
+    if (list) list.push(wordsOf(c.value));
+    else words.set(c.nodeId, [wordsOf(c.value)]);
+  }
+  trees.set(tree, (byId = new Map([...words].map(([id, list]) => [id, fold(list.join(' '))]))));
+  return byId;
 }
 
 /** Every row a find searches: each layer, part and slot of the lists, closed branches included. */
@@ -470,21 +485,20 @@ export function findLayers(
   const keep = new Set<string>();
   const holders = new Set<string>();
   let first: string | null = null;
-  const has = (text: string) => {
+  const has = (text: string, also = '') => {
     const hay = fold(text);
-    return words.every((w) => hay.includes(w));
+    return words.every((w) => hay.includes(w) || also.includes(w));
   };
-  // Read once per tree, and only when a placement is not found by its row's own text.
-  const shown = new Map<NodeTree, ReadonlyMap<string, string>>();
   const placementShows = (r: ItemRow, own: string) => {
     const n = r.tree.nodes[r.id];
     if (r.kind !== 'layer' || n?.kind !== 'instance') return false;
-    // Words one of its parts has are found on that part's row (#5235).
-    if (Object.keys(state.components[n.definitionId]?.parts ?? {}).some((pid) => pid !== 'root' && has(partFindText(state, n, pid))))
-      return false;
-    let byId = shown.get(r.tree);
-    if (!byId) shown.set(r.tree, (byId = shownWords(state, r.tree)));
-    return has(`${own} ${byId.get(r.id) ?? ''}`);
+    // Words one of its parts has are found on that part's row (#5235); a part's name alone says nothing of them.
+    const onPart = (pid: string) => {
+      const said = fold(partWords(state, n, pid));
+      return words.some((w) => said.includes(w)) && has(partFindText(state, n, pid));
+    };
+    if (Object.keys(state.components[n.definitionId]?.parts ?? {}).some((pid) => pid !== 'root' && onPart(pid))) return false;
+    return has(own, shownWords(state, r.tree).get(r.id));
   };
   for (const r of searchedRows(state, lists, size)) {
     const own = rowFindText(state, r);
