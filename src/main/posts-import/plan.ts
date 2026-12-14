@@ -178,6 +178,7 @@ import {
   comparePost,
   comparisonSize,
   fieldWords,
+  heldValue,
   REVIEW_COMPARE_BUDGET,
   REVIEW_COMPARE_LIMIT,
   type CompareContext,
@@ -2680,7 +2681,13 @@ export function planPostImport(
     const values: Record<string, unknown> = {};
     for (const o of was && p.unread ? [] : chosenFields) {
       const f = p.customFields && Object.hasOwn(p.customFields, o.key) ? p.customFields[o.key] : undefined;
-      if (!f) continue;
+      if (!f) {
+        // A post already here that the export gives no value of a ticked field, every value taken away or left empty
+        // (#6307): updating takes the entry's away too, as the review shows before it does. A value the export holds
+        // that the field can't take is another matter: that leaves the entry's as it is, with a note (fieldOf).
+        if (was && o.existing && heldValue(Object.hasOwn(was.values ?? {}, o.name) ? was.values[o.name] : undefined)) values[o.name] = null;
+        continue;
+      }
       const schema = fieldSchemas.get(o.name)!;
       // What it says of the field's values, which a sample of the fields shows beside them (#6146).
       const at = notes.length;

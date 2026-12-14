@@ -277,4 +277,61 @@ describe('a custom field a post keeps more than once (#6204)', () => {
     );
     expect(rooms).toMatchObject({ name: 'rooms', type: 'number' });
   });
+
+  describe('a ticked field a post already here no longer has (#6307)', () => {
+    const slots = (v: unknown) => (v as Array<{ value: unknown }> | undefined)?.map((r) => r.value);
+    const entryOf = (state: ProjectState, title: string) =>
+      Object.values(state.collections.posts.entries).find((e) => e.title === title)!;
+    /** Both rentals imported with their slots, then exported again with The Print Room's as `print` and The Loft's moved. */
+    const imported = async () => {
+      const state = createStarterState('business', 'Lettings', false);
+      return applyOperations(
+        state,
+        planOperations(planPostImport(state, await read(), '2026-12-14', { customFields: ['viewing_slot'] }), new Map())
+      ).state;
+    };
+    const exported = (print: string) =>
+      read([entry(1, 'The Print Room', 'the-print-room', print), entry(2, 'The Loft', 'the-loft', meta('viewing_slot', 'Wed 12:00'))]);
+
+    for (const [how, print] of [
+      ['every value taken away', ''],
+      ['one explicitly empty value', meta('viewing_slot', '')]
+    ] as const)
+      it(`names the values here and takes them away on update: ${how}`, async () => {
+        const state = await imported();
+        expect(slots(entryOf(state, 'The Print Room').values.viewingSlot)).toEqual(SLOTS);
+        const plan = planPostImport(state, await exported(print), '2026-12-14', { customFields: ['viewing_slot'] });
+        const reviewed = postImportPreview('r', plan);
+        const printRoom = reviewed.posts.find((p) => p.title === 'The Print Room')!;
+        expect(printRoom.differs).toEqual(['fields']);
+        expect(printRoom.compare?.fields).toEqual([
+          { label: 'Viewing slot', here: 'Tue 09:30, Fri 15:00, Sat 11:45', incoming: '' }
+        ]);
+        expect(reviewed.posts.find((p) => p.title === 'The Loft')!.differs).toEqual(['fields']);
+
+        const after = applyOperations(state, planOperations(selectPlan(plan, 'update'), new Map())).state;
+        expect(entryOf(after, 'The Print Room').values).not.toHaveProperty('viewingSlot');
+        expect(slots(entryOf(after, 'The Loft').values.viewingSlot)).toEqual(['Wed 12:00']);
+        // The same export again finds nothing left to change.
+        const again = postImportPreview('r', planPostImport(after, await exported(print), '2026-12-14', { customFields: ['viewing_slot'] }));
+        expect(again.posts.map((p) => [p.title, p.differs])).toEqual([
+          ['The Print Room', undefined],
+          ['The Loft', undefined]
+        ]);
+      });
+
+    it('leaves an unticked field and a post kept as it is as they are', async () => {
+      const state = await imported();
+      // Unticked: the values here stay, and the review says nothing of them.
+      const unticked = planPostImport(state, await exported(''), '2026-12-14', { customFields: [] });
+      expect(postImportPreview('r', unticked).posts.find((p) => p.title === 'The Print Room')!.differs).toBeUndefined();
+      const kept = applyOperations(state, planOperations(selectPlan(unticked, 'update'), new Map())).state;
+      expect(slots(entryOf(kept, 'The Print Room').values.viewingSlot)).toEqual(SLOTS);
+      // Kept as it is in the review, the post is not updated at all.
+      const ticked = planPostImport(state, await exported(''), '2026-12-14', { customFields: ['viewing_slot'] });
+      const print = entryOf(state, 'The Print Room').id;
+      const keep = applyOperations(state, planOperations(selectPlan(ticked, 'update', new Set([print])), new Map())).state;
+      expect(slots(entryOf(keep, 'The Print Room').values.viewingSlot)).toEqual(SLOTS);
+    });
+  });
 });
