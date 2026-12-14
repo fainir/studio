@@ -82,15 +82,17 @@ export async function readExistingVerdicts(file: string): Promise<VerdictRecord[
   while (last >= 0 && !lines[last].trim()) last--;
   for (const [i, line] of lines.entries()) {
     if (!line.trim()) continue;
-    let v: VerdictRecord | null = null;
+    let v: unknown;
+    let parsed = true;
     try {
-      v = JSON.parse(line) as VerdictRecord;
+      v = JSON.parse(line);
     } catch {
-      v = null;
+      parsed = false;
     }
-    if (v && isVerdictRow(v)) kept.push(v);
-    // Anything else is no verdicts file (a recording or an export named as --out by mistake): it is never rewritten.
-    else if (i === last && !v) torn = true;
+    if (parsed && isVerdictRow(v)) kept.push(v);
+    // A last line cut off mid-write, after whole verdicts. Anything else is no verdicts file (a recording, an export
+    // or another file named as --out by mistake), which is never rewritten.
+    else if (i === last && !parsed && kept.length) torn = true;
     else throw new Error(`${file} is not a verdicts file (line ${i + 1}): name a new file, or the one learning:judge wrote.`);
   }
   if (torn) {
@@ -114,10 +116,14 @@ function isVerdictRow(v: unknown): v is VerdictRecord {
     typeof r.judge?.host === 'string' &&
     typeof r.judge.model === 'string' &&
     !!r.model &&
-    typeof r.model.verdict === 'string' &&
-    Array.isArray(r.model.issues) &&
-    Array.isArray(r.model.wastedSteps)
+    !('error' in readModelVerdict(r.model))
   );
+}
+
+/** A verdict's recorded answer read as the judge's reply is, or what is wrong with it. */
+function readModelVerdict(m: unknown, steps = Number.MAX_SAFE_INTEGER) {
+  const r = (m ?? {}) as Partial<VerdictRecord['model']>;
+  return parseVerdict(JSON.stringify({ verdict: r.verdict, issues: r.issues, wasted_steps: r.wastedSteps, hint: r.hint }), steps);
 }
 
 export interface JudgeOptions {
@@ -175,8 +181,10 @@ export async function judgeRuns(
   for (const v of existing) had.set(runKey(v), [...(had.get(runKey(v)) ?? []), v]);
   const summary: JudgeRunSummary = { judged: 0, skipped: 0, pending: 0, keep: 0, rerun: 0, drop: 0 };
   const queue = trajectories.filter((t) => {
+    // The verdict the export would take (the latest on this very trajectory, by this rubric) is this judge's.
     const digest = trajectoryDigest(t);
-    const skip = (had.get(runKey(t.meta)) ?? []).some((v) => current(v, t, digest, opts.endpoint));
+    const latest = (had.get(runKey(t.meta)) ?? []).findLast((v) => v.v === JUDGE_RUBRIC_VERSION && v.digest === digest);
+    const skip = current(latest, t, digest, opts.endpoint);
     if (skip) summary.skipped++;
     return !skip;
   });

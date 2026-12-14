@@ -117,7 +117,8 @@ export function splitRequest(sent: string): { words: string; context: string } {
   if (sent.startsWith(open)) {
     const end = sent.indexOf(`${close}\n\nRequest:\n`);
     if (end >= 0) return { words: sent.slice(end + `${close}\n\nRequest:\n`.length), context: sent.slice(open.length, end) };
-  } else if (sent.endsWith(close)) {
+  }
+  if (sent.endsWith(close)) {
     const start = sent.lastIndexOf(`\n\n${open}`);
     if (start >= 0) return { words: sent.slice(0, start), context: sent.slice(start + `\n\n${open}`.length, -close.length) };
   }
@@ -278,13 +279,14 @@ export function parseVerdict(text: string, steps: number): ModelVerdict | { erro
 const WANTS_DRAFT =
   /\b(?:as an? draft|as drafts|(?:save|keep|leave|make)\s+(?:it|them|this|the \w+)?\s*(?:as\s+)?(?:an?\s+)?drafts?|don['’]?t publish|do not publish|not (?:be )?published|unpublished)\b/i;
 const REWRITE =
-  /\b(?:shorten|rewrite|re-?word|rephrase|paraphrase|revise|adapt|tighten|polish|improve|proofread|translate|summari[sz]e|condense|expand|simplify|punch up|make (?:it|this|that|them) (?:shorter|longer|clearer|punchier|friendlier|simpler))\b/i;
+  /\b(?:shorten|rewrite|re-?word|rephrase|paraphrase|revise|adapt|edit|tighten|polish|improve|proofread|translate|summari[sz]e|condense|expand|simplify|punch up|make (?:it|this|that|them) (?:shorter|longer|clearer|punchier|friendlier|simpler))\b/i;
 /** Copy the author asked for word for word, whatever else the request asks. */
-const AS_WRITTEN = /\b(?:verbatim|word for word|word-for-word|exactly as (?:written|given|is)|as written|unchanged)\b/i;
+const AS_WRITTEN = /\b(?:verbatim|word for word|word-for-word|exactly as (?:written|given|is)|as written)\b/i;
 const WANTS_PUBLISH =
-  /\b(?:publish (?:it|them|this|the \w+|now)|and publish|make (?:it|them|this|the \w+(?: \w+)?) live|go live|goes live)\b/i;
-/** A refusal to publish, which is no request to publish. */
-const NOT_PUBLISH = /\b(?:don['’]?t|do not|never|not to|without)\s+publish(?:ing)?\s+(?:it|them|this|the \w+(?: \w+)?|yet)?/gi;
+  /\b(?:publish (?:it|them|this|the \w+|now)|and publish|make (?:it|them|this|the \w+(?: \w+){0,3}) live|go live|goes live)\b/i;
+/** A refusal to publish, in any of the words a request to publish takes, which is no request to publish. */
+const NOT_PUBLISH =
+  /\b(?:don['’]?t|do not|never|not to|without)\s+(?:publish(?:ing)?(?:\s+(?:it|them|this|the \w+(?: \w+)?|yet))?|mak(?:e|ing) (?:it|them|this|the \w+(?: \w+){0,3}) live|go(?:ing)? live)/gi;
 
 /** Text the author supplied to be used as written: a fenced block, or a quotation of at least six words. */
 export function suppliedText(request: string): string[] {

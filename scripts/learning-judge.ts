@@ -5,6 +5,8 @@
  * Pro on Fireworks unless they name another listed in @shared/teacher-endpoints), its key by SITEORIGIN_JUDGE_API_KEY
  * or the host's own variable (FIREWORKS_API_KEY). Then `npm run learning:export -- --verdicts <verdicts.jsonl>`.
  */
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { readTeacherEndpoint, teacherHostName } from '@shared/teacher-endpoints';
 import { judgeRuns, parseJudgeArgs, readExistingVerdicts, readTrajectories, verdictWriter } from './learning/judge';
 
@@ -23,6 +25,12 @@ process.once('SIGINT', () => {
   console.error('Stopping: the verdicts so far are kept, and the next run picks up the rest.');
   stop.abort();
 });
+// The verdicts go to a file of their own, never over what they judge.
+const judged = existsSync(join(args.input, 'trajectories.jsonl')) ? join(args.input, 'trajectories.jsonl') : args.input;
+if (resolve(args.out) === resolve(judged) || resolve(args.out) === resolve(args.input)) {
+  console.error('--out must name a file other than the trajectories it judges.');
+  process.exit(2);
+}
 try {
   const trajectories = await readTrajectories(args.input);
   const existing = await readExistingVerdicts(args.out);

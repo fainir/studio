@@ -707,15 +707,14 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   const untaught = requests.find((l) => {
     if (l.record.call === 'fixer') return false;
     const e = endpointOf(l);
+    if (!taught(l) || !isApprovedEndpoint(e) || !firstEndpoint) return true;
     // The stamp must agree with where the request was sent: the teacher runs through the open-model adapter.
     const sentTo =
       l.record.provider === 'local' &&
-      l.record.model === e?.model &&
+      l.record.model === e.model &&
       isObj(l.record.request) &&
-      (l.record.request as { model?: unknown }).model === e?.model;
-    return (
-      !taught(l) || !isApprovedEndpoint(e) || !sentTo || !firstEndpoint || e.host !== firstEndpoint.host || e.model !== firstEndpoint.model
-    );
+      (l.record.request as { model?: unknown }).model === e.model;
+    return !sentTo || e.host !== firstEndpoint.host || e.model !== firstEndpoint.model;
   });
   if (untaught)
     runFinding(
@@ -1526,20 +1525,17 @@ export function applyVerdicts(
       summary.unjudged++;
       continue;
     }
-    // The latest verdict on this very trajectory, under this rubric.
+    // The latest verdict on this very trajectory, under this rubric, whose answer reads as the judge's reply does: the
+    // run is decided again from that answer and the checks made in code, never from the file's decision as written.
     const digest = trajectoryDigest(t);
-    const v = all.findLast((r) => r.v === JUDGE_RUBRIC_VERSION && r.digest === digest);
-    if (!v) {
-      summary.stale++;
-      continue;
-    }
-    // Decided again from the judge's answer, read as the judge's reply is, and the checks made in code: never taken from
-    // the file as written. An answer that does not read as one leaves the run judged on nothing.
-    const model = parseVerdict(
-      JSON.stringify({ verdict: v.model.verdict, issues: v.model.issues, wasted_steps: v.model.wastedSteps, hint: v.model.hint }),
-      t.turns.length
-    );
-    if ('error' in model) {
+    const answer = (r: VerdictRecord) =>
+      parseVerdict(
+        JSON.stringify({ verdict: r.model?.verdict, issues: r.model?.issues, wasted_steps: r.model?.wastedSteps, hint: r.model?.hint }),
+        t.turns.length
+      );
+    const v = all.findLast((r) => r.v === JUDGE_RUBRIC_VERSION && r.digest === digest && !('error' in answer(r)));
+    const model = v ? answer(v) : null;
+    if (!model || 'error' in model) {
       summary.stale++;
       continue;
     }
