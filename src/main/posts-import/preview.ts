@@ -134,6 +134,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     ...(plan.source.dump ? { dump: true as const } : {}),
     ...(plan.source.readNote ? { readNote: plan.source.readNote } : {}),
     ...(plan.source.postTypes ? { postTypes: plan.source.postTypes.map(({ type, count, chosen }) => ({ type, count, chosen })) } : {}),
+    ...(plan.chooseTypes && plan.problems.length === 1 ? { chooseTypes: true as const } : {}),
     ...(plan.customFields
       ? {
           customFields: plan.customFields.offers.map(({ key, name, label, type, count, chosen, existing }) => ({

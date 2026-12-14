@@ -666,6 +666,55 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 6143: offers an export’s post types as a choice, not a failure, when choosing them is all that is left', async () => {
+    const types = [
+      { type: 'property', count: 12, chosen: false },
+      { type: 'agent', count: 3, chosen: false }
+    ];
+    const prompt = 'Choose the post types to import from export.xml.';
+    await open(preview([], { postTypes: types, chooseTypes: true, problems: [prompt] }), 'post-import-types');
+    await page.getByRole('heading', { name: 'Choose the post types to import', exact: true }).waitFor();
+    // Neither the red alert nor the empty list of what it would import.
+    expect(await page.getByRole('alert').count()).toBe(0);
+    expect(await page.getByTestId('post-import-problems').count()).toBe(0);
+    expect(await page.locator('.import-review-icon-blocked').count()).toBe(0);
+    expect(await page.getByText(/can’t be imported/).count()).toBe(0);
+    expect(await page.getByText(/it would import$/).count()).toBe(0);
+    expect(await page.getByText('Tick the post types to bring in as posts, then update the review.').count()).toBe(1);
+    // The way on is there from the start, ready once a type is ticked.
+    expect(await page.getByTestId('post-import-types-apply').textContent()).toBe('Update review');
+    expect(await page.getByTestId('post-import-types-apply').isDisabled()).toBe(true);
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+    await page.getByRole('checkbox', { name: 'property' }).check();
+    expect(await page.getByTestId('post-import-types-apply').isDisabled()).toBe(false);
+    await page.evaluate(
+      `window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Harbour house'), post('Hill cottage')], { id: 'r2', postTypes: types.map((t) => ({ ...t, chosen: t.type === 'property' })) }) })}`
+    );
+    await page.getByTestId('post-import-types-apply').click();
+    await page.getByTestId('post-import-types-apply').waitFor({ state: 'detached' });
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 2 posts');
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', ['property']],
+      ['commit', 'r2', 'w1', false, 'skip']
+    ]);
+    // Any other problem with it is still the failure it is.
+    await page.context().close();
+    await open(
+      preview([], {
+        postTypes: types,
+        chooseTypes: true,
+        problems: ['The Projects collection holds records rather than articles.', prompt]
+      }),
+      'post-import-problems'
+    );
+    await page.getByRole('heading', { name: 'These posts can’t be imported' }).waitFor();
+    expect(await page.getByRole('alert').count()).toBe(1);
+    expect(await page.getByTestId('post-import-problems').textContent()).toContain('holds records rather than articles');
+    expect(await page.locator('.import-review-icon-blocked').count()).toBe(1);
+  });
+
   it('issue 3879: offers the posts’ custom fields unticked, and reads the export again with those ticked', async () => {
     const fields = [
       { key: 'capacity', name: 'capacity', label: 'Capacity', type: 'number' as const, count: 2, chosen: false },

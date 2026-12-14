@@ -538,6 +538,11 @@ export interface PostImportPlan {
   menus?: PlannedMenu[];
   /** What stops the import. Nothing is imported while there is one. */
   problems: string[];
+  /**
+   * The one problem is that the export's post types are still to be chosen (#6143): a choice the review offers, not a
+   * failure. Its prompt stays in `problems`, so nothing is imported until a type is chosen and the review read again.
+   */
+  chooseTypes?: true;
   /** What stops only updating the posts already in the project. */
   updateProblems: string[];
 }
@@ -2128,10 +2133,13 @@ export function planPostImport(
     );
   }
   // A source that knows its site's settings can bring those alone (#3705).
-  if (!source.posts.length && !sourcePages.length && !settingsAlone)
-    // The post types it has are there to choose from in the review (#2132).
+  const empty = !source.posts.length && !sourcePages.length && !settingsAlone;
+  // The post types it has are there to choose from in the review (#2132): a choice, when that is all that stops it (#6143).
+  const typesToChoose = empty && !!source.postTypes?.some((t) => t.count && !t.chosen);
+  const chooseTypes = typesToChoose && !problems.length;
+  if (empty)
     problems.push(
-      source.postTypes?.some((t) => t.count && !t.chosen)
+      typesToChoose
         ? `Choose the post types to import from ${source.label}.`
         : `${source.label} has no posts${source.pages ? ' or pages' : ''} to import.`
     );
@@ -3007,6 +3015,7 @@ export function planPostImport(
     mount,
     ...(menus.length ? { menus } : {}),
     problems,
+    ...(chooseTypes ? { chooseTypes: true as const } : {}),
     updateProblems
   };
   if (opts.check !== false) checkPlan(state, plan);

@@ -402,20 +402,28 @@ export async function wordpressSource(
   const acf = new Map<string, AcfField>();
   /** Whether a post read has a value in one of those fields, which the review then offers to bring (#6125). */
   let acfValues = false;
+  // Whether an import that brings pages has any to bring: one without has nothing but its custom type to import (#6143).
+  let pagesToBring = false;
   for (const item of site.items) {
     const { type } = item;
     if (type === 'acf-field' && item.id) acfIds.add(item.id);
+    if (type === 'page' && !pagesToBring) {
+      const status = statusDraft(item.status, item.password);
+      // The page that listed the posts is the collection's index here, never a page of its own (see postsPageId).
+      pagesToBring = !!status && !(postsPageId && item.id === postsPageId && status.live);
+    }
     if (type !== 'post' && !isCustomPostType(type)) continue;
     const live = statusDraft(item.status, item.password) ? 1 : 0;
     available.set(type, (available.get(type) ?? 0) + live);
   }
-  const customs = [...available.keys()].filter((t) => t !== 'post');
+  // Only a type with something to bring is the one there is to choose: another all in the trash is no choice.
+  const customs = [...available].filter(([t, count]) => t !== 'post' && count > 0).map(([t]) => t);
   const chosen = new Set(
     postTypes
       ? postTypes.filter((t) => available.has(t))
-      : available.has('post')
+      : available.get('post')
         ? ['post']
-        : customs.length === 1 && !withPages
+        : customs.length === 1 && !(withPages && pagesToBring)
           ? customs
           : []
   );

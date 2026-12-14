@@ -3581,6 +3581,11 @@ export interface PostImportPreview {
    */
   postTypes?: Array<{ type: string; count: number; chosen: boolean }>;
   /**
+   * Its post types are still to be chosen, and that is all that stops it (#6143): the review offers them as a choice,
+   * with `problems` holding only the prompt to choose, rather than as a failure.
+   */
+  chooseTypes?: true;
+  /**
    * A WordPress export's custom fields (#3879): each plain value its posts keep in their meta that is no plugin's or
    * WordPress's own, by its meta `key`, with the collection field it becomes (`name`, `label`, `type`; `existing` when the
    * collection has it already), how many posts have it and whether this review brings it. The author chooses again with
