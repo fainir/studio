@@ -185,8 +185,8 @@ export function ColorSchemeControls({
       {mode === 'single' && startsDark && (
         <div className="ss-palette-remake">
           <p className="ss-palette-note" id={`${uid}-light`}>
-            Your colors are dark. To give visitors a light version too, keep these as the dark colors and make light colors from
-            them. You can undo this.
+            Your colors are dark. To give visitors a light version too, keep these as the dark colors and make light colors from them. You
+            can undo this.
           </p>
           <button type="button" className="btn btn-sm" aria-describedby={`${uid}-light`} onClick={lightFromDark}>
             <Sun aria-hidden="true" />
@@ -245,8 +245,8 @@ export function ColorSchemeControls({
           {startsDark && (
             <div className="ss-palette-remake">
               <p className="ss-palette-note" id={`${uid}-light`}>
-                Your light colors are dark, so both palettes look alike. Making light colors keeps your light colors as the dark
-                ones, replacing the dark colors, and makes new light colors from them. You can undo this.
+                Your light colors are dark, so both palettes look alike. Making light colors keeps your light colors as the dark ones,
+                replacing the dark colors, and makes new light colors from them. You can undo this.
               </p>
               <button type="button" className="btn btn-sm" aria-describedby={`${uid}-light`} onClick={lightFromDark}>
                 <Sun aria-hidden="true" />

@@ -17,7 +17,14 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { GenerationCache } from '@generator/cache';
 import { THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs } from '@generator/color-scheme';
 import { siteColors, themeColorMeta } from '@generator/site-icons';
-import { colorSchemeMode, deriveDarkPalette, deriveLightPalette, paletteReadsDark, resolvedCss, withDarkPalette } from '@shared/color-scheme';
+import {
+  colorSchemeMode,
+  deriveDarkPalette,
+  deriveLightPalette,
+  paletteReadsDark,
+  resolvedCss,
+  withDarkPalette
+} from '@shared/color-scheme';
 import { evaluatePairs, type ContrastPair } from '@shared/contrast';
 import { parseColor, rgbToOklab } from '@shared/color';
 import { tokensSummary } from '../../src/agent/context';
@@ -161,7 +168,11 @@ describe('a light palette made from a dark one (#5771)', () => {
   });
 
   it('turns the palettes on as well from a site with one, and keeps a custom dark background', () => {
-    const s = run(fresh(), { type: 'token.set', tokenId: 'color.background', value: '#17243b' }, { type: 'token.set', tokenId: 'color.text', value: '#f4f1ea' });
+    const s = run(
+      fresh(),
+      { type: 'token.set', tokenId: 'color.background', value: '#17243b' },
+      { type: 'token.set', tokenId: 'color.text', value: '#f4f1ea' }
+    );
     const made = lightFromDark(s, 'system');
     expect(made.tokens.colorSchemeMode).toBe('system');
     expect(shown(made, 'dark', 'color.background')).toBe('#17243b');
@@ -212,7 +223,9 @@ describe('a light palette made from a dark one (#5771)', () => {
     expect(paletteReadsDark(effectiveTokens(fresh()))).toBe(false);
     expect(() => lightFromDark(fresh())).toThrow(/light already/);
     expect(() => run(night(), { type: 'token.setColorScheme', mode: 'single', lightFromDark: true })).toThrow(/one palette/);
-    expect(() => run(night(), { type: 'token.setColorScheme', mode: 'toggle', lightFromDark: true, regenerate: true })).toThrow(/Choose one/);
+    expect(() => run(night(), { type: 'token.setColorScheme', mode: 'toggle', lightFromDark: true, regenerate: true })).toThrow(
+      /Choose one/
+    );
     const op = validateOperation({ type: 'token.setColorScheme', mode: 'toggle', lightFromDark: true });
     expect(op).toMatchObject({ ok: true });
     expect(JSON.stringify(op)).toContain('lightFromDark');

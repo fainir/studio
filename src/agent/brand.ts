@@ -536,7 +536,8 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   if (args.lightPaletteFromDark && args.regenerateDarkPalette)
     issues.push({
       field: 'lightPaletteFromDark',
-      message: 'send it or regenerateDarkPalette, not both: one makes the dark colors from the light ones, the other the light ones from the dark'
+      message:
+        'send it or regenerateDarkPalette, not both: one makes the dark colors from the light ones, the other the light ones from the dark'
     });
   const keepsDark = hasDarkPalette(state.tokens) && !args.regenerateDarkPalette && !args.lightPaletteFromDark;
   const showsDark = keepsDark && nextMode !== 'single';
