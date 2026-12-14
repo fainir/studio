@@ -77,8 +77,10 @@ interface Scene {
 }
 
 /** A room, its host serving `site`, and a guest's tab open on the invite link; `init` runs first in each of its pages. */
-async function scene(options: { site?: Site; duration?: '2h' | '30m'; init?: string } = {}): Promise<Scene> {
-  const room = await openRoom(relay, { projectName: 'Acme Bakery', duration: options.duration });
+async function scene(
+  options: { site?: Site; duration?: '2h' | '30m'; init?: string; projectName?: string } = {}
+): Promise<Scene> {
+  const room = await openRoom(relay, { projectName: options.projectName ?? 'Acme Bakery', duration: options.duration });
   const site =
     options.site ??
     new Map([
@@ -749,6 +751,60 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     } finally {
       await s.done();
     }
+  });
+
+  it('folds the bar until its full controls leave the site’s name room, whatever the name, role and timer (#5821)', async () => {
+    type Box = { x: number; width: number };
+    /** The bar as laid out at `width`, a frame after the window got there. */
+    const barAt = async (s: Scene, width: number) => {
+      await s.tab.setViewportSize({ width, height: 800 });
+      await s.tab.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+      const box = async (selector: string) => (await s.tab.locator(selector).boundingBox()) as Box | null;
+      return {
+        folded: await s.tab.isVisible('#bar-more'),
+        role: await box('#role'),
+        pill: (await box('#connection'))!,
+        title: (await box('#site-title'))!,
+        // The whole name's width, however much of it shows.
+        name: await s.tab.evaluate<number>(`document.getElementById('site-title').scrollWidth`)
+      };
+    };
+    const cases: Array<{ projectName: string; role: 'viewer' | 'copy-editor'; own: boolean }> = [
+      { projectName: 'Signal Hill Design Office', role: 'viewer', own: false },
+      // A longer role and a timer of the guest's own, which says whose time it is.
+      { projectName: 'Signal Hill Design Office', role: 'copy-editor', own: true },
+      { projectName: 'Ox', role: 'viewer', own: false }
+    ];
+    const unfolded: number[] = [];
+    for (const { projectName, role, own } of cases) {
+      const s = await scene({ projectName });
+      try {
+        const guestId = await ask(s);
+        await admit(s, guestId, role, own ? Date.now() + 90 * 60_000 : null);
+        let unfoldedAt = 0;
+        for (const width of [960, 961, 970, 982, 1000, 1024, 1060, 1100, 1200, 1400]) {
+          const bar = await barAt(s, width);
+          const what = `${projectName} as ${role} at ${width}px`;
+          if (width <= 960) expect(bar.folded, what).toBe(true);
+          expect(bar.folded, `${what}: one of the role badge and the view options button`).toBe(bar.role === null);
+          if (bar.folded) {
+            expect(unfoldedAt, `${what}: folded again after unfolding at ${unfoldedAt}px`).toBe(0);
+            continue;
+          }
+          unfoldedAt ||= width;
+          expect(bar.pill.x + bar.pill.width, `${what}: the connection pill clears the role badge`).toBeLessThanOrEqual(bar.role!.x);
+          expect(bar.title.width, `${what}: the site’s name has room`).toBeGreaterThanOrEqual(Math.min(bar.name, 120) - 0.5);
+        }
+        expect(unfoldedAt, `${projectName} as ${role}: the full controls show on a wide window`).toBeGreaterThan(0);
+        unfolded.push(unfoldedAt);
+        // Back to narrow, the bar folds again.
+        expect((await barAt(s, 960)).folded).toBe(true);
+      } finally {
+        await s.done();
+      }
+    }
+    // Where the bar unfolds follows what it holds: a short name unfolds it sooner than a long one.
+    expect(unfolded[2]).toBeLessThan(unfolded[0]);
   });
 
   it('marks the way to edit, without announcing a change, for a guest let in as a copy editor (#2183)', async () => {

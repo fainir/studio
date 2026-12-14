@@ -2329,6 +2329,45 @@ document.addEventListener('keydown', (event) => {
 
 new ResizeObserver(() => layout()).observe(ui.stage);
 
+/**
+ * The bar folds its view options away in a window 960px or narrower, and wherever its full controls would leave the
+ * site's name less than TITLE_ROOM of room or push the connection pill under the role badge (#5821). Where that is
+ * depends on the name, the role, the timer, the note count and the font, so it is measured: the bar is laid out in
+ * full, read, and folded again before anything is painted.
+ */
+const TITLE_ROOM = 120;
+/** @type {number | undefined} */
+let barFitFrame;
+
+function fitBar() {
+  barFitFrame = undefined;
+  let compact = midsize.matches;
+  if (!compact && !ui.bar.hidden) {
+    delete root.dataset.compact;
+    const titleBox = /** @type {HTMLElement} */ (ui.title.parentElement?.parentElement);
+    const room = ui.title.clientWidth;
+    compact = room < Math.min(ui.title.scrollWidth, TITLE_ROOM) || titleBox.scrollWidth > titleBox.clientWidth;
+  }
+  if (compact) root.dataset.compact = 'true';
+  else delete root.dataset.compact;
+}
+
+function scheduleFitBar() {
+  if (barFitFrame === undefined) barFitFrame = requestAnimationFrame(fitBar);
+}
+
+fitBar();
+new ResizeObserver(scheduleFitBar).observe(ui.bar);
+new MutationObserver(scheduleFitBar).observe(ui.bar, {
+  subtree: true,
+  childList: true,
+  characterData: true,
+  attributes: true,
+  attributeFilter: ['hidden', 'data-state', 'data-own']
+});
+midsize.addEventListener('change', scheduleFitBar);
+void document.fonts?.ready.then(scheduleFitBar);
+
 window.addEventListener('online', () => {
   if (reconnecting) connect();
 });
