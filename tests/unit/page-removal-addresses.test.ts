@@ -156,26 +156,32 @@ describe('removing the page', () => {
     });
   });
 
-  it('never sends a query to whatever redirect stands at a draft replacement’s address', () => {
-    const { s, about } = pitch([
-      { from: '/jobs/', pageId: 'pg_pitch' },
-      { from: '/campaign/', to: `${NOW}?ref=email`, custom: true }
-    ]);
-    s.site.redirects = s.site.redirects!.map((r) => (r.from === '/jobs/' ? { ...r, pageId: about } : r));
-    const draft = apply(s, { type: 'page.create', pageId: 'pg_jobs', title: 'Jobs', route: '/jobs/', draft: true });
-    const after = remove(draft, { replacementPageId: 'pg_jobs' });
-    expect(after.site.redirects).toContainEqual({ from: '/campaign/', pageId: 'pg_jobs', custom: true });
-    expect(sent(after)).toEqual({ '/jobs/': '/about/' });
+  it('keeps the query on the way to a draft, unless another redirect stands at its address until it is published', () => {
+    const campaign: SiteRedirect = { from: '/campaign/', to: `${NOW}?ref=email`, custom: true, temporary: true };
+    const { s, about } = pitch([campaign]);
+    const jobs = { type: 'page.create', pageId: 'pg_jobs', title: 'Jobs', route: '/jobs/', draft: true } as const;
+    const free = remove(apply(s, jobs), { replacementPageId: 'pg_jobs' });
+    expect(free.site.redirects).toContainEqual({ ...campaign, to: '/jobs/?ref=email' });
+    const taken = apply(s, { type: 'redirect.add', from: '/jobs/', pageId: about });
+    const covered = remove(apply(taken, jobs), { replacementPageId: 'pg_jobs' });
+    expect(covered.site.redirects).toContainEqual({ from: '/campaign/', pageId: 'pg_jobs', custom: true, temporary: true });
+    expect(sent(covered)).toEqual({ '/jobs/': '/about/' });
   });
 
   it('takes redirects naming the address of the page that becomes Home along with it', () => {
     const { s, home, about } = pitch([
       { from: '/company/', to: '/about/', custom: true },
-      { from: '/people/', to: '/about/?tab=people', custom: true, temporary: true }
+      { from: '/people/', to: '/about/?tab=people#main', custom: true, temporary: true }
     ]);
     const after = apply(s, { type: 'page.remove', pageId: home, replacementPageId: about });
     expect(after.site.redirects).toContainEqual({ from: '/company/', pageId: about, custom: true });
-    expect(sent(after)).toMatchObject({ '/company/': '/', '/people/': '/?tab=people 302' });
+    expect(sent(after)).toMatchObject({ '/company/': '/', '/people/': '/?tab=people#main 302' });
+  });
+
+  it('never makes a page with a password the Home page, open to everyone', () => {
+    const { s, home, about } = pitch();
+    const locked = apply(s, { type: 'page.update', pageId: about, passwordProtected: true });
+    expect(() => apply(locked, { type: 'page.remove', pageId: home, replacementPageId: about })).toThrow(/"About" asks for a password/);
   });
 
   it('keeps its own address working too, whatever happens to the old ones', () => {
@@ -284,6 +290,6 @@ describe('the delete dialog’s plan', () => {
     const swapped = { ...extra, published: { ...extra.published!, pages: { ...extra.published!.pages, [NOW]: 'pg_new' } } };
     const both = planBulkPageRemoval(swapped, ['pg_pitch', 'pg_new'], home);
     expect(both.addresses).toEqual([OLD, '/campaign/', NOW]);
-    expect(Object.keys(sent(applyOperations(swapped, both.operations!).state)).sort()).toEqual([...both.addresses].sort());
+    expect(sent(applyOperations(swapped, both.operations!).state)).toEqual({ [OLD]: '/', '/campaign/': '/', [NOW]: '/' });
   });
 });

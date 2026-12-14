@@ -2485,10 +2485,11 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
   const canKeep = canKeepAddress(st, pageId);
   const [keepRoute, setKeepRoute] = useState<string>();
   const keep = canKeep && keepRoute === page?.route;
-  // The Home page is always published, so a draft is never offered to replace it. Nor where visitors are sent: the
-  // website leaves out a redirect to a draft.
+  // The Home page is always published and open, so a draft or a page with a password is never offered to replace it.
+  // Nor is a draft where visitors are sent: the website leaves out a redirect to one.
   const publishedOnly = isHome || !linked || forward || keep;
-  const others = st.site.pageOrder.filter((id) => id !== pageId && !(publishedOnly && st.pages[id] && isDraftPage(st, st.pages[id])));
+  const unfit = (p: ProjectState['pages'][string]) => (publishedOnly && isDraftPage(st, p)) || (isHome && p.passwordProtected === true);
+  const others = st.site.pageOrder.filter((id) => id !== pageId && !(st.pages[id] && unfit(st.pages[id])));
   // Links go to Home unless another page is chosen. Addresses alone go nowhere until the author names a page, whatever
   // links to the page meanwhile.
   const [picked, setPicked] = useState(isHome ? others[0] : linked ? st.site.homePageId : undefined);
@@ -2507,12 +2508,7 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
   // without asking: the author chooses again. So too when the blank Home was chosen and this page has since
   // stopped being Home: the page picked before that is never used without asking.
   const pagePicked =
-    !blank &&
-    !blankChosen &&
-    picked &&
-    picked !== pageId &&
-    Object.hasOwn(st.pages, picked) &&
-    !(publishedOnly && isDraftPage(st, st.pages[picked]))
+    !blank && !blankChosen && picked && picked !== pageId && Object.hasOwn(st.pages, picked) && !unfit(st.pages[picked])
       ? picked
       : undefined;
   const replacement: PageReplacement = blank ? NEW_HOME : pagePicked;
@@ -2583,7 +2579,7 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
   // What the blank Home choice means, said under it: and, when it is the only choice, why.
   const blankNote = !blank
     ? undefined
-    : `An empty page at /, with the header and footer, becomes the home page. No other page changes address.${others.length ? '' : st.site.pageOrder.length > 1 ? ' Every other page is a draft, so none can be the home page.' : ''}`;
+    : `An empty page at /, with the header and footer, becomes the home page. No other page changes address.${others.length ? '' : st.site.pageOrder.length > 1 ? ' Every other page is a draft or asks for a password, so none can be the home page.' : ''}`;
   // What the replacement choice means, said under it where it needs saying: a page still to choose, a draft that
   // would stop the export, or the new home page's move. A published page needs nothing: the line below says it.
   const outcome = !target ? (

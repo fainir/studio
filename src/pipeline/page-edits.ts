@@ -17,7 +17,7 @@ import { followsPageOrder, dropOwnMenuLinks, dropHeaderLinks } from '@engine/hea
 import { fail, EngineError } from '@engine/tree';
 import { clone } from '@engine/install';
 import type { OpResult } from '@engine/apply-types';
-import { autoRoute, canKeepAddress, claimRoute, dropAddress, keptPublishedAt, own } from '@engine/apply-helpers';
+import { autoRoute, canKeepAddress, claimRoute, dropAddress, keptPublishedAt, own, redirectIndex } from '@engine/apply-helpers';
 import { dropNotFoundLinks } from '@engine/apply-site';
 
 export function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult {
@@ -220,6 +220,11 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
     if (!next) fail('Every other page is a draft. Publish one before removing the Home page, or leave a new blank Home page.');
     if (state.pages[next].draft === true)
       fail(`"${state.pages[next].title}" is a draft and cannot become the Home page. Publish it first, or choose a published page.`);
+    // Home is never password protected (#5515): promoted as it is, a protected page would go out open at "/".
+    if (state.pages[next].passwordProtected === true)
+      fail(
+        `"${state.pages[next].title}" asks for a password. Turn off Require a password, or choose another page to become the Home page.`
+      );
     const was = state.pages[next].route;
     const naming = new Set(redirectsToPage(state, next).filter((r) => r.to !== undefined && redirectTargetKey(r.to) === was.toLowerCase()));
     dropAddress(state, was, { pageId: next });
@@ -271,11 +276,13 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
 }
 /**
  * `r`, a redirect naming an address, sent to `page` instead: by its ID, so it follows the page, or by its address when
- * there is a query or section to keep. A draft's address is not its own on the website, so it is never named.
+ * there is a query or section to keep. Never by a draft's address while another redirect stands there: the website
+ * follows that one until the draft is published.
  */
 function leadingTo(state: ProjectState, r: SiteRedirect, page: PageDoc, suffix: string): SiteRedirect {
   const kept = { from: r.from, ...(r.custom ? { custom: true as const } : {}), ...(r.temporary ? { temporary: true as const } : {}) };
-  return suffix && !isDraftPage(state, page) ? { ...kept, to: page.route + suffix } : { ...kept, pageId: page.id };
+  const covered = isDraftPage(state, page) && (redirectIndex(state, page.route) >= 0 || !!keptPublishedAt(state, page.route));
+  return suffix && !covered ? { ...kept, to: page.route + suffix } : { ...kept, pageId: page.id };
 }
 /**
  * The old addresses that send visitors to a page being removed (`leading`, see redirectsToPage) go to `heir`, or stop
