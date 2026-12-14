@@ -19,7 +19,8 @@ use is uv installing the pinned packages above. It runs no code from the model r
 safetensors, config and tokenizer itself. It writes:
 
 - src/shared/help-search/shimmer/unicode-classes.json: the reference tokenizer's own character classes (what its
-  normalizer removes or turns into a space, and what its pre-tokenizer isolates as punctuation), so the TypeScript
+  normalizer removes or turns into a space, the marks accent stripping drops, and what its pre-tokenizer isolates as
+  punctuation), so the TypeScript
   tokenizer follows the reference's Unicode tables rather than the JavaScript engine's newer ones.
 - tests/unit/fixtures/shimmer/reference.json: token IDs, query and document vectors and their scores for a small set
   of texts, compared by tests/unit/shimmer-*.test.ts.
@@ -34,6 +35,7 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
+import unicodedata
 import sys
 from importlib.metadata import version
 from pathlib import Path
@@ -111,7 +113,7 @@ QUERIES: list[dict] = [
     {"name": "repeated words", "text": "publish publish netlify"},
     {"name": "punctuation", "text": "menu!!! (dropdown?) -- reorder..."},
     {"name": "wordpress terms", "text": "WXR export wp-admin permalinks"},
-    {"name": "related terms", "text": "typeface typography"},
+    {"name": "related terms only", "text": "webfont"},
     {"name": "unknown only", "text": "\U0001F680\U0001F680 ☃"},
     {"name": "empty", "text": ""},
     {"name": "non-latin", "text": "导入网站 импорт"},
@@ -128,8 +130,13 @@ def text_of(case: dict) -> str:
     return recipe["text"] * recipe["times"] + recipe["then"]
 
 
+def write(path: Path, text: str) -> None:
+    """UTF-8 with LF endings whatever the platform's locale, as the fixtures hold non-Latin text."""
+    path.write_text(text + "\n", encoding="utf-8", newline="\n")
+
+
 def check_assets() -> dict:
-    source = json.loads((ASSETS / "source.json").read_text())
+    source = json.loads((ASSETS / "source.json").read_text(encoding="utf-8"))
     for name in FILES:
         data = (ASSETS / name).read_bytes()
         expected = source["files"][name]
@@ -191,11 +198,14 @@ def main() -> None:
     def raw_ids(text: str) -> list[int]:
         return raw.encode(text, add_special_tokens=False).ids
 
-    # The reference's character classes, from its own normalizer and pre-tokenizer, one code point at a time.
-    normalizer = BertNormalizer(clean_text=True, handle_chinese_chars=True, strip_accents=None, lowercase=True)
+    # The reference's character classes, from its own normalizer and pre-tokenizer, one code point at a time: what
+    # clean text removes and what it turns into a space (before NFD), and what accent stripping removes (after it).
+    clean = BertNormalizer(clean_text=True, handle_chinese_chars=False, strip_accents=False, lowercase=False)
+    strip = BertNormalizer(clean_text=False, handle_chinese_chars=False, strip_accents=True, lowercase=False)
     pre_tokenizer = BertPreTokenizer()
     removed: list[int] = []
     space: list[int] = []
+    marks: list[int] = []
     punctuation: list[int] = []
     blocks: dict[int, list[list[int]]] = {}
     texts = [f"x{chr(cp)}x" for cp in all_code_points()]
@@ -203,11 +213,13 @@ def main() -> None:
     pooled_all, offsets = rust.tokenize(texts, None)
     for index, cp in enumerate(all_code_points()):
         ch = chr(cp)
-        normalized = normalizer.normalize_str(ch)
-        if normalized == "":
+        cleaned = clean.normalize_str(ch)
+        if cleaned == "":
             removed.append(cp)
-        elif normalized == " ":
+        elif cleaned == " ":
             space.append(cp)
+        elif cleaned == ch and unicodedata.normalize("NFD", ch) == ch and strip.normalize_str(ch) == "":
+            marks.append(cp)
         if len(pre_tokenizer.pre_tokenize_str(f"a{ch}a")) == 3:
             punctuation.append(cp)
         ids = encodings[index].ids
@@ -238,9 +250,10 @@ def main() -> None:
         "source": {**provenance, "from": "tokenizers BertNormalizer and BertPreTokenizer, one code point at a time"},
         "removed": ranges(removed),
         "space": ranges(space),
+        "marks": ranges(marks),
         "punctuation": ranges(punctuation),
     }
-    CLASSES_OUT.write_text(json.dumps(classes, separators=(",", ":")) + "\n")
+    write(CLASSES_OUT, json.dumps(classes, separators=(",", ":")))
 
     def token_case(case: dict) -> dict:
         text = text_of(case)
@@ -260,9 +273,10 @@ def main() -> None:
         "scores": [[float(np.format_float_positional(np.float32(v), unique=True)) for v in row] for row in scores],
     }
     FIXTURES.mkdir(parents=True, exist_ok=True)
-    (FIXTURES / "reference.json").write_text(json.dumps(reference, ensure_ascii=False, indent=1) + "\n")
-    (FIXTURES / "codepoints.json").write_text(
-        json.dumps({"source": provenance, "context": "x{code point}x", "blockSize": 256, "digests": digests}) + "\n"
+    write(FIXTURES / "reference.json", json.dumps(reference, ensure_ascii=False, indent=1))
+    write(
+        FIXTURES / "codepoints.json",
+        json.dumps({"source": provenance, "context": "x{code point}x", "blockSize": 256, "digests": digests}),
     )
     print(f"Wrote {CLASSES_OUT.relative_to(ROOT)} and {FIXTURES.relative_to(ROOT)}/")
 

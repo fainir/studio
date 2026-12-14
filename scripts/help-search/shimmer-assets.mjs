@@ -15,7 +15,7 @@
  * code for Sentence Transformers and is never downloaded or run.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -55,9 +55,13 @@ async function download(revision) {
     }
     fetched[name] = bytes;
   }
-  for (const [name, bytes] of Object.entries(fetched)) {
-    writeFileSync(join(DIR, `${name}.download`), bytes);
-    renameSync(join(DIR, `${name}.download`), join(DIR, name));
+  // Staged in a directory of its own, created fresh, then moved into place on the same filesystem.
+  const staging = mkdtempSync(join(DIR, '.download-'));
+  try {
+    for (const [name, bytes] of Object.entries(fetched)) writeFileSync(join(staging, name), bytes, { flag: 'wx' });
+    for (const name of Object.keys(fetched)) renameSync(join(staging, name), join(DIR, name));
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
   }
   if (!pinned) {
     source.revision = revision;
@@ -71,8 +75,13 @@ async function download(revision) {
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--revision');
+const revision = at >= 0 ? args[at + 1] : undefined;
+if (at >= 0 && (!revision || revision.startsWith('--'))) {
+  console.error('--revision needs a full commit hash');
+  process.exit(2);
+}
 if (args.includes('--check')) process.exit(check() ? 0 : 1);
-else if (args.includes('--download')) process.exit((await download(at >= 0 ? args[at + 1] : undefined)) ? 0 : 1);
+else if (args.includes('--download')) process.exit((await download(revision)) ? 0 : 1);
 else {
   console.error('Usage: shimmer-assets.mjs --check | --download [--revision <commit>]');
   process.exit(2);

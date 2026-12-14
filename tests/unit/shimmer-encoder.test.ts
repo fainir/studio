@@ -13,7 +13,8 @@ import {
   encodeDocument,
   loadPinnedShimmerModel,
   readShimmerModel,
-  SHIMMER_FILES
+  SHIMMER_FILES,
+  writeSafetensors
 } from '../../scripts/help-search/shimmer-encoder';
 import { ShimmerDataError } from '../../src/shared/help-search/shimmer/errors';
 import { readSafetensors } from '../../src/shared/help-search/shimmer/safetensors';
@@ -99,25 +100,51 @@ describe('the model files the encoder refuses', () => {
   });
 
   it.each([
-    ['a non-finite code', { model: withCode(5, Number.NaN) }],
-    ['an infinite code', { model: withCode(5, Number.POSITIVE_INFINITY) }],
-    ['a negative code', { model: withCode(5, -1) }],
-    ['a truncated file', { model: files.model.subarray(0, files.model.length - 4) }],
-    ['a k1 of zero', { config: JSON.stringify({ ...config, k1: 0 }) }],
-    ['a k1 beyond float32', { config: JSON.stringify({ ...config, k1: 1e39 }) }],
-    ['a missing norm coefficient', { config: JSON.stringify({ ...config, norm_coefficient: undefined }) }],
-    ['float16 codes', { config: JSON.stringify({ ...config, embedding_dtype: 'float16' }) }],
-    ['config that is not JSON', { config: '{' }],
-    ['a vocabulary larger than the codes', { tokenizer: tokenizerText().replace('"[UNK]":0,', '"[UNK]":0,"zzzextra":30000,') }]
-  ])('refuses %s', (_, change) => {
+    ['a non-finite code', { model: withCode(5, Number.NaN) }, /codes must be finite/],
+    ['an infinite code', { model: withCode(5, Number.POSITIVE_INFINITY) }, /codes must be finite/],
+    ['a negative code', { model: withCode(5, -1) }, /non-negative/],
+    ['a truncated file', { model: files.model.subarray(0, files.model.length - 4) }, /outside the file/],
+    ['a k1 of zero', { config: JSON.stringify({ ...config, k1: 0 }) }, /k1 must be positive/],
+    ['a k1 beyond float32', { config: JSON.stringify({ ...config, k1: 1e39 }) }, /k1 must be a finite number/],
+    ['a missing norm coefficient', { config: JSON.stringify({ ...config, norm_coefficient: undefined }) }, /norm_coefficient/],
+    ['float16 codes', { config: JSON.stringify({ ...config, embedding_dtype: 'float16' }) }, /float32/],
+    ['a max_length the query data cannot hold', { config: JSON.stringify({ ...config, max_length: 1e9 }) }, /max_length/],
+    ['config that is not JSON', { config: '{' }, /not JSON/],
+    ['config that is not an object', { config: 'null' }, /not an object/],
+    [
+      'a vocabulary larger than the codes',
+      { tokenizer: tokenizerText().replace('"[UNK]":0,', '"[UNK]":0,"zzzextra":30000,') },
+      /embeddings.shape/
+    ]
+  ])('refuses %s', (_, change, message) => {
     expect(() => readShimmerModel({ ...files, ...change })).toThrow(ShimmerDataError);
+    expect(() => readShimmerModel({ ...files, ...change })).toThrow(message);
+  });
+
+  it('refuses query weights that overflow float32', () => {
+    const model = readShimmerModel({ ...files, config: JSON.stringify({ ...config, norm_coefficient: -100 }) });
+    expect(() => buildQueryData(model)).toThrow(/overflows the query weight/);
+  });
+
+  it('writes no tensor name twice or in place of the metadata', () => {
+    const values = new Float32Array([1]);
+    expect(() => writeSafetensors({}, [{ name: '__metadata__', dtype: 'F32', values }])).toThrow(ShimmerDataError);
+    expect(() =>
+      writeSafetensors({}, [
+        { name: 'a', dtype: 'F32', values },
+        { name: 'a', dtype: 'F32', values }
+      ])
+    ).toThrow(ShimmerDataError);
+    const proto = readSafetensors(writeSafetensors({}, [{ name: '__proto__', dtype: 'F32', values }]), 'proto');
+    expect([...proto.tensors.keys()]).toEqual(['__proto__']);
   });
 
   it('refuses assets that differ from source.json', () => {
     const dir = mkdtempSync(join(tmpdir(), 'shimmer-assets-'));
     try {
       for (const name of [...SHIMMER_FILES, 'source.json']) copyFileSync(join(ASSETS, name), join(dir, name));
-      writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...config, k1: 0.3 }));
+      // The same number of bytes, so the hash and not the size is what differs.
+      writeFileSync(join(dir, 'config.json'), files.config.replace('"k1": 0.2', '"k1": 0.3'));
       expect(() => loadPinnedShimmerModel(dir)).toThrow(/config.json does not match source.json/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

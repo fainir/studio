@@ -22,6 +22,7 @@ import {
 import {
   counted,
   SHIMMER_FORMAT_VERSION,
+  SHIMMER_MAX_LENGTH,
   SHIMMER_POSTINGS_FORMAT,
   SHIMMER_QUERY_FORMAT,
   type ShimmerVector
@@ -119,12 +120,17 @@ export function readShimmerModel(files: { revision: string; tokenizer: string; m
 }
 
 function readConfig(text: string): Pick<ShimmerModel, 'maxLength' | 'k1' | 'normCoefficient' | 'lengthExponent'> {
-  let config: Record<string, unknown>;
+  let config: unknown;
   try {
     config = JSON.parse(text);
   } catch (error) {
     throw new ShimmerDataError(`config.json is not JSON: ${(error as Error).message}`);
   }
+  if (typeof config !== 'object' || config === null || Array.isArray(config)) throw new ShimmerDataError('config.json is not an object');
+  return readConfigFields(config as Record<string, unknown>);
+}
+
+function readConfigFields(config: Record<string, unknown>): Pick<ShimmerModel, 'maxLength' | 'k1' | 'normCoefficient' | 'lengthExponent'> {
   const number = (key: string) => {
     const value = config[key];
     if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
@@ -137,8 +143,11 @@ function readConfig(text: string): Pick<ShimmerModel, 'maxLength' | 'k1' | 'norm
   if (config.embedding_dtype !== 'float32') throw new ShimmerDataError('config.json: the codes must be float32');
   if ('pool_exponent' in config) throw new ShimmerDataError('config.json: a pool_exponent is not supported');
   const maxLength = config.max_length ?? null;
-  if (maxLength !== null && (typeof maxLength !== 'number' || !Number.isInteger(maxLength) || maxLength < 1)) {
-    throw new ShimmerDataError('config.json: max_length must be a positive integer or null');
+  if (
+    maxLength !== null &&
+    (typeof maxLength !== 'number' || !Number.isInteger(maxLength) || maxLength < 1 || maxLength > SHIMMER_MAX_LENGTH)
+  ) {
+    throw new ShimmerDataError(`config.json: max_length must be an integer from 1 to ${SHIMMER_MAX_LENGTH}, or null`);
   }
   return { maxLength, k1, normCoefficient: number('norm_coefficient'), lengthExponent: number('length_exponent') };
 }
@@ -178,10 +187,12 @@ export function encodeDocument(model: ShimmerModel, text: string): ShimmerVector
   const sums = new Map<number, number>();
   let length = 0;
   for (const [id, count] of counted(model.tokenizer.tokenize(text, model.maxLength))) {
-    length = f32(length + f32(count * model.diagonal[id]));
+    // The count as float32, as model2vec-rs converts it: above 2^24 occurrences that rounds.
+    const n = f32(count);
+    length = f32(length + f32(n * model.diagonal[id]));
     for (let k = model.indptr[id]; k < model.indptr[id + 1]; k++) {
       const column = model.indices[k];
-      sums.set(column, f32((sums.get(column) ?? 0) + f32(count * model.data[k])));
+      sums.set(column, f32((sums.get(column) ?? 0) + f32(n * model.data[k])));
     }
   }
   const lengthNorm = f32(Math.pow(Math.max(length, 1), negLengthExponent));
@@ -209,9 +220,14 @@ export function queryWeights(model: ShimmerModel): Float32Array {
 
 /** The scorer's query data: the query weights, with the revision, tokenizer hash and `max_length` they belong to. */
 export function buildQueryData(model: ShimmerModel): Uint8Array {
+  const weights = queryWeights(model);
+  const token = weights.findIndex((w) => !Number.isFinite(w));
+  if (token >= 0) {
+    throw new ShimmerDataError(`norm_coefficient ${model.normCoefficient} overflows the query weight of token ${token} in float32`);
+  }
   return writeSafetensors(
     { ...header(model, SHIMMER_QUERY_FORMAT), max_length: model.maxLength === null ? 'none' : String(model.maxLength) },
-    [{ name: 'query_weights', dtype: 'F32', values: queryWeights(model) }]
+    [{ name: 'query_weights', dtype: 'F32', values: weights }]
   );
 }
 
@@ -258,9 +274,11 @@ export function writeSafetensors(
   metadata: Record<string, string>,
   tensors: { name: string; dtype: 'F32' | 'U32'; values: Float32Array | Uint32Array }[]
 ): Uint8Array {
-  const entries: Record<string, unknown> = { __metadata__: metadata };
+  // A null prototype, so no tensor name (`__proto__`) is taken for something else.
+  const entries: Record<string, unknown> = Object.assign(Object.create(null), { __metadata__: metadata });
   let offset = 0;
   for (const t of tensors) {
+    if (t.name in entries) throw new ShimmerDataError(`a tensor cannot be named ${JSON.stringify(t.name)} twice or after the metadata`);
     entries[t.name] = { dtype: t.dtype, shape: [t.values.length], data_offsets: [offset, offset + t.values.length * 4] };
     offset += t.values.length * 4;
   }

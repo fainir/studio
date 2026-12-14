@@ -43,7 +43,7 @@ The seven sample sections of the reference data have 401 postings, so their file
 
 `src/shared/help-search/shimmer/tokenizer.ts` reproduces the pipeline `tokenizer.json` names, and refuses any other: Hugging Face's `BertNormalizer` (clean text, spaces around CJK ideographs, NFD with nonspacing marks dropped, then each code point lowercased alone), `BertPreTokenizer`, and greedy longest-match WordPiece with a 100-character word limit. A literal `[UNK]` in the text is the unknown token, as it is for the reference. On top of that it applies model2vec-rs's cuts. The text is cut to 2,048 × 6 code points (the vocabulary's median token length is 6) and its IDs to the first 2,048, then unknown tokens are dropped.
 
-The Rust crates behind the reference know an older Unicode than JavaScript engines do. A mark or punctuation sign assigned since then would make a JavaScript tokenizer split or drop a word the reference keeps whole. So which characters the normalizer removes, which it turns into a space, and which the pre-tokenizer isolates as punctuation come from the reference itself. `unicode-classes.json` holds them as about 450 ranges. NFD and lowercasing are the engine's. On Node 24, every code point gives the reference's IDs (`tests/unit/shimmer-codepoints-slow.test.ts`).
+The Rust crates behind the reference know an older Unicode than JavaScript engines do. A mark or punctuation sign assigned since then would make a JavaScript tokenizer split or drop a word the reference keeps whole. So the character classes come from the reference itself: which characters clean text removes and which it turns into a space, which marks accent stripping drops after NFD, and which characters the pre-tokenizer isolates as punctuation. `unicode-classes.json` holds them as about 470 ranges. NFD, run over the whole text as the reference runs it, and lowercasing are the engine's. On Node 24, every code point gives the reference's IDs (`tests/unit/shimmer-codepoints-slow.test.ts`).
 
 ## Reference data and tolerance
 
@@ -60,7 +60,7 @@ Token IDs must match exactly. Values are compared with a relative tolerance:
 - **Vector values: 2 × 10⁻⁶.** The adapter rounds to float32 at every step, in the reference's order. The only difference left is `pow`: double precision rounded to float32, against the platform's `powf`. Each call can differ by one float32 unit, about 1.2 × 10⁻⁷, and a value goes through two calls.
 - **Scores: 10⁻⁵.** Scores are summed in double precision where SciPy sums in float32, which adds a few more units over a long query.
 
-The largest differences measured are 1.3 × 10⁻⁷ for section values, 8 × 10⁻⁸ for query values and 5.5 × 10⁻⁸ for scores.
+The largest differences measured are 1.3 × 10⁻⁷ for section values, 4 × 10⁻⁸ for query values and 5.5 × 10⁻⁸ for scores.
 
 ## Refreshing
 

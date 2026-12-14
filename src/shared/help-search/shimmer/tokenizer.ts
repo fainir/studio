@@ -8,10 +8,10 @@
  * word of its own) and greedy longest-match WordPiece, with model2vec-rs 0.6.1's cuts on top: the text is first cut to
  * `maxLength × medianTokenLength` code points, the IDs to the first `maxLength`, and the unknown token is dropped.
  *
- * Which characters the normalizer removes or turns into a space, and which the pre-tokenizer treats as punctuation,
- * come from the reference's own tables (unicode-classes.json, exported by scripts/help-search/shimmer-reference.py),
- * since its Rust crates know an older Unicode than the JavaScript engine: a mark or punctuation sign assigned since
- * would otherwise split or drop a word the reference keeps whole. Decomposition and lowercasing are the engine's.
+ * Which characters the normalizer removes or turns into a space, which marks it strips, and which characters the
+ * pre-tokenizer treats as punctuation come from the reference's own tables (unicode-classes.json, exported by
+ * scripts/help-search/shimmer-reference.py), since its Rust crates know an older Unicode than the JavaScript engine: a
+ * mark or punctuation sign assigned since would otherwise split or drop a word the reference keeps whole. Decomposition and lowercasing are the engine's.
  * docs/help-search-shimmer.md has the tested scope.
  */
 import classes from './unicode-classes.json';
@@ -202,10 +202,12 @@ function rangeSet(flat: readonly number[], name: string): (cp: number) => boolea
   };
 }
 
-/** What the reference normalizer drops: controls, format and private-use characters, NUL, U+FFFD and nonspacing marks. */
+/** What the reference's clean text drops: controls, format and private-use characters, NUL and U+FFFD. */
 const isRemoved = rangeSet(classes.removed, 'removed');
 /** What it turns into a space: white space, tab, line feed and carriage return. */
 const isSpace = rangeSet(classes.space, 'space');
+/** What its accent stripping drops after NFD: the nonspacing marks of the reference's Unicode tables. */
+const isMark = rangeSet(classes.marks, 'marks');
 /** What the pre-tokenizer isolates: ASCII punctuation and symbols, and the reference's Unicode punctuation. */
 const isPunctuation = rangeSet(classes.punctuation, 'punctuation');
 
@@ -224,30 +226,25 @@ function isChineseChar(cp: number): boolean {
 }
 
 /**
- * `BertNormalizer` with clean text, CJK padding, accent stripping and lowercasing, in that order. Each code point is
- * normalized alone, which is the reference's result except where NFD would reorder two marks that survive accent
- * stripping (no nonspacing mark does). A lone UTF-16 surrogate, which a Rust string cannot hold, is dropped as the
- * U+FFFD it would become.
+ * `BertNormalizer` with clean text, CJK padding, accent stripping and lowercasing, in that order, as the reference
+ * applies them: NFD runs over the whole staged text, so marks are reordered exactly as there. A lone UTF-16 surrogate,
+ * which a Rust string cannot hold, is dropped as the U+FFFD it would become.
  */
 function normalize(text: string): string {
-  let out = '';
+  let staged = '';
   for (const ch of text) {
     const cp = ch.codePointAt(0)!;
     if ((cp >= 0xd800 && cp <= 0xdfff) || isRemoved(cp)) continue;
-    if (isSpace(cp)) {
-      out += ' ';
-      continue;
-    }
+    if (isSpace(cp)) staged += ' ';
     // CJK padding comes before NFD, which maps a compatibility ideograph to its unified one inside the spaces.
-    const chinese = isChineseChar(cp);
-    if (chinese) out += ' ';
-    for (const part of ch.normalize('NFD')) {
-      // A mark NFD splits off is dropped by the same table: every nonspacing mark is in it.
-      if (isRemoved(part.codePointAt(0)!)) continue;
-      // Each code point alone, as Rust's `char::to_lowercase`: a whole-string lowercase would apply the final-sigma rule.
-      out += part.toLowerCase();
-    }
-    if (chinese) out += ' ';
+    else if (isChineseChar(cp)) staged += ` ${ch} `;
+    else staged += ch;
+  }
+  let out = '';
+  for (const ch of staged.normalize('NFD')) {
+    if (isMark(ch.codePointAt(0)!)) continue;
+    // Each code point alone, as Rust's `char::to_lowercase`: a whole-string lowercase would apply the final-sigma rule.
+    out += ch.toLowerCase();
   }
   return out;
 }

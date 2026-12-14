@@ -22,7 +22,7 @@ export function textOf(c: { text?: string; recipe?: { text: string; times: numbe
  * difference left is `pow`: JavaScript's double-precision `Math.pow` rounded to float32 against the platform's `powf`,
  * which may differ by one float32 unit (about 1.2e-7 relative) per call, and a value goes through two. Scores add
  * those products in double precision where SciPy adds them in float32, which over a query of many tokens adds a few
- * more units. Measured: 1.3e-7 for document values, 8e-8 for query values and 5.5e-8 for scores.
+ * more units. Measured: 1.3e-7 for document values, 4e-8 for query values and 5.5e-8 for scores.
  */
 export const VECTOR_TOLERANCE = 2e-6;
 export const SCORE_TOLERANCE = 1e-5;
@@ -34,6 +34,7 @@ export function expectVector(
   label: string
 ): void {
   expect(actual.ids, label).toEqual(expected.indices);
+  expect(actual.values, label).toHaveLength(expected.values.length);
   actual.values.forEach((value, i) => expectClose(value, expected.values[i], VECTOR_TOLERANCE, `${label} token ${actual.ids[i]}`));
 }
 

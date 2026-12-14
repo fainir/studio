@@ -17,6 +17,8 @@ import { readShimmerTokenizer, type ShimmerTokenizer } from './tokenizer';
 export const SHIMMER_QUERY_FORMAT = 'siteorigin-shimmer-query';
 export const SHIMMER_POSTINGS_FORMAT = 'siteorigin-shimmer-postings';
 export const SHIMMER_FORMAT_VERSION = '1';
+/** The largest `max_length` the query data can hold. */
+export const SHIMMER_MAX_LENGTH = 999_999_999;
 
 export interface ShimmerScorerData {
   /** The text of the pinned `tokenizer.json`. */
@@ -42,13 +44,13 @@ export interface ShimmerHit {
 export interface ShimmerScorer {
   /** The Shimmer revision both data files were compiled from. */
   readonly revision: string;
-  /** The section references, in the order they were compiled. */
+  /** The section references, in the order they were compiled. Throws once released. */
   readonly sections: readonly string[];
   /** A query's vector, as Model2Vec's `encode_query` gives it. */
   encodeQuery(text: string): ShimmerVector;
   /** The sections that share a token with the query, best first (equal scores in section order), at most `limit`. */
   search(text: string, limit?: number): ShimmerHit[];
-  /** Drop the tokenizer and tables. Later calls throw; releasing again does nothing. */
+  /** Drop the tokenizer, tables and section references. Later calls throw; releasing again does nothing. */
   release(): void;
 }
 
@@ -59,7 +61,7 @@ interface Loaded {
   offsets: Uint32Array;
   sectionIds: Uint32Array;
   weights: Float32Array;
-  sections: string[];
+  sections: readonly string[];
 }
 
 /**
@@ -124,7 +126,7 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
     const values: number[] = [];
     for (const [id, count] of counted(tokenizer.tokenize(text, maxLength))) {
       // float32 throughout, as model2vec-rs computes it.
-      const value = Math.fround(Math.fround(Math.sqrt(count)) * queryWeights[id]);
+      const value = Math.fround(Math.fround(Math.sqrt(Math.fround(count))) * queryWeights[id]);
       if (value > 0) {
         ids.push(id);
         values.push(value);
@@ -135,7 +137,9 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
 
   return {
     revision,
-    sections,
+    get sections() {
+      return use().sections;
+    },
     encodeQuery,
     search(text, limit = 10) {
       if (!Number.isInteger(limit) || limit < 1) throw new RangeError(`limit must be a positive integer, not ${limit}`);
@@ -190,7 +194,7 @@ function readMaxLength(value: string | undefined): number | null {
   throw new ShimmerDataError(`query data: has an invalid max_length ${JSON.stringify(value)}`);
 }
 
-function readSections(value: string | undefined): string[] {
+function readSections(value: string | undefined): readonly string[] {
   let sections: unknown;
   try {
     sections = JSON.parse(value ?? '');
@@ -200,5 +204,5 @@ function readSections(value: string | undefined): string[] {
   if (!Array.isArray(sections) || sections.some((s) => typeof s !== 'string' || s === '') || new Set(sections).size !== sections.length) {
     throw new ShimmerDataError('postings: sections must be distinct, non-empty references');
   }
-  return sections as string[];
+  return Object.freeze(sections as string[]);
 }

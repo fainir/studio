@@ -45,6 +45,14 @@ describe('the query scorer', () => {
     expect(hits.map((h) => h.score)).toEqual([...hits.map((h) => h.score)].sort((a, b) => b - a));
   });
 
+  it('finds a section through related terms alone', () => {
+    // "webfont" is not in the fonts section; its tokens reach it only through the section's expanded vector.
+    const fonts = reference.documents.find((d) => d.name === 'fonts')!;
+    const ids = new Set(scorer.encodeQuery('webfont').ids);
+    expect(model.tokenizer.tokenize(textOf(fonts), null).some((id) => ids.has(id))).toBe(false);
+    expect(scorer.search('webfont')[0].ref).toBe('fonts');
+  });
+
   it('answers the help question with the WordPress import section first, and returns at most the limit', () => {
     expect(scorer.search('Hey, how do I import my old site from WordPress?')[0].ref).toBe('import-wordpress');
     expect(scorer.search('Hey, how do I import my old site from WordPress?', 1)).toHaveLength(1);
@@ -84,6 +92,7 @@ describe('the query scorer', () => {
     first.release();
     expect(() => first.search('fonts')).toThrow(/released/);
     expect(() => first.encodeQuery('fonts')).toThrow(/released/);
+    expect(() => first.sections).toThrow(/released/);
     expect(second.search('fonts')[0].ref).toBe('fonts');
   });
 
@@ -143,10 +152,24 @@ describe('the data the scorer refuses', () => {
     expect(() => loadShimmerScorer({ ...data, queryData: queryFile({}), postings: postingsFile({}) })).not.toThrow();
   });
 
+  /** A safetensors file from header text and data bytes, as written by hand. */
+  const rawFile = (headerText: string, payload = new Uint8Array()) => {
+    const text = new TextEncoder().encode(headerText);
+    const out = new Uint8Array(8 + text.length + payload.length);
+    new DataView(out.buffer).setBigUint64(0, BigInt(text.length), true);
+    out.set(text, 8);
+    out.set(payload, 8 + text.length);
+    return out;
+  };
+  /** The first token whose postings start after others, so moving its end below its start breaks nothing before it. */
+  const later = offsets.findIndex((start, token) => token < offsets.length - 1 && start >= 1);
+  const swapped = sectionIds.slice();
+  [swapped[offsets[shared]], swapped[offsets[shared] + 1]] = [swapped[offsets[shared] + 1], swapped[offsets[shared]]];
+
   it.each([
-    ['a tokenizer that is not text', { tokenizer: undefined as unknown as string }],
-    ['an empty file', { queryData: new Uint8Array() }],
-    ['a truncated file', { postings: data.postings.subarray(0, data.postings.length - 4) }],
+    ['a tokenizer that is not text', { tokenizer: undefined as unknown as string }, /text of tokenizer.json/],
+    ['an empty file', { queryData: new Uint8Array() }, /too short/],
+    ['a truncated file', { postings: data.postings.subarray(0, data.postings.length - 4) }, /outside the file/],
     [
       'a header longer than the file',
       {
@@ -155,18 +178,25 @@ describe('the data the scorer refuses', () => {
           new DataView(b.buffer).setBigUint64(0, 10n ** 9n, true);
           return b;
         })()
-      }
+      },
+      /header longer than the file/
     ],
-    ['a header that is not JSON', { queryData: header(data.queryData, '[not json') }],
-    ['another format', { queryData: queryFile({ format: 'siteorigin-shimmer-postings' }) }],
-    ['another format version', { postings: postingsFile({ version: '2' }) }],
-    ['data from another revision', { postings: postingsFile({ revision: '0'.repeat(40) }) }],
-    ['another tokenizer', { tokenizer: `${tokenizerText()}\n` }],
-    ['an invalid max_length', { queryData: queryFile({ max_length: '-1' }) }],
-    ['a non-finite query weight', { queryData: queryFile({}, changed(weights, 7, Number.NaN)) }],
-    ['an infinite query weight', { queryData: queryFile({}, changed(weights, 7, Number.POSITIVE_INFINITY)) }],
-    ['a negative query weight', { queryData: queryFile({}, changed(weights, 7, -1)) }],
-    ['too few query weights', { queryData: queryFile({}, weights.subarray(1)) }],
+    ['a header that is not JSON', { queryData: header(data.queryData, '[not json') }, /not JSON/],
+    ['a header with a byte order mark', { queryData: rawFile('\ufeff{}') }, /not JSON/],
+    [
+      'a shape whose product overflows before a zero',
+      { queryData: rawFile('{"t":{"dtype":"F32","shape":[4294967296,4294967296,0],"data_offsets":[0,0]}}') },
+      /shape larger than the file/
+    ],
+    ['another format', { queryData: queryFile({ format: 'siteorigin-shimmer-postings' }) }, /not siteorigin-shimmer-query/],
+    ['another format version', { postings: postingsFile({ version: '2' }) }, /version "2"/],
+    ['data from another revision', { postings: postingsFile({ revision: '0'.repeat(40) }) }, /compiled from Shimmer 0{40}/],
+    ['another tokenizer', { tokenizer: `${tokenizerText()}\n` }, /another tokenizer/],
+    ['an invalid max_length', { queryData: queryFile({ max_length: '-1' }) }, /max_length/],
+    ['a non-finite query weight', { queryData: queryFile({}, changed(weights, 7, Number.NaN)) }, /negative or non-finite/],
+    ['an infinite query weight', { queryData: queryFile({}, changed(weights, 7, Number.POSITIVE_INFINITY)) }, /negative or non-finite/],
+    ['a negative query weight', { queryData: queryFile({}, changed(weights, 7, -1)) }, /negative or non-finite/],
+    ['too few query weights', { queryData: queryFile({}, weights.subarray(1)) }, /29999 weights for 30000 tokens/],
     [
       'an unexpected tensor',
       {
@@ -174,20 +204,32 @@ describe('the data the scorer refuses', () => {
           { name: 'query_weights', dtype: 'F32', values: weights },
           { name: 'extra', dtype: 'F32', values: new Float32Array(1) }
         ])
-      }
+      },
+      /unexpected tensors extra/
     ],
-    ['sections that repeat', { postings: postingsFile({ sections: '["a","a","b","c","d","e","f"]' }) }],
-    ['sections that are not JSON', { postings: postingsFile({ sections: 'menus' }) }],
-    ['too few offsets', { postings: postingsFile({}, { offsets: offsets.subarray(1) }) }],
-    ['decreasing offsets', { postings: postingsFile({}, { offsets: changed(offsets, shared + 1, offsets[shared + 2] + 1) }) }],
-    ['a section out of range', { postings: postingsFile({}, { ids: changed(sectionIds, offsets[shared], 99) }) }],
+    ['sections that repeat', { postings: postingsFile({ sections: '["a","a","b","c","d","e","f"]' }) }, /distinct/],
+    ['sections that are not JSON', { postings: postingsFile({ sections: 'menus' }) }, /sections metadata is not JSON/],
+    ['too few offsets', { postings: postingsFile({}, { offsets: offsets.subarray(1) }) }, /30000 offsets for 30000 tokens/],
     [
-      'sections out of order',
-      { postings: postingsFile({}, { ids: changed(sectionIds, offsets[shared] + 1, sectionIds[offsets[shared]]) }) }
+      'decreasing offsets',
+      { postings: postingsFile({}, { offsets: changed(offsets, later + 1, offsets[later] - 1) }) },
+      /must not decrease/
     ],
-    ['a non-finite posting weight', { postings: postingsFile({}, { weights: changed(postingWeights, 3, Number.NaN) }) }],
-    ['a zero posting weight', { postings: postingsFile({}, { weights: changed(postingWeights, 3, 0) }) }]
-  ])('refuses %s', (_, change) => {
+    ['a section out of range', { postings: postingsFile({}, { ids: changed(sectionIds, offsets[shared], 99) }) }, /in range/],
+    ['sections in descending order', { postings: postingsFile({}, { ids: swapped }) }, /increasing order/],
+    [
+      'a repeated section',
+      { postings: postingsFile({}, { ids: changed(sectionIds, offsets[shared] + 1, sectionIds[offsets[shared]]) }) },
+      /increasing order/
+    ],
+    [
+      'a non-finite posting weight',
+      { postings: postingsFile({}, { weights: changed(postingWeights, 3, Number.NaN) }) },
+      /positive and finite/
+    ],
+    ['a zero posting weight', { postings: postingsFile({}, { weights: changed(postingWeights, 3, 0) }) }, /positive and finite/]
+  ])('refuses %s', (_, change, message) => {
     expect(() => loadShimmerScorer({ ...data, ...change })).toThrow(ShimmerDataError);
+    expect(() => loadShimmerScorer({ ...data, ...change })).toThrow(message);
   });
 });

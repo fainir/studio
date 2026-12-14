@@ -43,7 +43,7 @@ export function readSafetensors(bytes: Uint8Array, name: string): SafetensorsFil
   const headerEnd = 8 + Number(headerLength);
   let header: unknown;
   try {
-    header = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(8, headerEnd)));
+    header = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(8, headerEnd)));
   } catch (error) {
     fail(`has a header that is not JSON (${(error as Error).message})`);
   }
@@ -67,8 +67,13 @@ export function readSafetensors(bytes: Uint8Array, name: string): SafetensorsFil
       fail(`tensor ${key} has invalid data offsets`);
     }
     const [start, end] = offsets as [number, number];
-    const elements = (shape as number[]).reduce((n, d) => n * d, 1);
     if (start > end || end > dataLength) fail(`tensor ${key} lies outside the file`);
+    // Dimension by dimension, so a product past the file's size is refused before a later zero could hide it.
+    let elements = 1;
+    for (const d of shape as number[]) {
+      elements *= d;
+      if (elements > dataLength) fail(`tensor ${key} has a shape larger than the file`);
+    }
     if (end - start !== elements * DTYPE_BYTES[dtype as SafetensorsDtype])
       fail(`tensor ${key} has ${end - start} bytes for shape [${shape}]`);
     ranges.push({ name: key, start, end });

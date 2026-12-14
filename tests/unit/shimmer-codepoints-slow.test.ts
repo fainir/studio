@@ -27,6 +27,9 @@ describe('the Shimmer tokenizer on every code point', () => {
   it('gives the reference IDs in every block', () => {
     const tokenizer = readShimmerTokenizer(tokenizerText());
     expect(codepoints.blockSize).toBe(256);
+    // A digest for every block of 256 code points but the eight of UTF-16 surrogates, which no text holds.
+    expect(codepoints.digests).toHaveLength(0x1100);
+    codepoints.digests.forEach((d, block) => expect(d !== '', `block ${block}`).toBe(block < 0xd8 || block > 0xdf));
     const differing: string[] = [];
     codepoints.digests.forEach((expected, block) => {
       if (!expected) return;
