@@ -56,7 +56,7 @@ await apply(
   'Coast styles'
 );
 await openLibrary();
-await dialog.getByText('No saved styles yet').waitFor();
+await dialog.getByText('Your library is empty').waitFor();
 await dialog.locator('[data-saved-style-name]').fill('Coast');
 await dialog.locator('[data-saved-style-save]').click();
 await win.locator('.toast', { hasText: 'Saved Coast in your library' }).waitFor();
@@ -113,15 +113,29 @@ await eventually(async () => assert.deepEqual(await tokens(), before, 'one Undo 
 
 step('Rename and remove in the library');
 await openLibrary();
-const row = dialog.locator('[data-saved-style="Coast"]');
-await row.getByRole('button', { name: 'Rename' }).click();
+await dialog.getByRole('button', { name: 'Manage Coast' }).click();
+await win.getByRole('menuitem', { name: /^Rename/ }).click();
 await dialog.getByRole('textbox', { name: 'New name for Coast' }).fill('Coastline');
 await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
 const renamed = dialog.locator('[data-saved-style="Coastline"]');
 await renamed.waitFor();
-await renamed.getByRole('button', { name: 'Remove', exact: true }).click();
-await renamed.getByRole('button', { name: 'Remove from library' }).click();
-await dialog.getByText('No saved styles yet').waitFor();
+await eventually(async () =>
+  assert.ok(
+    await renamed.locator('[data-saved-style-pick]').evaluate((el) => el === document.activeElement),
+    'focus returns to the renamed card'
+  )
+);
+await dialog.getByRole('button', { name: 'Manage Coastline' }).click();
+await win.getByRole('menuitem', { name: /^Remove/ }).click();
+await renamed.locator('[data-saved-style-remove]').click();
+await dialog.getByText('Your library is empty').waitFor();
+await eventually(async () =>
+  assert.equal(
+    await win.evaluate(() => document.activeElement?.textContent?.trim()),
+    'Your library is empty',
+    'focus lands on the empty library'
+  )
+);
 assert.equal(readdirSync(library).filter((f) => f.endsWith('.json')).length, 0, 'the library is empty');
 
 step('A color scheme of the author’s own (#5601): added from the Style variations grid, chosen as one change, kept across reopening');

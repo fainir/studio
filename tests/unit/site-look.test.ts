@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { siteLookVars, variationFonts, variationSwatches } from '@catalogue/site-look';
+import { siteLookVars, variationColors, variationFonts, variationSwatches } from '@catalogue/site-look';
 
 const tokens = [
   { id: 'color.background', value: '#ffffff' },
@@ -29,6 +29,19 @@ describe('New Project style look', () => {
   });
   it('follows token references', () => {
     expect(variationSwatches(tokens, { tokens: { 'color.background': { token: 'color.text' } } })[0]).toBe('#111111');
+  });
+  it('keeps each colour in its role when a style sets only some (#5947)', () => {
+    // Only a brand and its text, with no theme to fill the rest: nothing moves into the background's place.
+    expect(variationColors([], { tokens: { 'color.brand': '#8c3b4a', 'color.on-brand': '#ffffff' } })).toEqual({
+      background: undefined,
+      text: undefined,
+      brand: '#8c3b4a',
+      accent: undefined,
+      onBrand: '#ffffff'
+    });
+    expect(variationColors(tokens, night)).toMatchObject({ background: '#000000', text: '#111111', brand: '#00ff00', accent: undefined });
+    // The compact list still leaves out what is unset, in the pickers' order.
+    expect(variationSwatches([], { tokens: { 'color.brand': '#8c3b4a' } })).toEqual(['#8c3b4a']);
   });
 
   it('names the fonts a style sets headings and text in (#5150)', () => {
