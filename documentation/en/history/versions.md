@@ -23,7 +23,7 @@ Three controls sound alike and do different things. **New** starts a conversatio
 
 <!-- destination: history.versions -->
 
-A saved version is a named point of the whole project that you can restore later. It is not a copy you can open beside the original.
+A saved version is a named point of the project that you can restore later. Restoring puts the design on the canvas back to that point, in place, and keeps your current conversation open. It is not a copy you can open beside the original.
 
 1. Open the project menu and choose **Save version…**.
 2. Give it a name and save. Do this before a large edit.
