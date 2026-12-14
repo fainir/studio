@@ -1,7 +1,8 @@
 // Selecting and editing from Compare sizes (#5506): a press on a size's page puts that size on the canvas, styles it,
 // and selects what was pressed, outlined in every size; a double-click on text there edits it on the canvas at that
 // width, and every size shows the edit once it is saved; Undo and Redo take it back and forth everywhere. The size the
-// canvas shows is marked as the one being edited. In Preview, a press on a size picks nothing.
+// canvas shows is marked as the one being edited (in Preview, as on the canvas, never as being edited). In Preview, a
+// press on a size picks nothing.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -104,12 +105,16 @@ async function headingEverywhere(text, what) {
 }
 
 step('open Compare sizes from Zoom’s menu: Desktop, Tablet and Phone beside the canvas');
+// A window wide enough for the sizes' grid (#5875), which pictures every size, the one on the canvas included, at one
+// scale whichever size the canvas shows; a narrower one stacks them and draws the canvas's size as its line alone.
+await win.setViewportSize({ width: 1720, height: 940 });
 await openInspector(win);
 await win.locator('.toolbar .zoom-btn').click();
 await win.getByRole('menuitemcheckbox', { name: /Compare sizes/ }).click();
 await eventually(async () => assert.equal(await win.locator('.size-compare-page[data-state="ready"]').count(), 3), 60000);
 for (const size of SIZES) await sizeFrame(size).locator(heading).first().waitFor({ timeout: 30000 });
 assert.deepEqual(await active(), ['desktop'], 'the canvas shows Desktop, so Desktop is the size being edited');
+assert.equal(await win.locator('[data-testid="size-compare"]').getAttribute('data-arrangement'), 'grid', 'the sizes share a grid');
 
 step('a press on the hero’s heading in Phone: Phone on the canvas, styled, and the hero selected and outlined in every size');
 const atPhone = await pointIn('phone', heading);
@@ -133,7 +138,8 @@ const atTablet = await wordIn('tablet', heading, pressed);
 await win.mouse.dblclick(atTablet.x, atTablet.y);
 await eventually(async () => assert.equal(await canvasWidth(), 834, 'the canvas is laid out at the tablet’s width'));
 await eventually(async () => assert.equal(await scopeRadio('Tablet').getAttribute('aria-checked'), 'true', 'Style edits Tablet'));
-assert.deepEqual(await active(), ['tablet']);
+// The sizes keep their places through a double-click's second press (#5875), then mark Tablet.
+await eventually(async () => assert.deepEqual(await active(), ['tablet']));
 const canvasHeading = frame.locator(heading).first();
 await eventually(async () =>
   assert.match((await canvasHeading.getAttribute('contenteditable')) ?? '', /^(true|plaintext-only)$/, 'the heading is being edited')

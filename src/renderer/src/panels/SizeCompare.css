@@ -7,7 +7,7 @@
     display: flex;
     flex-direction: column;
     border-inline-start: 1px solid var(--border);
-    background: var(--bg);
+    background: var(--panel);
     color: var(--text);
   }
   .size-compare-head {
@@ -24,86 +24,126 @@
     font-size: 13px;
     font-weight: 600;
   }
-  /* The sizes stacked, each fitted to the pane's width; the pane scrolls when they don't fit its height. */
+  /* The sizes on the canvas's own ground, laid out by lib/size-compare (compareLayout): at one scale in a grid where
+     the pane has room, stacked where it does not; the pane scrolls when they don't fit its height. */
   .size-compare-body {
     flex: 1;
     min-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
     padding: 12px;
+    /* Room for a control's focus ring as Tab scrolls it to the pane's edge. */
+    scroll-padding-block: 12px;
     background-color: var(--canvas);
     background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px);
     background-size: 16px 16px;
   }
+  .size-compare-sizes {
+    position: relative;
+  }
   .size-compare-card {
-    flex: none;
+    position: absolute;
     display: flex;
     flex-direction: column;
     min-width: 0;
-    container-type: inline-size;
   }
+  /* Each size's line: its name, its width in its own quieter type, and the one control, over its page. */
   .size-compare-label {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
-    height: 24px;
+    height: 32px;
+    padding-bottom: 6px;
     font-size: 12px;
     white-space: nowrap;
   }
-  .size-compare-name {
+  .size-compare-id {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex: 1;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    font-weight: 600;
   }
-  .size-compare-width {
-    color: var(--text-2);
-  }
-  .size-compare-label .link-btn {
+  .size-compare-name {
     flex: none;
-    margin-inline-start: auto;
-    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
   }
-  /* A narrow pane keeps the size's name and its button on the one line: the width is still read out, not shown. */
-  @container (max-width: 200px) {
-    .size-compare-width {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
+  /* The width and scale in the line's own type, figures aligned, quieter than the name; shown whole or not at all
+     (SizeCompare decides by the line's width), never cut through its unit. */
+  .size-compare-width {
+    flex: none;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
   }
-  /* The size the canvas shows says so in the same place, quiet, and takes no click. */
-  .size-compare-show.on {
+  /* The control: a quiet ghost button that puts its size on the canvas, never a link the eye goes to first. */
+  .size-compare-show {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 24px;
+    height: 24px;
+    padding-inline: 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
     color: var(--text-2);
-    text-decoration: none;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .size-compare-show.narrow {
+    justify-content: center;
+    padding-inline: 0;
+    width: 24px;
+  }
+  .size-compare-show svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  .size-compare-show:not(.on):hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .size-compare-show:not(.on):active {
+    background: var(--active);
+  }
+  /* The size the canvas shows: the neutral badge, in the same place, taking no click. The canvas's blue is the
+     selection's alone, so the size being edited is said in words and a glyph, never another blue ring. */
+  .size-compare-show.on {
+    height: 20px;
+    padding-inline: 7px;
+    background: var(--active);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 600;
     cursor: default;
   }
-  /* The size being edited (#5506): the one the canvas shows, while editing, ringed and named in the accent. */
-  .size-compare-card.active .size-compare-show.on {
-    color: var(--accent);
-    font-weight: 600;
+  .size-compare-show.on.narrow {
+    width: 20px;
+    min-width: 20px;
+    padding-inline: 0;
   }
-  .size-compare-card.active .size-compare-frame {
-    box-shadow:
-      0 0 0 2px var(--accent),
-      var(--shadow-sm);
+  /* The size on the canvas drawn as its line alone (stacked): it stands between the cards, not under the one above. */
+  .size-compare-card.collapsed .size-compare-label {
+    padding-bottom: 0;
   }
-  /* The page laid out at its size's width and scaled to the card, from its top left whatever the editor's direction. */
+  .size-compare-show.on svg {
+    width: 12px;
+    height: 12px;
+  }
+  /* The page laid out at its size's width and scaled to its card, from its top left whatever the editor's direction:
+     the picture is the card, with the gallery's picture ring. */
   .size-compare-frame {
     position: relative;
     overflow: hidden;
-    max-width: 100%;
     border-radius: var(--r-md);
-    background: white;
-    box-shadow:
-      0 0 0 1px rgb(0 0 0 / 0.08),
-      var(--shadow-sm);
+    background: var(--raised);
+    box-shadow: var(--picture-ring);
   }
   .size-compare-page {
     position: absolute;
@@ -119,13 +159,77 @@
     pointer-events: none;
     background: white;
   }
-  /* The selection where this size's page shows it, drawn as the canvas draws it (Canvas.css .ov-selected), smaller. */
+  /* The selection where this size's page shows it, drawn as the canvas draws it (Canvas.css .ov-selected): the
+     selection's blue between a dark and a white keyline, so it holds on any page. */
   .size-compare-selected {
     position: absolute;
     pointer-events: none;
     box-shadow:
-      inset 0 0 0 1px #fff,
-      inset 0 0 0 2px var(--select);
+      inset 0 0 0 1px #101828,
+      inset 0 0 0 3px var(--select),
+      inset 0 0 0 4px #fff;
+  }
+  /* Forced colours drop shadows: the pictures and the size on the canvas keep an edge, and the selection draws as the
+     canvas draws it there (Canvas.css). */
+  /* A selection too small to hold the keylines inside it (an icon, a line at a small scale): a thin line of the
+     selection's blue, its keylines outside, as the canvas draws a selection with no size (.ov-selected.hairline). */
+  .size-compare-selected.small {
+    box-shadow:
+      inset 0 0 0 1px var(--select),
+      0 0 0 1px #fff,
+      0 0 0 2px #101828;
+  }
+  @media (forced-colors: active) {
+    .size-compare-selected {
+      outline: 3px solid SelectedItem;
+      outline-offset: -3px;
+    }
+    .size-compare-frame {
+      outline: 1px solid CanvasText;
+      outline-offset: -1px;
+    }
+    /* An edge of its own, so its focus outline stays its own. */
+    .size-compare-show.on {
+      border: 1px solid CanvasText;
+    }
+    .size-compare-selected.small {
+      outline-width: 1px;
+      outline-offset: 0;
+    }
+  }
+  /* A page a press picks on (#5506) says so under the pointer: the cursor, its picture's ring firming as a card's
+     does, and, until the author has picked from a page once, a hint that settles in after a moment's hover. */
+  .size-compare-page[data-pickable] {
+    cursor: pointer;
+  }
+  .size-compare-frame:has(.size-compare-page[data-pickable]:hover) {
+    box-shadow:
+      0 0 0 1px var(--border-control),
+      var(--card-ring-hover);
+  }
+  /* The picking hint, in the pane's head beside its title, never over a page: it settles in after a moment's rest on
+     a page that takes a pick, until the author has picked from one once. */
+  .size-compare-hint {
+    flex: none;
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-2);
+    font-size: 11px;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+  .size-compare:has(.size-compare-page[data-pickable]:hover) .size-compare-hint {
+    opacity: 1;
+    transition-delay: 700ms;
+  }
+  /* Without motion the hint appears outright, after the same rest. */
+  @media (prefers-reduced-motion: reduce) {
+    .size-compare-hint {
+      transition-duration: 0ms;
+    }
   }
   .size-compare-state,
   .size-compare-note {
@@ -142,15 +246,20 @@
   .size-compare-state {
     position: absolute;
     inset: 0;
-    background: var(--bg);
+    background: var(--raised);
   }
-  .size-compare-page[data-state='loading'] .size-compare-state {
-    background: rgb(255 255 255 / 0.7);
-    color: #3f4b66;
+  /* Until its page is drawn, a size shows the pane's raised face (.size-compare-state), never a white frame behind it. */
+  .size-compare-page:not([data-state='ready']) iframe {
+    opacity: 0;
   }
   .size-compare-state svg {
     flex: none;
     width: 14px;
     height: 14px;
+  }
+  /* A size that did not load: the glyph over its words, which wrap centred in a narrow card. */
+  .size-compare-state.failed {
+    flex-direction: column;
+    text-align: center;
   }
 }

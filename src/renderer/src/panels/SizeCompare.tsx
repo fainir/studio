@@ -16,8 +16,8 @@
  * was pressed, or for a double-click on text, editing it there. The page itself takes no pointer, so it stays as visitors
  * see it. The size the canvas shows is the one being edited, and is marked so; every size outlines the selection.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { CircleAlert, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { CircleAlert, Eye, Monitor, Pencil, Smartphone, Tablet, X } from 'lucide-react';
 import { acceptMessage, newSessionId, postToFrame, staleFor, viewAfter, type FrameView } from '@shared/bridge';
 import type { BridgeDesc } from '@shared/model';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
@@ -26,7 +26,7 @@ import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { api, previewSize, setState, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { COMPARE_SETTLE_MS, COMPARE_SIZES, compareLayout, compareTarget, type CompareCard } from '../lib/size-compare';
+import { COMPARE_SETTLE_MS, compareGridPaneCap, compareLayout, compareTarget, sizeOnCanvas, type CompareCard } from '../lib/size-compare';
 import { comparePick, useCompareSelection } from '../lib/compare-pick';
 import { commentModeOn } from '../lib/comment-pins';
 import { rectList, sameRects, type FrameRect } from '../lib/payload';
@@ -36,6 +36,27 @@ import './SizeCompare.css';
 const LOAD_MS = 15_000;
 /** A wheel's lines and pages, in pixels, for one that does not count in pixels. */
 const LINE_PX = 16;
+/** Whether the author has picked from a size's page this session (the pane's hover hint then stays away), and who hears. */
+let pickedOnce = false;
+const pickHeard = new Set<() => void>();
+const onPicked = () => {
+  if (pickedOnce) return;
+  pickedOnce = true;
+  for (const heard of pickHeard) heard();
+};
+const hearPicked = (heard: () => void) => (pickHeard.add(heard), () => void pickHeard.delete(heard));
+const hasPicked = () => pickedOnce;
+/** The least pane width whose head has room for the picking hint beside its title, and for its short form. */
+const HINT_PANE = 360;
+const HINT_PANE_SHORT = 250;
+/** The least a selection is drawn across and down, so its blue line always shows. */
+const SELECTION_LEAST = 2;
+/** A selection drawn narrower or shorter than this has no room inside for the canvas's keylines: it takes thin ones. */
+const SMALL_SELECTION = 12;
+/** How far a selection's edge past the card's top or bottom is drawn beyond it, so the card's edge cuts its keylines. */
+const SELECTION_OVERHANG = 6;
+/** How long a double-click's second press may follow its first. */
+const DOUBLE_CLICK_MS = 500;
 /** Each press's question to its page, numbered across the pane's frames. */
 let asked = 0;
 /** The latest press whose answer was handed to the canvas: an earlier press's answer, from any size, comes too late. */
@@ -43,7 +64,7 @@ let answered = 0;
 
 type Target = NonNullable<ReturnType<typeof compareTarget>>;
 
-export function SizeCompare({ width }: { width: number }) {
+export function SizeCompare({ width, onGridCap }: { width: number; onGridCap?: (cap: number | null) => void }) {
   const runtime = useStore((s) => s.runtime);
   const url = runtime.state === 'ready' ? runtime.url : null;
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
@@ -99,7 +120,25 @@ export function SizeCompare({ width }: { width: number }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const cards = compareLayout(COMPARE_SIZES, room.w, room.h);
+  // The size the canvas shows and the pane's width, as the pane is drawn. A press on a page that puts another size on
+  // the canvas may be the first of a double-click (#5506): the pane keeps its width and its cards where they are until
+  // the second press could have come, so it lands on the page the first one did. A size's own button settles at once.
+  const onCanvas = sizeOnCanvas(canvasWidth);
+  const pickedAt = useRef(0);
+  const [drawn, setDrawn] = useState({ onCanvas, width });
+  useEffect(() => {
+    const settle = () => setDrawn((d) => (d.onCanvas === onCanvas && d.width === width ? d : { onCanvas, width }));
+    const wait = pickedAt.current + DOUBLE_CLICK_MS - Date.now();
+    if (wait <= 0) return settle();
+    const timer = setTimeout(settle, wait);
+    return () => clearTimeout(timer);
+  }, [onCanvas, width]);
+  const layout = compareLayout(room.w, room.h, drawn.onCanvas);
+  // The widest the pane is worth for the grid at this height: the Editor gives the rest back to the canvas.
+  useEffect(() => onGridCap?.(room.h > 0 ? compareGridPaneCap(room.h) : null), [room.h, onGridCap]);
+  // Until the author has picked from a page once, resting the pointer on one says, in the pane's own head and never
+  // over a page, what a click there does. Too narrow a head leaves it to the cursor and the picture's ring.
+  const picked = useSyncExternalStore(hearPicked, hasPicked);
   // Closed from its own button, focus goes to the canvas the pane stood beside, never to nowhere.
   const hide = () => {
     setState({ compareSizes: false });
@@ -107,18 +146,35 @@ export function SizeCompare({ width }: { width: number }) {
   };
 
   return (
-    <aside className="size-compare" style={{ width }} aria-labelledby="size-compare-title" data-testid="size-compare">
+    <aside
+      className="size-compare"
+      style={{ width: drawn.width }}
+      aria-labelledby="size-compare-title"
+      data-testid="size-compare"
+      data-arrangement={layout.arrangement}
+    >
       <div className="size-compare-head">
         <h2 id="size-compare-title" className="size-compare-title grow">
           Compare sizes
         </h2>
+        {pickable && !picked && drawn.width >= HINT_PANE_SHORT && (
+          <p className="size-compare-hint" aria-hidden="true">
+            {drawn.width >= HINT_PANE ? 'Click to select on the canvas' : 'Click to select'}
+          </p>
+        )}
         <Tooltip label="Hide Compare sizes">
           <button type="button" className="icon-btn" aria-label="Hide Compare sizes" onClick={hide}>
             <X aria-hidden="true" />
           </button>
         </Tooltip>
       </div>
-      <div className="size-compare-body" ref={body}>
+      <div
+        className="size-compare-body"
+        ref={body}
+        onPointerDownCapture={(e) => {
+          if ((e.target as Element).closest('.size-compare-page[data-pickable]')) pickedAt.current = Date.now();
+        }}
+      >
         {!url ? (
           <p className="size-compare-note">
             <Spinner decorative /> Starting the preview…
@@ -128,27 +184,48 @@ export function SizeCompare({ width }: { width: number }) {
         ) : target?.error ? (
           <p className="size-compare-note">The page on the canvas answered with an error. The sizes show it once it works.</p>
         ) : (
-          room.w > 0 &&
-          cards.map((card) => (
-            <CompareSizeCard
-              key={card.size}
-              card={card}
-              shown={now}
-              body={body}
-              onCanvas={canvasWidth === card.width}
-              editing={editing}
-              pickable={pickable}
-              selected={editing ? selected : null}
-              scheme={scheme}
-              // Laid out from the pane's own width, never wider.
-              room={room.w}
-            />
-          ))
+          room.w > 0 && (
+            <div className="size-compare-sizes" style={{ height: layout.height }}>
+              {layout.cards.map((card) => (
+                <CompareSizeCard
+                  key={card.size}
+                  card={card}
+                  shown={now}
+                  body={body}
+                  onCanvas={drawn.onCanvas === card.size}
+                  editing={editing}
+                  pickable={pickable}
+                  selected={editing ? selected : null}
+                  scheme={scheme}
+                  scaleShown={!layout.sameScale}
+                />
+              ))}
+            </div>
+          )
         )}
       </div>
     </aside>
   );
 }
+
+/**
+ * The line widths a card's line gives way at: its button's words below NARROW_LINE (SCALED_LINE while it also says the
+ * scale), and its width, whole, below COMPACT_LINE (SCALED_WIDTH_LINE with the scale). The size on the canvas gives
+ * its width up first, below MARK_LINE (MARK_LINE_PREVIEW for the longer "On the canvas"), and its mark's words only
+ * below MARK_WORDS (MARK_WORDS_PREVIEW).
+ */
+const NARROW_LINE = 236;
+const SCALED_LINE = 300;
+const MARK_LINE = 184;
+const MARK_LINE_PREVIEW = 224;
+const MARK_WORDS = 128;
+const MARK_WORDS_PREVIEW = 164;
+/** The mark's words hold this much longer beside a name shorter than "Desktop". */
+const SHORT_NAME = 12;
+const COMPACT_LINE = 136;
+const SCALED_WIDTH_LINE = 190;
+/** The device each size is, as the toolbar's size buttons draw it. */
+const SIZE_ICON = { desktop: Monitor, tablet: Tablet, phone: Smartphone } as const;
 
 function CompareSizeCard({
   card,
@@ -158,7 +235,7 @@ function CompareSizeCard({
   pickable,
   selected,
   scheme,
-  room,
+  scaleShown,
   body
 }: {
   card: CompareCard;
@@ -168,45 +245,68 @@ function CompareSizeCard({
   pickable: boolean;
   selected: BridgeDesc | null;
   scheme: PaletteScheme | undefined;
-  room: number;
+  scaleShown: boolean;
   body: RefObject<HTMLDivElement | null>;
 }) {
   const nameId = `size-compare-${card.size}`;
   // The size being edited: the one the canvas shows, while editing. One at a time, or none at a width of the author's own.
   const active = editing && onCanvas;
+  const Icon = SIZE_ICON[card.size];
+  const words = onCanvas ? (editing ? 'Editing' : 'On the canvas') : 'Show on canvas';
+  const glyph = onCanvas ? editing ? <Pencil aria-hidden="true" /> : <Eye aria-hidden="true" /> : <Icon aria-hidden="true" />;
+  // The line gives way in order: the action's words first (sooner while the line also says the scale), then the
+  // width, whole; the mark of the size on the canvas keeps its words while they fit.
+  const scaled = scaleShown && !card.collapsed;
+  // The size on the canvas keeps its mark's words over its width (the toolbar says the width too).
+  const markWords = (editing ? MARK_WORDS : MARK_WORDS_PREVIEW) - (card.size === 'desktop' ? 0 : SHORT_NAME);
+  const narrow = card.lineWidth < (onCanvas ? markWords : scaled ? SCALED_LINE : NARROW_LINE);
+  // Beside the mark's words the width needs their room too; beside its glyph alone, only its own.
+  const widthShown =
+    card.lineWidth >= (onCanvas && !narrow ? (editing ? MARK_LINE : MARK_LINE_PREVIEW) : scaled ? SCALED_WIDTH_LINE : COMPACT_LINE);
   return (
     <section
-      className={`size-compare-card${active ? ' active' : ''}`}
+      className={`size-compare-card${active ? ' active' : ''}${card.collapsed ? ' collapsed' : ''}`}
       aria-labelledby={nameId}
-      aria-current={active || undefined}
+      aria-current={onCanvas || undefined}
       data-size={card.size}
+      style={{ insetInlineStart: card.x, top: card.y, width: card.lineWidth }}
     >
       <div className="size-compare-label">
-        <span id={nameId} className="size-compare-name">
-          {card.name}
+        {/* The size's name and width, read out together as the card's name; the width in its own type. */}
+        <span id={nameId} className="size-compare-id">
+          <span className="size-compare-name">{card.name}</span>
+          <span className="sr-only">, </span>
+          <span className={`size-compare-width${widthShown ? '' : ' sr-only'}`}>
+            {card.width}&nbsp;px{scaled ? ` at ${Math.round(card.scale * 100)}%` : ''}
+          </span>
         </span>
-        <span className="size-compare-width mono">{card.width}&nbsp;px</span>
-        <span className="grow" />
-        {/* One button throughout, so focus stays on it as its size goes onto the canvas. */}
-        <button
-          type="button"
-          className={`link-btn size-compare-show${onCanvas ? ' on' : ''}`}
-          aria-disabled={onCanvas || undefined}
-          aria-describedby={nameId}
-          onClick={() => !onCanvas && previewSize(card.size)}
-        >
-          {onCanvas ? 'On the canvas' : 'Show on canvas'}
-        </button>
+        {/* One button throughout, so focus stays on it as its size goes onto the canvas and as the card narrows: a quiet
+            button to put the size there, then, once it is there, a neutral mark that says so and takes no click. A card
+            too narrow for its words shows the glyph alone, the words kept for its name and its tooltip. */}
+        <Tooltip label={words} silent={!narrow}>
+          <button
+            type="button"
+            className={`size-compare-show${narrow ? ' narrow' : ''}${onCanvas ? ' on' : ''}`}
+            aria-disabled={onCanvas || undefined}
+            aria-describedby={nameId}
+            onClick={() => !onCanvas && previewSize(card.size)}
+          >
+            {glyph}
+            <span className={narrow ? 'sr-only' : undefined}>{words}</span>
+          </button>
+        </Tooltip>
       </div>
-      <div className="size-compare-frame" style={{ width: Math.min(room, Math.ceil(card.width * card.scale)), height: card.shownHeight }}>
-        {shown ? (
-          <CompareFrame key={shown.key} src={shown.src} card={card} scheme={scheme} body={body} pickable={pickable} selected={selected} />
-        ) : (
-          <p className="size-compare-state">
-            <Spinner decorative /> Waiting for the page…
-          </p>
-        )}
-      </div>
+      {!card.collapsed && (
+        <div className="size-compare-frame" style={{ width: card.shownWidth, height: card.shownHeight }}>
+          {shown ? (
+            <CompareFrame key={shown.key} src={shown.src} card={card} scheme={scheme} body={body} pickable={pickable} selected={selected} />
+          ) : (
+            <p className="size-compare-state">
+              <Spinner decorative /> Waiting for the page…
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -293,6 +393,8 @@ function CompareFrame({
           bindNth: p.bindNth,
           place: p.place
         });
+        // Picked from a page once, an answer the canvas took: the hint that says it can be has done its job.
+        onPicked();
         return;
       }
       if (m.type !== 'ready') return;
@@ -419,17 +521,43 @@ function CompareFrame({
       />
       {ready &&
         !failed &&
-        boxes.map((r, i) => (
-          <div
-            key={i}
-            className="size-compare-selected"
-            aria-hidden="true"
-            style={{ left: r.x * card.scale, top: r.y * card.scale, width: r.width * card.scale, height: r.height * card.scale }}
-          />
-        ))}
+        boxes.map((r, i) => {
+          // In whole pixels, across the page's width (its sides are the page's own edges). Above and below, an edge past
+          // what the card shows is drawn past it too, so the card cuts it off rather than closing the outline where the
+          // section does not end.
+          // Whether it shows at all is asked of its true place; a selection that does is at least SELECTION_LEAST across
+          // and down, so a rule or an empty block too thin to round to a pixel still draws its line.
+          const x0 = r.x * card.scale;
+          const x1 = (r.x + r.width) * card.scale;
+          const y0 = r.y * card.scale;
+          const y1 = (r.y + r.height) * card.scale;
+          if (x1 < 0 || x0 > card.shownWidth || y1 < 0 || y0 > card.shownHeight) return null;
+          let left = Math.max(0, Math.round(x0));
+          let right = Math.min(card.shownWidth, Math.round(x1));
+          if (right - left < SELECTION_LEAST) {
+            left = Math.max(0, Math.min(left, card.shownWidth - SELECTION_LEAST));
+            right = left + SELECTION_LEAST;
+          }
+          const rawTop = Math.round(y0);
+          const rawBottom = Math.max(Math.round(y1), rawTop + SELECTION_LEAST);
+          const top = rawTop < 0 ? -SELECTION_OVERHANG : rawTop;
+          const bottom = rawBottom > card.shownHeight ? card.shownHeight + SELECTION_OVERHANG : rawBottom;
+          return (
+            <div
+              key={i}
+              className={`size-compare-selected${right - left < SMALL_SELECTION || bottom - top < SMALL_SELECTION ? ' small' : ''}`}
+              aria-hidden="true"
+              style={{ left, top, width: right - left, height: bottom - top }}
+            />
+          );
+        })}
+
       {failed ? (
-        <p className="size-compare-state" role="alert">
-          <CircleAlert aria-hidden="true" /> The page did not load at this size.
+        <p className="size-compare-state failed" role="status">
+          <CircleAlert aria-hidden="true" />
+          <span>
+            <span className="sr-only">{card.name}: </span>The page did not load at this size.
+          </span>
         </p>
       ) : (
         !ready && (

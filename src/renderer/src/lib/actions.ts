@@ -137,7 +137,7 @@ import { listEditLabel } from './list-editor';
 import { heldItems, keptByUngroup, removalKey } from './delete-content';
 import { draftFor, imagesFor, screenshotsFor, textFilesFor, withDraft } from './chatDrafts';
 import { conversationChip, handoffTarget, withChips } from './branch-handoff';
-import { compactSidePanels } from './layout';
+import { panelsCompact } from './size-compare';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff, type SeoTextField } from '@shared/seoHandoff';
 import { aiFeaturesOn } from './ai-features';
@@ -2465,7 +2465,7 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
   if (h.mode === 'edit' && h.scope === 'entry') {
     if (!postAt(snap.state, h)) return (toast('That entry is no longer on the site.', 'info'), false);
     // The chat is about the entry on screen, and a window with room for one panel would put it away to show the chat.
-    if (typeof window !== 'undefined' && compactSidePanels(window.innerWidth))
+    if (panelsCompact(getState()))
       return (
         toast('There isn’t room to show the entry beside the AI panel. Zoom out or widen the window, then try again.', 'info'),
         false
@@ -2684,7 +2684,7 @@ export function setMode(
         ? {
             leftTab: 'pages' as const,
             openingIndex: { route: opts.indexRoute },
-            ...(typeof window !== 'undefined' && !compactSidePanels(window.innerWidth) ? { dockOpen: s.dockOpen, aiOpen: s.aiOpen } : {})
+            ...(!panelsCompact(getState()) ? { dockOpen: s.dockOpen, aiOpen: s.aiOpen } : {})
           }
         : { openingIndex: null })
     });
@@ -2770,7 +2770,7 @@ export function openComponentStudio(definitionId: string, opts: { keepList?: boo
     },
     selection: kept ?? (root ? { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: root } : null),
     rightTab: 'inspect',
-    ...(opts.keepList && typeof window !== 'undefined' && compactSidePanels(window.innerWidth) ? {} : { dockOpen: true }),
+    ...(opts.keepList && panelsCompact(getState()) ? {} : { dockOpen: true }),
     // The post writer or the SEO view covers the canvas the studio shows on: the component's layers show instead.
     ...(now.workspace ? { leftTab: 'layers' as const } : {})
   });

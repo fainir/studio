@@ -5,67 +5,177 @@
 import { describe, expect, it } from 'vitest';
 import {
   COMPARE_GAP,
+  COMPARE_GRID_MIN_SCALE,
+  COMPARE_GRID_PANE,
   COMPARE_LABEL,
+  COMPARE_MAX_PANE,
   COMPARE_MIN_PAGE,
   COMPARE_MIN_PANE,
-  COMPARE_SIZES,
+  COMPARE_STACK_STRETCH,
+  COMPARE_USEFUL_PANE,
   canvasArrival,
+  canvasNeed,
+  compareGridPaneCap,
   compareLayout,
   comparePaneRoom,
   comparePaneWidth,
   compareTarget,
+  panelsWindow,
   sizeCompareAllowed,
-  sizeCompareShown
+  sizeCompareShown,
+  sizeOnCanvas
 } from '../../src/renderer/src/lib/size-compare';
-import { CANVAS_MIN } from '../../src/renderer/src/lib/layout';
+import { CANVAS_MIN, compactSidePanels } from '../../src/renderer/src/lib/layout';
 
-describe('the pane’s sizes and layout', () => {
-  it('shows Desktop, Tablet and Phone at their own widths, widest first', () => {
-    const cards = compareLayout(COMPARE_SIZES, 360, 900);
-    expect(cards.map((c) => [c.size, c.name, c.width])).toEqual([
-      ['desktop', 'Desktop', 1280],
-      ['tablet', 'Tablet', 834],
-      ['phone', 'Phone', 390]
-    ]);
-  });
+const byName = (cards: ReturnType<typeof compareLayout>['cards']) => Object.fromEntries(cards.map((c) => [c.size, c]));
 
-  it('fits each page to the pane’s width, never past actual size, sharing the height evenly', () => {
-    const cards = compareLayout(COMPARE_SIZES, 400, 900);
-    expect(cards.map((c) => c.scale)).toEqual([400 / 1280, 400 / 834, 1]);
-    const each = Math.floor((900 - COMPARE_GAP * 2) / 3 - COMPARE_LABEL);
-    for (const c of cards) {
-      expect(c.shownHeight).toBe(each);
-      // The frame is as tall, in the page's pixels, as the card draws at its scale.
-      expect(c.pageHeight).toBe(Math.ceil(each / c.scale));
+describe('the pane’s arrangement (#5875)', () => {
+  it('shows Desktop, Tablet and Phone at their own widths, widest first, in either arrangement', () => {
+    for (const width of [300, 700]) {
+      const { cards } = compareLayout(width, 900);
+      expect(cards.map((c) => [c.size, c.name, c.width])).toEqual([
+        ['desktop', 'Desktop', 1280],
+        ['tablet', 'Tablet', 834],
+        ['phone', 'Phone', 390]
+      ]);
     }
   });
 
+  it('draws all three at one scale in a grid, Desktop over Tablet and Phone side by side, where the pane has room', () => {
+    const layout = compareLayout(624, 2000);
+    expect(layout.arrangement).toBe('grid');
+    expect(layout.sameScale).toBe(true);
+    const { desktop, tablet, phone } = byName(layout.cards);
+    expect(new Set([desktop.scale, tablet.scale, phone.scale]).size).toBe(1);
+    expect(desktop.scale).toBeCloseTo(624 / 1280);
+    // Tablet and Phone share the second row, side by side, no wider than Desktop.
+    expect(tablet.y).toBe(phone.y);
+    expect(tablet.y).toBe(COMPARE_LABEL + desktop.shownHeight + COMPARE_GAP);
+    expect(phone.x).toBe(tablet.shownWidth + COMPARE_GAP);
+    expect(phone.x + phone.shownWidth).toBeLessThanOrEqual(desktop.shownWidth);
+    for (const c of layout.cards) expect(c.collapsed).toBe(false);
+  });
+
+  it('keeps the grid’s scale no larger than shows each row’s page in the pane’s height, and never below its least', () => {
+    const short = compareLayout(624, 760);
+    expect(short.arrangement).toBe('grid');
+    const { desktop } = byName(short.cards);
+    expect(desktop.scale).toBeLessThan(624 / 1280);
+    expect(desktop.scale).toBeGreaterThanOrEqual(COMPARE_GRID_MIN_SCALE);
+    expect(short.width).toBe(desktop.shownWidth);
+    // Desktop's row shows about a first screen of its page, the second row more of theirs.
+    expect(desktop.pageHeight).toBeGreaterThanOrEqual(700);
+    expect(byName(short.cards).phone.pageHeight).toBeGreaterThan(desktop.pageHeight);
+    // However short the pane, the grid stays at its least scale rather than stacking.
+    expect(compareLayout(470, 300).cards[0].scale).toBe(COMPARE_GRID_MIN_SCALE);
+  });
+
+  it('stacks where the shared scale would be too small to read, the size on the canvas as its line alone', () => {
+    const layout = compareLayout(350, 900, 'tablet');
+    expect(layout.arrangement).toBe('stack');
+    const { desktop, tablet, phone } = byName(layout.cards);
+    expect(tablet.collapsed).toBe(true);
+    expect(tablet.shownHeight).toBe(0);
+    expect(desktop.collapsed || phone.collapsed).toBe(false);
+    expect(phone.y).toBe(tablet.y + COMPARE_LABEL + COMPARE_GAP);
+    // A narrower size is drawn larger to be read, but never more than the stretch, nor above the grid's own scale.
+    expect(desktop.scale).toBeCloseTo(350 / 1280);
+    expect(phone.scale).toBeGreaterThan(desktop.scale);
+    expect(phone.scale).toBeLessThanOrEqual(desktop.scale * COMPARE_STACK_STRETCH + 1e-9);
+    expect(phone.scale).toBeLessThanOrEqual(COMPARE_GRID_MIN_SCALE);
+    expect(layout.sameScale).toBe(false);
+  });
+
+  it('keeps a size’s scale as another goes onto the canvas, so long as Desktop is pictured', () => {
+    const phoneWith = (onCanvas: 'tablet' | null) => byName(compareLayout(260, 2000, onCanvas).cards).phone.scale;
+    expect(phoneWith('tablet')).toBe(phoneWith(null));
+  });
+
+  it('draws Tablet and Phone at one scale beside a Desktop canvas, the grid’s where the pane allows', () => {
+    const layout = compareLayout(301, 900, 'desktop');
+    const { desktop, tablet, phone } = byName(layout.cards);
+    expect(desktop.collapsed).toBe(true);
+    expect(tablet.scale).toBe(phone.scale);
+    expect(tablet.scale).toBeCloseTo(COMPARE_GRID_MIN_SCALE);
+    expect(layout.sameScale).toBe(true);
+  });
+
   it('keeps a page tall enough to read in a short pane, which then scrolls', () => {
-    for (const c of compareLayout(COMPARE_SIZES, 300, 200)) expect(c.shownHeight).toBe(COMPARE_MIN_PAGE);
+    for (const c of compareLayout(300, 200, 'phone').cards)
+      if (!c.collapsed) expect(c.shownHeight).toBeGreaterThanOrEqual(COMPARE_MIN_PAGE);
   });
 
-  it('lays out nothing for no sizes, and draws at actual size before the pane is measured', () => {
-    expect(compareLayout([], 300, 900)).toEqual([]);
-    expect(compareLayout(['phone'], 0, 900)[0].scale).toBe(1);
+  it('lays out sizes with a scale and a page height before the pane is measured', () => {
+    for (const c of compareLayout(0, 0).cards) {
+      expect(c.scale).toBeGreaterThan(0);
+      expect(c.scale).toBeLessThanOrEqual(1);
+      expect(Number.isFinite(c.pageHeight)).toBe(true);
+    }
   });
 
-  it('wants about a fifth of the room between the rails, from 200 to 420px', () => {
-    expect(comparePaneWidth(1500)).toBe(330);
-    expect(comparePaneWidth(2400)).toBe(420);
-    expect(comparePaneWidth(800)).toBe(200);
-    expect(comparePaneWidth(-10)).toBe(200);
+  it('names the size the canvas shows only at one of the pane’s widths', () => {
+    expect(sizeOnCanvas(834)).toBe('tablet');
+    expect(sizeOnCanvas(1440)).toBeNull();
+  });
+});
+
+describe('the pane’s width beside the canvas (#5875)', () => {
+  it('wants a little over a quarter of the room between the rails, from 240 to 480px', () => {
+    expect(comparePaneWidth(1500)).toBe(420);
+    expect(comparePaneWidth(2400)).toBe(480);
+    expect(comparePaneWidth(600)).toBe(240);
+    expect(comparePaneWidth(-10)).toBe(240);
   });
 
-  it('keeps the canvas its minimum beside it where it can, and only then takes its least width from the canvas', () => {
-    // Room for both: the pane as wanted.
-    expect(comparePaneRoom(300, 300 + CANVAS_MIN + 200)).toBe(300);
-    expect(comparePaneRoom(300, 300 + CANVAS_MIN)).toBe(300);
-    // Less: what the canvas leaves over its minimum.
+  it('knows what the canvas needs to show its page whole: actual size at Fit, its zoom otherwise, never under its least', () => {
+    expect(canvasNeed(390, 'fit')).toBe(Math.max(CANVAS_MIN, 390 + 56));
+    expect(canvasNeed(1280, 0.5)).toBe(640 + 56);
+    expect(canvasNeed(320, 'fit')).toBe(CANVAS_MIN);
+  });
+
+  it('leaves the canvas its minimum where it can, the rest the pane’s, and only then takes its least width from the canvas', () => {
+    // A canvas that needs no more than its minimum gives the pane the rest, more than it wanted.
+    expect(comparePaneRoom(300, 300 + CANVAS_MIN + 20)).toBe(320);
     expect(comparePaneRoom(300, 250 + CANVAS_MIN)).toBe(250);
-    // The side panels as narrow as they go: the pane's least, from the canvas.
     expect(comparePaneRoom(300, CANVAS_MIN + 20)).toBe(COMPARE_MIN_PANE);
-    // Never more than half a centre that narrow.
     expect(comparePaneRoom(300, 200)).toBe(100);
+  });
+
+  it('takes the room a canvas does not need, up to its most', () => {
+    // A Phone at actual size in a wide centre: the pasteboard's spare goes to the pane.
+    expect(comparePaneRoom(420, 1100, canvasNeed(390, 'fit'))).toBe(1100 - 446);
+    expect(comparePaneRoom(420, 2000, canvasNeed(390, 'fit'))).toBe(COMPARE_MAX_PANE);
+  });
+
+  it('widens to the grid when the canvas keeps a useful width, and keeps it as sizes go onto the canvas', () => {
+    expect(COMPARE_GRID_PANE).toBe(487);
+    for (const need of [canvasNeed(834, 'fit'), canvasNeed(1280, 'fit')]) expect(comparePaneRoom(455, 1100, need)).toBe(COMPARE_GRID_PANE);
+    // Too little centre for the grid and a useful canvas: what was wanted.
+    expect(comparePaneRoom(400, 900, canvasNeed(834, 'fit'))).toBe(400);
+  });
+
+  it('gives up a few pixels to keep the page being edited at actual size, unless the grid fits', () => {
+    // 1100 window, Phone on the canvas: 704 centre, the canvas needs 446.
+    expect(comparePaneRoom(264, 704, canvasNeed(390, 'fit'))).toBe(704 - 446);
+  });
+
+  it('with Desktop on the canvas and the sizes stacked, takes only what draws the Tablet at the grid’s scale', () => {
+    const pane = comparePaneRoom(376, 844, canvasNeed(1280, 'fit'), 'desktop');
+    expect(pane).toBeLessThan(376);
+    expect(compareLayout(pane - 26, 900, 'desktop').cards[1].scale).toBeCloseTo(COMPARE_GRID_MIN_SCALE, 2);
+  });
+
+  it('caps the grid’s pane at the width its height can use', () => {
+    expect(compareGridPaneCap(4000)).toBeGreaterThan(compareGridPaneCap(780));
+    expect(compareGridPaneCap(200)).toBe(COMPARE_GRID_PANE);
+  });
+
+  it('counts toward the one-panel rule while it shows (#2153)', () => {
+    expect(panelsWindow(1300, false)).toBe(1300);
+    expect(panelsWindow(1300, true)).toBe(1300 - COMPARE_USEFUL_PANE);
+    expect(compactSidePanels(panelsWindow(1300, false))).toBe(false);
+    expect(compactSidePanels(panelsWindow(1300, true))).toBe(true);
+    expect(compactSidePanels(panelsWindow(1440, true))).toBe(false);
   });
 });
 

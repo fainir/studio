@@ -42,7 +42,7 @@ const ENTRY = [
   'takeComparePicks((p) => { window.__picks.push(p); return !window.__refuse; });',
   'window.share = (desc) => flushSync(() => shareCompareSelection(desc));',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: 'p_home', viewport: 1280, leftTab: 'pages', frameReady: true, runtime: { state: 'ready', url: window.__preview }, snapshot: { state: { manifest: {}, tokens: {} }, revision: 1, workspaceKey: 'w1', readOnly: null }, canvasAt: { opening: 'w1', url: window.__preview, path: '/' } }));",
-  'const App = () => { const shown = useStore(sizeCompareShown); return shown ? h(SizeCompare, { width: 360 }) : null; };',
+  'const App = () => { const shown = useStore(sizeCompareShown); return shown ? h(SizeCompare, { width: 520 }) : null; };',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { display: 'flex', height: '900px' } }, h(App))));",
   'window.set = (patch) => flushSync(() => useStore.setState(patch));',
   'window.get = (key) => useStore.getState()[key];',
@@ -249,12 +249,16 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     // Laid out at that width, so its own breakpoints apply, and told to show as visitors see it.
     for (const inside of await insides()) expect(inside.got).toEqual(['mode:preview']);
     expect((await insides()).map((i) => i.width)).toEqual([1280, 834, 390]);
-    // The names say each size and its width apart; the canvas's own size says so instead of offering itself.
+    // The names say each size and its width apart (read out as one name, "Desktop, 1280 px"); the size being edited
+    // says so instead of offering itself (#5875).
     expect(await page.locator('.size-compare-label').allInnerTexts()).toEqual([
-      expect.stringMatching(/^Desktop\s+1280\s*px\s+On the canvas$/),
-      expect.stringMatching(/^Tablet\s+834\s*px\s+Show on canvas$/),
-      expect.stringMatching(/^Phone\s+390\s*px\s+Show on canvas$/)
+      expect.stringMatching(/^Desktop\s*,?\s*1280\s*px\s+Editing$/),
+      expect.stringMatching(/^Tablet\s*,?\s*834\s*px\s+Show on canvas$/),
+      expect.stringMatching(/^Phone\s*,?\s*390\s*px\s+Show on canvas$/)
     ]);
+    // Wide enough for the grid: one scale for all three.
+    expect(await page.locator('[data-testid="size-compare"]').getAttribute('data-arrangement')).toBe('grid');
+    expect(new Set(shown.map((f) => f.transform)).size).toBe(1);
     // Out of reach of the keyboard and screen readers: the pane's own buttons are.
     for (const el of await page.locator('.size-compare iframe').all()) {
       expect(await el.getAttribute('tabindex')).toBe('-1');
@@ -425,17 +429,17 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect(await page.evaluate('window.get("viewport")')).toBe(834);
     // The same button says so now, and keeps focus, taking no click.
     const show = page.locator('.size-compare-card[data-size="tablet"] .size-compare-show');
-    expect(await show.innerText()).toBe('On the canvas');
+    expect(await show.innerText()).toBe('Editing');
     expect(await show.getAttribute('aria-disabled')).toBe('true');
     expect(await page.evaluate('document.activeElement?.className')).toContain('size-compare-show');
-    expect(await page.evaluate('document.activeElement?.textContent')).toBe('On the canvas');
+    expect(await page.evaluate('document.activeElement?.textContent')).toBe('Editing');
     // The sizes stay as they were: none is loaded again.
     expect(loads).toEqual(Array(3).fill('/'));
   });
 
   it('scrolls a short pane through its sizes, and a size’s page once it is in view, until that page is at its end', async () => {
     await open();
-    await page.evaluate("document.getElementById('root').firstElementChild.style.height = '360px'");
+    await page.evaluate("document.getElementById('root').firstElementChild.style.height = '260px'");
     const pane = "document.querySelector('.size-compare-body')";
     await poll(() => page.evaluate(`${pane}.scrollHeight > ${pane}.clientHeight + 1`)).toBe(true);
     const scrolled = () => page.evaluate(`${pane}.scrollTop`) as Promise<number>;
@@ -452,6 +456,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await poll(async () => (await insides())[0].got.filter((g) => g.startsWith('scrollBy')).length).toBe(2);
     // The desktop size, partly scrolled out of view at the top: the wheel up scrolls the pane back to it first.
     await page.evaluate(`${pane}.scrollTop = 60`);
+    expect(await scrolled()).toBe(60);
     const box = (await page.evaluate(
       '(() => { const r = document.querySelector(\'.size-compare-card[data-size="desktop"] .size-compare-page\').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 10 }; })()'
     )) as { x: number; y: number };
@@ -604,7 +609,10 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
       const at = await page.evaluate(
         `[...document.querySelectorAll('.size-compare-card[data-size="${size}"] .size-compare-selected')].map((e) => [e.style.left, e.style.top, e.style.width, e.style.height].map(parseFloat))`
       );
-      expect(at).toEqual([[10, 20, 200, 40].map((n) => expect.closeTo(n * scale, 3))]);
+      // In whole pixels, as the canvas draws it.
+      const left = Math.round(10 * scale);
+      const top = Math.round(20 * scale);
+      expect(at).toEqual([[left, top, Math.round(210 * scale) - left, Math.round(60 * scale) - top]]);
     }
     // Nothing selected: the outlines go.
     await share(null);
@@ -623,21 +631,26 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await poll(() => page.locator('.size-compare-selected').count()).toBe(3);
   });
 
-  it('marks the size the canvas shows as the one being edited: one at a time, none at a width of the author’s own or in Preview', async () => {
+  it('marks the size the canvas shows as the one being edited, one at a time, and as on the canvas in Preview; none at a width of the author’s own', async () => {
     await open();
     // The sizes marked, by their look and by what they tell assistive technology, each on its own.
     const active = () =>
       page.evaluate(
         `({ look: [...document.querySelectorAll('.size-compare-card.active')].map((c) => c.dataset.size), current: [...document.querySelectorAll('.size-compare-card[aria-current]')].map((c) => [c.dataset.size, c.getAttribute('aria-current')]) })`
       );
-    const marked = (size: string | null) => ({ look: size ? [size] : [], current: size ? [[size, 'true']] : [] });
+    const marked = (size: string | null, editing = true) => ({
+      look: size && editing ? [size] : [],
+      current: size ? [[size, 'true']] : []
+    });
     expect(await active()).toEqual(marked('desktop'));
     await set({ viewport: 390 });
     expect(await active()).toEqual(marked('phone'));
     await set({ viewport: 1000 });
     expect(await active()).toEqual(marked(null));
+    // Preview: the size on the canvas is still the current one, not one being edited.
     await set({ viewport: 834, mode: 'preview' });
-    expect(await active()).toEqual(marked(null));
+    expect(await active()).toEqual(marked('tablet', false));
+    expect(await page.locator('.size-compare-card[data-size="tablet"] .size-compare-show').innerText()).toBe('On the canvas');
     await set({ mode: 'edit' });
     expect(await active()).toEqual(marked('tablet'));
   });
@@ -646,11 +659,13 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await open();
     const [, tablet] = await frames();
     await emit('preview:load-failed', { url: '', frame: tablet.name });
-    await poll(() => page.locator('.size-compare-card[data-size="tablet"] [role="alert"]').count()).toBe(1);
-    expect(await page.locator('.size-compare-card[data-size="tablet"] [role="alert"]').innerText()).toMatch(/did not load/);
-    expect(await page.locator('.size-compare [role="alert"]').count()).toBe(1);
+    await poll(() => page.locator('.size-compare-card[data-size="tablet"] [role="status"]').count()).toBe(1);
+    expect(await page.locator('.size-compare-card[data-size="tablet"] [role="status"]').innerText()).toMatch(
+      /Tablet:\s*The page did not load/
+    );
+    expect(await page.locator('.size-compare [role="status"]').count()).toBe(1);
     // A failure of a frame that is no size's is not the pane's.
     await emit('preview:load-failed', { url: '', frame: 'canvas' });
-    expect(await page.locator('.size-compare [role="alert"]').count()).toBe(1);
+    expect(await page.locator('.size-compare [role="status"]').count()).toBe(1);
   });
 });
