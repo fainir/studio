@@ -45,6 +45,7 @@ import {
   type WordPressTerm
 } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
+import { LANGUAGE_SLUG, polylangActive, siteLanguages, type Languages } from './wordpress-languages';
 import { MENU_ITEM_META } from './wordpress-menus';
 import { EVENT_META_KEYS } from './wordpress-events';
 import type { SiteKeeping, WordPressRead } from './wxr';
@@ -73,7 +74,8 @@ const TABLES = {
   ],
   postmeta: ['meta_id', 'post_id', 'meta_key', 'meta_value'],
   terms: ['term_id', 'name', 'slug'],
-  term_taxonomy: ['term_taxonomy_id', 'term_id', 'taxonomy', 'parent'],
+  // A term's description is kept only for a Polylang translation group's (#6172): which item is each language's.
+  term_taxonomy: ['term_taxonomy_id', 'term_id', 'taxonomy', 'parent', 'description'],
   term_relationships: ['object_id', 'term_taxonomy_id'],
   // A user's display name and nicename (the slug their public archive's address spells): never their login, password,
   // email address or any other detail.
@@ -84,10 +86,17 @@ const TABLES = {
 /**
  * Options read only to rebuild what WordPress's code would, and never kept: the active theme, the category a post
  * filed under none is addressed by, the active plugins (whether an SEO plugin's primary category names an address),
- * WooCommerce's address for its products, and the rewrite rules WordPress compiled, which say where each custom post
- * type is addressed (#6154).
+ * WooCommerce's address for its products, the rewrite rules WordPress compiled, which say where each custom post
+ * type is addressed (#6154), and Polylang's settings (where a translation's address says its language, #6172).
  */
-const WORKING_OPTIONS = new Set(['stylesheet', 'default_category', 'active_plugins', 'woocommerce_permalinks', 'rewrite_rules']);
+const WORKING_OPTIONS = new Set([
+  'stylesheet',
+  'default_category',
+  'active_plugins',
+  'woocommerce_permalinks',
+  'rewrite_rules',
+  'polylang'
+]);
 
 /** The SEO plugins whose primary category a post's address names while they are active, by their folder, with the meta key each keeps it in. */
 const PRIMARY_CATEGORY_PLUGINS: ReadonlyArray<readonly [string, string]> = [
@@ -149,6 +158,12 @@ export const WORDPRESS_OPTIONS: ReadonlySet<string> = new Set([
   'upload_url_path'
 ]);
 
+/** What is read of a WordPress network's own tables (#6172): which plugins it activates for every site, and each site's network. */
+const NETWORK_TABLES = {
+  sitemeta: ['site_id', 'meta_key', 'meta_value'],
+  blogs: ['blog_id', 'site_id']
+} as const satisfies Record<string, readonly string[]>;
+
 /**
  * Kinds of item a WXR export never holds (revisions), or that hold people's private details or a site's settings rather
  * than content (orders, privacy requests, contact form messages, the Customizer's drafts): never kept.
@@ -206,6 +221,14 @@ class Kept {
   readonly meta = new Map<string, Array<[string, string, string]>>();
   readonly terms = new Map<string, { name: string; slug: string }>();
   readonly taxonomies = new Map<string, { termId: string; taxonomy: string; parent: string }>();
+  /** Each Polylang translation group's own record of its items (#6172), by its term taxonomy ID: PHP's serialized form. */
+  readonly translations = new Map<string, string>();
+  /**
+   * The plugins each WordPress network in the dump activates for all its sites (#6172), by the network's ID, and the
+   * network each site is in, by its blog ID: a network's dump has them, any other none.
+   */
+  readonly networkPlugins = new Map<string, string[]>();
+  readonly networkOf = new Map<string, string>();
   readonly relationships = new Map<string, string[]>();
   /** Each user's display name and nicename, by their ID. */
   readonly users = new Map<string, { name: string; slug: string }>();
@@ -250,12 +273,27 @@ class Kept {
       case 'terms':
         this.terms.set(idOf(values, 'term_id'), { name: text(values, 'name'), slug: trimmed(values, 'slug') });
         return;
-      case 'term_taxonomy':
+      case 'term_taxonomy': {
+        const taxonomy = trimmed(values, 'taxonomy');
         this.taxonomies.set(idOf(values, 'term_taxonomy_id'), {
           termId: idOf(values, 'term_id'),
-          taxonomy: trimmed(values, 'taxonomy'),
+          taxonomy,
           parent: idOf(values, 'parent')
         });
+        if (taxonomy === 'post_translations') this.translations.set(idOf(values, 'term_taxonomy_id'), text(values, 'description'));
+        return;
+      }
+      case 'sitemeta': {
+        if (text(values, 'meta_key') !== 'active_sitewide_plugins') return;
+        // Each plugin by its file, the key; when it was activated, the value.
+        const active = phpUnserialize(text(values, 'meta_value'));
+        // None, as PHP writes an empty list, is still the network's.
+        if (active && typeof active === 'object')
+          this.networkPlugins.set(idOf(values, 'site_id'), Array.isArray(active) ? [] : Object.keys(active));
+        return;
+      }
+      case 'blogs':
+        this.networkOf.set(idOf(values, 'blog_id'), idOf(values, 'site_id'));
         return;
       case 'term_relationships': {
         const id = idOf(values, 'object_id');
@@ -399,11 +437,12 @@ async function readSiteItems(open: () => DumpFiles, options: DumpSiteOptions): P
 /** readDumpSite's second read: the site, of the items its first kept. */
 async function readSiteRows(open: () => DumpFiles, { kept, any }: SiteItems, options: DumpSiteOptions): Promise<WordPressSite> {
   const { addresses, active, network } = options;
-  // A network's site shares the network's users, under its base prefix (#3710).
+  // A network's site shares the network's users, under its base prefix (#3710); of the network's own tables, only which
+  // plugins each network activates for all its sites, and which network each site is in, are read (#6172).
   await readFiles(open(), {
-    tables: TABLES,
+    tables: network ? { ...TABLES, ...NETWORK_TABLES } : TABLES,
     ...siteAt(options),
-    ...(network ? { named: { users: `${network.base}users` } } : {}),
+    ...(network ? { named: { users: `${network.base}users`, sitemeta: `${network.base}sitemeta`, blogs: `${network.base}blogs` } } : {}),
     onRow: (row) => kept.row(row)
   });
   if (kept.changed) throw new DumpError('it changed while it was being read.');
@@ -634,6 +673,49 @@ function assemble(
     shop && typeof shop === 'object' && !Array.isArray(shop) && typeof shop.product_base === 'string'
       ? shop.product_base.replace(/^\/+|\/+$/g, '')
       : '';
+  // Each item's language, by the slug of the language Polylang files it under (#6172); those filed under one whose slug
+  // can't name an address are `strange`.
+  const languageOf = new Map<string, string>();
+  const strange = new Set<string>();
+  for (const [id, filed] of kept.relationships)
+    for (const tt of filed) {
+      const t = filedAs.get(tt);
+      if (t?.taxonomy !== 'language' || languageOf.has(id)) continue;
+      if (LANGUAGE_SLUG.test(t.slug)) languageOf.set(id, t.slug);
+      else strange.add(id);
+    }
+  // The front page's translations, each the front page of its own language, as Polylang finds them: in the record its
+  // translation group keeps of its items, each one in that language; the front page alone when it has no group.
+  const frontId = option('show_on_front') === 'page' ? option('page_on_front') : '';
+  const fronts = new Map<string, string>();
+  if (POSITIVE_ID.test(frontId)) {
+    const group = (kept.relationships.get(frontId) ?? []).find((tt) => filedAs.get(tt)?.taxonomy === 'post_translations');
+    const record = group ? phpUnserialize(kept.translations.get(group) ?? '') : null;
+    const members = record && typeof record === 'object' && !Array.isArray(record) ? Object.entries(record) : [];
+    for (const [lang, member] of members) {
+      const id = typeof member === 'number' || typeof member === 'string' ? String(member).trim() : '';
+      if (languageOf.get(id) === lang && trimmed(posts.get(id) ?? {}, 'post_type') === 'page') fronts.set(id, lang);
+    }
+    const own = languageOf.get(frontId);
+    if (!members.length && own) fronts.set(frontId, own);
+  }
+  kept.translations.clear();
+  // The network the site is in: its own by its row in the network's sites, else the only one there is, else the first.
+  const siteNetwork = kept.networkOf.get(network?.id ?? '1') ?? (kept.networkPlugins.size === 1 ? [...kept.networkPlugins.keys()][0] : '1');
+  const translations = siteLanguages({
+    home,
+    structure: option('permalink_structure'),
+    option: option('polylang'),
+    // Active for the site itself, or for every site of its network.
+    active: polylangActive([...activePlugins, ...(kept.networkPlugins.get(siteNetwork) ?? [])]),
+    used: new Set(languageOf.values()),
+    strange: strange.size > 0,
+    slugs: terms.filter((t) => t.taxonomy === 'language').map((t) => t.slug),
+    languageOf: (id) => languageOf.get(id),
+    fronts
+  });
+  // An item whose address its language can't say, or an attachment under such an item, has none, never a guess.
+  const unsure = (id: string) => !!translations.note && (strange.has(id) || (!translations.languages && languageOf.has(id)));
   const links = new Permalinks(
     home,
     option('permalink_structure'),
@@ -647,7 +729,8 @@ function assemble(
         return t?.taxonomy === 'category' ? [t] : [];
       });
       return categoryPath(filed, metas.get(id) ?? NO_META, primaryKeys, categories, categoryParents, option('default_category'));
-    }
+    },
+    translations.languages
   );
 
   const items: WordPressItem[] = [];
@@ -679,7 +762,7 @@ function assemble(
       excerpt: text(p, 'post_excerpt'),
       // Its author by their user ID, which `authors` names and gives a slug: their login is never read.
       author: kept.users.has(author) ? author : '',
-      link: links.of(p),
+      link: unsure(id) || (type === 'attachment' && unsure(trimmed(p, 'post_parent'))) ? '' : links.of(p),
       ...(links.guessed.has(id) ? { guessed: links.guessed.get(id)! } : {}),
       terms: filed.length ? filed.map(({ taxonomy, slug, name }) => ({ taxonomy, slug, name })) : NO_TERMS,
       meta,
@@ -693,6 +776,7 @@ function assemble(
     home,
     ...(siteKey ? { siteKey } : {}),
     name: kept.options.get('blogname') ?? '',
+    ...(translations.note ? { readNote: translations.note } : {}),
     // As WordPress names it in an export: `de-DE`, or `en-US` when the site has chosen none.
     language: (language || 'en_US').replace(/_/g, '-'),
     items,
@@ -988,7 +1072,9 @@ class Permalinks {
     /** The page shown at the site's own address, when it shows one. */
     private readonly frontPage: string,
     /** The category path a post's address names for `%category%`. */
-    private readonly categoryOf: (id: string) => string
+    private readonly categoryOf: (id: string) => string,
+    /** The site's languages, when Polylang translates it (#6172): each translation's address says its language. */
+    private readonly languages?: Languages
   ) {
     this.structure = structure && !structure.startsWith('/') ? `/${structure}` : structure;
     const tag = this.structure.indexOf('%');
@@ -1037,10 +1123,15 @@ class Permalinks {
 
   of(p: Row): string {
     const type = trimmed(p, 'post_type');
-    if (type === 'page') return this.page(p, true);
+    if (type === 'page') return this.languages?.front(trimmed(p, 'ID'), this.uri(p)) ?? this.page(p, true);
     if (type === 'attachment') return this.attachment(p);
-    if (BUILT_IN_TYPES.has(type)) return this.post(p);
-    return this.custom(p, type);
+    if (BUILT_IN_TYPES.has(type)) return this.translated(p, this.post(p));
+    return this.translated(p, this.custom(p, type));
+  }
+
+  /** Address `link` of item `p` in its language, as Polylang's link filters give it. */
+  private translated(p: Row, link: string): string {
+    return this.languages ? this.languages.translate(trimmed(p, 'ID'), trimmed(p, 'post_type'), link) : link;
   }
 
   private post(p: Row): string {
@@ -1069,12 +1160,18 @@ class Permalinks {
   private page(p: Row, front: boolean): string {
     const id = trimmed(p, 'ID');
     if (front && this.frontPage && this.frontPage === id) return this.url('/');
-    if (!this.structure || !ADDRESSED.has(this.status(p))) return this.url(`?page_id=${id}`);
-    return this.trailing(this.url(`${this.root}${this.uri(p)}`));
+    if (!this.structure || !ADDRESSED.has(this.status(p))) return this.translated(p, this.url(`?page_id=${id}`));
+    return this.translated(p, this.trailing(this.url(`${this.root}${this.uri(p)}`)));
+  }
+
+  /** `get_attachment_link`, in its own language when it is attached to nothing: one attached to something is under its address. */
+  private attachment(p: Row): string {
+    const link = this.attachmentLink(p);
+    return POSITIVE_ID.test(trimmed(p, 'post_parent')) || !this.languages ? link : this.languages.attachment(trimmed(p, 'ID'), link);
   }
 
   /** `get_attachment_link`: under what it is attached to, or at the site's root when it is attached to nothing. */
-  private attachment(p: Row): string {
+  private attachmentLink(p: Row): string {
     const id = trimmed(p, 'ID');
     const plain = this.url(`/?attachment_id=${id}`);
     const parentId = trimmed(p, 'post_parent');
