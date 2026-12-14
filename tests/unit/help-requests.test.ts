@@ -11,7 +11,7 @@ import type { IpcMainInvokeEvent } from 'electron';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HELP_REF_MAX } from '@shared/help-docs/ref';
 import { searchHelp } from '@shared/help-docs/search';
-import { HELP_QUERY_MAX } from '@shared/help-docs/types';
+import { HELP_QUERY_MAX, type HelpSearchHit } from '@shared/help-docs/types';
 import { IpcPayloadError } from '@shared/ipc-contract';
 import { loadKeywordEngine } from '../../src/main/help/engine';
 import { createHelpRequests } from '../../src/main/help/requests';
@@ -96,6 +96,11 @@ describe('browsing and searching Help from the editor', () => {
     expect(answer).toEqual(found('wordpress'));
     expect(answer.status === 'ok' && answer.hits.length).toBeGreaterThan(1);
     await expect(help.search(ask('b', 'wordpress', { limit: 1 }))).resolves.toMatchObject({ hits: [{ rank: 1 }] });
+    await expect(help.search(ask('c', 'wordpress', { limit: 10 }))).resolves.toEqual(found('wordpress'));
+    // In the locale asked for: words only the Arabic article has.
+    const arabic = await help.search({ ...ask('d', 'ووردبريس'), locale: 'ar' });
+    expect(arabic).toEqual({ status: 'ok', hits: searchHelp(HELP_BUNDLE, { text: 'ووردبريس', locale: 'ar' }) });
+    expect(arabic).toMatchObject({ hits: [{ articleTitle: 'استيراد موقع ووردبريس' }] });
     expect(spawn).toHaveBeenCalledTimes(1);
     expect(after).not.toHaveBeenCalled();
     expect(admit).not.toHaveBeenCalled();
@@ -145,11 +150,14 @@ describe('a Help request that isn’t one', () => {
       () => help.search(ask('i'.repeat(101), secret)),
       () => help.search({ text: secret, locale: 'en' } as never),
       () => help.search({ ...ask('a', secret), locale: 'xx' as never }),
+      () => help.search({ ...ask('a', secret), text: 7 as never }),
       () => help.search(ask('a', '')),
       () => help.search(ask('a', ' \n ')),
       () => help.search(ask('a', secret.padEnd(HELP_QUERY_MAX + 1, '.'))),
       ...[0, 11, 1.5, -1, Number.NaN, Infinity, '3'].map((limit) => () => help.search(ask('a', secret, { limit }))),
-      () => help.cancelSearch(7 as never)
+      () => help.cancelSearch(7 as never),
+      () => help.cancelSearch(''),
+      () => help.cancelSearch('i'.repeat(101))
     ];
     for (const send of bad) {
       const refusal = await send().then(
@@ -192,6 +200,20 @@ describe('a search under way', () => {
     threads[0].release();
     await expect(later).resolves.toEqual(found('backup'));
     expect(threads).toHaveLength(1);
+  });
+
+  it('given up as its hits arrive, still answers cancelled', async () => {
+    let answer!: (hits: HelpSearchHit[]) => void;
+    const requests = createHelpRequests({
+      list: vi.fn(),
+      read: vi.fn(),
+      search: () => new Promise((resolve) => (answer = resolve))
+    });
+    const asked = requests.search(ask('a', 'wordpress'));
+    answer(searchHelp(HELP_BUNDLE, { text: 'wordpress', locale: 'en' }));
+    // Found, and given up before the answer has left.
+    expect(requests.cancelSearch('a')).toBe(true);
+    await expect(asked).resolves.toEqual({ status: 'cancelled' });
   });
 
   it('keeps its ID, and one asked while the line is full is told so', async () => {
@@ -245,7 +267,7 @@ describe('the app’s own Help', () => {
     expect(quit).toContain('help.stop();');
     for (const event of ['render-process-gone', 'did-navigate', 'closed']) {
       const at = main.search(
-        new RegExp(`self\\.(webContents\\.)?on\\('${event}', \\([^)]*\\) => \\{\\n[^]{0,2500}?helpRequests\\.releaseAll\\(\\);`)
+        new RegExp(`self\\.(webContents\\.)?on\\('${event}', \\([^)]*\\) => \\{\\n[^]{0,2500}?\\n    helpRequests\\.releaseAll\\(\\);`)
       );
       expect(at, event).toBeGreaterThan(0);
     }

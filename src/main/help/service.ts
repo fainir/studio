@@ -176,9 +176,7 @@ export function createHelpService(opts: HelpServiceOptions): HelpService {
     const opened = await openHelpContent(resources.dir, resources.appVersion, opts.readText);
     // Stopped while it was read: nothing is answered after that.
     if (stopped) throw stoppedError();
-    // Every article is written in English first: content without it is damaged, not empty.
-    if (opened.status !== 'ok' || !opened.value.content.locales.some((l) => l.locale === 'en'))
-      throw new HelpServiceError('unavailable', 'Help could not be read.');
+    if (opened.status !== 'ok') throw new HelpServiceError('unavailable', 'Help could not be read.');
     return opened.value.content;
   };
 

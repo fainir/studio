@@ -717,10 +717,14 @@ describe('failure', () => {
     ]) {
       install({ content });
       await unreadable();
+      // Nor a search with no match, from a thread that loads it.
+      const fresh = setup();
+      for (const [path, text] of installed({ content })) fresh.files.set(path, text);
+      await expect(fresh.service.search(q('wordpress'))).rejects.toMatchObject({ code: 'unavailable' });
     }
-    // Changed since it was built: not what the manifest names.
+    // Changed since it was built, to the same size: not what the manifest names.
     install();
-    files.set(FILE.content, files.get(FILE.content)!.replace('WordPress', 'WordPresss'));
+    files.set(FILE.content, files.get(FILE.content)!.replace('WordPress', 'WordPrezz'));
     await unreadable();
     install();
     await expect(service.read('importing.wordpress', 'en')).resolves.toMatchObject({ status: 'ok' });
