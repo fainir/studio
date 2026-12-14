@@ -673,10 +673,11 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ];
     const prompt = 'Choose the post types to import from export.xml.';
     await open(preview([], { postTypes: types, chooseTypes: true, problems: [prompt] }), 'post-import-types');
-    await page.getByRole('heading', { name: 'Choose the post types to import' }).waitFor();
+    await page.getByRole('heading', { name: 'Choose the post types to import', exact: true }).waitFor();
     // Neither the red alert nor the empty list of what it would import.
     expect(await page.getByRole('alert').count()).toBe(0);
     expect(await page.getByTestId('post-import-problems').count()).toBe(0);
+    expect(await page.locator('.import-review-icon-blocked').count()).toBe(0);
     expect(await page.getByText(/can’t be imported/).count()).toBe(0);
     expect(await page.getByText(/it would import$/).count()).toBe(0);
     expect(await page.getByText('Tick the post types to bring in as posts, then update the review.').count()).toBe(1);
@@ -710,6 +711,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     );
     await page.getByRole('heading', { name: 'These posts can’t be imported' }).waitFor();
     expect(await page.getByRole('alert').count()).toBe(1);
+    expect(await page.getByTestId('post-import-problems').textContent()).toContain('holds records rather than articles');
+    expect(await page.locator('.import-review-icon-blocked').count()).toBe(1);
   });
 
   it('issue 3879: offers the posts’ custom fields unticked, and reads the export again with those ticked', async () => {

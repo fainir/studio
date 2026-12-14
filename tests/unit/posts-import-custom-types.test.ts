@@ -264,6 +264,25 @@ describe('custom post types in a WordPress export (#2132)', () => {
     expect(listed.posts.map((p) => p.title)).toEqual(['River bridge', 'Old tower']);
     // The same page with no such setting is a page of its own to bring.
     expect((await read([])).posts).toEqual([]);
+    // Posts all in the trash, or another type all in the trash, leave the one type with something to bring as the one
+    // there is.
+    const binned = await readWordPress(
+      wxr([
+        ...EXPORT.filter((i) => !/post_type><!\[CDATA\[(post|tribe_events)\]/.test(i)),
+        entry(40, 'post', 'Old news', 'old-news', 'https://old.example/old-news/', '', 'trash'),
+        entry(41, 'tribe_events', 'Gone fair', 'gone-fair', 'https://old.example/event/gone-fair/', '', 'trash')
+      ]),
+      {},
+      undefined,
+      undefined,
+      true
+    );
+    expect(binned.posts.map((p) => p.title)).toEqual(['River bridge', 'Old tower']);
+    expect(binned.postTypes).toEqual([
+      { type: 'post', count: 0, chosen: false },
+      { type: 'jetpack-portfolio', count: 2, chosen: true },
+      { type: 'tribe_events', count: 0, chosen: false }
+    ]);
     const several = await readWordPress(wxr(EXPORT.filter((i) => !/post_type><!\[CDATA\[post\]/.test(i))), {});
     expect(several.posts).toEqual([]);
     // Nothing chosen: the review says to choose.
