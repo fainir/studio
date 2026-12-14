@@ -28,17 +28,29 @@ export function checkExample(state: ProjectState, ex: PageExample, focused = fal
   return issues;
 }
 
+// Locale-independent, so retrieval is the same on every machine; ICU still splits unspaced scripts ("请添加公司简介").
+const segmenter = new Intl.Segmenter('en', { granularity: 'word' });
+/** What ends a clause: sentence terminators in any script ("।", "。"), clause punctuation, and a blank line. */
+const CLAUSE = /[\p{Sentence_Terminal},;:()\u3001\uFF0C\uFF1A\uFF1B]|\n\s*\n/u;
+const BOUNDARY = '|';
+
 /**
- * A request's or keyword's words, in order, compatibility-normalised and lower-cased, with any language's letters and
- * digits kept (a word's combining marks with it) and the punctuation between clauses kept as its own entry, so a phrase
- * never spans two ("Floor. Plan the rooms"). Every other character separates words, so "case-study" is two.
+ * A request's or keyword's words, in order: compatibility-normalised and case-folded ("STRASSE" is "straße"), split
+ * into any language's words, with a boundary between clauses so a phrase never spans two ("Floor. Plan the rooms").
  */
-const wordSeq = (text: string) =>
-  text
-    .normalize('NFKC')
-    .toLowerCase()
-    .match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*|[.;:!?,()\u3001\u3002\uFF01\uFF0C\uFF1A\uFF1B\uFF1F]/gu) ?? [];
-const isWord = (w: string) => /^[\p{L}\p{N}]/u.test(w);
+function wordSeq(text: string): string[] {
+  const out: string[] = [];
+  let gap = '';
+  for (const s of segmenter.segment(text.normalize('NFKC').toUpperCase().toLowerCase())) {
+    if (!s.isWordLike) gap += s.segment;
+    else {
+      if (out.length && CLAUSE.test(gap)) out.push(BOUNDARY);
+      out.push(s.segment);
+      gap = '';
+    }
+  }
+  return out;
+}
 
 /**
  * A word with a plain plural's ending folded ("plans", "floorplans", "studies" as "study"), so either form of a keyword
@@ -48,36 +60,50 @@ const isWord = (w: string) => /^[\p{L}\p{N}]/u.test(w);
 const fold = (w: string) =>
   w.length <= 4 || !w.endsWith('s') || w.endsWith('ss') ? w : w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.slice(0, -1);
 
-/** What a request can match: its folded words in order (for phrases), and each folded word and pair of adjacent words joined ("floor plans" as "floorplan"). */
-function requestForms(request: string) {
-  const seq = wordSeq(request).map(fold);
-  const forms = new Set(seq.filter(isWord));
-  seq.forEach((w, i) => {
-    if (isWord(w) && i + 1 < seq.length && isWord(seq[i + 1])) forms.add(fold(w + seq[i + 1]));
-  });
-  return { seq, forms };
+const keywordWords = new Map<string, string[]>();
+function keywordSeq(keyword: string): string[] {
+  let seq = keywordWords.get(keyword);
+  if (!seq) keywordWords.set(keyword, (seq = wordSeq(keyword).filter((w) => w !== BOUNDARY)));
+  return seq;
 }
 
+type RequestWords = { exact: string[]; folded: string[] };
+const requestWords = (request: string): RequestWords => {
+  const exact = wordSeq(request);
+  return { exact, folded: exact.map(fold) };
+};
+
+/** A keyword's words are in the request: adjacent and in order within a clause, or, for a phrase, joined into one word. */
+const uses = (seq: string[], want: string[]) =>
+  want.length === 1 ? seq.includes(want[0]) : hasPhrase(seq, want) || seq.includes(want.join(''));
+
 /**
- * How well a request matches an example's keywords: each distinct keyword it uses counts its number of words, so a
- * supplied phrase ("floor plan", "étude de cas") outranks one of its words alone and never scores for part of
- * itself. A phrase matches its words adjacent and in order within a clause, or joined into one ("floorplans"); a
- * one-word keyword matches a word, or two adjacent words that join into it ("home page" for "homepage").
+ * How well a request matches an example's keywords: each distinct keyword it uses counts its number of words (`score`),
+ * so a supplied phrase ("floor plan", "étude de cas") outranks one of its words alone and never scores for part of
+ * itself; `exact` counts those matched as written rather than through a plural, to break ties. A phrase also matches
+ * its words joined into one ("floorplans"). Keywords that are one in another form ("floor plan", "floorplan") count once.
  */
-export function keywordScore(keywords: readonly string[], request: string | ReturnType<typeof requestForms>): number {
-  const { seq, forms } = typeof request === 'string' ? requestForms(request) : request;
-  const seen = new Set<string>();
-  let score = 0;
+export function keywordMatch(keywords: readonly string[], request: string | RequestWords) {
+  const { exact, folded } = typeof request === 'string' ? requestWords(request) : request;
+  const best = new Map<string, { score: number; exact: number }>();
   for (const keyword of keywords) {
-    const want = wordSeq(keyword).filter(isWord).map(fold);
-    // "floor plan" and "floorplan" are one keyword.
-    const joined = fold(want.join(''));
-    if (!want.length || seen.has(joined)) continue;
-    seen.add(joined);
-    if (forms.has(joined) || (want.length > 1 && hasPhrase(seq, want))) score += want.length;
+    const want = keywordSeq(keyword);
+    if (!want.length) continue;
+    const key = want.map(fold).join('');
+    const n = want.length;
+    const hit = uses(exact, want) ? { score: n, exact: n } : uses(folded, want.map(fold)) ? { score: n, exact: 0 } : undefined;
+    const had = best.get(key);
+    if (hit && (!had || hit.score > had.score || (hit.score === had.score && hit.exact > had.exact))) best.set(key, hit);
   }
-  return score;
+  const total = { score: 0, exact: 0 };
+  for (const m of best.values()) {
+    total.score += m.score;
+    total.exact += m.exact;
+  }
+  return total;
 }
+
+export const keywordScore = (keywords: readonly string[], request: string) => keywordMatch(keywords, request).score;
 
 /** A theme can illustrate a block too. Use it only with a real host section offered by this run, and
  * show the complete section call (the model must never copy the block as a top-level section). */
@@ -104,11 +130,11 @@ export function retrieveExamples(
   offerShop = true,
   blocks = false
 ): PageExample[] {
-  const asked = requestForms(request);
+  const asked = requestWords(request);
   return (siteTheme(state).aiProfile.examples ?? [])
-    .map((ex, order) => ({ ex, order, score: keywordScore(ex.keywords, asked) }))
+    .map((ex, order) => ({ ex, order, ...keywordMatch(ex.keywords, asked) }))
     .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score || a.order - b.order)
+    .sort((a, b) => b.score - a.score || b.exact - a.exact || a.order - b.order)
     .flatMap((x) => placeExample(state, x.ex, focused, offerShop, blocks))
     .filter((x, i, all) => all.findIndex((y) => y.componentId === x.componentId) === i)
     .slice(0, limit);

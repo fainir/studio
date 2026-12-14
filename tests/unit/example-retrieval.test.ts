@@ -28,8 +28,11 @@ describe('keywordScore', () => {
   it('matches joined and plural forms either way', () => {
     for (const ask of ['floor plans', 'compare floor plans', 'compare floorplans', 'a floorplan', 'Floor-plans please'])
       expect(keywordScore(['floor plan'], ask), ask).toBe(2);
-    expect(keywordScore(['floorplan'], 'compare floor plans')).toBe(1);
-    expect(keywordScore(['homepage'], 'a new home page')).toBe(1);
+    expect(keywordScore(['latest news'], 'latest new products')).toBe(0);
+    // A one-word keyword never matches two request words joined: the author lists the split form when it means it.
+    expect(keywordScore(['floorplan'], 'compare floor plans')).toBe(0);
+    expect(keywordScore(['online'], 'Move the link on line 2')).toBe(0);
+    expect(keywordScore(['homepage', 'home page'], 'a new home page')).toBe(2);
     expect(keywordScore(['plans'], 'one plan')).toBe(1);
     // Short words and -ss endings keep their s.
     expect(keywordScore(['new'], 'latest news')).toBe(0);
@@ -45,12 +48,27 @@ describe('keywordScore', () => {
     expect(keywordScore(['café'], 'notre café')).toBe(1);
     expect(keywordScore(['café'], 'notre cafe')).toBe(0);
     expect(keywordScore(['grundriss'], 'Zeige den Grundriss')).toBe(1);
+    expect(keywordScore(['straße'], 'ZUR STRASSE')).toBe(1);
+    // Unspaced scripts are split into words too.
+    expect(keywordScore(['公司简介'], '请添加公司简介')).toBeGreaterThan(0);
+    expect(keywordScore(['公司简介'], '请添加公司')).toBe(0);
+    expect(keywordScore(['मंज़िल योजना'], 'मंज़िल योजना दिखाएँ')).toBe(2);
+  });
+
+  it('never matches a phrase across a sentence or paragraph', () => {
+    expect(keywordScore(['मंज़िल योजना'], 'मंज़िल। योजना')).toBe(0);
+    expect(keywordScore(['floor plan'], 'A new floor\n\nplan the rooms')).toBe(0);
+    expect(keywordScore(['floor plan'], 'A new floor\nplan')).toBe(2);
   });
 
   it('counts each keyword once, whatever form the author listed', () => {
     expect(keywordScore(['plan', 'plans', 'Plan'], 'three plans')).toBe(1);
     expect(keywordScore(['floor plan', 'floorplan', 'plan'], 'compare floor plans')).toBe(3);
     expect(keywordScore(['', '  ', '!'], 'anything')).toBe(0);
+    // Whichever order the aliases come in, the one the request uses counts.
+    expect(keywordScore(['ataglance', 'at a glance'], 'at a glance')).toBe(3);
+    expect(keywordScore(['at a glance', 'ataglance'], 'at a glance')).toBe(3);
+    expect(keywordScore(['ataglance', 'at a glance'], 'an ataglance view')).toBe(3);
   });
 });
 
@@ -80,6 +98,12 @@ describe('retrieveExamples with supplied phrases', () => {
     expect(ids('Redo the floor. Plan the rooms')).toEqual(['generic']);
     // The result budget still holds.
     expect(ids('Show the floor plan', 1)).toEqual(['phrase']);
+  });
+
+  it('puts a keyword the request uses as written ahead of one it uses through a plural', () => {
+    fixture([0, 'folded', ['plan']], [1, 'exact', ['plans']]);
+    expect(retrieveExamples(state, 'three plans', 3).map((e) => e.id)).toEqual(['exact', 'folded']);
+    expect(retrieveExamples(state, 'one plan', 3).map((e) => e.id)).toEqual(['folded', 'exact']);
   });
 
   it('keeps one result per component, in deterministic order', () => {
