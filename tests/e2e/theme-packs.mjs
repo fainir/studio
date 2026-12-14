@@ -67,16 +67,31 @@ const frame = await createProject(win, { name: 'Pack Studio', parentDir: join(WO
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const panel = win.locator('.side-panel-view:not([hidden])');
 
-step('Insert shows pack thumbnails and sketches for sections that start empty');
+step('Insert draws every section from its pack thumbnail, with the pictures still to be added drawn in');
 await win.getByRole('button', { name: 'Insert', exact: true }).click();
 const tiles = panel.locator('.insert-group[data-kind="section"] .insert-tile.section[data-key^="s:"]');
-const shots = tiles.locator('img.insert-shot');
-const sketches = tiles.filter({ has: win.locator('.sparse .sketch') });
-const empty = ['Carousel', 'Embed', 'Gallery', 'Map', 'Screenshot hero', 'Section', 'Split hero', 'Split layout', 'Video'];
+const shots = tiles.locator('[data-thumb="ready"] img.sp-img');
+// Media and layout sections start with nothing in them: their pictures (a grid, slides, a player, empty slots) are
+// drawn under the heading their thumbnail shows. Heroes that start empty keep their own capture, with its empty
+// picture drawn over.
+const composed = tiles.filter({ has: win.locator('[data-media]') });
+const expected = ['Audio player', 'Carousel', 'Embed', 'Gallery', 'Map', 'Page list', 'Section', 'Split layout', 'Video'];
 await eventually(async () => {
   assert.ok((await tiles.count()) >= 18, 'the section catalogue is shown');
-  assert.deepEqual((await sketches.locator('strong').allTextContents()).sort(), empty, 'sections that start empty use sketches');
-  assert.equal(await shots.count(), (await tiles.count()) - empty.length, 'every other section, including Featured post, has a thumbnail');
+  assert.equal(await tiles.locator('[data-thumb="ready"]').count(), await tiles.count(), 'every section is drawn from its thumbnail');
+  const names = (await composed.locator('.insert-label strong').allTextContents()).sort();
+  assert.deepEqual(
+    names,
+    expected.filter((n) => names.includes(n)),
+    'only media and layout sections are composed'
+  );
+  for (const n of ['Carousel', 'Gallery', 'Video']) assert.ok(names.includes(n), `${n} draws the pictures it awaits`);
+  for (const n of ['Screenshot hero', 'Split hero'])
+    assert.equal(
+      await tiles.filter({ hasText: n }).first().locator('.sp-hole').count(),
+      1,
+      `${n} draws its empty picture over its capture`
+    );
 }, 15000);
 await eventually(async () =>
   assert.ok(
@@ -84,11 +99,10 @@ await eventually(async () =>
     'each thumbnail is a decoded WebP image'
   )
 );
-assert.equal(
-  new Set(await shots.evaluateAll((imgs) => imgs.map((i) => i.src))).size,
-  await shots.count(),
-  'each section has its own thumbnail'
-);
+// A compact block drawn with no heading shows no capture of its own; every other section shows its own.
+const own = (await tiles.evaluateAll((ts) => ts.map((t) => t.querySelector('img.sp-img')?.src))).filter(Boolean);
+assert.ok(own.length >= (await tiles.count()) - 2, 'nearly every section shows its capture');
+assert.equal(new Set(own).size, own.length, 'each section has its own thumbnail');
 await panel
   .locator('.insert-group[data-kind="section"]')
   .first()

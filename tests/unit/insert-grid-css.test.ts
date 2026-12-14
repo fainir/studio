@@ -40,7 +40,7 @@ describe('Insert panel section tiles', () => {
   it('runs the artwork to the card’s top and side edges, with no frame of its own inside the card', () => {
     expect(css).toMatch(/^\s*\.insert-tile\.section \{\s*padding: 0 0 8px;\s*\}/m);
     expect(css).toMatch(
-      /^\s*\.insert-tile\.section :is\(\.insert-shot, \.sketch\) \{\s*border-radius: var\(--r-md\) var\(--r-md\) 0 0;\s*box-shadow: none;\s*\}/m
+      /^\s*\.insert-tile\.section :is\(\.insert-shot, \.sketch, \.sp\) \{\s*border-radius: var\(--r-md\) var\(--r-md\) 0 0;\s*box-shadow: none;\s*\}/m
     );
   });
 });

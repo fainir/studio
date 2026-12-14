@@ -45,6 +45,7 @@ import { childLists, placesOf } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
 import { catalogueComponent, CATEGORY_LABELS } from '@catalogue/index';
 import type { PackTree } from '@catalogue/content';
+import type { ComponentPreviews } from '@catalogue/pack';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { useEditorDirection } from '../lib/i18n';
@@ -108,7 +109,7 @@ import { narrowLayout } from '../lib/layout';
 import { afterOverlaysClose, gridKeys, openMenus, useGridTabStops, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { pageShowing, partName } from '@shared/page-shell';
-import { usePackPreview, usePreviewExtent } from '../components/PackPreview';
+import { SectionPicture, type SectionPart } from '../components/SectionPicture';
 import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
 import { useSavedLibrary } from '../lib/use-saved-library';
 import { axesOf } from '@shared/variants';
@@ -492,6 +493,8 @@ interface Item {
   saved?: SavedComponent;
   /** One of an installed theme's patterns (ready-filled sections), inserted with pattern.insert. */
   pattern?: { packId: string; id: string };
+  /** A pattern without a thumbnail of its own: the thumbnails of the sections it places, top to bottom. */
+  stack?: SectionPart[];
   /** A theme's section or block: the theme it comes from (#3797), `own` for the site's. */
   theme?: { id: string; name: string; own: boolean };
 }
@@ -1085,32 +1088,6 @@ function LineText({ line, row }: { line: Line; row?: boolean }) {
   );
 }
 
-/** Artwork that is all but blank (an empty Section) shows its layout sketch instead. */
-const SPARSE = 0.05;
-/**
- * Sections that are inserted without their media, so their artwork shows little more than a heading. The larger
- * preview adds their layout sketch in a corner, so both the theme's look and the section's shape are visible. A
- * measured threshold cannot pick them out: Statistics' useful artwork reaches no further down than Gallery's heading.
- */
-const STARTS_EMPTY = new Set([
-  'media.gallery',
-  'media.carousel',
-  'media.video',
-  'block.video',
-  'media.map',
-  'block.map',
-  'media.embed',
-  'block.embed'
-]);
-
-/**
- * The media-led heroes, which come in with an empty picture too: at tile size that is a blank half with a faint glyph,
- * so their tile shows their sketch, where the copy and the picture go, and their larger preview adds it in a corner.
- * Listed with their Variants (`compared`), their artwork stays: there the look is what tells one option from another.
- */
-const MEDIA_LED = new Set(['hero.split', 'hero.screenshot']);
-const sketchedFirst = (id: string | undefined, compared = false) => !!id && (STARTS_EMPTY.has(id) || (!compared && MEDIA_LED.has(id)));
-
 /**
  * The component a pattern's tile draws: its first root component, or, when that is a plain section wrapping exactly one
  * component (as Newsletter sign-up's does), the component inside, since the empty section says nothing about what it adds.
@@ -1132,6 +1109,31 @@ export function patternShownComponent(tree: PackTree): string | undefined {
   return first.componentId;
 }
 
+/** Containers a pattern's sections can sit in, which picture as what they hold. */
+const PATTERN_CONTAINERS = new Set(['layout.section', 'layout.split']);
+/**
+ * The sections a pattern places, top to bottom, each with its thumbnail in the options the pattern gives it (a muted
+ * band, an inverse one), looking through a plain container to what it holds. A section with no thumbnail is left out.
+ */
+export function patternStack(pack: { id: string; previews?: Record<string, ComponentPreviews> }, tree: PackTree): SectionPart[] {
+  const out: SectionPart[] = [];
+  const visit = (id: string) => {
+    const n = tree.nodes[id];
+    if (!n || n.kind !== 'instance') return;
+    const inner = PATTERN_CONTAINERS.has(n.componentId) ? Object.values(n.slots ?? {}).flat() : [];
+    if (inner.length) return inner.forEach(visit);
+    const shots = pack.previews?.[n.componentId];
+    if (!shots) return;
+    const options = Object.fromEntries(Object.entries(n.variants ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string'));
+    const chosen = Object.entries(options)
+      .map(([axis, option]) => shots.variants?.[axis]?.[option])
+      .find(Boolean);
+    out.push({ ref: { pack: pack.id, file: chosen ?? shots.default }, componentId: n.componentId, options });
+  };
+  tree.rootIds.forEach(visit);
+  return out;
+}
+
 function ItemIcon({ it }: { it: Item }) {
   return (
     <span className="ico">
@@ -1140,31 +1142,13 @@ function ItemIcon({ it }: { it: Item }) {
   );
 }
 
-/**
- * A section's thumbnail from its theme pack, or a sketch of its layout while that loads, when there is none, or when
- * the thumbnail is almost all empty background.
- */
-function SectionThumb({ it, compared }: { it: Item; compared?: boolean }) {
-  const url = usePackPreview(it.preview?.pack, it.preview?.file);
-  const [broken, setBroken] = useState<string | null>(null);
-  const shot = url && url !== broken ? url : null;
-  const extent = usePreviewExtent(it.preview?.pack, it.preview?.file, shot);
-  // A section inserted without its media shows little more than its heading at this size, so its layout says more.
-  if (shot && sketchedFirst(it.spec.componentId, compared))
-    return (
-      <span className="sparse">
-        <SectionSketch id={it.spec.componentId} />
-      </span>
-    );
-  if (shot && extent >= SPARSE) return <img className="insert-shot" src={shot} alt="" draggable={false} onError={() => setBroken(shot)} />;
-  // Marked when the sketch is chosen over loaded artwork, rather than standing in while it loads.
-  return shot ? (
-    <span className="sparse">
-      <SectionSketch id={it.spec.componentId} />
-    </span>
-  ) : (
-    <SectionSketch id={it.spec.componentId} />
-  );
+/** The sections a tile pictures: its own thumbnail, or for a pattern without one, each of the sections it places. */
+const partsOf = (it: Item): SectionPart[] =>
+  it.stack ?? (it.preview && it.spec.componentId ? [{ ref: it.preview, componentId: it.spec.componentId, options: it.spec.variants }] : []);
+
+/** A section's picture at tile or search-result size, its layout sketch standing in until (or unless) it can be drawn. */
+function SectionThumb({ it, size = 'tile' }: { it: Item; size?: 'tile' | 'thumb' }) {
+  return <SectionPicture parts={partsOf(it)} size={size} fallback={<SectionSketch id={it.spec.componentId} />} />;
 }
 
 /**
@@ -1195,19 +1179,8 @@ function InsertPeek({
   onLeave: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [top, setTop] = useState<number | null>(null);
-  const url = usePackPreview(it.preview?.pack, it.preview?.file);
-  const [broken, setBroken] = useState<string | null>(null);
-  // A short section gets a tighter frame: its figures or logos, not the empty background below them. One that is
-  // nearly all background shows its layout sketch, as its tile does.
-  const extent = usePreviewExtent(it.preview?.pack, it.preview?.file, url && url !== broken ? url : null);
-  const shot = url && url !== broken && extent >= SPARSE ? url : null;
-  const frame = extent < 0.75 ? Math.max(100, Math.round(200 * extent) + 16) : 200;
-  // Level with the top of its tile, kept inside the window.
-  useLayoutEffect(() => {
-    const h = ref.current?.offsetHeight ?? 0;
-    setTop(Math.round(Math.max(panel.top + 8, Math.min(anchor.top - 8, Math.min(window.innerHeight, panel.bottom) - h - 8))));
-  }, [anchor.top, panel.top, panel.bottom, it.key, frame, !!shot, placement]);
+  // Level with the top of its tile, kept inside the window as its picture arrives.
+  const top = usePeekTop(ref, anchor, panel);
   const left = peekLeft(panel, useEditorDirection() === 'rtl');
   return createPortal(
     <div
@@ -1219,22 +1192,17 @@ function InsertPeek({
       onMouseLeave={onLeave}
     >
       <span className="insert-peek-shot">
-        {shot ? (
-          <>
-            <img className="insert-shot" src={shot} alt="" draggable={false} style={{ height: frame }} onError={() => setBroken(shot)} />
-            {sketchedFirst(it.spec.componentId) && (
-              <span className="insert-peek-inset">
-                <SectionSketch id={it.spec.componentId} />
-                <span>Layout</span>
-              </span>
-            )}
-          </>
-        ) : (
-          <>
-            <SectionSketch id={it.spec.componentId} />
-            <span className="insert-peek-note">Layout sketch</span>
-          </>
-        )}
+        <SectionPicture
+          key={it.key}
+          parts={partsOf(it)}
+          size="peek"
+          fallback={
+            <>
+              <SectionSketch id={it.spec.componentId} />
+              <span className="insert-peek-note">Layout sketch</span>
+            </>
+          }
+        />
       </span>
       <span className="insert-peek-name">
         <strong>{it.name}</strong>
@@ -1442,6 +1410,16 @@ export function InsertPanel() {
   // The section shown larger beside the panel, and the tile or result it is for.
   const [peek, setPeek] = useState<{ key: string; rect: DOMRect } | null>(null);
   const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** A section tile waiting to take over the open preview once the pointer rests on it, and since when. */
+  const switching = useRef<{ key: string; go: () => void; since: number } | null>(null);
+  /** Following the pointer across the gap from a tile to its open preview: the listener, so it can be stopped. */
+  const travelling = useRef<((e: MouseEvent) => void) | null>(null);
+  useEffect(
+    () => () => {
+      if (travelling.current) window.removeEventListener('mousemove', travelling.current);
+    },
+    []
+  );
   // The item whose preview Escape put away: it stays away until the highlight, focus or pointer moves to another.
   const dismissed = useRef<string | null>(null);
   // The pointer, or focus, is on the confirmation (its Undo): it stays up until both have left.
@@ -1705,7 +1683,7 @@ export function InsertPanel() {
           group: o.own ? PATTERNS : `${PATTERNS} from ${o.pack.name}`,
           spec: { componentId: shown },
           pattern: { packId: o.pack.id, id: p.id },
-          ...(p.preview ? { preview: { pack: o.pack.id, file: p.preview } } : {})
+          ...(p.preview ? { preview: { pack: o.pack.id, file: p.preview } } : { stack: patternStack(o.pack, p.tree) })
         };
       })
     );
@@ -2094,9 +2072,14 @@ export function InsertPanel() {
   };
   // Long enough to cross from the tile onto the preview, which keeps it open (and the strip on its tile) while the
   // pointer is on it.
+  const stopTravel = () => {
+    if (travelling.current) window.removeEventListener('mousemove', travelling.current);
+    travelling.current = null;
+  };
   const hidePeek = (key?: string, wait = 200) => {
     clearTimeout(peekTimer.current);
     peekTimer.current = setTimeout(() => {
+      stopTravel();
       setPointed(null);
       // Searching, the preview belongs to the highlighted result, which the field still has.
       if (document.activeElement === searchRef.current && searchRef.current?.value.trim()) return;
@@ -2113,7 +2096,26 @@ export function InsertPanel() {
       else setPeek((p) => (key === undefined || p?.key === key ? null : p));
     }, wait);
   };
-  const keepPeek = () => clearTimeout(peekTimer.current);
+  // Leaving a tile toward its preview, the preview waits as long as the pointer keeps moving that way, however slowly it
+  // crosses the panel's edge and the gap (up to a few seconds); moving any other way, the usual wait runs out.
+  const followTravel = (key: string | undefined, rtl: boolean) => {
+    stopTravel();
+    const until = performance.now() + 3000;
+    const onMove = (e: MouseEvent) => {
+      if (performance.now() > until) return stopTravel();
+      // A step toward the preview pushes its close back; a step with no sideways movement (a diagonal path sends some)
+      // or a small wobble keeps following; only a clear step back toward the panel lets the usual wait run out.
+      const away = rtl ? e.movementX > 2 : e.movementX < -2;
+      if (away) stopTravel();
+      else if (rtl ? e.movementX < 0 : e.movementX > 0) hidePeek(key, 500);
+    };
+    travelling.current = onMove;
+    window.addEventListener('mousemove', onMove);
+  };
+  const keepPeek = () => {
+    stopTravel();
+    clearTimeout(peekTimer.current);
+  };
   // The strip above the list follows the tile under the pointer or the keyboard, so it always says where
   // the thing you are about to add will go.
   const onBodyFocus = (e: React.FocusEvent<HTMLElement>) => {
@@ -2177,22 +2179,33 @@ export function InsertPanel() {
     // A remembered tile further down the group must end up on screen too.
     if (cell) setTimeout(() => cell.scrollIntoView({ block: 'nearest' }), smooth ? 350 : 0);
   };
-  // With a preview open, a section tile crossed on the way to it takes a moment to replace it, so the pointer can
-  // reach the preview it opened.
+  // With a preview open, a section tile crossed on the way to it replaces it only once the pointer rests there: every
+  // move over the tile starts the wait again, so a pointer crossing the next column (Gallery's preview is past
+  // Carousel) reaches the preview it opened however slowly it travels.
+  // A pointer that keeps moving over the tile, other than toward the preview, still takes it over within half a second.
+  const switchAfterRest = (key: string, el: HTMLElement) => {
+    clearTimeout(peekTimer.current);
+    const go = () => {
+      switching.current = null;
+      if (!el.isConnected) return;
+      setPointed(key);
+      setPeek({ key, rect: el.getBoundingClientRect() });
+    };
+    switching.current = { key, go, since: performance.now() };
+    peekTimer.current = setTimeout(go, 140);
+  };
   const hover = (key: string, section = false) => ({
     onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
+      stopTravel();
       // A tile being dragged to the canvas crosses others on its way: they open nothing.
       if (document.documentElement.classList.contains('insert-dragging')) return;
       const el = e.currentTarget;
       if (dismissed.current !== key) dismissed.current = null;
       if (dismissed.current === key) return setPointed(key);
+      if (section && peek && peek.key !== key) return switchAfterRest(key, el);
       if (section && peek) {
         clearTimeout(peekTimer.current);
-        peekTimer.current = setTimeout(() => {
-          if (!el.isConnected) return;
-          setPointed(key);
-          setPeek({ key, rect: el.getBoundingClientRect() });
-        }, 140);
+        setPointed(key);
         return;
       }
       if (!section) {
@@ -2202,10 +2215,28 @@ export function InsertPanel() {
       setPointed(key);
       if (section) showPeek(key, el, 320);
     },
+    onMouseMove: (e: React.MouseEvent<HTMLElement>) => {
+      const wait = switching.current;
+      if (section && wait?.key === key) {
+        // Still travelling toward the open preview, however slowly, it waits; moving any other way, it takes over
+        // within half a second.
+        const toward = e.currentTarget.matches(':dir(rtl)') ? e.movementX < 0 : e.movementX > 0;
+        clearTimeout(peekTimer.current);
+        peekTimer.current = setTimeout(wait.go, toward ? 140 : Math.max(0, Math.min(140, wait.since + 500 - performance.now())));
+        if (toward) wait.since = performance.now();
+      }
+    },
     onMouseLeave: (e: React.MouseEvent<HTMLElement>) => {
+      // Left before taking the preview over: the preview still open is the one that closes, unless the pointer is on
+      // its way to it.
+      const crossing = switching.current?.key === key;
+      if (crossing) switching.current = null;
       // Heading toward the preview beside the panel gets time to cross the gap.
-      if (section) hidePeek(key, leftTowardPeek(e) ? 500 : 200);
-      else setPointed((p) => (p === key ? null : p));
+      if (section) {
+        const toward = leftTowardPeek(e);
+        hidePeek(crossing ? peek?.key : key, toward ? 500 : 200);
+        if (toward) followTravel(crossing ? peek?.key : key, e.currentTarget.matches(':dir(rtl)'));
+      } else setPointed((p) => (p === key ? null : p));
     }
   });
   const descId = (it: Item) => `${id}-d-${it.key}`;
@@ -2300,7 +2331,7 @@ export function InsertPanel() {
   const tileTip = (
     it: Item,
     tile: React.ReactElement<React.ComponentProps<'button'>>,
-    extra: { label?: string; state?: string; clipped?: boolean } = {}
+    extra: { label?: string; state?: string; clipped?: boolean | string } = {}
   ) => (
     <Tooltip side="right" label={extra.label} state={refusalOf(it) ?? extra.state} clipped={extra.clipped}>
       {tile}
@@ -3315,7 +3346,7 @@ export function InsertPanel() {
                             <Check />
                           </span>
                         )}
-                        <SectionThumb it={it} compared={showVariants} />
+                        <SectionThumb it={it} size="thumb" />
                       </span>
                     ) : it.kind === 'component' ? (
                       libraryPic(it)
@@ -3457,13 +3488,21 @@ export function InsertPanel() {
                             : undefined
                         }
                       >
-                        <SectionThumb it={it} compared={showVariants} />
+                        <SectionThumb it={it} />
                         {/* Every pictured tile keeps two lines for its name, so a group's rows step evenly; a longer
                           name is cut at two lines and read in full in the tooltip. In Variants the theme's own look
                           is named by what it is ("Card"), on the same line as its siblings' options. */}
                         <span className="insert-label">
-                          <strong>{showVariants ? (!it.variant && it.defaults ? it.defaults : optionLabel(it)) : it.name}</strong>
-                          {showVariants && !it.variant && it.defaults && <small className="insert-defaults">Theme default</small>}
+                          <strong>
+                            {/* In Variants the theme's own look says so in its caption, off its picture, ahead of its
+                              name so a long name cut at two lines never takes the badge with it. */}
+                            {showVariants && !it.variant && it.defaults && (
+                              <>
+                                <span className="badge insert-default-mark">Default</span>{' '}
+                              </>
+                            )}
+                            {showVariants ? (!it.variant && it.defaults ? it.defaults : optionLabel(it)) : it.name}
+                          </strong>
                           {badge(it)}
                         </span>
                         {description(it)}
@@ -3472,7 +3511,8 @@ export function InsertPanel() {
                         label: showVariants
                           ? `${it.name}: ${!it.variant && it.defaults ? `${it.defaults} (theme default)` : optionLabel(it)}`
                           : it.name,
-                        clipped: true
+                        // Only the name counts as cut: the picture crops its thumbnail on purpose.
+                        clipped: '.insert-label strong'
                       }
                     )
                   }
