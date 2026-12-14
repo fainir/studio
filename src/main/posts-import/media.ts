@@ -250,7 +250,7 @@ export class MediaTable {
   /** The path `ref` has on the old site, without its query or section; null when it can't be read. */
   private sitePathOf(ref: string): string | null {
     try {
-      return new URL(ref.trim(), this.siteOrigin ? `${this.siteOrigin}/` : 'relative://site/').pathname;
+      return decodeURIComponent(new URL(ref.trim(), this.siteOrigin ? `${this.siteOrigin}/` : 'relative://site/').pathname);
     } catch {
       return null;
     }
@@ -322,6 +322,7 @@ export class MediaTable {
         // A font is never looked for, but one too large for an import is too large for Assets too.
         if (p.file && FONT_UPLOADS.includes(pathExtension(p.media.ref)) && this.lookup.oversize)
           for (const c of p.candidates) {
+            if (await this.lookup.find(c, MAX_PICTURE_BYTES)) break;
             const size = await this.lookup.oversize(c, MAX_PICTURE_BYTES);
             if (size === null) continue;
             p.media.problem = oversizeFileProblem(size);
@@ -338,7 +339,7 @@ export class MediaTable {
       }
       if (!found) {
         // Only when no candidate fits at all: the original is tried before its resized name, so a smaller copy is still used.
-        let big: { size: number; ext: string; named: boolean; at: string } | null = null;
+        let big: { size: number; ext: string; named: boolean } | null = null;
         // The file the reference itself names is its last candidate; a download of it is as large as the file is.
         const own = p.candidates.at(-1)?.at(-1);
         if (this.lookup.oversize) {
@@ -350,8 +351,7 @@ export class MediaTable {
                 ext: extname(c[c.length - 1])
                   .slice(1)
                   .toLowerCase(),
-                named: c[c.length - 1] === own,
-                at: c.join('/')
+                named: c[c.length - 1] === own
               };
               break;
             }
@@ -360,8 +360,9 @@ export class MediaTable {
         if (big && p.file) {
           p.media.problem = oversizeFileProblem(big.size);
           p.media.unaddable = 'size';
-          // Which file it is, however many addresses reach it.
-          p.media.picture = `path:${big.at}`;
+          // By its path, so a query makes no second file of it, and two installations' uploads stay two.
+          const at = this.sitePathOf(p.media.ref);
+          p.media.picture = at ? `address:${at}` : p.picture;
           continue;
         }
         if (big && PICTURE_PLACES.includes(big.ext)) {

@@ -1457,7 +1457,8 @@ export function PostImportReviewModal({
     ];
     const unaddable = linkedLost.filter((f) => f.unaddable).length;
     // Two files of one name are told apart by their addresses.
-    const namedAlike = new Set(linkedLost.map((f) => f.name).filter((x, i, all) => all.indexOf(x) !== i));
+    const names = new Set<string>();
+    const namedAlike = new Set(linkedLost.map((f) => f.name).filter((x) => names.size === names.add(x).size));
     // Said of posts, or of posts and pages, as the import brought them.
     const withPagesDone = (done.importedPages ?? newPages.length) + (done.updatedPages ?? pageUpdates) > 0;
     // Only updated, nothing new: it is an update, undone as one.

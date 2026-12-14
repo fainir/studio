@@ -2983,7 +2983,7 @@ describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () 
       `<item><wp:post_id>${id}</wp:post_id><wp:post_type>page</wp:post_type><title><![CDATA[${title}]]></title><link><![CDATA[${SITE}/page-${id}/]]></link><wp:status><![CDATA[publish]]></wp:status><content:encoded><![CDATA[<p><a href="${address}">Captions</a></p>]]></content:encoded></item>`;
     writeFileSync(
       join(dir, 'export.xml'),
-      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version>${page(1, 'Archive files', `${SITE}${href}`)}${page(2, 'The signal room', href)}</channel></rss>`
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version>${page(1, 'Archive files', `${SITE}${href}`)}${page(2, 'The signal room', href.replace('-captions', '%2Dcaptions'))}</channel></rss>`
     );
     mkdirSync(join(dir, 'uploads', '2024', '05'), { recursive: true });
     writeFileSync(join(dir, 'uploads', '2024', '05', 'beacon-captions.vtt'), 'WEBVTT\n');
@@ -3007,20 +3007,25 @@ describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () 
     const at = '/wp-content/uploads/2024/05';
     writeFileSync(
       join(dir, 'export.xml'),
-      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version>${item(1, [`/en${at}/a.vtt`, `${at}/menu.pdf`, `${at}/type.woff`])}${item(2, [`/fr${at}/a.vtt`, `${at}/menu.pdf?download=1`])}</channel></rss>`
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version>${item(1, [`/en${at}/a.vtt`, `${at}/menu.pdf`, `${at}/type.woff`, `${at}/small.woff`])}${item(2, [`/fr${at}/a.vtt`, `${at}/menu.pdf?download=1`])}</channel></rss>`
     );
     mkdirSync(join(dir, 'uploads', '2024', '05'), { recursive: true });
     const large = Buffer.alloc(26 * 1024 * 1024);
     writeFileSync(join(dir, 'uploads', '2024', '05', 'menu.pdf'), large);
     writeFileSync(join(dir, 'uploads', '2024', '05', 'type.woff'), large);
+    // The first copy there is the file: a larger one further down the places looked in is not it.
+    writeFileSync(join(dir, 'uploads', '2024', '05', 'small.woff'), 'wOFF');
+    mkdirSync(join(dir, 'wp-content', 'uploads', '2024', '05'), { recursive: true });
+    writeFileSync(join(dir, 'wp-content', 'uploads', '2024', '05', 'small.woff'), large);
     const preview = await review(c, join(dir, 'export.xml'));
     expect(lostFiles(preview.missing).map((f) => [f.name, f.posts.length, f.unaddable])).toEqual([
       ['a.vtt', 1, 'type'],
       ['menu.pdf', 2, 'size'],
       ['type.woff', 1, 'size'],
+      ['small.woff', 1, undefined],
       ['a.vtt', 1, 'type']
     ]);
-    expect(preview.missingFileCount).toBe(4);
+    expect(preview.missingFileCount).toBe(5);
   });
 
   it('brings a file beside the export and one downloaded when asked into Assets, and its links download them there', async () => {
