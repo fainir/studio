@@ -33,7 +33,7 @@ import {
 interface StoreModule {
   getState(): {
     live: LiveHostState;
-    liveNotice: { id: number; text: string };
+    liveNotice: { id: number; text: string; run: LiveRun | null; guestIds?: string[] };
     toasts: Array<{ text: string; kind: string }>;
     snapshot: ProjectSnapshot | null;
     shareOpen: boolean;
@@ -131,6 +131,7 @@ afterEach(() => {
   store.setState({
     live: { phase: 'idle', lastError: null },
     liveClock: null,
+    liveNotice: { id: 0, text: '', run: null },
     toasts: [],
     snapshot: null,
     shareOpen: false,
@@ -263,6 +264,73 @@ describe('following the session', () => {
     emit('live:state', active('/sites/acme#1', 'run-1', [pending('Sam', 'g2')]));
     await vi.advanceTimersByTimeAsync(200);
     expect(store.getState().liveNotice.text).toBe('Sam wants to join the live session');
+  });
+
+  it('takes back a telling once the guest it names withdraws, while another still waits (#5855)', async () => {
+    vi.useFakeTimers();
+    store.setState({ snapshot: snap('/sites/acme#1') });
+    offs.push(...live.followLive());
+    emit('live:state', active('/sites/acme#1', 'run-1', [pending('Noor at West Quay', 'g1')]));
+    emit('live:request', request('Noor at West Quay', 'g1'));
+    await vi.advanceTimersByTimeAsync(200);
+    emit('live:state', active('/sites/acme#1', 'run-1', [pending('Noor at West Quay', 'g1'), pending('Ravi Chen', 'g2')]));
+    emit('live:request', request('Ravi Chen', 'g2'));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(store.getState().liveNotice.text).toBe('Ravi Chen wants to join the live session');
+    // Ravi cancels: Noor is still waiting, and the status no longer names Ravi.
+    emit('live:state', active('/sites/acme#1', 'run-1', [pending('Noor at West Quay', 'g1')]));
+    expect(store.getState().liveNotice.text).toBe('');
+  });
+
+  it('takes back a telling of several once any of them stops waiting', async () => {
+    vi.useFakeTimers();
+    store.setState({ snapshot: snap('/sites/acme#1') });
+    offs.push(...live.followLive());
+    emit('live:state', active('/sites/acme#1', 'run-1', [pending('Ann', 'g1'), pending('Bo', 'g2')]));
+    emit('live:request', request('Ann', 'g1'));
+    emit('live:request', request('Bo', 'g2'));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(store.getState().liveNotice.text).toBe('Ann and Bo want to join the live session');
+    emit('live:state', active('/sites/acme#1', 'run-1', [pending('Ann', 'g1'), { ...pending('Bo', 'g2'), status: 'admitted' }]));
+    expect(store.getState().liveNotice.text).toBe('');
+  });
+
+  it('takes back a telling once its request is answered, and says nothing of it in the next session', async () => {
+    vi.useFakeTimers();
+    store.setState({ snapshot: snap('/sites/acme#1') });
+    offs.push(...live.followLive());
+    emit('live:state', active('/sites/acme#1', 'run-1', [pending('Noor', 'g1')]));
+    emit('live:request', request('Noor', 'g1'));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(store.getState().liveNotice.text).toBe('Noor wants to join the live session');
+    emit('live:state', active('/sites/acme#1', 'run-1', [{ ...pending('Noor', 'g1'), status: 'admitted' }]));
+    expect(store.getState().liveNotice.text).toBe('');
+    // A new meeting with no one waiting says nothing, and one who asks in it is still announced.
+    emit('live:state', { phase: 'idle', lastError: null });
+    emit('live:state', active('/sites/acme#1', 'run-2'));
+    expect(store.getState().liveNotice.text).toBe('');
+    emit('live:state', active('/sites/acme#1', 'run-2', [pending('Ravi', 'g5')]));
+    emit('live:request', request('Ravi', 'g5', 'run-2'));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(store.getState().liveNotice.text).toBe('Ravi wants to join the live session');
+  });
+
+  it('takes back what it told of a session once that session ends', async () => {
+    vi.useFakeTimers();
+    store.setState({ snapshot: snap('/sites/acme#1') });
+    offs.push(...live.followLive());
+    emit('live:state', active('/sites/acme#1', 'run-1', [pending('Noor', 'g1')]));
+    emit('live:request', request('Noor', 'g1'));
+    await vi.advanceTimersByTimeAsync(200);
+    emit('live:state', { phase: 'idle', lastError: null });
+    expect(store.getState().liveNotice.text).toBe('');
+    // What became of a guest, told while Share was open, goes with its session too.
+    emit('live:state', active('/sites/acme#1', 'run-2'));
+    store.setState({ liveNotice: { id: 99, text: 'Noor: admitted as viewer', run: { workspaceKey: '/sites/acme#1', runId: 'run-2' } } });
+    emit('live:state', active('/sites/acme#1', 'run-2'));
+    expect(store.getState().liveNotice.text).toBe('Noor: admitted as viewer');
+    emit('live:state', active('/sites/acme#1', 'run-3'));
+    expect(store.getState().liveNotice.text).toBe('');
   });
 
   it('tells screen readers apart two guests asking under one name (#1796)', async () => {
