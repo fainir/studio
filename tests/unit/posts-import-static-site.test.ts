@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ListProp, ProjectState, RichText } from '@shared/types';
+import type { LinkValue, ListProp, ProjectState, RichText } from '@shared/types';
 import { catalogueComponent } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -894,8 +894,8 @@ describe('pictures that are links (#5976)', () => {
     expect(notes).toContain('gone.pdf');
   });
 
-  /** A project whose gallery's pictures have `actions` for a click, the first its default. */
-  function galleryWith(actions: string[]): ProjectState {
+  /** A project whose gallery's pictures have `actions` for a click, the first its default, and go to `goes`. */
+  function galleryWith(actions: string[], goes: LinkValue): ProjectState {
     const state = createStarterState('blank', 'Pottery', false);
     const def = catalogueComponent(state, 'media.gallery')!;
     const images = def.properties.images as ListProp;
@@ -904,20 +904,25 @@ describe('pictures that are links (#5976)', () => {
       options: actions.map((value) => ({ value, label: value })),
       default: actions[0]
     } as ListProp['fields'][string];
+    const link = { ...images.fields.link, default: goes } as ListProp['fields'][string];
     state.components[def.id] = {
       ...def,
-      properties: { ...def.properties, images: { ...images, fields: { ...images.fields, action } } }
+      properties: { ...def.properties, images: { ...images, fields: { ...images.fields, action, link } } }
     };
     return state;
   }
 
-  it('keeps the link in a gallery whose pictures don’t open full size, and says a lost one is no link', async () => {
-    const root = pottery(`${booking}<a href="gone.html"><img src="../media/kiln.jpg" alt="Gone"></a>`);
-    const plan = planPostImport(galleryWith(['none', 'link']), await readStaticSite(root, {}), '2026-12-14');
-    const kiln = plan.pages.find((p) => p.title === 'Kiln')!;
-    const pictures = kiln.sections.flat().filter((b) => b.type === 'image') as Array<{ link?: unknown }>;
-    expect(pictures.map((b) => b.link)).toEqual([{ type: 'page', target: pageId(root, 'open-studio.html') }, undefined]);
-    expect(kiln.notes).toContain('A picture in its text was a link, and no longer is: where it went could not be kept.');
+  it('keeps the link in a gallery whose pictures don’t open full size, and leaves a lost one going nowhere', async () => {
+    // Its own pictures go to a page unless told otherwise: never one whose link was lost.
+    const { root, items, notes } = await imported(
+      `${booking}<a href="gone.html"><img src="../media/kiln.jpg" alt="Gone"></a>`,
+      galleryWith(['link', 'none'], { type: 'url', target: 'https://example.com/contact/' })
+    );
+    expect(items.map((i) => i.link)).toEqual([
+      { type: 'page', target: pageId(root, 'open-studio.html') },
+      { type: 'none', target: '' }
+    ]);
+    expect(notes).toContain('A picture in its text was a link, and no longer is: where it went could not be kept.');
   });
 
   it('says so when the site’s gallery has no links for its pictures', async () => {

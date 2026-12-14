@@ -4343,7 +4343,7 @@ function planPageText(
   // A picture whose link can't be kept is one that opens full size, and says so: never without a word (#5976).
   const wereLinks = sections.flat().filter((b) => pictureLink(b) !== undefined);
   const lost = gallery?.links ? wereLinks.filter((b) => !pictureLink(b)).length : wereLinks.length;
-  for (const b of wereLinks) if (!gallery?.links || (!gallery.opens && !pictureLink(b))) delete (b as ImageBlock).link;
+  for (const b of wereLinks) if (!gallery?.links) delete (b as ImageBlock).link;
   const goesTo = pictureLinks(sections.flat()).flatMap((l) => asRead.get(l) ?? []);
   if (gallery?.links && lost)
     for (const [ref, problem] of [...filesGone].slice(0, MAX_REASONS_NOTED))
@@ -4750,11 +4750,12 @@ export function planOperations(
       const images = body.flatMap((b) => {
         const id = isImageBlock(b) ? assetIds.get(b.assetId) : undefined;
         if (!id || !isImageBlock(b)) return [];
-        // The link it was (#5976); one that could not be kept opens the picture, whatever the design's own pictures do.
+        // The link it was (#5976); one that could not be kept opens the picture, or goes nowhere in a design whose
+        // pictures don't open, whatever its own pictures do.
         const was = pictureLink(b);
         const link = was && fileLink(was);
-        const click =
-          link && link.type !== 'none' ? { action: 'link', link } : was !== undefined && gallery?.opens ? { action: 'image' } : {};
+        const lost = gallery?.opens ? { action: 'image' } : { link: { type: 'none', target: '' } };
+        const click = link && link.type !== 'none' ? { action: 'link', link } : was !== undefined ? lost : {};
         return [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: b.caption } : {}), ...click }];
       });
       if (gallery && images.length && images.length >= gallery.min)

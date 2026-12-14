@@ -1483,39 +1483,51 @@ export function srcsetCandidates(srcset: string): Array<{ url: string; w?: numbe
   return out;
 }
 
-/** Query names that ask for a picture at another size or quality, or past a cache: never for another picture. */
+/** Query names that ask for a picture file at another size or quality, or past a cache: never for another picture. */
 const SAME_PICTURE = ['w', 'h', 'width', 'height', 'resize', 'fit', 'quality', 'q', 'strip', 'ssl', 'dpr', 'v', 'ver'];
 
-/** Where a picture's address, or a link's, leads, read as the page's own: two that lead to one file are the same text. */
-function fileAddress(address: string): string | null {
+/** Where a picture's address, or a link's, leads, read as the page's own. */
+interface FileAddress {
+  /** Its host, none for an address from the site's root, which names none. */
+  host: string;
+  /** Its path and query. */
+  path: string;
+  /** The same for the file it is a copy of, as WordPress names one at another size (`-300x200`, `-scaled`). */
+  whole: string;
+}
+
+function fileAddress(address: string): FileAddress | null {
+  const text = address.trim();
   let u: URL;
   try {
     // Both addresses compared are one page's, so any page does. Its folders are deep enough for `../`.
-    u = new URL(address.trim(), 'https://page.invalid/a/b/c/d/e/f/g/h/');
+    u = new URL(text, 'https://page.invalid/a/b/c/d/e/f/g/h/');
     // WordPress.com's picture service holds the picture's own address in its path.
     if (/^i\d\.wp\.com$/.test(u.host)) u = new URL(`https:/${u.pathname}${u.search}`);
   } catch {
     return null;
   }
-  for (const name of SAME_PICTURE) u.searchParams.delete(name);
-  return `${u.host}${u.pathname}${u.search}`;
+  // A script that draws pictures (`/image?q=kiln`) has names of its own.
+  if (/\.(?:avif|gif|jpe?g|png|webp)$/i.test(u.pathname)) for (const name of SAME_PICTURE) u.searchParams.delete(name);
+  const whole = u.pathname.replace(/-\d+x\d+(\.\w+)$/, '$1').replace(/-scaled(\.\w+)$/, '$1');
+  return { host: /^\/(?!\/)/.test(text) ? '' : u.host, path: u.pathname + u.search, whole: whole + u.search };
 }
 
-/** A link around pictures: where it leads, as fileAddress reads it, and what the import makes of it, each read once. */
+/** A link around pictures: where it leads, as fileAddress reads it, what the import makes of it, and its own name, each read once. */
 interface PictureAnchor {
-  file: string | null;
+  file: FileAddress | null;
   link?: LinkValue | null;
+  name?: string;
 }
 
 /** Whether a link to `file` only opens `img`: its own file, the file it is a smaller copy of as WordPress names one, or one it names. */
-function opensItself(file: string | null, img: HtmlImage): boolean {
-  if (file === null) return false;
+function opensItself(file: FileAddress | null, img: HtmlImage): boolean {
+  if (!file) return false;
   const candidates = [img.srcset, img.lazySrcset].flatMap((s) => (s ? srcsetCandidates(s).map((c) => c.url) : []));
   return [img.src, img.lazy, ...candidates].some((s) => {
     const own = s?.trim() ? fileAddress(s) : null;
-    if (own === null) return false;
-    const whole = own.replace(/-\d+x\d+(\.(?:avif|gif|jpe?g|png|webp))$/i, '$1');
-    return own === file || (whole !== own && whole === file.replace(/-scaled(\.\w+)$/, '$1'));
+    if (!own || (own.host && file.host && own.host !== file.host)) return false;
+    return own.path === file.path || (own.whole !== own.path && own.whole === file.whole);
   });
 }
 
@@ -1553,10 +1565,12 @@ function pictureIn(
     anchor.link = link && link.type !== 'anchor' && (link.type !== 'url' || URL.canParse(link.target)) ? link : null;
   }
   linked.pictures.push({ key, link: anchor.link });
-  const name = anchor.link ? oneLine(a.attrs['aria-label'] || a.attrs.title || '') : '';
-  return { assetId: `${LINKED}${linked.pictures.length - 1}`, alt: img.alt || name };
+  if (!img.alt && anchor.link) anchor.name ??= oneLine((a.attrs['aria-label'] || a.attrs.title || '').slice(0, MAX_LINK_NAME));
+  return { assetId: `${LINKED}${linked.pictures.length - 1}`, alt: img.alt || anchor.name || '' };
 }
 const LINKED = '\u0000linked:';
+/** The most of a link's own name a picture takes for its description. */
+const MAX_LINK_NAME = 300;
 interface LinkedPictures {
   pictures: Array<{ key: string; link: LinkValue | null }>;
   anchors: Map<HElement, PictureAnchor>;

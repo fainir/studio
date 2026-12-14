@@ -485,7 +485,11 @@ describe('the links around pictures (#5976)', () => {
   });
 
   it('takes a link to the picture’s own file, or a copy of it, as no link, and one to another file as one', () => {
-    const at = (href: string, img: string) => read(`<a href="${href}"><img ${img}></a>`).links[0];
+    const at = (href: string, img: string) => {
+      const { links } = read(`<a href="${href}"><img ${img}></a>`, { pictureLinks: true, image: ({ src }) => `m:${src}` });
+      expect(links).toHaveLength(1);
+      return links[0];
+    };
     expect(at('https://old.example/up/pot.jpg', 'src="https://old.example/up/pot-300x200.jpg"')).toBeUndefined();
     expect(at('/up/pot-scaled.jpg', 'src="/up/pot-1024x768.jpg"')).toBeUndefined();
     expect(at('/up/pot.jpg', 'src="https://i0.wp.com/old.example/up/pot.jpg?w=300"')).toBeUndefined();
@@ -494,7 +498,9 @@ describe('the links around pictures (#5976)', () => {
     // The same name elsewhere, another picture of one address, and a download are links.
     const kept = (href: string, img: string) => expect(at(href, img)).toEqual({ type: 'url', target: href });
     kept('https://partner.example/pot.jpg', 'src="https://old.example/pot.jpg"');
-    kept('https://old.example/image?file=booking.jpg', 'src="https://old.example/image?file=preview.jpg"');
+    kept('https://old.example/image?q=booking', 'src="https://old.example/image?q=preview"');
+    kept('https://old.example/image.jpg?id=pot', 'src="https://old.example/image.jpg?id=pot-300x200.jpg"');
+    expect(at('https://old.example/up/pot.jpg', 'src="https://old.example/up/pot-scaled.jpg"')).toBeUndefined();
     kept('https://old.example/pot.jpg', 'src="https://old.example/media/pot.jpg"');
     expect(read('<a href="https://old.example/pot.jpg" download><img src="https://old.example/pot.jpg"></a>').links).toEqual([
       { type: 'url', target: 'https://old.example/pot.jpg' }
@@ -528,7 +534,7 @@ describe('the links around pictures (#5976)', () => {
   it('gives a picture with no description its link’s own name, and keeps the one it has', () => {
     const alt = (html: string) => read(html).blocks.map((b) => 'alt' in b && b.alt);
     expect(alt('<a href="https://example.com/" aria-label="Book a session"><img src="a.jpg" alt=""></a>')).toEqual(['Book a session']);
-    expect(alt('<a href="https://example.com/" title="Book"><img src="a.jpg" alt="Kiln"></a>')).toEqual(['Kiln']);
+    expect(alt('<a href="https://example.com/" title="Book"><img src="a.jpg" alt="Kiln"><img src="b.jpg"></a>')).toEqual(['Kiln', 'Book']);
   });
 
   it('reads the address of a link around many pictures once', () => {
