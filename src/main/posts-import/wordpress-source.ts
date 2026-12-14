@@ -83,7 +83,7 @@ import {
 import { polylangItems } from './polylang';
 import { MENU_ITEM_META, blockMenuTerms, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
-import { RECIPE_META_KEYS, recipeFacts, recipeReader, type RecipeFact } from './wordpress-recipes';
+import { RECIPE_META_KEYS, recipeFacts, withRecipeFacts, type RecipeFact } from './wordpress-recipes';
 import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
 import { isOwnTaxonomy, taxonomyLabel, termPaths } from './wordpress-taxonomies';
 import { JOB_META_KEYS, jobDetails, jobHeldReason } from './wordpress-jobs';
@@ -1308,8 +1308,8 @@ export async function wordpressSource(
     // A Query Loop's message for no results is WordPress's to show while it finds none, never the page's words (#6159).
     const listMessages = withoutListMessages(item.content);
     // What each recipe it holds a copy of serves and how long it takes (#6224), beside the copy's ingredients.
-    const recipe = recipeReader(recipes);
-    const content = recipe.rewrite(listMessages.text);
+    const recipe = withRecipeFacts(listMessages.text, recipes);
+    const { content } = recipe;
     // Classic posts are stored without paragraphs; block-editor posts have them.
     const blocks = content.includes('<!-- wp:');
     // A web address alone on a line of a classic post is one WordPress shows embedded.
@@ -1569,9 +1569,12 @@ export async function wordpressSource(
         ...reportNotes(report),
         ...links.list(),
         ...layoutNotes,
-        // Its recipes' facts are named only where what it brings shows them: a layout may be read in place of its text.
+        // Its recipes' facts are named as written only where what it brings shows them: a layout may be read in place of
+        // its text.
         ...recipe.notes(
-          [...body, ...widgets.flatMap((w) => w.fallback)].flatMap((b) => ('spans' in b ? [b.spans.map((x) => x.text).join('')] : []))
+          [...body, ...widgets.flatMap((w) => w.fallback)].flatMap((b) =>
+            'spans' in b ? [b.spans.map((x) => x.text).join('')] : 'items' in b ? b.items.map((i) => i.map((x) => x.text).join('')) : []
+          )
         )
       ],
       ...(hides ? { hides: true as const } : {})

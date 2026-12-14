@@ -116,13 +116,13 @@ const EXPORT = `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:d
   item(16, 'post', 'Laid out', 'laid-out', RYE, meta('panels_data', layout('<p>Our breads, laid out.</p>'))),
   // A unit that reads as a shortcode is words.
   item(17, 'post', 'Plaits', 'plaits', copy(204, 'Plaits', ['200 g flour'], ['Plait.'])),
-  // A copy in a Page Builder widget, which is what is read.
+  // A copy in a Page Builder widget, which is what is read, and in the copy Page Builder keeps of it in the text.
   item(
     18,
     'post',
     'Widget loaf',
     'widget-loaf',
-    '<p>Page Builder’s copy.</p>',
+    copy(201, 'Rye loaf', ['500 g rye flour'], ['Bake.'], false),
     meta('panels_data', layout(copy(201, 'Rye loaf', ['500 g rye flour'], ['Bake.'], false)))
   ),
   // A stray opening marker inside a whole copy: it could be either recipe's.
@@ -205,7 +205,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     // Each recipe's steps and notes stay where they were, under its own facts.
     expect(two.join('\n')).toMatch(/Bake\.[\s\S]*Cool it before slicing\.[\s\S]*And for the morning:/);
     expect(byTitle(src, 'Two breads').notes).toContain(
-      'Its 2 recipes’ servings and times are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.'
+      'Its recipes’ servings and times are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.'
     );
   });
 
@@ -264,19 +264,20 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     expect(plaits.body.some((b) => 'assetId' in b)).toBe(false);
   });
 
-  it('says nothing of a copy its Page Builder layout is read in place of', async () => {
-    const laidOut = byTitle(await read(readWxr(EXPORT, 'export.xml')), 'Laid out');
+  it('asks for the facts by hand where a Page Builder layout is brought in place of the text that held them', async () => {
+    const src = await read(readWxr(EXPORT, 'export.xml'));
+    const byHand =
+      'Its recipe “Rye loaf” had servings and times on the old site, but its layout is brought in place of the text that held it: add them by hand where the recipe shows, if it does.';
+    const laidOut = byTitle(src, 'Laid out');
     expect(lines(laidOut)).toEqual(['Our breads, laid out.']);
+    expect(laidOut.notes).toContain(byHand);
     expect(laidOut.notes.join(' ')).not.toMatch(/written beside/);
-  });
-
-  it('writes the facts into a copy a Page Builder widget holds', async () => {
-    const widget = byTitle(await read(readWxr(EXPORT, 'export.xml')), 'Widget loaf');
-    expect(lines(widget)).toContain('**Servings:** 8 slices');
-    expect(lines(widget)).not.toContain('Page Builder’s copy.');
-    expect(widget.notes).toContain(
-      'Its recipe’s servings and times are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.'
-    );
+    // The widget's copy is brought as it is, never with facts the review doesn't name.
+    const widget = byTitle(src, 'Widget loaf');
+    expect(lines(widget)).toContain('Rye loaf');
+    expect(lines(widget).some((l) => l.startsWith('**Servings'))).toBe(false);
+    expect(widget.notes).toContain(byHand);
+    expect(widget.notes.join(' ')).not.toMatch(/written beside/);
   });
 
   it('reads the same recipes from what a review keeps of the export', async () => {
