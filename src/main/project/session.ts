@@ -1226,7 +1226,9 @@ export class ProjectSession extends EventEmitter {
     if (await cliChangeCutShort(dir)) throw new ProjectFormatError(CLI_CHANGE_CUT_SHORT);
     // Both recoveries run before the documents are first read: a file a crash left broken may be one they restore.
     if ((await s.recoverJournal()) === 'finished') s.finishedSaveOnOpen = true;
-    await s.recoverInterruptedRun();
+    // An AI request it could not roll back yet is never taken for finished: the save is unfinished, so nothing more is
+    // written (no Undo, backup or sweep) until Retry or a later open rolls it back (#6442).
+    if ((await s.recoverInterruptedRun()) === 'unfinished') s.unsettled = true;
     recovering();
     // The update the author asked for, recorded before anything reads the lock: a lock changed since it was shown is
     // left as it is, and the project opens read-only again, saying why.
@@ -1834,7 +1836,7 @@ export class ProjectSession extends EventEmitter {
   private markerFit(m: unknown, markerText: string): Promise<'fits' | 'other' | 'unfit'> {
     return canonicalConflicts.markerFit(this.host, m, markerText);
   }
-  private recoverInterruptedRun(strict = false): Promise<void> {
+  private recoverInterruptedRun(strict = false): Promise<'unfinished' | undefined> {
     return canonicalConflicts.recoverInterruptedRun(this.host, strict);
   }
   private syncFoldersOf(paths: string[]): Promise<void> {

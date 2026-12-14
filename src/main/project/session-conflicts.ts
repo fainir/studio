@@ -1690,16 +1690,25 @@ export async function markerFit(session: ConflictsHost, m: unknown, markerText: 
 
 /**
  * An AI run without a completion marker is restored to its pre-run state. Only the files the run
- * changed are touched, and only when they still hold exactly what the run wrote.
+ * changed are touched, and only when they still hold exactly what the run wrote. Says `unfinished` when an open could
+ * not finish rolling it back (its record, or a version of a file from before it, could not be read): its marker stays,
+ * and the save is unfinished until Retry or a later open rolls it back (#6442).
  */
-export async function recoverInterruptedRun(session: ConflictsHost, strict = false) {
+export async function recoverInterruptedRun(session: ConflictsHost, strict = false): Promise<'unfinished' | undefined> {
   // Checked again where it is rolled back, before any file is: a replayed journal can have replaced the marker.
   await assertKnownRollback(session.dir);
   // In a Retry (`strict`), the marker, the files it names and their versions from before the run are read strictly:
   // one that cannot be read just now stops it, never taken for none (which would leave the run unrolled, or write its
-  // checkpoint over someone's file).
-  const read = strict ? readPresent : readIfExists;
-  const marker = await read(session.local('sessions', 'active-run.json'));
+  // checkpoint over someone's file). Opening, which must open, never takes the marker or a version it names that is
+  // there but cannot be read for none either: it leaves the run to be rolled back later, as Retry stops for it.
+  let marker: string | null;
+  try {
+    marker = await readPresent(session.local('sessions', 'active-run.json'));
+  } catch (e) {
+    if (strict) throw unreadableRun('its record', e);
+    session.recoveryNotes.push(runLeftUnfinished('its record'));
+    return 'unfinished';
+  }
   if (!marker) return;
   let run: {
     id: string;
@@ -1715,6 +1724,18 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
   }
   const conflicts: string[] = [];
   let restored = 0;
+  // The files whose version from before the run is there but cannot be read just now: each is left as it is.
+  const unread: string[] = [];
+  const beforeOf = (path: string, h: string | null) =>
+    h === null
+      ? Promise.resolve(null)
+      : session.getBlob(h).catch((e: NodeJS.ErrnoException): string | undefined | typeof UNREAD | Promise<never> => {
+          // Missing, or damaged for good: there is none to restore.
+          if (typeof e?.code !== 'string' || e.code === 'ENOENT') return undefined;
+          if (strict) return Promise.reject(unreadableRun(`the version of ${path} from before it`, e));
+          unread.push(path);
+          return UNREAD;
+        });
   for (const [path, d] of Object.entries(run.paths ?? {})) {
     if (!isCanonicalPath(path)) continue;
     // An opening never takes a file it cannot read just now for one never written or already removed (#6430): it is
@@ -1734,14 +1755,8 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
         session.releaseConflict(path);
       continue;
     }
-    const before =
-      d.before === null
-        ? null
-        : await session
-            .getBlob(d.before)
-            .catch((e: NodeJS.ErrnoException) =>
-              strict && typeof e?.code === 'string' && e.code !== 'ENOENT' ? Promise.reject(e) : undefined
-            );
+    const before = await beforeOf(path, d.before);
+    if (before === UNREAD) continue;
     // A code component's definition and source are only ever published together (and a delete removes the source
     // first), so a definition missing beside its source was deleted outside the app. A source recovery is itself
     // holding for the user is not evidence of that: the save that held it may have removed the definition.
@@ -1788,14 +1803,8 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
     }
     const h = runFileHash(disk);
     if (h === d.before) continue;
-    const before =
-      d.before === null
-        ? null
-        : await session
-            .getBlob(d.before)
-            .catch((e: NodeJS.ErrnoException) =>
-              strict && typeof e?.code === 'string' && e.code !== 'ENOENT' ? Promise.reject(e) : undefined
-            );
+    const before = await beforeOf(path, d.before);
+    if (before === UNREAD) continue;
     const runWrote = h === d.after || (Array.isArray(d.written) && d.written.includes(h));
     // An endpoint the run deleted is never brought back beside another made for its route since (#3062): one the run
     // made itself goes as it is rolled back.
@@ -1818,14 +1827,30 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
     session.recoveryNotes.push(
       `An interrupted AI change was only partly reverted: ${conflicts.length} file(s) were changed outside the app. Choose which version to keep in Project health.`
     );
-  } else if (restored && !keptFiles.length) {
+  } else if (restored && !keptFiles.length && !unread.length) {
     session.recoveryNotes.push(
       'An AI change was interrupted before it finished. The project was restored to how it was before that request.'
     );
   }
+  if (unread.length) session.recoveryNotes.push(runLeftUnfinished(`the version of ${unread.join(', ')} from before it`));
   // A file restored by an earlier, interrupted attempt may not have reached the disk for good yet.
   await session.syncFoldersOf([...Object.keys(run.paths ?? {}).filter(isCanonicalPath), ...Object.keys(runFiles).filter(isRunFile)]);
+  // Still interrupted, and recorded as such, until every file it changed is rolled back or held.
+  if (unread.length) return 'unfinished';
   await removeDurable(session.local('sessions', 'active-run.json'));
+}
+
+/** A version of a file from before an interrupted AI run that is there but cannot be read just now (recoverInterruptedRun). */
+const UNREAD = Symbol('unread');
+
+/** Why a Retry could not roll an interrupted AI run back: `what` could not be read. Said in words, as the read failed. */
+function unreadableRun(what: string, e: unknown): Error {
+  return new Error(`an interrupted AI change could not be undone, as ${what} could not be read`, { cause: e });
+}
+
+/** What an open says of an interrupted AI run it could not roll back, as `what` could not be read: nothing more is saved. */
+function runLeftUnfinished(what: string): string {
+  return `An AI change was interrupted before it finished, and it could not be undone yet: ${what} could not be read. Nothing more is saved until it is. Check that you can read the files in this project’s .siteorigin folder, then choose Retry in Project health, or close and reopen the project.`;
 }
 
 /**
