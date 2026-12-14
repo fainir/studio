@@ -89,9 +89,9 @@ function flagHint(r: OutlineRow, titled = false): string | null {
 /** Why a flagged Heading 1 keeps its level, `only` being the sizes a lower one would leave without a title, and what to do instead. */
 function keepHint(r: OutlineRow, only: Size[]): string {
   const lead = r.onlyOnceChanged ? 'Once the other flagged Heading 1s are changed, a lower level' : 'A lower level';
-  // Where it is another title and stays one once the others change: there, one of the two can be hidden.
-  const hide = (r.extraAt ?? r.heading.sizes ?? SIZES).filter((z) => !only.includes(z));
-  return `${lead} could leave no Heading 1 ${sizesText(only)}, so keep it Heading 1${hide.length ? `. Hide it or the other Heading 1 ${sizesText(hide)} instead` : ''}.`;
+  // Where it is another title: which of the two should title the page there is the author's to check, not hide blind.
+  const both = (r.extraAt ?? r.heading.sizes ?? SIZES).filter((z) => !only.includes(z));
+  return `${lead} could leave no Heading 1 ${sizesText(only)}, so keep it Heading 1${both.length ? `. Check in Preview which heading titles the page ${sizesText(both)}` : ''}.`;
 }
 
 /** What else changes with a level chosen once for several headings, named where it can be. */

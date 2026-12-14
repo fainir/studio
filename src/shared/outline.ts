@@ -179,6 +179,8 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
   const firstOwn = rows.find((r) => r.heading.owner.kind !== 'shell' && headingSizes(r.heading).some((z) => gaps.includes(z)));
   const fills = (h: OutlineHeading) => {
     const sizes = headingSizes(h);
+    // Where only some sizes lack a title, a heading that may be hidden at one of them might not fill it.
+    if (h.sizesUnsure && gaps.length < SIZES.length) return false;
     return !h.repeated && gaps.every((z) => sizes.includes(z)) && sizes.every((z) => gaps.includes(z));
   };
   const titleFix = review.missingTitle && firstOwn && fills(firstOwn.heading) && fixable(firstOwn.heading, 1) ? firstOwn : undefined;

@@ -381,7 +381,7 @@ function forHeading(state: ProjectState, d: Diagnostic): SeoHandoff | null {
       ? edit(
           // Titles shown at different sizes: each size keeps its own, which the changes offered leave it.
           outline.rows.some((r) => (r.title || r.extraTitle) && r.heading.sizes)
-            ? `Make ${extra.map((r) => named(r.heading.text)).join(' and ')} ${on} Heading 2, so each screen size has one Heading 1`
+            ? `Make ${extra.map((r) => named(r.heading.text)).join(' and ')} ${on} Heading 2, so no screen size shows more than one Heading 1`
             : `Keep one Heading 1 ${on} and make ${extra.map((r) => named(r.heading.text)).join(' and ')} Heading 2`,
           ...extra
         )

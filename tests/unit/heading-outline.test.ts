@@ -1271,6 +1271,30 @@ describe('headings as the generated site renders them', () => {
     s.pages[home].rootIds.unshift('n_top');
     const fixed = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
     expect(fixed.find((r) => r.heading.text === 'P')?.fix).toBe(2);
+
+    // Page content shown through a design's slot is not certain either: the design may hide the slot at some sizes.
+    const slotted = projectDef(
+      s,
+      'p_slotted',
+      {},
+      [
+        { id: 'root', kind: 'element', tag: 'div', children: ['wrap'] },
+        { id: 'wrap', kind: 'element', tag: 'div', children: ['outlet'], styles: { phone: { hidden: true } } },
+        { id: 'outlet', kind: 'slot', slot: 'content' }
+      ],
+      { slots: { content: { label: 'Content' } } }
+    );
+    const holder: InstanceNode = { ...makeInstance(slotted, {}), slots: { content: ['n_in'] } };
+    withHeadings(s, home, [{ id: 'n_q', tag: 'h1', text: 'Q', styles: { base: { hidden: true }, phone: { hidden: false } } }]);
+    s.pages[home].nodes[holder.id] = holder;
+    s.pages[home].nodes.n_in = { id: 'n_in', kind: 'text', tag: 'h1', text: 'In' };
+    s.pages[home].rootIds.unshift(holder.id);
+    const viaSlot = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(viaSlot.map((r) => [r.heading.text, r.heading.sizesUnsure ?? false, r.fix ?? null])).toEqual([
+      ['In', true, null],
+      ['Q', false, null]
+    ]);
+    expect(viaSlot[1].onlyTitleAt).toEqual(['phone']);
   });
 
   it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {
@@ -1292,6 +1316,40 @@ describe('headings as the generated site renders them', () => {
     (s.pages[home].nodes.n_intro as TextNode).styles = {};
     outline = pageOutline(s, home);
     expect(outline.review.titleGaps).toEqual(['phone']);
+    expect(outline.titleFix).toBeUndefined();
+    // Nor one whose sizes are not certain, inside a component within a section, which may be hidden on phones too.
+    const inner = projectDef(s, 'p_gap_inner', {}, [{ id: 'title', kind: 'text', tag: { $prop: 'lvl' }, text: 'Nested' }]);
+    inner.properties = {
+      lvl: P.choice('Level', 'h2', [
+        ['h1', 'H1'],
+        ['h2', 'H2']
+      ])
+    };
+    const wrapper = projectDef(
+      s,
+      'p_gap_outer',
+      {
+        level: P.choice('Level', 'h2', [
+          ['h1', 'H1'],
+          ['h2', 'H2']
+        ])
+      },
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['nested'] },
+        { ...makeInstance(inner, {}), id: 'nested', props: { lvl: { $prop: 'level' } } }
+      ]
+    );
+    const placedNest: InstanceNode = {
+      ...makeInstance(wrapper, {}),
+      props: { level: 'h2' },
+      overrides: { root: { base: { hidden: true }, phone: { hidden: false } } }
+    };
+    s.pages[home].nodes[placedNest.id] = placedNest;
+    s.pages[home].rootIds = [placedNest.id, 'n_title'];
+    outline = pageOutline(s, home);
+    expect(outline.review.titleGaps).toEqual(['phone']);
+    // Its level is the placement's to change, so only its uncertain sizes keep it from being offered.
+    expect(outline.rows.find((r) => r.heading.text === 'Nested')?.heading).toMatchObject({ sizesUnsure: true, levels: [1, 2] });
     expect(outline.titleFix).toBeUndefined();
 
     // Custom code, whose headings are not read, may hold the phone's title only where it shows on phones.
