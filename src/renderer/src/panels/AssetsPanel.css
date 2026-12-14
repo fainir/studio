@@ -2746,7 +2746,8 @@
     min-height: min(320px, max(75%, 200px), 100% - 40px);
   }
   .asset-tools.browsing + .asset-split.has-foot > .asset-split-main > .panel-body {
-    flex: 1 0 min(176px, 100% - 44px);
+    /* The second floor keeps a share of it where the column is too short to leave the controls their 44px. */
+    flex: 1 0 max(min(176px, 100% - 44px), min(176px, 60%));
   }
   .asset-tools.browsing + .asset-split > .asset-split-main > .asset-choose-foot {
     flex: 0 1 auto;

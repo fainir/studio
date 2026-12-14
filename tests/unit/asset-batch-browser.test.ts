@@ -281,6 +281,16 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
     });
   }
 
+  it('leaves the images some room in a panel far too short for all of it (#5983)', async () => {
+    await page.evaluate("Object.assign(document.querySelector('aside').style, { width: '260px', height: '164px' })");
+    await open(MIXED);
+    await page.getByRole('button', { name: 'Select images' }).click();
+    await selectAll().check();
+    const height = () =>
+      page.locator('.asset-split-main > .panel-body').evaluate((e) => (e as unknown as { clientHeight: number }).clientHeight);
+    await expect.poll(height).toBeGreaterThan(20);
+  });
+
   it('starts selecting with Space on an image, with a Select all that is mixed while some are selected', async () => {
     await open(MIXED);
     await page.locator('[data-asset="img-lounge"]').focus();
