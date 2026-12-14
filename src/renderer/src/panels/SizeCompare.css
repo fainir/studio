@@ -253,6 +253,22 @@
     width: 14px;
     height: 14px;
   }
+  /* Show selection (#5874) on a size whose width hides the selection: said along the foot of its page, which stays in
+     view as it was, and takes no pointer, so a press there still picks. */
+  .size-compare-absent {
+    position: absolute;
+    inset-inline: 6px;
+    bottom: 6px;
+    margin: 0;
+    padding: 4px 8px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--border);
+    color: var(--text-2);
+    font-size: 11px;
+    text-align: center;
+    pointer-events: none;
+  }
   /* A size that did not load: the glyph over its words, which wrap centred in a narrow card. */
   .size-compare-state.failed {
     flex-direction: column;

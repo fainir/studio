@@ -4,7 +4,8 @@
  * reaching the frames without loading them again; a run of page changes loading only the last page; a new server or
  * project never showing the last one's page; and the wheel, Show on canvas and a load that failed. In Edit (#5506), a
  * press on a size's page asks the page what is there and hands the canvas the pick (lib/compare-pick), every size
- * outlines the canvas's selection, and the size the canvas shows is marked as the one being edited.
+ * outlines the canvas's selection, and the size the canvas shows is marked as the one being edited. Show selection
+ * (#5874) asks every size's page to bring the canvas's selection into view, and says where a width hides it.
  *
  * The preview server is a stand-in: each page it serves says it is ready as the preview bridge does, at its own address,
  * and records what the editor sends it.
@@ -83,7 +84,7 @@ const PREVIEW_PAGE = (path: string) => `<!doctype html><meta charset="utf-8"><ti
   addEventListener('message', (e) => {
     const m = e.data;
     if (!m || m.sessionId !== window.name) return;
-    window.__got.push(m.type === 'mode' ? 'mode:' + m.payload.mode : m.type === 'scrollBy' ? 'scrollBy:' + Math.round(m.payload.y) : m.type);
+    window.__got.push(m.type === 'mode' ? 'mode:' + m.payload.mode : m.type === 'scrollBy' ? 'scrollBy:' + Math.round(m.payload.y) : m.type === 'scrollTo' ? 'scrollTo:' + JSON.stringify(m.payload) : m.type);
     // A measuring frame says where its page is after a scroll, as the bridge does (window.__atBottom: at its end).
     if (m.type === 'scrollBy') say('scrollEdges', { top: false, bottom: window.__atBottom === true });
     // What is at a point: an element named for where it is, in the page's own pixels, as a pick there names it, with the
@@ -629,6 +630,44 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await ready(3);
     await poll(async () => (await insides()).map((i) => i.got)).toEqual(Array(3).fill(['mode:preview', `track:${JSON.stringify(desc)}`]));
     await poll(() => page.locator('.size-compare-selected').count()).toBe(3);
+  });
+
+  it('shows the canvas’s selection on every size’s page when asked, from the pointer or the keyboard, and says where a width hides it (#5874)', async () => {
+    await open();
+    const [, , phone] = await frames();
+    await page.frame({ name: phone.name })!.evaluate('window.__box = null');
+    const button = page.getByTestId('size-compare-show-selection');
+    const absent = () => page.locator('.size-compare-absent').allInnerTexts();
+    // Nothing selected: nothing to show, and nothing is asked of the pages.
+    expect(await button.getAttribute('aria-disabled')).toBe('true');
+    await button.click();
+    const desc = { ctx: 'page', node: 'approach' };
+    const tracked = ['mode:preview', `track:${JSON.stringify(desc)}`];
+    const shown = `scrollTo:${JSON.stringify({ desc, show: true })}`;
+    await share(desc);
+    await poll(async () => (await insides()).map((i) => i.got)).toEqual(Array(3).fill(tracked));
+    expect(await button.getAttribute('aria-disabled')).toBeNull();
+    // Asked from the pointer, focus stays where the author was working (the canvas, a text being edited).
+    await page.evaluate(`(() => { const keep = document.createElement('input'); keep.id = 'keep'; document.body.append(keep); keep.focus(); })()`);
+    await button.click();
+    expect(await page.evaluate('document.activeElement?.id')).toBe('keep');
+    // Every size's page is asked to bring the selection into view, as Layers shows it on the canvas.
+    await poll(async () => (await insides()).map((i) => i.got)).toEqual(Array(3).fill([...tracked, shown]));
+    // The phone's width hides it: that size says so, and only that one.
+    await poll(absent).toEqual([expect.stringMatching(/^Phone:\s*The selection is hidden at this size\.$/)]);
+    expect(await page.locator('.size-compare-card[data-size="phone"] .size-compare-absent').count()).toBe(1);
+    // From the keyboard: the same action, again, from its button.
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await poll(async () => (await insides()).map((i) => i.got)).toEqual(Array(3).fill([...tracked, shown, shown]));
+    // Another selection: the note was about the last one, and nothing scrolls until asked again.
+    const other = { ctx: 'page', node: 'services' };
+    await share(other);
+    await poll(absent).toEqual([]);
+    await poll(async () => (await insides()).map((i) => i.got.at(-1))).toEqual(Array(3).fill(`track:${JSON.stringify(other)}`));
+    // In Preview there is no selection to show: the action goes.
+    await set({ mode: 'preview' });
+    expect(await button.count()).toBe(0);
   });
 
   it('marks the size the canvas shows as the one being edited, one at a time, and as on the canvas in Preview; none at a width of the author’s own', async () => {

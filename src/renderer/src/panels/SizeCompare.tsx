@@ -15,9 +15,13 @@
  * pointer, and the canvas takes it as a pick of its own at that size, showing the size, styling it, and selecting what
  * was pressed, or for a double-click on text, editing it there. The page itself takes no pointer, so it stays as visitors
  * see it. The size the canvas shows is the one being edited, and is marked so; every size outlines the selection.
+ *
+ * Show selection, in the pane's head and the Command menu (#5874), scrolls every size's page to the canvas's selection
+ * at once, where that width shows it, and says so on a size whose width hides it. It is asked for, never followed, so
+ * each size's page is the author's to scroll between asks; the canvas's selection, edit and size stay as they are.
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { CircleAlert, Eye, Monitor, Pencil, Smartphone, Tablet, X } from 'lucide-react';
+import { CircleAlert, Crosshair, Eye, Monitor, Pencil, Smartphone, Tablet, X } from 'lucide-react';
 import { acceptMessage, newSessionId, postToFrame, staleFor, viewAfter, type FrameView } from '@shared/bridge';
 import type { BridgeDesc } from '@shared/model';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
@@ -27,7 +31,7 @@ import { api, previewSize, setState, useStore } from '../store';
 import { Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { COMPARE_SETTLE_MS, compareGridPaneCap, compareLayout, compareTarget, sizeOnCanvas, type CompareCard } from '../lib/size-compare';
-import { comparePick, useCompareSelection } from '../lib/compare-pick';
+import { comparePick, onShowCompareSelection, showCompareSelection, useCompareSelection } from '../lib/compare-pick';
 import { commentModeOn } from '../lib/comment-pins';
 import { shownDockView } from '../lib/right-rail';
 import { rectList, sameRects, type FrameRect } from '../lib/payload';
@@ -164,6 +168,22 @@ export function SizeCompare({ width, onGridCap }: { width: number; onGridCap?: (
           <p className="size-compare-hint" aria-hidden="true">
             {drawn.width >= HINT_PANE ? 'Click to select on the canvas' : 'Click to select'}
           </p>
+        )}
+        {editing && url && !noEntry && !target?.error && (
+          <Tooltip label="Show selection">
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Show selection"
+              aria-disabled={!selected || !now || undefined}
+              data-testid="size-compare-show-selection"
+              // A press keeps focus where it was (the canvas, a text being edited); Tab and Enter still reach it.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void (now && showCompareSelection())}
+            >
+              <Crosshair aria-hidden="true" />
+            </button>
+          </Tooltip>
         )}
         <Tooltip label="Hide Compare sizes">
           <button type="button" className="icon-btn" aria-label="Hide Compare sizes" onClick={hide}>
@@ -346,6 +366,11 @@ function CompareFrame({
   height.current = card.pageHeight;
   // Whether the page is at its top or bottom, as it last said after a scroll: a page starts at its top.
   const edges = useRef({ top: true, bottom: false });
+  // Show selection (#5874): asked for the selection there is now (said where this width hides it), and one asked before
+  // the page was ready, shown as it is.
+  const [showAsked, setShowAsked] = useState(false);
+  const [absent, setAbsent] = useState(false);
+  const showPending = useRef(false);
   // The selection's boxes on this page, in the page's pixels, as it last measured them for the selection asked about.
   const [boxes, setBoxes] = useState<FrameRect[]>([]);
   const want = useRef(selected);
@@ -374,6 +399,7 @@ function CompareFrame({
         if (JSON.stringify(m.payload.selectedDesc ?? null) !== JSON.stringify(want.current ?? null)) return;
         const next = want.current ? rectList(m.payload.selected).filter((r) => !r.anchor) : [];
         setBoxes((was) => sameRects(next, was));
+        setAbsent(!!want.current && next.length === 0);
         return;
       }
       // What a press was on, on the page this frame shows now, handed to the canvas to pick.
@@ -405,12 +431,16 @@ function CompareFrame({
       // A press asked about the page before this load is about nothing here now, and nor is where the last one was.
       asks.current.clear();
       setBoxes([]);
+      setAbsent(false);
       // Nothing here asks whether the page is still there: the port it hands over is let go of.
       e.ports?.[0]?.close();
       // Shown as visitors see it, again after every full load (an update that loads the page again).
       postToFrame(el.current, origin, session, 'mode', { mode: 'preview' }, view.current);
       // The selection to measure, also after a full load, whose page starts knowing of none.
       if (want.current) postToFrame(el.current, origin, session, 'track', { selected: want.current }, view.current);
+      // Show selection asked before the page was ready: shown now it is.
+      if (showPending.current && want.current) showLatest.current(want.current);
+      showPending.current = false;
       clearTimeout(deadline);
       setFailed(false);
       setReady(true);
@@ -430,10 +460,34 @@ function CompareFrame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [origin, session]);
 
+  // Brings the selection into view on this page, as Layers shows it on the canvas (the copy this width shows, clear of a
+  // header that stays at the top, from its top when it is taller than the frame). Where the page now is, after, is
+  // unknown here until it says: a wheel at either end is the page's first, then the pane's.
+  const showOnPage = (desc: BridgeDesc) => {
+    edges.current = { top: false, bottom: false };
+    postToFrame(el.current, origin, session, 'scrollTo', { desc, show: true }, view.current);
+  };
+  const showLatest = useRef(showOnPage);
+  showLatest.current = showOnPage;
+  useEffect(
+    () =>
+      onShowCompareSelection(() => {
+        const desc = want.current;
+        if (!desc) return;
+        setShowAsked(true);
+        if (view.current) showLatest.current(desc);
+        else showPending.current = true;
+      }),
+    []
+  );
+
   // Another selection: the page measures that one, and nothing is outlined until it says where it is. A page not yet
-  // ready is told with its `ready`.
+  // ready is told with its `ready`. Whether it was shown, or is hidden at this width, was about the last one.
   useEffect(() => {
     setBoxes([]);
+    setAbsent(false);
+    setShowAsked(false);
+    showPending.current = false;
     if (view.current) postToFrame(el.current, origin, session, 'track', { selected: want.current }, view.current);
   }, [wantKey, origin, session]);
 
@@ -555,6 +609,11 @@ function CompareFrame({
           );
         })}
 
+      {ready && !failed && showAsked && absent && (
+        <p className="size-compare-absent" role="status">
+          <span className="sr-only">{card.name}: </span>The selection is hidden at this size.
+        </p>
+      )}
       {failed ? (
         <p className="size-compare-state failed" role="status">
           <CircleAlert aria-hidden="true" />
