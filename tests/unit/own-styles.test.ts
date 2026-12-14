@@ -20,22 +20,22 @@ describe('ownStyleChanges', () => {
         nodeId: 'n_text',
         label: 'Intro',
         rules: [
-          { key: 'base', prop: 'background', source: 'custom' },
-          { key: 'base', prop: 'marginBlock', source: 'removed' },
-          { key: 'phone:hover', prop: 'color', source: 'token', token: 'color.primary' }
+          { key: 'base', prop: 'background', source: 'custom', value: '#e8f0ec' },
+          { key: 'base', prop: 'marginBlock', source: 'removed', value: null },
+          { key: 'phone:hover', prop: 'color', source: 'token', token: 'color.primary', value: { token: 'color.primary' } }
         ]
       }),
       expect.objectContaining({
         nodeId: 'n_cards',
         label: 'Pricing',
         partId: 'root',
-        rules: [{ key: 'base', prop: 'background', source: 'custom' }]
+        rules: [{ key: 'base', prop: 'background', source: 'custom', value: '#e8f0ec' }]
       }),
       expect.objectContaining({
         nodeId: 'n_cards',
         partId: 'heading',
         partLabel: 'Heading',
-        rules: [{ key: 'tablet', prop: 'textStyle', source: 'token', token: 'text.h3' }]
+        rules: [{ key: 'tablet', prop: 'textStyle', source: 'token', token: 'text.h3', value: 'text.h3' }]
       }),
       expect.objectContaining({
         nodeId: 'n_cards',
@@ -43,7 +43,9 @@ describe('ownStyleChanges', () => {
         partLabel: 'Card',
         itemId: 'i2',
         itemNumber: 2,
-        rules: [{ key: 'base', prop: 'radius', source: 'token', token: 'radius.lg' }]
+        // Named as the Inspector names a card: by number, its list naming no title field.
+        itemName: 'Card 2',
+        rules: [{ key: 'base', prop: 'radius', source: 'token', token: 'radius.lg', value: { token: 'radius.lg' } }]
       })
     ]);
   });
@@ -74,7 +76,7 @@ describe('ownStyleChanges', () => {
     expect(list.find((e) => e.owner.kind === 'shell' && e.owner.id === 'header')).toMatchObject({ nodeId: 'n_tag', ownerLabel: 'Header' });
     const design = list.filter((e) => e.owner.kind === 'component');
     expect(design.map((e) => [e.owner.id, e.nodeId])).toEqual([[DEF, 'heading']]);
-    expect(design[0].rules).toEqual([{ key: 'base', prop: 'color', source: 'custom' }]);
+    expect(design[0].rules).toEqual([{ key: 'base', prop: 'color', source: 'custom', value: '#123456' }]);
   });
 
   it('compares a copy of a theme design with the theme’s own rules, as the Inspector does', () => {
@@ -93,7 +95,7 @@ describe('ownStyleChanges', () => {
     const { s } = project();
     s.components[DEF].tree!.nodes.heading.styles = { base: { color: { $prop: 'accent' } as never } };
     const entry = ownStyleChanges(s, refLabel).find((e) => e.owner.kind === 'component' && e.nodeId === 'heading');
-    expect(entry?.rules).toEqual([{ key: 'base', prop: 'color', source: 'prop' }]);
+    expect(entry?.rules).toEqual([{ key: 'base', prop: 'color', source: 'prop', value: { $prop: 'accent' } }]);
   });
 
   it('reads collection layouts', () => {
@@ -114,7 +116,7 @@ describe('ownStyleChanges', () => {
 });
 
 describe('ownStylesIntro (#5903)', () => {
-  const r = (source: 'token' | 'prop' | 'custom' | 'removed') => ({ key: 'base' as const, prop: 'color', source });
+  const r = (source: 'token' | 'prop' | 'custom' | 'removed') => ({ key: 'base' as const, prop: 'color', source, value: null });
   it('says site styles follow and custom values stay fixed, naming only the kinds listed', () => {
     const mixed = ownStylesIntro([r('token'), r('custom')]);
     expect(mixed).toBe(
@@ -132,7 +134,7 @@ describe('ownStylesIntro (#5903)', () => {
 
 describe('ownStylesWords', () => {
   it('says the custom values first, then the site styles, then what was taken away', () => {
-    const r = (source: 'token' | 'prop' | 'custom' | 'removed') => ({ key: 'base' as const, prop: 'color', source });
+    const r = (source: 'token' | 'prop' | 'custom' | 'removed') => ({ key: 'base' as const, prop: 'color', source, value: null });
     expect(ownStylesWords([r('token'), r('custom'), r('custom')])).toBe('2 custom values and 1 site style');
     expect(ownStylesWords([r('prop')])).toBe('1 site style');
     expect(ownStylesWords([r('custom'), r('token'), r('removed')])).toBe('1 custom value, 1 site style and 1 starting style taken away');
@@ -157,29 +159,31 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
 
   it('calls a value that reads a site style by its variable a site style, in a literal, a background layer and a drop shadow', () => {
     const { s, home } = project();
+    const filter = { layers: [{ kind: 'drop-shadow', x: '0', y: '2px', blur: '4px', color: 'var(--so-color-text)' }] };
+    const backgroundImage = {
+      layers: [
+        { type: 'color', color: 'VAR(--so-color-surface)' },
+        { type: 'image', assetId: 'as_photo' }
+      ]
+    };
     s.pages[home.id].nodes.n_text.styles = {
       base: {
         borderColor: 'var(--so-color-brand)',
-        filter: { layers: [{ kind: 'drop-shadow', x: '0', y: '2px', blur: '4px', color: 'var(--so-color-text)' }] },
+        filter,
         outlineColor: 'var(--so-header-offset)',
-        backgroundImage: {
-          layers: [
-            { type: 'color', color: 'VAR(--so-color-surface)' },
-            { type: 'image', assetId: 'as_photo' }
-          ]
-        },
+        backgroundImage,
         fontFamily: 'var(--so-text-h1-family)'
       }
     } as never;
     s.pages[home.id].nodes.n_text.startStyles = undefined;
     expect(at(s, (e) => e.nodeId === 'n_text')[0].rules).toEqual([
-      { key: 'base', prop: 'borderColor', source: 'token', token: 'color.brand' },
-      { key: 'base', prop: 'filter', source: 'token', token: 'color.text' },
+      { key: 'base', prop: 'borderColor', source: 'token', token: 'color.brand', value: 'var(--so-color-brand)' },
+      { key: 'base', prop: 'filter', source: 'token', token: 'color.text', value: filter },
       // A variable that is no site style's is the element's own value.
-      { key: 'base', prop: 'outlineColor', source: 'custom' },
-      { key: 'base', prop: 'backgroundImage', source: 'token', token: 'color.surface' },
+      { key: 'base', prop: 'outlineColor', source: 'custom', value: 'var(--so-header-offset)' },
+      { key: 'base', prop: 'backgroundImage', source: 'token', token: 'color.surface', value: backgroundImage },
       // One of a text style's metrics.
-      { key: 'base', prop: 'fontFamily', source: 'token', token: 'text.h1' }
+      { key: 'base', prop: 'fontFamily', source: 'token', token: 'text.h1', value: 'var(--so-text-h1-family)' }
     ]);
   });
 
@@ -198,8 +202,8 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
     expect(at(s, (e) => e.owner.kind === 'component' && !!e.look)).toEqual([
       expect.objectContaining({
         nodeId: 'heading',
-        look: { axis: 'tone', variant: 'dark', label: 'Dark' },
-        rules: [{ key: 'phone:hover', prop: 'color', source: 'custom' }]
+        look: { axis: 'tone', variant: 'dark', label: 'Dark', axisLabel: 'Tone' },
+        rules: [{ key: 'phone:hover', prop: 'color', source: 'custom', value: '#fefefe' }]
       })
     ]);
     expect(hasOwnStyles(s, { kind: 'component', id: DEF }, s.components[DEF].tree!.nodes.root)).toBe(false);
@@ -212,8 +216,8 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
     s.components = { ...s.components };
     expect(at(s, (e) => e.nodeId === 'n_inner')).toEqual([
       expect.objectContaining({
-        look: { axis: 'tone', variant: 'dark', label: 'Dark' },
-        rules: [{ key: 'base', prop: 'opacity', source: 'custom' }]
+        look: { axis: 'tone', variant: 'dark', label: 'Dark', axisLabel: 'Tone' },
+        rules: [{ key: 'base', prop: 'opacity', source: 'custom', value: 0.5 }]
       })
     ]);
   });

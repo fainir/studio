@@ -487,7 +487,7 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
   // An element of a component's design, a placement in it included, is styled in the design's own Style.
   const section = part ? 'part-style' : inDesign ? 'def-style' : node.kind !== 'instance' ? 'prim-style' : 'style';
   // The property's row, or the first row of the section.
-  const control = `.style-row${dest.prop ? `[data-prop="${CSS.escape(dest.prop)}"]` : ''} :is(select, input, textarea, button:not(.reset-dot))`;
+  const control = `.style-row${dest.prop ? `[data-prop="${dest.prop.replace(/["\\]/g, '\\$&')}"]` : ''} :is(select, input, textarea, button:not(.reset-dot))`;
   const ref: ElementRef = part
     ? {
         owner: dest.owner,
