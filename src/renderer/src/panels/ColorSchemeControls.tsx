@@ -168,11 +168,19 @@ export function ColorSchemeControls({
     onPalette(p);
     requestAnimationFrame(() => editing.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus());
   };
-  // Focus owed to the switch until it is there (a site with one palette has none until light and dark is on).
+  // Focus owed to the switch until it is there (a site with one palette has none until light and dark is on), and
+  // only while it is lost with the button: focus the author has since moved elsewhere stays where it is.
   const focusShown = useRef(false);
   const focusChecked = () => {
+    if (!focusShown.current) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) {
+      if (active.closest('.ss-palette-remake')) return;
+      focusShown.current = false;
+      return;
+    }
     const radio = editing.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
-    if (!focusShown.current || !radio) return;
+    if (!radio) return;
     focusShown.current = false;
     radio.focus();
   };
@@ -183,8 +191,10 @@ export function ColorSchemeControls({
   // while the dark palette is dark too: one made light by hand is a light counterpart already.
   const startsDark = paletteReadsDark(mode === 'single' || palette === 'light' ? contrast.tokens : (otherContrast?.tokens ?? []));
   const alike = startsDark && !!dark && paletteReadsDark(dark.tokens);
-  // Dark colors kept from when light and dark was last on, out of sight while the site has one palette.
-  const keptDark = !state.tokens.darkPending && !!state.tokens.darkOverrides && Object.keys(state.tokens.darkOverrides).length > 0;
+  // Dark theme colors kept from when light and dark was last on, out of sight while the site has one palette; the
+  // site's own colors keep theirs.
+  const own = new Set(state.tokens.custom.map((t) => t.id));
+  const keptDark = !state.tokens.darkPending && Object.keys(state.tokens.darkOverrides ?? {}).some((id) => !own.has(id));
   return (
     <div className="ss-group ss-schemes">
       <ChoiceField

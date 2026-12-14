@@ -95,6 +95,9 @@ const LIGHT_ROLE_LIGHTNESS: Record<string, number> = {
   'color.error-on-inverse': 0.78
 };
 
+/** The page's own colours: its ground and the text on it, which decide whether a palette reads as light or dark. */
+const PAGE_ROLES = new Set(['color.background', 'color.text']);
+
 /**
  * The most colourful a made colour gets (OKLCH chroma): in the dark, enough to keep the brand's hue, never a neon on
  * black; in the light, as colourful as a light theme's brand and error colours are.
@@ -160,7 +163,8 @@ function derivePalette(
     const rgb = parseColor(resolvedCss(from, id) ?? '') ?? parseColor(resolvedCss(themeDefaults, id) ?? '');
     return rgb && rgb.a >= 1 ? mirrored(rgbToOklab(rgb)[0]) : undefined;
   };
-  const attempt = (keepLinks: boolean, chroma: number): Record<string, DarkColorValue> => {
+  /** Which links between theme colours a try keeps: all, all but the page's own (its ground and text), or none. */
+  const attempt = (keepLinks: 'all' | 'not-page' | 'none', chroma: number): Record<string, DarkColorValue> => {
     const out: Record<string, DarkColorValue> = {};
     for (const t of colors) {
       const L = lightness(t.id);
@@ -174,21 +178,23 @@ function derivePalette(
         continue;
       }
       const ref = refOf(t.value);
-      if (keepLinks && ref && themeIds.has(ref)) continue;
+      if (ref && themeIds.has(ref) && (keepLinks === 'all' || (keepLinks === 'not-page' && !PAGE_ROLES.has(t.id)))) continue;
       out[t.id] = madeColor(L, hueOf(resolvedCss(from, t.id)) ?? hueOf(resolvedCss(themeDefaults, t.id)), chroma);
     }
     return out;
   };
   // The made colours laid over `from`, as the dark palette's are over the light one: readable, and with a page of the
   // target's kind. A kept link can leave the page on the other side (a background that follows a dark section's
-  // colour stays dark in a light palette), and then the palette is made again without links.
+  // colour stays dark in a light palette): the palette is made again with the page's own links broken and every other
+  // kept, then without links.
   const readable = (made: Record<string, DarkColorValue>) => {
     const laid = withDarkPalette([...from], made);
     const L = backgroundLightness(laid);
     if (L !== null && (target === 'dark') !== L < 0.5) return false;
     return !evaluatePairs(laid, pairs).some((r) => r.status === 'fail');
   };
-  const tries = [attempt(true, MAX_CHROMA[target]), attempt(false, MAX_CHROMA[target]), attempt(false, 0)];
+  const chroma = MAX_CHROMA[target];
+  const tries = [attempt('all', chroma), attempt('not-page', chroma), attempt('none', chroma), attempt('none', 0)];
   return tries.find(readable) ?? tries[tries.length - 1];
 }
 

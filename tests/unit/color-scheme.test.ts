@@ -121,6 +121,31 @@ describe('the dark palette made from the light one', () => {
     expect(deriveDarkPalette([...theme, label], [...theme, label], pairs)).not.toHaveProperty('color.button-secondary');
   });
 
+  it('makes the page dark even where it follows a dark section’s ink, keeping every other link (#5771)', () => {
+    // A theme whose page is its dark sections' colors the other way round, and a badge in those sections.
+    const theme = [
+      ...getTheme(fresh().site.themeId).tokens.map((t) =>
+        t.id === 'color.background'
+          ? { ...t, value: { token: 'color.on-inverse' } }
+          : t.id === 'color.text'
+            ? { ...t, value: { token: 'color.inverse' } }
+            : t
+      ),
+      { id: 'color.badge-ink', label: 'Badge ink', group: 'color' as const, value: { token: 'color.on-inverse' } }
+    ];
+    const pairs: ContrastPair[] = [
+      { id: 'text', use: 'Text', fg: 'color.text', bg: 'color.background', state: 'rest', group: 'text' },
+      { id: 'badge', use: 'Badges', fg: 'color.badge-ink', bg: 'color.inverse', state: 'rest', group: 'badge' }
+    ];
+    const dark = deriveDarkPalette(theme, theme, pairs);
+    const laid = withDarkPalette(theme, dark);
+    expect(paletteReadsDark(laid)).toBe(true);
+    expect(evaluatePairs(laid, pairs).filter((r) => r.status !== 'pass')).toEqual([]);
+    // Only the page's own links were broken: the badge still follows the dark sections' ink.
+    expect(dark).toHaveProperty('color.background');
+    expect(dark).not.toHaveProperty('color.badge-ink');
+  });
+
   it('keeps a role that follows another following it, within the dark palette', () => {
     const s = run(fresh(), { type: 'token.set', tokenId: 'color.brand-strong', value: { token: 'color.brand' } });
     const on = withMode(s, 'system');
