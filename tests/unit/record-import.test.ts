@@ -1943,7 +1943,9 @@ describe('a Webflow CMS export (#5393)', () => {
       copied.collections.journal.entries[entry(s, 'soil-compost-and-you').id].imported = entry(s, 'planting-a-winter-garden').imported;
       const p = plannedWith(copied, file(corrected()), 'update');
       expect(p.problems).toEqual([
-        'Row 2 is Webflow item 6571d2b8e4b0c1a2f3d4e601, which 2 entries here came from: “Planting a winter garden” at /journal/planting-a-winter-garden/ and “Soil, compost and you” at /journal/soil-compost-and-you/. Compare them and delete the copy, or match by slug alone.'
+        'Row 2 is Webflow item 6571d2b8e4b0c1a2f3d4e601, which 2 entries here came from: “Planting a winter garden” at /journal/planting-a-winter-garden/ and “Soil, compost and you” at /journal/soil-compost-and-you/. Compare them and delete the copy, or match by slug alone.',
+        // The copy at row 3's slug says it is the other item, so the slug alone doesn't make it row 3's.
+        'Row 3, Slug: “soil-compost-and-you” is the slug of “Soil, compost and you” at /journal/soil-compost-and-you/, which came from another Webflow item (Item ID 6571d2b8e4b0c1a2f3d4e601). Compare the two, then correct the file or match by slug alone.'
       ]);
     });
 
@@ -1968,6 +1970,67 @@ describe('a Webflow CMS export (#5393)', () => {
       const q = planRecordImport(s, 'journal', plain, ['title', 'slug', null, null], 'update');
       expect([q.creates, q.updates, q.itemMoves]).toEqual([1, 0, 0]);
       expect((q.records[0].op as { imported?: unknown }).imported).toBeUndefined();
+    });
+
+    it('stops at a slug an entry from another Webflow item has, and leaves that entry’s origin as it is by slug alone', () => {
+      const s = imported();
+      const rows = parseRows();
+      rows[0][4] = '6571d2b8e4b0c1a2f3d4e6aa';
+      rows[0][11] = 'Someone else’s winter garden.';
+      const p = plannedWith(s, file(rows), 'update');
+      expect(p.problems).toEqual([
+        'Row 2, Slug: “planting-a-winter-garden” is the slug of “Planting a winter garden” at /journal/planting-a-winter-garden/, which came from another Webflow item (Item ID 6571d2b8e4b0c1a2f3d4e601). Compare the two, then correct the file or match by slug alone.'
+      ]);
+      const bySlug = plannedWith(s, file(rows), 'update', false);
+      expect(bySlug.problems).toEqual([]);
+      const op = bySlug.records.find((r) => r.row === 0)!.op as { imported?: unknown; values?: unknown };
+      expect(op.values).toEqual({ summary: 'Someone else’s winter garden.' });
+      expect(op.imported).toBeUndefined();
+    });
+
+    it('takes no new slug while skipping, so a page there stops nothing', () => {
+      const s = applyOperations(imported(), [
+        { type: 'page.create', title: 'Winter garden', route: '/journal/winter-garden/' }
+      ] as EditOperation[]).state;
+      expect(plannedWith(s, file(corrected()), 'skip').problems).toEqual([]);
+      expect(plannedWith(s, file(corrected()), 'update').problems).toEqual([
+        'Row 2, Slug: /journal/winter-garden/ is already the address of the page “Winter garden”. Give the entry another slug.'
+      ]);
+    });
+
+    it('moves the entries first, so a record before one links to it at its new address', () => {
+      const base = journal();
+      base.collections.journal.settings.fields.body = { type: 'richtext', label: 'Post Body', default: [] };
+      const s = exported(landed(base, planned(base)));
+      const moved = entry(s, 'our-2023-seed-swap').id;
+      const rows = parseRows();
+      rows[2][1] = 'seed-swap-2023';
+      rows[0][10] = '<p>See <a href="/journal/seed-swap-2023/">the swap</a>.</p>';
+      const p = plannedWith(s, file(rows), 'update');
+      expect(p.problems).toEqual([]);
+      expect(p.records.filter((r) => r.move).map((r) => r.op)).toEqual([
+        { type: 'entry.update', collectionId: 'journal', entryId: moved, slug: 'seed-swap-2023' }
+      ]);
+      const after = landed(s, p);
+      expect(JSON.stringify(entry(after, 'planting-a-winter-garden').values.body)).toContain(
+        JSON.stringify({ type: 'entry', target: moved })
+      );
+      expect(after.collections.journal.entries[moved].slug).toBe('seed-swap-2023');
+    });
+
+    it('says the old address of an entry the import makes a draft leads nowhere', () => {
+      const rows = corrected();
+      rows[0][6] = 'true';
+      const p = plannedWith(imported(), file(rows), 'update');
+      expect(p.moved.map((m) => [m.to, m.kept])).toEqual([['winter-garden', false]]);
+    });
+
+    it('imports a Webflow export in Content mode, its items remembered', () => {
+      const s = journal();
+      s.manifest.editingMode = 'content';
+      const p = planned(s);
+      expect(p.problems).toEqual([]);
+      expect(entry(landed(s, p), 'planting-a-winter-garden').imported).toMatchObject({ kind: 'webflow' });
     });
 
     it('remembers the item of an entry here it updates by slug, once the record changes it', () => {

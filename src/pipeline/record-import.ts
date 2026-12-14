@@ -44,6 +44,7 @@ import {
   assignedTermIds,
   collectionKind,
   entryNounLower,
+  isDraftEntry,
   isSyncedCollection,
   orderedEntries,
   pagesPrefix,
@@ -1026,6 +1027,11 @@ export interface PlannedRecord {
   row: number;
   op: EditOperation;
   pictures?: RecordPicture[];
+  /**
+   * An entry's move to its Webflow item's new slug alone (#6271), made before every record so any of them can link to
+   * the new address: the record's own operation follows in its place, and is the one counted.
+   */
+  move?: true;
 }
 
 /**
@@ -1223,7 +1229,7 @@ export function planRecordImport(
   // Each record's Webflow item (#6271), by the IDs its export gives it: what names it whatever its slug has become,
   // within its Webflow collection and locale. Only a Webflow export's records have one, never another file's.
   const items = new Map<number, WebflowItem>();
-  if (webflow) {
+  if (webflow && csv) {
     const first = (name: string) => table.columns.findIndex((c) => c.trim() === name);
     const collectionAt = first('Collection ID');
     const itemAt = first('Item ID');
@@ -1302,6 +1308,9 @@ export function planRecordImport(
       const item = byItem.get(row);
       const other = here && !item && itemRow.has(here.id) ? itemRow.get(here.id)! : undefined;
       const moving = !!item && here !== item;
+      // An entry here from another Webflow item: the slug alone doesn't make it this one.
+      const was = here && !item ? webflowOrigin(here) : undefined;
+      const mine = items.get(row);
       if (moving && here)
         conflicts.set(
           row,
@@ -1312,8 +1321,15 @@ export function planRecordImport(
           row,
           `${at(row, slugAt)}: “${slug}” is the slug of ${whereIs(here)}, which ${recordName(table, other).toLowerCase()} already names by its Webflow item. Compare the two, then correct the file or match by slug alone.`
         );
+      else if (was && mine && itemKey(was) !== itemKey(mine) && !conflicts.has(row))
+        conflicts.set(
+          row,
+          `${at(row, slugAt)}: “${slug}” is the slug of ${whereIs(here!)}, which came from another Webflow item (Item ID ${was.item}). Compare the two, then correct the file or match by slug alone.`
+        );
       else if (moving) moves.set(row, item);
       if (matchItems && conflicts.has(row)) return refuse(conflicts.get(row)!);
+      // Skipped, the entry stays where it is: its new slug is never taken.
+      if (matchItems && moving && existing === 'skip') return;
       if (here && !(matchItems && moving)) return;
       // A new entry's slug is its address too, while the collection has pages: one nothing else may have. An entry
       // moving to it may have it already, as an old address of its own it comes back to.
@@ -1394,6 +1410,9 @@ export function planRecordImport(
   // until it is made. A slug the file gives belongs to its row; one made from a title, to a row already planned.
   // Read as the engine reads an address (linkFromTarget): unescaped, its slashes trimmed. One with a section or a query
   // keeps its words, since the engine keeps no section on an entry's link and a query may be one it refuses.
+  const movedTo = new Set(
+    matchItems && existing === 'update' ? [...moves.keys()].flatMap((row) => (given.has(row) ? [lower(given.get(row)!)] : [])) : []
+  );
   const madeBefore = (row: number) =>
     prefix === undefined
       ? undefined
@@ -1402,6 +1421,8 @@ export function planRecordImport(
           const route = lower(`/${readablePath(path).replace(/^\/+|\/+$/g, '')}/`);
           if (!route.startsWith(lower(prefix))) return false;
           const slug = route.slice(prefix.length, -1);
+          // An entry moving to its Webflow item's new slug is there before any record lands (#6271).
+          if (movedTo.has(slug)) return true;
           return !!slug && !slug.includes('/') && planned.has(slug) && (firstWith.get(slug) ?? -1) < row;
         };
   rows.forEach((cells, row) => {
@@ -1626,6 +1647,7 @@ export function planRecordImport(
     // The Webflow item it is, remembered by the entry so a later export finds it at any slug (#6271): by a new entry,
     // and by one here as the record changes it. Never by a second entry while another is that item.
     const item = items.get(row);
+    // Only an entry that remembers no origin yet takes one: a WordPress post's or another item's is never replaced.
     const remembers =
       item && !(entriesOf.get(itemKey(item)) ?? []).some((e) => e !== entry) && (rowsOf.get(itemKey(item)) ?? [])[0] === row
         ? item
@@ -1633,8 +1655,8 @@ export function planRecordImport(
     if (entry) {
       // A picture is only known to be the entry's own once it is downloaded: the record is an update until then.
       if (Object.keys(op).length === 3 && !pictures.length) return void plan.unchanged++;
-      const had = webflowOrigin(entry);
-      if (remembers && (!had || itemKey(had) !== itemKey(remembers))) op.imported = remembers;
+      // Only beside a change of its own: a picture alone may turn out to be the one the entry shows already.
+      if (remembers && entry.imported === undefined && Object.keys(op).length > 3) op.imported = remembers;
       plan.updates++;
       if (op.draft === false) plan.publishing++;
       if (op.draft === true) plan.unpublishing++;
@@ -1675,8 +1697,14 @@ export function planRecordImport(
     problems.push(
       `The file gives ${plan.pictures.toLocaleString('en')} pictures to download, and one import downloads at most ${MAX_RECORD_PICTURES}: split it into smaller files.`
     );
-  // The terms first, so the entries filed under them find them.
-  plan.records = [...termOps, ...plan.records];
+  // The terms first, so the entries filed under them find them; then each entry's move to its item's new slug, so every
+  // record can link to it there.
+  const moveOps: PlannedRecord[] = plan.moved.map((m) => ({
+    row: m.row,
+    op: { type: 'entry.update', collectionId, entryId: m.entryId, slug: m.to },
+    move: true
+  }));
+  plan.records = [...termOps, ...moveOps, ...plan.records];
   plan.newTerms = termOps.length;
   if (untitled)
     problems.unshift(
@@ -1687,11 +1715,15 @@ export function planRecordImport(
   if (check && !problems.length) {
     const after = checkRecordImport(state, table, plan);
     // Where each moved entry's old address leads once the import lands: to the entry, or nowhere.
+    // A draft's old address is left out of the website with the draft.
     if (after && plan.moved.some((m) => m.fromRoute !== undefined)) {
       const kept = new Set(
         routeOwners(after).flatMap((o) => (o.kind === 'redirect' && o.entryId !== undefined ? [`${o.entryId} ${lower(o.route)}`] : []))
       );
-      for (const m of plan.moved) if (m.fromRoute !== undefined) m.kept = kept.has(`${m.entryId} ${lower(m.fromRoute)}`);
+      const entries = after.collections[collectionId]?.entries ?? {};
+      for (const m of plan.moved)
+        if (m.fromRoute !== undefined)
+          m.kept = kept.has(`${m.entryId} ${lower(m.fromRoute)}`) && Object.hasOwn(entries, m.entryId) && !isDraftEntry(entries[m.entryId]);
     }
   } else if (check && deferred) plan.deferred = true;
   return plan;

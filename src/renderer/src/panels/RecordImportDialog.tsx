@@ -464,7 +464,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   // The entries updating changes, by their titles here, with what it does to their status: listed before it is chosen.
   const updated =
     !blocked && updating && !updating.problems.length
-      ? updating.records.filter((r) => (r.op as { type: string }).type === 'entry.update')
+      ? updating.records.filter((r) => !r.move && (r.op as { type: string }).type === 'entry.update')
       : [];
   // An entry updating changes: its title here, which way its status goes, and the other details the file changes in it.
   const titleOf = (r: (typeof updated)[number]) => {
@@ -744,7 +744,8 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       </div>
     ),
     // A Webflow export's items at a new slug (#6271): the entries they were imported as, moved, or new entries beside them.
-    (plan.itemMoves > 0 || plan.itemConflicts > 0) && (
+    // Once matching by slug alone is chosen it stays offered, so a later choice can't hide it while it still applies.
+    (plan.itemMoves > 0 || plan.itemConflicts > 0 || !matchItems) && (
       <div key="items" className="post-import-choice">
         <h4 className="post-import-choice-title" id={`${uid}-items-title`}>
           {plan.itemMoves > 0

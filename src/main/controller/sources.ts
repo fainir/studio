@@ -400,8 +400,10 @@ export class SourceCoordinator {
           }
           const counts = { creates: 0, published: 0, updates: 0 };
           const entries = s.state.collections[collectionId]?.entries ?? {};
-          const ops = plan.records.flatMap(({ op, pictures }) => {
+          const ops = plan.records.flatMap(({ op, pictures, move }) => {
             const out = { ...op } as Record<string, unknown>;
+            // An entry's move to its Webflow item's new slug: its record's own operation is the one counted.
+            if (move) return [op];
             if (pictures?.length) {
               const values = { ...((out.values as Record<string, unknown> | undefined) ?? {}) };
               const entry = op.type === 'entry.update' ? entries[op.entryId] : undefined;
