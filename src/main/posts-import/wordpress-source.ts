@@ -10,6 +10,7 @@ import { documentAddressParts, isImageBlock, linkFromTarget, type RichPages } fr
 import { CONVERTED_PICTURE_EXTENSIONS } from '@shared/picture-formats';
 import { decodeEntities } from '@shared/html-entities';
 import { addressKey } from '@shared/routes';
+import { termNameKey } from '@shared/collections';
 import {
   MAX_POST_GALLERY_PICTURES,
   autop,
@@ -80,14 +81,15 @@ import {
   type WordPressItem,
   type WordPressItemTerm,
   type WordPressSite,
-  type WordPressTaxonomy
+  type WordPressTaxonomy,
+  type WordPressTerm
 } from './wordpress-site';
 import { polylangItems } from './polylang';
 import { MENU_ITEM_META, blockMenuTerms, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
 import { RECIPE_META_KEYS, recipeFacts, withRecipeFacts, type RecipeFact } from './wordpress-recipes';
 import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
-import { isOwnTaxonomy, taxonomyLabel, termPaths } from './wordpress-taxonomies';
+import { isOwnTaxonomy, taxonomyLabel, termAncestors, termPaths } from './wordpress-taxonomies';
 import { JOB_META_KEYS, jobDetails, jobHeldReason } from './wordpress-jobs';
 
 /** The most sections the panels of nested Elementor widgets fill on a page before their widgets stay in its text. */
@@ -553,6 +555,14 @@ export async function wordpressSource(
   const privateKeys = new Set((site.taxonomies ?? []).flatMap((t) => (t.public === false ? [t.key] : [])));
   const leftPrivate = new Map<string, Set<string>>();
   const nested = termPaths(site.terms, 'category');
+  // Each category's parents (#6285), but one whose name another category of the site has too, as the plan matches
+  // names: two categories of one name are one here, and a parent's would take in the other's posts.
+  const nameKey = (t: WordPressTerm) => termNameKey(htmlToPlain(t.name.slice(0, FIELD_CHARS)).trim().normalize('NFC').slice(0, 80));
+  const categoryNames = new Map<string, number>();
+  for (const t of site.terms) if (t.taxonomy === 'category') categoryNames.set(nameKey(t), (categoryNames.get(nameKey(t)) ?? 0) + 1);
+  const categoryParents = new Map(
+    [...termAncestors(site.terms, 'category')].map(([slug, up]) => [slug, up.filter((t) => categoryNames.get(nameKey(t)) === 1)])
+  );
   const listedSlugs = new Set(categorySlugs.values());
   // The language Polylang files each post and page under, and the versions of it in other languages (#6173).
   const polylang = polylangItems(site.terms);
@@ -1734,7 +1744,7 @@ export async function wordpressSource(
         const shown = about.excerpt || (read.hides ? '' : teaser(withoutListMessages(item.content).text));
         return shown ? { excerpt: shown } : {};
       })(),
-      ...filing(item, ownLanguage, privateKeys, leftPrivate),
+      ...filing(item, ownLanguage, privateKeys, leftPrivate, categoryParents),
       body: [...(event?.blocks ?? []), ...(job?.blocks ?? []), ...read.body],
       ...(thumbUrl
         ? { featured: media.key(thumbUrl), ...(thumbAlt ? { featuredAlt: thumbAlt } : {}) }
@@ -2470,9 +2480,22 @@ function filing(
   item: WordPressItem,
   ownLanguage: boolean,
   hidden: ReadonlySet<string>,
-  left: Map<string, Set<string>>
+  left: Map<string, Set<string>>,
+  categoryParents: ReadonlyMap<string, readonly WordPressTerm[]> = new Map()
 ): { categories: SourceTerm[]; tags: SourceTerm[]; customTerms?: Record<string, SourceTerm[]> } {
   const categories = terms(item, 'category');
+  // Each category's parents after the item's own, as WordPress lists a child's posts on its parents' archives (#6285).
+  const seen = new Set(categories.map((c) => c.label.toLowerCase()));
+  for (const t of item.terms) {
+    if (t.taxonomy !== 'category') continue;
+    for (const up of categoryParents.get(decodeSlug(t.slug)) ?? []) {
+      const label = htmlToPlain(up.name.slice(0, FIELD_CHARS));
+      if (!label || seen.has(label.toLowerCase())) continue;
+      seen.add(label.toLowerCase());
+      const slug = decodeSlug(up.slug);
+      categories.push({ label, ...(slug ? { slug } : {}), inherited: true });
+    }
+  }
   const tags = terms(item, 'post_tag');
   const customTerms: Record<string, SourceTerm[]> = {};
   for (const domain of new Set(item.terms.map((t) => t.taxonomy))) {

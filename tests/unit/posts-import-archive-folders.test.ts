@@ -108,6 +108,7 @@ describe('a WordPress export’s category and tag archive folders (#6294)', () =
     expect(froms(p)).toEqual([
       '/desk/ferry/',
       '/desk/harbour/',
+      '/desk/waterfront/',
       '/desk/waterfront/ferry/',
       '/desk/waterfront/harbour/',
       '/subject/tides/',
@@ -121,10 +122,10 @@ describe('a WordPress export’s category and tag archive folders (#6294)', () =
     ]);
     expect(p.oldSiteLinks).toEqual([]);
     // Known moves, every one counted as working.
-    expect(preview.archiveRedirects).toMatchObject({ kept: 6, pending: 0, lost: [] });
+    expect(preview.archiveRedirects).toMatchObject({ kept: 7, pending: 0, lost: [] });
     expect(preview.archiveRedirects.unverified).toBeUndefined();
     expect(archives).toEqual(expect.arrayContaining([['category', '/desk/waterfront/ferry/', 'redirect']]));
-    expect(archives).toHaveLength(6);
+    expect(archives).toHaveLength(7);
   });
 
   it('counts the addresses in WordPress’s own folders as unverified when no link shows where the archives were', async () => {
@@ -133,6 +134,7 @@ describe('a WordPress export’s category and tag archive folders (#6294)', () =
     expect(froms(p)).toEqual([
       '/category/ferry/',
       '/category/harbour/',
+      '/category/waterfront/',
       '/category/waterfront/ferry/',
       '/category/waterfront/harbour/',
       '/tag/tides/',
@@ -147,7 +149,7 @@ describe('a WordPress export’s category and tag archive folders (#6294)', () =
       pending: 0,
       lost: [],
       unverified: [
-        { grouping: 'categories', folder: '/category/', addresses: 4 },
+        { grouping: 'categories', folder: '/category/', addresses: 5 },
         { grouping: 'tags', folder: '/tag/', addresses: 2 }
       ]
     });
@@ -160,16 +162,17 @@ describe('a WordPress export’s category and tag archive folders (#6294)', () =
     expect(froms(p)).toEqual([
       '/desk/ferry/',
       '/desk/harbour/',
+      '/desk/waterfront/',
       '/desk/waterfront/ferry/',
       '/desk/waterfront/harbour/',
       '/tag/tides/',
       '/tag/weekend/'
     ]);
     expect(preview.archiveRedirects).toMatchObject({
-      kept: 4,
+      kept: 5,
       unverified: [{ grouping: 'tags', folder: '/tag/', addresses: 2 }]
     });
-    expect(archives.map(([kind]) => kind)).toEqual(['category', 'category', 'category', 'category']);
+    expect(archives.map(([kind]) => kind)).toEqual(['category', 'category', 'category', 'category', 'category']);
   });
 
   it('takes no folder from a link to a post’s own address, or a date’s, though it ends in a tag’s slug', async () => {
@@ -228,7 +231,7 @@ describe('a WordPress export’s category and tag archive folders (#6294)', () =
     );
     const reviewed = planPostImport(first, again, '2026-11-24');
     expect(reviewed.pages.find((x) => x.title === 'guide')?.existing).toBeTruthy();
-    expect(froms(selectPlan(reviewed, 'update'))).toEqual(['/desk/ferry/', '/desk/waterfront/ferry/']);
+    expect(froms(selectPlan(reviewed, 'update'))).toEqual(['/desk/ferry/', '/desk/waterfront/', '/desk/waterfront/ferry/']);
   });
 
   it('never takes the address a post already here has at the source now for a guessed archive', async () => {
@@ -239,7 +242,7 @@ describe('a WordPress export’s category and tag archive folders (#6294)', () =
     const update = selectPlan(reviewed, 'update');
     expect(update.posts[0]).toMatchObject({ redirectFrom: '/category/ferry/' });
     expect(update.posts[0].lostAddress).toBeUndefined();
-    expect(froms(update)).toEqual(['/category/waterfront/ferry/']);
+    expect(froms(update)).toEqual(['/category/waterfront/', '/category/waterfront/ferry/']);
   });
 
   it('takes no folder from links that name two for as many terms', async () => {

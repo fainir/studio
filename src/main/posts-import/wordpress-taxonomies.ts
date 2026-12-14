@@ -292,6 +292,30 @@ export function termPaths(terms: readonly WordPressTerm[], taxonomy: string): Re
   return out;
 }
 
+/**
+ * The terms each term of `taxonomy` is under, by its slug (decoded), nearest first (#6285): WordPress lists a category's
+ * posts on each of its parents' archives too, so an item filed under a child is filed under its parents here. A slug
+ * two terms share is left to neither, as a parent's chain that loops ends where it does.
+ */
+export function termAncestors(terms: readonly WordPressTerm[], taxonomy: string): Map<string, WordPressTerm[]> {
+  const byId = new Map(terms.filter((t) => t.taxonomy === taxonomy).map((t) => [t.id, t]));
+  const slugCount = new Map<string, number>();
+  for (const t of byId.values()) slugCount.set(decodeSlug(t.slug), (slugCount.get(decodeSlug(t.slug)) ?? 0) + 1);
+  const out = new Map<string, WordPressTerm[]>();
+  for (const t of byId.values()) {
+    const slug = decodeSlug(t.slug);
+    if (!t.parent || slugCount.get(slug) !== 1) continue;
+    const up: WordPressTerm[] = [];
+    const seen = new Set([t.id]);
+    for (let p = byId.get(t.parent); p && !seen.has(p.id); p = p.parent ? byId.get(p.parent) : undefined) {
+      seen.add(p.id);
+      up.push(p);
+    }
+    if (up.length) out.set(slug, up);
+  }
+  return out;
+}
+
 function decodeSlug(s: string): string {
   try {
     return decodeURIComponent(s);
