@@ -87,7 +87,9 @@ function site(): ProjectState {
     { type: 'page.create', pageId: 'pg_services', title: 'Services', route: '/services/' },
     { type: 'page.create', pageId: 'pg_garden', title: 'Garden care', route: '/services/garden-care/' },
     { type: 'page.create', pageId: 'pg_trees', title: 'Tree surgery', route: '/services/tree-surgery/' },
-    { type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' }
+    { type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' },
+    { type: 'page.create', pageId: 'pg_writing', title: 'Write for us', route: '/2027/submissions/writing/' },
+    { type: 'page.create', pageId: 'pg_year', title: 'This year', route: '/2026/' }
   ]).state;
 }
 
@@ -107,12 +109,12 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     await page?.close();
   });
 
-  async function open(pageId: string): Promise<Page> {
+  async function open(pageId: string, dir: 'ltr' | 'rtl' = 'ltr'): Promise<Page> {
     page = await browser.newPage();
     await page.route(`${SITE}/`, (route) =>
       route.fulfill({
         contentType: 'text/html',
-        body: `<!doctype html><html><head><style>${built.styles}</style></head><body><div id="root"></div></body></html>`
+        body: `<!doctype html><html dir="${dir}"><head><style>${built.styles}</style></head><body><div id="root"></div></body></html>`
       })
     );
     await page.goto(`${SITE}/`);
@@ -215,5 +217,30 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     await expect.poll(() => back.count()).toBe(0);
     await page.waitForTimeout(500);
     expect(await updates()).toEqual([]);
+  });
+
+  it('reads an address left to right in a right-to-left editor, its leading year first, before and after leaving it (#5925)', async () => {
+    await open('pg_writing', 'rtl');
+    const field = page.getByLabel('Page address');
+    await expect.poll(() => field.inputValue()).toBe('/2027/submissions/writing/');
+    // The editor around it stays mirrored; the address alone runs left to right.
+    expect(await page.evaluate(() => getComputedStyle(document.body).direction)).toBe('rtl');
+    expect(await field.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    await field.fill('/2027/submissions/writers/');
+    expect(await field.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    await field.press('Tab');
+    await expect.poll(updates).toEqual([{ route: '/2027/submissions/writers/' }]);
+    expect(await field.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+  });
+
+  it('quotes the saved address left to right beside a refused one in a right-to-left editor (#5925)', async () => {
+    // Only digits and slashes: nothing in it says which way it runs, so left alone it would take the editor's way.
+    await open('pg_year', 'rtl');
+    const field = page.getByLabel('Page address');
+    await field.fill('/about/');
+    await field.press('Enter');
+    const saved = page.locator('.field-saved bdi');
+    await expect.poll(() => saved.textContent()).toBe('/2026/');
+    expect(await saved.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
   });
 });

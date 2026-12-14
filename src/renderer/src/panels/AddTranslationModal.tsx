@@ -172,6 +172,8 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
             readOnly={busy}
             aria-required="true"
             data-add-translation-route
+            // Left to right whichever way the editor reads, as the page's Address field (#5925).
+            dir="ltr"
             value={address}
             placeholder={languageProblem ? 'Chosen with the language' : undefined}
             onChange={(e) => setRoute(e.target.value)}

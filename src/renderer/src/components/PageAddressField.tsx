@@ -65,7 +65,7 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
           <span role="alert">
             {error}{' '}
             <span className="field-saved">
-              Not saved: <bdi>{page.route}</bdi> is still saved.
+              Not saved: <bdi dir="ltr">{page.route}</bdi> is still saved.
             </span>{' '}
             {/* The way back to the saved address, in sight wherever the refused text is kept (#3096): Esc does it too.
                 Pressed, it leaves the caret where it is, so a field still being typed in is never left (and saved) first. */}
@@ -89,9 +89,9 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
       }
     >
       {isHome ? (
-        <input id={id} className="input" value="/" readOnly aria-label="Page address" />
+        <input id={id} className="input" dir="ltr" value="/" readOnly aria-label="Page address" />
       ) : lockedBecause ? (
-        <input id={id} className="input" value={page.route} readOnly aria-label="Page address" />
+        <input id={id} className="input" dir="ltr" value={page.route} readOnly aria-label="Page address" />
       ) : (
         <DraftInput
           id={id}
@@ -109,6 +109,8 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
           onProblem={(p) => setError(p?.message ?? null)}
           onCommit={(v) => upd({ route: typedAddress(page.route, v) }, 'Change page address')}
           ariaLabel="Page address"
+          // An address reads left to right whichever way the editor does, so "/2027/news/" never shows as "/news/2027/" (#5925).
+          dir="ltr"
         />
       )}
     </Field>
