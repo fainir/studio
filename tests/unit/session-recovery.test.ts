@@ -624,23 +624,22 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
     expect(readFileSync(join(dir, quote), 'utf8')).toBe('v1');
   });
 
-  it('never holds a document it removed as missing: Retry puts it back', async () => {
+  it('never holds a page it removed as missing: Retry puts it back', async () => {
     const { dir, s } = await make();
-    const post = { type: 'entry.create' as const, collectionId: 'news', entryId: 'en_kept1', title: 'Kept', publishedAt: '2026-01-01' };
-    expect((await s.apply({ operations: [{ type: 'collection.create', collectionId: 'news' }, post] }, { label: 'Post' })).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add page' })).ok).toBe(true);
+    const team = Object.values(s.state.pages).find((p) => p.title === 'Team')!.id;
     await s.close();
     // Recorded as saved by the sweep of an opening.
     const s2 = await reopen(dir);
-    await s2.beginRun('run_post');
+    await s2.beginRun('run_page_gone');
     const ops = [
-      { type: 'entry.remove' as const, collectionId: 'news', entryId: 'en_kept1' },
+      { type: 'page.remove' as const, pageId: team },
       { type: 'site.update' as const, name: 'Draft name' }
     ];
-    expect((await s2.apply({ operations: ops }, { label: 'AI', source: 'ai', runId: 'run_post', history: false })).ok).toBe(true);
-    const marker = read(dir, MARKER);
-    const removed = Object.keys(marker.paths).find((p) => marker.paths[p].after === null)!;
+    expect((await s2.apply({ operations: ops }, { label: 'AI', source: 'ai', runId: 'run_page_gone', history: false })).ok).toBe(true);
+    const before = read(dir, MARKER).paths[SITE].before as string;
     await s2.releaseLock();
-    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${marker.paths[SITE].before}.json`), 'read');
+    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${before}.json`), 'read');
     let again: ProjectSession;
     try {
       again = await reopen(dir);
@@ -651,8 +650,9 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
     }
     expect((await again.retrySave()).ok).toBe(true);
     expect(again.conflicts).toEqual([]);
-    expect(existsSync(join(dir, removed))).toBe(true);
-    expect(Object.keys(again.state.collections.news.entries)).toContain('en_kept1');
+    expect(existsSync(join(dir, `siteorigin/pages/${team}.json`))).toBe(true);
+    expect(again.state.pages[team]?.title).toBe('Team');
+    expect(again.state.site.name).toBe('Persist');
   });
 
   it('takes a folder in the place of its record as damaged, and opens as before', async () => {
