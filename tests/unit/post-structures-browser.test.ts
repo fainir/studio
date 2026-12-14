@@ -482,6 +482,7 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
       scrollBy(0, th.getBoundingClientRect().bottom - innerHeight + 2);
     })()`);
     await page.keyboard.press('Tab');
+    expect(await page.evaluate('getSelection().toString()')).toBe('Pier 7');
     expect(await page.evaluate(visible)).toBe(true);
     // Tab from the last cell adds a row, which is revealed too.
     await page.evaluate(`(() => {
@@ -494,6 +495,7 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     })()`);
     await page.keyboard.press('Tab');
     expect(await page.evaluate(`document.querySelectorAll('tbody tr').length`)).toBe(2);
+    expect(await page.evaluate(`getSelection().anchorNode.closest?.('tr') === document.querySelectorAll('tbody tr')[1] || getSelection().anchorNode.parentElement.closest('tr') === document.querySelectorAll('tbody tr')[1]`)).toBe(true);
     expect(await page.evaluate(visible)).toBe(true);
   });
 
