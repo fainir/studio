@@ -12,6 +12,7 @@
  * the visitor's consent where the site asks for it, and only for snippets the author placed (engine/widgets.ts).
  */
 import { isBinding, type ComponentDefinition } from './types';
+import { BOOKING_PRESETS, type BookingPreset } from './booking-presets';
 
 /** Embedded content, as its address names it. */
 export interface EmbedSource {
@@ -21,6 +22,8 @@ export interface EmbedSource {
   host: string;
   /** A third-party widget's markup and scripts, for a widget snippet; absent for framed content. */
   widget?: EmbedWidget;
+  /** The booking service framed content is from (BookingPreset.id), for a page of one embeds recognise; absent otherwise. */
+  booking?: string;
 }
 
 /** One piece of a widget's markup: an element with its checked attributes, or text. */
@@ -126,8 +129,26 @@ function pastedAddress(raw: string): { url: string } | { error: string } {
   return src?.trim() ? { url: src.trim() } : { error: 'This embed code has no address in it.' };
 }
 
-/** Whether a paste names content an embed can show, and if not, why not. */
-export function checkEmbedUrl(raw: unknown): EmbedCheck {
+/**
+ * The booking service a frame's address is from, or undefined: its site, without "www.", is one a preset names. The
+ * site's copy (embedJs) reads it the same way, from the same list.
+ */
+export function bookingPreset(src: string, presets: readonly BookingPreset[] = BOOKING_PRESETS): BookingPreset | undefined {
+  if (!presets.length) return undefined;
+  let host: string;
+  try {
+    host = new URL(src).hostname.replace(/^www\./, '');
+  } catch {
+    return undefined;
+  }
+  return presets.find((p) => p.hosts.includes(host));
+}
+
+/**
+ * Whether a paste names content an embed can show, and if not, why not. Framed content from a booking service in
+ * `presets` says which (EmbedSource.booking).
+ */
+export function checkEmbedUrl(raw: unknown, presets: readonly BookingPreset[] = BOOKING_PRESETS): EmbedCheck {
   if (typeof raw !== 'string' || !raw.trim()) return { status: 'empty' };
   if (raw.length > MAX_EMBED_PASTE) return { status: 'unsupported', message: `This is longer than ${MAX_EMBED_PASTE} characters.` };
   // Code with a script in it is a widget, or nothing an embed can show.
@@ -167,7 +188,10 @@ export function checkEmbedUrl(raw: unknown): EmbedCheck {
       message:
         'Spotify only shows its content in other sites through its embed code. On Spotify, choose Share, then Embed, and paste the code it gives.'
     };
-  return { status: 'ok', source: { src, host: u.hostname.replace(/^www\./, '') } };
+  const source: EmbedSource = { src, host: u.hostname.replace(/^www\./, '') };
+  const booking = bookingPreset(src, presets);
+  if (booking) source.booking = booking.id;
+  return { status: 'ok', source };
 }
 
 /** Whether a paste is code with a script in it, which only a widget can be. */
@@ -453,8 +477,8 @@ function spotifyEmbed(u: URL): string | null {
 }
 
 /** The content a paste names, or null for anything an embed cannot show. */
-export function parseEmbedUrl(raw: unknown): EmbedSource | null {
-  const check = checkEmbedUrl(raw);
+export function parseEmbedUrl(raw: unknown, presets: readonly BookingPreset[] = BOOKING_PRESETS): EmbedSource | null {
+  const check = checkEmbedUrl(raw, presets);
   return check.status === 'ok' ? check.source : null;
 }
 
@@ -476,24 +500,30 @@ export type EmbedFieldNotes = Partial<Record<'url' | 'title', { hint?: string; e
 export const listHosts = (hosts: readonly string[]): string =>
   hosts.length < 2 ? (hosts[0] ?? '') : `${hosts.slice(0, -1).join(', ')} and ${hosts[hosts.length - 1]}`;
 
-/** The inspector's word on an embed: whether its address is content it can show, where it loads from, and its title. */
-export function embedFieldNotes(props: Record<string, unknown>): EmbedFieldNotes {
-  const check = checkEmbedUrl(props.url);
+/**
+ * The inspector's word on an embed: whether its address is content it can show, where it loads from, and its title. A
+ * booking calendar says it is one, and suggests a title that says so.
+ */
+export function embedFieldNotes(props: Record<string, unknown>, presets: readonly BookingPreset[] = BOOKING_PRESETS): EmbedFieldNotes {
+  const check = checkEmbedUrl(props.url, presets);
   if (check.status === 'empty') return {};
   if (check.status === 'unsupported') return { url: { error: `${check.message} Visitors see nothing here until then.` } };
   const host = check.source.host;
   const when = props.clickToLoad === false ? 'as the page opens' : 'only when they press Show';
   const widget = check.source.widget;
+  const booking = check.source.booking ? presets.find((p) => p.id === check.source.booking) : undefined;
   const notes: EmbedFieldNotes = {
     url: {
       hint: widget
         ? `A widget that loads from ${listHosts(widget.hosts)}. Visitors’ browsers run them ${when}, once visitors accept if your site asks for their consent. The editor never runs them: see the widget on your published site.`
-        : `Content from ${host}. Visitors’ browsers load it from ${host} ${when}. The editor never loads it: see it on your published site.`
+        : booking
+          ? `A ${booking.name} booking calendar. Visitors’ browsers load it from ${host} ${when}, once visitors accept if your site asks for their consent. The editor never loads it: see it on your published site.`
+          : `Content from ${host}. Visitors’ browsers load it from ${host} ${when}. The editor never loads it: see it on your published site.`
     }
   };
   if (typeof props.title !== 'string' || !props.title.replace(BLANK_TITLE, ''))
     notes.title = {
-      error: `Add a title that says what this is, such as “Book a consultation”. Without one, screen readers announce only “Content from ${host}”.`
+      error: `Add a title that says what this is, such as “${booking?.title ?? 'Book a consultation'}”. Without one, screen readers announce only “Content from ${host}”.`
     };
   return notes;
 }
@@ -532,4 +562,27 @@ export function embedHiddenProps(def: ComponentDefinition | undefined, props: Re
   if (isBinding(size)) return [];
   const ratio = typeof size === 'string' && Object.hasOwn(EMBED_SIZES, size) ? EMBED_SIZES[size] : EMBED_SIZES['16:9'];
   return ratio ? ['height'] : [];
+}
+
+/**
+ * The placement defaults a booking calendar takes in one step, or null where there is nothing to offer: a fixed height
+ * its preset names, in place of an aspect ratio that crops its month and times. Offered only for a literal address a
+ * preset recognises, on the theme's embed (or a copy that passes its size and height to the frame), with a fixed size to
+ * choose and neither setting bound to data, while the placement keeps an aspect ratio: a fixed height already chosen is
+ * the author's.
+ */
+export function embedBookingDefaults(
+  def: ComponentDefinition | undefined,
+  props: Record<string, unknown>,
+  presets: readonly BookingPreset[] = BOOKING_PRESETS
+): { size: 'fixed'; height: number; preset: BookingPreset } | null {
+  if (!def || isBinding(props.url) || isBinding(props.size) || isBinding(props.height)) return null;
+  const size = def.properties.size;
+  if (size?.type !== 'enum' || def.properties.height?.type !== 'number' || !size.options.some((o) => o?.value === 'fixed')) return null;
+  // The height field shows only where the frame reads it (embedHiddenProps), which a fixed size makes so.
+  if (!embedHiddenProps(def, props).includes('height')) return null;
+  const source = parseEmbedUrl(props.url ?? def.properties.url?.default, presets);
+  const preset = source?.booking ? presets.find((p) => p.id === source.booking) : undefined;
+  if (!preset) return null;
+  return { size: 'fixed', height: Math.min(EMBED_HEIGHT.max, Math.max(EMBED_HEIGHT.min, Math.round(preset.height))), preset };
 }

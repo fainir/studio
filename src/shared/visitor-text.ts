@@ -570,8 +570,8 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       },
       {
         key: 'embedConsent',
-        label: 'Widget needs consent',
-        hint: 'Shown in place of an embedded widget until the visitor accepts, on a site that asks for consent (Site settings > Integrations and code > Integrations). The Privacy settings button is under it.',
+        label: 'Embed needs consent',
+        hint: 'Shown in place of an embedded widget or booking calendar until the visitor accepts, on a site that asks for consent (Site settings > Integrations and code > Integrations). The Privacy settings button is under it.',
         fills: ['host']
       }
     ]

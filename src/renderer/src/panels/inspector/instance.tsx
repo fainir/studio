@@ -44,7 +44,7 @@ import {
   showsWithGoogle,
   type MapPlaceProp
 } from '@shared/map';
-import { isEmbedContract, embedFieldNotes } from '@shared/embed';
+import { isEmbedContract, embedBookingDefaults, embedFieldNotes } from '@shared/embed';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination';
 import { scopeForWidth, placementStyleControls, partStacksInCode } from '@shared/styles';
@@ -886,6 +886,19 @@ export function InstanceInspector({
       `Show ${subjectWords(state, here)} with Google Maps`
     );
   const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
+  // A booking calendar a preset recognises (#5769) is offered the height its month and times need, in place of an
+  // aspect ratio that crops it, in one step, where the placement can choose it (Content mode protects the shape).
+  const booking = embed && !readOnly && !inContentMode ? embedBookingDefaults(def, node.props) : null;
+  // Its own step in History.
+  const useBookingHeight = (b: NonNullable<typeof booking>) =>
+    applyWith(
+      undefined,
+      [
+        { type: 'instance.setProp', owner, nodeId: node.id, prop: 'size', value: b.size },
+        { type: 'instance.setProp', owner, nodeId: node.id, prop: 'height', value: b.height }
+      ],
+      `Give ${subjectWords(state, here)} a booking calendar’s height`
+    );
   // A renamed section still says what it is: the name is the author's, the kind line the component's.
   const what =
     node.name && node.name !== def.name ? def.name : noun === 'component' ? 'Component' : shell ? `Shared ${owner.id}` : 'Section';
@@ -1125,6 +1138,13 @@ export function InstanceInspector({
                         turnstileHint(service.turnstile)
                       ) : service?.redirect && key === 'redirect' ? (
                         redirectHint(schema.description, service.redirect)
+                      ) : booking && key === 'url' ? (
+                        <>
+                          {fieldHint(fieldNote(key))}{' '}
+                          <button type="button" className="link-btn" onClick={() => void claim('size', {}, () => useBookingHeight(booking))}>
+                            Use a {booking.height}px height
+                          </button>
+                        </>
                       ) : (
                         (fieldHint(fieldNote(key)) ??
                         siteNameHint(

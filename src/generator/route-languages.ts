@@ -36,7 +36,7 @@ import { TURNSTILE_KEYS, showsTurnstile } from './turnstile';
 import { STOREFRONT_TEXT_PREFIX } from './storefront';
 import { CART_TEXT_KEYS, sellsOnline } from './shopify-cart';
 import { usesThemeToggle } from './color-scheme';
-import { CONSENT_KEYS, showsConsent, widgetHosts } from './privacy-consent';
+import { CONSENT_KEYS, bookingHosts, showsConsent, widgetHosts } from './privacy-consent';
 import { searchPageRoutes } from './structured-data';
 import { js, routeId } from './primitives';
 import { translationVersions, usesLanguageSelector, distinctVersions, publishedVersions } from './translations';
@@ -180,8 +180,9 @@ export function generateVisitorTextJs(state: ProjectState): string {
   const dropped = [
     ...(toggle ? [] : ['themeToggle']),
     ...(showsConsent(state) ? [] : CONSENT_KEYS),
-    // And the words an embedded widget says while it waits for the visitor's yes, to a site with one that waits (#5511).
-    ...(showsConsent(state) && widgetHosts(state).length ? [] : ['embedConsent']),
+    // And the words an embedded widget or booking calendar says while it waits for the visitor's yes, to a site with one
+    // that waits (#5511, #5769).
+    ...(showsConsent(state) && (widgetHosts(state).length || bookingHosts(state).length) ? [] : ['embedConsent']),
     ...(showsTurnstile(state) ? [] : TURNSTILE_KEYS),
     ...(usesLanguageSelector(state) ? [] : ['languages']),
     ...(sellsOnline(state) ? [] : [...CART_TEXT_KEYS, ...VISITOR_TEXT_KEYS.filter((k) => k.startsWith(STOREFRONT_TEXT_PREFIX))])
