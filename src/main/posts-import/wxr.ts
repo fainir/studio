@@ -12,7 +12,7 @@ import { ArchiveChanged, folderLookup, openImportZip, ZIP_WORDING, zipLookup, zi
 import { MAX_EXPORT_BYTES, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePost, type ZipExport } from './source';
 import { ZipError } from '../unzip';
 import type { ZipArchive } from '../zip-members';
-import { postMeta, type PostMeta } from './wordpress-meta';
+import { postMeta, repeatedMeta, type MetaRows, type PostMeta } from './wordpress-meta';
 import { AIOSEO_TABLE_PREFIX } from './wordpress-seo';
 import {
   authorSlug,
@@ -39,12 +39,20 @@ const NO_TERMS: readonly WordPressItemTerm[] = [];
 
 /** An export item's meta, from its `wp:postmeta` elements (#3690): the readers of meta never see the export's XML. */
 export function wxrPostMeta(item: XmlElement): PostMeta {
+  return wxrMeta(item).meta;
+}
+
+/** An export item's meta, with every value of a key it keeps more than once (#6204). */
+function wxrMeta(item: XmlElement): { meta: PostMeta; metaRows?: MetaRows } {
   const rows = childElements(item, 'wp:postmeta');
+  if (!rows.length) return { meta: NO_META };
   // Never a key the import gives All in One SEO's table, which only a database holds (#6156).
   const pairs = rows
     .map((m) => [childText(m, 'wp:meta_key'), childText(m, 'wp:meta_value')] as const)
     .filter(([key]) => !key.startsWith(AIOSEO_TABLE_PREFIX));
-  return pairs.length ? postMeta(pairs) : NO_META;
+  if (!pairs.length) return { meta: NO_META };
+  const metaRows = repeatedMeta(pairs);
+  return { meta: postMeta(pairs), ...(metaRows ? { metaRows } : {}) };
 }
 
 /** An export's text, in the encoding it says it is written in (#5582), and what the review says when it may have come out wrong. */
@@ -118,7 +126,7 @@ function wxrItem(item: XmlElement): WordPressItem {
     link: trimmed('link'),
     terms: terms.length ? terms.map((c) => ({ taxonomy: c.attrs.domain ?? '', slug: c.attrs.nicename ?? '', name: textOf(c) })) : NO_TERMS,
     ...(trimmed('wp:is_sticky') === '1' ? { sticky: true as const } : {}),
-    meta: wxrPostMeta(item),
+    ...wxrMeta(item),
     ...(attachmentUrl ? { attachmentUrl } : {}),
     ...(mimeType ? { mimeType } : {})
   };

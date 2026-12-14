@@ -51,6 +51,17 @@ export interface CustomFieldOffer {
    * kind (`conversion`, which the plan works out against the project).
    */
   conflict?: { kind: CustomFieldType; own: CustomFieldType; acf?: true; field: string; conversion?: FieldConversion };
+  /**
+   * The field is a list (#6204): some post keeps the key more than once (`add_post_meta` again under it), or an earlier
+   * import made a list for it. Each post's values are its rows, in WordPress's order, each a value of `type`.
+   */
+  list?: true;
+  /**
+   * Some posts keep the key more than once, but it fills a field of one value an earlier import made (#6204): only each
+   * post's first value comes in. `posts` keep it more than once, with `extra` values after their first in all; `example`
+   * is the first such post's values, in order.
+   */
+  firstOnly?: { posts: number; extra: number; example: string[] };
 }
 
 /** What changing a field to the kind an export says it is would do (#6144), as the review shows it. */
@@ -127,6 +138,28 @@ const KINDS = new Set<string>(['string', 'number', 'boolean', 'date', 'link']);
 /** A choice takes plain text too: one an import made, or the author made, is filled with the values that are its options. */
 const FILLABLE = new Set<string>([...KINDS, 'enum']);
 
+/** A field's settings, as offerCustomFields reads those the collection has. */
+type OwnField = {
+  type: string;
+  label?: string;
+  description?: string;
+  time?: boolean;
+  /** A list's cells, by name. */
+  fields?: Readonly<Record<string, { type: string; format?: string }>>;
+};
+
+/** The one cell a list field an import makes holds each value in (#6204). */
+export const LIST_CELL = 'value';
+
+/** The kind of value a list field `f` an import made holds in each row (#6204): undefined when it isn't one. */
+function listKind(f: OwnField): CustomFieldType | undefined {
+  const cells = f.type === 'list' ? Object.entries(f.fields ?? {}) : [];
+  if (cells.length !== 1 || cells[0][0] !== LIST_CELL) return undefined;
+  const cell = cells[0][1];
+  if (cell.type === 'string') return cell.format === 'date' ? 'date' : 'string';
+  return cell.type === 'number' || cell.type === 'boolean' || cell.type === 'link' ? cell.type : undefined;
+}
+
 /** The ACF kind every value of a key has, when they all have one: two ACF types may be the same kind of field. */
 function acfKind(k: { acf: Set<string>; untyped: boolean }): CustomFieldType | undefined {
   if (k.untyped || !k.acf.size) return undefined;
@@ -189,19 +222,44 @@ function numbered(base: string, i: number): string {
  */
 export function offerCustomFields(
   posts: Iterable<SourceFields | undefined>,
-  fields: Readonly<Record<string, { type: string; label?: string; description?: string; time?: boolean }>>,
+  fields: Readonly<Record<string, OwnField>>,
   chosen: ReadonlySet<string>
 ): CustomFieldOffer[] {
-  const found = new Map<string, { values: string[]; acf: Set<string>; untyped: boolean; label?: string }>();
+  const found = new Map<
+    string,
+    {
+      values: string[];
+      /** Each post's first value: all a field of one value takes (#6204). */
+      firsts: string[];
+      /** How many posts have it: `values` holds every value of a post that keeps it more than once (#6204). */
+      posts: number;
+      acf: Set<string>;
+      untyped: boolean;
+      label?: string;
+      /** The posts that keep it more than once (#6204), the values after their first, and the first such post's. */
+      repeats?: { posts: number; extra: number; example: string[] };
+    }
+  >();
   for (const p of posts) {
     for (const [key, f] of Object.entries(p ?? {})) {
       let k = found.get(key);
       if (!k) {
         // A key ticked already always counts, however many came before it.
         if (found.size >= MAX_OFFERS && !chosen.has(key)) continue;
-        found.set(key, (k = { values: [], acf: new Set(), untyped: false }));
+        found.set(key, (k = { values: [], firsts: [], posts: 0, acf: new Set(), untyped: false }));
       }
       k.values.push(f.value);
+      k.firsts.push(f.value);
+      k.posts++;
+      // Kept more than once, even when only one of its rows holds a value (#6204).
+      if (f.more) {
+        // Every value is the field's (#6204), and says what kind it is.
+        for (const m of f.more) k.values.push(m.value);
+        k.repeats ??= { posts: 0, extra: 0, example: [] };
+        if (f.more.length && !k.repeats.example.length) k.repeats.example = [f.value, ...f.more.map((m) => m.value)].slice(0, 5);
+        if (f.more.length) k.repeats.posts++;
+        k.repeats.extra += f.more.length;
+      }
       if (!f.acf) k.untyped = true;
       else {
         k.acf.add(f.acf);
@@ -223,6 +281,8 @@ export function offerCustomFields(
   const names = new Map<string, string>();
   const taken = new Set<string>();
   const conflicts = new Map<string, NonNullable<CustomFieldOffer['conflict']>>();
+  /** The keys that fill a list field (#6204): a new one, or one an earlier import made. */
+  const lists = new Set([...found].flatMap(([key, k]) => (k.repeats ? [key] : [])));
   /**
    * Key `key` fills the collection's field `name`, whatever kind this export says it is (#6144): one key is never two
    * fields. Its values are read as the field's own kind. ACF saying it is another, or a value that isn't one of the
@@ -233,12 +293,22 @@ export function offerCustomFields(
     names.set(key, name);
     taken.add(name);
     const k = found.get(key)!;
+    // A list an earlier import made (#6204) takes every value as a row, read as its rows' kind: one that isn't is left out.
+    const rowKind = listKind(fields[name]);
+    if (rowKind) {
+      lists.add(key);
+      return void typeOf.set(key, rowKind);
+    }
+    // A field of one value takes each post's first (#6204), which alone say what kind they are.
+    lists.delete(key);
+    if (k.repeats) typeOf.set(key, acfKind(k) ?? inferType(k.firsts));
     const kind = typeOf.get(key)!;
     const own = fields[name].type;
     if (own === kind) return;
     if (!KINDS.has(own)) return void typeOf.set(key, 'string');
     const acf = acfKind(k) !== undefined;
-    if (acf || !k.values.every((v) => readsAs(own as CustomFieldType, v, fields[name].time)))
+    // Only each post's first value goes in it (#6204).
+    if (acf || !k.firsts.every((v) => readsAs(own as CustomFieldType, v, fields[name].time)))
       conflicts.set(key, {
         kind,
         own: own as CustomFieldType,
@@ -251,10 +321,19 @@ export function offerCustomFields(
   // key, the one of the kind it says, else the first.
   const made = new Map<string, string[]>();
   for (const [name, f] of Object.entries(fields))
-    if (f.description && FILLABLE.has(f.type)) made.set(f.description, [...(made.get(f.description) ?? []), name]);
+    if (f.description && (FILLABLE.has(f.type) || listKind(f))) made.set(f.description, [...(made.get(f.description) ?? []), name]);
   for (const key of found.keys()) {
     const mine = made.get(sourceNote(key))?.filter((n) => !taken.has(n));
-    if (mine?.length) fill(key, mine.find((n) => fields[n].type === typeOf.get(key)) ?? mine[0]);
+    if (mine?.length) {
+      // Of several, the one that holds as many values as the posts have, of the kind they are.
+      const fits = (n: string) => (lists.has(key) ? listKind(fields[n]) === typeOf.get(key) : fields[n].type === typeOf.get(key));
+      fill(
+        key,
+        mine.find(fits) ??
+          (lists.has(key) ? (mine.find((n) => listKind(fields[n])) ?? mine.find((n) => fields[n].type === typeOf.get(key))) : undefined) ??
+          mine[0]
+      );
+    }
   }
   // Then the rest, in the keys' own order, so the same keys always get the same names whatever order the export lists
   // them in. A field already there is filled by its name alone when this key alone names it, it is of the same kind and
@@ -267,7 +346,11 @@ export function offerCustomFields(
     const base = baseOf.get(key)!;
     const own = (n: string) => Object.hasOwn(fields, n);
     let name = base;
-    if (taken.has(name) || (own(name) && (fields[name].type !== type || bases.get(base) !== 1 || fields[name].description))) {
+    // A list (#6204) is never one the author made: it takes a name of its own.
+    if (
+      taken.has(name) ||
+      (own(name) && (lists.has(key) || fields[name].type !== type || bases.get(base) !== 1 || fields[name].description))
+    ) {
       // A number on the end: never a name the collection has, nor another key's own, nor a reserved one. Counted on
       // from the last one this name was given, so many keys of one name never each count from 2.
       let i = next.get(base) ?? 2;
@@ -278,7 +361,7 @@ export function offerCustomFields(
     taken.add(name);
     names.set(key, name);
   }
-  return [...found].map(([key, { values, acf, label }]) => {
+  return [...found].map(([key, { values, posts, acf, label, repeats }]) => {
     const type = typeOf.get(key)!;
     const name = names.get(key)!;
     const conflict = conflicts.get(key);
@@ -289,25 +372,45 @@ export function offerCustomFields(
       name,
       label: label || keyLabel(key),
       type,
-      count: values.length,
+      count: posts,
       chosen: chosen.has(key),
       ...(Object.hasOwn(fields, name) ? { existing: true as const } : {}),
       ...(text && (acf.has('textarea') || values.some((v) => v.includes('\n'))) ? { multiline: true as const } : {}),
       ...(text && values.some((v) => v.length > TEXT_FIELD_CHARS) ? { long: true as const } : {}),
-      ...(conflict ? { conflict } : {})
+      ...(conflict ? { conflict } : {}),
+      // A field of one value is warned of only when a post has values it leaves out.
+      ...(lists.has(key) ? { list: true as const } : repeats?.extra ? { firstOnly: repeats } : {})
     };
   });
 }
 
-/** What a collection field of `offer`'s kind is made with, as `collection.create` and `collection.update` take it. */
+/**
+ * What a collection field of `offer`'s kind is made with, as `collection.create` and `collection.update` take it. A list
+ * (#6204) holds each value in its rows' one cell, a date as a day written YYYY-MM-DD, since a row holds no date field.
+ */
 export function customFieldSchema(offer: CustomFieldOffer): Record<string, unknown> {
-  return {
-    type: offer.type,
-    label: offer.label,
-    description: sourceNote(offer.key),
+  const text = {
     ...(offer.type === 'string' && offer.multiline ? { multiline: true } : {}),
     ...(offer.type === 'string' && offer.long ? { maxLength: MAX_FIELD_CHARS } : {})
   };
+  if (offer.list) {
+    const cell =
+      offer.type === 'date'
+        ? { type: 'string', format: 'date', label: offer.label, default: '' }
+        : offer.type === 'string'
+          ? { type: 'string', label: offer.label, default: '', ...text }
+          : newFieldSchema(offer.type, offer.label, '');
+    return {
+      type: 'list',
+      label: offer.label,
+      description: sourceNote(offer.key),
+      itemLabel: offer.label.slice(0, 40),
+      ...(offer.type === 'string' || offer.type === 'date' ? { titleField: LIST_CELL } : {}),
+      fields: { [LIST_CELL]: cell },
+      default: []
+    };
+  }
+  return { type: offer.type, label: offer.label, description: sourceNote(offer.key), ...text };
 }
 
 /** A post's value for `offer`, as the collection field keeps it; undefined when it can't be one. */
@@ -317,6 +420,8 @@ export function customFieldValue(offer: CustomFieldOffer, field: SourceField): s
     case 'number': {
       // One the export says is another kind is taken only as it is (#6144): a code such as `00123` is no number.
       if (offer.conflict && offer.conflict.kind !== offer.type && !readsAs('number', v)) return undefined;
+      // Nor is it a row of a list of numbers (#6204), which a later export may fill with text.
+      if (offer.list && !NUMBER.test(v)) return undefined;
       const n = Number(v);
       return v && Number.isFinite(n) ? n : undefined;
     }

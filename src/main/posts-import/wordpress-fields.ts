@@ -6,7 +6,7 @@
  * its post's. The reader runs this half, apart from the engine.
  */
 import type { LinkValue } from '@shared/types';
-import type { PostMeta } from './wordpress-meta';
+import type { MetaRows, PostMeta } from './wordpress-meta';
 import { phpUnserialize } from './siteorigin';
 import type { WordPressItem } from './wordpress-site';
 
@@ -25,7 +25,15 @@ export interface SourceField {
   link?: LinkValue;
   /** What that link can't carry of the address (a section of a post, say), in plain words. */
   linkNotes?: string[];
+  /**
+   * The key's further values, when the post keeps it more than once (#6204): what `add_post_meta` added under it again,
+   * in WordPress's order after `value`, its first. A list field keeps every one.
+   */
+  more?: SourceFieldValue[];
 }
+
+/** One value of a custom field, read as `SourceField` reads its first. */
+export type SourceFieldValue = Pick<SourceField, 'value' | 'link' | 'linkNotes'>;
 
 /** A post's custom fields by their meta key. */
 export type SourceFields = Record<string, SourceField>;
@@ -114,13 +122,14 @@ const fieldKey = (key: string) => META_KEY.test(key) && !PLUGIN_KEYS.test(key) &
 
 /**
  * What a review keeps (#3699) of meta `meta`, for customFieldsOf to read again as it read it the first time: each
- * custom field it read, as the post has it, with ACF's reference beside it when it has one. Reading only these again
- * finds the same fields (none a repeater or a group held is left to hold one), and nothing it never offers is kept.
+ * custom field it read, as the post has it (every value of one it keeps more than once, `rows`: #6204), with ACF's
+ * reference beside it when it has one. Reading only these again finds the same fields (none a repeater or a group held
+ * is left to hold one), and nothing it never offers is kept.
  */
-export function keptFieldMeta(meta: PostMeta, acf: ReadonlyMap<string, AcfField>): [string, string][] {
+export function keptFieldMeta(meta: PostMeta, acf: ReadonlyMap<string, AcfField>, rows?: MetaRows): [string, string][] {
   const kept: [string, string][] = [];
-  for (const [key, f] of Object.entries(customFieldsOf(meta, acf) ?? {})) {
-    kept.push([key, meta.get(key)!]);
+  for (const [key, f] of Object.entries(customFieldsOf(meta, acf, rows) ?? {})) {
+    for (const value of rows?.get(key) ?? [meta.get(key)!]) kept.push([key, value]);
     if (f.acf) kept.push([`_${key}`, meta.get(`_${key}`)!]);
   }
   return kept;
@@ -186,9 +195,11 @@ function structured(value: string): boolean {
 /**
  * The custom fields of a post whose meta is `meta` that could be the author's own: each plain value whose key is no
  * plugin's or WordPress's, nor a row of a repeater, flexible content block or group (with its count). `acf` holds the
- * export's ACF fields by key. Undefined when it has none.
+ * export's ACF fields by key. `rows` holds every value of a key the post keeps more than once (#6204): each plain one
+ * is read, in order, the first being the field's `value` and the rest its `more`, so an empty or structured first row
+ * never hides those after it. Undefined when it has none.
  */
-export function customFieldsOf(meta: PostMeta, acf: ReadonlyMap<string, AcfField>): SourceFields | undefined {
+export function customFieldsOf(meta: PostMeta, acf: ReadonlyMap<string, AcfField>, rows?: MetaRows): SourceFields | undefined {
   /** The ACF field a key's companion `_key` row names, when the export defines it. */
   // Asked only of a key that could be a field: what a review keeps of a post holds no other (#3699).
   const acfOf = (key: string): AcfField | undefined => {
@@ -221,16 +232,16 @@ export function customFieldsOf(meta: PostMeta, acf: ReadonlyMap<string, AcfField
     else if (/^\d+$/.test(count)) counts.set(name, Number(count));
   }
   // Only keys some row of it was found under: a count alone is a number.
-  const rows = new Set<string>();
+  const counted = new Set<string>();
   for (const key of meta.keys())
-    for (const m of key.matchAll(/(?=_(\d+)_.)/g)) if (rowOf(key, key.slice(0, m.index), Number(m[1]))) rows.add(key.slice(0, m.index));
+    for (const m of key.matchAll(/(?=_(\d+)_.)/g)) if (rowOf(key, key.slice(0, m.index), Number(m[1]))) counted.add(key.slice(0, m.index));
   const inside = (key: string) => {
     // Under a container: the key itself, or any `_` in it closing one's name (keys are short; containers can be many).
     if (containers.has(key)) return true;
     for (let at = key.indexOf('_'); at > 0; at = key.indexOf('_', at + 1)) if (containers.has(key.slice(0, at))) return true;
-    if (rows.has(key)) return true;
+    if (counted.has(key)) return true;
     for (const m of key.matchAll(/(?=_(\d+)_.)/g))
-      if (rows.has(key.slice(0, m.index)) && rowOf(key, key.slice(0, m.index), Number(m[1]))) return true;
+      if (counted.has(key.slice(0, m.index)) && rowOf(key, key.slice(0, m.index), Number(m[1]))) return true;
     return false;
   };
   const out: SourceFields = {};
@@ -238,14 +249,23 @@ export function customFieldsOf(meta: PostMeta, acf: ReadonlyMap<string, AcfField
   for (const [key, raw] of meta) {
     if (n >= MAX_POST_FIELDS) break;
     if (!fieldKey(key) || inside(key)) continue;
-    const value = raw.trim();
-    // A value longer than a text field holds is no field's: a plugin's cache, or a page of text.
-    if (!value || value.length > MAX_FIELD_CHARS || structured(value)) continue;
+    // A value longer than a text field holds is no field's: a plugin's cache, or a page of text. Of a key kept more
+    // than once, each value that is one, in order: an empty row is no value, and `0` is one.
+    const values = (rows?.get(key) ?? [raw])
+      .map((v) => v.trim())
+      .filter((value) => value && value.length <= MAX_FIELD_CHARS && !structured(value));
+    if (!values.length) continue;
+    const [value, ...more] = values;
     const def = acfOf(key);
     // A field inside another, or one ACF keeps as something other than one plain value (a picture's ID, the posts a
     // relationship names), is left to the author.
     if (def && (def.nested || !Object.hasOwn(ACF_TYPES, def.type))) continue;
-    out[key] = { value, ...(def ? { acf: def.type, ...(def.label ? { label: def.label } : {}) } : {}) };
+    out[key] = {
+      value,
+      ...(def ? { acf: def.type, ...(def.label ? { label: def.label } : {}) } : {}),
+      // Kept more than once, even when only one of its rows holds a value: a list, as WordPress keeps it.
+      ...(more.length || (rows?.get(key)?.length ?? 0) > 1 ? { more: more.map((v) => ({ value: v })) } : {})
+    };
     n++;
   }
   return n ? out : undefined;

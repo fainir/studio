@@ -27,6 +27,7 @@ import type {
   EntryDoc,
   EntryImport,
   LinkValue,
+  ListItem,
   PageDoc,
   ProjectState,
   PropSchema,
@@ -35,6 +36,7 @@ import type {
   RichText,
   SiteRedirect
 } from '@shared/types';
+import { MAX_LIST_FIELD_ROWS } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 export { postImportTargetProblem } from '@shared/collections';
 import {
@@ -107,12 +109,14 @@ import {
   customFieldSchema,
   customFieldValue,
   fieldConversion,
+  LIST_CELL,
   offerCustomFields,
   sourceNote,
   type CustomFieldOffer,
   type FieldChange,
   type FieldKindChoice
 } from './custom-fields';
+import type { SourceFieldValue } from './wordpress-fields';
 import { fieldValue } from '@engine/collections';
 import { contentModeOn } from '@shared/content-mode';
 import { parentFirstOrder } from '@shared/page-tree';
@@ -1372,6 +1376,17 @@ function termLinksFor(
     if (!values) return values;
     let out: Record<string, unknown> | undefined;
     for (const [name, v] of Object.entries(values)) {
+      if (Array.isArray(v)) {
+        // Each row of a list of links (#6204).
+        let rows: ListItem[] | undefined;
+        v.forEach((r: ListItem, i) => {
+          const cell = r && typeof r === 'object' ? r[LIST_CELL] : undefined;
+          const to = cell && typeof cell === 'object' ? settled(cell as LinkValue) : undefined;
+          if (to) (rows ??= [...v])[i] = { ...r, [LIST_CELL]: to };
+        });
+        if (rows) (out ??= { ...values })[name] = rows;
+        continue;
+      }
       const to = v && typeof v === 'object' ? settled(v as LinkValue) : undefined;
       if (to) (out ??= { ...values })[name] = to;
     }
@@ -1392,6 +1407,12 @@ const FIELD_KINDS: Record<CustomFieldOffer['type'], string> = {
   link: 'a web address'
 };
 
+/** The links a post's custom field value holds: a link field's one, or a list of links' rows (#6204). */
+function fieldLinkValues(v: unknown): LinkValue[] {
+  if (Array.isArray(v))
+    return v.flatMap((r) => (r && typeof r === 'object' ? fieldLinkValues((r as Record<string, unknown>)[LIST_CELL]) : []));
+  return v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && 'target' in v ? [v as LinkValue] : [];
+}
 /**
  * Plans `source` into `state`'s collection `collectionId` (absent or null: Posts, made when the project has none; one
  * named must be a collection of articles the project has, edited here rather than synced). Never changes `state`. With
@@ -2272,6 +2293,39 @@ export function planPostImport(
       (changed.get(o.name) ?? (o.existing ? ownFields[o.name] : customFieldSchema(o))) as CollectionFieldSchema
     ])
   );
+  /**
+   * Value `f` of a post's custom field `o` (or one row of a list's: #6204), as `schema` keeps it, or undefined with a
+   * note of why it was left out.
+   */
+  const fieldOf = (o: CustomFieldOffer, f: SourceFieldValue, schema: CollectionFieldSchema, notes: string[]): unknown => {
+    let v = customFieldValue(o, f);
+    // A link to a post or page of the import goes to its entry or page (#6136); one to a page it doesn't bring keeps
+    // the old site's address, which the review lists with the others kept.
+    const linked = o.type === 'link' && f.link && v && typeof v === 'object' ? relinkField(v, entryIds, pageIds) : undefined;
+    if (linked === null) v = { type: 'url', target: f.value };
+    else if (linked) {
+      v = linked;
+      for (const n of f.linkNotes ?? []) notes.push(n.replace(/^The link /, `Its ${o.label} link `));
+    }
+    // An entry or page the import makes is not in the project yet: it is checked when the import is.
+    const made =
+      linked &&
+      ((linked.type === 'entry' && !findEntry(state, linked.target)) ||
+        (linked.type === 'page' && !Object.hasOwn(state.pages, linked.target)));
+    let kept: unknown;
+    try {
+      kept = v === undefined ? undefined : made ? v : fieldValue(state, schema, v, o.label);
+    } catch {
+      kept = undefined;
+    }
+    const said = `Its ${o.label} (“${clipAtWord(f.value, 60).text}”) was left out`;
+    if (v === undefined) notes.push(`${said}: it is not ${FIELD_KINDS[o.type]}.`);
+    // Text the field would keep otherwise (run onto one line, say) is never changed on the way in.
+    else if (kept === undefined || (typeof v === 'string' && kept !== v))
+      notes.push(`${said}: the ${name} collection’s ${o.label} field doesn’t take it as it is.`);
+    else return kept;
+    return undefined;
+  };
   const posts: PlannedPost[] = source.posts.map((p, i) => {
     const notes = [...p.notes];
     // A published post linking to one that arrives as a draft: the website can't be exported until one of them changes.
@@ -2282,7 +2336,12 @@ export function planPostImport(
       const fieldLinks =
         already.has(p.key) && p.unread
           ? []
-          : chosenFields.flatMap((o) => (o.type === 'link' && p.customFields?.[o.key]?.link ? [p.customFields[o.key].link!] : []));
+          : chosenFields.flatMap((o) => {
+              const f = o.type === 'link' ? p.customFields?.[o.key] : undefined;
+              // Each row of a list (#6204), or a field's one value.
+              const all = f ? (o.list ? [f, ...(f.more ?? [])] : [f]) : [];
+              return all.flatMap((r) => (r.link ? [r.link] : []));
+            });
       const keyed = (type: LinkValue['type'], prefix: string) =>
         fieldLinks.flatMap((l) => (l.type === type && l.target.startsWith(prefix) ? [l.target.slice(prefix.length)] : []));
       const linkedEntries = new Set([
@@ -2372,32 +2431,36 @@ export function planPostImport(
     for (const o of was && p.unread ? [] : chosenFields) {
       const f = p.customFields && Object.hasOwn(p.customFields, o.key) ? p.customFields[o.key] : undefined;
       if (!f) continue;
-      let v = customFieldValue(o, f);
-      // A link to a post or page of the import goes to its entry or page (#6136); one to a page it doesn't bring keeps
-      // the old site's address, which the review lists with the others kept.
-      const linked = o.type === 'link' && f.link && v && typeof v === 'object' ? relinkField(v, entryIds, pageIds) : undefined;
-      if (linked === null) v = { type: 'url', target: f.value };
-      else if (linked) {
-        v = linked;
-        for (const n of f.linkNotes ?? []) notes.push(n.replace(/^The link /, `Its ${o.label} link `));
+      const schema = fieldSchemas.get(o.name)!;
+      if (o.list && schema.type === 'list') {
+        // A list (#6204): each value a row, in the post's order, as many as the field holds.
+        const all = [f, ...(f.more ?? [])];
+        const most = Math.min(schema.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS);
+        const fewest = schema.min ?? 0;
+        const cell = Object.values(schema.fields)[0] as CollectionFieldSchema;
+        const rows: ListItem[] = [];
+        for (const r of all.slice(0, most)) {
+          const kept = fieldOf(o, r, cell, notes);
+          if (kept !== undefined) rows.push({ id: `r${rows.length + 1}`, [LIST_CELL]: kept });
+        }
+        if (rows.length && rows.length < fewest)
+          notes.push(
+            `Its ${o.label} was left out: it has ${rows.length === 1 ? 'one value' : `${rows.length} values`}, and the ${name} collection’s ${o.label} field holds at least ${fewest}.`
+          );
+        else if (rows.length) {
+          values[o.name] = rows;
+          if (all.length > most)
+            notes.push(`Its ${o.label} has ${all.length} values: the first ${most} came in, as many as the field holds.`);
+        }
+        continue;
       }
-      // An entry or page the import makes is not in the project yet: it is checked when the import is.
-      const made =
-        linked &&
-        ((linked.type === 'entry' && !findEntry(state, linked.target)) ||
-          (linked.type === 'page' && !Object.hasOwn(state.pages, linked.target)));
-      let kept: unknown;
-      try {
-        kept = v === undefined ? undefined : made ? v : fieldValue(state, fieldSchemas.get(o.name)!, v, o.label);
-      } catch {
-        kept = undefined;
-      }
-      const said = `Its ${o.label} (“${clipAtWord(f.value, 60).text}”) was left out`;
-      if (v === undefined) notes.push(`${said}: it is not ${FIELD_KINDS[o.type]}.`);
-      // Text the field would keep otherwise (run onto one line, say) is never changed on the way in.
-      else if (kept === undefined || (typeof v === 'string' && kept !== v))
-        notes.push(`${said}: the ${name} collection’s ${o.label} field doesn’t take it as it is.`);
-      else values[o.name] = kept;
+      // A field of one value takes the first of a key the post keeps more than once (#6204), as the review warned.
+      if (f.more?.length)
+        notes.push(
+          `Its ${o.label} has ${f.more.length + 1} values: only the first (“${clipAtWord(f.value, 60).text}”) came in, since the ${name} collection’s ${o.label} field holds one.`
+        );
+      const kept = fieldOf(o, f, schema, notes);
+      if (kept !== undefined) values[o.name] = kept;
     }
     let redirectFrom: string | undefined;
     let lostAddress: string | undefined;
@@ -3374,10 +3437,20 @@ export function planPostImport(
     };
     for (const p of posts) p.body = p.body.map((b) => mapRuns(b, (spans) => spans.map(relinkArchive)));
     // A link field's address of an archive goes to it too (#6136), so the review leaves none listed that a field keeps.
+    const toArchive = (v: unknown) =>
+      v && typeof v === 'object' && (v as LinkValue).type === 'url' ? archiveLink((v as LinkValue).target) : null;
     for (const p of posts)
       for (const [name, v] of Object.entries(p.values ?? {})) {
-        const to = v && typeof v === 'object' && (v as LinkValue).type === 'url' ? archiveLink((v as LinkValue).target) : null;
-        if (to) p.values![name] = to;
+        // Each row of a list of links (#6204) as a field's one link.
+        if (Array.isArray(v))
+          p.values![name] = v.map((r: ListItem) => {
+            const to = r && typeof r === 'object' ? toArchive(r[LIST_CELL]) : null;
+            return to ? { ...r, [LIST_CELL]: to } : r;
+          });
+        else {
+          const to = toArchive(v);
+          if (to) p.values![name] = to;
+        }
       }
     for (const p of pages) p.sections = p.sections.map((section) => section.map((b) => mapRuns(b, (spans) => spans.map(relinkArchive))));
     // Those go to the website's own pages now, so the review no longer lists them among the old site's.
@@ -3766,7 +3839,9 @@ function linksToOldSite(
   };
   // A post's custom fields' links are counted as its text's are (#6136).
   const fieldLinks = (p: PlannedPost): LinkValue[] =>
-    Object.values(p.values ?? {}).filter((v): v is LinkValue => !!v && typeof v === 'object' && (v as LinkValue).type === 'url');
+    Object.values(p.values ?? {})
+      .flatMap(fieldLinkValues)
+      .filter((l) => l.type === 'url');
   for (const p of posts) count([...p.body, ...linkBlock(fieldLinks(p))], 'posts');
   // A page's sections' links are counted as its text's are (#2154).
   for (const p of pages)
@@ -5838,7 +5913,8 @@ export function planOperations(
       })
     );
   // A new post's link to another entry the import makes (#6136) is set once every entry it may go to exists.
-  const linksEntry = (v: unknown) => !!v && typeof v === 'object' && (v as LinkValue).type === 'entry';
+  // A list's rows (#6204) are set with it.
+  const linksEntry = (v: unknown) => fieldLinkValues(v).some((l) => l.type === 'entry');
   const valuesOf = (p: PlannedPost, later: boolean) => {
     const out = Object.fromEntries(Object.entries(p.values ?? {}).filter(([, v]) => linksEntry(v) === later));
     return Object.keys(out).length ? out : undefined;

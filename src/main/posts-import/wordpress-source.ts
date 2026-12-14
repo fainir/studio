@@ -58,8 +58,16 @@ import {
 import { entryLink, importedPageLink, linkNotes, lostFrom, pageLink, postLink, reportNotes, type LinkNotes } from './notes';
 import { AIOSEO_META, SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-migration';
-import { acfFieldOf, acfSettingsKept, customFieldsOf, keptFieldMeta, type AcfField, type SourceFields } from './wordpress-fields';
-import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
+import {
+  acfFieldOf,
+  acfSettingsKept,
+  customFieldsOf,
+  keptFieldMeta,
+  type AcfField,
+  type SourceFields,
+  type SourceFieldValue
+} from './wordpress-fields';
+import { footnotesOf, postMeta, repeatedMeta, type PostMeta } from './wordpress-meta';
 import {
   authorSlug,
   isEmailShaped,
@@ -888,20 +896,23 @@ export async function wordpressSource(
    */
   const withFieldLinks = (fields: SourceFields | undefined): SourceFields | undefined => {
     if (!fields || !siteOrigin) return fields;
-    const out: SourceFields = {};
-    for (const [key, f] of Object.entries(fields)) {
-      out[key] = f;
+    const origin = siteOrigin;
+    /** Value `f` with where its address goes, when it is one on the old site. */
+    const linked = <T extends SourceFieldValue>(f: T): T => {
       let url: URL;
       try {
         url = new URL(f.value);
       } catch {
-        continue;
+        return f;
       }
-      if (!/^https?:\/\/\S+$/i.test(f.value) || url.origin !== siteOrigin || isUploadsFile(url)) continue;
+      if (!/^https?:\/\/\S+$/i.test(f.value) || url.origin !== origin || isUploadsFile(url)) return f;
       const notes = linkNotes();
-      const link = siteLink(`${siteOrigin}/`, notes, true, () => null)(f.value, false);
-      if (link && link.type !== 'url') out[key] = { ...f, link, ...(notes.list().length ? { linkNotes: notes.list() } : {}) };
-    }
+      const link = siteLink(`${origin}/`, notes, true, () => null)(f.value, false);
+      return link && link.type !== 'url' ? { ...f, link, ...(notes.list().length ? { linkNotes: notes.list() } : {}) } : f;
+    };
+    const out: SourceFields = {};
+    // Each of a key's values (#6204), as its first.
+    for (const [key, f] of Object.entries(fields)) out[key] = { ...linked(f), ...(f.more ? { more: f.more.map(linked) } : {}) };
     return out;
   };
   /**
@@ -1267,7 +1278,7 @@ export async function wordpressSource(
     const shared = sharing(wordpressSocialImages(meta, site.seoPlugin));
     const read = readText(item, meta);
     // Its own custom fields (#3879), which the author may choose to bring.
-    const customFields = withFieldLinks(customFieldsOf(meta, acf));
+    const customFields = withFieldLinks(customFieldsOf(meta, acf, item.metaRows));
     if (customFields && Object.values(customFields).some((f) => f.acf)) acfValues = true;
     const custom = customFields ? { customFields } : {};
     // An event's status, schedule, cost and venue (#6155), which its page showed beside its text.
@@ -1739,10 +1750,8 @@ const KEPT_TAXONOMIES: ReadonlySet<string> = new Set(['category', 'post_tag', 'n
  * the report names it by.
  */
 export function keptItem(item: WordPressItem, acf: ReadonlyMap<string, AcfField> = new Map()): WordPressItem {
-  const meta = (keep: (key: string) => boolean, fields = false) => {
+  const meta = (keep: (key: string) => boolean) => {
     const kept: [string, string][] = [...item.meta].filter(([key]) => keep(key));
-    // Its custom fields (#3879) as they were read, which the author may tick in a later choice.
-    if (fields) kept.push(...keptFieldMeta(item.meta, acf));
     return kept.length ? postMeta(kept) : NO_META;
   };
   const { type } = item;
@@ -1793,10 +1802,18 @@ export function keptItem(item: WordPressItem, acf: ReadonlyMap<string, AcfField>
   const content = type === 'post' || type === 'page' || isCustomPostType(type);
   if (content && statusDraft(item.status, item.password)) {
     // A page's custom fields are never read: only a post's are kept.
+    const rest: WordPressItem = { ...item };
+    delete rest.metaRows;
+    const kept: [string, string][] = [...item.meta].filter(([key]) => KEPT_META.has(key));
+    // Its custom fields (#3879) as they were read, every value of one it keeps more than once (#6204), which the author
+    // may tick in a later choice.
+    if (type !== 'page') kept.push(...keptFieldMeta(item.meta, acf, item.metaRows));
+    const metaRows = repeatedMeta(kept);
     return {
-      ...item,
+      ...rest,
       terms: item.terms.map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, name: t.name })),
-      meta: meta((k) => KEPT_META.has(k), type !== 'page')
+      meta: kept.length ? postMeta(kept) : NO_META,
+      ...(metaRows ? { metaRows } : {})
     };
   }
   // An ACF field: what it says of the custom fields that name it (#3879).
