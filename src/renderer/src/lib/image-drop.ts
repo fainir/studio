@@ -29,6 +29,8 @@ export interface ImageTarget {
   /** The field it shows, whether or not this use of it can take a drop. */
   reads: ImageField | null;
   unfilled: boolean;
+  /** The library image it shows now (see RenderedImage.shows). */
+  shows?: string;
   /** Shown by `box` until it has an image. */
   hidden: boolean;
   /** A code placement's one image, or one item's of the list it shows a picture per item of: whether its markup shows
@@ -119,6 +121,7 @@ export function imageDropTargets(state: ProjectState, pageId: string): ImageTarg
         field: r.field,
         reads: r.reads,
         unfilled: r.unfilled,
+        shows: r.shows,
         hidden: !!r.box,
         code: r.code ?? null,
         multiple: !!r.multiple,
