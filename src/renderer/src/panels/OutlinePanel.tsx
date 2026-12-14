@@ -63,8 +63,7 @@ function flagHint(r: OutlineRow, titled = false): string | null {
   if (r.extraTitle && h.repeated)
     return 'It repeats on this page, so each copy counts as another title. Give it a lower level, and the page a title shown once.';
   // The only title at another size: a lower level would leave that size without one, so the overlap is hidden instead.
-  if (r.extraTitle && r.onlyTitleAt)
-    return `${r.onlyOnceChanged ? 'Once the Heading 1s flagged above it are changed, it is' : 'It is'} the only Heading 1 ${sizesText(r.onlyTitleAt)}, so keep its level there. Hide it or the other Heading 1 ${sizesText(r.extraAt ?? r.heading.sizes ?? [...SIZES])} instead.`;
+  if (r.extraTitle && r.onlyTitleAt) return keepHint(r, r.onlyTitleAt);
   const n = wanted(r);
   // Rich text has Heading 3 and 4 subheadings only (Heading 2 in an article's text), set with the buttons above it.
   if (h.rich) {
@@ -85,6 +84,14 @@ function flagHint(r: OutlineRow, titled = false): string | null {
   return r.sharedLevel
     ? `Choose Heading ${n} in the Inspector. ${changesWith(r.sharedWith)}`
     : `Change it to Heading ${n} in the Inspector.`;
+}
+
+/** Why a flagged Heading 1 keeps its level, `only` being the sizes a lower one would leave without a title, and what to do instead. */
+function keepHint(r: OutlineRow, only: Size[]): string {
+  const lead = r.onlyOnceChanged ? 'Once the other flagged Heading 1s are changed, a lower level' : 'A lower level';
+  // Where it is another title and stays one once the others change: there, one of the two can be hidden.
+  const hide = (r.extraAt ?? r.heading.sizes ?? SIZES).filter((z) => !only.includes(z));
+  return `${lead} would leave no Heading 1 ${sizesText(only)}, so keep it Heading 1${hide.length ? `. Hide it or the other Heading 1 ${sizesText(hide)} instead` : ''}.`;
 }
 
 /** What else changes with a level chosen once for several headings, named where it can be. */

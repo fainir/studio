@@ -2816,7 +2816,7 @@ function outlineDiagnostics(
       severity: 'warning',
       code: 'HEADING_MISSING_H1',
       message: gaps
-        ? `${label}: no heading shown ${gaps} is a Heading 1, so ${what} no title for screen readers to announce there. Make the main heading shown ${gaps} Heading 1.`
+        ? `${label}: no heading shown ${gaps} is a Heading 1, so ${what} no title for screen readers to announce there. Make a heading shown only ${gaps} Heading 1, or add one.`
         : page
           ? `${label}: no heading is a Heading 1, so the page has no title for screen readers to announce. Make the page’s main heading Heading 1.`
           : `${label}: no heading is a Heading 1, so the pages it shows have no title for screen readers to announce. Make the layout’s main heading Heading 1.`,

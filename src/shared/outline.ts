@@ -14,8 +14,15 @@ import {
   type ProjectState
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { layoutOutline, pageHeadings, type HeadingReview, type OutlineHeading } from '@generator/checks';
-import { SIZES, headingSizes, titleWeight } from '@generator/heading-outlines';
+import {
+  HEADING_SIZES as SIZES,
+  headingSizes,
+  layoutOutline,
+  pageHeadings,
+  titleWeight,
+  type HeadingReview,
+  type OutlineHeading
+} from '@generator/checks';
 import { shippedOutline } from '@generator/shipped-outlines';
 import type { ScreenSize } from '@shared/responsive-scopes';
 import { isCodePart, partIdFor, treeFor } from '@shared/model';
@@ -32,11 +39,11 @@ export interface OutlineRow {
   /** For such a heading, the sizes it is another title at, where that is not every size it shows at. */
   extraAt?: ScreenSize[];
   /**
-   * For such a heading, the sizes it is the only Heading 1 at: making it Heading 2 would leave those without a title,
-   * so its level is not the fix.
+   * For such a heading, the sizes making it Heading 2 would leave without a Heading 1 (with any heading its setting
+   * also chooses the level of), so its level is not the fix.
    */
   onlyTitleAt?: ScreenSize[];
-  /** Set when it is that only Heading 1 once the Heading 1s flagged before it are made Heading 2, not before. */
+  /** Set when that is so only once the other flagged Heading 1s are made Heading 2, not as the page stands. */
   onlyOnceChanged?: boolean;
   /** Skips a level: the level before it, and the one that would follow on. */
   skip?: { after: number; suggest: number };
@@ -125,20 +132,40 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
       rows[i].extraTitle = true;
       const at = h.repeated ? [...sizes] : sizes.filter((z) => before.get(z)! > 0);
       if (at.length < sizes.length) rows[i].extraAt = at;
-      // Making it Heading 2 takes it from every size it shows at: never where that leaves a size without a Heading 1,
-      // counting the ones flagged before it as changed, so changing all the flagged ones that are not kept (here, in
-      // the Inspector, or by the AI in one go) leaves every size a title.
-      const only = sizes.filter((z) => titlesAt.get(z)! - titleWeight(h) < 1);
-      if (!only.length) {
-        for (const z of sizes) titlesAt.set(z, titlesAt.get(z)! - titleWeight(h));
-        if (fixable(h, 2)) rows[i].fix = 2;
-      } else if (!h.repeated) {
-        rows[i].onlyTitleAt = only;
-        // The only one there as the page stands, or once the Heading 1s flagged before it are changed.
-        if (only.some((z) => shown.get(z)! - titleWeight(h) >= 1)) rows[i].onlyOnceChanged = true;
-      }
     }
     for (const z of sizes) before.set(z, before.get(z)! + titleWeight(h));
+  }
+  // Making a flagged title Heading 2 takes it from every size it shows at, with every heading whose level the same
+  // setting chooses: never where that leaves a size without a Heading 1. Each is weighed with the ones weighed before
+  // it changed too, those offered here first, so changing every one not kept (here, in the Inspector, or by the AI in
+  // one go) leaves every size a title.
+  const takes = (i: number) => {
+    const k = sourceKey(outline[i]);
+    const out = new Map<ScreenSize, number>();
+    for (const j of review.titles)
+      if (j === i || (k && sourceKey(outline[j]) === k))
+        for (const z of headingSizes(outline[j])) out.set(z, (out.get(z) ?? 0) + titleWeight(outline[j]));
+    return out;
+  };
+  const changed = new Set<string>();
+  const flaggedTitles = review.titles.filter((i) => extra.has(i));
+  const offered = flaggedTitles.filter((i) => fixable(outline[i], 2));
+  for (const i of [...offered, ...flaggedTitles.filter((i) => !offered.includes(i))]) {
+    const h = outline[i];
+    const k = sourceKey(h);
+    // Changed already with another heading that shares its setting.
+    if (k && changed.has(k)) continue;
+    const gone = takes(i);
+    const only = SIZES.filter((z) => gone.has(z) && titlesAt.get(z)! - gone.get(z)! < 1);
+    if (!only.length) {
+      for (const [z, n] of gone) titlesAt.set(z, titlesAt.get(z)! - n);
+      if (k) changed.add(k);
+      if (fixable(h, 2)) rows[i].fix = 2;
+    } else if (!h.repeated) {
+      rows[i].onlyTitleAt = only;
+      // Left without one as the page stands, or only once the other flagged Heading 1s are changed.
+      if (only.every((z) => shown.get(z)! - gone.get(z)! >= 1)) rows[i].onlyOnceChanged = true;
+    }
   }
   for (const s of review.skips) {
     rows[s.index].skip = { after: s.after, suggest: s.suggest };

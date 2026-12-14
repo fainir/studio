@@ -1110,6 +1110,63 @@ describe('headings as the generated site renders them', () => {
     expect(all.message).toContain('make the others Heading 2 where that leaves every size a title');
   });
 
+  it('weighs a level several headings share, and a level only a design changes, against every size (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    const level = P.choice('Level', 'h1', [
+      ['h1', 'H1'],
+      ['h2', 'H2']
+    ]);
+    // Two headings whose level one setting chooses, one shown on phones and the other everywhere else.
+    const pair = projectDef(
+      s,
+      'p_pair',
+      { level },
+      [
+        { id: 'root', kind: 'element', tag: 'div', children: ['one', 'two'] },
+        { id: 'one', kind: 'text', tag: { $prop: 'level' }, text: 'One' },
+        { id: 'two', kind: 'text', tag: { $prop: 'level' }, text: 'Two' }
+      ],
+      {
+        parts: {
+          root: { nodeId: 'root', label: 'Root' },
+          one: { nodeId: 'one', label: 'One' },
+          two: { nodeId: 'two', label: 'Two' }
+        }
+      }
+    );
+    const inst: InstanceNode = {
+      ...makeInstance(pair, {}),
+      overrides: { one: { base: { hidden: true }, phone: { hidden: false } }, two: { phone: { hidden: true } } }
+    };
+    withHeadings(s, home, [{ id: 'n_p', tag: 'h1', text: 'P', styles: { base: { hidden: true }, phone: { hidden: false } } }]);
+    s.pages[home].nodes[inst.id] = inst;
+    s.pages[home].rootIds.push(inst.id);
+    const rows = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(rows.map((r) => [r.heading.text, r.heading.sizes, r.extraTitle ?? false, r.onlyTitleAt ?? null])).toEqual([
+      ['P', ['phone'], false, null],
+      ['One', ['phone'], true, ['tablet', 'desktop', 'wide']],
+      ['Two', ['tablet', 'desktop', 'wide'], false, null]
+    ]);
+
+    // A on phones and tablets, B (a design's own Heading 1) and C on tablets and up: C's one-click change is offered,
+    // and B, which only a change to its design could lower, keeps its level for desktops.
+    const fixedDef = projectDef(s, 'p_fixed', {}, [{ id: 'title', kind: 'text', tag: 'h1', text: 'B' }]);
+    const b: InstanceNode = { ...makeInstance(fixedDef, {}), overrides: { root: { phone: { hidden: true } } } };
+    withHeadings(s, home, [
+      { id: 'n_a', tag: 'h1', text: 'A', styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } } },
+      { id: 'n_c', tag: 'h1', text: 'C', styles: { phone: { hidden: true } } }
+    ]);
+    s.pages[home].nodes[b.id] = b;
+    s.pages[home].rootIds.splice(1, 0, b.id);
+    const mixed = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(mixed.map((r) => [r.heading.text, r.onlyTitleAt ?? null, r.onlyOnceChanged ?? false, r.fix ?? null])).toEqual([
+      ['A', null, false, null],
+      ['B', ['desktop', 'wide'], true, null],
+      ['C', null, false, 2]
+    ]);
+  });
+
   it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {
     const s = fresh();
     const home = s.site.homePageId;

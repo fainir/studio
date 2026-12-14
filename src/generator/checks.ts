@@ -106,13 +106,16 @@ import { shippedButtonsOutline, shippedOutline } from './shipped-outlines';
 import { labelKeyFor } from '@shared/component-props';
 import { SIZES, showsAt, hiddenEverywhere } from './heading-outlines';
 export {
+  SIZES as HEADING_SIZES,
   headingOutline,
+  headingSizes,
   layoutHeadings,
   layoutOutline,
   pageHeadings,
   partHeadings,
   renderedTag,
   reviewHeadings,
+  titleWeight,
   type HeadingLevelSource,
   type HeadingReview,
   type HeadingTextSource,

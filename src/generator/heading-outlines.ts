@@ -237,12 +237,13 @@ function headingsIn(
   const bySlot = new Map<string, OutlineHeading[]>();
   let showing: ScreenSize[][] = [];
   let walking: NodeTree | undefined;
-  const add = (h: OutlineHeading, scope: Scope) => {
+  const add = (h: OutlineHeading, scope: Scope, sizePart?: string) => {
     let sizes: readonly ScreenSize[] = showing[showing.length - 1] ?? SIZES;
     // A part of a section placed on the page, as its placement shows it: its heading hidden on phones, say.
-    const inst = h.direct && h.partId && walking && Object.hasOwn(walking.nodes, h.nodeId) ? walking.nodes[h.nodeId] : undefined;
-    if (inst?.kind === 'instance') {
-      const off = ownVisibility(state, inst, h.partId).hiddenAt;
+    const part = sizePart ?? (h.direct ? h.partId : undefined);
+    const inst = part && walking && Object.hasOwn(walking.nodes, h.nodeId) ? walking.nodes[h.nodeId] : undefined;
+    if (part && inst?.kind === 'instance') {
+      const off = ownVisibility(state, inst, part).hiddenAt;
       sizes = sizes.filter((z) => !off.includes(z));
       if (!sizes.length) return;
     }
@@ -392,9 +393,12 @@ function headingsIn(
         }
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
           if (!level || typeof text !== 'string' || !text.trim()) return;
+          // Placed on the page, its heading part as the placement shows it, also where the outline selects the placement.
+          const part = extra.partId ?? (!inDef && def.parts && Object.hasOwn(def.parts, 'heading') ? 'heading' : undefined);
           add(
             { level, text: text.replace(/\s+/g, ' ').trim(), owner, nodeId: reportId, ...(inDef ? { direct: false } : {}), ...extra },
-            scope
+            scope,
+            inDef ? undefined : part
           );
         };
         // The footer's column headings: each column of links that has some, then the contact details', each shown with
