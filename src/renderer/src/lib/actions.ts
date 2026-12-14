@@ -3470,6 +3470,24 @@ function chatUnavailable(o: EditorOpening): string | null {
 }
 
 /**
+ * What a dialog handing over to Import asks of it (Studio Help, #5812): Import takes `replacing`'s place in one update,
+ * focus going back to `opener` once it closes, only while `still` holds after each wait. Nothing is said in a notice:
+ * the dialog says what `importIntoSite` answers.
+ */
+export interface ImportHandoff {
+  opener: HTMLElement | null;
+  replacing: Modal;
+  still: () => boolean;
+}
+
+/**
+ * Why Import did not open for a hand-off: another import is starting or being read (`busy`), the project can't be
+ * changed (`readOnly`), the entry being written could not be saved (`unsaved`), or what asked has gone or another
+ * dialog came first (`gone`).
+ */
+export type ImportOpened = 'opened' | 'busy' | 'readOnly' | 'unsaved' | 'gone';
+
+/**
  * Import into the open project from the File menu's Import…, the command menu, the app menu or Content's empty state
  * (#3776, #3697), which opens the one Import dialog (#3695) for the whole site (#5458): every format it reads and a
  * published page's address, a site's pages going into its pages and posts into the blog, with every platform's ways in
@@ -3485,22 +3503,37 @@ export const importReadBusy = (): boolean => {
   const s = getState();
   return !!s.postRead && s.postRead.opening === s.snapshot?.workspaceKey;
 };
-export async function importIntoSite(platform?: ImportPlatformId) {
+export async function importIntoSite(platform?: ImportPlatformId, handoff?: ImportHandoff): Promise<ImportOpened> {
   const snap = getState().snapshot;
   // One at a time, while the entry being written is saved.
-  if (!snap || siteImporting) return;
-  if (snap.readOnly) return toast(snap.readOnly.reason, 'info');
-  if (importReadBusy()) return toast(IMPORT_READ_BUSY, 'info');
+  if (!snap) return 'gone';
+  if (siteImporting) return 'busy';
+  if (snap.readOnly) {
+    if (!handoff) toast(snap.readOnly.reason, 'info');
+    return 'readOnly';
+  }
+  if (importReadBusy()) {
+    if (!handoff) toast(IMPORT_READ_BUSY, 'info');
+    return 'busy';
+  }
   const opening = snap.workspaceKey;
   // What focus goes back to, taken before the save can move it.
-  const opener = (document.activeElement as HTMLElement | null) ?? null;
+  const opener = handoff ? handoff.opener : ((document.activeElement as HTMLElement | null) ?? null);
   siteImporting = true;
   try {
-    if (!(await saveOpenPost()))
-      return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
+    if (!(await saveOpenPost())) {
+      if (!handoff) toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
+      return 'unsaved';
+    }
     // Loaded once asked for, so this module never loads the dialog's components.
     const { openImport } = await import('../panels/ImportDialog');
-    openImport({ collectionId: null, pages: true }, opening, opener, undefined, platform);
+    if (handoff) {
+      // Asked again after both waits: the project, what asked and the dialogs over it may all have changed meanwhile.
+      if (!handoff.still() || getState().snapshot?.workspaceKey !== opening) return 'gone';
+      if (getState().snapshot?.readOnly) return 'readOnly';
+      if (importReadBusy()) return 'busy';
+    }
+    return openImport({ collectionId: null, pages: true }, opening, opener, undefined, platform, handoff?.replacing) ? 'opened' : 'gone';
   } finally {
     siteImporting = false;
   }

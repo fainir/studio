@@ -175,7 +175,9 @@ export function SavedVersionsPanel({
     if (reviewing) heading.current?.focus();
   }, [reviewing]);
   // Opened on this tab from a menu, the menu holds on to focus until it has gone: the name field takes it then.
-  const openedHere = useRef(active).current;
+  // Handed over from Studio Help (#5812), the tab takes it instead: the person came to look, not to save.
+  const asked = getState().modal;
+  const openedHere = useRef(active && !(asked?.kind === 'history' && asked.focus === 'tab')).current;
   useEffect(() => {
     if (!openedHere) return;
     const t = setTimeout(() => {

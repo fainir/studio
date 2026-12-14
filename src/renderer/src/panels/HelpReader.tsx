@@ -7,15 +7,17 @@
  * reading that a later one has overtaken is dropped. Each page carries the ones behind it as they were read, so Back
  * returns at once to the place and the link it was left from.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, CircleHelp } from 'lucide-react';
 import { parseHelpRef } from '@shared/help-docs/ref';
 import type { HelpSectionRead, HelpSectionSummary } from '@shared/help-docs/types';
 import { editorDirection, type EditorLocale } from '@shared/i18n/locales';
-import { Modal, Spinner, watchDialogs } from '../components/ui';
+import { DialogHandoff, Modal, Spinner, dialogOpener, watchDialogs } from '../components/ui';
 import { quietFocus } from '../components/Tooltip';
+import { DestinationAction } from '../components/DestinationAction';
+import { offeredDestination, type DestinationContext, type HelpHere } from '../lib/help-destinations';
 import { useI18n } from '../lib/i18n';
-import { api, setState, withdrawConfirm } from '../store';
+import { api, getState, setState, withdrawConfirm } from '../store';
 import { HELP_LINK_QUESTION, HelpLink, HelpMarkdown, type OpenHelp } from './HelpMarkdown';
 
 /** A page left for another: what it was and showed, how far it was scrolled and which of its links was followed. */
@@ -58,9 +60,11 @@ async function read(ref: string | null, locale: EditorLocale): Promise<Content> 
   const own = list.sections.filter((s) => s.article === wanted?.article);
   if (!own.length || (wanted?.section && !own.some((s) => s.ref === ref))) return { kind: 'missing' };
   const sections: HelpSectionRead[] = [];
-  for (const answer of await Promise.all(own.map((s) => api.help.read(s.ref, locale)))) {
+  const answers = await Promise.all(own.map((s) => api.help.read(s.ref, locale)));
+  for (const [i, answer] of answers.entries()) {
     if (answer.status !== 'ok') return { kind: answer.status };
-    sections.push(answer.section);
+    // Where a section can take the person is taken only from the section asked for (#5812).
+    sections.push(answer.section.ref === own[i].ref ? answer.section : { ...answer.section, destinations: [] });
   }
   return { kind: 'article', sections };
 }
@@ -85,9 +89,17 @@ function untranslated(shown: Shown | null): 'english.all' | 'english.some' | nul
 
 const close = () => setState({ modal: null });
 
-/** `start`: the reference to open at; the topics when left out. */
-export function HelpReader({ start }: { start?: string }) {
+/**
+ * `start`: the reference to open at; the topics when left out. `here`: where Help is open, which says where its sections
+ * can take the person (#5812); none without it.
+ */
+export function HelpReader({ start, here }: { start?: string; here?: HelpHere }) {
   const { t, locale } = useI18n('help');
+  // What opened Help, which a place a section takes the person to gives focus back to (#5812), and Help's own dialog,
+  // which that place takes the place of only while it is still the one open.
+  const handed = useContext(DialogHandoff);
+  const [opener] = useState(() => handed ?? dialogOpener());
+  const [own] = useState(() => getState().modal);
   const [page, setPage] = useState<Page>(() => ({ ref: start ?? null, behind: [] }));
   const [shown, setShown] = useState<Shown | null>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -143,6 +155,22 @@ export function HelpReader({ start }: { start?: string }) {
 
   const latest = useRef(shown);
   latest.current = shown;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+  // As a section's action is pressed: still this dialog, at the page it was pressed on.
+  const destinationContext = useCallback((): DestinationContext => {
+    const at = latest.current?.page;
+    return {
+      surface: here?.surface ?? 'project',
+      opener,
+      replacing: own,
+      still: () => mounted.current && own?.kind === 'help' && getState().modal === own && !!at && latest.current?.page === at,
+      ...(here?.openWelcomeGuide ? { openWelcomeGuide: here.openWelcomeGuide } : {})
+    };
+  }, [here, opener, own]);
   const open = useCallback<OpenHelp>((ref, from) => {
     const now = latest.current;
     const root = body.current;
@@ -193,7 +221,7 @@ export function HelpReader({ start }: { start?: string }) {
         ) : shown.kind === 'topics' ? (
           <Topics topics={shown.topics} locale={shown.locale} onOpen={open} />
         ) : shown.kind === 'article' ? (
-          <Article sections={shown.sections} locale={shown.locale} onOpen={open} />
+          <Article sections={shown.sections} locale={shown.locale} onOpen={open} here={here} context={destinationContext} />
         ) : shown.kind === 'missing' ? (
           <div className="help-note">
             <h3 data-help-heading="" tabIndex={-1}>
@@ -249,8 +277,23 @@ function Topics({ topics, locale, onOpen }: { topics: HelpSectionSummary[][]; lo
   );
 }
 
-/** A whole article, its sections in order, each heading somewhere a reference can land. */
-function Article({ sections, locale, onOpen }: { sections: HelpSectionRead[]; locale: EditorLocale; onOpen: OpenHelp }) {
+/**
+ * A whole article, its sections in order, each heading somewhere a reference can land, and under a section the one place
+ * it can take the person from `here`, when it names one.
+ */
+function Article({
+  sections,
+  locale,
+  onOpen,
+  here,
+  context
+}: {
+  sections: HelpSectionRead[];
+  locale: EditorLocale;
+  onOpen: OpenHelp;
+  here?: HelpHere;
+  context: () => DestinationContext;
+}) {
   return (
     <article className="help-article">
       <h3 data-help-heading={sections[0].article} tabIndex={-1} {...wordsIn(titleLocale(sections, locale), locale)}>
@@ -264,8 +307,33 @@ function Article({ sections, locale, onOpen }: { sections: HelpSectionRead[]; lo
             </h4>
           )}
           <HelpMarkdown source={s.markdown} onOpen={onOpen} />
+          <SectionAction section={s} locale={locale} here={here} context={context} />
         </section>
       ))}
     </article>
+  );
+}
+
+/** The place a section can take the person from where Help is open, in the editor's language whatever the article's. */
+function SectionAction({
+  section,
+  locale,
+  here,
+  context
+}: {
+  section: HelpSectionRead;
+  locale: EditorLocale;
+  here?: HelpHere;
+  context: () => DestinationContext;
+}) {
+  const to = here ? offeredDestination(section.destinations, here.surface) : null;
+  if (!here || !to) return null;
+  return (
+    <DestinationAction
+      destination={to}
+      surface={here.surface}
+      context={context}
+      {...(section.locale === locale ? {} : { lang: locale, dir: editorDirection(locale) })}
+    />
   );
 }

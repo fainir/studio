@@ -3,6 +3,7 @@
 import '../panels/HelpReader.css';
 import { CircleHelp } from 'lucide-react';
 import { deferred, type DeferredLoad } from '../lib/deferred';
+import type { HelpHere } from '../lib/help-destinations';
 import { useI18n } from '../lib/i18n';
 import { setState } from '../store';
 import { Modal, Spinner } from './ui';
@@ -29,7 +30,7 @@ function LoadingHelp({ load }: { load: DeferredLoad }) {
   );
 }
 
-export const HelpReader = deferred<{ start?: string }>(
+export const HelpReader = deferred<{ start?: string; here?: HelpHere }>(
   () => import('../panels/HelpReader').then((m) => m.HelpReader),
   (_p, load) => <LoadingHelp load={load} />,
   { dialog: true }

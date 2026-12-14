@@ -15,5 +15,14 @@ export default {
   'missing.title': 'هذه الصفحة ليست في المساعدة',
   'missing.text': 'ربما نُقلت أو أُزيلت. ابحث عنها في قائمة المواضيع بدلًا من ذلك.',
   'unavailable.title': 'تعذّر فتح المساعدة',
-  'unavailable.text': 'تعذّرت قراءة المقالات المرفقة مع SiteOrigin Studio. إذا تكرر ذلك، فأعد تثبيت SiteOrigin Studio.'
+  'unavailable.text': 'تعذّرت قراءة المقالات المرفقة مع SiteOrigin Studio. إذا تكرر ذلك، فأعد تثبيت SiteOrigin Studio.',
+  'action.import.wordpress': 'فتح استيراد WordPress',
+  'action.welcome.wordpress': 'إظهار دليل استيراد WordPress',
+  'action.history.versions': 'فتح الإصدارات المحفوظة',
+  'blocked.host': 'يتم ذلك على الحاسوب المفتوح عليه المشروع، لا في جلسة مباشرة.',
+  'blocked.readOnly': 'هذا المشروع مفتوح للقراءة فقط، لذا لا يمكن فعل ذلك هنا.',
+  'blocked.viewAs': 'ليس أثناء عرض المحرر بدور آخر. عُد إلى محررك أولًا.',
+  'blocked.busy': 'لا تزال قراءة استيراد آخر جارية. انتظر انتهاءها، أو ألغها من شريط الحالة، ثم حاول مجددًا.',
+  'blocked.unsaved': 'في المُدخل الذي تكتبه تغيير لم يُحفظ بعد. اطّلع على الملاحظة بجانبه، ثم حاول مجددًا.',
+  'blocked.dialog': 'أغلق مربع الحوار الآخر أولًا، ثم حاول مجددًا.'
 } satisfies Translation<typeof english>;
