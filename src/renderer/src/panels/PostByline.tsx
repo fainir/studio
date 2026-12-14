@@ -5,7 +5,7 @@ import { creditKey, creditTextProblem, HOST_AUTHOR_CREDITS, isProfileCredit, new
 import type { EditOperation } from '@shared/ops';
 import type { Collection, EntryAuthorCredit, EntryDoc, ProjectState } from '@shared/types';
 import { isImeComposing } from '../lib/ime';
-import { trackApply } from '../lib/pending';
+import { retainRefused, trackApply } from '../lib/pending';
 import {
   addCreditProblem,
   creditsOf,
@@ -17,8 +17,8 @@ import {
   withCredit,
   withoutCredit
 } from '../lib/bylines';
-import { getState, shownAt } from '../store';
-import { Field, SwitchRow } from '../components/ui';
+import { getState, markDraft, shownAt } from '../store';
+import { Field, revealable, SwitchRow } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 
 /** What the combobox offers for what is typed: an author of the directory, a name for this post alone, or a new author. */
@@ -91,6 +91,8 @@ export function PostByline({
   const [moved, setMoved] = useState('');
   /** Which of several authors the byline credits new posts would go to, while new posts go to none of them. */
   const [defaultPick, setDefaultPick] = useState<string | null>(null);
+  /** Whether the combobox has focus: a name typed there and left is not a credit until it is chosen (#5747). */
+  const [focused, setFocused] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const busyNow = useRef(false);
   /** The name a rename on its way is renaming. */
@@ -207,6 +209,28 @@ export function PostByline({
     if (!guest && !exact) options.push({ kind: 'create', text: typed });
   }
   const at = Math.min(active, Math.max(0, options.length - 1));
+
+  // A name typed and not chosen is no credit (#5747): while it is in the field, the project is not saved (the toolbar
+  // never says Saved, and an export or leaving the project stops and says why); once focus leaves it, the field is
+  // marked as holding it, so the writer counts the post as not saved (Publish and Add to next publish wait) and the
+  // export's refusal leads back here. Nothing is chosen for it: a partial search never becomes an author or a credit.
+  const draftKey = `byline:${id}`;
+  const pendingText = disabled ? '' : typed;
+  const held = !!pendingText && !focused && !busy;
+  const heldNote = held ? `“${pendingText}” is not in the byline yet. Choose how to credit it from the list, or clear the field.` : null;
+  useEffect(() => markDraft(draftKey, !!pendingText), [draftKey, pendingText]);
+  useEffect(() => {
+    const el = input.current;
+    if (heldNote && el) retainRefused(draftKey, heldNote, revealable(el, null, draftKey));
+    else retainRefused(draftKey, null);
+  }, [draftKey, heldNote]);
+  useEffect(
+    () => () => {
+      retainRefused(draftKey, null);
+      markDraft(draftKey, false);
+    },
+    [draftKey]
+  );
   const shown = open && !disabled && options.length > 0;
   const optionId = (i: number) => `${id}-o${i}`;
   // The active choice kept in view as the keyboard moves through a long list.
@@ -381,7 +405,7 @@ export function PostByline({
       <Field
         label="Byline"
         controlId={inputId}
-        error={error ?? undefined}
+        error={error ?? heldNote ?? undefined}
         hint={
           guest
             ? 'Write a name out for this post. The host credits the site’s authors.'
@@ -515,6 +539,8 @@ export function PostByline({
               aria-activedescendant={shown ? optionId(at) : undefined}
               aria-describedby={`${inputId}-note`}
               aria-busy={busy || undefined}
+              // Marked while it holds a name not chosen yet, focus elsewhere: the writer counts it as not saved.
+              aria-invalid={held || undefined}
               placeholder={credits.length ? 'Add a co-author' : guest ? 'Who wrote it' : 'Choose or type a name'}
               autoComplete="off"
               spellCheck={false}
@@ -526,9 +552,17 @@ export function PostByline({
                 setOpen(true);
                 setError(null);
               }}
-              onFocus={() => setOpen(true)}
+              onFocus={() => {
+                setFocused(true);
+                setOpen(true);
+              }}
               onClick={() => setOpen(true)}
-              onBlur={() => setOpen(false)}
+              onBlur={() => {
+                setFocused(false);
+                setOpen(false);
+                // Left holding a name not chosen: what its blur came from (Add to next publish) stops.
+                if (pendingText && !busyNow.current) refused();
+              }}
               onKeyDown={keys}
             />
             <ul id={listId} role="listbox" aria-label="Who to credit" className="byline-options" hidden={!shown}>
