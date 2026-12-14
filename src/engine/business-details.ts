@@ -671,6 +671,8 @@ function planSwaps(
           // Already as this detail has it: another detail may still change it.
           if (next === undefined) continue;
           if (typeof next === 'string' && next.length > spot.max) {
+            // Words around the number that would grow too long stay as they are, flagged beside the link that moves.
+            if (!s.from.some((f) => says(s.detail, String(spot.value), f))) return undefined;
             const name = DETAIL_NAMES[s.detail];
             const def = state.components[node.definitionId];
             const placed = owner.kind === 'shell' ? `The ${where.toLowerCase()}` : `${displayName(state, node, def)} in “${where}”`;
@@ -806,7 +808,11 @@ export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: 
           if (spot.kind === 'link' && !linkable(s.detail)) continue;
           if (!s.from.some((f) => shows(s.detail, spot.kind, spot.value, f, spot.link))) continue;
           const next = nextValue(s, spot);
-          if (typeof next === 'string' && next.length > spot.max) tooLong?.add(s.detail);
+          if (typeof next === 'string' && next.length > spot.max) {
+            // Words around the number keep it when the new one has no room; the section's links still fill.
+            if (!s.from.some((f) => says(s.detail, String(spot.value), f))) return undefined;
+            tooLong?.add(s.detail);
+          }
           return next;
         }
         return undefined;

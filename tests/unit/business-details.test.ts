@@ -168,6 +168,17 @@ describe('the site’s business details on its pages', () => {
     expect(action(dashed)).toEqual(['Call +27 21 555 0150', { type: 'tel', target: '+27215550150' }]);
   });
 
+  it('leaves a call button’s words the new number has no room in, and still saves (#6075)', () => {
+    let s = business();
+    s = apply(s, ...callAction(s, 'Call +1 555 0134', '+15550134'));
+    const def = s.components[contactSection(s).definitionId];
+    (def.properties.actionLabel as { maxLength?: number }).maxLength = 16;
+    s = apply(s, identity({ telephone: '+27 21 555 0150' }));
+    expect(s.site.identity?.telephone).toBe('+27 21 555 0150');
+    expect(action(s)).toEqual(['Call +1 555 0134', { type: 'tel', target: '+27215550150' }]);
+    expect(contactLinkDiagnostics(s)).toMatchObject([{ at: { prop: 'actionLabel' } }]);
+  });
+
   it('keeps a call button’s words with a link of the author’s own (#6075)', () => {
     // The site comes to have the number the button already calls: both are the author's own, and kept.
     let s = apply(business(), identity({ telephone: '+27 21 555 0199' }));
@@ -223,6 +234,10 @@ describe('the site’s business details on its pages', () => {
       }
     ]);
     expect(contactLinkDiagnostics(s)[0].message).toContain(`says “${two}”, but its link calls +27215550150`);
+    // An address beside a call link is said to call.
+    expect(contactLinkDiagnostics(apply(s, ...callAction(s, 'hello@example.com', '+27215550150')))[0].message).toContain(
+      'its link calls +27215550150'
+    );
     // Project health lists it among its advice.
     expect(adviceValidation(s)[1].filter((d) => d.code === 'CONTACT_LINK_MISMATCH')).toHaveLength(1);
     // A Contact details row whose number and link disagree is flagged at its row.

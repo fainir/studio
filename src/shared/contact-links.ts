@@ -134,7 +134,8 @@ export function numbersInText(text: unknown, minDigits = MIN_DIGITS): NumberSpan
       (DATE_AT.test(t) && /^(?::\d\d|\s?(?:[ap]\.?m\.?|h)(?![\p{L}\p{N}]))/iu.test(text.slice(end)))
     )
       return;
-    out.push({ start: start + a, end: start + b, text: t, contact: phone(t) });
+    // A typeset dash reads as a hyphen, so the number compares with a link as a plain one does.
+    out.push({ start: start + a, end: start + b, text: t, contact: phone(t.replace(/[\u2012\u2013\uff0d]/g, '-')) });
   };
   for (const m of text.matchAll(NUMBER_RUN)) {
     // Among words, a slash between six digits or more on each side is two numbers ("030 123456 / 116117"); an area
@@ -169,7 +170,7 @@ export function numberAt(text: unknown, value: string): { start: number; end: nu
   const joined = '[\\s\\u00a0]*[.\\-/\\u2010-\\u2014]?[\\s\\u00a0]*';
   // Before it, digits with brackets or separators between (a country code, "+44 (0)20 …") make it part of a longer one.
   const re = new RegExp(
-    `(?<![\\p{N}_+]|\\p{N}[\\s\\u00a0.\\-/\\u2010-\\u2014()]*)${plus}${[...digits].join(GAP)}(?!${joined}\\p{N}|_)`,
+    `(?<![\\p{L}\\p{N}_+]|\\p{N}[\\s\\u00a0.\\-/\\u2010-\\u2014()]*)${plus}${[...digits].join(GAP)}(?!${joined}\\p{N}|[\\p{L}_])`,
     'gu'
   );
   const found = [...text.matchAll(re)];

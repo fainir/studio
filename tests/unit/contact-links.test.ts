@@ -310,7 +310,9 @@ describe('numbers among a button’s words (#6075)', () => {
       // Any other digit leaves the words to the author: a note, hours.
       ['Call +1 555 0134 (24/7)', '+1 555 0134'],
       ['Call +1 555 0134, 09.00-17.00', '+1 555 0134'],
-      ['Call reception', '+49 30/1234567']
+      ['Call reception', '+49 30/1234567'],
+      // Digits inside a word are part of it.
+      ['Call reception for SKU ABC5550142XYZ', '5550142']
     ])
       expect(at(t, value), t).toBeNull();
   });
@@ -341,6 +343,8 @@ describe('numbers among a button’s words (#6075)', () => {
     // A short number the link dials is compared with the words around a number too.
     expect(contactMismatch('Call +49 (0)30/1234567', tel('116117'))).toMatchObject({ opens: 'tel:116117', repair: null });
     expect(contactMismatch('Call 116117', tel('116117'))).toBeNull();
+    // A typeset dash reads as a hyphen, so the number compares as one written plainly.
+    expect(contactMismatch('Call 020\u20137946\u20130018', tel('+442079460018'))).toBeNull();
     expect(contactMismatch('Call 202\u2013555\u20130142', tel('4155550199'))).toMatchObject({ repair: null });
     for (const [text, link] of [
       ['Call +27 21 555 0150', tel('+27215550150')],
@@ -466,6 +470,9 @@ describe('contact details keep their link with the visible address or number', (
     // And on a tag that is no SoLink, which the editor's marker still names.
     const plain = `<a href="tel:+442079460018" data-so-text={so_text?.('items.value', item.id)}>{item.value}</a>`;
     expect(list(`{#each items as item}${call}${plain}{/each}`)).toEqual(new Set(['value']));
+    // A list's link with a shorthand attribute pairs nothing, as before the shorthand was read.
+    const short = `<SoLink {appearance} data-so-text={so_text?.('items.value', item.id)} link={item.link}>{item.value}</SoLink>`;
+    expect(itemLinkPairs({ ...shipped, source: `{#each items as item}${short}{/each}` } as ComponentDefinition, 'items')).toEqual([]);
     // The call pair itself is still the editor's to follow.
     expect(itemLinkPairs({ ...shipped, source: `{#each items as item}${call}${chat}{/each}` } as ComponentDefinition, 'items')).toEqual([
       { text: 'value', link: 'link' }
@@ -494,6 +501,33 @@ describe('contact details keep their link with the visible address or number', (
       props: { label: { $prop: 'actionLabel' } }
     } as unknown as GraphNode;
     expect(propLinkPairs(nested)).toEqual([]);
+    // So does an object's whole value handed on, for every field of it.
+    const withAction = {
+      ...shipped,
+      properties: {
+        ...shipped.properties,
+        action: {
+          type: 'object',
+          label: 'Action',
+          fields: { label: shipped.properties.actionLabel, link: shipped.properties.actionLink },
+          default: {}
+        }
+      }
+    } as unknown as ComponentDefinition;
+    const objectLink = managedDesign(withAction, (b) =>
+      b.el('root', 'section', { name: 'Section' }, [
+        b.link('main', { $prop: 'action', field: 'link' }, { $prop: 'action', field: 'label' }, 'primary', { name: 'Main' })
+      ])
+    );
+    expect(propLinkPairs(objectLink, { object: 'action' })).toEqual([{ text: 'label', link: 'link' }]);
+    const forwarded = structuredClone(objectLink);
+    forwarded.tree!.nodes.nested = {
+      id: 'nested',
+      kind: 'instance',
+      definitionId: 'c_other',
+      props: { action: { $prop: 'action' } }
+    } as unknown as GraphNode;
+    expect(propLinkPairs(forwarded, { object: 'action' })).toEqual([]);
     expect(propLinkPairs(nested, { every: true })).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     // One text shown with two destinations belongs to neither, unless every pair is asked for.
     const twice = managedDesign(shipped, (b) =>
@@ -560,6 +594,15 @@ describe('contact details keep their link with the visible address or number', (
     expect(scripted(`let { actionLabel, actionLink: officeLink } = $props(); const { actionLink } = hotline;`)).toEqual([]);
     expect(scripted(`let { actionLabel } = $props(); const actionLink = $derived(hotline);`)).toEqual([]);
     expect(scripted(`const x = 1;`)).toEqual([]);
+    // A destination the script assigns again shows the script's value.
+    expect(scripted(`let { actionLabel, actionLink } = $props(); actionLink = { type: 'tel', target: '1' };`)).toEqual([]);
+    // An unmarked output of the same words shows them on another link.
+    expect(
+      propLinkPairs({
+        ...shipped,
+        source: `${PROPS}${marked}<a href="tel:+442079460018">{actionLabel}</a>`
+      } as ComponentDefinition)
+    ).toEqual([]);
     // The design's words beside a destination the script makes are shown somewhere else too.
     expect(
       propLinkPairs({
@@ -583,10 +626,7 @@ describe('contact details keep their link with the visible address or number', (
       )
     ).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     // A block that closes before the link leaves it outside, whatever the block names.
-    for (const source of [
-      `{#snippet caption(actionLabel)}<p>{actionLabel}</p>{/snippet}${marked}`,
-      `{#each rows as actionLink}x{/each}${marked}`
-    ])
+    for (const source of [`{#each rows as actionLink}x{/each}${marked}`])
       expect(propLinkPairs(code(source)), source).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     // Words a button inside a block shows with another destination are shared, so neither button's pair is one.
     const sticky = { ...shipped, properties: { ...shipped.properties, stickyLink: shipped.properties.actionLink } } as ComponentDefinition;
@@ -610,6 +650,8 @@ describe('contact details keep their link with the visible address or number', (
       `{@const { actionLink } = regionalOffice}${marked}`,
       `{#await regionalLink then actionLink}${marked}{/await}`,
       `{#snippet button(actionLabel)}${marked}{/snippet}`,
+      // Another output of the same name anywhere, a block's own included, may show the words elsewhere.
+      `{#snippet caption(actionLabel)}<p>{actionLabel}</p>{/snippet}${marked}`,
       `{#each rows as actionLink}${marked}{/each}`,
       `{#each rows as actionLabel}<!-- {/each} -->${marked}{/each}`,
       `{#each routes as actionLink, i ('route as ' + i)}${marked}{/each}`,

@@ -2723,7 +2723,7 @@ export function contactLinkDiagnostics(state: ProjectState, live: ProjectState =
         if (isBinding(text) || isBinding(link)) return;
         const m = contactMismatch(text, link);
         if (!m) return;
-        const verb = m.kind === 'email' ? 'emails' : 'calls';
+        const verb = m.opens.startsWith('mailto:') ? 'emails' : 'calls';
         const name = def.properties[at.prop]?.label ?? at.prop;
         const what = at.itemId !== undefined ? `a “${name}” item of ${displayName(live, n)}` : `the “${name}” of ${displayName(live, n)}`;
         out.push({
