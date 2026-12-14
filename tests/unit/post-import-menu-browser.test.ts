@@ -841,4 +841,41 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     expect(await importing()).toEqual(['review-1', 'w', false, 'skip', { menus: { footer: '30' } }]);
     await expect.poll(toasts).toEqual(['The footer links are now “Main”.']);
   });
+
+  it('leaves the links to the old site’s shop out, or keeps them going there when ticked (#6177)', async () => {
+    const shop = menus({
+      items: [
+        { label: 'Home', depth: 0 },
+        { label: 'Basket', depth: 0, left: 'it went to the WooCommerce cart, which this site can’t show' }
+      ],
+      header: { links: 1 },
+      footer: { links: 1 },
+      store: {
+        links: [{ label: 'Basket', url: 'https://riverside.example/cart/' }],
+        items: [
+          { label: 'Home', depth: 0 },
+          { label: 'Basket', depth: 0 }
+        ],
+        header: { links: 2 },
+        footer: { links: 2 }
+      }
+    });
+    await mount(site, preview(false, { kind: 'wordpress', menus: shop }), { ok: true, imported: 1, menus: { header: 'Main' } });
+    const main = menuOf('Main');
+    await main.getByTestId('post-import-menu-header').check();
+    expect(await main.getByRole('listitem').allTextContents()).toEqual([
+      'Home',
+      'Basket (left out: it went to the WooCommerce cart, which this site can’t show)'
+    ]);
+    expect(await main.getByText('Its 1 link replaces the header menu’s links.').count()).toBe(1);
+    // The other menu has no link to the shop, so nothing more is offered for it.
+    expect(await menuOf('Footer').getByTestId('post-import-menu-store').count()).toBe(0);
+    const keep = main.getByRole('checkbox', { name: 'Keep its link to the shop, “Basket”, going to the old site' });
+    expect(await keep.isChecked()).toBe(false);
+    expect(await main.getByTestId('post-import-menu-store').textContent()).toContain('“Basket” to https://riverside.example/cart/');
+    await keep.check();
+    expect(await main.getByRole('listitem').allTextContents()).toEqual(['Home', 'Basket']);
+    expect(await main.getByText('Its 2 links replace the header menu’s links.').count()).toBe(1);
+    expect(await importing()).toEqual(['review-1', 'w', false, 'skip', { menus: { header: '30', store: ['30'] } }]);
+  });
 });
