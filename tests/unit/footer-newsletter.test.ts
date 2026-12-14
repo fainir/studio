@@ -118,7 +118,14 @@ describe('the shared footer’s newsletter sign-up (#4131)', () => {
     expect(websiteFormProblems(s)).toEqual(health);
     // Counted once, however many pages show the footer.
     expect(websiteFormNotes(s)).toEqual([
-      { message: health[0].message, destination: { kind: 'form', owner: FOOTER, nodeId: signup.id, setting: 'connection' } }
+      {
+        message: health[0].message,
+        place: 'Footer',
+        subject: 'signup form',
+        cause: 'Not connected to a form service.',
+        remedy: FORM_SERVICES.endpoint.missing,
+        destination: { kind: 'form', owner: FOOTER, nodeId: signup.id, setting: 'connection' }
+      }
     ]);
     const connected = apply(s, [
       { type: 'instance.setProp', owner: FOOTER, nodeId: signup.id, prop: 'endpoint', value: 'https://formspree.io/f/abcd1234' }

@@ -559,9 +559,13 @@ function VisitorReview({
   // Forms, not findings: a form with two findings is one form visitors can't send.
   const formCount = new Set(forms.map(formKeyOf)).size;
   return (
-    <div ref={rootRef} className="export-visitors">
+    <div
+      ref={rootRef}
+      className="export-visitors"
+      data-testid={formCount > 0 || search || groups.length > 0 ? 'export-visitor-review' : undefined}
+    >
       {formCount > 0 && (
-        <section className="export-review is-flat" data-testid="export-visitor-review" aria-labelledby={formsHead}>
+        <section className="export-review is-flat" data-testid="export-form-review" aria-labelledby={formsHead}>
           <h3 className="export-review-head" id={formsHead}>
             <TriangleAlert aria-hidden />
             <span className="grow">

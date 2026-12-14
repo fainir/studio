@@ -1224,9 +1224,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // The folded line leads with what keeps visitors away (the starter's contact details) and counts the rest inside,
     // not on the line (#2866): the notice is behind the fold.
     expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(
-      /^Visitors using \d+ starter contact details? won’t reach you\.$/
+      /^\d+ sample contact details? reach(es)? no one\.$/
     );
-    expect(await page.getByTestId('publish-checks-optional').innerText()).toBe('Optional, with more suggestions inside.');
+    expect(await page.getByTestId('publish-checks-optional').innerText()).toMatch(
+      /^These checks don’t prevent \w+\. Optional: 1 expired header notice\b/
+    );
     await openChecks(page);
     const box = page.getByTestId('export-notice-review');
     expect(await box.locator('.export-review-head').innerText()).toBe('A header notice has passed its end date');
@@ -1831,7 +1833,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // behind it.
     const checks = page.getByTestId('publish-checks');
     expect(await checks.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(
-      /^Visitors using \d+ starter contact details? won’t reach you\.$/
+      /^\d+ sample contact details? reach(es)? no one\.$/
     );
     const review = checks.getByRole('button', { name: /^Before you publish/ });
     expect(await review.getAttribute('aria-expanded')).toBe('false');
@@ -1839,7 +1841,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const samples = box.getByTestId('export-sample-contacts');
     expect(await samples.getByRole('button', { name: 'Keep it' }).count()).toBe(0);
     await review.click();
-    expect(await box.locator('.export-review-head').innerText()).toBe('Contact details from the starter');
+    expect(await samples.locator('.export-review-head').innerText()).toMatch(/^Sample contact details/);
     expect(await samples.locator('.export-samples-list').innerText()).toContain('hello@example.com');
     expect(await samples.getByRole('button', { name: 'Keep it' }).count()).toBeGreaterThan(1);
     expect(await samples.getByRole('button', { name: 'Replace everywhere…' }).count()).toBe(
@@ -1896,10 +1898,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const lead = checks.locator('#publish-checks-line .publish-checks-lead');
     const mark = checks.locator('.publish-checks-mark');
     // Folded, the line leads with the warnings, with a warning's mark in amber, and names the sample content after them.
-    await expect.poll(() => lead.innerText()).toBe('3 warnings.');
+    await expect.poll(() => lead.innerText()).toBe('3 warnings in Project health.');
     expect(await toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(await page.getByTestId('publish-checks-optional').innerText()).toBe(
-      '1 sample item to replace or keep. Optional, with more suggestions inside.'
+    expect(await page.getByTestId('publish-checks-optional').innerText()).toMatch(
+      /^These checks don’t prevent \w+\. Optional: .*1 sample item\.$/
     );
     expect(await checks.getAttribute('class')).toContain('is-advisory');
     expect(await mark.getAttribute('class')).toContain('lucide-triangle-alert');
@@ -5775,7 +5777,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         )
       ]);
     // Named on Before you publish's one line, and listed with its way to the form once that is opened (#2736).
-    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b1 form visitors can’t send yet\b/);
+    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\bVisitors can’t send 1 form\./);
     // Under Before you publish, folded to its line until it is opened.
     await openChecks(page);
     const note = page.getByTestId('export-form-note');

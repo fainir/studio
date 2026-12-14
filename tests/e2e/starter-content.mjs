@@ -62,7 +62,7 @@ try {
   step('Business: the Export dialog reviews the sample contact details, and the export stays available');
   await createProject(win, { name: 'Kloof Interiors', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
   await openExport();
-  // One line in the dialog's "Visitors can’t reach you yet" box (#1288); Review opens each detail's own choices.
+  // Their own section under Before you publish (#1288, #5946): what they share said once, then each detail's choices.
   const review = exportDialog.getByTestId('export-sample-contacts');
   const openSamples = async () => {
     await openPublishChecks(exportDialog);
@@ -71,17 +71,18 @@ try {
   };
   await openPublishChecks(exportDialog);
   await review.waitFor();
+  assert.match(await review.locator('.export-review-head').innerText(), /^Sample contact details/);
   assert.match(
-    await review.locator('.export-review-what').first().innerText(),
-    /^hello@example\.com, \+1 555 0134 and 12 Harbor Lane, Millbrook are sample details from the starter\.$/
+    await review.locator('.export-review-lede').innerText(),
+    /^They came with the starter, so visitors who use them reach no one\./
   );
   await openSamples();
   const email = review.getByTestId('export-sample-email');
   const phone = review.getByTestId('export-sample-phone');
   const address = review.getByTestId('export-sample-address');
-  assert.match(await email.innerText(), /hello@example\.com is in 5 places on Contact and the shared footer/);
-  assert.match(await phone.innerText(), /\+1 555 0134 is in 4 places on Contact and the shared footer/);
-  assert.match(await address.innerText(), /12 Harbor Lane, Millbrook is in 2 places on Contact and the shared footer/);
+  assert.match(await email.innerText(), /^Email\s+hello@example\.com[\s\S]*5 places on Contact and the shared footer/);
+  assert.match(await phone.innerText(), /^Phone\s+\+1 555 0134[\s\S]*4 places on Contact and the shared footer/);
+  assert.match(await address.innerText(), /^Address\s+12 Harbor Lane, Millbrook[\s\S]*2 places on Contact and the shared footer/);
   assert.equal(await review.evaluate((el) => !!el.closest('[role="alert"]')), false, 'a review, not an error');
   assert.equal(await websiteButton.getAttribute('aria-disabled'), null, 'the review never stops the website export');
   assert.equal(await websiteButton.isDisabled(), false, 'the website export can be started while details are under review');
@@ -108,17 +109,22 @@ try {
   assert.match(await kept.innerText(), /12 Harbor Lane, Millbrook is kept as you chose\./);
   assert.equal((await email.count()) + (await phone.count()), 2, 'the email and number are still under review');
 
-  step('Where it appears lists each place, and Open goes to that field in the inspector');
-  await email.getByRole('button', { name: 'Where it appears' }).click();
-  const places = email.locator('.export-samples-places li span');
+  step('Its places list each page and part, then the fields there, and Open goes to that field in the inspector');
+  await email.getByRole('button', { name: /^5 places on Contact and the shared footer/ }).click();
+  assert.deepEqual(await email.locator('.export-place-chip .export-place-name').allInnerTexts(), ['Contact', 'Shared footer']);
+  const places = email.locator('.export-samples-places li span.grow');
   assert.deepEqual(await places.allInnerTexts(), [
-    'Contact › Contact details › Contact methods › Email › Value',
-    'Contact › Contact details › Contact methods › Email › Link',
-    'Contact › Contact details › Action link',
-    'Shared footer › Contact details › hello@example.com › Text shown',
-    'Shared footer › Contact details › hello@example.com › Destination'
+    'Contact details › Contact methods › Email › Value',
+    'Contact details › Contact methods › Email › Link',
+    'Contact details › Action link'
   ]);
-  await email.getByRole('button', { name: 'Open Contact › Contact details › Action link in the inspector' }).click();
+  await email.getByRole('button', { name: 'Shared footer, 2 places' }).click();
+  assert.deepEqual(await places.allInnerTexts(), [
+    'Contact details › hello@example.com › Text shown',
+    'Contact details › hello@example.com › Destination'
+  ]);
+  await email.getByRole('button', { name: 'Contact, 3 places' }).click();
+  await email.getByRole('button', { name: 'Open, Contact › Contact details › Action link' }).click();
   await exportDialog.waitFor({ state: 'detached' });
   await eventually(async () => {
     const focused = await win.evaluate(() => {

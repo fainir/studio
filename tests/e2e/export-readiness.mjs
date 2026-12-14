@@ -89,13 +89,14 @@ await openPage(homeTitle, '/');
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
 await openPublishChecks(modal);
-// One line in the dialog's "Visitors can’t reach you yet" box (#1288), with its one action.
+// Under its own heading in the dialog's list of what visitors would meet (#1288, #5946): what is wrong said once, then
+// the form and where it is, with its one action.
 const box = modal.getByTestId('export-visitor-review');
-const review = box.getByTestId('export-form-note').filter({ hasText: 'Lookbook: the contact form is not connected' });
+const review = box.getByTestId('export-form-group').filter({ hasText: 'Contact form on Lookbook' });
 await review.waitFor();
-assert.match(await box.innerText(), /^Visitors can’t reach you yet/);
+assert.match(await box.innerText(), /^A form visitors can’t send/);
 assert.doesNotMatch(await box.innerText(), /won’t stop the export|You can still export/);
-assert.match(await review.innerText(), /Lookbook: the contact form is not connected to a form service, so visitors cannot send it\./);
+assert.match(await box.innerText(), /Not connected to a form service\. Add the address your form service gives this form/);
 assert.equal(await review.getByRole('button').count(), 1, 'one action for the form');
 const siteCard = modal.getByRole('button', { name: /Website files, ready to upload/ });
 assert.equal(await siteCard.getAttribute('aria-disabled'), null, 'the website export is still available');

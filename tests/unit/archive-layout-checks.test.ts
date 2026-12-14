@@ -181,7 +181,14 @@ describe('a contact form visitors cannot send, in a collection’s archive layou
     expect(health[0].message).toMatch(/^Notes archive layout: the contact form is not connected to a form service/);
     expect(websiteFormProblems(s).filter((d) => d.nodeId === 'n_noteform')).toEqual(health);
     expect(websiteFormNotes(s).filter((n) => n.destination?.kind === 'form' && n.destination.nodeId === 'n_noteform')).toEqual([
-      { message: health[0].message, destination: { kind: 'form', owner: ARCHIVE, nodeId: 'n_noteform', setting: 'connection' } }
+      {
+        message: health[0].message,
+        place: 'Notes archive layout',
+        subject: 'contact form',
+        cause: 'Not connected to a form service.',
+        remedy: 'Add the address your form service gives this form (its HTTPS endpoint).',
+        destination: { kind: 'form', owner: ARCHIVE, nodeId: 'n_noteform', setting: 'connection' }
+      }
     ]);
   });
 
