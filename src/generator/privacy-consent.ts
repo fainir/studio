@@ -86,7 +86,12 @@ export function publishedHeadParts(site: SiteDoc): { now: string; waits: string;
  * count the same way, by the sites they load from (`bookings`, bookingHosts), apart from widgets': a calendar from a
  * site a widget already loads from is still a new thing to ask about.
  */
-export const consentPolicy = (waits: string, turnstile = false, widgets: readonly string[] = [], bookings: readonly string[] = []): string =>
+export const consentPolicy = (
+  waits: string,
+  turnstile = false,
+  widgets: readonly string[] = [],
+  bookings: readonly string[] = []
+): string =>
   sha256Hex(
     `${waits}${turnstile ? '\n<!-- Cloudflare Turnstile -->' : ''}${widgets.length ? `\n<!-- Widgets: ${widgets.join(' ')} -->` : ''}${bookings.length ? `\n<!-- Booking calendars: ${bookings.join(' ')} -->` : ''}`
   ).slice(0, 16);

@@ -1141,7 +1141,11 @@ export function InstanceInspector({
                       ) : booking && key === 'url' ? (
                         <>
                           {fieldHint(fieldNote(key))}{' '}
-                          <button type="button" className="link-btn" onClick={() => void claim('size', {}, () => useBookingHeight(booking))}>
+                          <button
+                            type="button"
+                            className="link-btn"
+                            onClick={() => void claim('size', {}, () => useBookingHeight(booking))}
+                          >
                             Use a {booking.height}px height
                           </button>
                         </>

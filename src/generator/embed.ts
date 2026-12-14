@@ -1,5 +1,13 @@
 import { isBinding, type ComponentDefinition, type ProjectState } from '@shared/types';
-import { EMBED_ALLOW, EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE, isEmbedContract, parseEmbedUrl, passesProps, type EmbedSource } from '@shared/embed';
+import {
+  EMBED_ALLOW,
+  EMBED_SANDBOX,
+  EMBED_SANDBOX_OWN_SITE,
+  isEmbedContract,
+  parseEmbedUrl,
+  passesProps,
+  type EmbedSource
+} from '@shared/embed';
 import { BOOKING_PRESETS, type BookingPreset } from '@shared/booking-presets';
 import { CONSENT_CHOICE_ATTR, asksConsent } from '@shared/integrations';
 import { siteWidgets } from '@engine/widgets';
@@ -53,8 +61,7 @@ export function bookingHosts(state: ProjectState, presets: readonly BookingPrese
   const components = state.components ?? {};
   // The theme's embed, or a copy that still hands its url to the frame, shows what its placements say.
   const passesUrl = (def: ComponentDefinition) =>
-    isEmbedContract(def.componentId) ||
-    (isEmbedContract(def.provenance?.componentId) && passesProps(def.source, 'EmbedFrame', ['url']));
+    isEmbedContract(def.componentId) || (isEmbedContract(def.provenance?.componentId) && passesProps(def.source, 'EmbedFrame', ['url']));
   for (const def of Object.values(components)) {
     if (passesUrl(def)) add(def.properties?.url?.default);
     else if (showsEmbed(def)) unknown = true;

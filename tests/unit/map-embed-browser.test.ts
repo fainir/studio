@@ -28,6 +28,10 @@ const PLACE = { provider: 'openstreetmap', latitude: '51.4545', longitude: '-2.5
 const MAP = mapFrameUrl(readMap(PLACE)!);
 const BOOKING = 'https://cal.com/harbour-studio/consultation';
 const WIDGET_SCRIPT = 'https://assets.calendly.com/assets/external/widget.js';
+/** A booking service the reader recognises (#5769): a fixture, so no real provider's rules are tested here. */
+const BOOKING_PRESET = { id: 'fixture', name: 'Fixture', hosts: ['booking.example'], height: 680, title: 'Book a call' };
+const CALENDAR = 'https://booking.example/harbour/consultation';
+const OTHER_CALENDAR = 'https://booking.example/harbour/follow-up';
 const WIDGET = `<div class="calendly-inline-widget" data-url="https://calendly.com/harbour-studio" style="min-width:320px;height:700px;"></div> <script type="text/javascript" src="${WIDGET_SCRIPT}" async></script>`;
 /** A site that asks visitors for consent, with the widget placed on its home page (#5511). */
 function widgetSite() {
@@ -62,7 +66,7 @@ async function bundle(): Promise<string> {
   // The site's words, the consent banner's and a widget's waiting note among them, and its reader, which knows the widget.
   const site = widgetSite();
   const text = generateVisitorTextJs(site);
-  const reader = embedJs(siteWidgets(site), true);
+  const reader = embedJs(siteWidgets(site), true, [BOOKING_PRESET]);
   const files = new Map<string, string>([['Harness.svelte', HARNESS]]);
   for (const v of ['clean', 'dev'] as const) {
     files.set(`${v}/${MAP_FRAME_FILE}`, mapFrameSvelte(v === 'dev'));
@@ -477,6 +481,91 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
       expect(hosts).toEqual([]);
     } finally {
       await page.close();
+    }
+  });
+
+  it('frames a booking calendar only once the visitor accepts, once per address, and drops it when they withdraw (#5769)', async () => {
+    const accept = `document.documentElement.setAttribute('data-so-consent-choice', 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`;
+    const reject = `document.documentElement.setAttribute('data-so-consent-choice', 'reject'); document.dispatchEvent(new Event('so-consent-choice'))`;
+    for (const clickToLoad of [false, true]) {
+      const { page, site, hosts } = await open({ kind: 'embed', url: CALENDAR, title: 'Book a call', clickToLoad });
+      try {
+        await settle(site);
+        expect(await frames(site)).toBe(0);
+        expect(await site.locator('button[data-so-consent="open"]').textContent()).toBe('Privacy settings');
+        expect(await site.getByText('This content loads from booking.example.', { exact: false }).count()).toBe(1);
+        // The calendar's own page stays a link the visitor can follow themselves.
+        expect(await site.getByRole('link', { name: 'Open on booking.example' }).getAttribute('href')).toBe(CALENDAR);
+        expect(hosts).toEqual([]);
+        await site.evaluate(accept);
+        if (clickToLoad) {
+          const show = site.getByRole('button', { name: /Show content\s*Book a call\s*Loads from booking\.example/ });
+          await show.waitFor();
+          await settle(site);
+          expect(hosts).toEqual([]);
+          await show.click();
+        }
+        await expect.poll(() => frames(site)).toBe(1);
+        expect(await site.locator('iframe').getAttribute('src')).toBe(CALENDAR);
+        expect(await site.locator('iframe').getAttribute('sandbox')).toBe(EMBED_SANDBOX);
+        await expect.poll(() => hosts).toEqual([CALENDAR]);
+        // A new title changes the frame in place: nothing loads again.
+        const before = await site.locator('iframe').elementHandle();
+        await site.evaluate(`window.setProps({ title: 'Book a consultation' })`);
+        await expect.poll(() => site.locator('iframe').getAttribute('title')).toBe('Book a consultation');
+        expect(await before!.evaluate((f) => f.isConnected)).toBe(true);
+        await settle(site);
+        expect(hosts).toEqual([CALENDAR]);
+        // Another address loads once, at once or on its own press; going back never loads the first unasked.
+        await site.evaluate(`window.setProps({ url: ${JSON.stringify(OTHER_CALENDAR)} })`);
+        if (clickToLoad) {
+          await expect.poll(() => frames(site)).toBe(0);
+          await site.getByRole('button', { name: /Show content/ }).click();
+        }
+        await expect.poll(() => site.locator('iframe').getAttribute('src')).toBe(OTHER_CALENDAR);
+        await expect.poll(() => hosts).toEqual([CALENDAR, OTHER_CALENDAR]);
+        await site.evaluate(`window.setProps({ url: ${JSON.stringify(CALENDAR)} })`);
+        if (clickToLoad) {
+          await expect.poll(() => frames(site)).toBe(0);
+          await settle(site);
+          expect(hosts).toEqual([CALENDAR, OTHER_CALENDAR]);
+          await site.getByRole('button', { name: /Show content/ }).click();
+        }
+        await expect.poll(() => hosts).toEqual([CALENDAR, OTHER_CALENDAR, CALENDAR]);
+        // A withdrawn yes takes the calendar away, and a later yes never loads it unasked.
+        await site.evaluate(reject);
+        await expect.poll(() => frames(site)).toBe(0);
+        expect(await site.locator('button[data-so-consent="open"]').count()).toBe(1);
+        await site.evaluate(accept);
+        await settle(site);
+        if (clickToLoad) expect(await frames(site)).toBe(0);
+        else await expect.poll(() => frames(site)).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }
+    // A visitor who accepted on an earlier page gets the calendar as the placement says, with no consent note.
+    const accepted = await open(
+      { kind: 'embed', url: CALENDAR, title: 'Book a call', clickToLoad: false },
+      { before: `document.documentElement.setAttribute('data-so-consent-choice', 'accept')` }
+    );
+    try {
+      await expect.poll(() => frames(accepted.site)).toBe(1);
+      expect(await accepted.site.locator('[data-so-consent="open"]').count()).toBe(0);
+    } finally {
+      await accepted.page.close();
+    }
+    // The editor never frames it, whatever the visitor's choice or the placement says.
+    const editor = await open({ kind: 'embed', variant: 'dev', url: CALENDAR, title: 'Book a call', clickToLoad: false }, { editor: true });
+    try {
+      await mode(editor, 'preview');
+      await editor.site.evaluate(accept);
+      await settle(editor.site);
+      expect(await frames(editor.site)).toBe(0);
+      expect(await editor.site.getByText(/Loads from booking\.example on your published site/).count()).toBe(1);
+      expect(editor.hosts).toEqual([]);
+    } finally {
+      await editor.page.close();
     }
   });
 
