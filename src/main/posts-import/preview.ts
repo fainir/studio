@@ -22,12 +22,13 @@ const distinct = (rows: PostImportPlan['missing']) => new Set(rows.map((m) => m.
 const missing = (plan: PostImportPlan) => {
   const fileCount = distinct(plan.missing.filter((m) => m.file));
   return {
-    missing: plan.missing.map(({ post, ref, problem, notFound, file, featured }) => ({
+    missing: plan.missing.map(({ post, key, ref, problem, picture, notFound, file, featured, unaddable }) => ({
       post,
       ref,
       problem,
       ...(notFound ? { notFound } : {}),
-      ...(file ? { file } : {}),
+      // A file's identity, so that the places linking to one file are said as one file (#6194).
+      ...(file ? { file, picture, item: key, ...(unaddable ? { unaddable } : {}) } : {}),
       ...(featured ? { featured } : {})
     })),
     missingCount: distinct(plan.missing.filter((m) => !m.file)),

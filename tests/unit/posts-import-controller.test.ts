@@ -3,6 +3,7 @@
  * project, skipping them changes nothing, and the author's choice to update them reaches the import, as one change.
  * An import into Posts brings the export's pages too (#1847).
  */
+import { lostFiles } from '../../src/shared/post-import-files';
 import {
   appendFileSync,
   copyFileSync,
@@ -2973,6 +2974,59 @@ describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () 
     return join(dir, 'export.xml');
   };
   const linksOf = (body: unknown) => JSON.stringify(body).match(/"link":\{[^}]*\}/g) ?? [];
+
+  it('counts one file two pages link to once, and says Assets will not take it either (#6194)', async () => {
+    const c = await open();
+    const dir = temp('wp-captions');
+    const href = '/wp-content/uploads/2024/05/beacon-captions.vtt';
+    const page = (id: number, title: string, address: string) =>
+      `<item><wp:post_id>${id}</wp:post_id><wp:post_type>page</wp:post_type><title><![CDATA[${title}]]></title><link><![CDATA[${SITE}/page-${id}/]]></link><wp:status><![CDATA[publish]]></wp:status><content:encoded><![CDATA[<p><a href="${address}">Captions</a></p>]]></content:encoded></item>`;
+    writeFileSync(
+      join(dir, 'export.xml'),
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version>${page(1, 'Archive files', `${SITE}${href}`)}${page(2, 'The signal room', href.replace('-captions', '%2Dcaptions'))}</channel></rss>`
+    );
+    mkdirSync(join(dir, 'uploads', '2024', '05'), { recursive: true });
+    writeFileSync(join(dir, 'uploads', '2024', '05', 'beacon-captions.vtt'), 'WEBVTT\n');
+    const preview = await review(c, join(dir, 'export.xml'));
+    expect(preview.missingFileCount).toBe(1);
+    expect(lostFiles(preview.missing)).toMatchObject([
+      {
+        name: 'beacon-captions.vtt',
+        posts: ['Archive files', 'The signal room'],
+        reason: 'it is a .vtt file, which is not a kind of file the library takes',
+        unaddable: 'type'
+      }
+    ]);
+  });
+
+  it('tells two uploads of one name apart by where they were, and one oversized file by which file it is (#6194)', async () => {
+    const c = await open();
+    const dir = temp('wp-twins');
+    const item = (id: number, links: string[]) =>
+      `<item><wp:post_id>${id}</wp:post_id><wp:post_type>page</wp:post_type><title><![CDATA[Archive]]></title><link><![CDATA[${SITE}/page-${id}/]]></link><wp:status><![CDATA[publish]]></wp:status><content:encoded><![CDATA[${links.map((l) => `<p><a href="${l}">File</a></p>`).join('')}]]></content:encoded></item>`;
+    const at = '/wp-content/uploads/2024/05';
+    writeFileSync(
+      join(dir, 'export.xml'),
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version>${item(1, [`/en${at}/a.vtt`, `${at}/menu.pdf`, `${at}/type.woff`, `${at}/small.woff`])}${item(2, [`/fr${at}/a.vtt`, `${at}/menu.pdf?download=1`])}</channel></rss>`
+    );
+    mkdirSync(join(dir, 'uploads', '2024', '05'), { recursive: true });
+    const large = Buffer.alloc(26 * 1024 * 1024);
+    writeFileSync(join(dir, 'uploads', '2024', '05', 'menu.pdf'), large);
+    writeFileSync(join(dir, 'uploads', '2024', '05', 'type.woff'), large);
+    // The first copy there is the file: a larger one further down the places looked in is not it.
+    writeFileSync(join(dir, 'uploads', '2024', '05', 'small.woff'), 'wOFF');
+    mkdirSync(join(dir, 'wp-content', 'uploads', '2024', '05'), { recursive: true });
+    writeFileSync(join(dir, 'wp-content', 'uploads', '2024', '05', 'small.woff'), large);
+    const preview = await review(c, join(dir, 'export.xml'));
+    expect(lostFiles(preview.missing).map((f) => [f.name, f.posts.length, f.unaddable])).toEqual([
+      ['a.vtt', 1, 'type'],
+      ['menu.pdf', 2, 'size'],
+      ['type.woff', 1, 'size'],
+      ['small.woff', 1, undefined],
+      ['a.vtt', 1, 'type']
+    ]);
+    expect(preview.missingFileCount).toBe(5);
+  });
 
   it('brings a file beside the export and one downloaded when asked into Assets, and its links download them there', async () => {
     const c = await open();

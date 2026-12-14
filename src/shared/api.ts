@@ -3580,6 +3580,22 @@ export interface PostImportSetting {
 }
 
 /** What importing the chosen posts would do: shown to the author, who imports them or not (see commitPostImport). */
+/** A place a picture left out of a posts import goes, or a place linking to a file it does not import. */
+export interface PostImportMissing {
+  post: string;
+  ref: string;
+  problem: string;
+  notFound?: true;
+  file?: true;
+  featured?: true;
+  /** On a file's row, which file it is: two places linking one file share it, two files of one name don't (#6194). */
+  picture?: string;
+  /** On a file's row, which post or page links it: two may share a title. */
+  item?: string;
+  /** On a file's row: Assets would refuse it too, as it is not a kind it takes, or is larger than it takes (#6194). */
+  unaddable?: 'type' | 'size';
+}
+
 /** A custom field a WordPress import offers to bring (#3879): see PostImportPreview.customFields. */
 export interface PostImportCustomField {
   key: string;
@@ -3719,7 +3735,7 @@ export interface PostImportPreview {
    * files they link to that are not imported (`file`), whose links keep their old addresses.
    */
   /** `notFound`: looked for where the import's pictures are and not there (`problem` says where), rather than left out for another reason. */
-  missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true; featured?: true }>;
+  missing: PostImportMissing[];
   /** How many pictures `missing` is of: it has a row for each place one goes. */
   missingCount: number;
   /** How many files `missing` is of (#3876), when any. */
@@ -3787,7 +3803,7 @@ export interface PostImportPreview {
     pictures: number;
     converted?: number;
     files?: number;
-    missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true; featured?: true }>;
+    missing: PostImportMissing[];
     missingCount: number;
     missingFileCount?: number;
     downloads?: PostImportDownloads;

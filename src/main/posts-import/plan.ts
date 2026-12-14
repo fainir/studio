@@ -518,6 +518,8 @@ export interface PostImportPlan {
     download?: string;
     downloadFailed?: true;
     file?: true;
+    /** A file Assets would refuse too (#6194). */
+    unaddable?: 'type' | 'size';
     /** It was its post's featured picture (#5953), which putting it back means setting again. */
     featured?: true;
   }>;
@@ -4063,7 +4065,8 @@ function missingRow(item: { title: string; key: string }, id: string, m: SourceM
     ...(m?.notFound ? { notFound: true as const } : {}),
     ...(m?.download ? { download: m.download } : {}),
     ...(m?.downloadFailed ? { downloadFailed: true as const } : {}),
-    ...(m?.file ? { file: true as const } : {})
+    ...(m?.file ? { file: true as const } : {}),
+    ...(m?.unaddable ? { unaddable: m.unaddable } : {})
   };
 }
 

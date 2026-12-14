@@ -12,6 +12,7 @@ import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
 import { safeSegments } from './files';
 import { CONVERT_MAX_BYTES, CONVERTED_PICTURE_EXTENSIONS, HEIC_EXTENSIONS, TIFF_EXTENSIONS } from '@shared/picture-formats';
 import { downloadAddressProblem } from './download';
+import { DESKTOP_FONT_EXTENSIONS } from '../project/woff2';
 import { FOLDER_WORDING, type PictureLookup, type PictureWording } from './pictures';
 import { formatOfExtension, linkedFileFormat, pathExtension } from './file-formats';
 import type { WordPressUploads } from './wordpress-site';
@@ -35,6 +36,12 @@ export const oversizeFileProblem = (size: number) =>
 
 /** Why a file a post links to is not imported when it is not a kind the library takes (#3876): `.exe`, `.mov`. */
 export const unsupportedFileProblem = (ext: string) => `it is a .${ext} file, which is not a kind of file the library takes`;
+
+/** Why a font a post links to is not imported: Assets takes one, an import does not bring it. */
+const unbroughtFontProblem = (ext: string) => `it is a .${ext} font, which an import does not bring`;
+
+/** The fonts Assets takes, by extension. */
+const FONT_UPLOADS = ['woff2', 'woff', ...DESKTOP_FONT_EXTENSIONS];
 
 /** Why a picture in the folder that is over what an import takes is left out, and how to bring it (#3651). */
 export const oversizeProblem = (size: number, ext: string) => {
@@ -201,21 +208,31 @@ export class MediaTable {
     const where = this.locate(ref.trim(), dir, file);
     // A kind of file the library does not take is never looked for, nor offered for downloading.
     const ext = file ? pathExtension(ref) : '';
-    if (file && !linkedFileFormat(ref) && !('problem' in where))
-      Object.assign(where, { problem: unsupportedFileProblem(ext), download: undefined });
+    if (file && !linkedFileFormat(ref)) {
+      // Whatever else is wrong with its address, Assets won't take it either, unless it is a font: the import brings
+      // none, and Assets does.
+      const font = FONT_UPLOADS.includes(ext);
+      if (!font) media.unaddable = 'type';
+      if (!('problem' in where))
+        Object.assign(where, { problem: font ? unbroughtFontProblem(ext) : unsupportedFileProblem(ext), download: undefined });
+    }
     // An address no download may reach is never offered: the picture is left out with why, as soon as it is read.
     const local =
       this.offerDownloads && where.download && downloadAddressProblem(where.download) ? new URL(where.download).host : undefined;
     const download = this.offerDownloads && !local ? where.download : undefined;
     if ('problem' in where) media.problem = local && where.offSite ? localAddressProblem(local, true, this.lookup) : where.problem;
     const candidates = 'candidates' in where ? where.candidates : [];
+    // A file Assets won't take is known by its path on the old site, which tells apart two installations' uploads.
+    const address = file && !linkedFileFormat(ref) ? this.sitePathOf(ref) : null;
     // The address a download would ask, offered or not; else the file it names, as written (a resized copy is a file of
     // its own where there is no original); else the reference, which one with a scheme means alike from any folder.
-    const picture = where.download
-      ? `url:${where.download}`
-      : 'file' in where && where.file
-        ? `path:${where.file}`
-        : `ref:${/^[a-z][a-z0-9+.-]*:/i.test(ref.trim()) ? ref.trim() : id}`;
+    const picture = address
+      ? `address:${address}`
+      : where.download
+        ? `url:${where.download}`
+        : 'file' in where && where.file
+          ? `path:${where.file}`
+          : `ref:${/^[a-z][a-z0-9+.-]*:/i.test(ref.trim()) ? ref.trim() : id}`;
     // Every row of the plan carries it, and an inline picture's address runs to megabytes.
     const short = picture.length > 2100 ? `sha256:${createHash('sha256').update(picture).digest('hex')}` : picture;
     if (media.problem) media.picture = short;
@@ -228,6 +245,15 @@ export class MediaTable {
       ...(file ? { file: true as const } : {})
     });
     return key;
+  }
+
+  /** The path `ref` has on the old site, without its query or section; null when it can't be read. */
+  private sitePathOf(ref: string): string | null {
+    try {
+      return decodeURIComponent(new URL(ref.trim(), this.siteOrigin ? `${this.siteOrigin}/` : 'relative://site/').pathname);
+    } catch {
+      return null;
+    }
   }
 
   private locate(
@@ -293,6 +319,16 @@ export class MediaTable {
       if (p.media.path) continue;
       // Not in the folder: its web address is kept, for the review to offer downloading it.
       if (p.media.problem) {
+        // A font is never looked for, but one too large for an import is too large for Assets too.
+        if (p.file && FONT_UPLOADS.includes(pathExtension(p.media.ref)) && this.lookup.oversize)
+          for (const c of p.candidates) {
+            if (await this.lookup.find(c, MAX_PICTURE_BYTES)) break;
+            const size = await this.lookup.oversize(c, MAX_PICTURE_BYTES);
+            if (size === null) continue;
+            p.media.problem = oversizeFileProblem(size);
+            p.media.unaddable = 'size';
+            break;
+          }
         if (p.download) p.media.download = p.download;
         continue;
       }
@@ -323,7 +359,10 @@ export class MediaTable {
         }
         if (big && p.file) {
           p.media.problem = oversizeFileProblem(big.size);
-          p.media.picture = p.picture;
+          p.media.unaddable = 'size';
+          // By its path, so a query makes no second file of it, and two installations' uploads stay two.
+          const at = this.sitePathOf(p.media.ref);
+          p.media.picture = at ? `address:${at}` : p.picture;
           continue;
         }
         if (big && PICTURE_PLACES.includes(big.ext)) {
@@ -363,6 +402,7 @@ export class MediaTable {
         if (refused) {
           p.media.problem = refused;
           p.media.picture = `file:${found.path}`;
+          if (p.file) p.media.unaddable = 'type';
         } else {
           p.media.path = found.path;
           if (found.stamp !== undefined) p.media.stamp = found.stamp;
