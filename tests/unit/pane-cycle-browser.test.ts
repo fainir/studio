@@ -327,6 +327,17 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     expect(await walk('F6', 1)).toEqual(['held-apply']);
   });
 
+  it('visits the status bar’s kept text as the notices’ stop, after any decision that arrives (#5831)', async () => {
+    await page.evaluate(
+      `document.querySelector('.status-bar').insertAdjacentHTML('beforeend', '<button class="kept-text" id="kept">1 kept text</button>')`
+    );
+    await page.locator('#rail-inspect').focus();
+    expect(await walk('F6', 2)).toEqual(['kept', 'page']);
+    expect(await walk('Shift+F6', 2)).toEqual(['kept', 'rail-inspect']);
+    await page.evaluate(`document.getElementById('offer').hidden = false`);
+    expect(await walk('F6', 1)).toEqual(['offer-update']);
+  });
+
   it('does nothing outside the editor', async () => {
     await page.evaluate(`document.querySelector('.editor').inert = true`);
     expect(await page.evaluate<boolean>(`window.cyclePane(1)`)).toBe(false);

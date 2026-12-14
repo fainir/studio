@@ -3335,13 +3335,20 @@ let noticesCameFrom: HTMLElement | null = null;
 export const KEPT_TEXT_ID = 'kept-text-cards';
 
 /**
- * Focus has come to the status bar's kept text button, on its way to the cards it shows: where it was before that is
- * where it goes back to, since the button itself goes with the last of them. `from` null: nowhere to go back to.
+ * Where the author was before they came to the kept text's cards from the status bar: focus goes back there, past the
+ * button, which goes with the last of the cards. Apart from `noticesCameFrom`, which a dialog over the cards moves on.
  */
+let keptTextCameFrom: HTMLElement | null = null;
+
+/** Focus has come to the status bar's kept text button, or a press is about to show its cards. */
 export function noteBeforeKeptText(from: Element | null): void {
   if (from?.closest('.toasts')) return;
-  noticesCameFrom = from instanceof HTMLElement && from !== document.body ? from : null;
+  keptTextCameFrom = from instanceof HTMLElement && from !== document.body ? from : null;
 }
+
+/** Where that was, while focus can still go back there and the cards are the status bar's to show. */
+const beforeKeptText = () =>
+  useStore.getState().keptTextView !== 'cards' && keptTextCameFrom?.isConnected && reachable(keptTextCameFrom) ? keptTextCameFrom : null;
 
 /** Show the kept text's cards and go to the first one's Copy text. */
 export function showKeptText(): void {
@@ -3351,15 +3358,26 @@ export function showKeptText(): void {
 
 /**
  * Put the kept text's cards away, back to the status bar's count; nothing of them is discarded. Focus in them goes back
- * first to where the author was (the line they were writing), else to the button that shows them again.
+ * first to where the author was (the line they were writing), else to the button that shows them again. Only cards the
+ * status bar shows: once it has gone, they are the notices' own, with nothing else to find them by.
  */
 export function putKeptTextAway(): void {
-  if (document.getElementById(KEPT_TEXT_ID)?.contains(document.activeElement)) {
-    const back = noticesCameFrom;
-    const to = back?.isConnected && reachable(back) ? back : document.querySelector<HTMLElement>('.status-bar .kept-text');
-    to?.focus({ preventScroll: true });
-  }
+  if (useStore.getState().keptTextView !== 'open') return;
+  if (document.getElementById(KEPT_TEXT_ID)?.contains(document.activeElement))
+    (beforeKeptText() ?? document.querySelector<HTMLElement>('.status-bar .kept-text'))?.focus({ preventScroll: true });
   useStore.setState({ keptTextView: 'away' });
+}
+
+/**
+ * Escape puts the cards the status bar shows away, from them, its button or a notice beside them: that press never also
+ * leaves Focus writing or the view behind them. A dialog over them has the key first.
+ */
+export function escapeKeptText(e: React.KeyboardEvent): void {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+  if (useStore.getState().keptTextView !== 'open' || openDialogs.length) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat) putKeptTextAway();
 }
 
 /**
@@ -3420,14 +3438,16 @@ export const ignoreHeldKey = {
 };
 
 /** A decision row going with focus in it (answered, discarded) hands focus to the next kept edit's first answer, then to
- *  any other notice with an answer, then back where it came from: never onto the page. */
-export function useHandOffWhenGone(row: RefObject<HTMLElement | null>) {
+ *  any other notice with an answer, then back where it came from (`cameFrom` when it says): never onto the page. */
+export function useHandOffWhenGone(row: RefObject<HTMLElement | null>, cameFrom?: () => HTMLElement | null) {
   useLayoutEffect(
     () => () => {
       const el = row.current;
       if (!el?.contains(document.activeElement)) return;
       const next = [...document.querySelectorAll<HTMLElement>('.toast.held')].find((r) => r !== el);
-      if (next) (next.querySelector<HTMLElement>('button') ?? next).focus();
+      if (next) return (next.querySelector<HTMLElement>('button') ?? next).focus();
+      const back = cameFrom?.();
+      if (back) back.focus({ preventScroll: true });
       else handOffNoticeFocus(el);
     },
     [] // eslint-disable-line react-hooks/exhaustive-deps
@@ -3500,7 +3520,7 @@ function CopyOffer({ t, text }: { t: ToastItem; text: string }) {
  */
 function UnsentRow({ u }: { u: UnsentCard }) {
   const row = useRef<HTMLDivElement>(null);
-  useHandOffWhenGone(row);
+  useHandOffWhenGone(row, beforeKeptText);
   const [copied, copy] = useCopyText();
   const whyId = useId();
   return (
@@ -3539,43 +3559,39 @@ function UnsentRow({ u }: { u: UnsentCard }) {
 
 /**
  * The cards of the text kept from live sessions (#1462). Over the editor (#5831) they show only while the author is at
- * them: working anywhere else puts them away, so they never lie over the line being written, and so does Escape.
+ * them: working anywhere else puts them away, so they never lie over the line being written, and so does Escape
+ * (escapeKeptText).
  */
 function UnsentCards({ cards, fromStatusBar }: { cards: UnsentCard[]; fromStatusBar: boolean }) {
   useEffect(() => {
     if (!fromStatusBar) return;
     const left = (at: EventTarget | null) => {
-      // A dialog over them is answered first: they are there, as every notice is, when it closes.
-      if (openDialogs.length || (at instanceof Element && at.closest('.toasts, .status-bar .kept-text'))) return;
-      useStore.setState({ keptTextView: 'away' });
+      // A dialog over them is answered first: they are there, as every notice is, when it closes. Nor for a notice beside
+      // them: the stack closing up would move the button being pressed.
+      // A dialog's own field can take focus before the dialog counts as open.
+      if (openDialogs.length || (at instanceof Element && at.closest('.overlay-backdrop, .toasts, .status-bar .kept-text'))) return;
+      putKeptTextAway();
     };
     const onTarget = (e: Event) => left(e.target);
-    // A press in the website's frame is the frame's own: only the window losing focus to it says so. Going to another
-    // app, to paste the text there, leaves focus where it was.
-    const onBlur = () => document.activeElement instanceof HTMLIFrameElement && left(document.activeElement);
+    // A press in the website's frame is the frame's own: only the window losing focus to it says so, a moment before
+    // focus has moved there. Going to another app, to paste the text there, leaves focus where it was.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onBlur = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => document.activeElement instanceof HTMLIFrameElement && left(document.activeElement));
+    };
     document.addEventListener('focusin', onTarget, true);
     document.addEventListener('pointerdown', onTarget, true);
     window.addEventListener('blur', onBlur);
     return () => {
+      clearTimeout(timer);
       document.removeEventListener('focusin', onTarget, true);
       document.removeEventListener('pointerdown', onTarget, true);
       window.removeEventListener('blur', onBlur);
     };
   }, [fromStatusBar]);
   return (
-    <div
-      id={KEPT_TEXT_ID}
-      className="toast-group"
-      role="region"
-      aria-label="Text kept to copy"
-      onKeyDown={(e) => {
-        if (!fromStatusBar || e.key !== 'Escape' || e.nativeEvent.isComposing) return;
-        // Theirs alone: the same press never also leaves Focus writing or the view behind them.
-        e.preventDefault();
-        e.stopPropagation();
-        if (!e.repeat) putKeptTextAway();
-      }}
-    >
+    <div id={KEPT_TEXT_ID} className="toast-group" role="region" aria-label="Text kept to copy">
       {cards.map((u) => (
         <UnsentRow key={u.id} u={u} />
       ))}
@@ -3919,8 +3935,11 @@ export function Toasts() {
     }
     // The ending's text discarded: the region stops saying it, quietly.
     if (next.batch < prev.batch) return '';
+    if (!next.batch || next.view === prev.view) return null;
+    // Back among the notices: the status bar it was said to be in has gone.
+    if (next.view === 'cards') return '';
     // The editor has opened with text kept from before it: its cards have gone from the notices, and the text has not.
-    return next.batch && prev.view === 'cards' ? `${things(useStore.getState().unsentTexts.length)} kept ${where}.` : null;
+    return prev.view === 'cards' ? `${things(useStore.getState().unsentTexts.length)} kept ${where}.` : null;
   });
   const snapshot = useStore((s) => s.snapshot);
   // Stop AI applies to the request still running, and never once AI features are off (#3385): that already stopped it.
@@ -4075,6 +4094,8 @@ export function Toasts() {
     const frame = requestAnimationFrame(() => remeasure.current());
     return () => cancelAnimationFrame(frame);
   }, [dialogOpen, previewing]);
+  // Where focus was before it came into the notices, to go back there once none is left to take it.
+  const cameFrom = useRef<HTMLElement | null>(null);
   // The dismiss button Enter went down on.
   const pressed = useRef<EventTarget | null>(null);
   const dismiss = (t: ToastItem, button: HTMLButtonElement) => {
@@ -4094,7 +4115,7 @@ export function Toasts() {
     const next = left[Math.min(at, left.length - 1)];
     if (next) return next.focus();
     const dialog = openDialogs[openDialogs.length - 1];
-    const back = noticesCameFrom;
+    const back = cameFrom.current;
     if (back?.isConnected && reachable(back) && (!dialog || dialog.contains(back))) back.focus();
     else if (dialog) (tabStops(dialog)[0] ?? dialog).focus();
   };
@@ -4167,9 +4188,9 @@ export function Toasts() {
       ref={stack}
       onFocus={(e) => {
         const from = e.relatedTarget as HTMLElement | null;
-        // The kept text's button is only on the way here: what it noted (noteBeforeKeptText) stands.
-        if (from && !e.currentTarget.contains(from) && !from.closest('.status-bar .kept-text')) noticesCameFrom = from;
+        if (from && !e.currentTarget.contains(from)) cameFrom.current = noticesCameFrom = from;
       }}
+      onKeyDown={escapeKeptText}
     >
       {aboveCount > 0 && (
         <button

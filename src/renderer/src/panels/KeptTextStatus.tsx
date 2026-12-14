@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect } from 'react';
 import { ChevronRight, Pencil } from 'lucide-react';
 import { Tooltip } from '../components/Tooltip';
-import { KEPT_TEXT_ID, noteBeforeKeptText, putKeptTextAway, showKeptText } from '../components/ui';
+import { escapeKeptText, KEPT_TEXT_ID, noteBeforeKeptText, putKeptTextAway, showKeptText } from '../components/ui';
 import { setState, useStore } from '../store';
 import { plural } from './health/status';
 
@@ -22,12 +22,15 @@ export function KeptTextStatus() {
   }, []);
   // Another project, or the last of them discarded: what is kept next waits here too.
   const none = count === 0;
-  useEffect(() => setState({ keptTextView: 'away' }), [opening, none]);
+  useEffect(putKeptTextAway, [opening, none]);
   if (none) return null;
   return (
     <>
       <span className="status-sep" aria-hidden="true" />
-      <Tooltip side="top" state="Text you typed in a live session that wasn’t sent. It is kept to copy until you discard it.">
+      <Tooltip
+        side="top"
+        state="Text you typed in a live session that may not have reached its host. It is kept to copy until you discard it or quit."
+      >
         <button
           type="button"
           className="kept-text"
@@ -36,6 +39,7 @@ export function KeptTextStatus() {
           // A press leaves focus where it was (the line being written), which the cards then give it back to.
           onMouseDown={(e) => e.preventDefault()}
           onFocus={(e) => noteBeforeKeptText(e.relatedTarget)}
+          onKeyDown={escapeKeptText}
           onClick={(e) => {
             if (open) return putKeptTextAway();
             if (document.activeElement !== e.currentTarget) noteBeforeKeptText(document.activeElement);

@@ -32,11 +32,12 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Editor } from ${renderer('Editor')};`,
   `import { Toasts } from ${renderer('components/ui')};`,
-  `import { keepUnsent, setState, useStore } from ${renderer('store')};`,
+  `import { keepUnsent, setState, toast, useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'window.__store = useStore;',
   'window.__set = setState;',
+  'window.__toast = toast;',
   'const state = window.__project;',
   'flushSync(() => useStore.setState({',
   "  screen: 'welcome', mode: 'edit', pageId: state.site.homePageId, selection: null, rightTab: 'inspect', dockOpen: false, aiOpen: false,",
@@ -50,7 +51,7 @@ const ENTRY = [
   // As App draws them: the screen, then the notices outside it. The notices alone stand for Welcome.
   'function App() {',
   '  const screen = useStore((s) => s.screen);',
-  "  return h(Fragment, null, screen === 'editor' ? h(Editor) : h('button', null, 'Welcome'), h(Toasts));",
+  "  return h(Fragment, null, screen === 'editor' ? h(Editor) : h('button', { autoFocus: true }, 'Welcome'), h(Toasts));",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
 ].join('\n');
@@ -212,6 +213,10 @@ describe.skipIf(!browserInstalled)('text kept from a live session, over the next
     expect(await cards().count()).toBe(0);
     await inPage<void>(`window.__set({ screen: 'welcome' });`);
     await expect.poll(() => cards().count()).toBe(n);
+    expect(await cards().locator('.held-text').allTextContents()).toEqual(
+      ['Open Saturdays 9 till 1', 'Bring your spare radio valves', 'Repairs while you wait'].slice(0, n)
+    );
+    await expect.poll(said).not.toContain('status bar');
   });
 
   it('shows the cards from the status bar, and puts them away as the author writes on', async () => {
@@ -222,6 +227,8 @@ describe.skipIf(!browserInstalled)('text kept from a live session, over the next
     expect(await cards().count()).toBe(2);
     expect(await button().getAttribute('aria-expanded')).toBe('true');
     expect(await focused()).toBe('card: Copy text');
+    // Asked for, they do lie over the line: what the checks of it above would say if they still came by themselves.
+    expect(await atCaret()).toBe('a notice');
     // The button again: the caret is back where it was.
     await button().click();
     await expect.poll(() => cards().count()).toBe(0);
@@ -235,10 +242,61 @@ describe.skipIf(!browserInstalled)('text kept from a live session, over the next
     await page.locator('.post-writer-holder .post-title-input').focus();
     await expect.poll(() => cards().count()).toBe(0);
     await button().click();
-    const bar = (await page.locator('.post-bar').boundingBox())!;
-    await page.mouse.click(bar.x + 4, bar.y + bar.height + 12);
+    // On something that takes no focus: the press alone puts them away.
+    await page.locator('.status-bar .preview-status').click();
+    await expect.poll(() => cards().count()).toBe(0);
+    // In a page's frame, whose presses are its own.
+    await inPage<void>(`
+      const f = document.createElement('iframe');
+      f.style.cssText = 'position:fixed;top:0;left:0;width:60px;height:40px;z-index:9999';
+      document.body.append(f);`);
+    await button().click();
+    expect(await cards().count()).toBe(2);
+    await page.mouse.click(30, 20);
     await expect.poll(() => cards().count()).toBe(0);
     expect(await keptTexts()).toBe(2);
+  });
+
+  it('puts open cards away with focus kept as the project changes, and leaves them standing as the editor goes', async () => {
+    await keep(2);
+    await openEditor();
+    await writeLast('We left');
+    await button().click();
+    await inPage<void>(`window.__set({ snapshot: { ...window.__store.getState().snapshot, workspaceKey: 'w2' } });`);
+    await expect.poll(() => cards().count()).toBe(0);
+    expect(await focused()).not.toBe('BODY');
+
+    // The screen that follows takes focus as it draws, as a failed screen's heading does: with no status bar to count
+    // them, the cards stay.
+    await button().click();
+    await inPage<void>(`window.__set({ screen: 'welcome' });`);
+    await page.getByRole('button', { name: 'Welcome' }).focus();
+    await page.mouse.click(5, 300);
+    expect(await cards().count()).toBe(2);
+  });
+
+  it('keeps open cards under a dialog, and Escape for the dialog first, then for them from any notice beside them', async () => {
+    await keep(1);
+    await openEditor();
+    await writeLast('We left');
+    await button().click();
+    await inPage<void>(`window.__set({ modal: { kind: 'cmdk' } });`);
+    await page.getByRole('dialog').waitFor();
+    expect(await cards().count()).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.getByRole('dialog').count()).toBe(0);
+    expect(await cards().count()).toBe(1);
+
+    await inPage<void>(`window.__toast('That image could not be read.', 'error');`);
+    await page.locator('.toast-dismiss').last().focus();
+    expect(await cards().count()).toBe(1);
+    // The first Escape is the Dismiss button's own tooltip's.
+    await page.locator('[role="tooltip"]').first().waitFor({ state: 'attached' });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => cards().count()).toBe(0);
+    // The writer behind them, which Escape would have closed, still shows.
+    expect(await page.locator('.post-writer-holder .post-body').isVisible()).toBe(true);
   });
 
   it('is reached, put away and discarded from the keyboard, without leaving Focus writing or losing the caret', async () => {
@@ -257,6 +315,9 @@ describe.skipIf(!browserInstalled)('text kept from a live session, over the next
     await page.keyboard.press('Escape');
     await expect.poll(() => cards().count()).toBe(0);
     expect(await page.locator('.workspace.focus-writing').count()).toBe(1);
+    expect(await focused()).toBe('writer');
+    await page.keyboard.type(' at dusk');
+    expect(await page.locator('.post-body p').last().textContent()).toBe('We left at dusk');
 
     await toKeptText();
     await page.keyboard.press('Enter');
@@ -268,7 +329,13 @@ describe.skipIf(!browserInstalled)('text kept from a live session, over the next
       if (left) expect(await focused()).toBe('card: Copy text');
     }
     expect(await button().count()).toBe(0);
-    expect(await inPage<boolean>(`return !!document.activeElement.closest('.editor');`)).toBe(true);
+    expect(await focused()).toBe('writer');
+    await page.keyboard.type('.');
+    expect(await page.locator('.post-body p').last().textContent()).toBe('We left at dusk.');
+    // Kept next in the same editor: counted, its card put away as the first ones were.
+    await keep(1);
+    expect(await button().count()).toBe(1);
+    expect(await cards().count()).toBe(0);
   });
 
   it('counts text kept once the editor is open, without covering the line being written', async () => {
@@ -277,6 +344,7 @@ describe.skipIf(!browserInstalled)('text kept from a live session, over the next
     await writeLast('We left at dusk.');
     await keep(1, 'The host let you edit, so this note wasn’t sent.');
     expect((await button().textContent())?.trim()).toBe('1 kept text');
+    expect(await cards().count()).toBe(0);
     expect(await atCaret()).toBe('the writer');
     expect(await focused()).toBe('writer');
     await expect.poll(said).toContain('The host let you edit, so this note wasn’t sent. Something you typed is kept to copy');
