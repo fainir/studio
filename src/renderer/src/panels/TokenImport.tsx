@@ -9,7 +9,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FileJson } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { DTCG_MAX_TEXT, dtcgThemeTokens, readDtcgRoot, type DtcgDark } from '@shared/dtcg';
+import { DTCG_MAX_TEXT, dtcgThemeTokens, readDtcgRoot } from '@shared/dtcg';
 import { figmaChoice, importFigmaVariables, type FigmaChoice, type FigmaVariables } from '@shared/figma-variables';
 import { readTokenSource } from '@shared/token-file';
 import { colorSchemeMode } from '@shared/color-scheme';
@@ -17,8 +17,8 @@ import { siteTheme } from '@catalogue/index';
 import { reviewStylePreset } from '../lib/project-worker/queries/style-preset';
 import { sameProject, useProjectAnswer, useShownProject } from '../lib/project-worker/use-answer';
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
-import { Modal } from '../components/ui';
-import { PlanReview } from './PresetReview';
+import { Disclosure, Facts, Modal } from '../components/ui';
+import { LeftOut, PlanReview, leftOutSentence, planHeadline, type FileLeftOut } from './PresetReview';
 import './PersonalStyles.css';
 
 interface Chosen {
@@ -56,7 +56,6 @@ function TokenImportDialog({
 }) {
   const snap = useStore((s) => s.snapshot);
   const [busy, setBusy] = useState(false);
-  const uid = useId();
   const shown = useShownProject();
   const themeId = (shown?.state ?? state).site.themeId;
   const release = (shown?.state ?? state).themeLock?.theme;
@@ -99,7 +98,8 @@ function TokenImportDialog({
   const parsed = 'error' in read ? null : read;
   // Everything the styles reviewed were read from: an answer to another file or pick is not this one's.
   const asked = JSON.stringify([file.n, themeId, packs, collectionId ?? null, modeId ?? null, darkModeId]);
-  const [answer, retry] = useProjectAnswer(reviewStylePreset, parsed ? { styles: parsed.styles } : null, asked, shown);
+  // Nothing to review when nothing of the file comes in: the dialog says that instead.
+  const [answer, retry] = useProjectAnswer(reviewStylePreset, parsed?.mapped.length ? { styles: parsed.styles } : null, asked, shown);
   const current = !!parsed && !!answer && answer.key === asked && sameProject(answer.of, shown);
   const plan = current && answer.value ? answer.value : null;
   const failure = current && answer.failed ? answer.failed : null;
@@ -157,29 +157,95 @@ function TokenImportDialog({
   );
   const coming = parsed?.mapped.length ?? 0;
   const unit = figma ? 'variable' : 'token';
+  // What of the file didn't come in, and the colors that came in with no dark value (by the style each came in as).
+  const { leftOut, missingDark } = useMemo(() => {
+    const out: FileLeftOut[] = [];
+    const missing = new Map<string, string>();
+    if (!parsed) return { leftOut: out, missingDark: missing };
+    for (const s of parsed.skipped) {
+      out.push({ path: s.path, reason: s.reason, ...(s.mode ? { mode: s.mode, missing: !!s.id } : {}) });
+      if (s.mode && s.id) missing.set(s.id, s.reason);
+    }
+    // A companion dark file that matched: what of it matched no light color, and the light colors it gives no dark
+    // value, with why (a value it has at that path that couldn't be used, or none at all). With nothing matched it
+    // makes no dark palette, which its own line says.
+    if (parsed.dark && !parsed.dark.error) {
+      const given = new Set(parsed.dark.matched.map((m) => m.id));
+      const lacking = new Map(
+        parsed.dark.matched.length ? parsed.mapped.filter((m) => m.group === 'color' && !given.has(m.id)).map((m) => [m.path, m.id]) : []
+      );
+      for (const s of parsed.dark.skipped) {
+        const id = lacking.get(s.path);
+        if (id) {
+          out.push({ path: s.path, reason: s.reason, mode: file.dark?.name ?? 'Dark', missing: true });
+          missing.set(id, s.reason);
+          lacking.delete(s.path);
+        } else out.push({ path: s.path, reason: s.reason.replace(/^The light file\b/, file.name), mode: 'Dark file' });
+      }
+      for (const [path, id] of lacking) {
+        const reason = `${file.dark?.name ?? 'The dark file'} has no color at this path.`;
+        out.push({ path, reason, mode: file.dark?.name ?? 'Dark', missing: true });
+        missing.set(id, reason);
+      }
+    }
+    return { leftOut: out, missingDark: missing };
+  }, [parsed, file.name, file.dark?.name]);
+  // Mapped styles the site refuses outright are left out, not brought in, so the file line and Left out add up.
+  const refused = plan ? new Set(plan.skipped.filter((x) => x.scheme !== 'dark').map((x) => x.id)).size : 0;
+  const modes = figma && choice ? figma.collections.find((c) => c.id === choice.collectionId)?.modes : undefined;
+  const modeName = (id: string | null | undefined) => modes?.find((m) => m.id === id)?.name;
   return (
     <Modal title="Import design tokens" icon={<FileJson />} onClose={onClose} busy={busy} wide footer={footer}>
       <div className="ps" data-testid="token-import">
-        <p className="ps-note" data-token-import-summary>
-          <span className="mono">{file.name}</span>
-          {parsed && `: ${parsed.tokens} ${unit}${parsed.tokens === 1 ? '' : 's'} read, ${coming} of them for Site styles.`}
-        </p>
+        <div className="ps-files">
+          <p className="ps-file" data-token-import-summary>
+            <Facts>
+              <span className="mono">{file.name}</span>
+              {parsed ? `${parsed.tokens} ${unit}${parsed.tokens === 1 ? '' : 's'} read, ${coming - refused} brought in` : ''}
+            </Facts>
+          </p>
+          {parsed?.dark && (
+            <p className="ps-file" role={parsed.dark.error ? 'alert' : undefined} data-token-import-dark-report>
+              <Facts>
+                <span className="mono">{file.dark?.name ?? ''}</span>
+                {parsed.dark.error
+                  ? parsed.dark.error
+                  : parsed.dark.matched.length
+                    ? `the dark palette, ${parsed.dark.tokens} read, ${parsed.dark.matched.length} matched`
+                    : `none of its ${parsed.dark.tokens} tokens matches a color of ${file.name}, so it changes no dark color`}
+              </Facts>
+            </p>
+          )}
+        </div>
         {figma && choice && <FigmaPicker figma={figma} choice={choice} disabled={busy} onPick={pick} />}
         {'error' in read && (
           <p className="ps-note" role="alert" data-token-import-error>
             {read.error}
           </p>
         )}
-        {parsed?.dark && <DarkReport dark={parsed.dark} name={file.dark?.name ?? ''} />}
-        {parsed && !coming && <p className="ps-note">None of its tokens is one Site styles can take.</p>}
+        {parsed && !coming && (
+          <>
+            <p className="ps-note">None of its tokens is one Site styles can take.</p>
+            <LeftOut leftOut={leftOut} testId="token-import" open />
+          </>
+        )}
         {parsed && coming > 0 && plan && (
-          <PlanReview plan={plan} testId="token-import-review" source="the file" pathOf={(id) => paths.get(id)}>
-            <p className="ps-hint">
-              {figma
-                ? 'Variables named like this theme’s styles (such as color/brand or spacing/md) set them; the rest are added as your own styles.'
-                : 'Tokens named like this theme’s styles (such as color.brand or spacing.md) set them; the rest are added as your own styles.'}
-            </p>
-          </PlanReview>
+          <PlanReview
+            plan={plan}
+            testId="token-import-review"
+            source="the file"
+            pathOf={(id) => paths.get(id)}
+            missingDark={missingDark}
+            leftOut={leftOut}
+            palettes={figma ? { main: modeName(modeId), dark: modeName(darkModeId) } : undefined}
+            footnote={
+              <p className="ps-hint">
+                {figma
+                  ? 'Variables named like this theme’s styles (such as color/brand or spacing/md) set them; the rest are added as your own styles.'
+                  : 'Tokens named like this theme’s styles (such as color.brand or spacing.md) set them; the rest are added as your own styles.'}
+              </p>
+            }
+          />
         )}
         {parsed && coming > 0 && !plan && !failure && (
           <p className="ps-note" role="status">
@@ -194,19 +260,14 @@ function TokenImportDialog({
             </button>
           </p>
         )}
-        {parsed && parsed.skipped.length > 0 && (
-          <section aria-labelledby={`${uid}-file-skipped`}>
-            <h3 id={`${uid}-file-skipped`}>Not read from the file</h3>
-            <ul className="ps-list">
-              {parsed.skipped.map((s, i) => (
-                <li key={`${s.path}:${i}`} className="ps-row ps-skipped" data-token-import-skipped={s.path}>
-                  <span className="ps-name mono">{s.path}</span>
-                  <span className="ps-why">{s.reason}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        {/* The review, said once it settles for this pick: a status, so it is announced without moving focus. */}
+        <p className="sr-only" role="status" aria-atomic="true">
+          {parsed && !coming
+            ? 'None of its tokens is one Site styles can take.'
+            : plan
+              ? `${planHeadline(plan)} ${leftOutSentence(leftOut, plan.skipped)}`.trim()
+              : ''}
+        </p>
       </div>
     </Modal>
   );
@@ -247,7 +308,7 @@ function FigmaPicker({
           </select>
         </label>
         <label className="ps-pick-field" htmlFor={`${uid}-mode`}>
-          <span className="field-label">Mode</span>
+          <span className="field-label">Main palette</span>
           <select
             id={`${uid}-mode`}
             className="select"
@@ -286,37 +347,24 @@ function FigmaPicker({
           </select>
         </label>
       </div>
-      {choice.darkModeId && <p className="ps-hint">Each color brought in takes its value in this mode in the site’s dark palette.</p>}
-      {figma.excluded.map((x, i) => (
-        <p key={`${x.name}:${i}`} className="ps-hint" data-token-import-excluded={x.name}>
-          “{x.name}” isn’t offered. {x.reason}
+      {figma.excluded.length === 1 ? (
+        <p className="ps-hint" data-token-import-excluded={figma.excluded[0].name}>
+          “{figma.excluded[0].name}” isn’t offered. {figma.excluded[0].reason}
         </p>
-      ))}
-    </div>
-  );
-}
-
-/** What the companion dark file set, and the dark colors that matched no light color. */
-function DarkReport({ dark, name }: { dark: DtcgDark; name: string }) {
-  return (
-    <section data-token-import-dark-report>
-      <p className="ps-note" role={dark.error ? 'alert' : undefined}>
-        <span className="mono">{name}</span>
-        {dark.error
-          ? `: ${dark.error}`
-          : `: ${dark.matched.length} dark color${dark.matched.length === 1 ? '' : 's'} matched a light color${dark.skipped.length ? `, ${dark.skipped.length} left out` : ''}.`}
-      </p>
-      {dark.skipped.length > 0 && (
-        <ul className="ps-list">
-          {dark.skipped.map((s, i) => (
-            <li key={`${s.path}:${i}`} className="ps-row ps-skipped" data-token-import-dark-skipped={s.path}>
-              <span className="ps-name mono">{s.path}</span>
-              <span className="ps-why">{s.reason}</span>
-            </li>
-          ))}
-        </ul>
+      ) : (
+        figma.excluded.length > 1 && (
+          <Disclosure summary={`${figma.excluded.length} collections aren’t offered`} testId="token-import-excluded">
+            <ul className="ps-list">
+              {figma.excluded.map((x, i) => (
+                <li key={`${x.name}:${i}`} className="ps-hint" data-token-import-excluded={x.name}>
+                  “{x.name}”: {x.reason}
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        )
       )}
-    </section>
+    </div>
   );
 }
 

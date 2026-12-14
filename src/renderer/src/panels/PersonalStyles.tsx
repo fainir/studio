@@ -19,7 +19,7 @@ import { api, commitOps, toast, undoAction, useStore } from '../store';
 import { libraryChanged } from '../lib/saved-components';
 import { isRemoteShell } from '../lib/remote-session';
 import { Facts, Modal } from '../components/ui';
-import { PlanReview } from './PresetReview';
+import { PlanReview, planHeadline } from './PresetReview';
 import { TokenImport } from './TokenImport';
 import './PersonalStyles.css';
 
@@ -29,7 +29,8 @@ function Review({ style, plan, theme }: { style: SavedSiteStyle; plan: PresetPla
     <PlanReview plan={plan} testId="saved-style-review" source="the saved style">
       {style.theme.id !== theme.id && (
         <p className="ps-note">
-          Saved from a site on {style.theme.name}. The styles {theme.name} has too take their saved values, and the rest are left out.
+          Saved from a site on {style.theme.name}. Where {theme.name} has the same styles they take the saved values, and the rest are left
+          out.
         </p>
       )}
     </PlanReview>
@@ -265,6 +266,10 @@ function SavedStylesDialog({ state, onClose, say }: { state: ProjectState; onClo
           </p>
         )}
         {style && plan && <Review style={style} plan={plan} theme={theme} />}
+        {/* The review, said once it settles for the style chosen: a status, so it is announced without moving focus. */}
+        <p className="sr-only" role="status" aria-atomic="true">
+          {style && plan ? `${style.name}: ${planHeadline(plan)}` : ''}
+        </p>
         {style && !plan && !failure && (
           <p className="ps-note" role="status">
             Working out what {style.name} changes here…

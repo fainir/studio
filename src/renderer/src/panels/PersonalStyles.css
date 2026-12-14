@@ -15,6 +15,7 @@
     border-top: 1px solid var(--border);
   }
   .ps-hint {
+    margin: 0;
     unicode-bidi: plaintext;
     font-size: 12px;
     line-height: 1.4;
@@ -22,12 +23,12 @@
   }
   .ps {
     display: grid;
-    gap: 16px;
+    gap: 12px;
   }
   /* A Figma variables export (#5375): the collection, its mode, and a mode for the dark palette. */
   .ps-pick {
     display: grid;
-    gap: 6px;
+    gap: 8px;
   }
   .ps-pick-row {
     display: flex;
@@ -44,7 +45,7 @@
     width: 100%;
   }
   .ps h3 {
-    margin: 0 0 6px;
+    margin: 0 0 4px;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-2);
@@ -119,16 +120,189 @@
     flex: 1;
     min-width: 0;
   }
+  /* The file read, and a companion dark file: a name in mono, then what came of it. */
+  .ps-files {
+    display: grid;
+    gap: 2px;
+  }
+  .ps-file {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .ps-file .mono {
+    color: var(--text);
+  }
+  /* The review (PresetReview.tsx, #5914): what the change comes to first, then each kind of style once. */
   .ps-review {
     display: grid;
     gap: 12px;
   }
+  .ps-summary {
+    display: grid;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .ps-lede {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .ps-attention {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 0;
+    font-size: 13px;
+  }
   .ps-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-    gap: 8px;
+    grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+    gap: 4px 16px;
     align-items: baseline;
     font-size: 13px;
+  }
+  .ps-settings .ps-name {
+    color: var(--text-2);
+  }
+  /* Inside the summary's padding, so its values sit on the review's value column. */
+  .ps-settings .ps-row {
+    grid-template-columns: minmax(0, calc(12rem - 12px)) minmax(0, 1fr);
+  }
+  /* What a value was: receded, so what it becomes leads. */
+  .ps-was {
+    display: inline-flex;
+    align-items: center;
+  }
+  .ps-was,
+  .ps-was .mono {
+    color: var(--text-2);
+  }
+  .ps-was .ps-font {
+    font-weight: 400;
+  }
+  /* Said beside a value the change leaves or makes, so the state isn't carried by muted color alone (WCAG 1.4.1). */
+  .ps-note-word {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  /* Everything left out, one fold near the top: open when it is short. */
+  .ps-left-summary {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .ps-left-summary .ps-why {
+    font-weight: 400;
+  }
+  .ps-left-list {
+    gap: 4px;
+    padding: 0 0 0 20px;
+  }
+  .ps-left[open] > .disclosure-trigger {
+    margin-bottom: 2px;
+  }
+  /* Indented under the fold's mark; its reasons still start on the review's value column. */
+  .ps-left-list .ps-row {
+    grid-template-columns: minmax(0, calc(12rem - 20px)) minmax(0, 1fr);
+  }
+  /* Each color once: its main and dark values side by side, so a pair can be judged and a gap seen in place. */
+  .ps-colors {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    table-layout: fixed;
+  }
+  .ps-colors th,
+  .ps-colors td {
+    padding: 3px 16px 3px 0;
+    text-align: start;
+    vertical-align: middle;
+    font-weight: 400;
+  }
+  /* The name column as wide as a review row's, its gap included, so the values line up down the review. */
+  .ps-colors th:first-child {
+    width: calc(12rem + 16px);
+  }
+  .ps-colors thead th {
+    padding-top: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .ps-colors tbody tr {
+    border-top: 1px solid var(--border);
+  }
+  .ps-from {
+    font-weight: 400;
+  }
+  .ps-table-note {
+    margin-top: 6px;
+  }
+  .ps-value,
+  .ps-becomes,
+  .ps-missing {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    min-width: 0;
+  }
+  .ps-arrow {
+    color: var(--text-2);
+  }
+  /* A value this change doesn't set, shown for comparison: its color stays true, its text recedes. */
+  .ps-kept {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .ps-kept .mono {
+    color: var(--text-2);
+  }
+  /* Type: a font by its name, its text styles beside it, any other change said property by property. */
+  .ps-stack {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ps-font {
+    font-weight: 600;
+  }
+  .ps-prop {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+  }
+  .ps-prop-name {
+    min-width: 7rem;
+    color: var(--text-2);
+  }
+  .ps-exact {
+    margin-top: 6px;
+  }
+  .ps-exact .ps-list {
+    gap: 8px;
+    padding-left: 20px;
+  }
+  .ps-exact .ps-row {
+    grid-template-columns: minmax(0, calc(12rem - 20px)) minmax(0, 1fr);
+  }
+  .ps-exact-row .ps-stack {
+    font-size: 12px;
   }
   .ps-name {
     display: flex;
@@ -145,18 +319,21 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  /* An edge in --border-control (3:1 against the dialog in either appearance), so white on white or near-black on
+     dark still reads as a swatch (WCAG 1.4.11). */
   .ps-swatch {
     display: inline-block;
     flex-shrink: 0;
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     border-radius: 3px;
-    box-shadow: inset 0 0 0 1px var(--border);
+    border: 1px solid var(--border-control);
   }
   .ps-why,
   .ps-none {
     font-size: 12px;
     color: var(--text-2);
+    text-wrap: pretty;
   }
   .ps-note {
     display: flex;

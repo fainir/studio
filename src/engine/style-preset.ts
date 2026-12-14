@@ -63,6 +63,27 @@ export interface PresetSkip {
   scheme?: 'dark';
   reason: string;
 }
+/**
+ * A color the saved style changes or adds, with its value in each palette, so a review can show a color's light and
+ * dark values side by side. Values are followed through links.
+ */
+export interface PresetColor {
+  /** The style's ID in this project. */
+  id: string;
+  /** The ID the saved style has for it, when it comes in under another (see PresetAdded's `savedAs`). */
+  from?: string;
+  label: string;
+  /** One of the author's own styles, new to the site. */
+  added: boolean;
+  /** Its value in the site's main palette, before and after (`before` is null for one added). */
+  main: { before: TokenValue | null; after: TokenValue | null };
+  /**
+   * Its value in the dark palette, when the site has one after: `given` when the saved style set it, otherwise it is the
+   * site's own (made from the main color for a palette new to the site). `before` is null when the site had no dark
+   * palette, or the color is new.
+   */
+  dark?: { before: TokenValue | null; after: TokenValue | null; given: boolean };
+}
 /** A site-wide choice the saved style changes. */
 export type PresetSetting =
   | { kind: 'colorScheme'; before: TokensDoc['colorSchemeMode']; after: TokensDoc['colorSchemeMode'] }
@@ -73,6 +94,11 @@ export type PresetSetting =
 /** What applying a saved style does (or did) to a site's styles. */
 export interface PresetPlan {
   changes: PresetChange[];
+  /**
+   * The colors it changes or adds, each with its main and dark values (the color entries of `changes` and `added`), and
+   * any other color it sets but gives no dark value when it brings dark ones, so a review can show each gap in place.
+   */
+  colors: PresetColor[];
   added: PresetAdded[];
   /**
    * The author's own styles the site already has, as the saved style has them: the site's style each is found as, by
@@ -83,6 +109,8 @@ export interface PresetPlan {
   settings: PresetSetting[];
   /** Whether the site's styles are any different. */
   changed: boolean;
+  /** Whether the site has a dark palette once they are laid over it. */
+  darkPalette: boolean;
 }
 
 const isLink = (v: unknown): v is { token: string } =>
@@ -655,10 +683,10 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
     if (!before || sameValue(before.value, after.value)) continue;
     changes.push({ id, label: after.def.label, group: after.def.group, scheme: 'light', before: before.value, after: after.value });
   }
-  if (hasDarkPalette(state.tokens)) {
-    const afterDark = resolvedValues(state, 'dark');
-    // The dark colours the saved style gave that went in.
-    const given = new Set([...darkIds].filter(([key]) => landed.has(key)).map(([, id]) => id));
+  const afterDark = hasDarkPalette(state.tokens) ? resolvedValues(state, 'dark') : null;
+  // The dark colours the saved style gave that went in.
+  const given = new Set([...darkIds].filter(([key]) => landed.has(key)).map(([, id]) => id));
+  if (afterDark) {
     for (const [id, after] of afterDark) {
       if (after.def.group !== 'color') continue;
       const before = addedIds.has(id) ? undefined : beforeDark?.get(id);
@@ -669,6 +697,40 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
       } else if (!before || sameValue(before.value, after.value)) continue;
       changes.push({ id, label: after.def.label, group: 'color', scheme: 'dark', before: before?.value ?? null, after: after.value });
     }
+  }
+  // Each color changed or added once, in the site's order, with its value in each palette.
+  const colorIds = new Set(changes.filter((c) => c.group === 'color').map((c) => c.id));
+  for (const a of added) if (a.group === 'color') colorIds.add(a.id);
+  // Styles that bring dark colors: a color they set with none of its own is shown too, however little it changes.
+  if (afterDark && Object.keys(styles.darkOverrides ?? {}).length) {
+    const set = [
+      ...Object.keys(styles.overrides).filter((id) => afterLight.get(id)?.def.group === 'color'),
+      ...styles.custom.filter((t) => t.group === 'color' && ids.has(t.id)).map((t) => ids.get(t.id)!)
+    ];
+    for (const id of set) if (!given.has(id) && afterLight.has(id)) colorIds.add(id);
+  }
+  const savedAs = new Map(added.flatMap((a) => (a.savedAs ? [[a.id, a.savedAs] as const] : [])));
+  const colors: PresetColor[] = [];
+  for (const [id, after] of afterLight) {
+    if (!colorIds.has(id)) continue;
+    const isNew = addedIds.has(id);
+    const from = savedAs.get(id);
+    colors.push({
+      id,
+      ...(from ? { from } : {}),
+      label: after.def.label,
+      added: isNew,
+      main: { before: isNew ? null : (beforeLight.get(id)?.value ?? null), after: after.value },
+      ...(afterDark
+        ? {
+            dark: {
+              before: isNew ? null : (beforeDark?.get(id)?.value ?? null),
+              after: afterDark.get(id)?.value ?? null,
+              given: given.has(id)
+            }
+          }
+        : {})
+    });
   }
   const settings: PresetSetting[] = [];
   if (colorSchemeMode(beforeTokens) !== colorSchemeMode(state.tokens))
@@ -688,6 +750,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
   }
   return {
     changes,
+    colors,
     added,
     reused: styles.custom
       .filter((t) => reused.has(t.id))
@@ -699,6 +762,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
       }),
     skipped,
     settings,
+    darkPalette: !!afterDark,
     changed: !sameValue(beforeTokens, state.tokens)
   };
 }
