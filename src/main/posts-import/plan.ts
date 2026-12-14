@@ -413,9 +413,9 @@ export interface PostImportPlan {
   pageText: Record<string, unknown>;
   /**
    * The words of the gallery a page's pictures go in, left empty, the longest caption its pictures take (0: none) and
-   * the fewest pictures it shows; null when the design has none (see pageGalleryProps).
+   * the fewest pictures it shows, and whether one can open full size; null when the design has none (see pageGalleryProps).
    */
-  pageGallery: { props: Record<string, unknown>; captions: number; min: number } | null;
+  pageGallery: { props: Record<string, unknown>; captions: number; min: number; opens: boolean } | null;
   /** The pictures the posts show that were found, to import as library images. */
   media: SourceMedia[];
   /** Pictures the posts show that were not found, with why, by post (and its key), and where each may be downloaded from (#2131). */
@@ -1555,7 +1555,6 @@ export function planPostImport(
     const notes: string[] = [];
     // Its Page Builder sections' links too (#2154), whichever way each widget comes in.
     const read = [...p.body, ...widgetLinkBlocks(p)];
-    const linked = pageLinksOf(read);
     // A page already here takes the source's text alone, planned as a new page's is, so it parts where that page's
     // galleries would be: its pictures are as the author has them (#2230).
     const here = pagesHere.has(p.key);
@@ -1578,7 +1577,7 @@ export function planPostImport(
     const text = here ? { ...planned, sections: planned.sections.filter((x) => !isGallerySection(x)) } : planned;
     // The links its pictures keep are the page's too (#5976).
     const pictured = linkBlock(planned.pictureLinks);
-    linked.push(...pageLinksOf(pictured));
+    const linked = [...pageLinksOf(read), ...pageLinksOf(pictured)];
     const { linkedPosts, linkedEntries } = entryLinksOf([...read, ...pictured]);
     if (opts.consume) {
       (p as { body: RichText }).body = [];
@@ -2833,7 +2832,9 @@ export function planPostImport(
     ...(source.siteFiles && content ? { siteFiles: source.siteFiles } : {}),
     ...(content ? brandTokensOf(state, source) : {}),
     pageText: textSection ?? {},
-    pageGallery: gallerySection ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min } : null,
+    pageGallery: gallerySection
+      ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min, opens: gallerySection.opens }
+      : null,
     media: source.media.filter((m) => used.has(m.key)),
     missing,
     skipped,
@@ -3526,19 +3527,18 @@ function planBody(
     });
   const pictures = pictureKeeper(p, media, missing, picturesIn);
   const out: RichBlock[] = [];
-  let unlinked = 0;
+  /** Whether each picture kept was a link. */
+  const wereLinks: boolean[] = [];
   for (const b of p.body) {
     if (isImageBlock(b)) {
       const kept = pictures.keep(b);
-      if (kept) out.push(kept);
-      if (kept && pictureLink(b) !== undefined) unlinked++;
+      if (kept) {
+        out.push(kept);
+        wereLinks.push(pictureLink(b) !== undefined);
+      }
     } else out.push(mapRuns(b, relink));
   }
   pictures.noted(notes);
-  if (unlinked)
-    notes.push(
-      `${unlinked === 1 ? 'A picture in its text was a link, and is a picture alone now' : `${unlinked} pictures in its text were links, and are pictures alone now`}: a post’s pictures hold no links.`
-    );
   // An entry's text has room for a long read; anything past that is cut, and said.
   notes.push(...sections.list());
   let blocks = cleanBlocks(out);
@@ -3559,6 +3559,11 @@ function planBody(
     notes.push(`Its text was longer than a post holds, so it ends after ${fits.length} of its ${blocks.length} paragraphs.`);
     blocks = fits;
   }
+  const unlinked = wereLinks.slice(0, blocks.filter(isImageBlock).length).filter(Boolean).length;
+  if (unlinked)
+    notes.push(
+      `${unlinked === 1 ? 'A picture in its text was a link, and is a picture alone now' : `${unlinked} pictures in its text were links, and are pictures alone now`}: a post’s pictures hold no links.`
+    );
   return { blocks, cut };
 }
 
@@ -3697,7 +3702,8 @@ function pageGalleryProps(
     min,
     max,
     headingMax: props.heading?.type === 'string' ? (props.heading.maxLength ?? DEFAULT_TEXT_MAX) : 0,
-    links: link?.type === 'link' && actions.includes('link') && actions.includes('image')
+    links: link?.type === 'link' && actions.includes('link'),
+    opens: actions.includes('image')
   };
 }
 
@@ -3990,6 +3996,7 @@ function planPageText(
     captions: number;
     headingMax: number;
     links: boolean;
+    opens: boolean;
   } | null,
   updating = false,
   place: WidgetPlacer | null = null,
@@ -4025,7 +4032,10 @@ function planPageText(
     { pictures: ImageBlock[]; heading?: RichBlock } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }
   > = [];
   /** Where the pictures kept go when clicked, as read (#5976): none on a page already here, whose pictures stay its own. */
-  const goesTo: LinkValue[] = [];
+  const asRead = new Map<LinkValue, LinkValue>();
+  // Said as a picture's own loss below, never as words left plain.
+  const relinkPicture = pageRelinker(pageIds, []);
+  const filesGone = new Map<string, string>();
   /** The heading over the pictures being taken, until the first of them kept starts a run of its own under it. */
   let held: RichBlock | null = null;
   const take = (b: RichBlock) => {
@@ -4036,8 +4046,12 @@ function planPageText(
       if (!kept) return;
       const link = pictureLink(b);
       if (link !== undefined && !updating) {
-        kept.link = link && (relink([{ text: ' ', link }])[0].link ?? null);
-        if (link && kept.link && gallery!.links) goesTo.push(link);
+        const file = link?.type === 'document' ? gallery!.media.get(link.target) : undefined;
+        // A file that can't come in, with no address of the old site's to go to instead.
+        const gone = link?.type === 'document' && !file?.path && !file?.fallback;
+        if (gone) filesGone.set(file?.ref ?? link.target, file?.problem ?? 'it was not found');
+        kept.link = link && !gone ? (relinkPicture([relinkPost({ text: ' ', link }, entryIds)])[0].link ?? null) : null;
+        if (link && kept.link) asRead.set(kept.link, link);
       }
       if (held) {
         runs.push({ pictures: [kept], heading: held });
@@ -4329,11 +4343,15 @@ function planPageText(
   // A picture whose link can't be kept is one that opens full size, and says so: never without a word (#5976).
   const wereLinks = sections.flat().filter((b) => pictureLink(b) !== undefined);
   const lost = gallery?.links ? wereLinks.filter((b) => !pictureLink(b)).length : wereLinks.length;
-  if (!gallery?.links) for (const b of wereLinks) delete (b as ImageBlock).link;
+  for (const b of wereLinks) if (!gallery?.links || (!gallery.opens && !pictureLink(b))) delete (b as ImageBlock).link;
+  const goesTo = pictureLinks(sections.flat()).flatMap((l) => asRead.get(l) ?? []);
+  if (gallery?.links && lost)
+    for (const [ref, problem] of [...filesGone].slice(0, MAX_REASONS_NOTED))
+      notes.push(`A file a picture linked to (${ref.length > 80 ? `${ref.slice(0, 80)}…` : ref}) was not brought: ${problem}.`);
   if (lost)
     notes.push(
       gallery?.links
-        ? `${lost === 1 ? 'A picture in its text was a link, and opens full size instead' : `${lost} pictures in its text were links, and open full size instead`}: where ${lost === 1 ? 'it' : 'they'} went could not be kept.`
+        ? `${lost === 1 ? `A picture in its text was a link, and ${gallery.opens ? 'opens full size instead' : 'no longer is'}` : `${lost} pictures in its text were links, and ${gallery.opens ? 'open full size instead' : 'no longer are'}`}: where ${lost === 1 ? 'it' : 'they'} went could not be kept.`
         : `${lost === 1 ? 'A picture in its text was a link, and no longer is' : `${lost} pictures in its text were links, and no longer are`}: the pictures of the site’s gallery can’t be links.`
     );
   const headed =
@@ -4735,7 +4753,8 @@ export function planOperations(
         // The link it was (#5976); one that could not be kept opens the picture, whatever the design's own pictures do.
         const was = pictureLink(b);
         const link = was && fileLink(was);
-        const click = link && link.type !== 'none' ? { action: 'link', link } : was !== undefined ? { action: 'image' } : {};
+        const click =
+          link && link.type !== 'none' ? { action: 'link', link } : was !== undefined && gallery?.opens ? { action: 'image' } : {};
         return [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: b.caption } : {}), ...click }];
       });
       if (gallery && images.length && images.length >= gallery.min)

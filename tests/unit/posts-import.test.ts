@@ -6575,7 +6575,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
           item(
             2,
             { ...live('Kiln', 'kiln', 'https://old.example/kiln/'), 'wp:post_date': '2020-01-03 00:00:00' },
-            `<p>Hot.</p>${img('a.jpg', 'https://old.example/nitrate/')}${img('a.jpg', upload('a.jpg'))}`
+            `<p>Hot.</p>${img('a.jpg', 'https://old.example/nitrate/')}${img('a.jpg', 'https://old.example/shop/')}${img('a.jpg', upload('a.jpg'))}`
           ),
           page(
             10,
@@ -6600,7 +6600,8 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       // The review lists the old site's addresses pictures go to with those words do.
       expect(plan.oldSiteLinks.map((l) => l.url)).toContain('https://old.example/elsewhere/');
       const kiln = plan.posts.find((p) => p.title === 'Kiln')!;
-      expect(kiln.notes).toContain('A picture in its text was a link, and is a picture alone now: a post’s pictures hold no links.');
+      expect(kiln.notes).toContain('2 pictures in its text were links, and are pictures alone now: a post’s pictures hold no links.');
+      expect(kiln.body.filter((b) => b.type === 'image')).toHaveLength(3);
       expect(JSON.stringify(kiln.body)).not.toContain('"link"');
     });
 

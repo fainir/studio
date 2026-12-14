@@ -15,6 +15,7 @@ import {
   emptyReport,
   htmlToPlain,
   htmlToRichText,
+  srcsetCandidates,
   unseenOnPage,
   type Display,
   type HtmlImage,
@@ -61,41 +62,6 @@ const PICTURE_WIDTH = 1600;
 const LOADING = /^loading[\s.…]*$/i;
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
-
-/**
- * A `srcset`'s candidates, each its address and its width (`640w`) or density (`2x`), as a browser reads them: an
- * address runs to the first space, so one may hold commas (`?crop=0,0,100,100`).
- */
-export function srcsetCandidates(srcset: string): Array<{ url: string; w?: number; x?: number }> {
-  const out: Array<{ url: string; w?: number; x?: number }> = [];
-  let i = 0;
-  while (i < srcset.length) {
-    while (i < srcset.length && /[\s,]/.test(srcset[i])) i++;
-    let j = i;
-    while (j < srcset.length && !/\s/.test(srcset[j])) j++;
-    let url = srcset.slice(i, j);
-    i = j;
-    let descriptor = '';
-    if (url.endsWith(',')) url = url.replace(/,+$/, '');
-    else {
-      // Its descriptors, up to the comma that ends them.
-      let k = i;
-      let depth = 0;
-      while (k < srcset.length && (srcset[k] !== ',' || depth > 0)) {
-        if (srcset[k] === '(') depth++;
-        else if (srcset[k] === ')') depth = Math.max(0, depth - 1);
-        k++;
-      }
-      descriptor = srcset.slice(i, k).trim();
-      i = k + 1;
-    }
-    if (!url) continue;
-    const w = /^(\d+)w$/i.exec(descriptor)?.[1];
-    const x = /^(\d*\.?\d+)x$/i.exec(descriptor)?.[1];
-    out.push({ url, ...(w ? { w: Number(w) } : {}), ...(x ? { x: Number(x) } : descriptor ? {} : { x: 1 }) });
-  }
-  return out;
-}
 
 /**
  * The address a page's picture is at, as a large screen shows it once a lazy-loading script has run: the script's own

@@ -914,7 +914,7 @@ export async function readStaticSite(
     );
   if (brokenLinks.size)
     skipped.push(
-      `${plural(brokenLinks.size, 'link leads', 'links lead')} to a page or file ${here} doesn’t have, or outside it (${named([...brokenLinks])}): ${brokenLinks.size === 1 ? 'its' : 'their'} ${[...unlinked].sort().reverse().join(' and ')} are kept without the link.`
+      `${plural(brokenLinks.size, 'link leads', 'links lead')} to a page or file ${here} doesn’t have, or outside it (${named([...brokenLinks])}): ${brokenLinks.size === 1 ? 'its' : 'their'} ${unlinked.has('pictures') ? `${unlinked.has('words') ? 'words and ' : ''}pictures are left` : 'words are kept'} without the link.`
     );
   for (const [file, by] of [...unkept].slice(0, MAX_UNKEPT))
     skipped.push(

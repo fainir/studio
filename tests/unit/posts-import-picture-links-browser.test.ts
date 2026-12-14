@@ -93,9 +93,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))('an imported photo that 
 
   it('goes to the page on Enter, reached with Tab', async () => {
     const page = await open();
-    const link = page.locator('a', { has: page.getByRole('img', { name: 'Book an open studio session' }) });
-    for (let i = 0; i < 20 && !(await link.evaluate((a) => a === document.activeElement)); i++) await page.keyboard.press('Tab');
-    expect(await link.evaluate((a) => a === document.activeElement)).toBe(true);
+    const focused = page.locator('a:focus', { has: page.getByRole('img', { name: 'Book an open studio session' }) });
+    for (let i = 0; i < 20 && !(await focused.count()); i++) await page.keyboard.press('Tab');
+    expect(await focused.count()).toBe(1);
     await page.keyboard.press('Enter');
     await page.waitForURL(`${ORIGIN}/book/studio/`);
     await page.close();
@@ -106,6 +106,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('an imported photo that 
     const viewer = page.locator('a.so-action--image');
     expect(await viewer.count()).toBe(1);
     expect(await viewer.getByRole('img', { name: 'The wheel' }).count()).toBe(1);
+    expect(await viewer.getAttribute('href')).toMatch(/\/assets\/photo\d-1a2b3c4d\.jpg$/);
     await page.close();
   });
 });
