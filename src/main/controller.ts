@@ -577,7 +577,7 @@ export class Controller {
   }
 
   backupRecordsSettled(): Promise<void> {
-    return this.backups.settled();
+    return this.backups.recordsSettled();
   }
 
   private projectBackups(): ProjectBackups {

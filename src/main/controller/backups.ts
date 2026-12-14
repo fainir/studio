@@ -234,7 +234,7 @@ export class ProjectBackups {
     return this.deps.store.busy;
   }
 
-  settled(): Promise<void> {
+  recordsSettled(): Promise<void> {
     return this.deps.store.settled();
   }
 
