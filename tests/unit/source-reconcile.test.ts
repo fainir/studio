@@ -452,6 +452,12 @@ describe('a record’s terms and search settings (#2169)', () => {
     const { plan, next: hidden } = sync(after, [rec('1', { seo: { noindex: true } })], LATER);
     expect(plan.updates.map((u) => u.entryId)).toEqual([id]);
     expect(hidden.collections.team.entries[id].seo).toEqual({ noindex: true });
+    // Its links not followed (#6158), and followed again once the record stops saying so.
+    const unfollowed = sync(hidden, [rec('1', { seo: { noindex: true, nofollow: true } })], LATER).next;
+    expect(unfollowed.collections.team.entries[id].seo).toEqual({ noindex: true, nofollow: true });
+    expect(sync(unfollowed, [rec('1', { seo: { noindex: true } })], LATER).next.collections.team.entries[id].seo).toEqual({
+      noindex: true
+    });
     expect(sync(hidden, [rec('1', { seo: { title: 'New title' } })], LATER).next.collections.team.entries[id].seo).toEqual({
       title: 'New title'
     });

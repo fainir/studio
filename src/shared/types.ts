@@ -3078,6 +3078,8 @@ export interface SourceMapping {
   description?: string;
   canonical?: string;
   noindex?: string;
+  /** Whether search engines may follow its links (#6158). */
+  nofollow?: string;
   /** Custom fields, by field name: a path, or for a list field where its rows are read (SourceListMapping). */
   values?: Record<string, string | SourceListMapping>;
   /** The terms an entry is filed under, by grouping ID: the terms' IDs or names, as a list or one alone. */

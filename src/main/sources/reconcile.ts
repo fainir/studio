@@ -371,6 +371,7 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
       description: r.seo?.description ?? '',
       canonical: r.seo?.canonical ?? '',
       noindex: r.seo?.noindex === true,
+      nofollow: r.seo?.nofollow === true,
       values,
       body: text(r.body ?? [])
     };

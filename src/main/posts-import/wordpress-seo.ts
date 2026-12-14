@@ -372,16 +372,15 @@ function robots(meta: PostMeta): {
   else if (yoastFollow === '0') follow.push(false);
   // And its advanced directives as a list of words (`noimageindex,nosnippet`), or `none` or `-` for none.
   for (const word of metaText(meta, '_yoast_wpseo_meta-robots-adv').slice(0, META_CHARS).toLowerCase().split(',')) unkept.add(word.trim());
-  // Rank Math keeps its directives as a PHP-serialized list of words: `a:2:{i:0;s:7:"noindex";i:1;s:8:"nofollow";}`.
-  const rank = [
-    ...metaText(meta, 'rank_math_robots')
-      .slice(0, META_CHARS)
-      .matchAll(/s:\d+:"([^"]*)"/g)
-  ].map((m) => m[1].toLowerCase());
+  // Rank Math keeps its directives as a PHP-serialized list of words: `a:2:{i:0;s:7:"noindex";i:1;s:8:"nofollow";}`. One
+  // it can't read as a list (cut short) says nothing.
+  const rankList = metaText(meta, 'rank_math_robots').slice(0, META_CHARS);
+  const rank = /^a:\d+:\{.*\}$/s.test(rankList) ? [...rankList.matchAll(/s:\d+:"([^"]*)"/g)].map((m) => m[1].toLowerCase()) : [];
   if (rank.includes('noindex')) index.push(true);
   else if (rank.includes('index')) index.push(false);
+  // A list of its own follows the links unless it says nofollow: Rank Math fills that in, so clearing the box says follow.
   if (rank.includes('nofollow')) follow.push(true);
-  else if (rank.includes('follow')) follow.push(false);
+  else if (rank.length) follow.push(false);
   for (const word of rank) unkept.add(word);
   const seopress = (key: string) => metaText(meta, key).toLowerCase() === 'yes';
   if (seopress('_seopress_robots_index')) index.push(true);

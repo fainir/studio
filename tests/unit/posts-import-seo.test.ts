@@ -403,7 +403,8 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
       post(3, 'Default', meta('_yoast_wpseo_meta-robots-noindex', '0'))
     );
     // Listing it said outright, so updating a post already here clears a noindex it has (#2276).
-    expect(source.posts.map((p) => p.seo)).toEqual([undefined, undefined, { noindex: false }, undefined]);
+    // Rank Math's own list follows the links unless it says not to (#6158).
+    expect(source.posts.map((p) => p.seo)).toEqual([{ nofollow: false }, { nofollow: false }, { noindex: false }, undefined]);
     expect(source.posts[1].notes).toEqual(source.posts[0].notes);
     expect(source.posts[0].notes).toEqual([
       'Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.'
@@ -425,8 +426,13 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
           6,
           'Advanced',
           meta('_yoast_wpseo_meta-robots-adv', ' nosnippet, noimageindex,noarchive '),
-          meta('rank_math_robots', 'a:1:{i:0;s:9:"noarchive";}')
+          meta('_yoast_wpseo_meta-robots-noindex', '0')
         ),
+        post(9, 'Rank archive', meta('rank_math_robots', 'a:1:{i:0;s:9:"noarchive";}')),
+        // Cut short, Rank Math can't read it as a list, and nor can the import.
+        post(10, 'Cut short', meta('rank_math_robots', 'a:1:{i:0;s:8:"nofollow"')),
+        // Yoast's nofollow, and a Rank Math list that follows by saying nothing of it.
+        post(11, 'Rank default', meta('_yoast_wpseo_meta-robots-nofollow', '1'), meta('rank_math_robots', 'a:1:{i:0;s:7:"noindex";}')),
         post(7, 'Follow only', meta('rank_math_robots', 'a:1:{i:0;s:6:"follow";}')),
         post(
           8,
@@ -440,14 +446,20 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
       undefined,
       true
     );
-    const seo = (title: string) => [...source.posts, ...source.pages].find((p) => p.title === title)!.seo;
-    const notes = (title: string) => [...source.posts, ...source.pages].find((p) => p.title === title)!.notes;
+    const seo = (title: string) => [...source.posts, ...(source.pages ?? [])].find((p) => p.title === title)!.seo;
+    const notes = (title: string) => [...source.posts, ...(source.pages ?? [])].find((p) => p.title === title)!.notes;
     expect(seo('Booking confirmed')).toEqual({ noindex: true, nofollow: true });
     expect(seo('Separate post')).toEqual({ noindex: true, nofollow: false });
     expect(seo('Sold')).toEqual({ noindex: true, nofollow: true });
     expect(seo('Let agreed')).toEqual({ noindex: true, nofollow: true });
     expect(seo('SEOPress')).toEqual({ nofollow: true });
     expect(seo('Advanced')).toBeUndefined();
+    expect(seo('Rank archive')).toEqual({ nofollow: false });
+    expect(seo('Cut short')).toBeUndefined();
+    expect(seo('Rank default')).toEqual({ noindex: true });
+    expect(notes('Rank archive')).toEqual(['Its SEO plugin’s “noarchive” robots setting was left out: pages here have no setting for it.']);
+    expect(notes('Cut short')).toEqual([]);
+    expect(notes('Rank default')).toEqual(notes('Disagree'));
     expect(seo('Follow only')).toEqual({ nofollow: false });
     // Index said outright by Rank Math; following, the plugins disagree on, so it is left to the site.
     expect(seo('Disagree')).toEqual({ noindex: false });
@@ -498,8 +510,15 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
     expect(findEntry(commit(after, await read(post(1, 'Oats')), 'update').after, id)!.entry.seo).toEqual({ nofollow: true });
     const follow = await read(post(1, 'Oats', meta('_yoast_wpseo_meta-robots-nofollow', '0')));
     expect(findEntry(commit(after, follow, 'skip').after, id)!.entry.seo).toEqual({ nofollow: true });
-    // Following said outright clears it.
+    // Following said outright clears it, whatever else comes with it.
     expect(findEntry(commit(after, follow, 'update').after, id)!.entry.seo).toBeUndefined();
+    const listedNot = await read(
+      post(1, 'Oats', meta('_yoast_wpseo_meta-robots-noindex', '1'), meta('_yoast_wpseo_meta-robots-nofollow', '0'))
+    );
+    expect(findEntry(commit(after, listedNot, 'update').after, id)!.entry.seo).toEqual({ noindex: true });
+    // Rank Math's list without nofollow follows, as Rank Math does once its box is cleared.
+    const rankIndex = await read(post(1, 'Oats', meta('rank_math_robots', 'a:1:{i:0;s:5:"index";}')));
+    expect(findEntry(commit(after, rankIndex, 'update').after, id)!.entry.seo).toBeUndefined();
   });
 
   it('shortens a search title and description over the project’s limits, and says so', async () => {

@@ -66,7 +66,8 @@ export const MAPPED_DETAILS: ReadonlyArray<{
   { key: 'seoTitle', label: 'Search title', seo: true },
   { key: 'description', label: 'Search description', seo: true },
   { key: 'canonical', label: 'Canonical address', seo: true },
-  { key: 'noindex', label: 'Hidden from search engines', seo: true }
+  { key: 'noindex', label: 'Hidden from search engines', seo: true },
+  { key: 'nofollow', label: 'Links not followed by search engines', seo: true }
 ];
 
 /** The kinds of custom field a sync never fills in, and why, as the dialog says it beside their boxes. */

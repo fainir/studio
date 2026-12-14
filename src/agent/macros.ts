@@ -114,6 +114,7 @@ const SOCIAL_IMAGE_DESCRIPTION = 'Link preview image assetId. "" uses the site\'
 const NOINDEX_DESCRIPTION = 'true keeps the page out of search engines and AI answers.';
 const CANONICAL_DESCRIPTION = 'The original https:// address, when published elsewhere first. "" uses its own.';
 const SEARCH_HIDDEN_DESCRIPTION = "Out of the site's own search.";
+const NOFOLLOW_DESCRIPTION = "true asks search engines not to follow the page's links.";
 const SHOW_HEADER_DESCRIPTION = 'false hides the shared header on this page.';
 const SHOW_FOOTER_DESCRIPTION = 'false hides the shared footer on this page.';
 const STATIC_HTML_DESCRIPTION = 'Omit for automatic scripts. True prefers plain HTML over site-wide entrances. False always loads scripts.';
@@ -143,6 +144,7 @@ export const UPSERT_ARGS = z
     seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe(SEO_TITLE_DESCRIPTION),
     socialImage: z.string().max(200).optional().describe(SOCIAL_IMAGE_DESCRIPTION),
     noindex: z.boolean().optional().describe(NOINDEX_DESCRIPTION),
+    nofollow: z.boolean().optional().describe(NOFOLLOW_DESCRIPTION),
     searchHidden: z.boolean().optional().describe(SEARCH_HIDDEN_DESCRIPTION),
     canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
     draft: z.boolean().optional().describe(DRAFT_DESCRIPTION),
@@ -1609,6 +1611,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     ...(args.seoTitle !== undefined ? { seoTitle: args.seoTitle } : {}),
     ...(args.socialImage !== undefined ? { socialImage: image || null } : {}),
     ...(args.noindex !== undefined ? { noindex: args.noindex } : {}),
+    ...(args.nofollow !== undefined ? { nofollow: args.nofollow } : {}),
     ...(args.searchHidden !== undefined ? { searchHidden: args.searchHidden } : {}),
     ...(args.showHeader !== undefined ? { showHeader: args.showHeader } : {}),
     ...(args.showFooter !== undefined ? { showFooter: args.showFooter } : {}),
@@ -2339,6 +2342,7 @@ export function upsertToolSchema(
       // A large model sets these with page.update (#1950): only a focused run's tool offers them.
       ...(focused
         ? {
+            nofollow: { type: 'boolean', description: NOFOLLOW_DESCRIPTION },
             searchHidden: { type: 'boolean', description: SEARCH_HIDDEN_DESCRIPTION },
             showHeader: { type: 'boolean', description: SHOW_HEADER_DESCRIPTION },
             showFooter: { type: 'boolean', description: SHOW_FOOTER_DESCRIPTION },

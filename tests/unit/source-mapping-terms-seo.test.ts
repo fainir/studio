@@ -320,6 +320,9 @@ describe('an entry’s search settings', () => {
     // Listed: the same as saying nothing.
     expect(map({ id: 1, title: 'A', hide: false }, { noindex: 'hide' }).seo).toBeUndefined();
     expect(map({ id: 1, title: 'A', hide: 'index' }, { noindex: 'hide' }).seo).toBeUndefined();
+    // Following its links, apart from listing it (#6158).
+    expect(map({ id: 1, title: 'A', f: 'nofollow' }, { nofollow: 'f' }).seo).toEqual({ nofollow: true });
+    expect(map({ id: 1, title: 'A', f: 'follow' }, { nofollow: 'f' }).seo).toBeUndefined();
     // Each is plain text as the record holds it (#5563): what looks like a tag or a character reference is kept.
     const plain = map(
       { id: 1, title: 'Why x <y> &amp; matters', ex: 'AT&amp;T <b>', st: '<br /> &lt;', d: 'Use <p> &#8211; paragraphs' },
@@ -344,6 +347,7 @@ describe('an entry’s search settings', () => {
       /record 1’s noindex at hide is not true or false/
     );
     expect(() => map({ id: 1, title: 'A', hide: { index: true } }, { noindex: 'hide' })).toThrow(/is not true or false/);
+    expect(() => map({ id: 1, title: 'A', f: 'sometimes' }, { nofollow: 'f' })).toThrow(/record 1’s nofollow at f is not true or false/);
   });
 
   it('takes a converter’s, saying nothing where it says nothing', () => {
@@ -362,6 +366,11 @@ describe('an entry’s search settings', () => {
     expect(recordProblem({ externalId: '1', title: 'A', seo: { title: 'x'.repeat(121) } })).toMatch(/search title or description too long/);
     expect(recordProblem({ externalId: '1', title: 'A', seo: { canonical: '/beans/' } })).toMatch(/canonical address/);
     expect(recordProblem({ externalId: '1', title: 'A', seo: { noindex: 'yes' } })).toMatch(/true or false/);
+    expect(shapeConverted({ externalId: '1', title: 'A', seo: { nofollow: false } }, {})).toEqual({ externalId: '1', title: 'A' });
+    expect(recordProblem({ externalId: '1', title: 'A', seo: { nofollow: true } })).toBeNull();
+    expect(recordProblem({ externalId: '1', title: 'A', seo: { nofollow: 'yes' } })).toMatch(
+      /follow its links in a way that is not true or false/
+    );
     expect(recordProblem({ externalId: '1', title: 'A', seo: { robots: 'noindex' } })).toMatch(/search setting no entry has/);
   });
 });

@@ -264,8 +264,8 @@ export function PageSearchFields({
             label="Hide from site search"
             info={
               draft
-                ? 'Once published, hides the page from this site’s own search. Search engines follow the setting above.'
-                : 'Hides the page from this site’s own search. Search engines follow the setting above.'
+                ? 'Once published, hides the page from this site’s own search. Whether search engines list it is Hide from search engines.'
+                : 'Hides the page from this site’s own search. Whether search engines list it is Hide from search engines.'
             }
           />
           <CanonicalUrlField
