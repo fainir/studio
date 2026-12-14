@@ -333,5 +333,28 @@ describe('a custom field a post keeps more than once (#6204)', () => {
       const keep = applyOperations(state, planOperations(selectPlan(ticked, 'update', new Set([print])), new Map())).state;
       expect(slots(entryOf(keep, 'The Print Room').values.viewingSlot)).toEqual(SLOTS);
     });
+
+    it('keeps the values here when the export holds one no field can be read from, read again or not', async () => {
+      const state = await imported();
+      const serialized = meta('viewing_slot', 'a:1:{i:0;s:9:"Tue 09:30";}');
+      const dir = mkdtempSync(join(scratch, 'held-'));
+      const items = [
+        entry(1, 'The Print Room', 'the-print-room', serialized),
+        entry(2, 'The Loft', 'the-loft', meta('viewing_slot', 'Wed 12:00'))
+      ];
+      const first = await readWordPress(wxr(items), {}, undefined, undefined, false, ['rental'], undefined, {
+        keep: join(dir, 'site.bin')
+      });
+      const again = await readWordPress(wxr(items), {}, undefined, undefined, false, ['rental'], undefined, {
+        from: { file: join(dir, 'site.bin'), ...first.kept! }
+      });
+      for (const source of [first, again]) {
+        expect(source.posts[0].heldFields).toEqual(['viewing_slot']);
+        const plan = planPostImport(state, source, '2026-12-14', { customFields: ['viewing_slot'] });
+        expect(postImportPreview('r', plan).posts.find((p) => p.title === 'The Print Room')!.differs).toBeUndefined();
+        const after = applyOperations(state, planOperations(selectPlan(plan, 'update'), new Map())).state;
+        expect(slots(entryOf(after, 'The Print Room').values.viewingSlot)).toEqual(SLOTS);
+      }
+    });
   });
 });

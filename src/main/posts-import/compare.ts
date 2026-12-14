@@ -114,6 +114,8 @@ function valueShown(v: unknown, f: { schema?: CollectionFieldSchema }, linkSaid:
             ).text
         )
         .filter(Boolean)
+        // Each row quoted when one holds a comma, so rows that differ never read the same.
+        .map((r, _, all) => (all.some((x) => x.includes(',')) ? `“${r}”` : r))
         .join(', ')
     };
   }

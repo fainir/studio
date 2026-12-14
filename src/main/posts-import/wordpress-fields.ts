@@ -153,11 +153,21 @@ const fieldKey = (key: string) => META_KEY.test(key) && !PLUGIN_KEYS.test(key) &
  */
 export function keptFieldMeta(meta: PostMeta, acf: ReadonlyMap<string, AcfField>, rows?: MetaRows): [string, string][] {
   const kept: [string, string][] = [];
-  for (const [key, f] of Object.entries(customFieldsOf(meta, acf, rows) ?? {})) {
+  const read = customFieldsOf(meta, acf, rows);
+  for (const [key, f] of Object.entries(read ?? {})) {
     for (const value of rows?.get(key) ?? [meta.get(key)!]) kept.push([key, value]);
     if (f.acf) kept.push([`_${key}`, meta.get(`_${key}`)!]);
   }
+  // A key it left unread, as a stand-in that reads as unread again and as nothing else (#6307).
+  for (const key of heldFieldKeys(meta, rows, read)) kept.push([key, '{}']);
   return kept;
+}
+
+/** Keys that could be fields holding what customFieldsOf left unread (#6307): an update keeps the value here. */
+export function heldFieldKeys(meta: PostMeta, rows: MetaRows | undefined, read: SourceFields | undefined): string[] {
+  return [...meta].flatMap(([key, raw]) =>
+    fieldKey(key) && !(read && Object.hasOwn(read, key)) && (rows?.get(key) ?? [raw]).some((v) => v.trim()) ? [key] : []
+  );
 }
 
 /** A string as PHP's `serialize()` writes it: its length in bytes. */
