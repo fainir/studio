@@ -404,7 +404,9 @@ export async function checkLock(session: LockHost, claimed = !!session.fence?.cl
   if (!seen || l!.token !== session.lockToken) {
     // A different project put where this one was (#6368) is not this project's lock taken or removed: unlocking it
     // would edit the other project, and reading it would make it this one.
-    const other = await otherProjectIn(session.dir, session.state.manifest.projectId);
+    // (An opening that lost its lock before reading the project has no ID to compare.)
+    const mine = (session.state as ProjectState | undefined)?.manifest.projectId;
+    const other = mine ? await otherProjectIn(session.dir, mine) : null;
     if (session.lockState !== 'held') return 'unknown';
     if (other) {
       noteReplaced(session, other.name);
