@@ -1208,7 +1208,10 @@ describe('headings as the generated site renders them', () => {
     expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MULTIPLE_H1']);
     (s.pages[home].nodes[inst.id] as InstanceNode).overrides = { wrap: { phone: { hidden: true } } };
     // A hand-edited variant axis left empty is read past.
-    hero.variantAxes = { look: null, tone: { label: 'Tone', options: { a: null } } } as never;
+    hero.variantAxes = {
+      look: null,
+      tone: { label: 'Tone', default: 'b', options: { a: null, b: { label: 'B', styles: { root: { wide: { hidden: false } } } } } }
+    } as never;
     expect(() => own(s, home)).not.toThrow();
     delete hero.variantAxes;
 

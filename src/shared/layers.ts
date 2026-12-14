@@ -319,8 +319,8 @@ function placedStyles(def: ComponentDefinition, n: InstanceNode, nodeId: string)
   const chosen = selectedVariantStyles(def, n.variants, nodeId);
   const options: Layer[] = chosen.map((styles) => {
     // An option's "show" undoes a hide from the design or from any option of an earlier axis.
-    const at = axes.findIndex(([, a]) => Object.values(a.options).some((o) => o.styles?.[nodeId] === styles));
-    const earlier = axes.slice(0, Math.max(0, at)).flatMap(([, a]) => Object.values(a.options).map((o) => o.styles?.[nodeId]));
+    const at = axes.findIndex(([, a]) => Object.values(a?.options ?? {}).some((o) => o?.styles?.[nodeId] === styles));
+    const earlier = axes.slice(0, Math.max(0, at)).flatMap(([, a]) => Object.values(a?.options ?? {}).map((o) => o?.styles?.[nodeId]));
     return { styles, tier: 1, weaker: present([design, ...earlier]), partId: null };
   });
   const isRoot = nodeId === def.tree?.rootIds[0];
