@@ -132,13 +132,15 @@ const NAME = /[a-z][a-z0-9_-]*/y;
  * `<!--->`. The next `--!>` is found once for every place before it, so reading a text through stays linear.
  */
 function commentEnds(text: string): (start: number) => number {
+  // The next of each at or past the last place asked about (-1: none is), found again only once passed.
   let bang: number | null = null;
+  let dash: number | null = null;
   return (start) => {
     if (text.startsWith('>', start + 4)) return start + 5;
     if (text.startsWith('->', start + 4)) return start + 6;
     if (bang === null || (bang >= 0 && bang < start + 4)) bang = text.indexOf('--!>', start + 4);
-    const a = text.indexOf('-->', start + 4);
-    return bang >= 0 && (a < 0 || bang < a) ? bang + 4 : a < 0 ? -1 : a + 3;
+    if (dash === null || (dash >= 0 && dash < start + 4)) dash = text.indexOf('-->', start + 4);
+    return bang >= 0 && (dash < 0 || bang < dash) ? bang + 4 : dash < 0 ? -1 : dash + 3;
   };
 }
 
@@ -268,7 +270,7 @@ export function withoutListMessages(text: string): { text: string; damaged: bool
  * read as leniently as its layouts are, so each one they make a Posts section of is counted.
  */
 export function postListCount(text: string): number {
-  return (text.match(/<!--\s*wp:(?:core\/)?(?:query|latest-posts)(?=\s+(?:\{|\/?\s*-->)|\/?\s*-->)/g) ?? []).length;
+  return (text.match(/<!--\s*wp:(?:core\/)?(?:query|latest-posts)(?=\s+\{|\s*\/?-->|\s+\/\s*-->)/g) ?? []).length;
 }
 
 // ---------------------------------------------------------------------------

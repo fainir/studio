@@ -14,7 +14,7 @@ import { validateOperation, type EditOperation } from '@shared/ops';
 import { validateState } from '@pipeline/validate';
 import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
 import { knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
-import { gutenbergParts, parseBlocks, withoutListMessages, type Block } from '../../src/main/posts-import/gutenberg';
+import { gutenbergParts, parseBlocks, postListCount, withoutListMessages, type Block } from '../../src/main/posts-import/gutenberg';
 import { readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
 import { listedEntries } from '@shared/entry-feed';
 import { gzipSync } from 'node:zlib';
@@ -974,6 +974,9 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     const both = '<!--wp:latest-posts /-->\n<!-- wp:latest-posts {"selectedAuthor":2} /-->';
     const { plan, after } = commit(s, await read(wxr([STORIES(both), ...POSTS], [], TERMS), s));
     expect(sections(after, '/stories/').filter((x) => x.componentId === 'blog.posts')).toHaveLength(1);
+    // A slash against its name and spaced from the comment's end is no block's, as the layouts read it.
+    expect(postListCount('<!-- wp:latest-posts/ -->')).toBe(0);
+    expect(postListCount('<!-- wp:latest-posts / -->')).toBe(1);
     // Its settings' end spaced, as the layouts read it too.
     const spaced = both.replace('<!--wp:latest-posts /-->', '<!-- wp:latest-posts / -->');
     expect((await read(wxr([STORIES(spaced), ...POSTS], [], TERMS), s)).pages![0].notes).toContain(
@@ -1088,6 +1091,8 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     const t = performance.now();
     cut(`${'<!-- wp:query-no-results -->'.repeat(20_000)}${'<!-- /wp:query -->'.repeat(20_000)}`);
     cut(`${'<!-- wp:query {'.repeat(20_000)}<!-- wp:query-no-results -->${'} x'.repeat(20_000)}`);
+    cut(`${'<!--x--!>'.repeat(40_000)}${'x'.repeat(100_000)}-->${msg}`);
+    postListCount(`<!-- wp:query${' '.repeat(100_000)}x-->`);
     expect(performance.now() - t).toBeLessThan(2000);
   });
 });
