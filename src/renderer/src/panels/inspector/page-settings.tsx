@@ -14,6 +14,7 @@ import { useStore, applyOps, renamePage, setState } from '../../store';
 import { contentMode } from '../../lib/content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { useMenu, type MenuItem, Field, SwitchRow, DraftInput } from '../../components/ui';
+import { ltrText } from '../../lib/i18n';
 import { structuredSummary, StructuredDataFields } from '../../components/StructuredDataFields';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { setMode, openSiteStyles } from '../../lib/actions';
@@ -71,13 +72,8 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
   };
   const menu = useMenu();
   const controlId = useId();
-  const current = exact
-    ? parentId
-      ? state.pages[parentId].title
-      : 'Top level'
-    : parentId
-      ? `${state.pages[parentId].title}, at ${page.route}`
-      : `Top level, at ${page.route}`;
+  const place = parentId ? state.pages[parentId].title : 'Top level';
+  const current = exact ? place : `${place}, at ${page.route}`;
   // Each choice says the address the page would take there, or, refused, why it can't go there.
   // An address with folders of its own is where it is now, checked first; choosing its parent moves it straight inside.
   const items = (): MenuItem[] => [
@@ -87,7 +83,7 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
           {
             id: ':here',
             label: `${parentId ? state.pages[parentId].title : 'Top level'}, as it is`,
-            description: page.route,
+            description: ltrText(page.route),
             checked: true,
             onSelect: () => {}
           }
@@ -95,7 +91,7 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
     {
       id: ':top',
       label: 'Top level',
-      description: topErr ?? atTop,
+      description: topErr ?? ltrText(atTop),
       disabled: !!topErr,
       checked: exact && !parentId,
       onSelect: () => move('')
@@ -103,7 +99,7 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
     ...choices.map((c) => ({
       id: c.id,
       label: state.pages[c.id].title,
-      description: c.err ?? c.to,
+      description: c.err ?? ltrText(c.to),
       disabled: !!c.err,
       checked: exact && parentId === c.id,
       onSelect: () => move(c.id)
@@ -124,7 +120,14 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
         {...menu.triggerProps()}
         onClick={(e) => menu.openAt(e.currentTarget, items, `Move ${page.title} inside`)}
       >
-        {current}
+        {/* The address reads left to right inside the label, whichever way the editor does (#5925). */}
+        {exact ? (
+          place
+        ) : (
+          <>
+            {place}, at <bdi dir="ltr">{page.route}</bdi>
+          </>
+        )}
       </button>
       {menu.node}
     </Field>
@@ -213,7 +216,10 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
         title={page.title}
         kind={
           <>
-            {isHome ? 'Home page' : draft ? 'Draft page' : 'Page'} at <span className="insp-kind-route">{isHome ? '/' : page.route}</span>
+            {isHome ? 'Home page' : draft ? 'Draft page' : 'Page'} at{' '}
+            <span className="insp-kind-route" dir="ltr">
+              {isHome ? '/' : page.route}
+            </span>
           </>
         }
         icon={isHome ? <House /> : <FileText />}

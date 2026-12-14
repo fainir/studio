@@ -50,20 +50,30 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
   const handle = useRef<DraftHandle | null>(null);
   const folder = routeFolder(page.route);
   // Inside another page, the field says where a name typed alone puts it (#3096).
-  const note = [
-    addressNote(wasPublishedFor(state, page.route, page.id), pagesWithin(state.pages, page.id).length),
-    folder ? `A name alone stays inside ${folder}` : ''
-  ]
-    .filter(Boolean)
-    .join('. ');
-  const hint = isHome ? 'The home page is always at /' : (lockedBecause ?? (note || undefined));
+  const said = addressNote(wasPublishedFor(state, page.route, page.id), pagesWithin(state.pages, page.id).length);
+  // The folder reads left to right inside the sentence, whichever way the editor does (#5925).
+  const note =
+    said || folder ? (
+      <>
+        {said}
+        {said && folder ? '. ' : ''}
+        {folder && (
+          <>
+            A name alone stays inside <bdi dir="ltr">{folder}</bdi>
+          </>
+        )}
+      </>
+    ) : undefined;
+  const hint = isHome ? 'The home page is always at /' : (lockedBecause ?? note);
   return (
     <Field
       label="Address"
       error={
         isHome || lockedBecause || !error ? null : (
           <span role="alert">
-            {error}{' '}
+            {/* A reason may start with an address ("/2027/ is the address of…"): isolated, it reads from its own first
+                word, not the editor's way (#5925). */}
+            <bdi>{error}</bdi>{' '}
             <span className="field-saved">
               Not saved: <bdi dir="ltr">{page.route}</bdi> is still saved.
             </span>{' '}

@@ -1279,11 +1279,14 @@
     line-height: 1.45;
     text-wrap: pretty;
   }
+  /* An address (or a #section) reads left to right whichever way the editor does (#5925). */
   .page-dialog-address {
     font-family: var(--mono);
     font-size: 12px;
     color: var(--text);
     overflow-wrap: anywhere;
+    direction: ltr;
+    unicode-bidi: isolate;
   }
   .page-dialog-address[data-old] {
     color: var(--text-2);

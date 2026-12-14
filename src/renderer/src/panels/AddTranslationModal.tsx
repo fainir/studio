@@ -164,8 +164,15 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
         </Field>
         <Field
           label="Address"
-          error={routeProblem}
-          hint={!routeProblem && address && normalizeRoute(address) !== address ? `Saved as ${normalizeRoute(address)}` : undefined}
+          // A reason may start with an address: isolated, it reads from its own first word, not the editor's way (#5925).
+          error={routeProblem && <bdi>{routeProblem}</bdi>}
+          hint={
+            !routeProblem && address && normalizeRoute(address) !== address ? (
+              <>
+                Saved as <bdi dir="ltr">{normalizeRoute(address)}</bdi>
+              </>
+            ) : undefined
+          }
         >
           <input
             className="input"

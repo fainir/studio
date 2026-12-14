@@ -226,6 +226,10 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     // The editor around it stays mirrored; the address alone runs left to right.
     expect(await page.evaluate(() => getComputedStyle(document.body).direction)).toBe('rtl');
     expect(await field.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    // The folder a name typed alone stays in, inside the hint's words.
+    const folder = page.locator('bdi', { hasText: '/2027/submissions/' });
+    await expect.poll(() => folder.count()).toBe(1);
+    expect(await folder.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
     await field.fill('/2027/submissions/writers/');
     expect(await field.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
     await field.press('Tab');
