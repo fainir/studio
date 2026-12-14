@@ -70,7 +70,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   const urls: WordpressMigrationUrl[] = [];
   const seen = new Set<string>();
   const url = (row: WordpressMigrationUrl) => {
-    const k = `${row.kind}\n${lower(row.from)}`;
+    // Each spelling the old site had is a row of its own: an exact-match host answers each apart.
+    const k = `${row.kind}\n${row.from.toLowerCase()}`;
     if (seen.has(k)) return;
     seen.add(k);
     // A reason the review gives in full (one naming a long address) is clipped: the record is never why an import fails.

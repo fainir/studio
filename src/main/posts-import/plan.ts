@@ -2787,7 +2787,7 @@ export function planPostImport(
         return null;
       }
       // Another author's archive in the collection's own author folder (#4339): theirs, whatever a redirect there says.
-      const shelf = authorsOn ? authorArchiveTail(route, from) : null;
+      const shelf = authorsOn ? authorArchiveTail(route, lower(from)) : null;
       const owner = shelf?.page === 1 ? slugHolders.find((a) => a.id !== author && lower(a.slug) === shelf.slug) : undefined;
       if (owner) return lose(`it is the address of ${owner.name}’s archive`);
       // The collection's own index, which the import makes there or which is there already.
