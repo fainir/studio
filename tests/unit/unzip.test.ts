@@ -631,7 +631,9 @@ describe('unpacking a project into a new folder', () => {
       if (String(to) === join(parent, 'cafe')) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
       return rename(from, to);
     });
-    await expect(unpackProject(zip, await project(zip), parent, 'cafe', { beforePublish: prepare })).rejects.toMatchObject({ code: 'ENOSPC' });
+    await expect(unpackProject(zip, await project(zip), parent, 'cafe', { beforePublish: prepare })).rejects.toMatchObject({
+      code: 'ENOSPC'
+    });
     full.mockRestore();
     expect(undone).toEqual([join(parent, 'cafe')]);
     expect(readdirSync(parent)).toEqual([]);
