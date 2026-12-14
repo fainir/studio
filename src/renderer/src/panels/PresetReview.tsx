@@ -500,7 +500,7 @@ export function PlanReview({
     const value = darkChanges(c) ? <Becomes before={<Swatch v={d.before} />} after={<Swatch v={d.after} />} /> : null;
     if (why !== undefined)
       return (
-        <span className="ps-missing" title={why}>
+        <span className="ps-missing">
           {value ?? (
             <span className="ps-kept">
               <Swatch v={d.after} />

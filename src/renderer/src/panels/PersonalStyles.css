@@ -207,7 +207,8 @@
   }
   .ps-left-list {
     gap: 4px;
-    padding: 0 0 0 20px;
+    padding: 0;
+    padding-inline-start: 20px;
   }
   .ps-left[open] > .disclosure-trigger {
     margin-bottom: 2px;
@@ -225,7 +226,8 @@
   }
   .ps-colors th,
   .ps-colors td {
-    padding: 3px 16px 3px 0;
+    padding-block: 3px;
+    padding-inline: 0 16px;
     text-align: start;
     vertical-align: middle;
     font-weight: 400;
@@ -296,7 +298,7 @@
   }
   .ps-exact .ps-list {
     gap: 8px;
-    padding-left: 20px;
+    padding-inline-start: 20px;
   }
   .ps-exact .ps-row {
     grid-template-columns: minmax(0, calc(12rem - 20px)) minmax(0, 1fr);
