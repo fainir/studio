@@ -127,6 +127,7 @@ import { OriginControl } from './OriginControl';
 import { TransitionControl } from './TransitionControl';
 import { GridAreaControl, GridAreasControl, describeGridAreas } from './GridAreasControl';
 import { GridTracksControl } from './GridTracksControl';
+import { GridDiagram, areaPlace as areaPlaceWords, areasOf, coverPlace, diagramColumns, diagramRows, type GridCover } from './GridDiagram';
 import { framedKey, framedRatio, getState, queryKey, selectedRatio, setState, useOverlay, useStore } from '../store';
 import { usePanelHidden } from '../lib/hideable';
 import { carriedStyleToken } from '../lib/component-contract';
@@ -161,7 +162,7 @@ import {
 } from '../lib/measured-default';
 import { HoverPresetField, type HoverPresetsAt } from './HoverPresets';
 import { isSpacingRow, showSpacingHint } from '../lib/spacing-hint';
-import { styleRowGroups, withChildProps } from '../lib/grid-child';
+import { GRID_CHILD_PROPS, styleRowGroups, withChildProps, type GridAround } from '../lib/grid-child';
 
 // The chip field is built on CodeMirror, whose code loads the first time a value reading a site style shows, so opening
 // the Inspector (or a test rendering these controls outside a browser) never evaluates it. Until then the value stands
@@ -327,11 +328,20 @@ const linkOf = (def: StylePropDef, v: StyleValue | undefined): StyleValue | unde
 /** Whether a value is a Site styles link, however it was saved. */
 export const isStyleLink = (def: StylePropDef, v: StyleValue | undefined) => isToken(linkOf(def, v));
 /** A unit as the panel writes it after a number: degrees as °, scale as ×. */
+/** The screens each size is, in words, for what a change made at that size sets. */
+type ScreenSizeKey = 'phone' | 'tablet' | 'desktop' | 'wide';
+const SIZE_WORDS: Partial<Record<ScreenSizeKey, string>> = {
+  phone: 'phones',
+  tablet: 'tablets',
+  desktop: 'desktops',
+  wide: 'wide screens'
+};
+
 /** Column sizes where none are set: the equal columns Columns makes, as tracks. */
 function columnsFallback(columns: StyleValue | undefined): { text: string; from: string } | undefined {
   const n = typeof columns === 'number' || typeof columns === 'string' ? Number(columns) : NaN;
   return Number.isInteger(n) && n >= 1 && n <= 12
-    ? { text: Array(n).fill('1fr').join(' '), from: 'the equal columns Columns makes' }
+    ? { text: Array(n).fill('1fr').join(' '), from: n === 1 ? 'one column, from Columns' : `${n} equal columns, from Columns` }
     : undefined;
 }
 
@@ -699,6 +709,7 @@ export function StyleControls({
   wideColumns,
   gridChild,
   gridAreas,
+  gridParent,
   orderedChild,
   layers,
   layerInfo,
@@ -775,6 +786,8 @@ export function StyleControls({
   gridChild?: boolean;
   /** With `gridChild`: the named areas of the grid around it, which Grid area offers (see `gridAreasAround`). */
   gridAreas?: string[];
+  /** With `gridChild`: the grid around it at each size, drawn at the head of its placement (see `gridAround`). */
+  gridParent?: GridAround | null;
   /** The element sits directly in a grid or stack at the edited size: Order is offered (see `isOrderedChild`). */
   orderedChild?: boolean;
   /**
@@ -1052,6 +1065,173 @@ export function StyleControls({
   // tagged with the revision, width and palette it was taken at, so one taken before a change (an override since reset)
   // is never read as after. A page still drawing an earlier revision is asked again a moment later, a few times; until
   // it shows this one, nothing it answers counts.
+  // The selected box's layout as the page measures it at the previewed size, when these are its own styles: a grid's
+  // columns and rows, and a grid item's grid and the cells it covers, for the grid diagrams (#5940).
+  const spacingReport = useOverlay((o) => o.spacing);
+  // The area pointed at or focused in a grid item's placement map, whose consequence the line under it says.
+  const [placeAim, setPlaceAim] = useState<string | null>(null);
+  const layoutNow =
+    measured &&
+    traceSelection &&
+    spacingReport &&
+    spacingReport.desc.node === traceSelection.nodeId &&
+    !spacingReport.desc.part &&
+    spacingReport.desc.slot === undefined
+      ? spacingReport.layout
+      : null;
+  /**
+   * A grid's own map: its columns and rows as the page lays them out at the previewed size, where that is the size
+   * being edited (or All sizes) and the page lays out as many columns as `text` gives, or as-many-as-fit ones;
+   * otherwise its columns in proportion to their sizes.
+   */
+  const gridMap = (text: StyleValue | undefined) => {
+    const parsed = diagramColumns(text);
+    const fit = typeof text === 'string' && /auto-fi(t|ll)/i.test(text);
+    const fits =
+      layoutNow?.kind === 'grid' &&
+      !state &&
+      (scope === 'base' || scope === preview) &&
+      layoutNow.cols.length > 0 &&
+      (fit || layoutNow.cols.length === parsed.length);
+    return {
+      columns: fits ? layoutNow.cols.map((w) => Math.max(w, 1)) : parsed,
+      rowSizes: fits ? layoutNow.rows : undefined,
+      hint: fits
+    };
+  };
+  /**
+   * The head of a grid item's placement: its grid, drawn small at the size being edited (the previewed one under All
+   * sizes), with the cells the item covers outlined and the grid's areas to place it in, and the grid's name to select
+   * it by. `shownUnder` reads what shows through at the edited size.
+   */
+  const placement = (shownUnder: (prop: string) => StyleValue | undefined) => {
+    if (!gridParent) return null;
+    // All sizes is drawn at the previewed size, but never a phone's, whose own layout All sizes' areas do not reach.
+    const mapSize: typeof preview = scope === 'base' || range ? (preview === 'phone' ? 'desktop' : preview) : (scope as typeof preview);
+    const shape = gridParent.sizes[mapSize];
+    // The page's own layout is only this map's when it is the size the preview shows.
+    const cell = mapSize === preview ? layoutNow?.cell : undefined;
+    const areas = areasOf(shape?.gridTemplateAreas);
+    const columns = cell
+      ? cell.cols.map(([, size]) => Math.max(size, 1))
+      : diagramColumns(shape?.gridTemplate ?? columnsFallback(shape?.columns as StyleValue | undefined)?.text, shape?.columns);
+    // The item's placement as it is at the drawn size: its own at the edited size, or under All sizes the narrowest
+    // rule that reaches that size, its own before its design's.
+    const read = (prop: string) => {
+      let v: StyleValue | undefined;
+      if (scope === mapSize) v = own[prop] ?? shownUnder(prop);
+      else
+        for (const sc of [...responsiveScopesAt(mapSize)].reverse()) {
+          v = styles?.[sc]?.[prop] ?? inherited?.[sc]?.[prop];
+          if (v !== undefined) break;
+        }
+      return typeof v === 'string' || typeof v === 'number' ? String(v) : undefined;
+    };
+    const area = read('gridArea');
+    const named = area && area !== 'auto' ? areas.find((a) => a.name === area) : undefined;
+    const start = Number(read('columnStart'));
+    const span = read('columnSpan');
+    const rows = diagramRows(shape?.gridTemplateRows, areas, cell?.rows.length ?? 0);
+    const rect: GridCover | null = named
+      ? { col: [named.columnStart, named.columnEnd - named.columnStart + 1], row: [named.rowStart, named.rowEnd - named.rowStart + 1] }
+      : null;
+    // Unmeasured, a start line and span say its columns, but not its row, which page order gives: no row is drawn.
+    // Full width runs from the first line to the last, whatever start is set beside it.
+    const startAt = span === 'full' ? 1 : Number.isInteger(start) && start >= 1 ? start : null;
+    const colsOnly: [number, number] | null =
+      startAt === null ? null : [startAt, span === 'full' ? Math.max(1, columns.length - startAt + 1) : Math.max(1, Number(span) || 1)];
+    const cover: GridCover | null = cell ? { col: cell.col, row: cell.row } : rect;
+    const where = cover ? coverPlace(cover) : null;
+    const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+    const span2 = (a: number, n: number) => (n === 1 ? `Column ${a}` : `Columns ${a} to ${a + n - 1}`);
+    // A start or span set alongside an area still moves its edges, which the page shows.
+    const moved =
+      !!rect &&
+      !!cell &&
+      (rect.col[0] !== cell.col[0] || rect.col[1] !== cell.col[1] || rect.row[0] !== cell.row[0] || rect.row[1] !== cell.row[1]);
+    const resting =
+      !shape || shape.layout !== 'grid'
+        ? `Not a grid on ${SCOPE_LABEL[mapSize]}`
+        : named
+          ? moved
+            ? `In ${named.name}, moved to ${lower(where!)} by its start or span`
+            : `In ${named.name}: ${lower(where ?? areaPlaceWords(named))}`
+          : area && area !== 'auto' && areas.length
+            ? `${area} is not an area of this grid at this size${where ? `. ${where}` : ''}`
+            : where
+              ? `${where}${startAt !== null ? '' : ', in page order'}`
+              : colsOnly
+                ? `${span2(colsOnly[0], colsOnly[1])}, in the row page order gives it`
+                : 'In page order';
+    // What pressing the area pointed at or focused will do, said before it is done.
+    const aimed = placeAim && areas.some((a) => a.name === placeAim) ? placeAim : null;
+    const others = aimed ? (gridParent.occupants[mapSize]?.[aimed] ?? []) : [];
+    const listed = others.length <= 2 ? others.join(' and ') : `${others.slice(0, -1).join(', ')} and ${others.at(-1)}`;
+    const backTo = own.gridArea !== undefined ? shownUnder('gridArea') : undefined;
+    // Pressing the chosen area takes back only a rule of the size being edited: its own, or under the size it is drawn
+    // at, Auto set here. Where a narrower size's own rule places it, pressing sets this size's to the same.
+    const mine = own.gridArea === aimed;
+    const how = !aimed
+      ? resting
+      : aimed === named?.name && mine
+        ? `Press again to take it out of ${aimed}${typeof backTo === 'string' && backTo !== 'auto' ? `, back to ${backTo}` : ''}`
+        : aimed === named?.name && scope === mapSize
+          ? `Press again to set it back to Auto here`
+          : aimed === named?.name
+            ? `${SCOPE_LABEL[mapSize]} places it in ${aimed} by a rule of its own. Pressing sets ${scopeLabel(scope)} to ${aimed} too`
+            : others.length
+              ? `${aimed} already holds ${listed}: ${others.length === 1 ? 'both' : 'all'} would share it`
+              : `Place it in ${aimed}`;
+    const title = gridParent.name;
+    // Pressing the chosen area again takes it back: to the value under it where this size has its own, else Auto.
+    const choose = (name: string) =>
+      own.gridArea === name
+        ? onSet('gridArea', null)
+        : name === named?.name && scope === mapSize
+          ? onSet('gridArea', 'auto')
+          : onSet('gridArea', name);
+    return (
+      <div className="grid-place" data-grid-place key="grid-place">
+        <div className="grid-place-head">
+          <span className="grid-place-title">
+            <span className="grid-place-in">In</span> <strong>{title}</strong>
+            <span className="grid-place-size">{SCOPE_LABEL[mapSize]}</span>
+          </span>
+          {gridParent.ref && (
+            <button
+              type="button"
+              className="btn sm ghost"
+              aria-label={`Select ${title}`}
+              onClick={() => setState({ selection: gridParent.ref })}
+            >
+              Select grid
+            </button>
+          )}
+        </div>
+        {shape?.layout === 'grid' && (
+          <>
+            {areas.length > 0 && <p className="grid-place-cue">Choose an area to place it there.</p>}
+            <GridDiagram
+              label={`${title} map`}
+              columns={columns}
+              rows={rows}
+              rowSizes={cell?.rows.map(([, size]) => size)}
+              areas={areas}
+              active={named?.name ?? null}
+              cover={cover}
+              areaAction="assign"
+              onArea={choose}
+              onAim={setPlaceAim}
+              hint={cell ? 'parent' : false}
+            />
+          </>
+        )}
+        <p className={`grid-place-where${aimed ? ' is-aim' : ''}`} aria-live="polite">
+          {how}
+        </p>
+      </div>
+    );
+  };
   const scheme = useCanvasScheme();
   const measureAt =
     measureDefaults && traceSelection && !state && !range && (scope === 'base' || scope === preview)
@@ -1450,7 +1630,9 @@ export function StyleControls({
             ? ' to Visible'
             : ` to ${defaultLabel.charAt(0).toLowerCase()}${defaultLabel.slice(1)}${rowMeasured ? ` (${scope === 'base' ? `${rowMeasured.text} on ${SCOPE_LABEL[preview]}` : rowMeasured.text})` : ''}`;
     const resetName = `Reset ${label}${inState}${scope === 'base' ? '' : ` on ${sizeName(scope)}`}${resetTo}`;
-    return (
+    // A grid item's placement rows are led by its grid, drawn small, with the cells it covers (#5940).
+    const lead = p.id === GRID_CHILD_PROPS[0] && gridChild && gridParent && !state ? placement(shownUnder) : null;
+    const rowEl = (
       <div
         className={`style-row${changed ? ' set' : ''}${side ? ' is-side' : ''}${cell ? ` is-inset inset-${p.id}` : ''}`}
         key={p.id}
@@ -1516,6 +1698,17 @@ export function StyleControls({
               label={label}
               value={value}
               under={under}
+              // The map draws the columns and rows the same size shows, beside the areas: as the page lays them out
+              // where it measures that many, else in proportion to their sizes.
+              {...gridMap(own.gridTemplate ?? shownUnder('gridTemplate') ?? columnsFallback(own.columns ?? shownUnder('columns'))?.text)}
+              rows={own.gridTemplateRows ?? shownUnder('gridTemplateRows')}
+              // On a phone with none of its own, areas set for all sizes are kept off it: say so rather than "No areas".
+              emptyNote={
+                scope === 'phone' &&
+                (areasOf(styles?.base?.gridTemplateAreas).length > 0 || areasOf(inherited?.base?.gridTemplateAreas).length > 0)
+                  ? 'The areas in All sizes apply on tablets and up. Add an area to give phones a layout of their own.'
+                  : undefined
+              }
               // In a container width, a rule taken away lets every screen size's areas back into that width.
               clears={under === undefined && !range}
               describedBy={lines.length ? sourceId : undefined}
@@ -1530,6 +1723,8 @@ export function StyleControls({
               value={value}
               under={under}
               fallback={p.id === 'gridTemplate' ? columnsFallback(own.columns ?? shownUnder('columns')) : undefined}
+              measuredShares={p.id === 'gridTemplate' ? gridMap(value ?? under).columns : undefined}
+              sizeWords={SIZE_WORDS[scope as ScreenSizeKey]}
               options={p.options}
               // In a container width, a rule taken away lets every screen size's tracks back into that width.
               clears={under === undefined && !range}
@@ -1728,6 +1923,14 @@ export function StyleControls({
         )}
         {p.kind === 'focus' && focusEditor(p, label, value, under)}
       </div>
+    );
+    return lead ? (
+      <Fragment key={p.id}>
+        {lead}
+        {rowEl}
+      </Fragment>
+    ) : (
+      rowEl
     );
   };
 

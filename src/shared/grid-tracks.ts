@@ -170,3 +170,20 @@ export function stepTrackSize(raw: string, direction: 1 | -1, big = false): stri
   const next = stepped >= floor ? stepped : Math.min(n, floor);
   return `${next}${unit}`;
 }
+
+/**
+ * Each track's share of the grid's width, for drawing the tracks in proportion (#5940): an fr share is its number, a
+ * minmax() that grows to one its maximum's. A length or keyword has no share without the grid's width, so it is drawn
+ * at the mean of the shares there are (1 where there are none), which keeps it legible rather than exact.
+ */
+export function trackShares(list: TrackList): number[] {
+  const share = (t: GridTrack): number | null => {
+    const raw = t.kind === 'size' ? t.size : t.max;
+    const b = trackBreadth(raw);
+    return b?.kind === 'fr' && b.fr ? b.fr : null;
+  };
+  const shares = list.tracks.map(share);
+  const known = shares.filter((n): n is number => n !== null);
+  const mean = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 1;
+  return shares.map((n) => n ?? mean);
+}

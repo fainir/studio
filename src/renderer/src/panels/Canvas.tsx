@@ -241,6 +241,7 @@ import { clickPickPanel } from '../lib/right-rail';
 import { takeHeadingEdits } from '../lib/first-heading';
 import { SpacingHandles } from './SpacingHandles';
 import { SpacingHints } from './SpacingHints';
+import { GridHints } from './GridHints';
 import { QuickInsert } from './QuickInsert';
 import { addPoints, offeredAt, pointLabel, resolvePoint, type AddPoint, type QuickItem } from '../lib/inline-insert';
 import { placeAdds, underHeader, type AddBox } from '../lib/add-place';
@@ -5997,6 +5998,10 @@ export function Canvas() {
                   viewport={viewport}
                   studio={studioView?.definitionId ?? null}
                 />
+              )}
+              {/* The grid area the Inspector points at (#5940): in the selected grid, or the grid around the selected item. */}
+              {selBoxes.length > 0 && spaceFor && !reorder && !dragging && spacing?.layout && (
+                <GridHints spacing={spacing} toBox={toBox} clipNow={hintClip} />
               )}
               {spaceShown && (
                 <SpacingHandles

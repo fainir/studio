@@ -577,12 +577,38 @@ function placeTracks(sizes, gap, start, end, packed, reverse) {
     return [from, size];
   });
 }
-/** A grid item's placement value as computed: a line number, `span N`, or nothing either says (auto, an area's name). */
+/**
+ * A grid item's placement value as computed: a line number, `span N`, a name (`named`: an area's, or a line's an area
+ * gives, such as `aside-start`), or nothing either says (auto).
+ */
 function placeValue(v) {
   const t = String(v).trim();
   const span = /^span (\d+)$/.exec(t);
   if (span) return { span: Number(span[1]) };
-  return /^-?\d+$/.test(t) ? { line: Number(t) } : {};
+  if (/^-?\d+$/.test(t)) return { line: Number(t) };
+  // An area's line, `lead` or `lead-start`; `raw` keeps the whole name for an area whose name ends in -start or -end.
+  return t && t !== 'auto' ? { named: t.replace(/-(start|end)$/, ''), raw: t } : {};
+}
+/**
+ * Each named area's first and last track along one axis (`rows` false: columns), from a grid's computed
+ * grid-template-areas (`"lead lead aside" "body quote aside"`), counted from 1. Empty for none.
+ */
+function areaSpans(text, rows) {
+  const out = new Map();
+  const lines = String(text).match(/"[^"]*"/g) ?? [];
+  lines.forEach((line, r) =>
+    line
+      .slice(1, -1)
+      .trim()
+      .split(/\s+/)
+      .forEach((name, c) => {
+        if (!name || /^\.+$/.test(name)) return;
+        const at = rows ? r + 1 : c + 1;
+        const was = out.get(name);
+        out.set(name, was ? [Math.min(was[0], at), Math.max(was[1], at)] : [at, at]);
+      })
+  );
+  return out;
 }
 /**
  * The tracks an item covers along one axis, `[first, count]` with tracks counted from 1. Its own lines say where they
@@ -591,7 +617,7 @@ function placeValue(v) {
  * where both give one, as CSS takes it) is placed where its box sits: the one run of that many tracks that its box
  * fills exactly, or failing that the one run that holds its box. Null where none or several do.
  */
-function coveredTracks(tracks, lo, hi, startValue, endValue) {
+function coveredTracks(tracks, lo, hi, startValue, endValue, areas = new Map()) {
   const n = tracks.length;
   const s = placeValue(startValue);
   const e = placeValue(endValue);
@@ -612,6 +638,30 @@ function coveredTracks(tracks, lo, hi, startValue, endValue) {
     const { from, to } = run(first, count);
     return Math.abs(from - lo) <= 1 && Math.abs(to - hi) <= 1;
   };
+  // A named area's lines are where the grid's own areas put them (#5940), whatever size its box is; a line or span set
+  // beside it moves the edge it names. A name the grid's areas do not give is read from the box, as below.
+  const area = (p) => (p.raw && areas.has(p.raw) ? areas.get(p.raw) : p.named ? areas.get(p.named) : undefined);
+  const startLine = area(s) ? area(s)[0] : s.line > 0 ? s.line : null;
+  const areaLast = area(e) ? area(e)[1] : null;
+  if (area(s) && !e.named && !e.line && !e.span) return ok(startLine, 1);
+  if (area(s) || areaLast !== null) {
+    // An area's end line is after its last track; a start line at or past it is one track (coincident) or swapped.
+    if (startLine !== null && areaLast !== null)
+      return startLine <= areaLast
+        ? ok(startLine, areaLast - startLine + 1)
+        : startLine === areaLast + 1
+          ? ok(startLine, 1)
+          : ok(areaLast + 1, startLine - areaLast - 1);
+    if (startLine !== null && e.span) return ok(startLine, e.span);
+    // A line at or before the start: CSS swaps reversed lines and takes one track for coincident ones.
+    if (startLine !== null && e.line > 0)
+      return e.line > startLine
+        ? ok(startLine, e.line - startLine)
+        : e.line === startLine
+          ? ok(startLine, 1)
+          : ok(e.line, startLine - e.line);
+    if (s.span && areaLast !== null) return ok(areaLast - s.span + 1, s.span);
+  }
   if (s.line > 0 && e.span) return ok(s.line, e.span);
   if (s.line > 0 && e.line > 0) return ok(Math.min(s.line, e.line), Math.max(1, Math.abs(e.line - s.line)));
   // Full width's last line, counted from the end of the explicit grid, which implicit columns may follow: the tracks
@@ -622,9 +672,9 @@ function coveredTracks(tracks, lo, hi, startValue, endValue) {
     for (let count = 1; count < all; count++) if (fills(s.line, count)) return null;
     return ok(s.line, all);
   }
-  if (s.line > 0 && !e.line) return ok(s.line, 1);
+  if (s.line > 0 && !e.line && !e.named) return ok(s.line, 1);
   if (s.span && e.line > 0) return ok(e.line - s.span, s.span);
-  if (!s.line && !s.span && e.line > 0) return ok(e.line - 1, 1);
+  if (!s.line && !s.span && !s.named && e.line > 0) return ok(e.line - 1, 1);
   const runs = (count) => {
     const filled = [];
     const holds = [];
@@ -635,8 +685,9 @@ function coveredTracks(tracks, lo, hi, startValue, endValue) {
     }
     return filled.length === 1 ? filled[0] : holds.length === 1 ? holds[0] : null;
   };
-  // A span both ways, or a line counted from the end (Full width's): the span is the run its box fills.
-  const count = s.span ?? e.span ?? (s.line < 0 || e.line < 0 ? null : 1);
+  // A span both ways, or a line counted from the end (Full width's): the span is the run its box fills. A named area
+  // may cover any number of tracks (#5940): like a line from the end, the tracks its box covers say how many.
+  const count = s.span ?? e.span ?? (s.line < 0 || e.line < 0 || s.named || e.named ? null : 1);
   if (count !== null) {
     const first = runs(count);
     return first === null ? null : ok(first, count);
@@ -672,12 +723,13 @@ function gridCell(el, s, box, parent, ps) {
   const rowGap = usedGap(ps.rowGap, setHeight(parent) ? h : null);
   const rows = placeTracks(trackSizes(ps.gridTemplateRows, LAYOUT_ITEMS, true), rowGap, y, y + h, packed(ps.alignContent), false);
   if (!cols || !rows) return null;
-  const col = coveredTracks(cols, box.x, box.x + box.width, s.gridColumnStart, s.gridColumnEnd);
+  const col = coveredTracks(cols, box.x, box.x + box.width, s.gridColumnStart, s.gridColumnEnd, areaSpans(ps.gridTemplateAreas, false));
   // Empty rows at the end may be an auto-fit grid's collapsed ones, gutters and all: where its rows are ambiguous with
   // them, they are read without them. Rows a span would add are placed from the grid's own size and gap.
   let last = rows.length;
   while (last > 1 && rows[last - 1][1] === 0) last--;
-  const row = (rowsOf) => coveredTracks(rowsOf, box.y, box.y + box.height, s.gridRowStart, s.gridRowEnd);
+  const areaRows = areaSpans(ps.gridTemplateAreas, true);
+  const row = (rowsOf) => coveredTracks(rowsOf, box.y, box.y + box.height, s.gridRowStart, s.gridRowEnd, areaRows);
   const placed = row(rows) ?? (last < rows.length ? row(rows.slice(0, last)) : null);
   if (!col || !placed) return null;
   rows.length = Math.max(last, placed[0] + placed[1] - 1);

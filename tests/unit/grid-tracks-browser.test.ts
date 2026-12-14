@@ -388,7 +388,7 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
   it('shows the equal columns Columns makes, and saves sizes of its own on the first change', async () => {
     await open({ base: { layout: 'grid', columns: 3 } });
     expect(await columns().textContent()).toContain('3 columns');
-    expect(await columns().textContent()).toContain('Showing the equal columns Columns makes');
+    expect(await columns().textContent()).toContain('3 equal columns, from Columns.');
     await chip(/^Column 2:/).click();
     expect(await sets()).toEqual([]);
     await popover('Column 2').getByLabel('Size', { exact: true }).press('ArrowUp');

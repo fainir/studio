@@ -59,6 +59,7 @@ html > :not(head):not(body){max-width:300px;padding:7px}
 <div id="fit" data-so-ctx="page:p" data-so-node="fit"><i>a</i><i>b</i></div>
 <div id="span" data-so-ctx="page:p" data-so-node="span"><div style="display:contents"><i style="grid-column:span 2">a</i></div><i style="position:absolute">x</i><i>b</i><i>c</i></div>
 <div id="six"><i>a</i><div style="display:contents"><i data-so-ctx="page:p" data-so-node="wide" style="grid-column-end:span 4">w</i></div><i data-so-ctx="page:p" data-so-node="pinned" style="grid-column-start:3;grid-row:span 2/span 2">p</i></div>
+<div id="areas" style="display:grid;grid-template-columns:100px 100px 100px;grid-auto-rows:50px;grid-template-areas:'lead lead aside' 'body quote aside'"><i style="grid-area:lead">l</i><i data-so-ctx="page:p" data-so-node="inarea" style="display:block;grid-area:aside">a</i><i data-so-ctx="page:p" data-so-node="overarea" style="display:block;grid-area:body;height:130px">o</i><i data-so-ctx="page:p" data-so-node="movedarea" style="display:block;grid-area:aside;grid-column-start:2">m</i><i data-so-ctx="page:p" data-so-node="pastarea" style="display:block;grid-area:lead;grid-column-start:3">p</i><i data-so-ctx="page:p" data-so-node="backarea" style="display:block;grid-area:quote;grid-column-end:1">b</i></div>
 <div id="rtl3"><i>a</i><i data-so-ctx="page:p" data-so-node="rtlitem" style="grid-column-end:span 2">r</i></div>
 <div id="narrow"><i data-so-ctx="page:p" data-so-node="narrow" style="grid-column-end:span 3;justify-self:end;width:40px">n</i></div>
 <div id="scroll"><i style="grid-column-end:span 2">a</i><i data-so-ctx="page:p" data-so-node="scrolled" style="grid-column-end:span 2">b</i><i style="grid-column-end:span 2">c</i></div>
@@ -807,6 +808,21 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     // Its own start line, and two rows below the row the wide item fills.
     await send('track', { selected: sel('pinned'), hovered: null });
     expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [3, 1], row: [2, 2] });
+    // Placed by a named area two rows tall (#5940): its box says which tracks the area covers.
+    await send('track', { selected: sel('inarea'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [3, 1], row: [1, 2] });
+    // Taller than its one-row area, it still covers the area, not the rows its box runs into.
+    await send('track', { selected: sel('overarea'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [1, 1], row: [2, 1] });
+    // A start line set beside the area moves that edge alone.
+    await send('track', { selected: sel('movedarea'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [2, 2], row: [1, 2] });
+    // A start line on the area's end line is one track there, as CSS takes coincident lines.
+    await send('track', { selected: sel('pastarea'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [3, 1], row: [1, 1] });
+    // An end line before the area's start: CSS swaps the two lines.
+    await send('track', { selected: sel('backarea'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [1, 1], row: [2, 1] });
     // A grid laid out right to left counts its columns from the right.
     await send('track', { selected: sel('rtlitem'), hovered: null });
     const rtl = layoutOf((await lastReply('rects')).spacing.layout)!.cell!;

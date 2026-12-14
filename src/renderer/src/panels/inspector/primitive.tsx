@@ -12,7 +12,7 @@ import { contentLabel, refTo, forLabel, styleLabel } from '../../lib/edit-label'
 import { useStore, type PendingEdit, applyWith, setState, applyOps, commitOps, getState } from '../../store';
 import { layoutItems } from '../LayoutItems';
 import { Field, DraftInput, FieldHome } from '../../components/ui';
-import { gridAreasAround, isGridChild, isOrderedChild } from '../../lib/grid-child';
+import { gridAreasAround, gridAround, isGridChild, isOrderedChild } from '../../lib/grid-child';
 import { TagField } from '../TagField';
 import { ImageEditor, LinkEditor, IconPicker } from '../PropEditors';
 import { StyleControls } from '../StyleControls';
@@ -413,6 +413,7 @@ export function PrimitiveInspector({
             allowed={styleSetFor(node)}
             gridChild={isGridChild(state, selection, scope)}
             gridAreas={gridAreasAround(state, selection, scope)}
+            gridParent={gridAround(state, selection)}
             orderedChild={isOrderedChild(state, selection, scope)}
             measured
             grouped={inGroupAt(state, owner, node.id)}

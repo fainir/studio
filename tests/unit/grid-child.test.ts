@@ -11,6 +11,7 @@ import {
   GRID_CHILD_PROPS,
   designGridRef,
   gridAreasAround,
+  gridAround,
   isGridChild,
   isOrderedChild,
   styleRowGroups,
@@ -63,7 +64,40 @@ function site() {
   };
 }
 
+describe('the grid around an item, for its placement map (#5940)', () => {
+  it('names the grid, gives its shape at each size and says which of its other items each area holds', () => {
+    const s = site();
+    const grid = s.insert({ parentId: null, primitive: 'grid' });
+    const lead = s.insert({ parentId: grid, primitive: 'heading', text: 'Rooms that work' });
+    const aside = s.insert({ parentId: grid, primitive: 'paragraph', text: 'Visits' });
+    s.style(grid, 'gridTemplate', '2fr 1fr');
+    s.style(grid, 'gridTemplateAreas', '"lead aside"');
+    s.style(lead, 'gridArea', 'lead');
+    s.style(aside, 'gridArea', 'aside');
+    const around = gridAround(s.state, s.ref(aside))!;
+    expect(around.ref).toEqual(s.ref(grid));
+    expect(around.sizes.desktop).toMatchObject({ layout: 'grid', gridTemplate: '2fr 1fr', gridTemplateAreas: '"lead aside"' });
+    // Uneven columns and areas for all sizes are kept off phones.
+    expect(around.sizes.phone).toMatchObject({ gridTemplate: undefined, gridTemplateAreas: undefined });
+    // The item itself is not among what an area holds.
+    expect(Object.keys(around.occupants.desktop ?? {})).toEqual(['lead']);
+    expect(around.occupants.desktop!.lead).toHaveLength(1);
+    expect(around.occupants.phone ?? {}).toEqual({});
+    // An element that is no grid's item has none.
+    expect(gridAround(s.state, s.ref(grid))).toBeNull();
+  });
+});
+
 describe('the named areas a grid item can take (#4599)', () => {
+  it('offers a phone none of the areas set for all sizes, which the stylesheet keeps off phones (#5940)', () => {
+    const s = site();
+    const grid = s.insert({ parentId: s.section, slot: 'content', primitive: 'grid' });
+    const cell = s.insert({ parentId: grid, primitive: 'stack' });
+    s.style(grid, 'gridTemplateAreas', '"hero hero" "side main"');
+    expect(gridAreasAround(s.state, s.ref(cell), 'tablet')).toEqual(['hero', 'side', 'main']);
+    expect(gridAreasAround(s.state, s.ref(cell), 'phone')).toEqual([]);
+  });
+
   it('lists the areas of the grid directly around it, at the sizes the edit reaches', () => {
     const s = site();
     const grid = s.insert({ parentId: s.section, slot: 'content', primitive: 'grid' });
@@ -159,7 +193,7 @@ describe('whether an element is a grid item', () => {
     expect(isGridChild(s.state, s.ref(root, { instancePath: [nested], partId: 'root' }), 'base')).toBe(true);
     const list = placementStyleControls(def, 'root', false)!;
     expect(list).not.toContain('columnSpan');
-    expect(withChildProps(list, true, false)).toEqual([...list, 'columnStart', 'columnSpan', 'rowSpan', 'gridArea']);
+    expect(withChildProps(list, true, false)).toEqual([...list, 'gridArea', 'columnStart', 'columnSpan', 'rowSpan']);
     expect(withChildProps(list, false, false)).toBe(list);
     expect(withChildProps(undefined, true, true)).toBeUndefined();
     // A section of the page itself has no grid around it.
@@ -558,7 +592,7 @@ describe('the Inspector’s style rows for a grid item', () => {
       'textAlign'
     ]);
     expect(layout(rows(text, false, ['rowSpan']))).toEqual(['rowSpan']);
-    expect(layout(rows(text, true))).toEqual(['columnStart', 'columnSpan', 'rowSpan', 'gridArea']);
+    expect(layout(rows(text, true))).toEqual(['gridArea', 'columnStart', 'columnSpan', 'rowSpan']);
   });
 
   it('tucks and shows every other row as it would outside a grid', () => {
@@ -701,7 +735,7 @@ describe('whether Order moves an element', () => {
     const props = withChildProps(['paddingBlock', 'background'], true, true)!.map((id) => STYLE_PROP_MAP[id]);
     const groups = styleRowGroups(props, { relevant: () => true, setAnywhere: () => false, gridChild: true });
     expect(groups[0].g).toBe('layout');
-    expect(groups[0].visible.map((p) => p.id)).toEqual(['columnStart', 'columnSpan', 'rowSpan', 'gridArea', 'order']);
+    expect(groups[0].visible.map((p) => p.id)).toEqual(['gridArea', 'columnStart', 'columnSpan', 'rowSpan', 'order']);
   });
 
   it('shows with the Layout group closed on a column, which leads with that group', () => {

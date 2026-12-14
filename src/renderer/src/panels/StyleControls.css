@@ -2116,8 +2116,15 @@
     color: var(--text);
   }
 
-  /* A grid's track sizes (#4598): a count with Presets, CSS and Add, the tracks as chips in order, Auto-fit under them
-     for Column sizes, and each track's popover over its chip. */
+  /* A grid's track sizes (#4598) and named areas (#4599) take the whole row under their label, as background layers
+     and transitions do (#5940): a count with Presets, CSS and Add, the tracks in proportion (columns as wide as their
+     share), and each track's editor in the panel's flow under them, so nothing it edits is covered. */
+  .style-row:has(> .style-control > :is(.style-tracks, .style-areas)) > :is(.style-control, .style-source) {
+    grid-column: 1 / -1;
+  }
+  .style-row:has(> .style-control > :is(.style-tracks, .style-areas)) {
+    margin-bottom: 6px;
+  }
   .style-tracks {
     display: flex;
     flex-direction: column;
@@ -2127,21 +2134,28 @@
   }
   .style-tracks-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
     font-size: 12px;
   }
+  /* The count, then Presets taking the room that is left, then CSS and Add at their own size: one line at the
+     ordinary dock, wrapping whole controls (never clipping one) when narrower. */
   .style-tracks-count {
-    flex: 1;
-    min-width: 0;
+    flex: 0 0 auto;
+    margin-inline-end: auto;
     color: var(--text-2);
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Its basis is its least, so the line breaks only when that will not fit, and it grows into what is left. */
   .style-tracks-presets {
+    flex: 1 1 96px;
+    min-width: 96px;
+    max-width: 200px;
+    width: auto;
+  }
+  .style-tracks-head > :is(button, [data-tooltip-trigger]) {
     flex: none;
-    max-width: 96px;
   }
   .style-tracks-mode[aria-pressed='true'] {
     background: var(--panel-2);
@@ -2164,8 +2178,21 @@
     min-width: 0;
     max-width: 100%;
   }
+  /* Columns in proportion: one line, each chip as wide as its share, never narrower than its target. */
+  .style-tracks-list.is-proportional {
+    flex-wrap: nowrap;
+  }
+  .style-tracks-list.is-proportional > li {
+    flex: 1 1 0;
+    min-width: 40px;
+  }
+  .style-tracks-list.is-proportional .style-track {
+    width: 100%;
+    text-align: center;
+  }
   .style-tracks-list.is-inherited .style-track {
     color: var(--text-3);
+    border-style: dashed;
   }
   .style-tracks-fit-mark {
     align-self: center;
@@ -2175,10 +2202,11 @@
   }
   .style-track {
     max-width: 100%;
-    padding: 2px 8px;
-    border: 1px solid var(--border);
+    min-height: 26px;
+    padding: 3px 8px;
+    border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
-    background: var(--panel);
+    background: var(--raised);
     font-family: var(--mono);
     font-size: 12px;
     color: var(--text);
@@ -2186,20 +2214,15 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .style-track:hover,
-  .style-track[aria-expanded='true'] {
+  .style-track:hover {
     background: var(--panel-2);
-    border-color: var(--border-strong);
   }
-  /* In dark the hairlines are too faint to mark a track as a control: its edge is a control's (tokens.css). */
-  :where(:root[data-appearance='dark']) {
-    .style-track {
-      border-color: var(--border-control);
-    }
-    .style-track:hover,
-    .style-track[aria-expanded='true'] {
-      border-color: var(--border-control-tinted);
-    }
+  /* The open track: the accent's ring, as the area it is drawn with is chosen in the map. */
+  .style-track[aria-expanded='true'] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    color: var(--accent-text);
   }
   .style-tracks-fit {
     display: flex;
@@ -2212,26 +2235,25 @@
     opacity: 0.5;
     cursor: not-allowed;
   }
+  /* A track's editor: in the flow, under its track, on the inset surface the area editor uses. */
   .style-track-pop {
-    position: fixed;
-    z-index: var(--z-popover);
     display: flex;
     flex-direction: column;
     gap: 8px;
-    width: 240px;
-    max-height: calc(100vh - 16px);
-    overflow-y: auto;
     padding: 10px;
     border-radius: var(--r-md);
-    background: var(--raised);
-    border: 1px solid var(--border-strong);
-    box-shadow: var(--shadow-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border-control);
     outline: none;
-    animation: menu-in 120ms ease-out;
+    animation: fade-in 120ms ease-out;
+  }
+  .style-track-pop:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   @media (prefers-reduced-motion: reduce) {
     .style-track-pop {
-      animation: fade-in 80ms ease-out;
+      animation: none;
     }
   }
   .style-track-pop-head {
@@ -2266,7 +2288,8 @@
     flex: 1;
   }
 
-  /* A grid's named areas (#4599): a count with Add, then each area's name and cells, its editor opening beneath it. */
+  /* A grid's named areas (#4599): a count with Add, the grid drawn with its areas (#5940), then each area's name and
+     cells, its editor opening beneath it. */
   .style-areas {
     display: flex;
     flex-direction: column;
@@ -2288,7 +2311,7 @@
   .style-areas > ul {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -2296,54 +2319,87 @@
   .style-areas > .style-custom-hint {
     flex: none;
   }
+  .style-area-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
   .style-area-open {
     display: flex;
     flex: 1;
     min-width: 0;
-    align-items: baseline;
-    gap: 8px;
-    padding: 2px 4px;
+    min-height: 28px;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 6px 2px 2px;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--r-sm);
     background: none;
     color: inherit;
     font: inherit;
+    font-size: 12px;
     text-align: start;
     cursor: pointer;
   }
-  .style-area-open:hover,
+  .style-area-open:hover {
+    background: var(--hover, var(--panel-2));
+  }
   .style-area-open[aria-expanded='true'] {
     background: var(--panel-2);
   }
+  .style-area-chevron {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+    transition: transform 120ms;
+  }
+  .style-area-open[aria-expanded='true'] .style-area-chevron {
+    transform: rotate(90deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .style-area-chevron {
+      transition: none;
+    }
+  }
+  /* A long name wraps rather than being cut short: the list is where an area's full name is always read. */
   .style-area-name {
+    flex: 0 1 auto;
+    min-width: 0;
     font-family: var(--mono);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .style-area-cells {
     flex: 1;
     min-width: 0;
     color: var(--text-3);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .style-area-editor {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin: 2px 0 4px;
-    padding: 8px;
-    border: 1px solid var(--border);
+    gap: 8px;
+    margin: 2px 0 6px;
+    padding: 10px;
+    border: 1px solid var(--border-control);
     border-radius: var(--r-md);
-    background: var(--panel);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+    background: var(--panel-2);
   }
+  /* Start and End over the fields, Columns and Rows beside them: the four edges read as the area's two spans. */
   .style-area-edges {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
+    grid-template-columns: auto 1fr 1fr;
+    align-items: center;
+    gap: 4px 6px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .style-area-edge-head {
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  .style-area-edges > .input {
+    width: 100%;
+    min-width: 0;
   }
   .style-area-field {
     display: flex;
@@ -2372,6 +2428,191 @@
   .style-area-pick > .input {
     flex: 1 0 100%;
   }
+
+  /* A grid drawn small (#5940): its columns in proportion, numbered across the top and down the side, each named
+     area one labelled region, the cells no area takes outlined. The open (a grid's) or chosen (an item's) area takes
+     the accent's ring and tint, and an item's own cells, where no area is them, a dashed accent outline. */
+  .grid-diagram {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: 2px 4px;
+    min-width: 0;
+    /* A grid too dense for the dock keeps 24px cells and scrolls sideways, numbers and all. */
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .grid-diagram > :last-child:not(.grid-diagram-grid) {
+    grid-column: 1 / -1;
+  }
+  .grid-diagram-cols {
+    grid-column: 2;
+    display: grid;
+    gap: 3px;
+    font-size: 10px;
+    line-height: 12px;
+    color: var(--text-3);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .grid-diagram-rows {
+    grid-column: 1;
+    grid-row: 2;
+    display: grid;
+    gap: 3px;
+    font-size: 10px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .grid-diagram-rows > span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .grid-diagram-grid {
+    grid-column: 2;
+    grid-row: 2;
+    position: relative;
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+  }
+  /* A cell no area takes: a dashed edge at control strength, since where the free room is matters. */
+  .grid-diagram-cell {
+    border: 1px dashed var(--border-control);
+    border-radius: 4px;
+  }
+  /* A free cell of the grid's own map adds an area there: a quiet + at rest says so, stronger under the pointer. */
+  button.grid-diagram-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    padding: 0;
+    background: none;
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  button.grid-diagram-cell:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  button.grid-diagram-cell > svg {
+    width: 14px;
+    height: 14px;
+  }
+  .grid-diagram-area {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 32px;
+    padding: 2px 6px;
+    border: 1px solid var(--border-control);
+    border-radius: 4px;
+    background: var(--raised);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+  }
+  button.grid-diagram-area {
+    cursor: pointer;
+  }
+  /* Pointed at: a dashed accent ring, as the canvas outlines the same area. */
+  button.grid-diagram-area:hover:not(.is-active) {
+    background: var(--panel-2);
+    border-style: dashed;
+    border-color: var(--accent);
+  }
+  .grid-diagram-area.is-active {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .grid-diagram-name {
+    min-width: 0;
+    font-family: var(--mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .grid-diagram.is-inherited .grid-diagram-area {
+    border-style: dashed;
+    color: var(--text-2);
+  }
+  .grid-diagram-cover {
+    position: relative;
+    z-index: 1;
+    border: 2px dashed var(--accent);
+    border-radius: 4px;
+    background: var(--accent-soft);
+    pointer-events: none;
+  }
+
+  /* A grid item's placement, led by its grid (#5940): the grid's name and the size it is drawn at, the diagram with
+     the item's cells, and where it sits in words. */
+  .grid-place {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 6px;
+    padding: 8px 8px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .grid-place-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 24px;
+    font-size: 12px;
+  }
+  .grid-place-title {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+    color: var(--text-2);
+  }
+  .grid-place-title > strong {
+    min-width: 0;
+    color: var(--text);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .grid-place-size {
+    flex: none;
+    margin-inline-start: 4px;
+    color: var(--text-3);
+    font-size: 11px;
+  }
+  .grid-place-cue {
+    margin: -2px 0 0;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .grid-place-where.is-aim {
+    color: var(--text);
+  }
+  /* Two lines held at the ordinary dock, so saying what a press will do does not move the rows below. */
+  .grid-place-where {
+    min-height: calc(2 * 1.45em);
+    line-height: 1.45;
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .grid-place .grid-diagram-area {
+    background: var(--raised);
+  }
+
   /* The Cursor picker (#4607): an OptionSelect at the inspector's field size, read as the selects beside it are
      (quiet when it shows what comes through, tinted when changed here), and a list wide enough for its names. */
   .style-cursor {
