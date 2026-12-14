@@ -774,6 +774,25 @@
     background: none;
     font-size: inherit;
   }
+  /* A table (#5833): across the text from the moment it is made, its columns sharing the width whatever they hold, and
+     every cell ruled and at least a line tall, so an empty or partly filled table shows each of its cells to click and
+     neighbouring values stay apart. The widest a post allows (30 columns) stays inside the text, its words wrapping. */
+  .post-body table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+  .post-body :is(th, td) {
+    padding: 0.35em 0.6em;
+    border: 1px solid var(--border-strong);
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .post-body th {
+    font-weight: 600;
+    background: var(--panel-2);
+  }
   .post-body .post-figure {
     margin: 1.2em 0;
     cursor: pointer;
