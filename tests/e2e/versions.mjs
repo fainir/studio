@@ -57,6 +57,25 @@ async function run(mode) {
       inGit ? 'the starting version is in the project’s Git repository' : 'no Git repository is made with the setting off'
     );
 
+    step(`[${mode}] add a post, which the version will hold (#5897)`);
+    {
+      const r = await win.evaluate(
+        (ops) => window.builder.project.apply({ operations: ops }, { label: 'Add a post' }),
+        [
+          { type: 'collection.create', collectionId: 'posts' },
+          {
+            type: 'entry.create',
+            collectionId: 'posts',
+            entryId: 'en_chairpost',
+            title: 'Start with the chair',
+            publishedAt: '2026-11-01',
+            body: ['The earlier ending.']
+          }
+        ]
+      );
+      assert.ok(r.ok, `the post is added: ${r.message ?? ''}`);
+    }
+
     step(`[${mode}] save a version from the project menu`);
     const started = Date.now();
     await projectMenu('Save version…');
@@ -95,6 +114,14 @@ async function run(mode) {
     const approved = (await snapshot()).state.site.name;
     assert.ok((await apply([{ type: 'site.update', name: 'Redesign' }], 'Rename site')).ok);
     assert.ok((await apply([{ type: 'page.create', title: 'Experiments' }], 'Add page')).ok);
+    assert.ok(
+      (
+        await apply(
+          [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_chairpost', title: 'Start with the sofa', body: ['A later ending.'] }],
+          'Rewrite post'
+        )
+      ).ok
+    );
     const view = history.getByTestId('version-view');
     const footer = win.locator('.modal-foot');
     /** The saved page the view shows has mounted in its frame: its header, its main content, and a title naming it. */
@@ -140,9 +167,34 @@ async function run(mode) {
     });
     await footer.getByRole('button', { name: 'View pages' }).click();
     await viewed('Home');
-    await footer.getByRole('button', { name: 'Restore…' }).click();
+    await footer.getByRole('button', { name: 'Back to review' }).click();
     await eventually(async () => assert.match(await review.innerText(), /Removes 1 page it doesn’t have: “Experiments”/));
     assert.equal((await snapshot()).state.site.name, 'Redesign', 'reviewing changes nothing');
+
+    step(`[${mode}] read the post as the version has it from its row in the review, and go back to the review (#5897)`);
+    const reviewing = await snapshot();
+    const viewPost = review.getByRole('button', { name: 'View entry “Start with the chair” as saved' });
+    await viewPost.click();
+    await viewed('Start with the chair');
+    const post = await view.frameLocator('.version-view-frame iframe').locator('main#main').innerText();
+    assert.ok(post.includes('The earlier ending.') && !post.includes('A later ending.'), `the post as it was saved: ${post}`);
+    assert.equal(
+      await view.getByRole('combobox', { name: 'Page' }).locator('option:checked').textContent(),
+      'Start with the chair (/posts/start-with-the-chair/)',
+      'the post is the one chosen'
+    );
+    await footer.getByRole('button', { name: 'Back to review' }).click();
+    await eventually(async () =>
+      assert.equal(
+        await win.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+        'View entry “Start with the chair” as saved',
+        'focus is back on the post’s View'
+      )
+    );
+    assert.match(await review.innerText(), /Removes 1 page it doesn’t have: “Experiments”/);
+    const read = await snapshot();
+    assert.equal(read.revision, reviewing.revision, 'reading the post makes no revision');
+    assert.equal(read.state.collections.posts.entries.en_chairpost.title, 'Start with the sofa', 'nor changes the post');
     assert.deepEqual(errors, [], 'no page errors while looking');
 
     step(`[${mode}] restore it: the replaced work is kept, and Undo takes the restore back`);
