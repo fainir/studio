@@ -1888,3 +1888,116 @@ describe('a WordPress site installed in a folder of its own (#4102)', () => {
     expect(rows(planPostImport(blank, source, '2026-12-07')).map((r) => r[2])).toEqual(['/about/', '/about/team/', '/home/', '/journal/']);
   });
 });
+
+describe('Elementor content hidden on every device, from a compressed database dump (#6166)', () => {
+  it('leaves out what a layout hides on desktop, tablet and mobile, and says so', async () => {
+    const hidden = { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet', hide_mobile: 'hidden-mobile' };
+    const offers: Post = {
+      id: 900,
+      type: 'page',
+      status: 'publish',
+      slug: 'offers',
+      title: 'Offers',
+      date: '2019-02-01 00:00:00',
+      content: '<p>May offer.</p><p>Winter 2023 clearance, code SUNNY21.</p>',
+      meta: [
+        ['_elementor_edit_mode', 'builder'],
+        [
+          '_elementor_data',
+          JSON.stringify([
+            {
+              id: 'b1',
+              elType: 'container',
+              settings: {},
+              elements: [
+                { id: 'b2', elType: 'widget', widgetType: 'heading', settings: { title: 'Layout-only May heading' }, elements: [] }
+              ]
+            },
+            {
+              id: 'b3',
+              elType: 'container',
+              settings: hidden,
+              elements: [
+                {
+                  id: 'b4',
+                  elType: 'widget',
+                  widgetType: 'heading',
+                  settings: { title: 'Winter 2023 clearance, code SUNNY21' },
+                  elements: []
+                }
+              ]
+            }
+          ])
+        ]
+      ]
+    };
+    const dir = uploadsFolder();
+    writeFileSync(join(dir, 'site.sql.gz'), gzipSync(dumpOf(SITES[0], 'wp_', undefined, [offers])));
+    const source = await readSite(join(dir, 'site.sql.gz'), pages, undefined, knownPosts(state), true, ['post']);
+    const page = source.pages!.find((p) => p.title === 'Offers')!;
+    const shown = JSON.stringify([page.body, page.widgets ?? []]);
+    expect(shown).toContain('Layout-only May heading');
+    expect(shown).not.toContain('May offer.');
+    expect(JSON.stringify(page)).not.toMatch(/SUNNY21|Winter/);
+    expect(page.notes).toContain('Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.');
+  });
+
+  it('takes the sizes from the active kit, keeping only those of its settings and only on the kit', async () => {
+    const hidden = { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet', hide_mobile: 'hidden-mobile' };
+    const kitSettings =
+      'a:2:{s:10:"custom_css";s:26:"a{background:url(secret)};";s:18:"active_breakpoints";a:1:{i:0;s:15:"viewport_laptop";}}';
+    const posts: Post[] = [
+      {
+        id: 901,
+        type: 'elementor_library',
+        status: 'publish',
+        slug: 'default-kit',
+        title: 'Default Kit',
+        date: '2019-02-01 00:00:00',
+        meta: [
+          ['_elementor_template_type', 'kit'],
+          ['_elementor_page_settings', kitSettings]
+        ]
+      },
+      {
+        id: 902,
+        type: 'page',
+        status: 'publish',
+        slug: 'laptops',
+        title: 'Laptops',
+        date: '2019-02-01 00:00:00',
+        content: '<p>Copy.</p>',
+        meta: [
+          ['_elementor_edit_mode', 'builder'],
+          ['_elementor_page_settings', kitSettings],
+          [
+            '_elementor_data',
+            JSON.stringify([
+              {
+                id: 'c1',
+                elType: 'container',
+                settings: hidden,
+                elements: [{ id: 'c2', elType: 'widget', widgetType: 'heading', settings: { title: 'Shown on laptops' }, elements: [] }]
+              }
+            ])
+          ]
+        ]
+      }
+    ];
+    const site = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', [['elementor_active_kit', '901']], posts)));
+    expect(site.items.find((i) => i.id === '901')!.meta.get('_elementor_page_settings')).toBe(
+      'a:1:{s:18:"active_breakpoints";a:1:{i:0;s:15:"viewport_laptop";}}'
+    );
+    expect(site.items.find((i) => i.id === '902')!.meta.get('_elementor_page_settings')).toBeUndefined();
+    expect(JSON.stringify(serialize(site).toString('latin1'))).not.toContain('secret');
+    const dir = uploadsFolder();
+    const source = await wordpressSource(site, {
+      label: 'site',
+      pictures: folderLookup(dir, realpathSync(dir)),
+      pages,
+      withPages: true,
+      readFrom: 'dump'
+    });
+    expect(JSON.stringify(source.pages!.find((p) => p.title === 'Laptops')!.body)).toContain('Shown on laptops');
+  });
+});

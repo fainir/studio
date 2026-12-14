@@ -29,7 +29,7 @@ import {
   type SoPart,
   type SoPicture
 } from './siteorigin';
-import { ELEMENTOR, elementorParts, elementorWidgetName } from './elementor';
+import { ELEMENTOR, elementorDevices, elementorParts, elementorWidgetName } from './elementor';
 import { BLOCK_EDITOR, gutenbergParts, gutenbergSections } from './gutenberg';
 import { MediaTable } from './media';
 import type { PictureLookup } from './pictures';
@@ -372,6 +372,8 @@ export async function wordpressSource(
   // tagline and language its channel gives (#5966), offered with the whole site and never for one collection.
   const options = site.options;
   const option = (name: string) => options?.get(name)?.trim() ?? '';
+  // The screen sizes the site's Elementor kit shows (#6166), read before any item is let go of.
+  const elementorSizes = site.elementorDevices ?? siteElementorDevices(site);
   const tagline = decodeEntities((options ? option('blogdescription') : (site.description ?? '')).slice(0, FIELD_CHARS), true)
     .replace(/\s+/g, ' ')
     .trim();
@@ -695,6 +697,8 @@ export async function wordpressSource(
         galleryHeadings?: SourcePage['galleryHeadings'];
         shortcodes: string[];
         notes: string[];
+        /** Its layout hides on every screen size what its content's plain copy shows (#6166): its teaser is never read. */
+        hides?: true;
       }
     | { failed: string } => {
     const report = emptyReport();
@@ -826,9 +830,10 @@ export async function wordpressSource(
     let widgets: SourceWidget[] = [];
     const galleryHeadings: NonNullable<SourcePage['galleryHeadings']> = [];
     const layoutNotes: string[] = [];
+    let hides = false;
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
-    const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'));
+    const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes);
     let builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
     try {
       const pageBuilder = elementor === null ? pageBuilderParts(content, meta('panels_data')) : null;
@@ -956,6 +961,20 @@ export async function wordpressSource(
         }
         if (parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more')))
           layoutNotes.push(`Its ${builder} layout has more widgets than an import brings (${MAX_LAYOUT_WIDGETS}): the rest were left out.`);
+        // What an Elementor layout hides on every screen size stays out; what it shows on some is brought for all (#6166).
+        const hidden = parts.some((p) => 'widgets' in p && p.hidden);
+        if (hidden)
+          layoutNotes.push(
+            parts.some((p) => 'widgets' in p && p.sizesGuessed)
+              ? 'Content its Elementor layout hides on desktop, tablet and mobile was left out. The export doesn’t include the site’s Elementor kit, which says whether it added other screen sizes (laptop, widescreen or an extra tablet or mobile size): if it did, check none of it shows there.'
+              : 'Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.'
+          );
+        // Its copy's teaser may hold what it hides, or, past the most it reads, what it hides further on.
+        hides = hidden || (builder === ELEMENTOR && parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more')));
+        if (parts.some((p) => 'widgets' in p && p.someDevices))
+          layoutNotes.push(
+            'Some of its Elementor layout was shown only on some screen sizes, and is brought for every size: check which of it to keep before publishing.'
+          );
         const unsupported = unsupportedWidgets(parts).map((n) => `“${builder === ELEMENTOR ? elementorWidgetName(n) : widgetName(n)}”`);
         if (unsupported.length)
           layoutNotes.push(
@@ -976,7 +995,8 @@ export async function wordpressSource(
       ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
       ...(galleryHeadings.length ? { galleryHeadings } : {}),
       shortcodes: [...report.shortcodes],
-      notes: [...reportNotes(report), ...links.list(), ...layoutNotes]
+      notes: [...reportNotes(report), ...links.list(), ...layoutNotes],
+      ...(hides ? { hides: true as const } : {})
     };
   };
 
@@ -1080,8 +1100,9 @@ export async function wordpressSource(
       ...(status.live ? { wasLive: true as const } : {}),
       ...credit(login),
       ...(() => {
-        // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote.
-        const shown = about.excerpt || teaser(item.content);
+        // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote. Never one from a
+        // copy of what its layout hides (#6166).
+        const shown = about.excerpt || (read.hides ? '' : teaser(item.content));
         return shown ? { excerpt: shown } : {};
       })(),
       ...filing(item),
@@ -1305,6 +1326,14 @@ export function keptAcf(site: WordPressSite): Map<string, AcfField> {
  * wordpressSource reads of it: its menus' locations and every category, tag and menu (#3706) included, with any other
  * term a menu links to. Its installation's address, the options it doesn't read, and every other term are left out.
  */
+/** The screen sizes a site's Elementor kit shows (#6166): elementorDevices of its kits and options. */
+function siteElementorDevices(site: WordPressSite): number | undefined {
+  const kits = site.items
+    .filter((i) => i.type === 'elementor_library' && i.meta.get('_elementor_template_type')?.trim() === 'kit')
+    .map((i) => ({ id: i.id, status: i.status, settings: i.meta.get('_elementor_page_settings') }));
+  return elementorDevices(kits, site.options);
+}
+
 export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'> {
   const options = site.options ? [...site.options].filter(([name]) => SETTING_OPTIONS.has(name)) : null;
   // A term of another taxonomy that a menu links to, which names the link that has no words of its own.
@@ -1321,6 +1350,11 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     language: site.language,
     ...(site.description !== undefined ? { description: site.description } : {}),
     ...(site.readNote ? { readNote: site.readNote } : {}),
+    // Its items' kit is not kept: the sizes it shows are (#6166).
+    ...(() => {
+      const sizes = site.elementorDevices ?? siteElementorDevices(site);
+      return sizes !== undefined ? { elementorDevices: sizes } : {};
+    })(),
     terms: site.terms
       .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
       .map(({ id, taxonomy, slug, name, parent }) => ({ id, taxonomy, slug, name, ...(parent ? { parent } : {}) })),

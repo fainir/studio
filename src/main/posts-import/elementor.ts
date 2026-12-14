@@ -12,6 +12,7 @@
 import { LONE_SHORTCODES } from '@shared/html-reader';
 import {
   MAX_ITEMS,
+  phpUnserialize,
   MAX_LAYOUT_WIDGETS,
   attachment,
   esc,
@@ -36,6 +37,54 @@ const MAX_READ_WIDGETS = MAX_LAYOUT_WIDGETS * 4;
 
 /** What the import notes call the builder (see wxr.ts). */
 export const ELEMENTOR = 'Elementor';
+
+/**
+ * The screen sizes Elementor can hide an element on (#6166), each a bit of a mask: its Responsive switches, saved as
+ * `hide_desktop: 'hidden-desktop'` and so on. Desktop, tablet and mobile are always active; the others only on a site
+ * whose Elementor kit turned them on (elementorDevices).
+ */
+const DEVICES = ['desktop', 'tablet', 'mobile', 'widescreen', 'laptop', 'tablet_extra', 'mobile_extra'] as const;
+const DEFAULT_DEVICES = 0b111;
+
+/** The screen sizes an element's own settings hide it on. */
+const hiddenOn = (s: Obj) => DEVICES.reduce((m, d, i) => (s[`hide_${d}`] === `hidden-${d}` ? m | (1 << i) : m), 0);
+
+/** The extra screen sizes a kit's settings list as active (`viewport_<size>`), in PHP's serialized form; null for none. */
+function kitSizes(settings: string): string[] | null {
+  const listed = obj(phpUnserialize(settings)).active_breakpoints;
+  const named = Array.isArray(listed) ? listed : listed && typeof listed === 'object' ? Object.values(listed) : null;
+  return named ? DEVICES.slice(3).filter((d) => named.includes(`viewport_${d}`)) : null;
+}
+
+/**
+ * What a database dump keeps of an Elementor document's settings (#6166): the screen sizes a kit lists as active and
+ * nothing else, as PHP's serialized form, so its other settings (custom CSS, colours) never stand in the model.
+ */
+export function elementorSettingsKept(settings: string): string {
+  const sizes = kitSizes(settings);
+  if (!sizes) return 'a:0:{}';
+  const items = sizes.map((d, i) => `i:${i};s:${`viewport_${d}`.length}:"viewport_${d}";`).join('');
+  return `a:1:{s:18:"active_breakpoints";a:${sizes.length}:{${items}}}`;
+}
+
+/**
+ * The screen sizes a site shows (#6166), as Elementor finds them: desktop, tablet and mobile always, and the extra sizes
+ * its active kit's settings list. A database says all of it: extra sizes switched off, or no kit where its
+ * `elementor_active_kit` option points, is the three. An export, which has no options, has only its kits: its only
+ * published one is taken. Undefined when an export has none to go by.
+ */
+export function elementorDevices(
+  kits: Array<{ id: string; status: string; settings: string | undefined }>,
+  options?: ReadonlyMap<string, string>
+): number | undefined {
+  if (options?.get('elementor_experiment-additional_custom_breakpoints')?.trim() === 'inactive') return DEFAULT_DEVICES;
+  const published = kits.filter((k) => k.status === 'publish');
+  const active = options?.get('elementor_active_kit')?.trim();
+  const kit = options ? (active ? kits.find((k) => k.id === active) : undefined) : published.length === 1 ? published[0] : undefined;
+  if (!kit) return options ? DEFAULT_DEVICES : undefined;
+  const sizes = kitSizes(kit.settings ?? '') ?? [];
+  return sizes.reduce((m, d) => m | (1 << DEVICES.indexOf(d as (typeof DEVICES)[number])), DEFAULT_DEVICES);
+}
 
 /** An Elementor switch: saved as `yes`, or left out when off. */
 const on = (v: unknown) => v === 'yes' || truthy(v);
@@ -349,8 +398,17 @@ function merged(widgets: SoWidget[]): SoWidget[] {
  * The layout an item's Elementor metas hold, as the parts of its text (all of it widgets): null when it is not built with
  * Elementor, `'empty'` when its layout holds no elements, and `'damaged'` when it says it is built with Elementor but
  * its layout can't be read.
+ *
+ * An element hidden on every screen size the site shows, itself or by an element it is in, is left out with all it holds
+ * (#6166): WordPress never shows it, and the import never brings it back. One hidden on only some is brought for every
+ * size, as a section can't keep the sizes it was for: the part says so (`hidden`, `someDevices`) for the import's notes,
+ * and whether the sizes were guessed from the layout, the site not saying (`sizesGuessed`).
  */
-export function elementorParts(editMode: string | undefined, data: string | undefined): SoPart[] | 'damaged' | 'empty' | null {
+export function elementorParts(
+  editMode: string | undefined,
+  data: string | undefined,
+  siteDevices?: number
+): SoPart[] | 'damaged' | 'empty' | null {
   if (editMode?.trim() !== 'builder') return null;
   const raw = data?.trim() ?? '';
   if (!raw || raw.length > MAX_DATA_CHARS) return 'damaged';
@@ -367,8 +425,15 @@ export function elementorParts(editMode: string | undefined, data: string | unde
   let known = 0;
   let produced = 0;
   let cut = false;
-  /** The widgets of `items`, in the order the page shows them: each element's own, then those inside it. */
-  const walk = (items: unknown, depth: number, into: Read[], parent: unknown = null) => {
+  // With no kit to go by, the three every site has: the import's notes say they were guessed.
+  const devices = siteDevices ?? DEFAULT_DEVICES;
+  let hidden = false;
+  let someDevices = false;
+  /**
+   * The widgets of `items`, in the order the page shows them: each element's own, then those inside it. `masked`: the
+   * screen sizes an element they are in hides them on.
+   */
+  const walk = (items: unknown, depth: number, into: Read[], parent: unknown = null, masked = 0) => {
     for (const [at, item] of list(items).entries()) {
       if (cut) return;
       if (++elements > MAX_ELEMENTS || depth > MAX_DEPTH) {
@@ -377,10 +442,16 @@ export function elementorParts(editMode: string | undefined, data: string | unde
       }
       const el = obj(item);
       if (typeof el.elType === 'string' && ['section', 'column', 'container', 'widget'].includes(el.elType)) known++;
+      const mask = (masked | hiddenOn(obj(el.settings))) & devices;
+      if (mask === devices) {
+        hidden = true;
+        continue;
+      }
       if (el.elType === 'widget') {
         const type = plain(el.widgetType, 100);
         if (type) {
           const widgets = elementorWidget(type, obj(el.settings));
+          if (mask && widgets.some((w) => w.kind !== 'unsupported')) someDevices = true;
           produced += widgets.length;
           if (produced > MAX_READ_WIDGETS) {
             cut = true;
@@ -390,8 +461,8 @@ export function elementorParts(editMode: string | undefined, data: string | unde
         }
         // A widget holding elements of its own (nested tabs, a nested accordion) brings what they hold, its own
         // titles named as left out.
-        if (list(el.elements).length) walk(el.elements, depth + 1, into, el);
-      } else walk(el.elements, depth + 1, into, el);
+        if (list(el.elements).length) walk(el.elements, depth + 1, into, el, mask);
+      } else walk(el.elements, depth + 1, into, el, mask);
     }
   };
   const widgets: SoWidget[] = [];
@@ -420,10 +491,17 @@ export function elementorParts(editMode: string | undefined, data: string | unde
   }
   // A layout none of whose elements could be read is a damaged one; one with no widget in it at all brings its content.
   if (!known) return 'damaged';
-  if (!produced && !cut) return 'empty';
+  // Nothing shown on any screen size is a layout that shows nothing, never its content's copy of what it hides.
+  if (!produced && !cut && !hidden) return 'empty';
   // Said in the import's notes, never left out without a word.
   if (cut) widgets.push({ kind: 'more' });
-  return [{ widgets }];
+  return [
+    {
+      widgets,
+      ...(hidden ? { hidden: true as const, ...(siteDevices === undefined ? { sizesGuessed: true as const } : {}) } : {}),
+      ...(someDevices ? { someDevices: true as const } : {})
+    }
+  ];
 }
 
 /** What the import notes call an Elementor widget it can't bring: its type, as words. */
