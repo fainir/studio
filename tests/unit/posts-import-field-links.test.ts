@@ -9,8 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { normalizeLink } from '@engine/values';
+import { resolveLink } from '@generator/index';
+import { linkToTarget } from '@shared/richtext';
+import type { ProjectState } from '@shared/types';
 import { readWordPress } from '../../src/main/posts-import/wxr';
-import { planOperations, planPostImport } from '../../src/main/posts-import/plan';
+import { knownPosts, planOperations, planPostImport, readerPages, selectPlan } from '../../src/main/posts-import/plan';
 
 const scratch = mkdtempSync(join(tmpdir(), 'posts-import-field-links-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -38,31 +42,97 @@ const property = (id: number, title: string, slug: string, url: string) =>
 const SITE = [
   item(10, 'page', 'Viewings', 'viewings', 'https://old.example/viewings/'),
   property(1, 'Harbour flat', 'harbour-flat', 'https://old.example/viewings/?ref=007140'),
-  property(2, 'Garden house', 'garden-house', 'https://old.example/property/harbour-flat/?ref=2#rooms'),
+  property(2, 'Garden house', 'garden-house', 'https://old.example/property/old-barn/?ref=2#rooms'),
   property(3, 'Mill cottage', 'mill-cottage', 'https://venue.example/viewings/?ref=3'),
   property(4, 'Old barn', 'old-barn', 'https://old.example/neighbourhood/'),
   acfField(901, 'field_viewing', 'Request a viewing', 'viewing_url', 'url')
 ];
 
-const read = (items = SITE) => readWordPress(wxr(items), {}, undefined, undefined, true, ['property']);
+/** The export as the app reads it into project `s`: its pages and posts known, with the site's pages or without. */
+const read = (s: ProjectState, withPages = true) =>
+  readWordPress(wxr(SITE), readerPages(s), undefined, knownPosts(s), withPages, ['property']);
 
 describe('a custom field’s link to the old site (#6136)', () => {
   it('goes to the page or post the import brings, keeps its query, and lists one it can’t carry', async () => {
     const state = createStarterState('business', 'Studio', false);
-    const plan = planPostImport(state, await read(), '2026-12-14', { customFields: ['viewing_url'] });
+    const plan = planPostImport(state, await read(state), '2026-12-14', { customFields: ['viewing_url'] });
     expect(plan.problems).toEqual([]);
     const after = applyOperations(state, planOperations(plan, new Map())).state;
     const entries = Object.values(after.collections.posts.entries);
     const byTitle = (t: string) => entries.find((e) => e.title === t)!;
     const viewings = Object.values(after.pages).find((p) => p.title === 'Viewings')!;
     expect(byTitle('Harbour flat').values.viewingUrl).toEqual({ type: 'page', target: viewings.id, query: '?ref=007140' });
-    expect(byTitle('Garden house').values.viewingUrl).toEqual({ type: 'entry', target: byTitle('Harbour flat').id, query: '?ref=2' });
-    // An entry has no sections to go to: the post says so.
-    expect(plan.posts.find((p) => p.title === 'Garden house')!.notes.join('\n')).toContain('#rooms');
+    // A post read after the one linking to it, its query kept: an entry has no sections to go to, and the post says so.
+    expect(byTitle('Garden house').values.viewingUrl).toEqual({ type: 'entry', target: byTitle('Old barn').id, query: '?ref=2' });
+    expect(plan.posts.find((p) => p.title === 'Garden house')!.notes).toContain(
+      'Its Request a viewing link “https://old.example/property/old-barn/?ref=2#rooms” opens its post at the top: an imported post has no section “#rooms” to go to.'
+    );
     // Another site's address is kept as it is.
     expect(byTitle('Mill cottage').values.viewingUrl).toEqual({ type: 'url', target: 'https://venue.example/viewings/?ref=3' });
     // An address on the old site that nothing here has stays, and the review lists it with the others the posts keep.
     expect(byTitle('Old barn').values.viewingUrl).toEqual({ type: 'url', target: 'https://old.example/neighbourhood/' });
     expect(plan.oldSiteLinks.map((l) => l.url)).toContain('https://old.example/neighbourhood/');
+  });
+
+  it('goes to the same page and post when the import updates them, wherever the page is now', async () => {
+    let state: ProjectState = createStarterState('business', 'Studio', false);
+    const first = planPostImport(state, await read(state), '2026-12-14', { customFields: ['viewing_url'] });
+    state = applyOperations(state, planOperations(first, new Map())).state;
+    const viewings = Object.values(state.pages).find((p) => p.title === 'Viewings')!;
+    // The author moves the page.
+    state = applyOperations(state, [{ type: 'page.update', pageId: viewings.id, route: '/book-a-viewing/' }]).state;
+    const entry = (s: ProjectState, t: string) => Object.values(s.collections.posts.entries).find((e) => e.title === t)!;
+
+    const again = planPostImport(state, await read(state), '2026-12-14', { customFields: ['viewing_url'] });
+    expect(again.problems).toEqual([]);
+    const updated = applyOperations(state, planOperations(selectPlan(again, 'update'), new Map())).state;
+    expect(Object.values(updated.collections.posts.entries)).toHaveLength(4);
+    const flat = entry(updated, 'Harbour flat');
+    expect(flat.values.viewingUrl).toEqual({ type: 'page', target: viewings.id, query: '?ref=007140' });
+    expect(entry(updated, 'Garden house').values.viewingUrl).toEqual({
+      type: 'entry',
+      target: entry(updated, 'Old barn').id,
+      query: '?ref=2'
+    });
+    // The website sends visitors to the page where it is now, the listing's reference with them.
+    expect(resolveLink(flat.values.viewingUrl as never, { state: updated })).toEqual({ href: '/book-a-viewing/?ref=007140' });
+
+    // Posts alone, the page left out of the export: the page the project has at that address still takes the link.
+    const moved = applyOperations(updated, [{ type: 'page.update', pageId: viewings.id, route: '/viewings/' }]).state;
+    const postsOnly = await read(moved, false);
+    const plan = planPostImport(moved, postsOnly, '2026-12-14', { customFields: ['viewing_url'] });
+    const after = applyOperations(moved, planOperations(selectPlan(plan, 'update'), new Map())).state;
+    expect(entry(after, 'Harbour flat').values.viewingUrl).toEqual({ type: 'page', target: viewings.id, query: '?ref=007140' });
+  });
+});
+
+describe('a link field’s link to a page with a query (#6136)', () => {
+  const state = createStarterState('business', 'Studio', false);
+  const about = Object.values(state.pages).find((p) => p.route !== '/')!;
+
+  it('keeps the query, writes it in the link’s text form, and reads it back from there', () => {
+    const link = normalizeLink({ type: 'page', target: about.id, query: '?ref=007140&b=1', anchor: 'team' }, state, 'Link');
+    expect(link).toEqual({ type: 'page', target: about.id, query: '?ref=007140&b=1', anchor: 'team' });
+    expect(resolveLink(link, { state })).toEqual({ href: `${about.route}?ref=007140&b=1#team` });
+    const text = linkToTarget(link, state.pages);
+    expect(text).toBe(`${about.route}?ref=007140&b=1#team`);
+    expect(normalizeLink(text, state, 'Link')).toEqual(link);
+    // A page link written as its route keeps the query field beside it.
+    expect(normalizeLink({ type: 'page', target: about.route, query: '?ref=1' }, state, 'Link')).toEqual({
+      type: 'page',
+      target: about.id,
+      query: '?ref=1'
+    });
+  });
+
+  it('refuses a query that isn’t one, and an address with a query that is no page’s', () => {
+    expect(() => normalizeLink({ type: 'page', target: about.id, query: 'ref=1' }, state, 'Link')).toThrow(/a page link's query/);
+    expect(() => normalizeLink({ type: 'page', target: about.id, query: '?a#b' }, state, 'Link')).toThrow(/a page link's query/);
+    expect(() => normalizeLink('/no-such-page/?ref=1', state, 'Link')).toThrow(/not a page's route with a query/);
+    // A query on any other kind of link is let go, as it always was.
+    expect(normalizeLink({ type: 'url', target: 'https://example.com/', query: '?x=1' } as never, state, 'Link')).toEqual({
+      type: 'url',
+      target: 'https://example.com/'
+    });
   });
 });
