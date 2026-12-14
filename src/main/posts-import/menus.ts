@@ -16,7 +16,8 @@ import { normalizeProp } from '@engine/values';
 import { followsPageOrder } from '@engine/header-order';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import type { PostImportMenu, PostImportMenuPart } from '@shared/api';
-import { importedPageId, type SourceMenu } from './source';
+import { importedPageId, type SourceMenu, type SourcePage } from './source';
+import { storeMenuWhy } from './store-pages';
 
 /** A link of an imported menu (#3706): where it goes in the project, or why it is left out. */
 export interface PlannedMenuItem {
@@ -27,6 +28,12 @@ export interface PlannedMenuItem {
   newTab?: true;
   link?: LinkValue;
   why?: string;
+  /**
+   * It went to a page of the old site's WooCommerce shop (#6177): what that page was, and its address there. Unless the
+   * page is published in the project once the import is done (one already here, say), the link is left out, or kept
+   * going to that address when the author chooses so.
+   */
+  store?: NonNullable<SourcePage['store']>;
 }
 
 export interface PlannedMenu {
@@ -59,6 +66,8 @@ export interface MenuLinks {
   earlierEntry(postId: string): string | undefined;
   /** The link to an author's archive here that an address of the old site's author's archive becomes (#4339), if it is one. */
   authorLink?(url: string): LinkValue | null;
+  /** What the import's page `key` was of the old site's WooCommerce shop (#6177), if it was one, and its address there. */
+  store?(key: string): SourcePage['store'] | undefined;
 }
 
 /** A theme location's name as compared: lowercase, its separators alike. */
@@ -113,7 +122,11 @@ export function planMenus(menus: readonly SourceMenu[], at: MenuLinks): PlannedM
   }));
 }
 
-function menuLink(target: SourceMenu['items'][number]['target'], at: MenuLinks, newTab: boolean): { link: LinkValue } | { why: string } {
+function menuLink(
+  target: SourceMenu['items'][number]['target'],
+  at: MenuLinks,
+  newTab: boolean
+): ({ link: LinkValue } | { why: string }) & Pick<PlannedMenuItem, 'store'> {
   const tab = newTab ? { newTab: true } : {};
   switch (target.kind) {
     case 'post': {
@@ -121,11 +134,17 @@ function menuLink(target: SourceMenu['items'][number]['target'], at: MenuLinks, 
       return entry ? { link: { type: 'entry', target: entry, ...tab } } : { why: target.why ?? 'its post is not imported' };
     }
     case 'page': {
+      // A page of the old site's shop (#6177), whose link menuOffers leaves out, or keeps going to the shop, unless
+      // the page is published here.
+      const store = target.key ? at.store?.(target.key) : undefined;
+      const shop = store ? { store } : {};
       const imported = target.key ? at.pageIds.get(target.key) : undefined;
       // A page an earlier import of the site brought, wherever it is now.
-      const earlier = !imported && at.siteKey && target.postId ? at.pages[importedPageId(at.siteKey, target.postId)]?.id : undefined;
+      // A custom link to its address names it by its key alone.
+      const postId = target.postId || /^wp:([1-9]\d*)$/.exec(target.key ?? '')?.[1];
+      const earlier = !imported && at.siteKey && postId ? at.pages[importedPageId(at.siteKey, postId)]?.id : undefined;
       const page = imported ?? earlier;
-      return page ? { link: { type: 'page', target: page, ...tab } } : { why: target.why ?? 'its page is not imported' };
+      return page ? { link: { type: 'page', target: page, ...tab }, ...shop } : { why: target.why ?? 'its page is not imported', ...shop };
     }
     case 'term': {
       const id = at.termId(target.taxonomy, target.label);
@@ -165,6 +184,8 @@ export interface MenuOffer {
   preview: PostImportMenu;
   /** The rows each part takes, and the shared header's or footer's placement they replace the links of. */
   rows: Partial<Record<MenuPart, { nodeId: string; links: Array<Record<string, unknown>> }>>;
+  /** The rows each part takes with the links to the old site's shop kept going there (#6177), when it has any. */
+  storeRows?: MenuOffer['rows'];
 }
 
 export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): MenuOffer[] {
@@ -192,12 +213,17 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
     }
     return null;
   };
-  return menus.map((m) => {
+  // The menu as it would be, with its links to the old site's shop (#6177) left out, or with `keepStore` kept going there.
+  const offerOf = (m: PlannedMenu, keepStore: boolean) => {
     // Each link as it stays, or why it doesn't: the Home page's link goes to the project's own Home.
     const items = m.items.map((it) => {
       const link = it.link && it.link.type === 'page' && !it.link.target ? { ...it.link, target: state.site.homePageId } : it.link;
       const left = it.why ?? (link ? why(link) : 'it links nowhere');
-      return { ...it, ...(link ? { link } : {}), left };
+      // A link to a page of the old site's shop that won't be published here (#6177): left out, or kept going there.
+      const shop = it.store && left ? it.store : undefined;
+      if (shop?.url && keepStore)
+        return { ...it, link: { type: 'url', target: shop.url, ...(it.newTab ? { newTab: true } : {}) } as LinkValue, left: null, shop };
+      return { ...it, ...(link ? { link } : {}), left: shop ? storeMenuWhy(shop.page) : left, shop };
     });
     // The depth each has in the WordPress menu, for the review, and the link it shows under once those left out go.
     const byId = new Map(items.map((it) => [it.id, it]));
@@ -228,11 +254,30 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
     };
     const rows: MenuOffer['rows'] = {};
     for (const part of ['header', 'footer'] as const) {
-      const offer = partOffer(state, part, kept, stays);
-      preview[part] = offer.part;
-      if (offer.rows) rows[part] = offer.rows;
+      const made = partOffer(state, part, kept, stays);
+      preview[part] = made.part;
+      if (made.rows) rows[part] = made.rows;
     }
-    return { preview, rows };
+    return { preview, rows, items };
+  };
+  return menus.map((m): MenuOffer => {
+    const left = offerOf(m, false);
+    const shop = left.items.flatMap((it) => (it.shop?.url ? [{ label: it.label, url: it.shop.url }] : []));
+    if (!shop.length) return { preview: left.preview, rows: left.rows };
+    const kept = offerOf(m, true);
+    return {
+      preview: {
+        ...left.preview,
+        store: {
+          links: shop,
+          items: kept.preview.items,
+          header: kept.preview.header,
+          footer: kept.preview.footer
+        }
+      },
+      rows: left.rows,
+      storeRows: kept.rows
+    };
   });
 }
 

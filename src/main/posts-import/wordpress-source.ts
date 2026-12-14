@@ -70,6 +70,7 @@ import {
 } from './wordpress-site';
 import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
+import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
 
 /** The most sections the panels of nested Elementor widgets fill on a page before their widgets stay in its text. */
 const MAX_PANEL_SECTIONS = 4;
@@ -411,6 +412,12 @@ export async function wordpressSource(
   // An export names none (#6127): the author may name one of the pages it offers in the review, and nothing else is
   // ever taken for it, however empty a page is.
   const offersPostsPage = readFrom === 'export' && !options && withPages;
+  // The pages of a WooCommerce shop the database names (#6177), by their post IDs.
+  const storeIds = new Map<string, StorePage>();
+  for (const [name, page] of STORE_PAGE_OPTIONS) {
+    const id = option(name).replace(/^\+?0*(?=\d)/, '');
+    if (/^[1-9]\d{0,19}$/.test(id) && !storeIds.has(id)) storeIds.set(id, page);
+  }
   const postsPageId =
     option('show_on_front') === 'page' &&
     /^[1-9]\d{0,19}$/.test(postsId) &&
@@ -466,6 +473,8 @@ export async function wordpressSource(
   let acfValues = false;
   // Whether an import that brings pages has any to bring: one without has nothing but its custom type to import (#6143).
   let pagesToBring = false;
+  // Whether the site sold anything (#6177): a published WooCommerce product, which an export's shop page is guessed by.
+  let publishedProducts = false;
   // The Events Calendar's venues (#6155), by ID, which an event names whether or not their own type is chosen.
   const venues = new Map<string, string>();
   // The base each custom type's items are addressed under when the site gave no evidence of it (#6154): the author confirms it.
@@ -481,9 +490,11 @@ export async function wordpressSource(
       pagesToBring = !!status && !(postsPageId && item.id === postsPageId && status.live);
     }
     if (type !== 'post' && !isCustomPostType(type)) continue;
-    const live = statusDraft(item.status, item.password) ? 1 : 0;
+    const status = statusDraft(item.status, item.password);
+    const live = status ? 1 : 0;
     available.set(type, (available.get(type) ?? 0) + live);
     if (item.guessed && !unsure.has(type)) unsure.set(type, { base: item.guessed.base, confirmed: !!item.guessed.confirmed });
+    if (type === 'product' && status?.live) publishedProducts = true;
   }
   // Only a type with something to bring is the one there is to choose: another all in the trash is no choice.
   const customs = [...available].filter(([t, count]) => t !== 'post' && count > 0).map(([t]) => t);
@@ -1210,7 +1221,7 @@ export async function wordpressSource(
     const thumbAlt = thumbPicture?.alt.replace(/\s+/g, ' ').trim();
     const login = item.author;
     const { date } = about;
-    const notes = [...(event?.notes ?? []), ...read.notes, ...search.notes, ...shared.notes];
+    const notes = [...(event?.notes ?? []), ...read.notes, ...wooBlocksNote(item.content), ...search.notes, ...shared.notes];
     if (thumbId && !thumbUrl) notes.push(`Its featured picture was left out: ${notIncluded}`);
     add({
       key,
@@ -1259,6 +1270,24 @@ export async function wordpressSource(
     const search = wordpressSeo(meta, seoItem(item, title), ownLink, siteOrigin, site.seoPlugin);
     const read = readText(item, meta, true);
     const failed = 'failed' in read;
+    // A page of a WooCommerce shop (#6177), which only the shop can show: the database names them; an export's are
+    // told by what they hold, and its product list by its usual address alone, empty, in an export with products.
+    // One whose layout is a page builder's, kept apart from its text, shows that layout: it is no empty page.
+    const guessed =
+      !options &&
+      !('failed' in read) &&
+      publishedProducts &&
+      decodeSlug(item.slug).toLowerCase() === 'shop' &&
+      !/^[1-9]\d*$/.test(item.parent) &&
+      emptyText(item.content) &&
+      !read.body.length &&
+      !read.widgets?.length &&
+      !hasLayout(meta.get('panels_data'), meta.get('_elementor_data'));
+    // The database's word stands even when the page's text could not be read.
+    const store =
+      (item.id ? storeIds.get(item.id) : undefined) ?? (failed ? null : (storePageOfText(item.content) ?? (guessed ? 'shop' : null)));
+    const { url } = ownUrl(item);
+    const storeUrl = store && url && /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : undefined;
     // The pictures it is shared with (#2230): its SEO plugin's, then its featured picture.
     const thumbId = meta.get('_thumbnail_id')?.trim() ?? '';
     const shared = sharing([
@@ -1275,9 +1304,16 @@ export async function wordpressSource(
       from: title,
       title,
       slug: decodeSlug(item.slug.slice(0, 400)),
-      // Text that could not be read is never published empty: the author checks the page first.
-      draft: status.draft || failed,
-      ...(status.reason ? { draftReason: status.reason } : failed ? { draftReason: 'its text could not be read' } : {}),
+      // Text that could not be read is never published empty, nor a page of the shop: the author checks the page first.
+      draft: status.draft || failed || !!store,
+      ...(status.reason
+        ? { draftReason: status.reason }
+        : failed
+          ? { draftReason: 'its text could not be read' }
+          : store && !status.draft
+            ? { draftReason: storeDraftReason(store) }
+            : {}),
+      ...(store ? { store: { page: store, ...(storeUrl ? { url: storeUrl } : {}) } } : {}),
       body: failed ? [] : read.body,
       ...(!failed && read.widgets ? { widgets: read.widgets, ...(read.builder ? { builder: read.builder } : {}) } : {}),
       ...(!failed && read.galleryHeadings ? { galleryHeadings: read.galleryHeadings } : {}),
@@ -1286,7 +1322,14 @@ export async function wordpressSource(
       ...(frontPage ? { frontPage: true } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
       ...migrationOf(search, shared, failed ? [] : read.shortcodes, item, oldPath),
-      notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes, ...shared.notes]
+      notes: [
+        ...(store
+          ? [storeNote(store, guessed && store === 'shop', !failed && (read.body.length > 0 || !!read.widgets?.length))]
+          : wooBlocksNote(item.content)),
+        ...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes),
+        ...search.notes,
+        ...shared.notes
+      ]
     });
   }
   // The site's icon and its theme's logo (#3705), after every post's and page's pictures, so theirs keep their keys.
@@ -1520,6 +1563,16 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
 }
 
 /**
+ * Whether a page keeps a page builder's layout (#6177): Page Builder's (`panels_data`) or Elementor's
+ * (`_elementor_data`), in whatever form the builder wrote it. Only a layout left behind empty (`a:0:{}`, `[]`, `{}`)
+ * is none: anything else may show what the import can't bring, so the page is never guessed to be an empty one.
+ */
+function hasLayout(panels: string | undefined, elementor: string | undefined): boolean {
+  const empty = (v: string | undefined) => /^(?:|a:0:\{\}|\[\s*\]|\{\s*\}|s:0:"";|"")$/.test(v?.trim() ?? '');
+  return !empty(panels) || !empty(elementor);
+}
+
+/**
  * The options wordpressSource reads of a site that keeps them (#3705): its tagline, front page, posts page (#4102), icon
  * and logo, and what its archives' addresses are made from (#4103).
  */
@@ -1532,7 +1585,8 @@ const SETTING_OPTIONS: ReadonlySet<string> = new Set([
   'custom_logo',
   'permalink_structure',
   'category_base',
-  'tag_base'
+  'tag_base',
+  ...STORE_PAGE_OPTIONS.map(([name]) => name)
 ]);
 
 /** The taxonomies whose terms a review keeps: categories, which posts' addresses and links name, and tags and menus, which menus link to and are (#3706). */

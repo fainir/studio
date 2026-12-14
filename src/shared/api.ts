@@ -3546,6 +3546,16 @@ export interface PostImportMenu {
   items: Array<{ label: string; depth: number; newTab?: true; left?: string }>;
   header: PostImportMenuPart;
   footer: PostImportMenuPart;
+  /**
+   * Its links to pages of the old site's WooCommerce shop (#6177), which are left out unless the author keeps them going
+   * to the shop (PostImportChoices.menus.store): each one's label and address there, and the menu as it is with them kept.
+   */
+  store?: {
+    links: Array<{ label: string; url: string }>;
+    items: PostImportMenu['items'];
+    header: PostImportMenuPart;
+    footer: PostImportMenuPart;
+  };
 }
 
 /** An old site's address the imported text still links to (see PostImportPreview.oldSiteLinks). */
@@ -3901,7 +3911,8 @@ export type PostImportExisting = 'skip' | 'update';
 export interface PostImportChoices {
   settings?: PostImportSettingKey[];
   content?: boolean;
-  menus?: { header?: string; footer?: string };
+  /** The menus chosen for the header and footer, and those whose links to the old site's shop are kept going there (#6177). */
+  menus?: { header?: string; footer?: string; store?: string[] };
   /** Whether a plain website's declared colors and fonts (PostImportPreview.brandTokens) are applied to the site's styles with the import (#5513). */
   brandTokens?: boolean;
   /**

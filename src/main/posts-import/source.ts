@@ -8,6 +8,7 @@ import type { ImportSite, PostReadProgress } from '@shared/api';
 import type { RichText } from '@shared/types';
 import type { ImportEntry } from '@shared/dtcg';
 import type { SoSection } from './siteorigin';
+import type { StorePage } from './store-pages';
 import type { SourceFields } from './wordpress-fields';
 import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-migration';
 
@@ -215,6 +216,11 @@ export interface SourcePage {
   oldPath?: string;
   /** It was the old site's front page, at the site's own address. */
   frontPage?: true;
+  /**
+   * It was a page of the old site's WooCommerce shop (#6177), which only that shop can show: what it was, and its
+   * address there, which a menu link to it can keep going to.
+   */
+  store?: { page: StorePage; url?: string };
   /** The key of the WordPress page it was inside, when it had one. */
   parent?: string;
   /** Where it came among the pages beside it (WordPress's `menu_order`), lowest first. */

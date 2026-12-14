@@ -909,6 +909,8 @@ export function PostImportReviewModal({
   // The starter's sample content a project just made from this WordPress site can let go of with the import (#6130):
   // it goes unless the author keeps it.
   const [keepSamples, setKeepSamples] = useState(false);
+  // The menus whose links to the old site's shop are kept going there (#6177), by ID: left out unless ticked.
+  const [storeKept, setStoreKept] = useState<Record<string, boolean>>({});
   // Focus goes back to what asked for Import (#3695), handed over from the dialog this one took the place of.
   const close = () => {
     if (getState().modal === own) setState({ modal: null });
@@ -1039,8 +1041,11 @@ export function PostImportReviewModal({
   const withPosts = preview.posts.length > 0;
   // What the chosen way of importing brings: the new posts, and the posts already here when they are updated.
   const chosen = updating ?? preview;
-  const menus = chosen.menus ?? [];
   const samples = chosen.starterContent ?? null;
+  // Each menu as it comes: with its links to the old site's shop kept going there when ticked (#6177).
+  const menus = (chosen.menus ?? []).map((m) =>
+    m.store && storeKept[m.id] ? { ...m, items: m.store.items, header: m.store.header, footer: m.store.footer } : m
+  );
   const canGo = (m: PostImportMenu, part: MenuPart) => !('refused' in m[part]);
   // Each part holds one menu: the one chosen for it, else the one its theme location suggests, if that part can take it.
   const placed = new Map<string, MenuPart>();
@@ -1055,6 +1060,8 @@ export function PostImportReviewModal({
   const menuPart = (m: PostImportMenu): MenuPart | 'none' => placed.get(m.id) ?? 'none';
   const headerMenu = menus.find((m) => menuPart(m) === 'header');
   const footerMenu = menus.find((m) => menuPart(m) === 'footer');
+  // The chosen menus whose links to the old site's shop go there (#6177).
+  const storeLinksKept = [headerMenu, footerMenu].flatMap((m) => (m?.store && storeKept[m.id] ? [m.id] : []));
   // A menu chosen for a part takes the place of the one there before, which is then left out.
   const chooseMenu = (m: PostImportMenu, part: MenuPart | 'none') =>
     setMenuChoice((was) => {
@@ -1332,7 +1339,13 @@ export function PostImportReviewModal({
           ? [
               {
                 ...(headerMenu || footerMenu
-                  ? { menus: { ...(headerMenu ? { header: headerMenu.id } : {}), ...(footerMenu ? { footer: footerMenu.id } : {}) } }
+                  ? {
+                      menus: {
+                        ...(headerMenu ? { header: headerMenu.id } : {}),
+                        ...(footerMenu ? { footer: footerMenu.id } : {}),
+                        ...(storeLinksKept.length ? { store: storeLinksKept } : {})
+                      }
+                    }
                   : {}),
                 ...(withStyles ? { brandTokens: true } : {}),
                 ...(withSamples ? { removeStarterContent: true } : {})
@@ -2873,6 +2886,27 @@ export function PostImportReviewModal({
                   </Fragment>
                 ))}
               </span>
+              {m.store && (
+                // Its links to pages of the old site's shop (#6177), which only that shop can show: left out, or kept
+                // going there while the old site stays online at those addresses.
+                <span className="post-import-options" data-testid="post-import-menu-store">
+                  {option(
+                    <input
+                      type="checkbox"
+                      checked={!!storeKept[m.id]}
+                      disabled={busy || reading}
+                      onChange={(e) => setStoreKept((was) => ({ ...was, [m.id]: e.target.checked }))}
+                      onKeyDown={(e) => enterToggles(e, () => setStoreKept((was) => ({ ...was, [m.id]: !was[m.id] })))}
+                      aria-describedby={`${id}-title ${id}-store`}
+                    />,
+                    m.store.links.length === 1
+                      ? `Keep its link to the shop, “${m.store.links[0].label}”, going to the old site`
+                      : `Keep its ${m.store.links.length} links to the shop going to the old site`,
+                    `${m.store.links.map((l) => `“${l.label}” to ${l.url}`).join('; ')}. ${m.store.links.length === 1 ? 'It works' : 'They work'} only while the old site’s shop stays online at ${m.store.links.length === 1 ? 'that address' : 'those addresses'}. Otherwise ${m.store.links.length === 1 ? 'it is' : 'they are'} left out.`,
+                    `${id}-store`
+                  )}
+                </span>
+              )}
               <ul className="post-import-wpmenu-items" aria-label={`The links of “${m.name}”`}>
                 {m.items.map((it, k) => (
                   <li

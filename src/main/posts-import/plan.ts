@@ -1353,6 +1353,9 @@ export function planPostImport(
   const problems: string[] = [];
   // A source that knows its site's settings can bring them alone (#3705): its posts and pages are then left out.
   const content = !source.settings || opts.content !== false;
+  // The pages of the old site's WooCommerce shop (#6177), whose menu links are left out or kept going to the shop: of
+  // every page the source has, whether its pages come or not, as a menu may still link to one.
+  const storePages = new Map((source.pages ?? []).flatMap((p) => (p.store ? [[p.key, p.store] as const] : [])));
   if (!content) source = withoutContent(source);
   // A database's settings can come with nothing else; an export's, only once its posts and pages are left out (#5966):
   // one that holds none, or whose post types are still to be chosen, says so.
@@ -3225,6 +3228,7 @@ export function planPostImport(
         ...(source.siteKey ? { siteKey: source.siteKey } : {}),
         pages: readerPages(state),
         ...(menuAuthorLink ? { authorLink: menuAuthorLink } : {}),
+        store: (key) => storePages.get(key),
         earlierEntry: (postId) => {
           if (!source.siteKey) return undefined;
           earlier ??= knownPosts(state, collectionId).ids[source.siteKey] ?? {};

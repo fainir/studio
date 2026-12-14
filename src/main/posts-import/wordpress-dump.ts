@@ -49,6 +49,7 @@ import { wordpressSource } from './wordpress-source';
 import { LANGUAGE_SLUG, polylangActive, siteLanguages, type Languages } from './wordpress-languages';
 import { MENU_ITEM_META } from './wordpress-menus';
 import { EVENT_META_KEYS } from './wordpress-events';
+import { STORE_PAGE_OPTIONS } from './store-pages';
 import type { SiteKeeping, WordPressRead } from './wxr';
 
 /** The columns read of each of WordPress's tables: nothing else in them is ever decoded. */
@@ -159,7 +160,9 @@ export const WORDPRESS_OPTIONS: ReadonlySet<string> = new Set([
   'page_for_posts',
   'site_icon',
   'upload_path',
-  'upload_url_path'
+  'upload_url_path',
+  // The pages of a WooCommerce shop (#6177), which only the shop can show.
+  ...STORE_PAGE_OPTIONS.map(([name]) => name)
 ]);
 
 /** What is read of a WordPress network's own tables (#6172): which plugins it activates for every site, and each site's network. */

@@ -2122,7 +2122,8 @@ controller.onSessionClosing = () => {
 const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
 /**
  * A posts review's choices of the old site's settings (#3705): only the settings an import can bring, each once; and
- * the menus it puts in the header and footer (#3706), each by a menu's ID, kept only as far as it is one. The custom
+ * the menus it puts in the header and footer (#3706), each by a menu's ID, kept only as far as it is one, and
+ * those whose links to the old site's shop are kept going there (#6177). The custom
  * fields changed to the kind the export says (#6144) are meta keys, each once: any that isn't one is left out.
  * Whether the starter's sample content goes with the import (#6130) is a flag.
  */
@@ -2154,6 +2155,9 @@ function postImportChoices(v: unknown): PostImportChoices {
       : [];
   const kept = read.flatMap(([type, base]) => (base ? [[type, base] as const] : []));
   const bases = written && kept.length === written.length ? Object.fromEntries(kept) : undefined;
+  // The menus whose links to the old site's shop are kept going there (#6177): only those chosen for a part, each once.
+  const store =
+    m && Array.isArray(m.store) ? [header, footer].filter((x): x is string => x !== undefined && (m.store as unknown[]).includes(x)) : [];
   return {
     ...(Array.isArray(settings) ? { settings: POST_IMPORT_SETTING_KEYS.filter((k) => settings.includes(k)) } : {}),
     ...(typeof content === 'boolean' ? { content } : {}),
@@ -2163,7 +2167,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     // One too long to be an ID is kept as far as it can be refused, never left out (which keeps the one named before).
     ...(postsPage === null ? { postsPage } : typeof postsPage === 'string' ? { postsPage: postsPage.slice(0, 40) } : {}),
     ...(bases ? { typeBases: bases } : {}),
-    ...(m ? { menus: { ...(header !== undefined ? { header } : {}), ...(footer !== undefined ? { footer } : {}) } } : {}),
+    ...(m ? { menus: { ...(header !== undefined ? { header } : {}), ...(footer !== undefined ? { footer } : {}), ...(store.length ? { store } : {}) } } : {}),
     ...(Array.isArray(keepPosts) ? { keepPosts: keptPosts(keepPosts) } : {}),
     ...(Array.isArray(convertFields)
       ? {
