@@ -198,23 +198,43 @@ function partsAround(def: ComponentDefinition, nodeId: string): string[] {
   return out;
 }
 
+/**
+ * Custom CSS whose effect on whether an element shows the page cannot read: a display that is not a plain keyword (a
+ * variable, say), or a visibility that hides it.
+ */
+const opaqueCss = (css: unknown) =>
+  typeof css === 'string' &&
+  (/(?:^|[;{\s])display\s*:(?!\s*[a-z-]+\s*(?:!important\s*)?(?:;|}|$))/i.test(css) ||
+    /(?:^|[;{\s])(?:content-)?visibility\s*:/i.test(css));
+
 /** Whether styles hide an element at some size, or could: any visibility setting, or custom CSS that hides it. */
 const mayHide = (styles: unknown) =>
   !!styles &&
   typeof styles === 'object' &&
-  Object.values(styles).some(
-    (st) =>
-      !!st &&
-      typeof st === 'object' &&
-      ((st as Record<string, unknown>).hidden !== undefined ||
-        /display\s*:\s*none/i.test(String((st as Record<string, unknown>).customCss ?? '')))
-  );
+  Object.values(styles).some((st) => {
+    if (!st || typeof st !== 'object') return false;
+    const { hidden, customCss } = st as Record<string, unknown>;
+    return hidden !== undefined || /display\s*:\s*none/i.test(String(customCss ?? '')) || opaqueCss(customCss);
+  });
 
-/** Whether styles for a width range of the query container around an element may hide it. */
-const containerMayHide = (styles: unknown) =>
+/**
+ * Whether styles may hide an element where the page's screen sizes cannot tell: in a width range of the query container
+ * around it or an interactive state, or through custom CSS whose effect cannot be read.
+ */
+const unreadHide = (styles: unknown) =>
   !!styles &&
   typeof styles === 'object' &&
-  Object.entries(styles).some(([scope, st]) => isContainerScope(scope.split(':')[0]) && mayHide({ [scope]: st }));
+  Object.entries(styles).some(
+    ([scope, st]) =>
+      ((isContainerScope(scope.split(':')[0]) || scope.includes(':')) && mayHide({ [scope]: st })) ||
+      (!!st && typeof st === 'object' && opaqueCss((st as Record<string, unknown>).customCss))
+  );
+
+/** Whether a node may hide what is inside it in a way its styles at each screen size do not say: a disclosure or dialog shut until opened, or styles read above. */
+const hidesUnread = (n: GraphNode): boolean =>
+  (n.kind === 'element' && (n.tag === 'details' || n.tag === 'dialog' || !!n.overlay)) ||
+  unreadHide(n.styles) ||
+  (n.kind === 'instance' && Object.values(n.overrides ?? {}).some(unreadHide));
 
 /**
  * Whether nothing in a design between its root and a node (that node included) hides it at some sizes by itself or
@@ -224,7 +244,8 @@ function plainPath(def: ComponentDefinition, nodeId: string): boolean {
   const nodes = def.tree?.nodes ?? {};
   const options = Object.values(def.variantAxes ?? {}).flatMap((a) => Object.values(a.options ?? {}));
   return pathOut(def, nodeId).every(
-    (id) => Object.hasOwn(nodes, id) && !mayHide(nodes[id].styles) && !options.some((o) => mayHide(o.styles?.[id]))
+    (id) =>
+      Object.hasOwn(nodes, id) && !mayHide(nodes[id].styles) && !hidesUnread(nodes[id]) && !options.some((o) => mayHide(o.styles?.[id]))
   );
 }
 
@@ -283,8 +304,8 @@ function headingsIn(
   const bySlot = new Map<string, OutlineHeading[]>();
   let showing: ScreenSize[][] = [];
   // The page placements around the node being walked (slot content is walked inside the placement showing it), and
-  // the page nodes around it whose container-width styles may hide it: either may hide a heading where the page's
-  // screen sizes cannot tell.
+  // the page nodes around it that may hide it where their screen-size styles do not say (hidesUnread): either may hide
+  // a heading where the page's screen sizes cannot tell.
   let around: Array<{ placement?: string; container: boolean }> = [];
   let walking: NodeTree | undefined;
   const add = (h: OutlineHeading, scope: Scope, sizeParts?: string[], known = false) => {
@@ -353,7 +374,7 @@ function headingsIn(
         showing.push(sizes);
         around.push({
           ...(n.kind === 'instance' ? { placement: n.id } : {}),
-          container: containerMayHide(n.styles) || (n.kind === 'instance' && Object.values(n.overrides ?? {}).some(containerMayHide))
+          container: hidesUnread(n)
         });
         const hides = !sizes.length || hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined);
         hiding.push(hides);

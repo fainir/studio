@@ -1321,6 +1321,14 @@ describe('headings as the generated site renders them', () => {
       ['Narrow', true, null],
       ['R', false, null]
     ]);
+    // Custom CSS whose display the page cannot read, and a disclosure shut until opened, likewise.
+    (s.pages[home].nodes.n_cq as TextNode).styles = { base: { customCss: 'display: var(--shown);' } };
+    expect(own(s, home)[0].sizesUnsure).toBe(true);
+    (s.pages[home].nodes.n_cq as TextNode).styles = { base: { customCss: 'display: block;' } };
+    expect(own(s, home)[0].sizesUnsure).toBeUndefined();
+    s.pages[home].nodes.n_details = { id: 'n_details', kind: 'element', tag: 'details', children: ['n_cq'] } as GraphNode;
+    s.pages[home].rootIds[0] = 'n_details';
+    expect(own(s, home)[0]).toMatchObject({ text: 'Narrow', sizesUnsure: true });
   });
 
   it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {
