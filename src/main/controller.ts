@@ -29,7 +29,9 @@ import type {
   SavedStyleRenameResult,
   SaveToLibraryResult,
   PostImportChoices,
+  PostImportComparison,
   PostImportExisting,
+  PostImportKeepResult,
   PostImportIntoHome,
   PostImportKind,
   PostImportResult,
@@ -1837,6 +1839,14 @@ export class Controller {
     choices: PostImportChoices = {}
   ): Promise<PostImportResult> {
     return this.posts.commitPostImport(id, opening, addToNavigation, existing, choices);
+  }
+
+  reviewPostImportKeep(id: string, opening: string, keepPosts: string[]): Promise<PostImportKeepResult> {
+    return this.posts.reviewPostImportKeep(id, opening, keepPosts);
+  }
+
+  comparePostImport(id: string, opening: string, key: string, keepPosts: string[] = []): Promise<PostImportComparison | null> {
+    return this.posts.comparePostImport(id, opening, key, keepPosts);
   }
 
   // -------------------------------------------------------------------------

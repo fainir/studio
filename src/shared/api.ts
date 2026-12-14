@@ -3461,11 +3461,38 @@ export interface PostImportPreviewPost {
   /** It was imported before (#1519): skipped, or updated in place. `unread`: its text could not be read, so it is only ever skipped. */
   existing?: boolean;
   unread?: boolean;
+  /** For one already here: its entry's ID, which names it among the posts kept as they are (PostImportChoices.keepPosts, #5708). */
+  key?: string;
+  /** For one already here: what updating it would change (#5708), none when it is the same as the source's. */
+  differs?: PostImportDifference[];
+  /** For one already here that differs: it beside the source's version, to compare (#5708). */
+  compare?: PostImportComparison;
   pictures: number;
   categories: string[];
   tags: string[];
   /** What reading it left out or changed, in plain words. */
   notes: string[];
+}
+
+/**
+ * What updating a post already here would change of it (#5708): its title, text, excerpt, dates, whether it is
+ * published, its categories or tags, its pictures, byline, custom fields or search settings, or the old addresses kept
+ * working for it. The project keeps no copy of what an earlier import brought, so none says which side changed.
+ */
+export type PostImportDifference =
+  'title' | 'text' | 'excerpt' | 'date' | 'status' | 'categories' | 'tags' | 'pictures' | 'byline' | 'fields' | 'search' | 'addresses';
+
+/**
+ * A post already here beside the source's version of it (#5708), as the review shows them: each short value that
+ * differs (`fields`), then each run of paragraphs that differs, in order, the project's (`here`) and the source's
+ * (`incoming`). `same`: a run whose words are the same, only their formatting or links differ. `more`: how many more
+ * paragraphs differ than those shown, left out to keep the review short; `cut`: some shown are cut short.
+ */
+export interface PostImportComparison {
+  fields: Array<{ label: string; here: string; incoming: string }>;
+  runs: Array<{ here: string[]; incoming: string[]; same?: true }>;
+  more?: number;
+  cut?: true;
 }
 
 /** A WordPress page as the import brings it (#1847): a page of the site at `route`. */
@@ -3787,7 +3814,29 @@ export interface PostImportChoices {
   menus?: { header?: string; footer?: string };
   /** Whether a plain website's declared colors and fonts (PostImportPreview.brandTokens) are applied to the site's styles with the import (#5513). */
   brandTokens?: boolean;
+  /**
+   * The posts already here, by their entries (PostImportPreviewPost.key), that updating leaves as they are (#5708): the
+   * rest are updated. Only with `update`, and only those the review offers to update.
+   */
+  keepPosts?: string[];
 }
+
+/**
+ * What updating the posts already here brings with some kept as they are (#5708, see reviewPostImportKeep), as the
+ * review's `update` says it; or why it can't be said, the review gone or the project changed.
+ */
+export type PostImportKeepResult =
+  | {
+      ok: true;
+      update: NonNullable<PostImportPreview['update']>;
+      /**
+       * The posts already here that updating, with those kept, writes otherwise than updating them all (#5708): what
+       * updating each changes now. Keeping a post can leave an archive with no published post, so another's link to it
+       * goes elsewhere. Any other post changes as the review said.
+       */
+      posts?: Array<{ key: string; differs: PostImportDifference[]; compare?: PostImportComparison }>;
+    }
+  | { ok: false; message?: string };
 
 /** A review of posts to import, or why there is none. Neither: the chooser was closed. */
 export type PostImportReviewResult = { ok: true; preview: PostImportPreview } | { ok: false; message?: string };
@@ -3984,6 +4033,8 @@ export interface PostImportResult {
   imported?: number;
   /** Posts already in the project updated from the source. */
   updated?: number;
+  /** Posts already in the project that updating left as they are, as the author chose (#5708). */
+  kept?: number;
   /** Pages already in the project updated from the export (#2276). */
   updatedPages?: number;
   /** New pages made from the export's pages (#1847). */
@@ -5211,6 +5262,17 @@ export interface BuilderApi {
       existing?: PostImportExisting,
       choices?: PostImportChoices
     ): Promise<PostImportResult>;
+    /**
+     * What review `id` brings when the posts already here are updated but those of `keepPosts` (#5708), as its `update`
+     * says it for updating them all: the counts, what stops it, and the menus as it leaves them. Nothing changes.
+     */
+    reviewPostImportKeep(id: string, opening: string, keepPosts: string[]): Promise<PostImportKeepResult>;
+    /**
+     * Post `key` of review `id`, already here, beside the source's version of it in full (#5708), as updating it writes
+     * it with the posts `keepPosts` kept as they are: the review itself carries only the first pages of a long one. Null
+     * once the review is gone or the project has changed.
+     */
+    comparePostImport(id: string, opening: string, key: string, keepPosts: string[]): Promise<PostImportComparison | null>;
     /**
      * Forget review `id`, or a network backup's choice of site by its id (#3710): nothing of it is imported, and a read
      * of it in progress is stopped.

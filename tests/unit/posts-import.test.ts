@@ -48,6 +48,7 @@ import {
 import { todayDate } from '../../src/shared/dates';
 import { POST_READ_PHASES } from '../../src/shared/api';
 import { postImportPreview } from '../../src/main/posts-import/preview';
+import { choiceDependent, compareChosen } from '../../src/main/posts-import/compare';
 import {
   createSourceReader,
   PROGRESS_EVERY_MS,
@@ -2620,6 +2621,69 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     });
   });
 
+  it('compares a post already here by its text as updating writes it, its links to the old site’s archives sent on here (#5708)', async () => {
+    const s = site();
+    const cat = (slug: string) => `<category domain="category" nicename="${slug}"><![CDATA[${slug}]]></category>`;
+    const file = wxr([
+      item(
+        1,
+        { title: 'Rain', link: 'https://old.example/2020/1/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+        '<p>More in <a href="https://old.example/category/rain/">rain</a>.</p>'
+      ) + cat('rain')
+    ]);
+    const { after: first } = commit(s, await readWordPress(file, pages(s)));
+    const rain = Object.values(first.collections.posts.entries)[0];
+    const rainLink = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'rain' } };
+    expect(rain.body.flatMap((b) => ('spans' in b ? b.spans : [])).find((sp) => sp.link)?.link).toEqual(rainLink);
+    // The same export again: the link it keeps sending to the archive here is the same as the one the post has.
+    const again = planPostImport(first, await readWordPress(file, pages(first)), '2026-11-24');
+    expect(again.posts.map((p) => [!!p.existing, p.existing?.differs])).toEqual([[true, undefined]]);
+    // The link set back to the old site's address here: updating would send it to the archive again, so it differs.
+    const relinked = structuredClone(first);
+    const block = relinked.collections.posts.entries[rain.id].body[0] as { spans: Array<{ link?: unknown }> };
+    block.spans.find((sp) => sp.link)!.link = { type: 'url', target: 'https://old.example/category/rain/' };
+    const back = planPostImport(relinked, await readWordPress(file, pages(relinked)), '2026-11-24');
+    expect(back.posts[0].existing?.differs).toEqual(['text']);
+    expect(back.posts[0].existing?.compare?.runs).toEqual([{ here: ['More in rain.'], incoming: ['More in rain.'], same: true }]);
+  });
+
+  it('says which posts updating changes otherwise once a post is kept, its archive left with no published post (#5708)', async () => {
+    const s = site();
+    const cat = (slug: string) => `<category domain="category" nicename="${slug}"><![CDATA[${slug}]]></category>`;
+    const post = (id: number, title: string, body: string, extra: string) =>
+      item(
+        id,
+        { title, link: `https://old.example/2020/${id}/`, 'wp:status': 'publish', 'wp:post_date': `2020-01-0${id} 00:00:00` },
+        body
+      ) + extra;
+    const file = wxr([
+      post(1, 'Hail', '<p>Ice.</p>', cat('hail')),
+      post(2, 'Weather', '<p>See <a href="https://old.example/category/hail/">hail</a>.</p>', cat('rain'))
+    ]);
+    const { after: first } = commit(s, await readWordPress(file, pages(s)));
+    const byTitle = (st: ProjectState, t: string) => Object.values(st.collections.posts.entries).find((e) => e.title === t)!;
+    // Hail made a draft here: only updating it publishes the hail archive Weather links to.
+    const here = structuredClone(first);
+    here.collections.posts.entries[byTitle(first, 'Hail').id].draft = true;
+    const plan = planPostImport(here, await readWordPress(file, pages(here)), '2026-11-24');
+    const differs = Object.fromEntries(plan.posts.map((p) => [p.title, p.existing?.differs]));
+    expect(differs).toEqual({ Hail: ['status'], Weather: undefined });
+    // Updating them all leaves Weather as it is; keeping Hail a draft sends its link to the collection's index instead.
+    const hail = byTitle(here, 'Hail').id;
+    const weather = byTitle(here, 'Weather').id;
+    const all = selectPlan(plan, 'update');
+    // Weather links to the one archive whose being there hangs on what is kept.
+    const dependent = choiceDependent(plan);
+    expect([...dependent]).toEqual([weather]);
+    expect(compareChosen(all, all, plan, here, dependent)).toEqual([]);
+    expect(compareChosen(selectPlan(plan, 'update', new Set([hail])), all, plan, here, dependent)).toEqual([
+      { key: weather, differs: ['text'], compare: { fields: [], runs: [{ here: ['See hail.'], incoming: ['See hail.'], same: true }] } }
+    ]);
+    // Weather kept too: as updating it alone, with Hail kept, would write it, its link would still go elsewhere.
+    expect(compareChosen(selectPlan(plan, 'update', new Set([hail])), all, plan, here, new Set([weather]))).toHaveLength(1);
+    expect(compareChosen(selectPlan(plan, 'update'), all, plan, here, new Set([weather]))).toEqual([]);
+  });
+
   it('names only the old-site links of the posts an import brings, and keeps a category archive only a skipped post brings out', async () => {
     const s = site();
     const cat = (slug: string) => `<category domain="category" nicename="${slug}"><![CDATA[${slug}]]></category>`;
@@ -3272,7 +3336,8 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     // Without it, the address goes to the first term's archive, brought by its own post alone.
     const fresh = planPostImport(site(), source, '2026-11-24');
     expect(fresh.archiveRedirects.filter((r) => r.from === '/tag/rye/')).toEqual([{ from: '/tag/rye/', to: '/blog/tag/rye/' }]);
-    expect(fresh.archiveSources['/tag/rye/']).toEqual({ keys: ['wp:1'] });
+    // With the term whose archive it waits for, whichever posts already here are updated (#5708).
+    expect(fresh.archiveSources['/tag/rye/']).toEqual({ keys: ['wp:1'], life: 'tags\nrye' });
     // A name no ID can be falls back as it always has: only a device's name is numbered.
     expect(plan.newTermIds.tags).toEqual(['rye', 'rye-grain', 'term']);
     // A site installed at a path no route can spell has no archive addresses to keep.

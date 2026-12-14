@@ -1880,6 +1880,63 @@ describe('an export past an import’s limits (#3652)', { timeout: 180_000 }, ()
   });
 });
 
+describe('keeping chosen posts already here while the rest are updated (#5708)', { timeout: 60_000 }, () => {
+  it('finds the post edited here and the one changed in the export, and updates only the other, in one step', async () => {
+    const c = await open();
+    const dir = await exportFolder();
+    const file = join(dir, 'export.xml');
+    const key = () => c.snapshot()!.workspaceKey;
+    expect(await c.commitPostImport((await review(c, file)).id, key(), false)).toMatchObject({ ok: true, imported: 3 });
+    // The same export again, its pictures in the library as they were added: every post is the same as the export's.
+    const same = await review(c, file);
+    expect(same.posts.map((p) => [p.title, p.differs])).toEqual(same.posts.map((p) => [p.title, undefined]));
+    c.cancelPostImport(same.id);
+    // Winter rewritten here; Spring's title changed in a later export.
+    const winter = posts(c).find((e) => e.title === 'Winter workshop & tasting')!;
+    const spring = posts(c).find((e) => e.title === 'Spring menu')!;
+    const ours = [{ type: 'p' as const, spans: [{ text: 'Booked out: the next workshop is in March.' }] }];
+    expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: winter.id, body: ours }] })).ok).toBe(
+      true
+    );
+    writeFileSync(
+      join(dir, 'later.xml'),
+      readFileSync(file, 'utf8').replace('<title><![CDATA[Spring menu]]></title>', '<title><![CDATA[Spring menu, revised]]></title>')
+    );
+    const mixed = await review(c, join(dir, 'later.xml'));
+    expect(Object.fromEntries(mixed.posts.map((p) => [p.title, p.differs]))).toEqual({
+      'Winter workshop & tasting': ['text'],
+      'Spring menu, revised': ['title'],
+      'Summer plans': undefined
+    });
+    expect(mixed.posts.find((p) => p.key === spring.id)?.compare?.fields).toEqual([
+      { label: 'Title', here: 'Spring menu', incoming: 'Spring menu, revised' }
+    ]);
+    // Winter kept: the review counts what updating the rest brings, and shows the whole of Winter on request.
+    expect(await c.reviewPostImportKeep(mixed.id, key(), [winter.id])).toMatchObject({ ok: true, update: { posts: 2, problems: [] } });
+    const whole = await c.comparePostImport(mixed.id, key(), winter.id);
+    expect(whole?.runs[0].here).toEqual(['Booked out: the next workshop is in March.']);
+    // The export's side whole, as the review's own comparison of it shows it.
+    expect(whole?.runs[0].incoming.length).toBeGreaterThan(0);
+    expect(whole?.runs[0].incoming).toEqual(mixed.posts.find((p) => p.key === winter.id)?.compare?.runs[0].incoming);
+    // A key the review doesn't offer to keep is no choice: it keeps nothing.
+    expect(await c.reviewPostImportKeep(mixed.id, key(), ['e_nowhere'])).toMatchObject({ ok: true, update: { posts: 3 } });
+    const revision = c.snapshot()!.revision;
+    const r = await c.commitPostImport(mixed.id, key(), false, 'update', { keepPosts: [winter.id, 'e_nowhere'] });
+    expect(r).toMatchObject({ ok: true, imported: 0, updated: 2, kept: 1 });
+    expect(c.snapshot()!.revision).toBe(revision + 1);
+    const entry = (id: string) => c.snapshot()!.state.collections.posts.entries[id];
+    expect(entry(winter.id).body).toEqual(ours);
+    expect(entry(spring.id).title).toBe('Spring menu, revised');
+    // One Undo takes the update back, and the edit made here stays.
+    expect((await c.undo())?.ok).toBe(true);
+    expect(entry(spring.id).title).toBe('Spring menu');
+    expect(entry(winter.id).body).toEqual(ours);
+    // The review is used up: neither counting nor comparing answers for it now.
+    expect(await c.reviewPostImportKeep(mixed.id, key(), [winter.id])).toEqual({ ok: false });
+    expect(await c.comparePostImport(mixed.id, key(), winter.id)).toBeNull();
+  });
+});
+
 describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000 }, () => {
   /** The bakery's export, with a portfolio of its own beside its posts. */
   async function withPortfolio(): Promise<string> {

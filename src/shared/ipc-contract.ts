@@ -216,7 +216,8 @@ const postImportChoices = shape({
   settings: opt(strings),
   content: opt(bool),
   menus: opt(shape({ header: opt(str), footer: opt(str) })),
-  brandTokens: opt(bool)
+  brandTokens: opt(bool),
+  keepPosts: opt(strings)
 });
 /** What owns an element: a page, the shell, a component, a template or an archive (OwnerRef). */
 const ownerRef = shape({ kind: oneOf('page', 'shell', 'component', 'template', 'archive'), id: str });
@@ -723,6 +724,8 @@ export const IPC = {
     opt(postImportChoices)
   ),
   'project:commitPostImport': ch('project.commitPostImport', str, str, bool, opt(oneOf('skip', 'update')), opt(postImportChoices)),
+  'project:reviewPostImportKeep': ch('project.reviewPostImportKeep', str, str, strings),
+  'project:comparePostImport': ch('project.comparePostImport', str, str, str, strings),
   'project:cancelPostImport': ch('project.cancelPostImport', str),
   'project:stopPostRead': ch('project.stopPostRead', str),
   'project:exportCollectionCsv': ch('project.exportCollectionCsv', str, str),

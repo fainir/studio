@@ -2126,11 +2126,12 @@ const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
  */
 function postImportChoices(v: unknown): PostImportChoices {
   if (!v || typeof v !== 'object') return {};
-  const { settings, content, menus, brandTokens } = v as {
+  const { settings, content, menus, brandTokens, keepPosts } = v as {
     settings?: unknown;
     content?: unknown;
     menus?: unknown;
     brandTokens?: unknown;
+    keepPosts?: unknown;
   };
   const m = menus && typeof menus === 'object' ? (menus as Record<string, unknown>) : null;
   const id = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : undefined);
@@ -2140,8 +2141,14 @@ function postImportChoices(v: unknown): PostImportChoices {
     ...(Array.isArray(settings) ? { settings: POST_IMPORT_SETTING_KEYS.filter((k) => settings.includes(k)) } : {}),
     ...(typeof content === 'boolean' ? { content } : {}),
     ...(typeof brandTokens === 'boolean' ? { brandTokens } : {}),
-    ...(m ? { menus: { ...(header !== undefined ? { header } : {}), ...(footer !== undefined ? { footer } : {}) } } : {})
+    ...(m ? { menus: { ...(header !== undefined ? { header } : {}), ...(footer !== undefined ? { footer } : {}) } } : {}),
+    ...(Array.isArray(keepPosts) ? { keepPosts: keptPosts(keepPosts) } : {})
   };
+}
+
+/** The posts already here an import keeps as they are (#5708), by their entries' IDs: each once, and no more than a review holds. */
+function keptPosts(v: unknown[]): string[] {
+  return [...new Set(v.filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length <= 200))].slice(0, 100_000);
 }
 
 /** What the system says about this app using the microphone: macOS and Windows keep an answer, Linux none. */
@@ -3168,6 +3175,17 @@ function registerIpc() {
       addToNavigation === true,
       existing === 'update' ? 'update' : 'skip',
       postImportChoices(choices)
+    )
+  );
+  handle('project:reviewPostImportKeep', (id: unknown, opening: unknown, keepPosts: unknown) =>
+    controller.reviewPostImportKeep(String(id ?? ''), String(opening ?? ''), Array.isArray(keepPosts) ? keptPosts(keepPosts) : [])
+  );
+  handle('project:comparePostImport', (id: unknown, opening: unknown, key: unknown, keepPosts: unknown) =>
+    controller.comparePostImport(
+      String(id ?? ''),
+      String(opening ?? ''),
+      String(key ?? ''),
+      Array.isArray(keepPosts) ? keptPosts(keepPosts) : []
     )
   );
   handle('project:cancelPostImport', (id: unknown) => controller.cancelPostImport(String(id ?? '')));
