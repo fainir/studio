@@ -10,7 +10,16 @@
  */
 import { useMemo } from 'react';
 import { getState, setState, useStore, type State } from '../store';
-import { listedCollection, POST_SORTS, type PostGrouping, type PostSort, type PostStatus } from './posts';
+import {
+  filedUnder,
+  listedCollection,
+  POST_SORTS,
+  postRows,
+  postStatusOf,
+  type PostGrouping,
+  type PostSort,
+  type PostStatus
+} from './posts';
 import { entryTableTakesSidebar } from './workspace';
 
 /** What a collection's entries are narrowed to. `group` is one term of one grouping, as `grouping/term`; empty for all. */
@@ -38,7 +47,7 @@ type ScopeState = Pick<State, 'snapshot' | 'contentCollection' | 'post'>;
 
 /** The working set's key: the opening and the collection Content lists now; null with none. */
 export function contentScopeKey(s: ScopeState): string | null {
-  if (!s.snapshot) return null;
+  if (!s.snapshot?.state) return null;
   const c = listedCollection(s.snapshot.state, s.contentCollection, s.post);
   return c ? `${s.snapshot.workspaceKey}:${c.settings.id}` : null;
 }
@@ -61,8 +70,46 @@ function narrow(part: Partial<Omit<ContentScope, 'key'>>) {
 export const setScopeQuery = (query: string) => narrow({ query });
 export const setScopeStatus = (status: PostStatus) => narrow({ status });
 export const setScopeGroup = (group: string) => narrow({ group });
+/** Just the collection's drafts, as a jump from a section asks (#3018): no words, no category or tag. */
+export const showScopeDrafts = () => narrow({ query: '', status: 'drafts', group: '' });
 /** The whole collection again: no words, every status, no category or tag. */
 export const clearScope = () => narrow({ query: '', status: 'all', group: '' });
+
+/**
+ * The working set follows what Content lists, whichever pane is on screen (the sidebar may be hidden, held, or never
+ * shown): another collection listed, or another project, lets go of the last one's words, filters and picks, so coming
+ * back to it starts with the whole collection; and an entry opened while the working set hides it (from the SEO view,
+ * the command menu, a new entry made) lets go of just what hides it, so the open entry is always among the listed ones
+ * and the way back shows it. Choosing a filter while an entry is open is left alone.
+ */
+useStore.subscribe((s, prev) => {
+  if (s.snapshot === prev.snapshot && s.contentCollection === prev.contentCollection && s.post === prev.post) return;
+  const key = contentScopeKey(s);
+  if (key !== contentScopeKey(prev)) {
+    const patch: Partial<State> = {};
+    if (s.contentScope && s.contentScope.key !== key) patch.contentScope = null;
+    if (s.contentPicked && s.contentPicked.key !== key) patch.contentPicked = null;
+    if (Object.keys(patch).length) setState(patch);
+    return;
+  }
+  if (!s.post || !s.snapshot || s.post.entryId === prev.post?.entryId) return;
+  const scope = scopeOf(s);
+  if (scope === WHOLE) return;
+  const c = listedCollection(s.snapshot.state, s.contentCollection, s.post);
+  if (!c || c.settings.id !== s.post.collectionId || !Object.hasOwn(c.entries, s.post.entryId)) return;
+  const e = c.entries[s.post.entryId];
+  const grouping = groupKeyToFilter(scope.group);
+  const part: Partial<Omit<ContentScope, 'key'>> = {};
+  // Under another status than the list shows (a draft, scheduled for later #5504, or published): every one then.
+  if (scope.status !== 'all' && postStatusOf(e) !== scope.status) part.status = 'all';
+  if (grouping && !filedUnder(e, grouping)) part.group = '';
+  if (
+    scope.query.trim() &&
+    !postRows(c, scope.query, 'newest', {}, s.snapshot.state.collections, s.snapshot.state).some((r) => r.id === e.id)
+  )
+    part.query = '';
+  if (Object.keys(part).length) narrow(part);
+});
 
 /** The working set's words, status and term, each its own value so a change to one draws only what reads it. */
 export function useContentScope() {

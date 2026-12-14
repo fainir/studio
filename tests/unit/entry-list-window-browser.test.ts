@@ -39,7 +39,9 @@ const ENTRY = [
   'window.mount = (state) => {',
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
-  "    leftTab: 'posts', workspace: 'posts', post: null, postView: 'write', contentCollection: 'team', contentIndex: false",
+  // No sidebar is mounted here, so it is hidden: the main list then offers the status filter itself, which a sidebar on
+  // screen would offer as its scopes instead (#5910).
+  "    leftTab: null, workspace: 'posts', post: null, postView: 'write', contentCollection: 'team', contentIndex: false",
   '  }));',
   // The writer, hidden while another workspace or view has its place, as the editor hides it (never unmounted).
   '  const Writer = () => {',
@@ -62,6 +64,7 @@ const ENTRY = [
   '  close: () => flushSync(() => useStore.setState({ post: null })),',
   '  open: (entryId) => flushSync(() => useStore.setState({ post: { collectionId: "team", entryId } })),',
   '  set: (patch) => flushSync(() => useStore.setState(patch)),',
+  '  picked: () => useStore.getState().contentPicked,',
   // The project changed elsewhere (a sync, a collaborator, an Undo): the record taken away.
   '  remove: (entryId) => { const s = useStore.getState().snapshot; const state = applyOperations(s.state, [{ type: "entry.remove", collectionId: "team", entryId }]).state; flushSync(() => useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } })); }',
   '};'
@@ -311,6 +314,23 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     expect(found.length).toBeGreaterThan(100);
     await expect.poll(() => drawsOf(found)).toBe(true);
     expect(await drawn()).toBeLessThan(60);
+  });
+
+  it('offers no picking or row options while no sidebar is on screen to act on them (#5910)', async () => {
+    await mount();
+    const listbox = page.getByRole('listbox');
+    expect(await listbox.getAttribute('aria-multiselectable')).toBeNull();
+    expect(await page.locator('.entry-list-pick').count()).toBe(0);
+    const first = page.locator('[role="option"]').first();
+    expect(await first.getAttribute('aria-keyshortcuts')).toBeNull();
+    await first.focus();
+    await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+a`);
+    expect(await so('picked')).toBeNull();
+    expect(await page.locator('[data-testid="entry-list-bulk-actions"]').count()).toBe(0);
+    // Space opens the entry, as Enter does, in a list that picks nothing.
+    await page.keyboard.press('Space');
+    await expect.poll(() => so('post')).toBe(ORDER[0]);
+    expect(await so('picked')).toBeNull();
   });
 
   it('moves the focus over every record with the arrows, Home and End, drawn or not, and up to the find from the first', async () => {

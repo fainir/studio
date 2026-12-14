@@ -51,7 +51,7 @@ import {
   postLive,
   postsExport,
   siteDelivered,
-  postStatusOf,
+  POST_SORTS,
   postStatuses,
   formatScheduledTime,
   rowCounts,
@@ -88,7 +88,6 @@ import {
   contentBulk,
   contentListSort,
   contentSortNote,
-  contentSorts,
   groupKeyOf,
   mainView,
   pickAnchor,
@@ -99,6 +98,7 @@ import {
   setScopeGroup,
   setScopeQuery,
   setScopeStatus,
+  showScopeDrafts,
   useContentScope,
   usePicked
 } from '../lib/content-scope';
@@ -1113,9 +1113,7 @@ export function PostsPanel() {
     window.clearTimeout(hoverPeek.current);
     hoverOn.current = null;
     setPeek(null);
-    setGroup('');
-    setStatus('all');
-    setQuery('');
+    // Its words and filters were the last collection's, and are let go of with it (lib/content-scope).
   }, [listedId]);
   // What a jump from a section on the page asks of the list once it shows that collection (#3018), taken once: its
   // drafts. A jump's new entry is begun as one (lib/new-entry), whose form the main list shows.
@@ -1126,9 +1124,7 @@ export function PostsPanel() {
     if (request.opening !== now) return void setState({ contentRequest: null });
     if (request.collectionId !== listedId) return;
     setState({ contentRequest: null });
-    setGroup('');
-    setQuery('');
-    setStatus('drafts');
+    showScopeDrafts();
   }, [request?.seq, listedId]); // eslint-disable-line react-hooks/exhaustive-deps
   // The date dialog goes with the collection it was opened for: with none shown, it is not kept to come back later.
   useEffect(() => {
@@ -1238,21 +1234,12 @@ export function PostsPanel() {
   // When the open entry changes (from here, the SEO view, an import), its row is brought into view without taking
   // focus from the writer; scrolling the list by hand in between is left alone.
   // An entry opened while a filter hides its row lets go of just the filters that hide it, so the open entry is always
-  // in the list; choosing a filter while it is open is left alone.
+  // in the list (lib/content-scope, whether or not this sidebar is on screen); choosing a filter while it is open is
+  // left alone.
   const shownId = collection?.settings.id;
   const reveal = useRef<string | null>(null);
   useEffect(() => {
-    if (!post?.entryId) return void (reveal.current = null);
-    reveal.current = post.entryId;
-    if (!collection || post.collectionId !== collection.settings.id || rows.some((r) => r.id === post.entryId)) return;
-    const e = Object.hasOwn(collection.entries, post.entryId) ? collection.entries[post.entryId] : undefined;
-    if (!e) return;
-    // Under another status than the list shows (a draft, scheduled for later #5504, or published): every post then.
-    if (status !== 'all' && postStatusOf(e) !== status) setStatus('all');
-    if (grouping && !filedUnder(e, grouping)) setGroup('');
-    if (query.trim() && !postRows(collection, query, sort, {}, state?.collections, state ?? {}).some((r) => r.id === post.entryId))
-      setQuery('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    reveal.current = post?.entryId ?? null;
   }, [post?.entryId, shownId]);
   // Its row is then brought into view without taking focus from the writer, once the list shows it; scrolling the list
   // by hand in between is left alone. A frame after the commit, once the windowed list has measured the rows it drew
@@ -2202,11 +2189,16 @@ export function PostsPanel() {
       ...(bringIn.length ? [...bringIn, { separator: true } as MenuItem] : []),
       { heading: 'Sort' },
       // Under Scheduled both date sorts are one, the next release first (#6009).
-      ...contentSorts(status).map((s) => ({
-        label: s.label,
-        checked: sort === s.id || (s.id === 'newest' && sortNote === 'next release first'),
-        onSelect: () => setSort(s.id)
-      })),
+      ...(status === 'scheduled'
+        ? [
+            { label: 'Next release first', checked: sort === 'newest' || sort === 'oldest', onSelect: () => setSort('newest') },
+            ...POST_SORTS.filter((s) => s.id === 'title' || s.id === 'order').map((s) => ({
+              label: s.label,
+              checked: sort === s.id,
+              onSelect: () => setSort(s.id)
+            }))
+          ]
+        : POST_SORTS.map((s) => ({ label: s.label, checked: sort === s.id, onSelect: () => setSort(s.id) }))),
       // Its own rows' titles: not while the main list shows the entries and this sidebar their scopes (#5910).
       ...(scopesHere
         ? []

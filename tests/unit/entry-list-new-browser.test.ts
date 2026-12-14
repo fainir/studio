@@ -1,6 +1,7 @@
 /**
  * New ‹entry› from Content's main list (#4078): the list shown in the writer's place while no entry is open names the
- * new entry where its New button is, in the main area, and the sidebar's own New still opens the sidebar's form. One
+ * new entry where its New button is, in the main area; the sidebar beside it narrows the entries and offers no New of
+ * its own (#5910), while with an entry open in the list's place the sidebar's New opens the sidebar's form. One
  * title is typed for one new entry, wherever its form shows: it is never lost, and never made twice. The list also
  * offers the collection's Categories and tags… (its groupings' own names, for records) where it has any. The real
  * Content panel, writer and store run in a real browser, over a stand-in for the preload bridge; making an entry waits
@@ -232,33 +233,36 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
 
   it('keeps one title for one new entry, wherever its form shows: moved between the two, never doubled', async () => {
     await mount('posts');
-    // Typed in the sidebar's form, then New in the main list: the same title, brought here.
-    await sidebar().getByRole('button', { name: 'New post', exact: true }).click();
-    await expect.poll(focused).toBe('sidebar: New post title');
+    // Beside the main list the sidebar narrows the entries rather than listing them (#5910): New is the main list's alone.
+    expect(await sidebar().getByRole('button', { name: 'New post', exact: true }).count()).toBe(0);
+    await main().getByRole('button', { name: 'New post', exact: true }).click();
+    await expect.poll(focused).toBe('main: New post title');
     await page.keyboard.type('Spring hours');
-    await main().getByRole('button', { name: 'New post', exact: true }).click();
-    await expect.poll(focused).toBe('main: New post title');
-    expect(await main().getByLabel('New post title').inputValue()).toBe('Spring hours');
-    expect(await sidebar().getByLabel('New post title').count()).toBe(0);
-    // And back with the sidebar's New, with what was typed here since.
-    await page.keyboard.type(' and more');
+    // An entry open in the list's place: the same title, brought to the sidebar's form, and its New goes back to it.
+    await so('set', { post: { collectionId: 'posts', entryId: 'en_zero' } });
+    await expect.poll(() => sidebar().getByLabel('New post title').count()).toBe(1);
+    expect(await sidebar().getByLabel('New post title').inputValue()).toBe('Spring hours');
+    expect(await main().getByLabel('New post title').count()).toBe(0);
     await sidebar().getByRole('button', { name: 'New post', exact: true }).click();
     await expect.poll(focused).toBe('sidebar: New post title');
-    expect(await sidebar().getByLabel('New post title').inputValue()).toBe('Spring hours and more');
-    expect(await main().getByLabel('New post title').count()).toBe(0);
-    // Sent twice before it is made: one entry. Neither New takes it elsewhere, nor takes focus from what is typed ahead.
+    expect(await sidebar().getByLabel('New post title').count()).toBe(1);
+    // And back with the list, with what was typed there since.
+    await page.keyboard.type(' and more');
+    await so('set', { post: null });
+    await expect.poll(() => main().getByLabel('New post title').count()).toBe(1);
+    expect(await main().getByLabel('New post title').inputValue()).toBe('Spring hours and more');
+    expect(await sidebar().getByLabel('New post title').count()).toBe(0);
+    // Sent twice before it is made: one entry. New goes to the title typed rather than beginning another.
     await main().getByRole('button', { name: 'New post', exact: true }).click();
     await expect.poll(focused).toBe('main: New post title');
+    expect(await main().getByLabel('New post title').inputValue()).toBe('Spring hours and more');
     await page.keyboard.press('Enter');
     await expect.poll(focused).toBe('main: Text for “Spring hours and more”');
     await main().locator('form.entry-list-add').evaluate('(form) => form.requestSubmit()');
-    // The sidebar's New is held meanwhile: pressed, nothing begins, nothing moves, and what is typed ahead keeps focus.
-    const held = sidebar().getByRole('button', { name: 'New post', exact: true });
-    expect(await held.getAttribute('aria-disabled')).toBe('true');
-    await held.click({ force: true });
-    expect(await focused()).toBe('main: Text for “Spring hours and more”');
-    expect(await sidebar().getByLabel('New post title').count()).toBe(0);
+    // Nothing moves meanwhile: one form, its title held, and none in the sidebar.
+    expect(await page.getByLabel('New post title').count()).toBe(1);
     expect(await main().getByLabel('New post title').inputValue()).toBe('Spring hours and more');
+    expect(await focused()).toBe('main: Text for “Spring hours and more”');
     await release();
     await expect.poll(() => so('open')).toBe('Spring hours and more');
     expect(await titles()).toEqual(['Post 0', 'Post 1', 'Spring hours and more']);
@@ -273,9 +277,9 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await page.keyboard.type('Kiln notes');
     // A change not made yet: Save and leaving the project say so.
     await expect.poll(() => so('drafting')).toBe(1);
-    // An entry opened from the sidebar takes the list's place: the title is in the sidebar's form now, which leaves
-    // focus where it is.
-    await sidebar().locator('[data-post="en_zero"]').click();
+    // An entry opened from the list takes the list's place: the title is in the sidebar's form now, which leaves focus
+    // where it is.
+    await main().locator('[data-entry="en_zero"]').click();
     await expect.poll(() => so('open')).toBe('Post 0');
     expect(await sidebar().getByLabel('New post title').inputValue()).toBe('Kiln notes');
     expect(await focused()).not.toBe('sidebar: New post title');
@@ -284,18 +288,22 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await so('set', { post: null });
     await expect.poll(() => main().getByLabel('New post title').count()).toBe(1);
     expect(await sidebar().getByLabel('New post title').count()).toBe(0);
-    // Worked on in the sidebar, it stays there when the list comes back.
-    await sidebar().locator('[data-post="en_zero"]').click();
+    // Worked on in the sidebar, it comes back to the list with it too: the sidebar beside the list narrows the entries
+    // and names none (#5910), so the one form, and what was typed in it, are the list's.
+    await main().locator('[data-entry="en_zero"]').click();
     await expect.poll(() => so('open')).toBe('Post 0');
     await sidebar().getByLabel('New post title').click();
+    await page.keyboard.type(', fired');
     await so('set', { post: null });
     await main().locator('.entry-list').waitFor();
-    expect(await sidebar().getByLabel('New post title').inputValue()).toBe('Kiln notes');
-    expect(await main().getByLabel('New post title').count()).toBe(0);
-    await sidebar().getByRole('button', { name: 'Create draft' }).click();
+    await expect.poll(() => main().getByLabel('New post title').count()).toBe(1);
+    expect(await main().getByLabel('New post title').inputValue()).toBe('Kiln notes, fired');
+    expect(await sidebar().getByLabel('New post title').count()).toBe(0);
+    expect(await so('drafting')).toBe(1);
+    await main().getByRole('button', { name: 'Create draft' }).click();
     await release();
-    await expect.poll(() => so('open')).toBe('Kiln notes');
-    expect(await titles()).toEqual(['Kiln notes', 'Post 0', 'Post 1']);
+    await expect.poll(() => so('open')).toBe('Kiln notes, fired');
+    expect(await titles()).toEqual(['Kiln notes, fired', 'Post 0', 'Post 1']);
     expect(await so('drafting')).toBe(0);
   });
 
@@ -502,23 +510,25 @@ describe.skipIf(!browserInstalled)('New ‹entry› in Content’s main list (#4
     await expect.poll(focused).toBe('main: New event title');
     expect(await imports()).toEqual([0, 1]);
     await page.keyboard.press('Escape');
-    // The sidebar's own empty state, while no main list shows: its form, begun there, stays the sidebar's once the
-    // list shows again, and takes its empty state's place, Import… with it, in both.
+    // The sidebar's own empty state, while no main list shows: Import… is its. Its form, begun there, is the main list's
+    // once the list shows again (one form wherever it was begun, #5910): kept as the main list's own is, Import… with it.
     await so('writer', false);
     expect(await imports()).toEqual([1, 0]);
     await sidebar().getByRole('button', { name: 'Add the first event', exact: true }).click();
     await expect.poll(focused).toBe('sidebar: New event title');
     await so('writer', true);
     await main().locator('.entry-list-empty').waitFor();
-    expect(await imports()).toEqual([0, 0]);
-    // With the sidebar hidden, its form takes nothing's place: the main list, all there is, still offers it.
+    await expect.poll(() => main().getByLabel('New event title').count()).toBe(1);
+    expect(await sidebar().getByLabel('New event title').count()).toBe(0);
+    expect(await imports()).toEqual([0, 1]);
+    // With the sidebar hidden, the main list, all there is, still offers it.
     await so('set', { leftTab: null });
     expect(await main().getByTestId('entry-list-import').count()).toBe(1);
     await so('set', { leftTab: 'posts' });
-    // Put away, the sidebar is quiet again, and focus goes on to the main list's first action.
-    await sidebar().getByLabel('New event title').focus();
+    // Put away, focus goes back to the first action whose place the form took.
+    await main().getByLabel('New event title').focus();
     await page.keyboard.press('Escape');
-    await expect.poll(focused).toBe('main: Add fields');
+    await expect.poll(focused).toBe('main: Add the first event');
     expect(await imports()).toEqual([0, 1]);
   });
 

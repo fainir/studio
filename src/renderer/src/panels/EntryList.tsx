@@ -56,6 +56,7 @@ import {
   setScopeGroup,
   setScopeQuery,
   setScopeStatus,
+  showScopeDrafts,
   useContentScope,
   usePicked
 } from '../lib/content-scope';
@@ -231,8 +232,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   useEffect(() => {
     if (!request || request.opening !== opening || request.collectionId !== collection.settings.id) return;
     if (getState().contentRequest?.seq === request.seq) setState({ contentRequest: null });
-    setQuery('');
-    setStatus('drafts');
+    showScopeDrafts();
   }, [request?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   /** List or Table (#5202), as this collection was last shown here. */
   const projectId = useStore((s) => s.snapshot?.state.manifest.projectId);
@@ -402,14 +402,15 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   );
   // A scheduled entry's time takes the column too, while it waits.
   const datedRows = storedDates || view.totals.scheduled > 0;
-  // Turned to Scheduled, the list starts at its top, where the next release is; returned to, it stays where it was.
-  const shownStatus = useRef(status);
+  // Turned to Scheduled, or its order changed there, the list starts at its top, where the next release is; returned
+  // to, it stays where it was.
+  const orderedAs = useRef(`${status} ${listSort}`);
   useLayoutEffect(() => {
-    if (shownStatus.current === status) return;
-    shownStatus.current = status;
+    if (orderedAs.current === `${status} ${listSort}`) return;
+    orderedAs.current = `${status} ${listSort}`;
     const box = tabled ? listRef.current : scrollRef.current;
     if (status === 'scheduled' && box) box.scrollTop = 0;
-  }, [status, tabled]);
+  }, [status, listSort, tabled]);
   /** The list is scrolled under its find and filter: a rule then says rows run on underneath, as the sidebar's does. */
   const [scrolled, setScrolled] = useState(false);
   /** A find or filter narrowed the list since it showed: its status region then says when the whole list is back. */
@@ -591,10 +592,15 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const Glyph = dated ? Newspaper : FileText;
   const tabStop = view.rows.some((r) => r.id === focused) ? focused : view.rows[0]?.id;
   /**
-   * Entries are picked here to change together (#5910), as the sidebar picked them: in the List, of a collection this
-   * person can change, while the sidebar's actions are there to act on them (it stays mounted once shown).
+   * The sidebar's Content tab is on screen beside this list, live: its actions (Actions, a row's options) act on what is
+   * picked and shown here. Hidden, it is held as it last drew (lib/hideable), or was never mounted, so it offers none.
    */
-  const canPick = !tabled && !synced && role === null && !readOnlyProject;
+  const sidebarActs = scopesHere;
+  /**
+   * Entries are picked here to change together (#5910), as the sidebar picked them: in the List, of a collection this
+   * person can change, while the sidebar's actions are there to act on them.
+   */
+  const canPick = sidebarActs && !tabled && !synced && role === null && !readOnlyProject;
   /** The grouping a story's row names it filed under: its categories, or the collection's first grouping. */
   const filingGroup = filterGroups.find((g) => g.id === 'categories') ?? filterGroups[0];
   const filedLabels = (entry: { terms?: Record<string, string[]> }, g: (typeof filterGroups)[number]) => {
@@ -813,7 +819,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         className: `entry-list-rows${pictured ? ' pictured' : ''}${hasStatus ? ' has-status' : ''}${datedRows ? ' has-dates' : ''}${canPick ? ' picking' : ''}`,
         role: 'listbox',
         'aria-multiselectable': canPick || undefined,
-        'aria-description': `Enter opens a ${noun}; Shift+F10 opens its options.${canPick ? ' Space picks it to change with others, Shift+Space or Shift+Up or Down picks a range.' : ''}`,
+        'aria-description': `Enter opens a ${noun}${sidebarActs ? '; Shift+F10 opens its options' : ''}.${canPick ? ' Space picks it to change with others, Shift+Space or Shift+Up or Down picks a range.' : ''}`,
         'aria-label': collection.settings.name,
         onKeyDown: stepKeys
       }
@@ -899,11 +905,11 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
           if (e.relatedTarget && !listRef.current?.contains(e.relatedTarget)) focusAt.current = null;
         }}
         onContextMenu={(e) => {
-          if (!contentBulk.current) return;
+          if (!sidebarActs || !contentBulk.current) return;
           e.preventDefault();
           contentBulk.current.rowMenu(r.id, { x: e.clientX, y: e.clientY, row: e.currentTarget }, open);
         }}
-        aria-keyshortcuts="Shift+F10"
+        aria-keyshortcuts={sidebarActs ? 'Shift+F10' : undefined}
         onClick={(e) => {
           // Its check, or Cmd/Ctrl, picks it (Shift the range to it); anywhere else opens it.
           if (canPick && (e.shiftKey || e.metaKey || e.ctrlKey || (e.target as HTMLElement).closest('.entry-list-pick'))) {
@@ -919,7 +925,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
           if (canPick && e.key === ' ' && !e.altKey) {
             e.preventDefault();
             pick(r.id, e.shiftKey ? 'range' : 'toggle');
-          } else if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
+          } else if (sidebarActs && ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu')) {
             e.preventDefault();
             const b = e.currentTarget.getBoundingClientRect();
             contentBulk.current?.rowMenu(r.id, { x: b.left + 48, y: b.bottom, row: e.currentTarget }, open);
