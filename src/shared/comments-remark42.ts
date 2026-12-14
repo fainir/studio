@@ -113,8 +113,10 @@ function claim(thread) {
 	window.remark_config = thread.config;
 }
 
+/** Says the thread could not load: it is no longer the one to mount, so nothing loads for it again until the region asks. */
 function fail(thread, error) {
 	if (thread.gone) return;
+	if (live === thread) live = null;
 	thread.context.failed(error);
 }
 
