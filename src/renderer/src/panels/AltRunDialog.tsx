@@ -1,5 +1,5 @@
 /**
- * Write missing alt text with AI (#4266): choose the library images with no suggested alt text (all, or some), see how
+ * Write suggested alt text with AI (#4266): choose the library images with no suggested alt text (all, or some), see how
  * many will be described and by which model before anything is sent, follow the run, and review what it wrote in one
  * place: each picture beside its text, to accept, edit or discard, one by one or all at once, with the uses the text
  * will fill. Applying what is accepted is one change, undone in one step. Closing the dialog leaves the run going.
@@ -64,7 +64,7 @@ function Setup({ opening, onClose }: { opening: string; onClose: () => void }) {
   };
   return (
     <Modal
-      title="Write missing alt text"
+      title="Write suggested alt text"
       icon={<Badge icon={<Sparkles />} />}
       onClose={onClose}
       wide
@@ -211,7 +211,8 @@ function Review({ onClose }: { onClose: () => void }) {
       if (!results) return;
       altRun.applied(ops, results);
       const left = ops.length - results.filter((r) => r && typeof r.skipped === 'string').length;
-      if (left) toast(left === 1 ? 'Alt text written for one image.' : `Alt text written for ${left} images.`, 'success');
+      if (left)
+        toast(left === 1 ? 'Suggested alt text written for one image.' : `Suggested alt text written for ${left} images.`, 'success');
       const rest = altRun.run?.rows ?? [];
       if (!rest.length) {
         altRun.clear();
@@ -239,7 +240,7 @@ function Review({ onClose }: { onClose: () => void }) {
             : null);
   return (
     <Modal
-      title="Write missing alt text"
+      title="Write suggested alt text"
       subtitle={`Described by ${run.label ?? run.model}${run.providerName ? ` from ${run.providerName}` : ''}`}
       icon={<Badge icon={<Sparkles />} />}
       onClose={onClose}
@@ -435,8 +436,8 @@ const Row = memo(function Row({
 });
 
 /**
- * Assets' way in (#4266): Write missing alt text, offered while the library has pictures without any and AI can
- * describe them here; while a run is under way or waiting for review, how far it has got, with Review and Cancel.
+ * Assets' way in (#4266): Write suggested alt text, offered while the library has pictures without any and AI can
+ * describe them here (the library's suggestion, which also fills places left blank; a place's own words stay, and Review alt text checks them); while a run is under way or waiting for review, how far it has got, with Review and Cancel.
  */
 export function AltRunStrip() {
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
@@ -475,11 +476,11 @@ export function AltRunStrip() {
     <div className="alt-run-strip">
       <button className="link-btn" onClick={open}>
         <Sparkles aria-hidden="true" />
-        Write missing alt text with AI
+        Write suggested alt text with AI
       </button>
       {/* The run covers the whole project, whatever the list beside it is narrowed to. */}
       <span className="alt-run-count">
-        {missing} in this project {missing === 1 ? 'has' : 'have'} no alt text
+        {missing} in this project {missing === 1 ? 'has' : 'have'} no suggested alt text
       </span>
     </div>
   );

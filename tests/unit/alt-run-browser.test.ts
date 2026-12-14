@@ -1,5 +1,5 @@
 /**
- * Write missing alt text with AI, from Assets (#4266). The real strip, dialog and store run in a real browser, with
+ * Write suggested alt text with AI, from Assets (#4266). The real strip, dialog and store run in a real browser, with
  * the describer answered from the test: the dialog names the model and how many images before anything is sent, a
  * chosen set is described one by one with that model, the review lets each text be edited, accepted or discarded, and
  * Apply sends what was accepted as one edit; a cancelled run keeps what is done and lists the rest to retry.
@@ -123,7 +123,7 @@ function studio(): ProjectState {
   ]).state;
 }
 
-describe.skipIf(!browserInstalled)('writing missing alt text for many images (#4266)', { timeout: 30_000 }, () => {
+describe.skipIf(!browserInstalled)('writing suggested alt text for many images (#4266)', { timeout: 30_000 }, () => {
   let browser: Browser;
   let script: string;
   let context: BrowserContext;
@@ -173,8 +173,9 @@ describe.skipIf(!browserInstalled)('writing missing alt text for many images (#4
 
   it('names the model and count before sending, describes the chosen images with it, and applies what is accepted in one edit', async () => {
     await mount(studio());
-    await page.getByText('3 in this project have no alt text').waitFor();
-    await page.getByRole('button', { name: 'Write missing alt text with AI' }).click();
+    await page.getByText('3 in this project have no suggested alt text').waitFor();
+    await page.getByRole('button', { name: 'Write suggested alt text with AI' }).click();
+    await page.getByRole('dialog', { name: 'Write suggested alt text' }).waitFor();
     await dialog().getByText('3 images in Assets have no suggested alt text.', { exact: false }).waitFor();
     await dialog().getByText('Described by Claude Haiku 5.5 from Anthropic.', { exact: false }).waitFor();
     expect(await requests()).toEqual([]);
@@ -226,7 +227,7 @@ describe.skipIf(!browserInstalled)('writing missing alt text for many images (#4
 
   it('keeps going with the dialog closed, and a cancel keeps what is done and lists the rest to retry', async () => {
     await mount(studio());
-    await page.getByRole('button', { name: 'Write missing alt text with AI' }).click();
+    await page.getByRole('button', { name: 'Write suggested alt text with AI' }).click();
     await dialog().getByRole('button', { name: 'Describe 3 images' }).click();
     await expect.poll(async () => (await requests()).length).toBe(1);
     await dialog().getByRole('button', { name: 'Close' }).first().click();
@@ -237,6 +238,7 @@ describe.skipIf(!browserInstalled)('writing missing alt text for many images (#4
     await expect.poll(() => page.evaluate<string[]>('window.described.cancels')).toHaveLength(1);
     await page.getByText('Alt text for 1 image to review').waitFor();
     await page.getByRole('button', { name: 'Review' }).click();
+    await page.getByRole('dialog', { name: 'Write suggested alt text' }).waitFor();
     await expect.poll(() => dialog().getByLabel('Alt text for Door', { exact: true }).inputValue()).toBe('A red door');
     expect(await dialog().getByText('Canceled before it was described.', { exact: false }).count()).toBe(2);
     for (const name of ['Retry Shelf', 'Retry Kiln', 'Retry 2 not described'])
