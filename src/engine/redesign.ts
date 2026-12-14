@@ -11,7 +11,7 @@
  *
  * The old project's pages stay in the old project, untouched: their sections are the old theme's components.
  */
-import type { AssetRecord, CollectionDoc, FormerPage, ProjectState, SiteDoc, SiteRedirect } from '@shared/types';
+import type { AssetRecord, CollectionDoc, FormerPage, LinkValue, ProjectState, SiteDoc, SiteRedirect } from '@shared/types';
 import { clone } from './install';
 import { routeOwners } from '@shared/collections';
 import { formerPage } from '@shared/former-pages';
@@ -133,19 +133,21 @@ function carryPageLinks(
     if (page) old.set(id, page);
   }
   const unmatched: Record<string, FormerPage> = {};
-  const sections = new Map<string, ReadonlySet<string>>();
-  const has = (pageId: string, section: string) => {
-    let ids = sections.get(pageId);
-    if (!ids) sections.set(pageId, (ids = sectionsOf(to, pageId)));
-    return ids.has(section);
-  };
-  // Links to a whole page first: what a page shows, its sections among it, can hang on where an entry's link goes.
-  const links = formerPageLinkUses(to, new Set(old.keys())).map((u) => u.link);
-  for (const link of [...links.filter((l) => !l.anchor), ...links.filter((l) => l.anchor)]) {
-    const page = old.get(link.target)!;
+  const moved: Array<{ link: LinkValue; was: string }> = [];
+  for (const { link } of formerPageLinkUses(to, new Set(old.keys()))) {
+    const was = link.target;
+    const page = old.get(was)!;
     const match = pageAt.get(page.route.toLowerCase());
-    if (match && (!link.anchor || has(match, link.anchor))) link.target = match;
-    else unmatched[link.target] = page;
+    if (match) link.target = match;
+    else unmatched[was] = page;
+    if (match && link.anchor) moved.push({ link, was });
+  }
+  // Sections are read once every link has moved, since what a page shows can hang on where an entry's link goes.
+  const sections = new Map([...new Set(moved.map((m) => m.link.target))].map((id) => [id, sectionsOf(to, id)]));
+  for (const { link, was } of moved) {
+    if (sections.get(link.target)!.has(link.anchor!)) continue;
+    link.target = was;
+    unmatched[was] = old.get(was)!;
   }
   if (Object.keys(unmatched).length) to.manifest.formerPages = unmatched;
 }

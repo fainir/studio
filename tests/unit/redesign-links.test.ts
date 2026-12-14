@@ -153,6 +153,27 @@ describe('links carried into a redesign', () => {
     expect(links(entry(fixed).body)).toEqual([to(at(s, '/about/')), to(at(s, '/about/'))]);
   });
 
+  it('reads a page’s sections once every link has moved, since an entry’s link can decide what a page shows', () => {
+    const before = old();
+    const home = before.site.homePageId;
+    const body: RichText = [{ type: 'p', spans: [{ text: 'Our team', link: to(home, { anchor: 'team' }) }] }];
+    const from = run(before, {
+      type: 'entry.update',
+      collectionId: 'notes',
+      entryId: 'en_buns',
+      body,
+      values: { order: to(home, { anchor: 'main' }) }
+    } as EditOperation);
+    const fresh = site();
+    // The section shows only while the post's own link goes to a page this site has.
+    carryOver(
+      fresh,
+      from,
+      (s) => new Set(Object.hasOwn(s.pages, (entry(s).values.order as LinkValue).target) ? ['main', 'team'] : ['main'])
+    );
+    expect(links(entry(fresh).body)).toEqual([to(fresh.site.homePageId, { anchor: 'team' })]);
+  });
+
   it('names two links side by side to different sections as two', () => {
     const before = old();
     const catering = at(before, '/catering/');
