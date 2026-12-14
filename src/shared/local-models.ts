@@ -26,6 +26,16 @@ export interface LocalModelProfile {
   /** The largest context the model itself takes, named when a server has loaded it with less than its profile. */
   capacity?: { name: string; tokens: number };
   /**
+   * Request fields of the model's own host, sent with every request: a hosted open model's reasoning effort, which a
+   * teacher (#4919) runs at its highest, since a recording is worth more than its speed.
+   */
+  requestFields?: Readonly<Record<string, unknown>>;
+  /**
+   * Every tool-call turn is sent back with its reasoning (`reasoning_content`), or an empty one when it was not kept:
+   * DeepSeek's thinking mode refuses a conversation with a tool-call turn that has none.
+   */
+  replayReasoning?: boolean;
+  /**
    * The model takes pictures (#3864). What the server reports about the model it has loaded wins over this: the same
    * weights can be served without their vision part.
    */
@@ -45,8 +55,28 @@ export const DEFAULT_LOCAL_PROFILE: LocalModelProfile = {
 // has not reported its actual context. The reply allowance follows Qwen's guidance for general use.
 const SMALL_QWEN = { contextWindow: 131_072, maxOutput: 32_768, toolSelection: 'compact' } as const;
 
+/** A hosted open model's profile: native tool calls, a 1M window, a 32K reply, and its highest reasoning effort. */
+const HOSTED_OPEN: Partial<LocalModelProfile> = {
+  toolCalling: 'native',
+  contextWindow: 1_000_000,
+  maxOutput: 32_768,
+  temperature: 0.2,
+  replayReasoning: true,
+  requestFields: { reasoning_effort: 'high' }
+};
+
 /** Per-model overrides for compatible servers, first match wins. SiteOrigin Studio's own loader reports its profile directly. */
 export const LOCAL_MODEL_PROFILES: Array<{ match: RegExp; profile: Partial<LocalModelProfile> }> = [
+  // Open-weight models on an OpenAI-compatible host (teacher.ts: the models that teach), by the names Fireworks,
+  // Together, Baseten and DeepSeek's own API give them: DeepSeek V4.1 Flash and V4 Pro, Kimi K3.1 Pro and GLM 5.
+  // Each calls tools natively, thinks before it answers, and reads a million tokens.
+  {
+    match: /deepseek[-_]?(?:flash|v4p1[-_]flash|v4\.1[-_]flash)/i,
+    profile: { ...HOSTED_OPEN, vision: true }
+  },
+  { match: /deepseek[-_]?v4(?:p0)?[-_]pro/i, profile: HOSTED_OPEN },
+  { match: /kimi[-_]?k3(?:p1|\.1)?(?:[-_]pro)?/i, profile: { ...HOSTED_OPEN, vision: true } },
+  { match: /glm[-_]?5(?:p\d|\.\d)?/i, profile: HOSTED_OPEN },
   // Qwen3.5 models take pictures as well as text.
   // Qwen3.5-2B, as servers name it: a repository or alias, a GGUF file name with its quantization, or Ollama's
   // `qwen3.5:2b`. Only the last part of a path counts, so a folder never names another model's file. Half the native
