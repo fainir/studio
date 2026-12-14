@@ -350,7 +350,8 @@ describe('the analytics services', () => {
       'googleAnalytics',
       'googleAds',
       'posthog',
-      'matomo'
+      'matomo',
+      'ahrefs'
     ]);
     expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
@@ -658,7 +659,11 @@ describe('what Site settings says of an added service (#3616)', () => {
       googleAnalytics: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' },
       googleAds: { service: 'https://ads.google.com/', setting: 'https://support.google.com/google-ads/answer/6331304' },
       posthog: { service: 'https://app.posthog.com/', setting: 'https://posthog.com/docs/libraries/js' },
-      matomo: { service: 'https://matomo.org/login/', setting: 'https://matomo.org/faq/general/faq_19212/' }
+      matomo: { service: 'https://matomo.org/login/', setting: 'https://matomo.org/faq/general/faq_19212/' },
+      ahrefs: {
+        service: 'https://app.ahrefs.com/web-analytics',
+        setting: 'https://help.ahrefs.com/en/articles/10247870-about-ahrefs-web-analytics'
+      }
     });
     const setup = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.setup]));
     expect(setup.plausible).toMatch(/domain in Plausible/);
@@ -1128,7 +1133,10 @@ describe('SiteOrigin Studio’s hidden windows', () => {
       'https://www.clarity.ms/tag/abcde12345',
       'https://scripts.clarity.ms/0.8.9/clarity.js',
       ...'abcdefghijklmnopqrstuvwxyz'.split('').map((l) => `https://${l}.clarity.ms/collect`),
-      'https://c.bing.com/c.gif'
+      'https://c.bing.com/c.gif',
+      'https://analytics.ahrefs.com/analytics.js',
+      'https://analytics.ahrefs.com/api/event',
+      'https://analytics.ahrefs.com/api/error'
     ])
       expect(quietRequest(url, 'xhr'), url).toBe(true);
     expect(quietRequest('https://www.google.com/maps/embed', 'subFrame')).toBe(false);

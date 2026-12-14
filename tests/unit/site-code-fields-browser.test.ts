@@ -611,12 +611,13 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'Pirsch',
     'Rybbit',
     'GoatCounter',
+    'Ahrefs Web Analytics',
     'Microsoft Clarity',
     'PostHog',
     'Google Analytics',
     'Google Ads'
   ];
-  const COOKIELESS = ALL.slice(0, 9);
+  const COOKIELESS = ALL.slice(0, 10);
 
   it('lists the added services first and groups the rest by what they are for, the most used first', async () => {
     await mount('integrations', site());
