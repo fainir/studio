@@ -586,6 +586,20 @@ function withPin<T extends RecentProject>(r: T, pinned: boolean): T {
 }
 
 /**
+ * The folder a project opened in `dir` for the missing entry of `replaces` (Find folder…) moved from, when `dir` is that
+ * entry's own folder, moved or renamed on its disk: the same project, by its ID, in the folder of the same identity on
+ * its disk as when it was listed, with nothing at the old place (#6364). A copy of it (an editable ZIP opened again, a
+ * Finder duplicate) is a new folder, and a move to another disk can't be told from one: neither is.
+ */
+export async function movedFrom(dir: string, projectId: string, replaces: string): Promise<string | undefined> {
+  const old = (await loadSettings()).recents.find((r) => r.dir === replaces);
+  if (!old || old.dir === dir || !listedFolderGone(old.dir) || !sameProject(old, { dir, name: '', openedAt: '', projectId }))
+    return undefined;
+  const folderId = folderIdentity(dir);
+  return folderId !== undefined && old.folderId === folderId ? old.dir : undefined;
+}
+
+/**
  * Lists a project folder as the one opened last. `replaces` is the missing entry the author chose this folder for
  * (Find folder… on its card, #217): it is dropped when this is the same project and its old folder is still not
  * there, in the same save, so the list never shows both. A folder that already had its own entry takes it over only

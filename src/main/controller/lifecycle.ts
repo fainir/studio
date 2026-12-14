@@ -183,6 +183,7 @@ import {
   isTrusted,
   wasTrusted,
   loadSettings,
+  movedFrom,
   rememberGetStartedHidden,
   rememberProjectParent,
   removeRecent,
@@ -2574,6 +2575,20 @@ export class ProjectLifecycle {
         return e.damaged ? this.damagedProject(dir, e.damaged, inFolder(e.message, dir)) : { ok: false, message: inFolder(e.message, dir) };
       else return { ok: false, message: openFailure(e, dir) ?? inFolder(`Could not open the project: ${(e as Error).message}`, dir) };
     }
+    // Its own folder, moved (#6364): its automatic backups, kept by the folder they were set up in, go with it before
+    // anything of this opening reads or writes them, and before its missing entry gives way. Not moved (the record
+    // couldn't be written), the missing entry stays, so Find folder… can be chosen for it again.
+    let moved: { id: string; from: string } | undefined;
+    let replacedEntry = opts.replaces;
+    if (replacedEntry !== undefined && !session.readOnly) {
+      const id = session.state.manifest.projectId;
+      const from = await movedFrom(dir, id, replacedEntry).catch(() => undefined);
+      try {
+        if (from !== undefined && (await this.peers.backups.moved(id, from, session.dir))) moved = { id, from };
+      } catch {
+        replacedEntry = undefined;
+      }
+    }
     // A save the opening finished for a crash was never told of as saves are: owed a backup all the same (#6355), on
     // record before anything can drop this opening.
     if (session.finishedSaveOnOpen) await this.peers.backups.owed(session);
@@ -2639,6 +2654,8 @@ export class ProjectLifecycle {
         shown();
         await this.dropEarly(session);
         await session.close().catch(() => undefined);
+        // Not opened, so its missing entry stays: its backups go back to the folder it names.
+        if (moved) await this.peers.backups.moved(moved.id, session.dir, moved.from).catch(() => undefined);
         return way;
       }
       handed = true;
@@ -2654,7 +2671,7 @@ export class ProjectLifecycle {
         dir,
         projectDisplayName(session.state),
         session.state.manifest.projectId,
-        opts.replaces,
+        replacedEntry,
         lockPins(session.state)
       ).catch(() => undefined);
     trace('open', `answered ok ${Date.now() - began}ms after the open began`);

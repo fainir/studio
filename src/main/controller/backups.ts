@@ -163,6 +163,15 @@ export class ProjectBackups {
     await this.refresh(o);
   }
 
+  /**
+   * The project `projectId` was found in its folder `to`, moved from `from` (#6364): its backups, kept by the folder they
+   * were set up in, are its own there, and go on as they were. Moved before it is followed there; a record of the new
+   * folder's own stays as it is: whether it was moved.
+   */
+  moved(projectId: string, from: string, to: string): Promise<boolean> {
+    return this.deps.store.move(backupKey(projectId, from), backupKey(projectId, to));
+  }
+
   /** The project `s` is closing (or closed): no backup is planned for it, and one being made is called off. */
   detach(s: BackupSession): void {
     if (this.current?.session === s) this.detachAll();

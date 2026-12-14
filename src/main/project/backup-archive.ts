@@ -554,6 +554,26 @@ export class BackupStore {
     this.writes = run.catch(() => undefined);
     return run;
   }
+
+  /**
+   * Give the record kept as `from` to `to` (a project whose folder moved, #6364), and write the records. Nothing changes
+   * when there is none as `from`, or `to` has one of its own already: whether it was moved.
+   */
+  async move(from: string, to: string): Promise<boolean> {
+    const run = this.writes.then(async () => {
+      const all = await this.load();
+      const record = all[from];
+      if (from === to || !record || all[to]) return false;
+      const after = { ...all, [to]: record };
+      delete after[from];
+      await atomicWrite(this.file(), JSON.stringify({ projects: after }, null, 2), { mode: 0o600 });
+      all[to] = record;
+      delete all[from];
+      return true;
+    });
+    this.writes = run.catch(() => undefined);
+    return run;
+  }
 }
 
 function validRecord(r: unknown): r is BackupRecord {
