@@ -93,7 +93,7 @@ import { contentJumpsOffered } from '../lib/collection-jumps';
 import { openCollectionPage, selectCollectionPage, showIndexSettings } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenu, shellMenus } from '@engine/tree';
 import { lockedAt } from '@engine/locks';
-import { pageLanguage, translationGroup } from '@shared/languages';
+import { pageDirection, pageLanguage, translationGroup } from '@shared/languages';
 import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
@@ -109,6 +109,7 @@ import { listPageClicks, pageClicks } from '../lib/page-clicks';
 import { PAGES_DELETED_EVENT } from '../lib/page-removal';
 import { perfMark } from '../lib/perf';
 import { activeWorkspace } from '../lib/workspace';
+import { contentLanguage } from '../lib/content-language';
 import { ListPeek, Marked, Runs, fold, found } from '../components/ListText';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { PagesGroup } from './PagesGroup';
@@ -1392,7 +1393,7 @@ export function PagesPanel() {
     const { title, collectionId } = index;
     const items: MenuItem[] = [
       { heading: title, wrap: true },
-      { label: 'View page', icon: <Eye />, hint: index.route, onSelect: () => void openCollectionPage(collectionId) }
+      { label: 'View page', icon: <Eye />, hint: index.route, hintDir: 'ltr', onSelect: () => void openCollectionPage(collectionId) }
     ];
     if (hasContent) items.push({ label: 'Manage entries', icon: <Library />, onSelect: () => void openInContent(collectionId) });
     if (hostOnly && !locked) {
@@ -2516,7 +2517,11 @@ export function PagesPanel() {
                   </span>
                   <span className="page-text">
                     <span className="page-head">
-                      <span className="page-title" lang={index ? index.language : pageLanguage(st.site, st.pages[id])}>
+                      <span
+                        className="page-title"
+                        lang={index ? index.language : pageLanguage(st.site, st.pages[id])}
+                        dir={index ? contentLanguage(st.site, index.language).dir : pageDirection(st.site, st.pages[id])}
+                      >
                         <Marked text={p.title} words={words} />
                       </span>
                       {/* How many pages are folded away under this one. */}
@@ -2654,6 +2659,11 @@ export function PagesPanel() {
               cut={rowClipped}
               title={pageFor(peeked.id).title}
               route={pageFor(peeked.id).route}
+              titleLanguage={contentLanguage(
+                st.site,
+                indexes.get(peeked.id)?.language ?? pageLanguage(st.site, st.pages[peeked.id])
+              )}
+              routeDir="ltr"
             />
           )}
           {renaming && st.pages[renaming] && (

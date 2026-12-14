@@ -2142,6 +2142,7 @@ export function PostsPanel() {
               label: 'View collection page',
               icon: <Eye />,
               hint: page.route,
+              hintDir: 'ltr' as const,
               onSelect: () => void openCollectionPage(id)
             }
           ]

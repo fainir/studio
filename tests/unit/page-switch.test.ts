@@ -40,6 +40,17 @@ describe('page switchers', () => {
     expect(pageMenuItems(s, null, () => {}).every((r) => r.checked === false)).toBe(true);
   });
 
+  it('gives each row its title\'s language and direction, and reads its address left to right (#6082)', () => {
+    const { s, a, b } = twoPortfolios();
+    s.pages[a].route = '/2027/submissions/writing/';
+    s.pages[b].language = 'ar-EG';
+    s.pages[b].title = 'زوروا A2!';
+    const rows = pageMenuItems(s, a, () => {});
+    expect(rows.find((r) => r.id === a)).toMatchObject({ labelLanguage: { lang: s.site.language ?? 'en', dir: 'ltr' }, hintDir: 'ltr' });
+    expect(rows.find((r) => r.id === b)).toMatchObject({ labelLanguage: { lang: 'ar-EG', dir: 'rtl' }, hintDir: 'ltr' });
+    expect(rows.every((r) => r.hintDir === 'ltr')).toBe(true);
+  });
+
   it('lists every page in site order with its published address, and `/` for the home page', () => {
     const { s, a, b } = twoPortfolios();
     const choices = pageChoices(s);

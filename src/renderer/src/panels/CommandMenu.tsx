@@ -155,6 +155,7 @@ import { keepingPages } from '../lib/small-window-pages';
 import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { collectionPages, indexRowId } from '../lib/collection-pages';
+import { contentLanguage, pageContentLanguage, type ContentLanguage } from '../lib/content-language';
 import { pageAddress, previewPlace, readyMadeIndex } from '../lib/preview-place';
 import { selectCollectionPage } from './collection-preview';
 import { fold, folded } from '@shared/fold';
@@ -251,6 +252,8 @@ interface Cmd {
   verb?: string;
   /** What tells entries with the same label apart, such as a page's address. Shown, spoken and searched with the label. */
   detail?: string;
+  /** The language of the page's title in the label, so it keeps its own order among the editor's words. */
+  titleLanguage?: ContentLanguage;
   group: string;
   icon: React.ReactNode;
   /** The row of Settings' Keyboard shortcuts that is this command's: its keys are shown, so the menu teaches them and the
@@ -703,6 +706,7 @@ export function CommandMenu() {
         verb: 'Go to ',
         label: `Go to ${p.title}`,
         detail: p.address,
+        titleLanguage: pageContentLanguage(st.site, st.pages[p.id]),
         group: 'Page',
         icon: p.home ? <House /> : <FileText />,
         run: () => selectPage(p.id)
@@ -712,6 +716,7 @@ export function CommandMenu() {
         verb: 'Go to ',
         label: `Go to ${p.title}`,
         detail: p.route,
+        titleLanguage: contentLanguage(st.site, p.language),
         keywords: `collection page index archive ${editIndex ? 'edit' : 'view'} ${p.menuLabels.join(' ')}`,
         group: 'Page',
         kind: 'Collection page',
@@ -2529,7 +2534,7 @@ export function CommandMenu() {
                 const address = !c.place && c.detail && (
                   <Tooltip label={c.detail} side="top">
                     <span className={stacked ? 'cmdk-place cmdk-address' : 'hint cmdk-address'} dir="rtl">
-                      <bdi>
+                      <bdi dir={c.detail.startsWith('/') ? 'ltr' : undefined}>
                         <Marked text={c.detail} query={q} />
                       </bdi>
                     </span>
@@ -2547,6 +2552,10 @@ export function CommandMenu() {
                         <mark>{q.trim()}</mark>
                         {c.label.slice(c.label.lastIndexOf('”'))}
                       </>
+                    ) : c.titleLanguage ? (
+                      <bdi lang={c.titleLanguage.lang} dir={c.titleLanguage.dir}>
+                        <Marked text={c.label.slice(c.verb?.length ?? 0)} query={q} />
+                      </bdi>
                     ) : (
                       <Marked text={c.verb ? c.label.slice(c.verb.length) : c.label} query={q} />
                     )}

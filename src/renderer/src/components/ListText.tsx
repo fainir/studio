@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { fold, folded } from '@shared/fold';
+import type { ContentLanguage } from '../lib/content-language';
 
 export { fold, folded };
 
@@ -21,6 +22,8 @@ export function ListPeek({
   cut,
   title,
   route,
+  titleLanguage,
+  routeDir,
   note,
   media,
   mediaShape = 'wide',
@@ -33,6 +36,10 @@ export function ListPeek({
   cut: (row: HTMLElement) => boolean;
   title: string;
   route?: string;
+  /** The language of a title the author wrote, so it keeps its own order. */
+  titleLanguage?: ContentLanguage;
+  /** For a route that is an address: it reads left to right however the editor does. */
+  routeDir?: 'ltr';
   note?: string;
   media?: ReactNode;
   /** A portrait's frame is taller and shows its top. */
@@ -93,10 +100,22 @@ export function ListPeek({
       onPointerLeave={onPointerLeave}
     >
       {media && <span className={`list-peek-media${mediaShape === 'tall' ? ' tall' : ''}`}>{media}</span>}
-      <span className="list-peek-title">{title}</span>
+      <span className="list-peek-title">
+        {titleLanguage ? (
+          <bdi lang={titleLanguage.lang} dir={titleLanguage.dir}>
+            {title}
+          </bdi>
+        ) : (
+          title
+        )}
+      </span>
       {meta && <span className="list-peek-meta">{meta}</span>}
       {text && <span className="list-peek-text">{text}</span>}
-      {route && <span className="list-peek-route">{route}</span>}
+      {route && (
+        <span className="list-peek-route">
+          <bdi dir={routeDir}>{route}</bdi>
+        </span>
+      )}
       {note && <span className="list-peek-route">{note}</span>}
     </div>,
     document.body

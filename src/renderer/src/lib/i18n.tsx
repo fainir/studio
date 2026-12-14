@@ -79,6 +79,13 @@ export const useEditorDirection = () => useSyncExternalStore(subscribe, directio
  */
 export const ltrText = (text: string): string => (direction() === 'rtl' ? `\u2066${text}\u2069` : text);
 
+/**
+ * A title or an address as plain text (a tooltip), in the direction it is written: isolated, so the editor's words around
+ * it and the way the editor reads leave its order alone.
+ */
+export const directedText = (text: string, dir: 'ltr' | 'rtl' | undefined): string =>
+  dir === 'rtl' ? `\u2067${text}\u2069` : dir === 'ltr' ? ltrText(text) : text;
+
 /** Keeps a document's root in the editor's language and direction; returns the way to stop. */
 export function followEditorLocale(root: HTMLElement = document.documentElement): () => void {
   const apply = () => {

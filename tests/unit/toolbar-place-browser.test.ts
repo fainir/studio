@@ -25,6 +25,9 @@ const ENTRY = [
   `import { Toolbar } from ${renderer('panels/Toolbar')};`,
   `import { setState, useStore } from ${renderer('store')};`,
   `import { setShownPageReturn } from ${renderer('lib/actions')};`,
+  `import { followEditorLocale, setEditorLocale } from ${renderer('lib/i18n')};`,
+  'followEditorLocale();',
+  'window.setLocale = setEditorLocale;',
   // The canvas's part, which takes the frame back to the page the editor shows.
   'window.returns = 0;',
   'setShownPageReturn(() => { window.returns++; useStore.setState({ sitePreviewAt: null }); });',
@@ -433,6 +436,51 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await snapshot({ ...state, collections: {} });
     expect(await place()).toBe(home);
     expect(await homeGlyphs()).toBe(1);
+  });
+
+  // Where the first of two runs of text is drawn: left of the second, or not.
+  const drawnBefore = (selector: string, first: string, second: string) =>
+    page.evaluate(
+      ([selector, first, second]) => {
+        const box = document.querySelector(selector)!;
+        const left = (run: string) => {
+          const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+          for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+            const at = node.textContent!.indexOf(run);
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + run.length);
+            return range.getBoundingClientRect().left;
+          }
+          throw new Error(`${run} is not in ${selector}`);
+        };
+        return left(first) < left(second);
+      },
+      [selector, first, second]
+    );
+
+  it.each(['en', 'ar'])('reads a page title its own way and its address left to right in the %s editor (#6082)', async (locale) => {
+    const [, dated, arabic] = state.site.pageOrder;
+    const next = structuredClone(state);
+    next.pages[dated].title = 'Write for us';
+    next.pages[dated].route = '/2027/submissions/writing/';
+    next.pages[arabic].title = 'زوروا A2!';
+    next.pages[arabic].language = 'ar-EG';
+    await set({
+      pageId: arabic,
+      snapshot: { state: next, revision: 2, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } }
+    });
+    await page.evaluate((l) => (globalThis as unknown as { setLocale: (l: string) => Promise<void> }).setLocale(l), locale);
+    await page.waitForFunction((dir) => document.documentElement.dir === dir, locale === 'ar' ? 'rtl' : 'ltr');
+    // Right to left: the exclamation mark ends the title on its left.
+    expect(await drawnBefore('.toolbar-page .page .ellipsis', '!', 'A2')).toBe(true);
+    await page.locator('.toolbar-page').click();
+    await page.locator('[role="menu"]').waitFor();
+    expect(await drawnBefore('[role="menu"] [aria-checked="true"] .grow', '!', 'A2')).toBe(true);
+    const hint = page.locator('[role="menu"] .hint', { hasText: 'submissions' });
+    await hint.evaluate((el) => el.setAttribute('data-dated', ''));
+    expect(await drawnBefore('[data-dated]', '2027', 'submissions')).toBe(true);
   });
 
   it('checks no page in the menu while a layout is open', async () => {

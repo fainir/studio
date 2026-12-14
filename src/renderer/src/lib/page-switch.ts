@@ -1,5 +1,6 @@
 import type { ProjectState } from '@shared/types';
 import { fold } from '@shared/fold';
+import { pageContentLanguage, type ContentLanguage } from './content-language';
 
 /** One page as the toolbar switcher and the command menu list it: the title, and the address that tells same-title pages apart. */
 export interface PageChoice {
@@ -26,7 +27,11 @@ export interface PageMenuRow {
   id: string;
   label: string;
   checked: boolean;
+  /** The language the title is written in, so it keeps its own order among the editor's words. */
+  labelLanguage: ContentLanguage;
   hint: string;
+  /** The hint is an address, which reads left to right however the editor does. */
+  hintDir: 'ltr';
   onSelect: () => void;
 }
 
@@ -39,7 +44,9 @@ export function pageMenuItems(state: ProjectState, checked: string | null, open:
     id: p.id,
     label: p.title,
     checked: p.id === checked,
+    labelLanguage: pageContentLanguage(state.site, state.pages[p.id]),
     hint: p.home ? 'Home page at /' : p.address,
+    hintDir: 'ltr',
     onSelect: () => open(p.id)
   }));
 }
