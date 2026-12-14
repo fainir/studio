@@ -608,7 +608,10 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
         collectionId: 'courses',
         table: table([
           ['Name', 'Artist bio'],
-          ['Zola Page', `<p>Proofs follow.</p><figure><img src='${photo}' alt='Proof 4'><figcaption>Compare the two editions.</figcaption></figure>`],
+          [
+            'Zola Page',
+            `<p>Proofs follow.</p><figure><img src='${photo}' alt='Proof 4'><figcaption>Compare the two editions.</figcaption></figure>`
+          ],
           ['Remy Pine', `<p>Close up</p><p><img src='${photo}' alt='Last print'></p><p>End of run.</p>`]
         ])
       }
