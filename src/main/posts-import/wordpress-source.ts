@@ -1991,6 +1991,7 @@ export async function wordpressSource(
       : {}),
     ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}),
     ...(folders !== undefined ? { wordpressFolders: folders } : {}),
+    ...(options ? { postsPerPage: postsPerPage(option('posts_per_page')) } : {}),
     ...(Object.keys(nested).length ? { categoryPaths: nested } : {}),
     ...(described.size ? { taxonomies: sourceTaxonomies(site, described, readFrom) } : {}),
     ...(ownKeys.size ? { ownTaxonomyKeys: [...ownKeys].sort() } : {}),
@@ -2198,6 +2199,7 @@ const SETTING_OPTIONS: ReadonlySet<string> = new Set([
   'permalink_structure',
   'category_base',
   'tag_base',
+  'posts_per_page',
   ...STORE_PAGE_OPTIONS.map(([name]) => name)
 ]);
 
@@ -2504,6 +2506,17 @@ function wordpressFolders(options: ReadonlyMap<string, string> | undefined): Wor
 
 /** An item's type when it is a custom type's (SourcePost.postType), not an ordinary post's. */
 const postTypeOf = (item: WordPressItem): { postType?: string } => (item.type === 'post' ? {} : { postType: item.type });
+
+/**
+ * How many posts each page of a WordPress site's posts page and archives listed (#6286), from its Reading settings
+ * (`posts_per_page`), as WP_Query reads it: 0 for every post on one page (-1), one for 0, and WordPress's own 10 while
+ * the site never set it.
+ */
+function postsPerPage(value: string): number {
+  if (/^-0*1$/.test(value)) return 0;
+  const n = /^[+-]?0*(\d{1,6})$/.exec(value)?.[1];
+  return n === undefined ? 10 : Math.max(1, Number(n));
+}
 
 function decodeSlug(s: string): string {
   try {

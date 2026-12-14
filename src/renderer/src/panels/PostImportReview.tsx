@@ -756,6 +756,19 @@ function OldSiteLinks({ links, site }: { links: PostImportPreview['oldSiteLinks'
 }
 
 /** The old archive addresses that can't keep working, by why: every one of a collection without archives has one reason. */
+/**
+ * What the review says of the later pages of the old posts page and archives an import keeps (#6286): each goes to the
+ * page here that lists the post it listed first, which is the page of its own number while both list as many a page.
+ */
+function numberedSaid({ addresses: n, there, here }: NonNullable<PostImportPreview['archiveRedirects']['numbered']>): string {
+  const them = n === 1 ? 'One of them is a later page' : `${n.toLocaleString()} of them are later pages`;
+  const what = `${them} of the old site’s posts page and archives`;
+  if (there === undefined)
+    return `${what}. The export doesn’t say how many posts a page the old site listed, so each goes to the page of the same number here, while there is one.`;
+  if (there === here) return `${what}, each sent to the page of the same number here.`;
+  return `${what}. The old site listed ${plural(there, 'post', 'posts')} a page and this website lists ${here.toLocaleString()}, so each goes to the page here that lists the first post it listed, and none goes past the last page here.`;
+}
+
 function lostByReason(lost: PostImportPreview['archiveRedirects']['lost']): Array<{ reason: string; froms: string[] }> {
   const out = new Map<string, string[]>();
   for (const l of lost) out.set(l.reason, [...(out.get(l.reason) ?? []), l.from]);
@@ -1681,6 +1694,8 @@ export function PostImportReviewModal({
   // the old site's, so they are counted apart from those that keep working.
   const archivesGuessed = chosen.archiveRedirects.unverified ?? [];
   const guessedCount = archivesGuessed.reduce((n, g) => n + g.addresses, 0);
+  // The later pages of the old posts page and archives among those kept (#6286), and how they are matched.
+  const numbered = chosen.archiveRedirects.numbered;
   const oldAddresses =
     unverified > 0 ||
     guessedCount > 0 ||
@@ -4057,6 +4072,11 @@ export function PostImportReviewModal({
                         Redirects, for each one you know.
                       </li>
                     ))}
+                  </ul>
+                )}
+                {numbered && (
+                  <ul className="import-summary-list" data-testid="post-import-archives-numbered">
+                    <li>{numberedSaid(numbered)}</li>
                   </ul>
                 )}
                 {archivesUnknown.length > 0 && (
