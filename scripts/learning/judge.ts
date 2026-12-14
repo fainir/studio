@@ -76,15 +76,22 @@ export async function readExistingVerdicts(file: string): Promise<VerdictRecord[
   const kept: VerdictRecord[] = [];
   const text = await readFile(file, 'utf8');
   let torn = text.length > 0 && !text.endsWith('\n');
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n');
+  // The last line with anything on it: only it can be one a stopped run cut off.
+  let last = lines.length - 1;
+  while (last >= 0 && !lines[last].trim()) last--;
+  for (const [i, line] of lines.entries()) {
     if (!line.trim()) continue;
+    let v: VerdictRecord | null = null;
     try {
-      const v = JSON.parse(line) as VerdictRecord;
-      if (typeof v?.runId !== 'string' || typeof v.conversationId !== 'string' || typeof v.digest !== 'string') throw new Error();
-      kept.push(v);
+      v = JSON.parse(line) as VerdictRecord;
     } catch {
-      torn = true;
+      v = null;
     }
+    if (v && isVerdictRow(v)) kept.push(v);
+    // Anything else is no verdicts file (a recording or an export named as --out by mistake): it is never rewritten.
+    else if (i === last && !v) torn = true;
+    else throw new Error(`${file} is not a verdicts file (line ${i + 1}): name a new file, or the one learning:judge wrote.`);
   }
   if (torn) {
     const temp = `${file}.${process.pid}.tmp`;
@@ -92,6 +99,25 @@ export async function readExistingVerdicts(file: string): Promise<VerdictRecord[
     await rename(temp, file);
   }
   return kept;
+}
+
+/** A verdict as the judge writes it, with what a later run reads of it. */
+function isVerdictRow(v: unknown): v is VerdictRecord {
+  const r = v as Partial<VerdictRecord> | null;
+  return (
+    !!r &&
+    typeof r === 'object' &&
+    typeof r.runId === 'string' &&
+    typeof r.conversationId === 'string' &&
+    typeof r.digest === 'string' &&
+    typeof r.v === 'number' &&
+    typeof r.judge?.host === 'string' &&
+    typeof r.judge.model === 'string' &&
+    !!r.model &&
+    typeof r.model.verdict === 'string' &&
+    Array.isArray(r.model.issues) &&
+    Array.isArray(r.model.wastedSteps)
+  );
 }
 
 export interface JudgeOptions {
@@ -143,12 +169,14 @@ export async function judgeRuns(
   const send = opts.fetch ?? fetch;
   const sleep = opts.sleep ?? wait;
   const attempts = opts.attempts ?? 4;
-  // The latest verdict on each run of each conversation.
+  // Every verdict on each run of each conversation: one on this very trajectory, by this rubric and judge, is enough.
   const runKey = (m: { conversationId: string; runId: string }) => `${m.conversationId}\u0000${m.runId}`;
-  const had = new Map(existing.map((v) => [runKey(v), v]));
+  const had = new Map<string, VerdictRecord[]>();
+  for (const v of existing) had.set(runKey(v), [...(had.get(runKey(v)) ?? []), v]);
   const summary: JudgeRunSummary = { judged: 0, skipped: 0, pending: 0, keep: 0, rerun: 0, drop: 0 };
   const queue = trajectories.filter((t) => {
-    const skip = current(had.get(runKey(t.meta)), t, trajectoryDigest(t), opts.endpoint);
+    const digest = trajectoryDigest(t);
+    const skip = (had.get(runKey(t.meta)) ?? []).some((v) => current(v, t, digest, opts.endpoint));
     if (skip) summary.skipped++;
     return !skip;
   });
@@ -173,7 +201,8 @@ export async function judgeRuns(
     let problem = '';
     for (let attempt = 0; attempt < attempts && !opts.signal.aborted && !fatal; attempt++) {
       if (attempt) await sleep(Math.min(60_000, 2_000 * 2 ** attempt), opts.signal);
-      if (opts.signal.aborted) break;
+      // Another run may have found the key refused while this one waited.
+      if (opts.signal.aborted || fatal) break;
       let res: Response;
       try {
         res = await send(`${opts.endpoint.baseURL}/chat/completions`, {
@@ -224,7 +253,7 @@ export async function judgeRuns(
         ...combineVerdict(t, model, coded)
       };
     }
-    return problem || 'stopped';
+    return fatal || problem || 'stopped';
   };
 
   let next = 0;

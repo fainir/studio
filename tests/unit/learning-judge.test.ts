@@ -19,7 +19,7 @@ import {
 import { applyVerdicts, type ExportResult, type StudentExample, type TrajectoryExample } from '@agent/learning-export';
 import type { WireMessage } from '@agent/student-wire';
 import { judgeRuns, parseJudgeArgs, readExistingVerdicts } from '../../scripts/learning/judge';
-import { KIMI_FIREWORKS } from '@shared/teacher-endpoints';
+import { KIMI_FIREWORKS, readTeacherEndpoint } from '@shared/teacher-endpoints';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -145,6 +145,13 @@ describe('the judge’s view of a run', () => {
       context: '{"a":1}'
     });
     expect(splitRequest('Plain words')).toEqual({ words: 'Plain words', context: '' });
+    // Words that hold the tags themselves are still the author's.
+    const literal = 'Put <editor_context>\nx\n</editor_context> in the article.';
+    expect(splitRequest(`${literal}\n\n<editor_context>\n{"a":1}\n</editor_context>`)).toEqual({ words: literal, context: '{"a":1}' });
+    expect(splitRequest(`<editor_context>\n{"a":1}\n</editor_context>\n\nRequest:\n${literal}`)).toEqual({
+      words: literal,
+      context: '{"a":1}'
+    });
   });
 });
 
@@ -187,6 +194,42 @@ describe('checks made in code', () => {
       }
     ]);
     expect(codedChecks(failedPublish).filter((f) => f.severity === 'veto')).toEqual([]);
+    // A result that does not say it succeeded is no write either.
+    const unknown = trajectory('Write a post about our new oven and keep it as a draft.', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ draft: false }] }, result: {} }] }
+    ]);
+    expect(codedChecks(unknown)).toEqual([]);
+    // "Do not publish it" asks for no publishing: publishing it is vetoed.
+    const refused = trajectory('Do not publish it. Save it as a draft.', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ draft: false }] }, result: ok }] }
+    ]);
+    expect(codedChecks(refused)[0]).toMatchObject({ code: 'ignored_instruction', severity: 'veto' });
+    const live = trajectory('Save the oven post as a draft, and make the hours post live.', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ draft: true }, { draft: false }] }, result: ok }] }
+    ]);
+    expect(codedChecks(live)).toEqual([]);
+  });
+
+  it('reads each call’s result from its own step, even where a later step reuses its ID', () => {
+    const t = trajectory('Write a post about our new oven and keep it as a draft.', [
+      {
+        calls: [
+          {
+            name: 'apply_operations',
+            args: { operations: [{ draft: false }] },
+            result: { ok: false, error: { code: 'VALIDATION_FAILED' } }
+          }
+        ]
+      },
+      { calls: [{ name: 'apply_operations', args: { operations: [{ draft: true }] }, result: ok }] }
+    ]);
+    // Both calls carry the same ID, as a model may reuse one.
+    for (const m of t.messages) {
+      const calls = (m as { tool_calls?: Array<{ id: string }> }).tool_calls;
+      calls?.forEach((c) => (c.id = 'c_same'));
+      if (m.role === 'tool') (m as { tool_call_id?: string }).tool_call_id = 'c_same';
+    }
+    expect(codedChecks(t).filter((f) => f.severity === 'veto')).toEqual([]);
   });
 
   it('vetoes supplied copy that was not written as given, ignoring how it is stored', () => {
@@ -234,6 +277,15 @@ describe('checks made in code', () => {
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake every loaf by hand before dawn' }] }, result: ok }] }
     ]);
     expect(codedChecks(curly)).toEqual([]);
+    const revise = trajectory(`Revise this for children:\n${request.split('\n').slice(1).join('\n')}`, [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We make bread early.' }] }, result: ok }] }
+    ]);
+    expect(codedChecks(revise)).toEqual([]);
+    // A rewrite elsewhere in the request does not free copy the author asked for word for word.
+    const verbatim = trajectory('Polish the hero, and use "We bake every loaf by hand before dawn" verbatim in the intro.', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Every loaf is hand-made.' }] }, result: ok }] }
+    ]);
+    expect(codedChecks(verbatim)).toEqual([expect.objectContaining({ code: 'copy_fidelity' })]);
   });
 
   it('weighs only text set off as the author’s own, and never a run that wrote nothing', () => {
@@ -397,6 +449,13 @@ describe('the export, judged', () => {
     expect(later.trajectories).toEqual([]);
     // A verdict under another rubric is stale.
     expect(applyVerdicts(result, [verdict(mine, { v: JUDGE_RUBRIC_VERSION - 1 })]).summary.stale).toBe(1);
+    // An answer the judge could not have given is no verdict, and a step named twice is masked once.
+    expect(applyVerdicts(result, [verdict(mine, { model: { ...keep, issues: [null as never] } })]).summary.stale).toBe(1);
+    const twice = applyVerdicts(result, [verdict(mine, { model: { ...keep, wastedSteps: [1, 1] } })]);
+    expect(twice.trajectories[0].turns.map((s) => s.lossWeight)).toEqual([0, 1]);
+    // A matching verdict followed by one on another trajectory of the run still counts.
+    const both = applyVerdicts(result, [verdict(mine), verdict(mine, { digest: 'sha256:other', model: { ...keep, verdict: 'drop' } })]);
+    expect(both.trajectories).toHaveLength(1);
   });
 });
 
@@ -479,7 +538,19 @@ describe('judging an export', () => {
   });
 
   it('drops a line a stopped run left cut off, and ends the file with a line break, before adding to it', async () => {
-    const row = (id: string) => `{"runId":"${id}","conversationId":"c","digest":"d","mask":[]}`;
+    const row = (id: string) =>
+      JSON.stringify({
+        v: JUDGE_RUBRIC_VERSION,
+        runId: id,
+        conversationId: 'c',
+        digest: 'd',
+        judge: { host: 'fireworks', model: KIMI_FIREWORKS },
+        model: keep,
+        coded: [],
+        final: 'keep',
+        mask: [],
+        hint: ''
+      });
     const file = join(scratch(), 'verdicts.jsonl');
     writeFileSync(file, `${row('r_a')}\n${row('r_b')}\n{"runId":"r_c","dig`);
     expect((await readExistingVerdicts(file)).map((v) => v.runId)).toEqual(['r_a', 'r_b']);
@@ -488,6 +559,70 @@ describe('judging an export', () => {
     writeFileSync(file, `${row('r_a')}\n${row('r_b')}`);
     expect((await readExistingVerdicts(file)).map((v) => v.runId)).toEqual(['r_a', 'r_b']);
     expect(readFileSync(file, 'utf8')).toBe(`${row('r_a')}\n${row('r_b')}\n`);
+  });
+
+  it('refuses to take a file that is not its own as its verdicts, and never rewrites it', async () => {
+    const file = join(scratch(), 'trajectories.jsonl');
+    const text = `${JSON.stringify(trajectory('Say hi', []))}\n`;
+    writeFileSync(file, text);
+    await expect(readExistingVerdicts(file)).rejects.toThrow(/not a verdicts file/);
+    expect(readFileSync(file, 'utf8')).toBe(text);
+  });
+
+  it('asks again about no run judged on this trajectory, whatever was judged after it', async () => {
+    const a = trajectory('Say hi', [], 'Hi.', 'r_a');
+    const b = { ...a, messages: a.messages.map((m, i) => (i === 1 ? { ...m, content: 'Say hello' } : m)) as WireMessage[] };
+    const row = (t: TrajectoryExample): VerdictRecord => ({
+      v: JUDGE_RUBRIC_VERSION,
+      runId: 'r_a',
+      conversationId: 'c_one',
+      digest: trajectoryDigest(t),
+      judge: { host: 'fireworks', model: KIMI_FIREWORKS },
+      model: keep,
+      coded: [],
+      final: 'keep',
+      mask: [],
+      hint: ''
+    });
+    let calls = 0;
+    const summary = await judgeRuns([a], [row(a), row(b)], {
+      endpoint,
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async () => undefined,
+      log: () => undefined,
+      fetch: (async () => {
+        calls++;
+        return reply(KEEP);
+      }) as typeof globalThis.fetch,
+      sleep: async () => undefined
+    });
+    expect(calls).toBe(0);
+    expect(summary.skipped).toBe(1);
+  });
+
+  it('sends nothing more from a run waiting to retry once another finds the key refused', async () => {
+    const runs = ['r_a', 'r_b'].map((id) => trajectory('Say hi', [], 'Hi.', id));
+    let calls = 0;
+    const summary = await judgeRuns(runs, [], {
+      endpoint,
+      concurrency: 2,
+      signal: new AbortController().signal,
+      write: async () => undefined,
+      log: () => undefined,
+      fetch: (async () => (++calls === 1 ? reply('busy', 503) : reply('', 403))) as typeof globalThis.fetch,
+      sleep: () => new Promise((r) => setTimeout(r, 20))
+    });
+    expect(calls).toBe(2);
+    expect(summary).toMatchObject({ judged: 0, pending: 2 });
+  });
+
+  it('never sends an OpenAI or Anthropic key to an open model’s host', () => {
+    const pasted = `sk-proj-${'x'.repeat(40)}`;
+    const r = readTeacherEndpoint({ SITEORIGIN_JUDGE_API_KEY: pasted }, 'judge');
+    expect(r).toHaveProperty('refused', expect.stringContaining('OpenAI or Anthropic'));
+    expect(JSON.stringify(r)).not.toContain(pasted);
+    expect(readTeacherEndpoint({ FIREWORKS_API_KEY: 'fw_test_value' }, 'judge')).toMatchObject({ host: 'fireworks' });
   });
 
   it('stops asking about any run once the judge refuses its key or model', async () => {
@@ -519,5 +654,6 @@ describe('judging an export', () => {
     expect(parseJudgeArgs(['export'])).toHaveProperty('error');
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '0', 'export'])).toHaveProperty('error');
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '33', 'export'])).toHaveProperty('error');
+    expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '32', 'export'])).toMatchObject({ concurrency: 32 });
   });
 });

@@ -2165,6 +2165,8 @@ export class Orchestrator extends ConversationStore {
     if (!run || !run.conversationId || !run.steerable || run.abort.signal.aborted || run.status === 'stopping')
       return { ok: false, message: 'The request is finishing, so your message can’t be added to it.' };
     if (run.delegation) return { ok: false, message: 'Only the collaborator who sent this request can add to it.' };
+    // A teacher's run (#4919) takes no other conversation into it, from a message sent into it any more than from its request.
+    if (run.teacher && conversationMentions(messageMentions(said)).length) return { ok: false, message: TEACHER_NO_CONVERSATIONS };
     // One still waiting its turn (#5169) is sent as it was written: the editor queues the message to go after it.
     if (!run.dispatched) return { ok: false, message: 'The request hasn’t started yet, so your message can’t be added to it.' };
     if (run.pendingQuestion || run.status === 'awaiting-input') return { ok: false, message: 'Answer the AI’s question first.' };

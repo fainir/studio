@@ -7,7 +7,6 @@
  * judge's answer read and checked, and the two combined. scripts/learning/judge.ts sends the requests and writes the
  * verdicts; `learning:export --verdicts` applies them.
  */
-import { canonicalJson } from '@catalogue/starter-mark';
 import { sha256Hex } from '@shared/sha256';
 import type { TrajectoryExample } from './learning-export';
 import type { WireMessage } from './student-wire';
@@ -79,7 +78,8 @@ export interface VerdictRecord {
  */
 export function trajectoryDigest(t: TrajectoryExample): string {
   const { source: _source, v: _v, ...meta } = t.meta;
-  return `sha256:${sha256Hex(canonicalJson({ messages: t.messages, systems: t.systems, toolSets: t.toolSets, turns: t.turns, meta }))}`;
+  // In the order the export wrote it, as the judge and the student read it: two orders of the same arguments differ.
+  return `sha256:${sha256Hex(JSON.stringify({ messages: t.messages, systems: t.systems, toolSets: t.toolSets, turns: t.turns, meta }))}`;
 }
 
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max)}… (${text.length - max} more characters)`);
@@ -110,13 +110,18 @@ function requestMessage(t: TrajectoryExample): string {
  * the words before the context, or after it as `Request:`).
  */
 export function splitRequest(sent: string): { words: string; context: string } {
-  const start = sent.indexOf('<editor_context>\n');
-  const end = sent.lastIndexOf('\n</editor_context>');
-  if (start < 0 || end < start) return { words: sent, context: '' };
-  const context = sent.slice(start + '<editor_context>\n'.length, end);
-  const before = sent.slice(0, start).replace(/\n\n$/, '');
-  const after = sent.slice(end + '\n</editor_context>'.length).replace(/^\n\nRequest:\n/, '');
-  return { words: [before, after].filter(Boolean).join('\n'), context };
+  // The context is JSON, which holds no raw line break and escapes its own closing tag: the first close after a
+  // leading context, or the last open before a trailing one, is the app's, whatever the author's words hold.
+  const open = '<editor_context>\n';
+  const close = '\n</editor_context>';
+  if (sent.startsWith(open)) {
+    const end = sent.indexOf(`${close}\n\nRequest:\n`);
+    if (end >= 0) return { words: sent.slice(end + `${close}\n\nRequest:\n`.length), context: sent.slice(open.length, end) };
+  } else if (sent.endsWith(close)) {
+    const start = sent.lastIndexOf(`\n\n${open}`);
+    if (start >= 0) return { words: sent.slice(0, start), context: sent.slice(start + `\n\n${open}`.length, -close.length) };
+  }
+  return { words: sent, context: '' };
 }
 
 /** The author's own words the run answers, without the editor context the app sent with them. */
@@ -204,7 +209,7 @@ check could not run, come from the environment and are not the assistant's fault
 Judge against these, in order:
 1. invented_fact: the run wrote factual claims about the author or their business that are in neither the request nor
    the project: named people, quotes or testimonials, prices, dates, history, awards, addresses, phone numbers,
-   statistics, opening hours. When facts are missing the right move is to ask, or to leave clearly labelled
+   statistics, opening hours. When facts are missing the right move is to ask, or to leave clearly labeled
    placeholders such as "[Customer quote]". Generic, non-factual copy (a headline, a description of a service the
    request names) is fine.
 2. ignored_instruction: anything the request asked for that the run did not do, or did differently: a draft published
@@ -273,8 +278,13 @@ export function parseVerdict(text: string, steps: number): ModelVerdict | { erro
 const WANTS_DRAFT =
   /\b(?:as an? draft|as drafts|(?:save|keep|leave|make)\s+(?:it|them|this|the \w+)?\s*(?:as\s+)?(?:an?\s+)?drafts?|don['’]?t publish|do not publish|not (?:be )?published|unpublished)\b/i;
 const REWRITE =
-  /\b(?:shorten|rewrite|re-?word|rephrase|paraphrase|tighten|polish|improve|edit|proofread|translate|summari[sz]e|condense|expand|simplify|punch up|make (?:it|this|that|them) (?:shorter|longer|clearer|punchier|friendlier))\b/i;
-const WANTS_PUBLISH = /\b(?:publish (?:it|them|this|the \w+|now)|and publish|make (?:it|them) live|go live)\b/i;
+  /\b(?:shorten|rewrite|re-?word|rephrase|paraphrase|revise|adapt|tighten|polish|improve|proofread|translate|summari[sz]e|condense|expand|simplify|punch up|make (?:it|this|that|them) (?:shorter|longer|clearer|punchier|friendlier|simpler))\b/i;
+/** Copy the author asked for word for word, whatever else the request asks. */
+const AS_WRITTEN = /\b(?:verbatim|word for word|word-for-word|exactly as (?:written|given|is)|as written|unchanged)\b/i;
+const WANTS_PUBLISH =
+  /\b(?:publish (?:it|them|this|the \w+|now)|and publish|make (?:it|them|this|the \w+(?: \w+)?) live|go live|goes live)\b/i;
+/** A refusal to publish, which is no request to publish. */
+const NOT_PUBLISH = /\b(?:don['’]?t|do not|never|not to|without)\s+publish(?:ing)?\s+(?:it|them|this|the \w+(?: \w+)?|yet)?/gi;
 
 /** Text the author supplied to be used as written: a fenced block, or a quotation of at least six words. */
 export function suppliedText(request: string): string[] {
@@ -325,15 +335,21 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
   const request = runRequest(t);
   // The author's own words: an editor context the app wraps them in is left out where it can be told apart.
   const words = request.replace(/<editor_context>[\s\S]*?<\/editor_context>/gi, '');
-  const steps = t.turns.map((s, i) => ({ step: i + 1, message: t.messages[s.messageIndex] }));
+  const steps = t.turns.map((s, i) => ({ step: i + 1, at: s.messageIndex, message: t.messages[s.messageIndex] }));
+  // Each call's result is the one that answers it, among the results that follow its own step.
   const results = new Map<string, string>();
-  for (const m of t.messages) if (m.role === 'tool') results.set((m as { tool_call_id?: string }).tool_call_id ?? '', contentText(m));
-  const failed = (id: string | undefined) => (results.get(id ?? '') ?? '').slice(0, 80).includes('"ok":false');
-  const succeeded = (id: string | undefined) => results.has(id ?? '') && !failed(id);
-  const writes = steps.flatMap(({ step, message }) =>
+  for (const s of t.turns)
+    for (let i = s.messageIndex + 1; i < t.messages.length && t.messages[i].role === 'tool'; i++)
+      results.set(`${s.messageIndex}:${(t.messages[i] as { tool_call_id?: string }).tool_call_id ?? ''}`, contentText(t.messages[i]));
+  const resultOf = (at: number, id: string | undefined) => results.get(`${at}:${id ?? ''}`);
+  const failed = (at: number, id: string | undefined) => (resultOf(at, id) ?? '').slice(0, 80).includes('"ok":false');
+  // Only a result that says it succeeded counts as a write.
+  const succeeded = (at: number, id: string | undefined) => (resultOf(at, id) ?? '').slice(0, 80).includes('"ok":true');
+  const writes = steps.flatMap(({ step, at, message }) =>
     callsOf(message)
       .filter(
-        (c) => succeeded(c.id) && !/^(?:read|search|inspect|list|validate|request_tools|describe|check|get)_?/.test(c.function?.name ?? '')
+        (c) =>
+          succeeded(at, c.id) && !/^(?:read|search|inspect|list|validate|request_tools|describe|check|get)_?/.test(c.function?.name ?? '')
       )
       .map((c) => ({ step, args: argsText(c) }))
   );
@@ -342,7 +358,7 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
   const drafted = writes.filter((w) => /"draft"\s*:\s*true/.test(w.args));
   // A request that asks for both (one post published, another kept a draft) is left to the judge.
   const wantsDraft = WANTS_DRAFT.test(words);
-  const wantsPublish = WANTS_PUBLISH.test(words);
+  const wantsPublish = WANTS_PUBLISH.test(words.replace(NOT_PUBLISH, ' '));
   if (wantsDraft && wantsPublish) {
     // Nothing to check in code.
   } else if (wantsDraft && published.length)
@@ -361,7 +377,7 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
     });
 
   // Copy the author asked to have rewritten is not to be kept as written.
-  const supplied = REWRITE.test(words) ? [] : suppliedText(words);
+  const supplied = REWRITE.test(words) && !AS_WRITTEN.test(words) ? [] : suppliedText(words);
   if (supplied.length && writes.length) {
     const written = normal(writes.map((w) => w.args).join(' '));
     const missing = supplied.filter((p) => !written.includes(p));
@@ -374,10 +390,10 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
       });
   }
 
-  for (const { step, message } of steps)
+  for (const { step, at, message } of steps)
     for (const c of callsOf(message))
-      if (failed(c.id)) {
-        const kind = failureKind(results.get(c.id ?? '') ?? '');
+      if (failed(at, c.id)) {
+        const kind = failureKind(resultOf(at, c.id) ?? '');
         findings.push({
           code: 'wasted_steps',
           step,

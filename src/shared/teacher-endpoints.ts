@@ -10,6 +10,8 @@
  * says which open model wrote it and nothing else can be mistaken for one.
  */
 
+import { localKeyProblem } from './local';
+
 export type TeacherHostId = 'fireworks' | 'together' | 'deepseek';
 
 export interface TeacherHost {
@@ -122,5 +124,8 @@ export function readTeacherEndpoint(
   if (!models.includes(model)) return { refused: `${vars.model} must be one of ${models.join(', ')} on ${host.name}.` };
   const key = env[vars.key]?.trim() || env[host.keyEnv]?.trim();
   if (!key) return { refused: `no key for ${host.name}: set ${vars.key} or ${host.keyEnv}.` };
+  // An OpenAI or Anthropic key pasted in the wrong place is never sent to another host.
+  if (localKeyProblem(key))
+    return { refused: `the key for ${host.name} looks like an OpenAI or Anthropic key, which is never sent to another host.` };
   return { host: host.id, model, baseURL: host.baseURL, key };
 }

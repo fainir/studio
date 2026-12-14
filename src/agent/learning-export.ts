@@ -18,7 +18,15 @@ import { recordedEditorContext } from './editor-message';
 import { InvalidStudentCall, wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
 import { TEACHER_RECORD_VERSION, toolsDigest, studentModel, type TeacherTarget } from './teacher';
 import { isApprovedEndpoint } from '@shared/teacher-endpoints';
-import { codedChecks, combineVerdict, JUDGE_RUBRIC_VERSION, runRequest, trajectoryDigest, type VerdictRecord } from './learning-judge';
+import {
+  codedChecks,
+  combineVerdict,
+  JUDGE_RUBRIC_VERSION,
+  parseVerdict,
+  runRequest,
+  trajectoryDigest,
+  type VerdictRecord
+} from './learning-judge';
 import {
   ASK_LOCATE_NUDGE,
   ASK_REPEAT_NUDGE,
@@ -1522,8 +1530,17 @@ export function applyVerdicts(
       summary.stale++;
       continue;
     }
-    // Decided again from the judge's answer and the checks made in code, never taken from the file as written.
-    const decided = combineVerdict(t, v.model, codedChecks(t));
+    // Decided again from the judge's answer, read as the judge's reply is, and the checks made in code: never taken from
+    // the file as written. An answer that does not read as one leaves the run judged on nothing.
+    const model = parseVerdict(
+      JSON.stringify({ verdict: v.model.verdict, issues: v.model.issues, wasted_steps: v.model.wastedSteps, hint: v.model.hint }),
+      t.turns.length
+    );
+    if ('error' in model) {
+      summary.stale++;
+      continue;
+    }
+    const decided = combineVerdict(t, model, codedChecks(t));
     if (decided.final !== 'keep') {
       if (decided.final === 'rerun') {
         summary.rerun++;
