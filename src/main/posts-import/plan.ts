@@ -136,15 +136,7 @@ import { isDroppedAddress } from '@shared/published';
 import { isUntouchedStarterPage } from '@catalogue/starters';
 import { pageLinkUses } from '@engine/page-links';
 import { hasLocks } from '@engine/locks';
-import {
-  directionIn,
-  isLanguageCode,
-  languageDirection,
-  pageLanguage,
-  sameLanguage,
-  siteLanguage,
-  siteLanguageProblem
-} from '@shared/languages';
+import { isLanguageCode, pageLanguage, sameLanguage, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import { clipAtWord } from '@shared/clip-text';
 import type { PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
@@ -786,21 +778,16 @@ function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): { 
   return { credits: out, altered: again > 0 || merged > 0 || over };
 }
 
-/** A language code in lower case without its region: `en` of `en-GB`, `zh-hant` of `zh-Hant-TW`. */
-const withoutRegion = (code: string): string => code.toLowerCase().replace(/-([a-z]{2}|\d{3})$/, '');
-
 /**
  * The language a new page takes from the web page it was, which declares `declared` (#5980): its own when that is not the
- * one it would be in here, and none when it would be anyway. A region is kept only where it tells pages apart: an
- * `en-GB` website in an `en` site is in one language, never two that search and the language switcher would separate, but
- * not when the source's pages (`all`, their declarations) name a second region of it, or the two run different ways. A
- * page already here that it goes into (`into`) keeps its language while it has one of its own, translations, or sections
- * that stay (`keeps`), and `notes` says so, as they do of a declaration a page can't take.
+ * one it would be in here, and none when it would be anyway. A region counts (`en-GB` in an `en` site is kept), so the
+ * website declares what its source did. A page already here that it goes into (`into`) keeps its language while it has
+ * one of its own, translations, or sections that stay (`keeps`), and `notes` says so, as they do of a declaration a page
+ * can't take.
  */
 function plannedLanguage(
   state: ProjectState,
   declared: string | undefined,
-  all: ReadonlyArray<string | undefined>,
   into: PageDoc | undefined,
   keeps: boolean,
   notes: string[]
@@ -811,14 +798,7 @@ function plannedLanguage(
     return undefined;
   }
   const now = into ? pageLanguage(state.site, into) : siteLanguage(state.site);
-  const [bare, regional] = [declared.toLowerCase(), now.toLowerCase()].sort((a, b) => a.length - b.length);
-  // One is the other with a region added, and the source writes that language in no more than one region.
-  const oneLanguage =
-    bare !== regional &&
-    withoutRegion(regional) === bare &&
-    new Set(all.map((l) => l?.toLowerCase()).filter((l) => l && l !== bare && withoutRegion(l) === bare)).size < 2 &&
-    languageDirection(declared) === directionIn(state.site, now);
-  if (sameLanguage(declared, now) || oneLanguage) return undefined;
+  if (sameLanguage(declared, now)) return undefined;
   if (into && (keeps || into.language || into.translationGroup)) {
     notes.push(`It gives its language as “${declared}”, but the page it goes into stays in “${now}”. Check Language in Page settings.`);
     return undefined;
@@ -2163,7 +2143,6 @@ export function planPostImport(
     if (at) pageClaims.set(lower(at), (pageClaims.get(lower(at)) ?? 0) + 1);
   }
   const pageRedirects = new Set<string>();
-  const declaredLanguages = sourcePages.map((p) => p.language);
   const pages: PlannedPage[] = sourcePages.map((p, i) => {
     const pageId = pageIds.get(p.key)!;
     const pr = pageRoute.get(p.key)!;
@@ -2217,7 +2196,7 @@ export function planPostImport(
     const frontPage = at === '/' && !!p.frontPage;
     const starter = replacing.get(p.key);
     const into = p === intoHome ? homePage : starter;
-    const language = plannedLanguage(state, p.language, declaredLanguages, into, p === intoHome && homeKept > 0, notes);
+    const language = plannedLanguage(state, p.language, into, p === intoHome && homeKept > 0, notes);
     if (starter)
       notes.push(
         `It takes the place of the starter’s page “${clipAtWord(starter.title, 200).text}” at ${starter.route}, whose sections it replaces. Every link to that page leads here.`

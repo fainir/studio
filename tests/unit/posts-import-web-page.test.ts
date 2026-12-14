@@ -195,7 +195,7 @@ describe('reading a published web page (#5395)', () => {
       expect.objectContaining({ type: 'page.create', draft: true, language: 'es' })
     );
     const british = await readWebPage('<html lang="en-GB"><body><p>Pottery.</p></body></html>', 'https://x.example/en', {});
-    expect(planPostImport(state, british, '2026-12-14').pages[0].language).toBeUndefined();
+    expect(planPostImport(state, british, '2026-12-14').pages[0].language).toBe('en-GB');
   });
 
   it('refuses a page a script draws, with nothing in its HTML to import', async () => {
