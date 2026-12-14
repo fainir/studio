@@ -154,6 +154,9 @@ describe('the review capture window', () => {
     expect(w.openHandler?.()).toEqual({ action: 'deny' });
     expect(env.steps.slice(0, 3)).toEqual(['load about:blank', 'attach', 'Page.enable']);
     expect(env.steps).toContain('Page.captureScreenshot');
+    // The page is pictured at rest (#5825): asked for before it opens, so nothing of its motion ever arms.
+    expect(env.steps.indexOf('Emulation.setEmulatedMedia')).toBeGreaterThan(-1);
+    expect(env.steps.indexOf('Emulation.setEmulatedMedia')).toBeLessThan(env.steps.indexOf('Page.navigate'));
     expect(env.steps.slice(-2)).toEqual(['detach', 'destroy']);
     expect(env.cleared).toBe(1);
     // Picturing the published website is never a visit to its analytics: Fathom's script and beacons are left out (#1485).

@@ -68,13 +68,16 @@ const STILL_CSS =
 
 /**
  * Run in the page once it has loaded: freezes motion, loads lazy images now, walks down the page a screen at a time
- * so anything waiting to come into view asks for what it needs, comes back to the top, and waits for the fonts.
+ * so anything waiting to come into view asks for what it needs, comes back to the top, and waits for the fonts. Every
+ * image is decoded as it is drawn (#5825): Chromium may draw a frame without an image it decodes on the side (a lazy
+ * one is marked so) until its decode lands, and the picture is a frame drawn once, of the whole page.
  */
 const SETTLE = (fontMs: number) => `(async () => {
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
   const style = document.createElement('style');
   style.textContent = ${JSON.stringify(STILL_CSS)};
   document.head.append(style);
+  for (const img of document.images) img.decoding = 'sync';
   for (const img of document.querySelectorAll('img[loading="lazy"]')) img.loading = 'eager';
   const step = Math.max(200, innerHeight);
   for (let y = 0, i = 0; y < document.documentElement.scrollHeight && i < 200; y += step, i++) {
@@ -94,7 +97,8 @@ const AT_REST = { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }
  * Run in the page just before the picture, and again after it: the images it shows that cannot be drawn (a picture
  * element's chosen source, and every background a shown element or its ::before or ::after paints, which never
  * appear among the page's images), the fonts that failed, whether every font has settled, and how many laid-out
- * elements an entrance still holds unseen (a generated site's `data-appear-state="waiting"`).
+ * elements an entrance still holds unseen (a generated site's `data-appear-state="waiting"`, transparent itself where
+ * what holds it shows: one inside a menu that is closed, transparent or hidden, would not be pictured anyway).
  */
 const CHECK = `(async () => {
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
@@ -132,9 +136,10 @@ const CHECK = `(async () => {
   const fontErrors = [...document.fonts].filter((f) => f.status === 'error').map((f) => f.family);
   await frame();
   await frame();
-  const held = [...document.querySelectorAll('[data-appear-state="waiting"]')].filter(
-    (el) => el.getClientRects().length && el.checkVisibility && !el.checkVisibility({ opacityProperty: true })
-  ).length;
+  const held = [...document.querySelectorAll('[data-appear-state="waiting"]')].filter((el) => {
+    const around = el.parentElement;
+    return el.getClientRects().length && getComputedStyle(el).opacity === '0' && (!around || around.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  }).length;
   return { broken, fontErrors, fonts: document.fonts.status, held };
 })()`;
 

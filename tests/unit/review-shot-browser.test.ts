@@ -181,14 +181,14 @@ beforeAll(async () => {
       `<main id="main"><div style="height:3000px">Top</div><span class="so-img so-img-frame"><picture><img data-appear="settle" loading="lazy" src="/client/photo.png" alt="" width="400" height="300"></picture></span><div style="height:3000px"></div></main><script type="module">${appearJs()}\nobserveAppear();</script>`
     )
   );
-  // A section an entrance of the page's own still holds unseen whatever the visitor asked for, beside one that is not
-  // laid out at all (a closed menu's), which the picture would not show anyway.
+  // A section an entrance of the page's own still holds unseen whatever the visitor asked for, beside menus the picture
+  // would not show anyway: one not laid out at all, and one closed by its own transparency.
   put(
     'held/index.html',
     page(
       'Held',
       '[data-appear-state="waiting"]{opacity:0}',
-      '<section data-appear="lift" data-appear-state="waiting"><p>Below</p></section><nav hidden><p data-appear="fade" data-appear-state="waiting">Menu</p></nav>'
+      '<section data-appear="lift" data-appear-state="waiting"><p>Below</p></section><nav hidden><p data-appear="fade" data-appear-state="waiting">Menu</p></nav><nav style="opacity:0"><p data-appear="fade" data-appear-state="waiting">Faded menu</p></nav>'
     )
   );
   server = await previews.serve(root, '/client');
@@ -354,12 +354,14 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
   });
 
   it('pictures a photo whose entrance it walked past before the photo arrived, every round (#5825)', async () => {
-    // The photo arrives well after the walk down the page has gone past it, as a real one on a slow first fetch does.
-    const slow = (context: BrowserContext) =>
-      context.route('**/client/photo.png', async (route) => {
-        await new Promise((r) => setTimeout(r, 600));
+    // The photo arrives well after the walk down the page has gone past it (a few frames), as a real one on a slow
+    // first fetch does, and before the entrance would give up waiting for it and show it anyway (2.5 s).
+    const slow = async (context: BrowserContext) => {
+      await context.route('**/client/photo.png', async (route) => {
+        await new Promise((r) => setTimeout(r, 1200));
         await route.continue();
       });
+    };
     for (let round = 0; round < 2; round++) {
       const shot = await shoot('entrance/', 1440, {}, slow);
       expect(shot.ok).toBe(true);
