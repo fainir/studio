@@ -2225,29 +2225,28 @@ export function planPostImport(
       const own = ownAddress(at, pageId);
       const device = isFileAddress(at) ? undefined : at.slice(1, -1).split('/').find(isDeviceName);
       // A draft keeps its old address as a published page does: the website sends visitors there once it is published.
-      // An old address may be deeper than a page's can be (see redirectSourceProblem), but kept only as it is spelled.
+      // An old address is kept as visitors have it, accents and capitals included, and may be deeper than a page's can
+      // be: redirectSourceProblem says what one can't hold.
       const why =
         at === '/'
           ? 'it is the Home page'
-          : !isFileAddress(at) && normalizeRoute(at) !== at
-            ? `${validateRoute(at) ?? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`}`
-            : withPosts && !target && k === lower(route)
-              ? `it is the address of the ${name} collection`
-              : taken.has(k) && !own
-                ? heldBy(taken.get(k)!)
-                : planned.has(k)
-                  ? 'an imported post has that address'
-                  : pageRoutes.has(k)
-                    ? 'another imported page has that address'
-                    : redirects.has(k)
-                      ? 'an imported post had it too'
-                      : (pageClaims.get(k) ?? 0) > 1 || pageRedirects.has(k)
-                        ? 'another imported page had it too'
-                        : forCollection(at) || archiveRouteOwner(state, at)
-                          ? 'it is kept for a collection’s archive pages'
-                          : device
-                            ? `“${device}” can’t be the name of a folder on every computer`
-                            : (redirectSourceProblem(at) ?? '');
+          : withPosts && !target && k === lower(route)
+            ? `it is the address of the ${name} collection`
+            : taken.has(k) && !own
+              ? heldBy(taken.get(k)!)
+              : planned.has(k)
+                ? 'an imported post has that address'
+                : pageRoutes.has(k)
+                  ? 'another imported page has that address'
+                  : redirects.has(k)
+                    ? 'an imported post had it too'
+                    : (pageClaims.get(k) ?? 0) > 1 || pageRedirects.has(k)
+                      ? 'another imported page had it too'
+                      : forCollection(at) || archiveRouteOwner(state, at)
+                        ? 'it is kept for a collection’s archive pages'
+                        : device
+                          ? `“${device}” can’t be the name of a folder on every computer`
+                          : (redirectSourceProblem(at) ?? '');
       if (why === '') {
         // Its own comes back with it: nothing more to send on.
         if (!own) {
@@ -2331,23 +2330,21 @@ export function planPostImport(
         ? 'it is the Home page'
         : unfit
           ? unfit
-          : normalizeRoute(at) !== at
-            ? `${validateRoute(at) ?? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`}`
-            : withPosts && archived && k === lower(route)
-              ? `it is the address of the ${name} collection`
-              : held
-                ? heldBy(held)
-                : planned.has(k)
-                  ? 'an imported post has that address'
-                  : pageRoutes.has(k)
-                    ? 'an imported page has that address'
-                    : redirects.has(k) || pageRedirects.has(k) || aliases.has(k)
-                      ? 'another imported post or page had it too'
-                      : (withPosts && archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
-                        ? 'it is kept for a collection’s archive pages'
-                        : device
-                          ? `“${device}” can’t be the name of a folder on every computer`
-                          : (redirectSourceProblem(at) ?? '');
+          : withPosts && archived && k === lower(route)
+            ? `it is the address of the ${name} collection`
+            : held
+              ? heldBy(held)
+              : planned.has(k)
+                ? 'an imported post has that address'
+                : pageRoutes.has(k)
+                  ? 'an imported page has that address'
+                  : redirects.has(k) || pageRedirects.has(k) || aliases.has(k)
+                    ? 'another imported post or page had it too'
+                    : (withPosts && archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
+                      ? 'it is kept for a collection’s archive pages'
+                      : device
+                        ? `“${device}” can’t be the name of a folder on every computer`
+                        : (redirectSourceProblem(at) ?? '');
     const target = (owner.post ?? owner.page)!;
     if (why === '') {
       target.redirectFrom = at;

@@ -1462,6 +1462,30 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     );
   });
 
+  it.each([
+    ['before there is a Public URL', ''],
+    ['published in the old site’s folder', 'https://harbourkitchen.example/newsletter']
+  ])('says an accented old address leads to its page, %s (#6121)', async (_when, baseUrl) => {
+    const c = await open();
+    const at = 'https://harbourkitchen.example/newsletter';
+    const page = (id: number, link: string, title: string) =>
+      `<item><title>${title}</title><link>${link}</link><wp:post_id>${id}</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type><content:encoded><![CDATA[<p>Salt.</p>]]></content:encoded></item>`;
+    const file = join(temp('accent'), 'export.xml');
+    writeFileSync(
+      file,
+      `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${at}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${at}/</wp:base_site_url><wp:base_blog_url>${at}/</wp:base_blog_url>${page(1, `${at}/caf%C3%A9-du-port/`, 'Café du Port')}${page(2, `${at}/suppliers/`, 'Suppliers')}${page(3, `${at}/fish-%26-chips/`, 'Fish and chips')}</channel></rss>`
+    );
+    if (baseUrl) expect((await c.apply({ operations: [{ type: 'site.update', baseUrl }] })).ok).toBe(true);
+    const p = await review(c, file);
+    expect(p.pageAddresses).toEqual({ kept: 2, pending: 0, lost: 1 });
+    const r = await c.commitPostImport(p.id, c.snapshot()!.workspaceKey, false);
+    expect(r.pages).toMatchObject([
+      { route: '/cafe-du-port/', was: { path: '/newsletter/café-du-port/', kept: true } },
+      { route: '/suppliers/', was: { path: '/newsletter/suppliers/', kept: true } },
+      { was: { path: '/newsletter/fish-&-chips/', kept: false } }
+    ]);
+  });
+
   it('brings an export’s posts into the Journal starter’s blog and its pages as the site’s, from Import naming no collection (#4200)', async () => {
     const c = await open('journal');
     const key = () => c.snapshot()!.workspaceKey;
