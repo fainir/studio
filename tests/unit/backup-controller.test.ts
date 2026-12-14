@@ -263,8 +263,14 @@ describe('automatic backups of the open project', () => {
 
     // A conflict found while the files are copied: that copy is never made the backup.
     session.conflicts.length = 0;
+    // A project code component's file deleted outside the app, its code held in the editor.
     env.duringCopy = async () => {
-      session.conflicts.push({ path: 'siteorigin/site.json', reason: 'Changed outside SiteOrigin Studio.', kind: 'canonical' });
+      session.conflicts.push({
+        path: 'src/lib/siteorigin/custom/Hours.svelte',
+        reason: 'Deleted outside SiteOrigin Studio.',
+        kind: 'canonical',
+        deletedCode: { definitionId: 'cmp_hours' }
+      });
     };
     expect(await c.backUpNow(opening)).toEqual({ ok: false, message: BACKUP_CONFLICT });
     expect(readdirSync(folder)).toEqual(kept);

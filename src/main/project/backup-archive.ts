@@ -258,8 +258,8 @@ async function lackingFiles(dir: string, state: ProjectState): Promise<number> {
   // older backups, whatever the watcher has said of it by the time they would be pruned.
   const gone = async (rel: string) => {
     try {
-      await fs.lstat(safeJoin(dir, rel));
-      return false;
+      // A folder or a link in its place holds no code to load either.
+      return !(await fs.lstat(safeJoin(dir, rel))).isFile();
     } catch {
       return true;
     }

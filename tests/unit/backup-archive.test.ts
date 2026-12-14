@@ -243,6 +243,11 @@ describe('a backup ZIP file', () => {
     rmSync(join(project, source));
     const without = await writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch });
     expect(without.lacking).toBe(1);
+    // A folder in its place has no code either.
+    mkdirSync(join(project, source));
+    writeFileSync(join(project, source, 'note.txt'), 'not code');
+    const folderInstead = await writeBackup({ folder, name: 'storefront-backup-c.zip', capture: capture(project), scratch });
+    expect(folderInstead.lacking).toBe(1);
   });
 
   it('is never written to a folder that isn’t there, and that folder is never made', async () => {
