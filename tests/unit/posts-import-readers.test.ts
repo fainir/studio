@@ -421,14 +421,22 @@ describe('the HTML reader', () => {
       '[listing_search]',
       '[widget /]',
       '[sic] stays, as do [1], [citation needed], [a = b] and [x]',
-      'Write [[table id=1 /]] to show one.'
+      'Write [[table id=1 /]] to show one.',
+      'Half open [[note id=1] here.',
+      // Its form is read only in the text's words: not a tag's attribute, a block's settings or a Markdown link's words.
+      '<!-- wp:vendor/box {"label":"[draft version=2]"} /-->',
+      '<img src="d.jpg" alt="Clock [detail scale=2]">',
+      'See [Example mode=fast](https://example.com/).'
     ].join('\n\n');
     expect(htmlToRichText(html, opts({ autop: true, shortcodes: true }), report)).toEqual([
       { type: 'h2', spans: [{ text: 'Shelf prices' }] },
       { type: 'p', spans: [{ text: '[sic] stays, as do [1], [citation needed], [a = b] and [x]' }] },
-      { type: 'p', spans: [{ text: 'Write [[table id=1 /]] to show one.' }] }
+      { type: 'p', spans: [{ text: 'Write [[table id=1 /]] to show one.' }] },
+      { type: 'p', spans: [{ text: 'Half open [ here.' }] },
+      { type: 'image', assetId: 'm:d.jpg', alt: 'Clock [detail scale=2]' },
+      { type: 'p', spans: [{ text: 'See [Example mode=fast](https://example.com/).' }] }
     ]);
-    expect(report.shortcodes).toEqual(['table', 'listing', 'listing_search', 'widget']);
+    expect(report.shortcodes).toEqual(['table', 'listing', 'listing_search', 'widget', 'note']);
   });
 
   it('keeps tables, code, blocks of code, rules and lists inside lists (#1880)', () => {
