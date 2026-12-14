@@ -4742,7 +4742,7 @@ export function planOperations(
     const rest = path.slice(under.length);
     const canBe = (at: string) => !redirectSourceProblem(at) && lower(normalizeRoute(at, { oldAddress: true })) === lower(at);
     // In the old site's folder, or at the domain's root, where that folder is part of it.
-    if (!canBe(rest) && !canBe(path)) return;
+    if (!canBe(rest) && !canBe(lower(path))) return;
     const now = onWebsite(plan.mount, path);
     const fits = now !== null && canBe(now);
     const url = written(`${under}${normalizeRoute(rest, { oldAddress: true })}`);

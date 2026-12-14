@@ -221,11 +221,18 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
       expect.arrayContaining(['/blog/first-supper/ /blog/blog/dinner/ 301', '/blog/blog/first-supper/ /blog/blog/second-supper/ 301'])
     );
     // One only the domain's root has room for, as the website keeps /assets/ for its own files, is kept for there.
+    const inNews = old.replace('/blog', '/News/blog');
     const files = await imported(site(), old, `${old}/assets/`);
-    const assets = Object.values(files.collections.posts.entries).find((e) => e.title === 'Assets')!;
-    expect(assets.slug).toBe('assets');
-    const welcome = run(files, { type: 'entry.update', collectionId: 'posts', entryId: assets.id, slug: 'welcome' });
+    const rename = (s: ProjectState): EditOperation => {
+      const entry = Object.values(s.collections.posts.entries).find((e) => e.slug === 'assets')!;
+      return { type: 'entry.update', collectionId: 'posts', entryId: entry.id, slug: 'welcome' };
+    };
+    const welcome = run(files, rename(files));
     expect(rulesOf(publish(welcome, 'https://harbourkitchen.example'))).toContain('/blog/assets/ /blog/welcome/ 301');
+    const deeper = await imported(site(), inNews, `${inNews}/assets/`);
+    expect(rulesOf(publish(run(deeper, rename(deeper)), old.replace('/blog', '/News')))).toContain(
+      '/News/blog/assets/ /News/blog/welcome/ 301'
+    );
     // Nor is a permalink in a category's folder lost to the archive pages the website has there until then.
     const filed = `${old}/category/recipes/supper/`;
     const under = await imported(site(), old, filed);
