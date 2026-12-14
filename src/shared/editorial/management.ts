@@ -125,6 +125,21 @@ export interface ContributorLink {
   policy: TrustInput;
   /** Whether its link can still be copied: issued while this project has been open, registered, and not claimed yet. */
   copyable: boolean;
+  /**
+   * The Editor named to review this writer's work (#4345), while that Editor's link is the one it was made with and
+   * still works: who reads what the writer sends and recommends what to do. Null when nobody is named.
+   */
+  reviewer: ContributorPerson | null;
+  /** For an Editor, the writers whose work it was made to review and who can still send it (#4345). */
+  reviews: ContributorPerson[];
+  /** The note the owner gave the writer with each thing to write, or empty. */
+  note: string;
+}
+
+/** Another link the dialog names beside one, by its grant and the name the owner knows its holder by. */
+export interface ContributorPerson {
+  grantId: string;
+  name: string;
 }
 
 /** The publishing host an unattended deploy may go to: the project's bound host, as the dialog names it. */

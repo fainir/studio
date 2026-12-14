@@ -119,6 +119,9 @@ const link = (over: Partial<ContributorLink>): ContributorLink => ({
   checked: true,
   policy: { autoAccept: false, autoDeploy: null },
   copyable: true,
+  reviewer: null,
+  reviews: [],
+  note: '',
   ...over
 });
 
@@ -253,7 +256,7 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     expect(await row('Ana').getByRole('radio', { name: 'Auto-accept' }).getAttribute('aria-checked')).toBe('true');
     expect(await row('Ana').getByRole('switch').getAttribute('aria-checked')).toBe('false');
     expect(await row('Ana').innerText()).toContain('no longer publishes to');
-    await row('Ana').getByText('Auto-deploy to harbour on Vercel when the site has no other changes').click();
+    await row('Ana').getByText('Auto-deploy to harbour on Vercel', { exact: true }).click();
     await expect
       .poll(() => calls(p, 'editorialSetTrust'))
       .toEqual([{ args: ['w1', { grantId: 'gr_ana', generation: 1 }, { autoAccept: true, autoDeploy: 'b_site1' }] }]);
@@ -293,7 +296,7 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     // Trust is for an Author or an Editor; Auto-deploy only once their work is accepted without review.
     expect(await p.getByRole('radio', { name: 'Auto-accept' }).count()).toBe(0);
     await p.getByRole('radio', { name: 'Author' }).click();
-    const deploy = p.getByText('Auto-deploy to harbour on Vercel when the site has no other changes');
+    const deploy = p.getByText('Auto-deploy to harbour on Vercel', { exact: true });
     expect(await deploy.count()).toBe(0);
     await p.getByRole('radio', { name: 'Auto-accept' }).click();
     await deploy.click();
@@ -343,6 +346,60 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     expect(order.lastIndexOf('editorialContributors')).toBeLessThan(order.indexOf('editorialCopyLink'));
   });
 
+  it('carries who reviews whose work into the list, and what each review decides (#5959)', async () => {
+    const p = await open(
+      bound([
+        link({
+          grantId: 'gr_mina',
+          name: 'Mina',
+          role: 'author',
+          state: 'claimed',
+          copyable: false,
+          policy: { autoAccept: true, autoDeploy: null },
+          reviewer: { grantId: 'gr_eve', name: 'Eve' },
+          note: 'Keep it short.'
+        }),
+        link({ grantId: 'gr_sam', name: 'Sam' }),
+        link({ grantId: 'gr_eve', name: 'Eve', role: 'editor', assignments: [], reviews: [{ grantId: 'gr_mina', name: 'Mina' }] })
+      ])
+    );
+    const row = (name: string) => p.locator('.contributors-row', { has: p.locator('.contributors-name', { hasText: name }) });
+    await row('Mina').waitFor();
+    // The Editor's card follows the writer it reviews, whatever order the links came in.
+    expect(await p.locator('.contributors-name').allInnerTexts()).toEqual(['Mina', 'Eve', 'Sam']);
+    expect(await row('Eve').getAttribute('class')).toContain('paired');
+    expect(await row('Mina').innerText()).toContain('Keep it short.');
+    expect(await row('Mina').innerText()).toContain('Can be applied without your review, before Eve reads it.');
+    // Mina's own Auto-accept goes ahead of Eve's review, and Eve's card says so rather than "you decide".
+    expect(await row('Eve').innerText()).toContain('Mina’s work, which can be applied without waiting for this review.');
+    expect(await row('Eve').innerText()).not.toContain('Writes');
+    await row('Eve').getByRole('button', { name: 'Revoke' }).click();
+    await expect
+      .poll(() => p.evaluate<string | null>('window.__confirm()?.body ?? null'))
+      .toContain('Mina’s work is still applied without review');
+    await p.evaluate('window.__confirm().resolve(false)');
+    await row('Mina').getByRole('button', { name: 'Fresh link' }).click();
+    await expect.poll(() => p.evaluate<string | null>('window.__confirm()?.body ?? null')).toContain('Eve no longer reviews their work');
+    await p.evaluate('window.__confirm().resolve(false)');
+  });
+
+  it('keeps a typed page title when another choice is made, and Escape puts the title away, not the form', async () => {
+    const p = await open(bound([]), { collectionId: 'stories' });
+    const picker = p.getByLabel('What they can write');
+    await picker.waitFor();
+    await picker.selectOption({ label: 'A new page, such as a privacy policy…' });
+    await p.getByLabel('The new page’s title').fill('Privacy policy');
+    await picker.selectOption({ label: 'The copy of About, field by field' });
+    expect(await p.getByRole('list', { name: 'Chosen to write' }).innerText()).toContain('Privacy policy');
+    await picker.selectOption({ label: 'A new page, such as a privacy policy…' });
+    await p.getByLabel('The new page’s title').fill('Terms');
+    await p.getByLabel('The new page’s title').press('Escape');
+    await expect.poll(() => p.getByLabel('The new page’s title').count()).toBe(0);
+    await expect.poll(() => p.evaluate<string | undefined>('document.activeElement?.tagName')).toBe('SELECT');
+    expect(await p.getByRole('heading', { name: 'New contributor link' }).count()).toBe(1);
+    expect(await p.getByRole('list', { name: 'Chosen to write' }).innerText()).not.toContain('Terms');
+  });
+
   it('names an Editor only while there is room for their link beside the writer’s (#4345)', async () => {
     const p = await open({ ...(bound([]) as Extract<ContributorsView, { state: 'bound' }>), room: 1 }, { collectionId: 'stories' });
     const make = p.getByRole('button', { name: 'Make link and copy it' });
@@ -351,7 +408,7 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     expect(await make.isEnabled()).toBe(true);
     await p.getByLabel('Ask an Editor to review').fill('Eve Editor');
     expect(await make.isDisabled()).toBe(true);
-    expect(await p.getByRole('dialog').innerText()).toContain('this project has room for one more');
+    expect(await p.getByRole('dialog').innerText()).toContain('room for only one more link');
     await p.getByLabel('Ask an Editor to review').fill('');
     expect(await make.isEnabled()).toBe(true);
   });

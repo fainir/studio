@@ -584,7 +584,8 @@ export class EditorialService {
       }
     }
     const now = Date.now();
-    const links = a.grants.map((g) => this.linkOf(g, now, refresh && !statusProblem));
+    const pairs = this.pairings(a.grants, now);
+    const links = a.grants.map((g) => this.linkOf(g, pairs, now, refresh && !statusProblem));
     return {
       state: 'bound',
       relay: a.relay,
@@ -596,8 +597,37 @@ export class EditorialService {
     };
   }
 
-  /** One link as the dialog shows it, from the owner's record and what the relay said of it last. */
-  private linkOf(g: StoredGrant, now: number, checked: boolean): ContributorLink {
+  /**
+   * Who reviews whose work (#4345), as the writers' grants name their Editors: each writer's assignments name the
+   * Editor's grant at the generation it was made with, so a fresh link on either side (which names no reviewer, or is
+   * no longer the one named) ends the pairing. A link that has ended or was revoked reviews and is reviewed by nobody.
+   */
+  private pairings(grants: StoredGrant[], now: number): Array<{ writer: StoredGrant; editor: StoredGrant }> {
+    // The same judgement the list shows: a link it shows as ended reviews nobody and is reviewed by nobody.
+    const live = (g: StoredGrant) => {
+      const { state } = this.stateOf(g, now);
+      return state !== 'revoked' && state !== 'expired';
+    };
+    const pairs: Array<{ writer: StoredGrant; editor: StoredGrant }> = [];
+    for (const writer of grants) {
+      if (!live(writer)) continue;
+      const named = writer.registration.header.grant.assignments.flatMap((x) => x.reviewers);
+      for (const editor of grants) {
+        const scope = editor.registration.header.grant;
+        if (
+          editor !== writer &&
+          live(editor) &&
+          named.some((r) => r.grantId === scope.grantId && r.generation === scope.generation) &&
+          !pairs.some((p) => p.writer === writer && p.editor === editor)
+        )
+          pairs.push({ writer, editor });
+      }
+    }
+    return pairs;
+  }
+
+  /** Where a link stands, from the owner's record and what the relay said of it last: the list and the pairings both read it. */
+  private stateOf(g: StoredGrant, now: number) {
     const scope = g.registration.header.grant;
     const said = this.statuses.get(scope.grantId);
     const relay = said?.generation === scope.generation ? said : null;
@@ -612,6 +642,20 @@ export class EditorialService {
             : g.deviceKey || relay?.state === 'claimed'
               ? 'claimed'
               : 'unclaimed';
+    return { relay, expiresAt, state };
+  }
+
+  /** One link as the dialog shows it, from the owner's record and what the relay said of it last. */
+  private linkOf(
+    g: StoredGrant,
+    pairs: Array<{ writer: StoredGrant; editor: StoredGrant }>,
+    now: number,
+    checked: boolean
+  ): ContributorLink {
+    const scope = g.registration.header.grant;
+    const person = (x: StoredGrant) => ({ grantId: x.registration.header.grant.grantId, name: x.name ?? 'Writer' });
+    const reviewedBy = pairs.find((p) => p.writer === g)?.editor;
+    const { relay, expiresAt, state } = this.stateOf(g, now);
     // A link that is claimed, ended or replaced is never copied again: its secret goes. One made after what this view
     // read (a reissue since) is not this view's to judge.
     const held = this.links.get(scope.grantId);
@@ -635,7 +679,10 @@ export class EditorialService {
       revokePending: g.revoked && !g.revokeConfirmed && !this.ended(g, now),
       checked: checked && !!relay,
       policy: { autoAccept: g.policy.autoAccept, autoDeploy: g.policy.autoDeploy?.bindingId ?? null },
-      copyable: state === 'unclaimed' && this.links.get(scope.grantId)?.generation === scope.generation
+      copyable: state === 'unclaimed' && this.links.get(scope.grantId)?.generation === scope.generation,
+      reviewer: reviewedBy ? person(reviewedBy) : null,
+      reviews: pairs.filter((p) => p.editor === g).map((p) => person(p.writer)),
+      note: g.briefs[0]?.instructions ?? ''
     };
   }
 
