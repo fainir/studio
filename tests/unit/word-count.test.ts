@@ -110,10 +110,32 @@ describe('the writer’s word count and reading time', () => {
     // Jasmine, garden and 2026 around 5 Thai words, with no space between the two scripts.
     expect(textLength(para('Jasmineมะลิในสวนหลังบ้านgarden 2026'))).toEqual({ words: 8, characters: 0 });
     expect(textLength(para('Tokyo 東京 มะลิในสวนหลังบ้าน'))).toEqual({ words: 6, characters: 2 });
-    // A zero-width space breaks words; a soft hyphen or joiner inside one does not.
-    expect(textLength(para('สวน\u200Bหลัง\u200Bบ้าน'))).toEqual({ words: 3, characters: 0 });
-    expect(textLength(para('บ้\u00ADาน'))).toEqual({ words: 1, characters: 0 });
     expect(textLength(para('๏ ๚ ๛ ฿'))).toEqual({ words: 0, characters: 0 });
+    // Thai digits are counted as other digits are: a figure is one word.
+    expect(textLength(para('๑,๒๓๔.๕๖'))).toEqual({ words: 1, characters: 0 });
+    expect(textLength(para('ปี๒๕๖๙'))).toEqual({ words: 2, characters: 0 });
+  });
+
+  it('reads invisible characters in Thai as the writer sees them', () => {
+    // A zero-width space breaks words.
+    expect(textLength(para('สวน\u200Bหลัง\u200Bบ้าน'))).toEqual({ words: 3, characters: 0 });
+    // A soft hyphen or joiner inside a word does not.
+    for (const unseen of ['\u00AD', '\u200C', '\u200D']) {
+      expect(textLength(para(`ม${unseen}ะลิในสวนหลังบ้าน`))).toEqual({ words: 5, characters: 0 });
+    }
+  });
+
+  it('counts Lao, Khmer and Burmese by word too, so sustained prose reads for minutes', () => {
+    for (const sentence of [
+      'ຂ້ອຍມັກອ່ານໜັງສືໃນສວນຫຼັງເຮືອນທຸກຕອນເຊົ້າ',
+      'ខ្ញុំចូលចិត្តអានសៀវភៅនៅក្នុងសួនក្រោយផ្ទះរៀងរាល់ព្រឹក',
+      'ကျွန်တော်သည်နံနက်တိုင်းအိမ်နောက်ဖေးဥယျာဉ်တွင်စာအုပ်ဖတ်ရသည်ကိုနှစ်သက်ပါသည်'
+    ]) {
+      // At least 7 words a sentence in any runtime's dictionary, so 1,400 words or more of 200 sentences.
+      const article = para(Array.from({ length: 200 }, () => sentence).join(' '));
+      expect(textLength(article).words).toBeGreaterThan(1400);
+      expect(readingMinutes(article)).toBeGreaterThanOrEqual(8);
+    }
   });
 
   it('counts punctuation alone, in any script, as nothing', () => {

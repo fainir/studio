@@ -401,19 +401,19 @@ const UNSPACED_CHARACTER = new RegExp(
 /** Half-width kana and their marks, folded to full width so a separate voicing mark joins its letter (ﾊﾟ to パ). */
 const HALF_WIDTH_KANA = /[\uFF61-\uFF9F]+/g;
 
-/**
- * A run of a script whose words only a dictionary can tell apart, with any soft hyphen or joiner inside it. A zero-width
- * space ends a run, as it ends a word.
- */
-const DICTIONARY_RUN =
-  /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}][\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u00AD\u200C\u200D]*/gu;
+/** A letter or mark of a script whose words only a dictionary can tell apart; its digits are counted between spaces. */
+const DICTIONARY_LETTER = '(?!\\p{Nd})[\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}]';
+/** A soft hyphen or joiner: unseen, and no break in the word it sits in (a zero-width space is one, and ends a run). */
+const JOINER = /[\u00AD\u200C\u200D]/g;
+/** A run of such letters, with any soft hyphen or joiner inside it. */
+const DICTIONARY_RUN = new RegExp(`${DICTIONARY_LETTER}(?:${DICTIONARY_LETTER}|${JOINER.source})*`, 'gu');
 /** Made on first use; the runs themselves say which script's dictionary applies, whatever the locale. */
 let segmenter: Intl.Segmenter | undefined;
 
 function dictionaryWords(run: string): number {
   segmenter ??= new Intl.Segmenter('th', { granularity: 'word' });
   let words = 0;
-  for (const part of segmenter.segment(run)) if (part.isWordLike) words++;
+  for (const part of segmenter.segment(run.replace(JOINER, ''))) if (part.isWordLike) words++;
   return words;
 }
 
