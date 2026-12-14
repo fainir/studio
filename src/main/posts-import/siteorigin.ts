@@ -940,8 +940,6 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       }));
     }
     case 'testimonials': {
-      // The site's quotes link nowhere: quotes that link somewhere go into the page's text, each link on its name (#6254).
-      if (w.items.some((t) => t.href)) return null;
       const items = w.items.map((t) => ({
         quote: r.plain(t.html),
         name: t.name,
@@ -949,10 +947,19 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
         ...(r.image(t.picture) ? { portrait: r.image(t.picture) } : {})
       }));
       if (items.some((t) => !t.quote)) return null;
-      return chunks(items, SECTION_ITEMS.testimonials).map((list, i) => ({
-        componentId: 'testimonials.grid',
-        props: { heading: i ? '' : w.title, items: list }
-      }));
+      // The site's quotes link nowhere (#6254): text under them keeps each quote's link, on its name, beside its role.
+      const linked = w.items.filter((t) => t.href);
+      const links = linked.length
+        ? r.rich(linked.map((t) => `<p>${anchor({ label: t.name, href: t.href, newTab: false })}${t.role ? `, ${esc(t.role)}` : ''}</p>`).join(''))
+        : [];
+      if (!links) return null;
+      return [
+        ...chunks(items, SECTION_ITEMS.testimonials).map((list, i) => ({
+          componentId: 'testimonials.grid',
+          props: { heading: i ? '' : w.title, items: list }
+        })),
+        ...(links.length ? [{ componentId: 'content.text', props: { body: links } }] : [])
+      ];
     }
     case 'prices':
       return chunks(w.columns, SECTION_ITEMS.plans).map((cols, i) => ({

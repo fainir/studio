@@ -562,8 +562,8 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     const piano = pageAt(after, '/piano/');
     const booking = pageAt(after, '/booking/');
     const shown = sections(after, '/lessons/');
-    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'features.grid', 'content.text', 'hero.centered']);
-    const [, features, quotes, hero] = shown;
+    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'features.grid', 'testimonials.grid', 'content.text', 'hero.centered']);
+    const [, features, quotes, links, hero] = shown;
     expect(features.props.items).toMatchObject([
       {
         title: 'Piano lessons',
@@ -578,9 +578,12 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
         link: { type: 'url', target: 'https://guitar.example/' }
       }
     ]);
-    // A testimonial's link, which the site's quotes can't hold, is on its name in the page's text, beside its portrait.
-    const body = quotes.props.body as RichText;
-    expect(text(body)).toEqual([expect.stringMatching(/^\[/), 'blockquote:Come and play.', 'p:Dev Nolan, Tutor']);
+    // A testimonial keeps its portrait and quote, and its link, which the site's quotes can't hold, is on its name under them.
+    expect(quotes.props.items).toMatchObject([
+      { quote: 'Come and play.', name: 'Dev Nolan', role: 'Tutor', portrait: { assetId: expect.stringMatching(/^a_so/) } }
+    ]);
+    const body = links.props.body as RichText;
+    expect(text(body)).toEqual(['p:Dev Nolan, Tutor']);
     expect(JSON.stringify(body)).toContain(`{"type":"page","target":"${piano.id}"}`);
     expect(hero.props).toMatchObject({
       heading: 'Spring concert',
