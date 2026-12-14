@@ -71,7 +71,7 @@ function tiffProblem(buf: Buffer): 'empty' | 'incomplete' | 'unreadable' | { ref
 }
 
 /** What came of downloading one address: its file in the review's folder, or why there is none. */
-export type DownloadOutcome = { path: string } | { problem: string };
+export type DownloadOutcome = { path: string } | { problem: string; tooLarge?: true };
 
 /** A review's downloads: its folder (and that folder's real path, which the import reads from), and each address tried. */
 export interface DownloadStore {
@@ -121,12 +121,13 @@ const hostOf = (url: string) => {
 };
 
 /** Why `url` could not be downloaded, in the review's words, from what the fetcher said. */
-function failure(url: string, e: unknown, timedOut: boolean): { problem: string; stalled: boolean } {
+function failure(url: string, e: unknown, timedOut: boolean): { problem: string; stalled: boolean; tooLarge?: true } {
   const host = hostOf(url);
   if (timedOut) return { problem: `${host} took too long to send it`, stalled: true };
   if (!(e instanceof AdapterError)) return { problem: `${host} could not be reached`, stalled: true };
   const detail = e.detail ?? '';
-  if (e.code === 'too-large') return { problem: `it is larger than ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`, stalled: false };
+  if (e.code === 'too-large')
+    return { problem: `it is larger than ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`, stalled: false, tooLarge: true };
   if (/took too long/.test(detail)) return { problem: `${host} took too long to send it`, stalled: true };
   if (e.code === 'network') return { problem: `${host} could not be reached`, stalled: true };
   const status = /\((\d{3})\)/.exec(detail)?.[1];
@@ -189,7 +190,9 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
     ended.aborted || Date.now() >= deadline || stalls >= DOWNLOAD_STALLS || bytes + reserved + MAX_PICTURE_BYTES > MAX_DOWNLOAD_BYTES;
 
   /** The bytes and type of the very address offered, or why it has none; null when the download ended first. */
-  const fetchOne = async (url: string): Promise<{ bytes: Uint8Array; mime: string } | { problem: string; stalled: boolean } | null> => {
+  const fetchOne = async (
+    url: string
+  ): Promise<{ bytes: Uint8Array; mime: string } | { problem: string; stalled: boolean; tooLarge?: true } | null> => {
     const timer = AbortSignal.timeout(timeoutMs);
     const signal = AbortSignal.any([ended, timer]);
     reserved += MAX_PICTURE_BYTES;
@@ -234,7 +237,7 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
     if (!got) return;
     if ('problem' in got) {
       stalls = got.stalled ? stalls + 1 : 0;
-      store.outcomes.set(url, { problem: got.problem });
+      store.outcomes.set(url, { problem: got.problem, ...(got.tooLarge ? { tooLarge: true as const } : {}) });
       return;
     }
     stalls = 0;
@@ -329,6 +332,8 @@ export function applyDownloads(media: SourceMedia[], store: DownloadStore | null
       m.problem = downloadProblem(got.problem);
       delete m.notFound;
       m.downloadFailed = true;
+      // A file that large is one Assets refuses too.
+      if (m.file && got.tooLarge) m.unaddable = 'size';
     }
     delete m.download;
   }

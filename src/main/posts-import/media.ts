@@ -12,6 +12,7 @@ import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
 import { safeSegments } from './files';
 import { CONVERT_MAX_BYTES, CONVERTED_PICTURE_EXTENSIONS, HEIC_EXTENSIONS, TIFF_EXTENSIONS } from '@shared/picture-formats';
 import { downloadAddressProblem } from './download';
+import { DESKTOP_FONT_EXTENSIONS } from '../project/woff2';
 import { FOLDER_WORDING, type PictureLookup, type PictureWording } from './pictures';
 import { formatOfExtension, linkedFileFormat, pathExtension } from './file-formats';
 import type { WordPressUploads } from './wordpress-site';
@@ -35,6 +36,12 @@ export const oversizeFileProblem = (size: number) =>
 
 /** Why a file a post links to is not imported when it is not a kind the library takes (#3876): `.exe`, `.mov`. */
 export const unsupportedFileProblem = (ext: string) => `it is a .${ext} file, which is not a kind of file the library takes`;
+
+/** Why a font a post links to is not imported: Assets takes one, an import does not bring it. */
+const unbroughtFontProblem = (ext: string) => `it is a .${ext} font, which an import does not bring`;
+
+/** The fonts Assets takes, by extension. */
+const FONT_UPLOADS = ['woff2', 'woff', ...DESKTOP_FONT_EXTENSIONS];
 
 /** Why a picture in the folder that is over what an import takes is left out, and how to bring it (#3651). */
 export const oversizeProblem = (size: number, ext: string) => {
@@ -201,8 +208,14 @@ export class MediaTable {
     const where = this.locate(ref.trim(), dir, file);
     // A kind of file the library does not take is never looked for, nor offered for downloading.
     const ext = file ? pathExtension(ref) : '';
-    if (file && !linkedFileFormat(ref) && !('problem' in where))
-      Object.assign(where, { problem: unsupportedFileProblem(ext), download: undefined });
+    if (file && !linkedFileFormat(ref)) {
+      // Whatever else is wrong with its address, Assets won't take it either, unless it is a font: the import brings
+      // none, and Assets does.
+      const font = FONT_UPLOADS.includes(ext);
+      if (!font) media.unaddable = 'type';
+      if (!('problem' in where))
+        Object.assign(where, { problem: font ? unbroughtFontProblem(ext) : unsupportedFileProblem(ext), download: undefined });
+    }
     // An address no download may reach is never offered: the picture is left out with why, as soon as it is read.
     const local =
       this.offerDownloads && where.download && downloadAddressProblem(where.download) ? new URL(where.download).host : undefined;
@@ -323,6 +336,7 @@ export class MediaTable {
         }
         if (big && p.file) {
           p.media.problem = oversizeFileProblem(big.size);
+          p.media.unaddable = 'size';
           p.media.picture = p.picture;
           continue;
         }
@@ -363,6 +377,7 @@ export class MediaTable {
         if (refused) {
           p.media.problem = refused;
           p.media.picture = `file:${found.path}`;
+          if (p.file) p.media.unaddable = 'type';
         } else {
           p.media.path = found.path;
           if (found.stamp !== undefined) p.media.stamp = found.stamp;

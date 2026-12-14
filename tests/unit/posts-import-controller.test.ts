@@ -3,6 +3,7 @@
  * project, skipping them changes nothing, and the author's choice to update them reaches the import, as one change.
  * An import into Posts brings the export's pages too (#1847).
  */
+import { lostFiles } from '../../src/shared/post-import-files';
 import {
   appendFileSync,
   copyFileSync,
@@ -2973,6 +2974,25 @@ describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () 
     return join(dir, 'export.xml');
   };
   const linksOf = (body: unknown) => JSON.stringify(body).match(/"link":\{[^}]*\}/g) ?? [];
+
+  it('counts one file two pages link to once, and says Assets will not take it either (#6194)', async () => {
+    const c = await open();
+    const dir = temp('wp-captions');
+    const href = '/wp-content/uploads/2024/05/beacon-captions.vtt';
+    const page = (id: number, title: string, address: string) =>
+      `<item><wp:post_id>${id}</wp:post_id><wp:post_type>page</wp:post_type><title><![CDATA[${title}]]></title><link><![CDATA[${SITE}/page-${id}/]]></link><wp:status><![CDATA[publish]]></wp:status><content:encoded><![CDATA[<p><a href="${address}">Captions</a></p>]]></content:encoded></item>`;
+    writeFileSync(
+      join(dir, 'export.xml'),
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>${SITE}</link><wp:wxr_version>1.2</wp:wxr_version>${page(1, 'Archive files', `${SITE}${href}`)}${page(2, 'The signal room', href)}</channel></rss>`
+    );
+    mkdirSync(join(dir, 'uploads', '2024', '05'), { recursive: true });
+    writeFileSync(join(dir, 'uploads', '2024', '05', 'beacon-captions.vtt'), 'WEBVTT\n');
+    const preview = await review(c, join(dir, 'export.xml'));
+    expect(preview.missingFileCount).toBe(1);
+    expect(lostFiles(preview.missing)).toMatchObject([
+      { name: 'beacon-captions.vtt', posts: ['Archive files', 'The signal room'], unaddable: 'type' }
+    ]);
+  });
 
   it('brings a file beside the export and one downloaded when asked into Assets, and its links download them there', async () => {
     const c = await open();

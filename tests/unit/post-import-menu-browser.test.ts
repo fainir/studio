@@ -199,6 +199,29 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     await expect.poll(toasts).toEqual(['Imported 1 post. Added the Blog link to the header menu.']);
   });
 
+  it('says one file two posts link to once, and sends nothing Assets refuses there (#6194)', async () => {
+    const row = (post: string, ref: string, problem: string, unaddable?: 'type') => ({
+      post,
+      ref,
+      problem,
+      file: true as const,
+      picture: `path:${ref}`,
+      ...(unaddable ? { unaddable } : {})
+    });
+    const refused = 'it is a .vtt file, which is not a kind of file the library takes';
+    const missing = [row('Archive files', 'a.vtt', refused, 'type'), row('The signal room', 'a.vtt', refused, 'type')];
+    await mount(site, preview(false, { missing, missingFileCount: 1 }), { ok: true, imported: 1, redirects: 1 });
+    await importing();
+    const lost = page.getByTestId('post-import-files-lost');
+    await lost.waitFor();
+    const said = await lost.textContent();
+    expect(said).toContain('1 linked file not imported');
+    expect(said).toContain('In “Archive files” and “The signal room”');
+    expect(said).toContain('Assets can’t take this file');
+    expect(said).not.toContain('add it to Assets');
+    expect(await page.getByTestId('post-import-file-lost').count()).toBe(1);
+  });
+
   it('asks for no link once unticked, and Enter ticks and unticks it as a click does', async () => {
     await mount(site, preview(true));
     await box().uncheck();

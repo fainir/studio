@@ -423,6 +423,8 @@ export interface SourceMedia {
   file?: true;
   /** A file's whole old address, where its links go when it is not imported. */
   fallback?: string;
+  /** A file Assets would refuse as well (#6194): not a kind it takes, or larger than it takes. */
+  unaddable?: 'type' | 'size';
 }
 
 /** A post type of a WordPress export (`post`, `portfolio`, `tribe_events`) as an import offers it (#2132). */

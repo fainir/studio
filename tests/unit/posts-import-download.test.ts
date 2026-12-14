@@ -370,7 +370,7 @@ describe('downloading the pictures the author asked for', () => {
       { problem: 'it is not a JPEG, PNG, WebP, GIF, AVIF, SVG, HEIC or TIFF picture' },
       { problem: 'it arrived incomplete' },
       { problem: 'it is damaged, or not the picture its type says' },
-      { problem: 'it is larger than 25 MB' },
+      { problem: 'it is larger than 25 MB', tooLarge: true },
       { problem: 'it is not at a secure (HTTPS) address' }
     ]);
     // Nothing kept for any of them.

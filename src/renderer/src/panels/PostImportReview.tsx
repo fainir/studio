@@ -35,6 +35,7 @@ import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewJump, ReviewSummar
 import { openImport } from './ImportDialog';
 import './ImportReview.css';
 import { isFeaturedLeftNote, isPicturesNotFoundNote } from '@shared/post-import-notes';
+import { lostFiles, lostFilesAdvice } from '@shared/post-import-files';
 
 /** The post types a review brings, in the order it lists them (#2132). */
 const chosenTypes = (p: PostImportPreview) => (p.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type);
@@ -1132,7 +1133,9 @@ export function PostImportReviewModal({
   // A few missing pictures are listed open, since each is a loss to check; many fold behind their count.
   const missing = chosen.missing.filter((m) => !m.file);
   // The files the posts link to that are not imported (#3876): their links go to the old site's addresses.
-  const filesLeft = chosen.missing.filter((m) => m.file);
+  const filesLeft = lostFiles(chosen.missing);
+  // A row for each place linking one, for the words about the links.
+  const fileLinks = filesLeft.reduce((sum, f) => sum + f.posts.length, 0);
   // The rows are the places a picture goes; every total counts each picture once (#3647).
   const lostCount = chosen.missingCount;
   const fileLostCount = chosen.missingFileCount ?? 0;
@@ -1167,10 +1170,16 @@ export function PostImportReviewModal({
   );
   const fileList = (
     <ul className="import-names single">
-      {filesLeft.map((m, i) => (
-        <li key={i}>
-          {m.ref.split(/[?#]/)[0].split('/').pop() || m.ref} in <b>{m.post}</b>: {m.problem}.
-          <span className="import-review-ref">{m.ref}</span>
+      {filesLeft.map((f) => (
+        <li key={f.key}>
+          {f.name} in{' '}
+          {f.posts.map((t, i) => (
+            <Fragment key={t}>
+              {i > 0 && (i === f.posts.length - 1 ? ' and ' : ', ')}
+              <b>{t}</b>
+            </Fragment>
+          ))}
+          : {f.reason}.<span className="import-review-ref">{f.ref}</span>
         </li>
       ))}
     </ul>
@@ -1440,9 +1449,15 @@ export function PostImportReviewModal({
     const notes = (done.notes ?? []).filter((note) => !note.linked);
     // The files the posts link to that did not come through (#3876), as the review left them out or the library refused them.
     const linkedLost = [
-      ...filesLeft.map((m) => ({ file: m.ref.split(/[?#]/)[0].split('/').pop() || m.ref, posts: [m.post], reason: m.problem })),
-      ...(done.notes ?? []).filter((note) => note.linked)
+      ...filesLeft,
+      // Found and then refused by the library: each file once already.
+      ...(done.notes ?? [])
+        .filter((note) => note.linked)
+        .map((note, i) => ({ key: `refused ${i}`, name: note.file, ref: '', reason: note.reason, posts: note.posts, unaddable: undefined }))
     ];
+    const unaddable = linkedLost.filter((f) => f.unaddable).length;
+    // Two files of one name are told apart by their addresses.
+    const namedAlike = new Set(linkedLost.map((f) => f.name).filter((x, i, all) => all.indexOf(x) !== i));
     // Said of posts, or of posts and pages, as the import brought them.
     const withPagesDone = (done.importedPages ?? newPages.length) + (done.updatedPages ?? pageUpdates) > 0;
     // Only updated, nothing new: it is an update, undone as one.
@@ -1749,24 +1764,22 @@ export function PostImportReviewModal({
               not imported
             </ReviewHeading>
             <p className="import-result-steps">
-              {preview.kind === 'static-site'
-                ? linkedLost.length === 1
-                  ? 'Its links are plain words, or pictures that open full size. To offer the file on the new site, add it to Assets and link to it there.'
-                  : 'Their links are plain words, or pictures that open full size. To offer a file on the new site, add it to Assets and link to it there.'
-                : linkedLost.length === 1
-                  ? 'Its links still go to the old site. To keep the file on the new site, add it to Assets and link to it there.'
-                  : 'Their links still go to the old site. To keep a file on the new site, add it to Assets and link to it there.'}
+              {linkedLost.length === 1 ? 'Its links' : 'Their links'}{' '}
+              {preview.kind === 'static-site' ? 'are plain words, or pictures that open full size.' : 'still go to the old site.'}{' '}
+              {lostFilesAdvice(linkedLost.length - unaddable, unaddable)}
             </p>
             <ul className="import-review post-import-checks">
-              {linkedLost.map((note, i) => (
-                <li key={i} className="import-review-row post-import-row">
+              {linkedLost.map((f) => (
+                <li key={f.key} className="import-review-row post-import-row" data-testid="post-import-file-lost">
                   <div className="import-review-name">
-                    <b>{note.file}</b>
-                    {note.posts.length > 0 && <span className="muted">In {note.posts.map((t) => `“${t}”`).join(', ')}</span>}
+                    <b>{f.name}</b>
+                    {unaddable > 0 && unaddable < linkedLost.length && f.unaddable && <span className="badge">Not for Assets</span>}
+                    {f.posts.length > 0 && <span className="muted">In {titlesSaid(f.posts)}</span>}
                   </div>
                   <p className="import-review-what">
-                    <span>{note.reason.charAt(0).toUpperCase() + note.reason.slice(1)}.</span>
+                    <span>{f.reason.charAt(0).toUpperCase() + f.reason.slice(1)}.</span>
                   </p>
+                  {namedAlike.has(f.name) && f.ref && <span className="import-review-ref">{f.ref}</span>}
                 </li>
               ))}
             </ul>
@@ -2947,14 +2960,14 @@ export function PostImportReviewModal({
     <section className="import-review-group post-import-files" aria-labelledby="post-import-files" data-testid="post-import-files">
       <ReviewHeading id="post-import-files">
         <TriangleAlert className="import-review-warn" aria-hidden="true" />{' '}
-        {plural(fileLostCount || filesLeft.length, 'linked file', 'linked files')} {blocked ? 'would not be' : 'will not be'} imported
+        {plural(filesLeft.length, 'linked file', 'linked files')} {blocked ? 'would not be' : 'will not be'} imported
       </ReviewHeading>
       <p className="import-result-steps">
         {preview.site
-          ? filesLeft.length === 1
+          ? fileLinks === 1
             ? 'Its link keeps the old site’s address.'
             : 'Their links keep the old site’s addresses.'
-          : filesLeft.length === 1
+          : fileLinks === 1
             ? 'Its link keeps the old site’s address, or only its words when the export names no address for it.'
             : 'Their links keep the old site’s addresses, or only their words when the export names no address for them.'}
       </p>
@@ -2963,7 +2976,7 @@ export function PostImportReviewModal({
       ) : (
         <ReviewDisclosure
           className="post-import-files-all"
-          summary={`Show the ${plural(fileLostCount || filesLeft.length, 'file', 'files')}`}
+          summary={`Show the ${plural(filesLeft.length, 'file', 'files')}`}
         >
           {fileList}
         </ReviewDisclosure>
@@ -3359,7 +3372,7 @@ export function PostImportReviewModal({
                 {filesLeft.length > 0 && ', '}
                 {filesLeft.length > 0 && (
                   <span className="import-summary-loss">
-                    {jump('post-import-files', `${(fileLostCount || filesLeft.length).toLocaleString()} not imported`, 'go to the list')}
+                    {jump('post-import-files', `${filesLeft.length.toLocaleString()} not imported`, 'go to the list')}
                     {!missing.length && offered > 0 && !blocked && (
                       <>
                         {', and '}
