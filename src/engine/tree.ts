@@ -195,13 +195,19 @@ export function itemLinkPairs(def: ComponentDefinition, listProp: string, every 
 export function itemSharedTexts(def: ComponentDefinition, listProp: string): Set<string> {
   const out = new Set<string>();
   if (def.tree) {
-    for (const n of Object.values(def.tree.nodes)) {
+    const inList = Object.values(def.tree.nodes).filter((n) => enclosingRepeatProp(def, n.id) === listProp);
+    const shown = new Map<string, number>();
+    for (const n of inList) {
       const words = n.kind === 'link' ? n.label : n.kind === 'text' && !n.rich ? n.text : undefined;
       if (!isBinding(words) || !('$item' in words)) continue;
       const to = n.kind === 'link' ? n.link : n.kind === 'text' ? n.link : undefined;
-      if (!to || (isBinding(to) && '$item' in to)) continue;
-      if (enclosingRepeatProp(def, n.id) === listProp) out.add(words.$item);
+      if (!to || (isBinding(to) && '$item' in to)) out.add(words.$item);
+      shown.set(words.$item, (shown.get(words.$item) ?? 0) + 1);
     }
+    // An item's words read anywhere else in the repeat (handed on to a section inside it) are shown elsewhere too.
+    const item = (b: unknown) => (isBinding(b) && '$item' in b && typeof b.$item === 'string' ? b.$item : undefined);
+    for (const [name, count] of bindingUses(Object.fromEntries(inList.map((n) => [n.id, n])), item))
+      if (count > (shown.get(name) ?? 0)) out.add(name);
   } else if (def.kind === 'code') {
     const links = codeItemLinks(def.source ?? '', listProp);
     for (const l of links) if (l.blocked) out.add(l.text);
@@ -237,6 +243,11 @@ export function propLinkPairs(
       else if (words && (n.kind === 'link' || (n.kind === 'text' && n.link)))
         shown.push({ text: words, link: `${OTHER}${n.id}`, blocked: true });
     }
+    // Words the design reads anywhere else (handed on to a section inside it, a condition) may show beside another
+    // destination, so they belong to no one pair.
+    for (const [name, count] of bindingUses(def.tree.nodes, own))
+      for (let k = shown.filter((p) => p.text === name).length; k < count; k++)
+        shown.push({ text: name, link: `${OTHER}use:${k}`, blocked: true });
   } else if (def.kind === 'code' && object === undefined) {
     const links = codeItemLinks(def.source ?? '', PROPS);
     shown.push(...links);
@@ -401,6 +412,22 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     // The item's words on a link to somewhere else (`link={whatsapp}`, an href) are shown with another destination.
     else out.push({ list: hook[2], text, link: `${OTHER}${at}`, blocked: true });
   }
+  return out;
+}
+
+/** How many times nodes read each name a binding reader (`read`) finds in them, through every value they hold. */
+function bindingUses(nodes: Record<string, GraphNode>, read: (b: unknown) => string | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  const walk = (v: unknown, depth: number) => {
+    if (!v || typeof v !== 'object' || depth > 12) return;
+    const name = read(v);
+    if (name !== undefined) {
+      out.set(name, (out.get(name) ?? 0) + 1);
+      return;
+    }
+    for (const x of Array.isArray(v) ? v : Object.values(v)) walk(x, depth + 1);
+  };
+  for (const n of Object.values(nodes)) walk(n, 0);
   return out;
 }
 

@@ -485,6 +485,16 @@ describe('contact details keep their link with the visible address or number', (
       ])
     );
     expect(propLinkPairs(managed)).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
+    // Words the design also hands on to a section inside it may show there beside another destination.
+    const nested = structuredClone(managed);
+    nested.tree!.nodes.nested = {
+      id: 'nested',
+      kind: 'instance',
+      definitionId: 'c_other',
+      props: { label: { $prop: 'actionLabel' } }
+    } as unknown as (typeof nested.tree.nodes)[string];
+    expect(propLinkPairs(nested)).toEqual([]);
+    expect(propLinkPairs(nested, { every: true })).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     // One text shown with two destinations belongs to neither, unless every pair is asked for.
     const twice = managedDesign(shipped, (b) =>
       b.el('root', 'section', { name: 'Section' }, [
