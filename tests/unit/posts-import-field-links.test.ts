@@ -91,6 +91,32 @@ describe('a custom field’s link to the old site (#6136)', () => {
     expect(plan.oldSiteLinks.map((l) => l.url)).not.toContain('https://old.example/category/coast/');
   });
 
+  it('sends a field to the index instead when updating leaves its archive with no published post', async () => {
+    const filed = (id: number, title: string, slug: string, url: string, status = 'publish') =>
+      property(id, title, slug, url)
+        .replace('<content:encoded>', '<category domain="category" nicename="coast"><![CDATA[Coast]]></category><content:encoded>')
+        .replace('<![CDATA[publish]]>', `<![CDATA[${status}]]>`);
+    const acf = SITE[SITE.length - 1];
+    let state: ProjectState = createStarterState('business', 'Studio', false);
+    const first = planPostImport(
+      state,
+      await read(state, true, [filed(1, 'Harbour flat', 'harbour-flat', 'https://venue.example/')]),
+      '2026-12-14'
+    );
+    state = applyOperations(state, planOperations(first, new Map())).state;
+    // The only post filed under Coast is a draft at the source now; a new one's field names Coast's archive.
+    const items = [
+      filed(1, 'Harbour flat', 'harbour-flat', 'https://venue.example/', 'draft'),
+      property(2, 'Garden house', 'garden-house', 'https://old.example/category/coast/'),
+      acf
+    ];
+    const plan = planPostImport(state, await read(state, true, items), '2026-12-14', { customFields: ['viewing_url'] });
+    expect(plan.problems).toEqual([]);
+    const value = (choice: 'skip' | 'update') => selectPlan(plan, choice).posts.find((p) => p.title === 'Garden house')!.values?.viewingUrl;
+    expect(value('skip')).toMatchObject({ type: 'collection', target: 'posts', term: { taxonomy: 'categories' } });
+    expect(value('update')).toEqual({ type: 'collection', target: 'posts' });
+  });
+
   it('tells a published post its link field goes to a page that arrives as a draft, as a link in its text would', async () => {
     const state = createStarterState('business', 'Studio', false);
     const draft = item(11, 'page', 'Private tour', 'private-tour', 'https://old.example/private-tour/').replace(

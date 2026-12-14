@@ -1257,17 +1257,29 @@ function termLinksFor(
     })
   );
   if ([...all].every((k) => live.has(k))) return { posts, pages };
+  const settled = (l: LinkValue | undefined): LinkValue | undefined =>
+    l?.type !== 'collection' || !(l.term || l.authorId) || l.target !== plan.collection.id || !all.has(key(l)) || live.has(key(l))
+      ? undefined
+      : { type: 'collection', target: l.target, ...(l.newTab ? { newTab: true } : {}) };
   const settle = (b: RichBlock) =>
     mapRuns(b, (run) =>
       run.map((s) => {
-        const l = s.link;
-        if (l?.type !== 'collection' || !(l.term || l.authorId) || l.target !== plan.collection.id || !all.has(key(l)) || live.has(key(l)))
-          return s;
-        return { ...s, link: { type: 'collection', target: l.target, ...(l.newTab ? { newTab: true } : {}) } };
+        const to = settled(s.link);
+        return to ? { ...s, link: to } : s;
       })
     );
+  // A link field's archive goes to the index the same way (#6136).
+  const settleValues = (values: PlannedPost['values']) => {
+    if (!values) return values;
+    let out: Record<string, unknown> | undefined;
+    for (const [name, v] of Object.entries(values)) {
+      const to = v && typeof v === 'object' ? settled(v as LinkValue) : undefined;
+      if (to) (out ??= { ...values })[name] = to;
+    }
+    return out ?? values;
+  };
   return {
-    posts: posts.map((p) => ({ ...p, body: p.body.map(settle) })),
+    posts: posts.map((p) => ({ ...p, body: p.body.map(settle), ...(p.values ? { values: settleValues(p.values) } : {}) })),
     pages: pages.map((p) => ({ ...p, sections: p.sections.map((section) => section.map(settle)) }))
   };
 }
