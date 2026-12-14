@@ -3412,15 +3412,24 @@ export type EntryAuthorCredit = { authorId: string } | { credit: string };
 
 /**
  * What an entry was imported from: a WordPress post (the site's address, as its export names it, and the post's ID
- * there), or a Markdown file (the folder it was read from, as a digest of its real path, and the file's path in it).
+ * there), a Markdown file (the folder it was read from, as a digest of its real path, and the file's path in it), or a
+ * Webflow CMS item (its collection's, locale's and item's IDs there, as a CMS export's columns give them: #6271), which
+ * a later export of that collection is matched to whatever its slug has become.
  */
-export type EntryImport = ({ kind: 'wordpress'; site: string; postId: string } | { kind: 'markdown'; folder: string; file: string }) & {
+export type EntryImport = (
+  | { kind: 'wordpress'; site: string; postId: string }
+  | { kind: 'markdown'; folder: string; file: string }
+  | { kind: 'webflow'; collection: string; item: string; locale?: string }
+) & {
   /**
    * The address the source had the post at on the website, lowercased: its own there, or one the import kept working
    * for it. Visitors know it before any export, so a move keeps it working as an export would (#3093).
    */
   address?: string;
 };
+
+/** A Webflow CMS ID (a collection's, a locale's or an item's), as its CMS export writes one: 24 lowercase hexadecimal digits. */
+export const WEBFLOW_ID_RE = /^[0-9a-f]{24}$/;
 
 /** Whether `file` is a Markdown file's path in the folder it was imported from: relative, `/`-separated, never leaving it. */
 export function isImportedFile(file: unknown): file is string {

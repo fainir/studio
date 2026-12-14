@@ -21,12 +21,14 @@
  */
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { AUTHOR_ID_RE, authorWithSlug, entryCreditsProblem, isProfileCredit, projectAuthors } from '@shared/authors';
+import { WEBFLOW_ID_RE } from '@shared/types';
 import type {
   Collection,
   CollectionFieldSchema,
   CollectionTaxonomy,
   EntryAuthorCredit,
   EntryDoc,
+  EntryImport,
   LinkValue,
   ProjectState,
   ReferenceFieldSchema,
@@ -41,6 +43,7 @@ import {
   archiveRouteOwner,
   assignedTermIds,
   collectionKind,
+  entryNounLower,
   isSyncedCollection,
   orderedEntries,
   pagesPrefix,
@@ -69,6 +72,7 @@ import { isCalendarDate } from '@shared/dates';
 import { CURRENCY_CODES } from '@shared/page-structured-data';
 import { columnName, recordName, type RecordTable } from '@shared/record-table';
 import { clipAtWord } from '@shared/clip-text';
+import { pluralNoun } from '@shared/content';
 import { applyOperations } from './apply';
 import { contentModeRefusal } from './content-mode';
 import { fieldValue, MAX_REFERENCES, MAX_TERMS } from '@engine/collections';
@@ -150,6 +154,21 @@ export function isWebflowExport(columns: readonly string[]): boolean {
 }
 /** The most numbered slugs tried for one title before saying none is free. */
 const MAX_NUMBERED = 1000;
+
+/** A Webflow CMS item, as its export's row names it and an entry imported from it remembers it (#6271). */
+type WebflowItem = Extract<EntryImport, { kind: 'webflow' }>;
+/** What tells one Webflow item from every other: its collection's, locale's and own IDs. */
+const itemKey = (i: Pick<WebflowItem, 'collection' | 'item' | 'locale'>) => `${i.collection}/${i.locale ?? ''}/${i.item}`;
+/** The Webflow item an entry was imported from, or undefined. */
+function webflowOrigin(e: EntryDoc): WebflowItem | undefined {
+  const i: unknown = e.imported;
+  if (!i || typeof i !== 'object') return undefined;
+  const o = i as Partial<WebflowItem>;
+  const id = (v: unknown): v is string => typeof v === 'string' && WEBFLOW_ID_RE.test(v);
+  return o.kind === 'webflow' && id(o.collection) && id(o.item) && (o.locale === undefined || id(o.locale))
+    ? { kind: 'webflow', collection: o.collection, item: o.item, ...(o.locale !== undefined ? { locale: o.locale } : {}) }
+    : undefined;
+}
 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
 const lower = (s: string) => s.toLowerCase();
@@ -1009,6 +1028,23 @@ export interface PlannedRecord {
   pictures?: RecordPicture[];
 }
 
+/**
+ * An entry here a Webflow export's record names by its item's IDs (#6271) at another slug, which updating moves it to:
+ * the same entry, its links and references kept. `from` and `to` are its slugs; `fromRoute` and `toRoute` its
+ * addresses while its collection has pages. `kept` says whether the old address goes on leading to it (as a published
+ * entry's does), once the engine's check has run.
+ */
+export interface RecordMove {
+  row: number;
+  entryId: string;
+  title: string;
+  from: string;
+  to: string;
+  fromRoute?: string;
+  toRoute?: string;
+  kept?: boolean;
+}
+
 /** What importing a table into a collection would do, and what stops it. */
 export interface RecordImportPlan {
   /** The operations, each with its record: one change, the terms it adds first, then the entries in the file's order. */
@@ -1029,6 +1065,18 @@ export interface RecordImportPlan {
   existing: number;
   /** Of those, the ones updating would change nothing in. */
   unchanged: number;
+  /** The entries updating moves to the slug their Webflow item has now (#6271), in the file's order. */
+  moved: RecordMove[];
+  /**
+   * The records of a Webflow export whose item is an entry here at another slug, matched by its IDs or not: what the
+   * choice to match items by their IDs is offered for.
+   */
+  itemMoves: number;
+  /**
+   * The records whose Webflow item can't be told for one entry here (two records of one item, an item two entries came
+   * from, a new slug another entry has): problems while items are matched by their IDs, and counted either way.
+   */
+  itemConflicts: number;
   /** The pictures the import downloads into the library as it lands (#5394), each address once. */
   pictures: number;
   /**
@@ -1079,8 +1127,10 @@ export function recordImportTargetProblem(state: ProjectState, collectionId: str
 /**
  * Plans `table` into collection `collectionId` of `state` as `mapping` maps its columns, with the records naming
  * entries already here skipped or updated as `existing` says, and new entries whose record gives no status made as
- * `newStatus` says (drafts unless told otherwise). Never changes `state`. Unless `check` is false, a plan with no
- * problem is checked as the engine applies it, and what it refuses is named by its record.
+ * `newStatus` says (drafts unless told otherwise). A Webflow export's record names the entry its item was imported as
+ * by the item's IDs, whatever its slug has become, unless `matchItems` is false (#6271): updating moves that entry to
+ * the new slug, rather than making a second. Never changes `state`. Unless `check` is false, a plan with no problem is
+ * checked as the engine applies it, and what it refuses is named by its record.
  */
 export function planRecordImport(
   state: ProjectState,
@@ -1088,7 +1138,11 @@ export function planRecordImport(
   table: RecordTable,
   mapping: RecordMapping,
   existing: ExistingRecords,
-  { check = true, newStatus = 'draft' }: { check?: boolean; newStatus?: NewRecordStatus } = {}
+  {
+    check = true,
+    newStatus = 'draft',
+    matchItems = true
+  }: { check?: boolean; newStatus?: NewRecordStatus; matchItems?: boolean } = {}
 ): RecordImportPlan {
   const plan: RecordImportPlan = {
     records: [],
@@ -1101,6 +1155,9 @@ export function planRecordImport(
     updates: 0,
     existing: 0,
     unchanged: 0,
+    moved: [],
+    itemMoves: 0,
+    itemConflicts: 0,
     pictures: 0,
     shortened: [],
     otherStatus: [],
@@ -1158,17 +1215,76 @@ export function planRecordImport(
   const firstWith = new Map<string, number>();
   // The records whose slug is refused: planned no further, since the slug is what says which entry they are.
   const refused = new Set<number>();
+  const refuseRecord = (row: number, message: string) => {
+    refused.add(row);
+    problems.push(message);
+    if (slugAt < 0) return;
+    plan.columnProblems[slugAt]++;
+    plan.problemColumn[message] = slugAt;
+  };
+  // Where an entry is, as the review compares two: its address while its collection has pages, else its slug.
+  const whereIs = (e: EntryDoc) => `“${e.title}”${prefix !== undefined ? ` at ${prefix}${e.slug}/` : ` (slug “${e.slug}”)`}`;
+  // Each record's Webflow item (#6271), by the IDs its export gives it: what names it whatever its slug has become,
+  // within its Webflow collection and locale. Only a Webflow export's records have one, never another file's.
+  const items = new Map<number, WebflowItem>();
+  if (webflow) {
+    const first = (name: string) => table.columns.findIndex((c) => c.trim() === name);
+    const collectionAt = first('Collection ID');
+    const itemAt = first('Item ID');
+    const localeAt = first('Locale ID');
+    const id = (v: unknown) => (typeof v === 'string' && WEBFLOW_ID_RE.test(v.trim().toLowerCase()) ? v.trim().toLowerCase() : undefined);
+    rows.forEach((cells, row) => {
+      const collection = id(cells[collectionAt]);
+      const item = id(cells[itemAt]);
+      const localeCell = localeAt >= 0 ? cells[localeAt] : undefined;
+      const locale = localeCell === undefined || isBlank(localeCell) ? undefined : id(localeCell);
+      if (collection && item && (locale || localeCell === undefined || isBlank(localeCell)))
+        items.set(row, { kind: 'webflow', collection, item, ...(locale ? { locale } : {}) });
+    });
+  }
+  // The entries here each Webflow item was imported as, and the records naming each item.
+  const entriesOf = new Map<string, EntryDoc[]>();
+  for (const e of Object.values(c.entries)) {
+    const i = webflowOrigin(e);
+    if (i) entriesOf.set(itemKey(i), [...(entriesOf.get(itemKey(i)) ?? []), e]);
+  }
+  const rowsOf = new Map<string, number[]>();
+  for (const [row, i] of items) rowsOf.set(itemKey(i), [...(rowsOf.get(itemKey(i)) ?? []), row]);
+  // The entry each record's item is, when exactly one entry here is that item; and what keeps a record's item from
+  // being told for one entry (said only while items are matched, counted either way so the choice stays offered).
+  const byItem = new Map<number, EntryDoc>();
+  const conflicts = new Map<number, string>();
+  for (const [row, i] of items) {
+    const key = itemKey(i);
+    const named = rowsOf.get(key) ?? [];
+    const held = entriesOf.get(key) ?? [];
+    if (named[0] !== row) {
+      conflicts.set(
+        row,
+        `${recordName(table, named[0])} and ${recordName(table, row).toLowerCase()} are the same Webflow item (Item ID ${i.item}): keep one of them in the file, or match by slug alone.`
+      );
+      continue;
+    }
+    if (held.length > 1) {
+      conflicts.set(
+        row,
+        `${recordName(table, row)} is Webflow item ${i.item}, which ${held.length.toLocaleString('en')} ${pluralNoun(entryNounLower(c))} here came from: ${held.slice(0, 3).map(whereIs).join(' and ')}. Compare them and delete the copy, or match by slug alone.`
+      );
+      continue;
+    }
+    if (held.length === 1) byItem.set(row, held[0]);
+  }
+  // Which record each entry's item is named by.
+  const itemRow = new Map<string, number>();
+  for (const [row, e] of byItem) itemRow.set(e.id, row);
+  // The records whose item is an entry here at another slug: each updates that entry, at its new slug.
+  const moves = new Map<number, EntryDoc>();
   if (slugAt >= 0)
     table.rows.forEach((cells, row) => {
       // As the file has it: a slug names an entry exactly, so nothing is taken off it (not even a formula's apostrophe).
       const cell = cells[slugAt];
       if (cell === undefined || isBlank(cell)) return;
-      const refuse = (message: string) => {
-        refused.add(row);
-        problems.push(message);
-        plan.columnProblems[slugAt]++;
-        plan.problemColumn[message] = slugAt;
-      };
+      const refuse = (message: string) => refuseRecord(row, message);
       // Only text names an entry: a JSON number (which may be read as another's) or a yes-or-no names none.
       if (typeof cell !== 'string') return refuse(`${at(row, slugAt)}: a slug is text: write it in quotes.`);
       const raw = cell.trim();
@@ -1184,15 +1300,40 @@ export function planRecordImport(
         );
       firstWith.set(lower(slug), row);
       given.set(row, slug);
-      if (bySlug.has(lower(slug))) return;
-      // A new entry's slug is its address too, while the collection has pages: one nothing else may have.
+      const here = bySlug.get(lower(slug));
+      // A Webflow item whose slug has changed (#6271): the entry it was imported as moves, unless another entry has the
+      // new slug, or the slug is the old one of an entry another record's item moves away from.
+      const item = byItem.get(row);
+      const other = here && !item && itemRow.has(here.id) ? itemRow.get(here.id)! : undefined;
+      const moving = !!item && here !== item;
+      if (moving && here)
+        conflicts.set(
+          row,
+          `${at(row, slugAt)}: Webflow item ${items.get(row)!.item} is ${whereIs(item)}, but its slug “${slug}” is the address of ${whereIs(here)}. Compare the two, then correct the file or match by slug alone.`
+        );
+      else if (other !== undefined && here)
+        conflicts.set(
+          row,
+          `${at(row, slugAt)}: “${slug}” is the slug of ${whereIs(here)}, which ${recordName(table, other).toLowerCase()} already names by its Webflow item. Compare the two, then correct the file or match by slug alone.`
+        );
+      else if (moving) moves.set(row, item);
+      if (matchItems && conflicts.has(row)) return refuse(conflicts.get(row)!);
+      if (here && !(matchItems && moving)) return;
+      // A new entry's slug is its address too, while the collection has pages: one nothing else may have. An entry
+      // moving to it may have it already, as an old address of its own it comes back to.
       if (prefix !== undefined) {
         const route = `${prefix}${slug}/`;
         const holder = taken.get(lower(route)) ?? archiveRouteOwner(state, route);
-        if (holder) return refuse(`${at(row, slugAt)}: ${route} is already the address of ${holder.label}. Give the entry another slug.`);
+        const own = matchItems && moving && holder?.kind === 'redirect' && holder.entryId === item.id;
+        if (holder && !own)
+          return refuse(`${at(row, slugAt)}: ${route} is already the address of ${holder.label}. Give the entry another slug.`);
       }
       planned.add(lower(slug));
     });
+  // Items told for one entry only: the rest are said once, where their slug isn't.
+  for (const [row, message] of conflicts) if (matchItems && !refused.has(row)) refuseRecord(row, message);
+  plan.itemMoves = moves.size;
+  plan.itemConflicts = conflicts.size;
   // Each grouping's terms by name and by ID in lowercase, then the terms the import adds to it, by name and by ID, and
   // every ID a new term can't take (the grouping's, those entries are still filed under, and those already planned).
   interface Lookup {
@@ -1270,7 +1411,8 @@ export function planRecordImport(
   rows.forEach((cells, row) => {
     if (refused.has(row)) return;
     const slug = given.get(row);
-    const entry = slug !== undefined ? bySlug.get(lower(slug)) : undefined;
+    const moving = matchItems ? moves.get(row) : undefined;
+    const entry = (matchItems ? byItem.get(row) : undefined) ?? (slug !== undefined ? bySlug.get(lower(slug)) : undefined);
     if (entry) {
       plan.existing++;
       if (existing === 'skip') return;
@@ -1278,6 +1420,8 @@ export function planRecordImport(
     const cell = (column: number) => (column >= 0 ? cells[column] : undefined);
     const op: Record<string, unknown> = { type: entry ? 'entry.update' : 'entry.create', collectionId };
     if (entry) op.entryId = entry.id;
+    // Its item's new slug, first: the entry's other details follow it there.
+    if (moving && slug !== undefined) op.slug = slug;
     let bad = false;
     const problem = (column: number, message: string) => {
       bad = true;
@@ -1483,13 +1627,32 @@ export function planRecordImport(
     });
     if (Object.keys(values).length) op.values = values;
     if (bad) return;
+    // The Webflow item it is, remembered by the entry so a later export finds it at any slug (#6271): by a new entry,
+    // and by one here as the record changes it. Never by a second entry while another is that item.
+    const item = items.get(row);
+    const remembers =
+      item && !(entriesOf.get(itemKey(item)) ?? []).some((e) => e !== entry) && (rowsOf.get(itemKey(item)) ?? [])[0] === row
+        ? item
+        : undefined;
     if (entry) {
       // A picture is only known to be the entry's own once it is downloaded: the record is an update until then.
       if (Object.keys(op).length === 3 && !pictures.length) return void plan.unchanged++;
+      const had = webflowOrigin(entry);
+      if (remembers && (!had || itemKey(had) !== itemKey(remembers))) op.imported = remembers;
       plan.updates++;
       if (op.draft === false) plan.publishing++;
       if (op.draft === true) plan.unpublishing++;
+      if (moving && slug !== undefined)
+        plan.moved.push({
+          row,
+          entryId: entry.id,
+          title: typeof op.title === 'string' ? op.title : entry.title,
+          from: entry.slug,
+          to: slug,
+          ...(prefix !== undefined ? { fromRoute: `${prefix}${entry.slug}/`, toRoute: `${prefix}${slug}/` } : {})
+        });
     } else {
+      if (remembers) op.imported = remembers;
       let made = slug;
       if (made === undefined) {
         const stem = addressSlug(title ?? '') || 'entry';
@@ -1525,8 +1688,16 @@ export function planRecordImport(
     );
   // The engine checks the whole import once nothing else stops it: checked beside other problems, a record left out for
   // one would make the links to its entry look broken. Links and formatted text it alone can check are said to wait.
-  if (check && !problems.length) checkRecordImport(state, table, plan);
-  else if (check && deferred) plan.deferred = true;
+  if (check && !problems.length) {
+    const after = checkRecordImport(state, table, plan);
+    // Where each moved entry's old address leads once the import lands: to the entry, or nowhere.
+    if (after && plan.moved.some((m) => m.fromRoute !== undefined)) {
+      const kept = new Set(
+        routeOwners(after).flatMap((o) => (o.kind === 'redirect' && o.entryId !== undefined ? [`${o.entryId} ${lower(o.route)}`] : []))
+      );
+      for (const m of plan.moved) if (m.fromRoute !== undefined) m.kept = kept.has(`${m.entryId} ${lower(m.fromRoute)}`);
+    }
+  } else if (check && deferred) plan.deferred = true;
   return plan;
 }
 
@@ -1536,13 +1707,16 @@ export function planRecordImport(
  */
 export const recordCheckFailures = new WeakMap<RecordImportPlan, unknown>();
 
-/** Checks `plan` as the session and the engine take it, naming the record of the first operation either refuses. */
-export function checkRecordImport(state: ProjectState, table: RecordTable, plan: RecordImportPlan): void {
+/**
+ * Checks `plan` as the session and the engine take it, naming the record of the first operation either refuses. Returns
+ * the project as the import leaves it, when nothing refuses it.
+ */
+export function checkRecordImport(state: ProjectState, table: RecordTable, plan: RecordImportPlan): ProjectState | undefined {
   for (const r of plan.records) {
     const v = validateOperation(r.op);
     if (!v.ok) return void plan.problems.push(`${recordName(table, r.row)}: ${v.message}`);
   }
-  if (!plan.records.length) return;
+  if (!plan.records.length) return state;
   // Content mode keeps the collection's groupings as they are: a new term is said by the record that names it.
   const locked = contentModeRefusal(
     state,
@@ -1557,10 +1731,10 @@ export function checkRecordImport(state: ProjectState, table: RecordTable, plan:
     return void plan.problems.push(`${recordName(table, r.row)}:${what} ${locked.message}`);
   }
   try {
-    applyOperations(
+    return applyOperations(
       state,
       plan.records.map((r) => r.op)
-    );
+    ).state;
   } catch (e) {
     recordCheckFailures.set(plan, e);
     const message = (e as Error).message;
@@ -1568,5 +1742,6 @@ export function checkRecordImport(state: ProjectState, table: RecordTable, plan:
     const r = n ? plan.records[Number(n[1]) - 1] : plan.records.length === 1 ? plan.records[0] : undefined;
     const said = n ? message.slice(n[0].length) : message;
     plan.problems.push(r ? `${recordName(table, r.row)}: ${said}` : said);
+    return undefined;
   }
 }

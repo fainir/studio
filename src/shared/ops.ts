@@ -23,6 +23,7 @@ import {
   STYLE_SCOPES,
   STYLE_STATES,
   isImportedFile,
+  WEBFLOW_ID_RE,
   type AppearPreset,
   type ElementDefaultTag,
   type FontDisplay,
@@ -1230,7 +1231,7 @@ const ENTRY_IMPORTED_ADDRESS = z
   .regex(/^\/[^A-Z]*\/$/, 'a lowercased address')
   .optional();
 
-/** Where a posts import made an entry from (see EntryImport). */
+/** Where an import made an entry from (see EntryImport). */
 const ENTRY_IMPORTED = z
   .discriminatedUnion('kind', [
     z.object({
@@ -1244,10 +1245,17 @@ const ENTRY_IMPORTED = z
       folder: z.string().regex(/^[0-9a-f]{24}$/),
       file: z.string().min(1).max(1000).refine(isImportedFile, 'a relative path in the folder'),
       address: ENTRY_IMPORTED_ADDRESS
+    }),
+    z.object({
+      kind: z.literal('webflow'),
+      collection: z.string().regex(WEBFLOW_ID_RE),
+      item: z.string().regex(WEBFLOW_ID_RE),
+      locale: z.string().regex(WEBFLOW_ID_RE).optional(),
+      address: ENTRY_IMPORTED_ADDRESS
     })
   ])
   .optional()
-  .describe('Internal: the WordPress post or Markdown file a posts import made it from.');
+  .describe('Internal: the WordPress post, Markdown file or Webflow CMS item an import made it from.');
 
 /** The longest address a redirect takes: a route four levels deep, every byte of it percent-encoded as a browser copies it. */
 export const REDIRECT_PATH_MAX = 2000;
@@ -3405,6 +3413,7 @@ export const OPERATION_SCHEMAS = {
     entryId: z.string(),
     title: z.string().min(1).max(200).optional(),
     ...ENTRY_FIELDS,
+    imported: ENTRY_IMPORTED,
     bodyPicture: z
       .object({
         block: z.number().int().min(0).describe("The picture's index among the blocks of the entry's text."),

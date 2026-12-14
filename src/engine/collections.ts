@@ -41,7 +41,8 @@ import {
   SCHEMA_VERSION,
   conditionRef,
   isEntryBinding,
-  isImportedFile
+  isImportedFile,
+  WEBFLOW_ID_RE
 } from '@shared/types';
 import type { Op } from '@shared/ops';
 import {
@@ -2472,19 +2473,31 @@ export function entryUpdate(
   const entry = getEntry(c, op.entryId);
   refuseSynced(c, 'changed', sync);
   applyEntryFields(state, c, entry, op, atStart);
+  // A Webflow item's record names the item it is (#6271), so a later export finds it whatever its slug becomes.
+  if (op.imported !== undefined) setImported(entry, op.imported);
   applyEntryTranslation(state, entry, op.linkTranslationTo);
   return entryResult(c, entry);
 }
 
-/** Record the WordPress post or Markdown file an entry was imported from. */
+/** Record the WordPress post, Markdown file or Webflow CMS item an entry was imported from. */
 function setImported(entry: EntryDoc, imported: EntryImport) {
   if (entryImportProblem(imported))
-    fail(`“${entry.title}”: where it was imported from is not a WordPress site and post ID, or a folder and a Markdown file in it.`);
+    fail(
+      `“${entry.title}”: where it was imported from is not a WordPress site and post ID, a folder and a Markdown file in it, or a Webflow collection and item.`
+    );
   const address = imported.address !== undefined ? { address: imported.address } : {};
   entry.imported =
     imported.kind === 'wordpress'
       ? { kind: 'wordpress', site: imported.site, postId: imported.postId, ...address }
-      : { kind: 'markdown', folder: imported.folder, file: imported.file, ...address };
+      : imported.kind === 'webflow'
+        ? {
+            kind: 'webflow',
+            collection: imported.collection,
+            item: imported.item,
+            ...(imported.locale !== undefined ? { locale: imported.locale } : {}),
+            ...address
+          }
+        : { kind: 'markdown', folder: imported.folder, file: imported.file, ...address };
 }
 
 export function entryReorder(state: ProjectState, op: Op<'entry.reorder'>, sync?: { collectionId: string }): OpResult {
@@ -3545,7 +3558,10 @@ const isArticleBlock = (b: unknown) =>
   ((b as { type?: unknown }).type === 'h2' || isImageBlock(b as RichText[number]) || (isRichBlock(b) && articleOnly(b) !== null));
 
 /** What is wrong with where a synced entry came from, as a hand edit leaves it, or null. */
-/** Whether a stored or given origin is neither a WordPress site's address and a post ID nor a folder and a file in it. */
+/**
+ * Whether a stored or given origin is none of a WordPress site's address and a post ID, a folder and a file in it, or a
+ * Webflow collection's, item's and (when it has one) locale's IDs.
+ */
 function entryImportProblem(imported: unknown): boolean {
   const i = (imported && typeof imported === 'object' ? imported : {}) as Record<string, unknown>;
   if (
@@ -3556,6 +3572,10 @@ function entryImportProblem(imported: unknown): boolean {
   if (i.kind === 'wordpress')
     return typeof i.site !== 'string' || !i.site || i.site.length > 400 || typeof i.postId !== 'string' || !/^\d{1,20}$/.test(i.postId);
   if (i.kind === 'markdown') return typeof i.folder !== 'string' || !/^[0-9a-f]{24}$/.test(i.folder) || !isImportedFile(i.file);
+  if (i.kind === 'webflow') {
+    const id = (v: unknown) => typeof v === 'string' && WEBFLOW_ID_RE.test(v);
+    return !id(i.collection) || !id(i.item) || (i.locale !== undefined && !id(i.locale));
+  }
   return true;
 }
 
