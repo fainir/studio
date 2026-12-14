@@ -748,10 +748,20 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       '/journaltag/bread/',
       '/journalauthor/sam/'
     ]);
-    // A base no route spells as the old site did is said to be lost, never kept at another spelling; the rest are kept.
-    const spaced = await redirectsOf('/%postname%/', [['category_base', '/les%20themes']]);
-    expect(spaced.lost).toEqual(['/les themes/news/events/', '/les themes/events/', '/les themes/news/']);
-    expect(spaced.kept.map(([from]) => from)).toEqual(['/tag/bread/', '/author/sam/']);
+    // A base no page here could have is kept as the old site spelled it (#5965), never at another spelling.
+    const spaced = await redirectsOf('/%postname%/', [['category_base', '/les%20thèmes']]);
+    expect(spaced.lost).toEqual([]);
+    expect(spaced.kept.map(([from]) => from)).toEqual([
+      '/les thèmes/news/events/',
+      '/les thèmes/events/',
+      '/les thèmes/news/',
+      '/tag/bread/',
+      '/author/sam/'
+    ]);
+    // One no host could be given is said to be lost; the rest are kept.
+    const unfit = await redirectsOf('/%postname%/', [['category_base', '/les(themes)']]);
+    expect(unfit.lost).toEqual(['/les(themes)/news/events/', '/les(themes)/events/', '/les(themes)/news/']);
+    expect(unfit.kept.map(([from]) => from)).toEqual(['/tag/bread/', '/author/sam/']);
     // Plain addresses (`/?cat=2`) have no archive addresses to keep.
     const plain = await redirectsOf('', bases);
     expect([plain.kept, plain.lost]).toEqual([[], []]);

@@ -300,13 +300,13 @@ describe('a redirect to an address with a query or a section', () => {
       { type: 'redirect.add', from: '/old.html', to: '/pricing/#plans' }
     );
     const hook = generateSiteHandle(s);
-    const body = hook.slice(hook.indexOf('const FILES'), hook.indexOf('\n}\n', hook.indexOf('function fileRedirect(')) + 3);
+    const body = hook.slice(hook.indexOf('const MOVED'), hook.indexOf('\n}\n', hook.indexOf('function movedRedirect(')) + 3);
     // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
-    const fileRedirect = new Function('dev', 'building', 'Response', `${body}\nreturn fileRedirect;`)(false, false, Response) as (
+    const movedRedirect = new Function('dev', 'building', 'Response', `${body}\nreturn movedRedirect;`)(false, false, Response) as (
       event: unknown
     ) => Response;
     const ask = (path: string) => {
-      const res = fileRedirect({ request: { method: 'GET' }, url: new URL(`http://x.invalid${path}`) });
+      const res = movedRedirect({ request: { method: 'GET' }, url: new URL(`http://x.invalid${path}`) });
       return [res.status, res.headers.get('location')];
     };
     expect(ask('/brochure.pdf?utm=1')).toEqual([302, '/docs/?v=2#top']);

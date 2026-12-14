@@ -140,9 +140,8 @@ function foldCase(text: string): string {
  * foldCase), accents off Latin letters and those that carry none spelled out (see PLAIN_LETTERS), and composed (NFC). Two spellings of the same words fold to the same address,
  * so comparing addresses as strings finds every collision.
  */
-function foldAddress(text: string, spell = true): string {
-  const bare = dropLatinAccents(text.normalize('NFKD').toLowerCase());
-  return foldCase(spell ? spellPlain(bare) : bare).normalize('NFC');
+function foldAddress(text: string): string {
+  return foldCase(spellPlain(dropLatinAccents(text.normalize('NFKD').toLowerCase()))).normalize('NFC');
 }
 
 /**
@@ -218,17 +217,15 @@ function decodeSegment(segment: string): string {
  * ("_app") is never quietly turned into an ordinary one, a full-width slash never becomes a folder, and a segment of
  * accents alone stays one.
  *
- * With `oldAddress`, an address a posts import reads from another site: the letters of PLAIN_LETTERS stay, so validation
- * refuses it, where spelling them out would keep an address nobody asks for. One an author types for a redirect is kept
- * as it is instead (normalizeOldAddress).
+ * Only for an address of this website: one another site answered at is kept as it is (normalizeOldAddress).
  */
-export function normalizeRoute(input: string, opts: { oldAddress?: boolean } = {}): string {
+export function normalizeRoute(input: string): string {
   const parts = input
     .split('/')
     .map((p) => p.trim())
     .filter(Boolean)
     .map((p) => {
-      const folded = foldAddress(decodeSegment(p), !opts.oldAddress).trim().replace(/\s+/g, '-');
+      const folded = foldAddress(decodeSegment(p)).trim().replace(/\s+/g, '-');
       return folded && !/[/\\]/.test(folded) ? folded : p.toLowerCase();
     });
   return parts.length ? `/${parts.join('/')}/` : '/';

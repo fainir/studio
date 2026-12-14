@@ -422,7 +422,7 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     await expect.poll(() => form.innerText()).toContain('/nulle-part/');
     for (const there of ['/About', '/%C3%A9t%C3%A9/']) {
       await to.fill(there);
-      await expect.poll(() => form.innerText(), there).not.toMatch(/nulle-part|nothing at/i);
+      await expect.poll(() => form.innerText(), { message: there }).not.toMatch(/nulle-part|nothing at/i);
     }
   });
 

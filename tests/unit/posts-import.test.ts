@@ -2695,7 +2695,7 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ).toEqual(['/category/clay/', '/category/rain/', '/category/soil/', '/feed/']);
   });
 
-  it('reports an old tag address with letters it can’t keep, rather than spelling them out (#2210)', async () => {
+  it('keeps an old tag address with the letters its visitors have, rather than spelling them out (#2210, #5965)', async () => {
     const s = site();
     const term = (slug: string, label: string) => `<category domain="post_tag" nicename="${slug}"><![CDATA[${label}]]></category>`;
     const post =
@@ -2705,11 +2705,17 @@ describe('reading a WordPress export: statuses, dates and links', () => {
         '<p>No links.</p>'
       ) +
       term('%c5%93uvres', 'Œuvres') +
-      term('oeuvres', 'Oeuvres plain');
-    const plan = planPostImport(s, await readWordPress(wxr([post]), pages(s)), '2026-11-24');
-    // The real /tag/oeuvres/ goes to its own tag (numbered, "Œuvres" having taken the plain ID), and the other is lost.
-    expect(plan.archiveRedirects).toEqual([{ from: '/tag/oeuvres/', to: '/blog/tag/oeuvres-2/' }]);
-    expect(plan.archiveRedirectsLost.map((l) => l.from)).toEqual(['/tag/œuvres/']);
+      term('oeuvres', 'Oeuvres plain') +
+      term('%c3%a9t%c3%a9', 'Été');
+    const { plan, after } = commit(s, await readWordPress(wxr([post]), pages(s)));
+    // Each goes to its own tag: /tag/oeuvres/ to the numbered one, "Œuvres" having taken the plain ID.
+    expect(plan.archiveRedirects).toEqual([
+      { from: '/tag/œuvres/', to: '/blog/tag/oeuvres/' },
+      { from: '/tag/oeuvres/', to: '/blog/tag/oeuvres-2/' },
+      { from: '/tag/été/', to: '/blog/tag/ete/' }
+    ]);
+    expect(plan.archiveRedirectsLost).toEqual([]);
+    expect(after.site.redirects!.map((r) => r.from)).toEqual(expect.arrayContaining(['/tag/œuvres/', '/tag/oeuvres/', '/tag/été/']));
   });
 
   it('issue 3881: keeps each author’s name and archive slug, and sends the old /author/<slug>/ addresses to the collection’s index', async () => {
@@ -2769,12 +2775,12 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     // Each author's archive once, to the collection's index.
     expect(plan.archiveRedirects).toEqual([
       { from: '/author/jane-doe/', to: '/blog/' },
+      // Kept as the old site had it (WordPress keeps the underscore), though no page here could have it.
+      { from: '/author/sam_o/', to: '/blog/' },
       { from: '/author/lee-quinn/', to: '/blog/' }
     ]);
-    // An address a route can't spell (WordPress keeps the underscore) is named in the review rather than kept.
-    expect(plan.archiveRedirectsLost.map((l) => [l.from, l.to])).toEqual([['/author/sam_o/', '/blog/']]);
-    expect(postImportPreview('r', plan).archiveRedirects).toMatchObject({ kept: 2, pending: 0 });
-    expect(postImportPreview('r', plan).archiveRedirects.lost.map((l) => l.from)).toEqual(['/author/sam_o/']);
+    expect(plan.archiveRedirectsLost).toEqual([]);
+    expect(postImportPreview('r', plan).archiveRedirects).toMatchObject({ kept: 3, pending: 0, lost: [] });
     // A collection without archive pages has no index to send visitors to.
     const flat = applyOperations(s, [{ type: 'collection.create', collectionId: 'posts' }]).state;
     flat.collections.posts.settings.pages = { detail: true, archive: false };
@@ -2893,13 +2899,15 @@ describe('reading a WordPress export: statuses, dates and links', () => {
       pages(s)
     );
     const { plan, after } = commit(s, source);
-    expect(plan.archiveRedirects).toEqual([{ from: '/tag/legumes/', to: '/blog/tag/legumes/', pending: true }]);
-    // One kept already for something else stays so, and one no address can spell is said; the post's own is neither.
+    expect(plan.archiveRedirects).toEqual([
+      { from: '/tag/field_notes/', to: '/blog/tag/field-notes/' },
+      { from: '/tag/legumes/', to: '/blog/tag/legumes/', pending: true }
+    ]);
+    // One kept already for something else stays so, and one no system can make is said; the post's own is neither.
     expect(plan.archiveRedirectsLost.map((l) => [l.from, l.reason])).toEqual([
       ['/tag/rye/', 'it is already a redirect to /'],
-      ['/tag/field_notes/', expect.stringMatching(/^"field_notes" can’t be part of an address/)],
       // Its archive takes an ID every system can make a folder of, but the old address can't be one.
-      ['/tag/aux/', '"aux" can’t be part of an address: Windows keeps the name for a device, so the website couldn’t be built there']
+      ['/tag/aux/', '"aux" can’t be part of an old address: Windows keeps the name for a device, so the website couldn’t be built there']
     ]);
     expect(after.collections.posts.settings.taxonomies.tags.terms['aux-2']).toEqual({ label: 'Aux' });
     expect(after.site.redirects).toContainEqual({ from: '/tag/legumes/', custom: true, to: '/blog/tag/legumes/', archiveOf: 'posts' });
