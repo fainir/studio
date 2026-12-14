@@ -1,0 +1,198 @@
+/**
+ * WP Recipe Maker's recipes in a WordPress import (#6224): a post keeps only the plugin's plain copy of each recipe,
+ * without what it serves or how long it takes. Those are written beside each copy's own ingredients from the recipe the
+ * copy names, whether or not the recipe's own type is brought, and a copy whose recipe the export leaves out is named
+ * for the author to finish. An export, a database dump and what a review keeps of either read alike.
+ */
+import { afterAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { readWxr } from '../../src/main/posts-import/wxr';
+import { readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
+import { keptItem, keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
+import { recipeTime } from '../../src/main/posts-import/wordpress-recipes';
+import { folderLookup } from '../../src/main/posts-import/pictures';
+import type { WordPressSite } from '../../src/main/posts-import/wordpress-site';
+import type { ParsedSource, SourcePost } from '../../src/main/posts-import/source';
+import { dumpOfSite } from './wordpress-dump-fixture';
+
+const scratch = mkdtempSync(join(tmpdir(), 'posts-import-recipes-'));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+const field = (k: string, v: string) => `<${k}><![CDATA[${v}]]></${k}>`;
+const meta = (key: string, value: string) =>
+  `<wp:postmeta><wp:meta_key>${key}</wp:meta_key><wp:meta_value><![CDATA[${value}]]></wp:meta_value></wp:postmeta>`;
+const item = (id: number, type: string, title: string, slug: string, content: string, extra = '') =>
+  `<item><wp:post_id>${id}</wp:post_id>${field('wp:post_type', type)}${field('title', title)}${field('wp:post_name', slug)}${field('link', `https://old.example/${slug}/`)}${field('wp:status', 'publish')}${field('wp:post_date', '2026-10-19 09:00:00')}${field('wp:post_date_gmt', '2026-10-19 08:00:00')}<content:encoded><![CDATA[${content}]]></content:encoded>${extra}</item>`;
+
+/** The plugin's plain copy of a recipe in its post's text, in its block or bare, as a classic post keeps it. */
+const copy = (id: number, name: string, ingredients: string[], steps: string[], block = true) => {
+  const html = `<!--WPRM Recipe ${id}-->
+<div class="wprm-fallback-recipe">
+<h2 class="wprm-fallback-recipe-name">${name}</h2>
+<p class="wprm-fallback-recipe-summary">A loaf for the week.</p>
+<div class="wprm-fallback-recipe-ingredients"><ul>${ingredients.map((i) => `<li>${i}</li>`).join('')}</ul></div>
+<div class="wprm-fallback-recipe-instructions"><ol>${steps.map((s) => `<li>${s}</li>`).join('')}</ol></div>
+<div class="wprm-fallback-recipe-notes"><p>Cool it before slicing.</p></div>
+</div>
+<!--End WPRM Recipe-->`;
+  return block ? `<!-- wp:wp-recipe-maker/recipe {"id":${id},"updated":1765700000000} -->\n${html}\n<!-- /wp:wp-recipe-maker/recipe -->` : html;
+};
+const recipe = (id: number, title: string, servings: string, unit: string, prep: string, cook: string, total: string, extra = '') =>
+  item(
+    id,
+    'wprm_recipe',
+    title,
+    title.toLowerCase().replace(/\s+/g, '-'),
+    '',
+    meta('wprm_servings', servings) +
+      meta('wprm_servings_unit', unit) +
+      meta('wprm_prep_time', prep) +
+      meta('wprm_cook_time', cook) +
+      meta('wprm_total_time', total) +
+      meta('wprm_parent_post_id', '10') +
+      extra
+  );
+
+const P = (t: string) => `<!-- wp:paragraph -->\n<p>${t}</p>\n<!-- /wp:paragraph -->`;
+const RYE = copy(201, 'Rye loaf', ['500 g rye flour', '1½ tsp salt', '400 ml water'], ['Mix.', 'Prove overnight.', 'Bake.']);
+const ROLLS = copy(202, 'Seeded rolls', ['300 g flour', '2 tbsp seeds'], ['Shape.', 'Bake.']);
+
+const EXPORT = `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><title>Crumb</title><link>https://old.example</link><language>en-GB</language><wp:base_blog_url>https://old.example</wp:base_blog_url><wp:wxr_version>1.2</wp:wxr_version>${[
+  item(10, 'post', 'Two breads', 'two-breads', [P('This week, two breads.'), RYE, P('And for the morning:'), ROLLS].join('\n')),
+  // A classic post's copy, bare, of a recipe with a time of its own.
+  item(11, 'post', 'Sourdough', 'sourdough', `Our starter's loaf.\n\n${copy(203, 'Sourdough', ['1 kg flour'], ['Feed the starter.'], false)}`),
+  // A copy of a recipe the export leaves out.
+  item(12, 'post', 'Lost loaf', 'lost-loaf', copy(299, 'Barley bread', ['400 g barley flour'], ['Bake.'])),
+  item(13, 'post', 'Plain post', 'plain-post', P('No recipe here.')),
+  // The recipes come after the posts that hold their copies, and their type is not chosen.
+  recipe(201, 'Rye loaf', '8', 'slices', '15', '40', '55'),
+  recipe(202, 'Seeded rolls', '12', 'rolls', '20', '25', '45'),
+  recipe(
+    203,
+    'Sourdough',
+    '0',
+    '',
+    '30',
+    '45',
+    '1515',
+    meta('wprm_custom_time', '1440') + meta('wprm_custom_time_label', 'Proving')
+  )
+].join('')}</channel></rss>`;
+
+async function read(site: WordPressSite): Promise<ParsedSource> {
+  return wordpressSource(site, {
+    label: 'export.xml',
+    pictures: folderLookup('/nowhere', '/nowhere'),
+    pages: {},
+    postTypes: ['post'],
+    readFrom: 'export'
+  });
+}
+
+const byTitle = (src: ParsedSource, title: string): SourcePost => src.posts.find((p) => p.title === title)!;
+/** The body as plain lines, each strong run marked, a list by its items. */
+const lines = (p: SourcePost): string[] =>
+  p.body.map((b) =>
+    'spans' in b
+      ? b.spans.map((s) => (s.strong ? `**${s.text}**` : s.text)).join('')
+      : 'items' in b
+        ? `${b.type}: ${b.items.map((i) => i.map((s) => s.text).join('')).join(' | ')}`
+        : b.type
+  );
+
+describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
+  it('writes each recipe’s servings and times beside its own ingredients, two in one post with their own units', async () => {
+    const src = await read(readWxr(EXPORT, 'export.xml'));
+    // The recipes are no posts of their own: only the posts that hold them come.
+    expect(src.posts.map((p) => p.title)).toEqual(['Two breads', 'Sourdough', 'Lost loaf', 'Plain post']);
+    const two = lines(byTitle(src, 'Two breads'));
+    const at = (line: string) => two.indexOf(line);
+    const rye = at('Rye loaf');
+    const rolls = at('Seeded rolls');
+    expect([rye, rolls].every((i) => i >= 0)).toBe(true);
+    expect(two.slice(rye, rye + 7)).toEqual([
+      'Rye loaf',
+      'A loaf for the week.',
+      '**Servings:** 8 slices',
+      '**Prep time:** 15 minutes',
+      '**Cook time:** 40 minutes',
+      '**Total time:** 55 minutes',
+      expect.stringMatching(/1½ tsp salt/)
+    ]);
+    expect(two.slice(rolls, rolls + 7)).toEqual([
+      'Seeded rolls',
+      'A loaf for the week.',
+      '**Servings:** 12 rolls',
+      '**Prep time:** 20 minutes',
+      '**Cook time:** 25 minutes',
+      '**Total time:** 45 minutes',
+      expect.stringMatching(/2 tbsp seeds/)
+    ]);
+    // Each recipe's steps and notes stay where they were, under its own facts.
+    expect(two.join('\n')).toMatch(/Bake\.[\s\S]*Cool it before slicing\.[\s\S]*And for the morning:/);
+    expect(byTitle(src, 'Two breads').notes).toContain(
+      'Its 2 recipes’ servings and times are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.'
+    );
+  });
+
+  it('writes a time of the recipe’s own under its label, in hours and days, and no servings it never named', async () => {
+    const sourdough = byTitle(await read(readWxr(EXPORT, 'export.xml')), 'Sourdough');
+    const text = lines(sourdough);
+    const name = text.indexOf('Sourdough');
+    expect(text.slice(name + 2, name + 6)).toEqual([
+      '**Prep time:** 30 minutes',
+      '**Cook time:** 45 minutes',
+      '**Proving:** 1 day',
+      '**Total time:** 1 day 1 hour 15 minutes'
+    ]);
+    expect(text.some((l) => l.startsWith('**Servings'))).toBe(false);
+    expect(sourdough.notes).toContain(
+      'Its recipe’s times are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.'
+    );
+  });
+
+  it('names a copy whose recipe the export leaves out, and says nothing of a post with none', async () => {
+    const src = await read(readWxr(EXPORT, 'export.xml'));
+    const lost = byTitle(src, 'Lost loaf');
+    expect(lines(lost).some((l) => /^\*\*(Servings|Prep time|Total time)/.test(l))).toBe(false);
+    expect(lost.notes).toContain(
+      'Its recipe “Barley bread” came from WP Recipe Maker, which kept what it serves and how long it takes apart from the text, and the export leaves that recipe out: add the servings and times by hand if the old site showed them.'
+    );
+    expect(byTitle(src, 'Plain post').notes.join(' ')).not.toMatch(/recipe/i);
+  });
+
+  it('reads the same recipes from what a review keeps of the export', async () => {
+    const site = readWxr(EXPORT, 'export.xml');
+    const kept: WordPressSite = { ...keptSiteHeader(site), items: site.items.map((i) => keptItem(i)) };
+    const strip = (src: ParsedSource) => src.posts.map((p) => [p.title, p.body, p.notes]);
+    expect(strip(await read(kept))).toEqual(strip(await read(site)));
+  });
+
+  it('reads the same recipes from a compressed database backup', async () => {
+    const site = readWxr(EXPORT, 'export.xml');
+    const file = join(scratch, 'site.sql.gz');
+    writeFileSync(file, gzipSync(dumpOfSite(site)));
+    const dump = await readWordPressDump(file, {}, undefined, undefined, false, ['post']);
+    if (!('posts' in dump)) throw new Error('expected one site');
+    const strip = (src: ParsedSource) => src.posts.map((p) => [p.title, lines(p), p.notes]);
+    expect(strip(dump)).toEqual(strip(await read(site)));
+  });
+
+  it('writes a time the plugin keeps in minutes in words', () => {
+    expect(['', '0', '1', '60', '90', '1440', '1501', '2.6', 'soon', '-5'].map(recipeTime)).toEqual([
+      '',
+      '',
+      '1 minute',
+      '1 hour',
+      '1 hour 30 minutes',
+      '1 day',
+      '1 day 1 hour 1 minute',
+      '3 minutes',
+      '',
+      ''
+    ]);
+  });
+});

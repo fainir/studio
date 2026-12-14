@@ -83,6 +83,7 @@ import {
 import { polylangItems } from './polylang';
 import { MENU_ITEM_META, blockMenuTerms, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
+import { RECIPE_META_KEYS, recipeFacts, withRecipeFacts, type RecipeFact } from './wordpress-recipes';
 import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
 import { isOwnTaxonomy, taxonomyLabel, termPaths } from './wordpress-taxonomies';
 import { JOB_META_KEYS, jobDetails, jobHeldReason } from './wordpress-jobs';
@@ -643,6 +644,9 @@ export async function wordpressSource(
   let publishedProducts = false;
   // The Events Calendar's venues (#6155), by ID, which an event names whether or not their own type is chosen.
   const venues = new Map<string, string>();
+  // WP Recipe Maker's recipes (#6224), by ID: what each serves and how long it takes, which its post's copy of it leaves
+  // out, whether or not their own type is chosen.
+  const recipes = new Map<string, RecipeFact[]>();
   // The base each custom type's items are addressed under when the site gave no evidence of it (#6154): the author confirms it.
   const unsure = new Map<string, { base: string; confirmed: boolean }>();
   /**
@@ -674,6 +678,8 @@ export async function wordpressSource(
     if (type === 'acf-field' && item.id) acfIds.add(item.id);
     const venue = item.id && statusDraft(item.status, item.password) ? venueName(type, item.title) : '';
     if (venue) venues.set(item.id, venue);
+    const recipe = item.id && statusDraft(item.status, item.password) ? recipeFacts(type, item.meta) : null;
+    if (recipe) recipes.set(item.id, recipe);
     if (type === 'page' && !pagesToBring) {
       const status = statusDraft(item.status, item.password);
       // The page that listed the posts is the collection's index here, never a page of its own (see postsPageId).
@@ -1301,7 +1307,9 @@ export async function wordpressSource(
       item.linkUnsure && fromHere(href) ? lost(href.trim(), picture === true) : onSite(href, newTab, rel, picture);
     // A Query Loop's message for no results is WordPress's to show while it finds none, never the page's words (#6159).
     const listMessages = withoutListMessages(item.content);
-    const content = listMessages.text;
+    // What each recipe it holds a copy of serves and how long it takes (#6224), beside the copy's ingredients.
+    const recipe = withRecipeFacts(listMessages.text, recipes);
+    const { content } = recipe;
     // Classic posts are stored without paragraphs; block-editor posts have them.
     const blocks = content.includes('<!-- wp:');
     // A web address alone on a line of a classic post is one WordPress shows embedded.
@@ -1557,7 +1565,8 @@ export async function wordpressSource(
       ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
       ...(galleryHeadings.length ? { galleryHeadings } : {}),
       shortcodes: [...report.shortcodes],
-      notes: [...reportNotes(report), ...links.list(), ...layoutNotes],
+      // An Elementor layout is read in place of the text, and its copy of a recipe with it.
+      notes: [...reportNotes(report), ...links.list(), ...layoutNotes, ...(builder === ELEMENTOR ? [] : recipe.notes)],
       ...(hides ? { hides: true as const } : {})
     };
   };
@@ -1960,8 +1969,8 @@ export async function wordpressSource(
 
 /**
  * The meta keys wordpressSource reads: an attachment's alternative text, a post's featured picture, its footnotes, its
- * Elementor and Page Builder layouts, its SEO plugins' settings, an event's details (#6155) and a job listing's
- * (#6215). A review keeps only these (keptItem).
+ * Elementor and Page Builder layouts, its SEO plugins' settings, an event's details (#6155), a job listing's (#6215),
+ * and what a recipe serves and how long it takes (#6224). A review keeps only these (keptItem).
  */
 const KEPT_META: ReadonlySet<string> = new Set([
   '_wp_attachment_image_alt',
@@ -1973,7 +1982,8 @@ const KEPT_META: ReadonlySet<string> = new Set([
   ...SEO_META_KEYS,
   ...EVENT_META_KEYS,
   ...JOB_META_KEYS,
-  ...PARENT_META_KEYS
+  ...PARENT_META_KEYS,
+  ...RECIPE_META_KEYS
 ]);
 const NO_META: PostMeta = postMeta([]);
 const NO_TERMS: readonly WordPressItemTerm[] = [];
