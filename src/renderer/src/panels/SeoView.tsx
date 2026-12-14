@@ -100,7 +100,7 @@ import { archiveNoindex, defaultArchiveDescription } from '@shared/archives';
 import { archiveDatesOf, archiveSortOf } from '@shared/archive-sort';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { browseChoices } from '@shared/collection-browse';
-import { POST_LIVE_WORDS, hostOwnsWhy, postAt, postLive, postsExport, scheduledMoment } from '../lib/posts';
+import { POST_LIVE_WORDS, hostOwnsWhy, inNextPublish, postAt, postLive, postsExport, scheduledMoment } from '../lib/posts';
 import { savePostSeo, seoSlugKey } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
 import { Hideable, usePanelHidden, useShownValue } from '../lib/hideable';
@@ -409,7 +409,7 @@ function kindOf(d: SeoDocument, collectionName: string | undefined): string {
 
 /**
  * A document's status badge in the bar: a draft page's Draft, or an entry's as the Content list words it: a draft,
- * scheduled for later (#5504), or out of drafts and waiting for the next site publish (postLive's `queued`). Null for a
+ * scheduled for later (#5504), or out of drafts and waiting for the next site publish (inNextPublish). Null for a
  * published page, an archive, or an entry the website already carries, which needs no badge.
  */
 function entryStatus(
@@ -425,9 +425,7 @@ function entryStatus(
   if (!entry) return null;
   if (entry.draft !== false) return 'Draft';
   if (isScheduledEntry(entry)) return 'Scheduled';
-  // Changed since a local export (#5709), it goes in the next publish too.
-  const at = postLive(entryId, false, snap?.publishStatus, postsExport(snap), false);
-  return at === 'queued' || at === 'export-changed' ? POST_LIVE_WORDS.queued : null;
+  return inNextPublish(postLive(entryId, false, snap?.publishStatus, postsExport(snap), false)) ? POST_LIVE_WORDS.queued : null;
 }
 
 const plural = (n: number, word: string, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;

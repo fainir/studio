@@ -47,6 +47,7 @@ import { importOffer } from '@pipeline/content-import';
 import { isImeComposing } from '../lib/ime';
 import {
   POST_LIVE_WORDS,
+  inNextPublish,
   postLive,
   postsExport,
   siteDelivered,
@@ -2622,13 +2623,7 @@ export function PostsPanel() {
         language={language}
         year={year}
         summary={dated ? undefined : summaryOf(r.id)}
-        queued={
-          delivered &&
-          !r.draft &&
-          !r.scheduled &&
-          // Changed since a local export (#5709), it goes in the next publish too.
-          ['queued', 'export-changed'].includes(postLive(r.id, false, snap.publishStatus, exported, false))
-        }
+        queued={delivered && !r.draft && !r.scheduled && inNextPublish(postLive(r.id, false, snap.publishStatus, exported, false))}
         pic={pictureOf(r.id)}
         devUrl={devUrl}
         words={words}

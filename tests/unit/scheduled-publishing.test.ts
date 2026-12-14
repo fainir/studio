@@ -37,6 +37,7 @@ import {
   postLiveDetail,
   postStandingWord,
   postsExport,
+  inNextPublish,
   hostOwnsWhy,
   POST_LIVE_WORDS,
   postRows,
@@ -303,6 +304,13 @@ describe('the Posts workspace', () => {
     expect(at(null)).toBe('exported');
     expect(at(kept)).toBe('exported');
     expect(at(edited)).toBe('export-changed');
+    expect((['queued', 'export-changed', 'exported', 'published', 'live'] as const).map(inNextPublish)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false
+    ]);
     expect(at(null, { by: 'git', state: 'live' })).toBe('published');
     expect(at(null, { hostTarget: { state: 'live' } })).toBe('live');
     expect(postStandingWord('exported')).toBe('Exported');

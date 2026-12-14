@@ -801,6 +801,14 @@ export function postLive(
 }
 
 /**
+ * Whether the next publish carries a post that has no word of its own for that in lists: never delivered (`queued`), or
+ * edited since a local export (#5709).
+ */
+export function inNextPublish(at: PostLive): boolean {
+  return at === 'queued' || at === 'export-changed';
+}
+
+/**
  * The local export record as a post's standing reads it: none after an export of the holding page alone, whose files
  * hold no post (#5709).
  */

@@ -2361,6 +2361,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const clicked = getState();
     // Moved back to drafts before it ever went out: the website has nothing of it to take down, so nothing is published.
     const queuedOnly = draftOn && standing === 'queued';
+    // Only ever exported from this computer (#5709): there is no website to take it off.
+    const exportedOnly = draftOn && (standing === 'exported' || standing === 'export-changed');
     const bound =
       queuedOnly || (clicked.hostingRun?.busy && clicked.hostingRun.opening === clicked.snapshot?.workspaceKey)
         ? null
@@ -2486,6 +2488,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // project publishes to in one click, it gets there once the live site is updated, which the notice offers (#3068).
     if (!opening || getState().snapshot?.workspaceKey !== opening) return;
     if (queuedOnly) return toast(`Moved to drafts: it is no longer in the next publish.`, 'success');
+    if (exportedOnly) return toast(`Moved to drafts: the next export leaves it out. Files already exported still have it.`, 'success');
     const when = websiteUpdate(boundSite(getState()));
     const where = hasDetailPages(collection.settings)
       ? `It ${when.lands}, with every other saved change.`
@@ -3496,9 +3499,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             description:
               standing === 'queued'
                 ? `Takes the ${nounLower} out of the next publish`
-                : liveSite
-                  ? `Takes the ${nounLower} off the website and publishes the site to ${liveSite} now`
-                  : `Takes the ${nounLower} off the website ${websiteUpdate(site).at}`,
+                : standing === 'exported' || standing === 'export-changed'
+                  ? `Leaves the ${nounLower} out of the next export`
+                  : liveSite
+                    ? `Takes the ${nounLower} off the website and publishes the site to ${liveSite} now`
+                    : `Takes the ${nounLower} off the website ${websiteUpdate(site).at}`,
             disabled: held,
             onSelect: () => void publish(true)
           }

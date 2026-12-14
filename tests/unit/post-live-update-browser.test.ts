@@ -213,13 +213,15 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
       'Exported. In the files last exported from this computer, as it is here. Whether they have been sent or put online isn’t known. Later changes go into the next export.'
     );
     expect(await liveButton().count()).toBe(0);
-    await (await moveToDrafts()).click();
+    const item = await moveToDrafts();
+    expect(await item.textContent()).toContain('Leaves the post out of the next export');
+    await item.click();
     await page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === true);
     await addToNext().click();
     await published();
     expect(await toasts()).toEqual([
       {
-        text: 'Moved to drafts: it comes off the website the next time you publish the site, with every other saved change.',
+        text: 'Moved to drafts: the next export leaves it out. Files already exported still have it.',
         kind: 'success',
         action: null
       },
@@ -229,6 +231,16 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
         action: null
       }
     ]);
+  });
+
+  it('says a post edited since a local export has changed, and one a holding page left out was never exported (#5709)', async () => {
+    await mount(site(PUBLISHED), { unexported: { entries: [{ id: 'en_spring' }] } });
+    expect(await page.getByTestId('post-live').getAttribute('data-live')).toBe('export-changed');
+    expect(await liveWhen()).toBe(
+      'Changed since export. Changed since the last export from this computer, so those files have it as it was. Export the website again to include your changes.'
+    );
+    await mount(site(PUBLISHED), { unexported: null, heldExport: true });
+    expect(await page.getByTestId('post-live').getAttribute('data-live')).toBe('queued');
   });
 
   it('names the bound site and offers Publish changes once a draft is added to the next publish, publishing nothing until it is clicked', async () => {
