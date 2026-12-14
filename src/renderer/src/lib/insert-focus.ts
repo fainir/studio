@@ -30,13 +30,14 @@ export function openInsertSearch() {
 }
 
 /** Opens Insert searching for `query` (as if typed, so the panel's own search takes it); an empty one clears what it
- *  was searching for before. */
-export function openInsertSearchFor(query: string) {
-  openInsert(query);
+ *  was searching for before. `key`: the one result to highlight, where others may answer the same query. */
+export function openInsertSearchFor(query: string, key?: string) {
+  openInsert(query, key);
 }
 
-function openInsert(query: string | null) {
-  setState({ leftTab: 'insert' });
+function openInsert(query: string | null, key?: string) {
+  // Asked for before the query is written below, so Enter meanwhile never adds another result.
+  setState({ leftTab: 'insert', ...(query !== null ? { insertAim: key ? { key, query } : null } : {}) });
   requestAnimationFrame(() => {
     const input = document.querySelector<HTMLInputElement>('.side-panel-view:not([hidden]) .insert-search input');
     if (!input) return;

@@ -1374,6 +1374,16 @@ export function InsertPanel() {
   const open = useStore((s) => s.leftTab === 'insert');
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
+  // The result asked for by Find in Insert (#6051), which holds the highlight until the author highlights another.
+  const asked = useStore((s) => s.insertAim);
+  const release = () => {
+    if (getState().insertAim) setState({ insertAim: null });
+  };
+  // A search other than the one it was asked for in lets it go.
+  const search = (value: string) => {
+    if (asked && value !== asked.query) release();
+    setQ(value);
+  };
   // What the destination line describes: the item under the pointer, else the one with keyboard focus (by key), else
   // the group scrolled to the top of the list. 'new' is the New code component action, which opens an editor instead
   // of inserting anywhere, and 'new-component' is Create component, which opens its dialog.
@@ -1515,7 +1525,10 @@ export function InsertPanel() {
   // Opening the panel puts the cursor in search, so typing a name finds it straight away.
   useEffect(() => {
     if (open) searchRef.current?.focus({ preventScroll: true });
-    else setPeek(null);
+    else {
+      release();
+      setPeek(null);
+    }
   }, [open]);
   useEffect(() => () => clearTimeout(peekTimer.current), []);
   // A preview opened by the pointer while focus is on the page is put away by Escape too, before the page's own
@@ -1540,18 +1553,14 @@ export function InsertPanel() {
   useEffect(() => {
     dismissed.current = null;
   }, [active, q]);
-  // Keep the highlighted result in view, so Enter never adds something off screen. `reveal` asks again on an arrow
-  // press that leaves the highlight where it was (at either end of the list, after the list was scrolled).
+  // Asks the two effects below again on an arrow press that leaves the highlight where it was.
   const [reveal, setReveal] = useState(0);
-  useEffect(() => {
-    if (q.trim()) document.getElementById(`${id}-r${active}`)?.scrollIntoView({ block: 'nearest' });
-  }, [active, q, id, reveal]);
   // While search has the cursor, the highlighted section result is shown larger beside it.
   const peekResult = () => {
     const el = q.trim() ? document.getElementById(`${id}-r${active}`) : null;
     if (
       peekable(el?.dataset.kind) &&
-      el &&
+      el?.classList.contains('active') &&
       el.dataset.key !== dismissed.current &&
       (document.activeElement === searchRef.current || el.matches(':hover'))
     ) {
@@ -1572,6 +1581,11 @@ export function InsertPanel() {
       setPeek(null);
     }
   }, [searching]);
+  // Keep the highlighted result in view, so Enter never adds something off screen. `reveal` asks again where the
+  // highlight stays put (at either end of the list, after the list was scrolled).
+  useEffect(() => {
+    if (q.trim()) document.getElementById(`${id}-r${active}`)?.scrollIntoView({ block: 'nearest' });
+  }, [active, q, id, reveal]);
   // A narrow sidebar gives element and section tiles one column (and the grid one cell per row), so names never clip, and the
   // header's actions become icons. The panel's own width, scrollbar included: Windows and Linux draw a scrollbar that
   // takes room (macOS overlays its own), and the sidebar at its usual width is not narrow there either. The panel stays
@@ -1846,13 +1860,24 @@ export function InsertPanel() {
   const writesCode = dev && !guest && !snap.readOnly;
   const offersCode = writesCode && searchItems([NEW_CODE_SEARCH], query).length > 0;
   const total = results.length + (offersCode ? 1 : 0);
-  const at = Math.min(active, total - 1);
+  // The asked-for result, wherever it ranks. Until it is listed (the library is still loading) nothing is highlighted,
+  // so Enter never adds another in its place. The highlight follows it, and stays on it once it is let go.
+  const askedAt = asked ? results.findIndex((r) => r.key === asked.key) : -1;
+  if (askedAt >= 0 && askedAt !== active) setActive(askedAt);
+  const at = asked ? askedAt : Math.min(active, total - 1);
+  const highlight = (i: number) => {
+    release();
+    setActive(i);
+  };
   const codeActive = offersCode && at === results.length;
   const current = codeActive ? undefined : results[at];
   const writeCode = () => setState({ modal: { kind: 'new-code' } });
   // What Enter in search does, and a click on the strip that names it (#5303): adds the highlighted result, or opens the
   // code editor for New code component.
-  const addAimed = (keyboard = false) => (current ? void add(current, undefined, keyboard) : writeCode());
+  const addAimed = (keyboard = false) => {
+    if (current) void add(current, undefined, keyboard);
+    else if (codeActive) writeCode();
+  };
   // Scrolled out of view, the highlighted result is shown first rather than added unseen: true when it was.
   const revealAimed = () => {
     const row = document.getElementById(`${id}-r${at}`);
@@ -2002,7 +2027,7 @@ export function InsertPanel() {
   const addedEntry = added?.entryId ? snap.history.entries.find((e) => e.applied && e.id === added.entryId) : undefined;
   const undo = addedEntry ? undoAction({ entryId: addedEntry.id, revision: snap.revision, workspaceKey: snap.workspaceKey }) : undefined;
   const clear = () => {
-    setQ('');
+    search('');
     searchRef.current?.focus();
   };
   // Escape anywhere in the panel clears a search first, before the editor's own Escape (deselect) runs.
@@ -2048,14 +2073,18 @@ export function InsertPanel() {
     } else if (e.key === 'Escape' && q) {
       e.preventDefault();
       e.stopPropagation();
-      setQ('');
+      search('');
     } else if (e.key === 'Enter' && total) {
       e.preventDefault();
       if (revealAimed() || e.repeat) return;
       addAimed(true);
     } else if (query && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
-      setActive((a) => Math.max(0, Math.min(total - 1, a + (e.key === 'ArrowDown' ? 1 : -1))));
+      if (!total) return;
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      // With nothing highlighted yet, either arrow starts at the first result.
+      if (at < 0) highlight(0);
+      else highlight(Math.max(0, Math.min(total - 1, at + step)));
       setReveal((r) => r + 1);
     } else if (!query && e.key === 'ArrowDown') {
       // Down from an empty search goes into the palette.
@@ -3105,7 +3134,7 @@ export function InsertPanel() {
           <button
             className="btn btn-sm btn-ghost insert-jump"
             aria-label={narrow ? 'Elements' : undefined}
-            onClick={() => (query ? (setQ(''), requestAnimationFrame(() => jumpToElements())) : jumpToElements())}
+            onClick={() => (query ? (search(''), requestAnimationFrame(() => jumpToElements())) : jumpToElements())}
           >
             <ChevronsDown aria-hidden="true" />
             <span className="lbl">Elements</span>
@@ -3137,13 +3166,13 @@ export function InsertPanel() {
             aria-expanded={!!query && total > 0}
             aria-controls={query && total ? `${id}-results` : undefined}
             aria-autocomplete="list"
-            aria-activedescendant={query && total ? `${id}-r${at}` : undefined}
+            aria-activedescendant={query && total && at >= 0 ? `${id}-r${at}` : undefined}
             // One word stays whole beside the Import trigger at every panel width; the name keeps the full purpose.
             placeholder="Search"
             aria-label="Search items to add"
             value={q}
             spellCheck={false}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => search(e.target.value)}
             onKeyDown={onSearchKey}
             onFocus={() => {
               setTyping(true);
@@ -3330,8 +3359,7 @@ export function InsertPanel() {
                         : undefined
                     }
                     onMouseMove={() =>
-                      !document.documentElement.classList.contains('insert-dragging') &&
-                      (i !== active ? setActive(i) : !peek && peekResult())
+                      !document.documentElement.classList.contains('insert-dragging') && (i !== at ? highlight(i) : !peek && peekResult())
                     }
                     {...(it.saved ? {} : dragFrom(it))}
                     onClick={(e) => {
@@ -3425,7 +3453,7 @@ export function InsertPanel() {
                   aria-selected={codeActive}
                   className={`insert-result${codeActive ? ' active' : ''}`}
                   onMouseDown={(e) => e.preventDefault()}
-                  onMouseMove={() => active !== results.length && setActive(results.length)}
+                  onMouseMove={() => at !== results.length && highlight(results.length)}
                   onClick={writeCode}
                 >
                   <span className="ico">
