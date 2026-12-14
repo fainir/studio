@@ -1333,7 +1333,8 @@ export class ProjectSession extends EventEmitter {
    */
   private async holdMissingDocuments(historyText: string | null): Promise<{ held: string[]; note: string | null }> {
     const none = { held: [], note: null };
-    if (this.readOnly) return none;
+    // Nor while an AI request is still to be rolled back (#6442): a document it removed is its to put back.
+    if (this.readOnly || this.unsettled) return none;
     let history: HistoryFile;
     try {
       history = usableHistory(historyText ? (JSON.parse(historyText) as HistoryFile) : null);
