@@ -911,9 +911,11 @@ export function HealthModal() {
   const perfStale = !!snap.performance?.stale;
   const perfDue = perfStale ? 0 : perfWarnings;
   // Something to look at before the website goes out, though nothing in the project is wrong: the SEO audit's warnings,
-  // the starter's contact details, its sample content, and the last export's performance warnings.
-  const beforePublishing = seoDue.length > 0 || samples.length > 0 || reviewItems.length > 0 || perfDue > 0;
-  const toCheck = [seoDue.length, samples.length, reviewItems.length, perfDue].filter((n) => n > 0).length;
+  // the starter's contact details, its sample content, the last export's performance warnings, and the old WordPress site's
+  // addresses that lead nowhere.
+  const unmapped = migration?.counts.unmapped ?? 0;
+  const beforePublishing = seoDue.length > 0 || samples.length > 0 || reviewItems.length > 0 || perfDue > 0 || unmapped > 0;
+  const toCheck = [seoDue.length, samples.length, reviewItems.length, perfDue, unmapped].filter((n) => n > 0).length;
   const checkBelow = beforePublishing ? ` Check ${toCheck === 1 ? 'the list' : 'the lists'} below before you publish.` : '';
   // What visitors would meet that the starter put there (its contact details, its sample content, an empty Home page):
   // said in so many words, since nothing in the project is wrong but the website isn't ready for them yet.
@@ -981,7 +983,7 @@ export function HealthModal() {
           : 'Sample content',
       count: samples.length
     },
-    { key: 'wordpress-migration', label: 'Unmapped WordPress URLs', count: migration?.counts.unmapped ?? 0 }
+    { key: 'wordpress-migration', label: 'WordPress migration', count: unmapped }
   ].filter((j) => j.count !== 0);
   // A reference with no count (a report, the tools) is listed by name.
   const jumpsAfter: Array<{ key: string; label: string; count: number | null }> = [
@@ -989,7 +991,7 @@ export function HealthModal() {
     { key: 'seo', label: 'Search & AI notes', count: seoDue.length || seoFailed ? 0 : seoFindings.length },
     { key: 'notes', label: 'Notes', count: notes.length },
     { key: 'unused-styles', label: 'Unused styles', count: unusedTokens.length },
-    ...(migration && !migration.counts.unmapped ? [{ key: 'wordpress-migration', label: 'WordPress migration', count: null }] : []),
+    ...(migration && !unmapped ? [{ key: 'wordpress-migration', label: 'WordPress migration', count: null }] : []),
     // The last export's report, when there is nothing in it to check now: out of date, or nothing over budget.
     ...(performance !== undefined && perfDue === 0
       ? [{ key: 'performance', label: perfStale ? 'Performance, last export' : 'Performance', count: perfWarnings || null }]

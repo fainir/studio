@@ -66,7 +66,24 @@ describe('migrationParity', () => {
       { type: 'redirect.add', from: '/b/', pageId: 'pg_pricing01', temporary: true },
       { type: 'redirect.add', from: '/a/', to: '/b/' }
     );
-    expect(fares(s, '/a/')).toEqual({ outcome: 'redirected', to: '/pricing/', title: 'Pricing', status: 302, via: ['/b/'] });
+    expect(fares(s, '/a/')).toEqual({
+      outcome: 'redirected',
+      to: '/pricing/',
+      title: 'Pricing',
+      status: 302,
+      via: { first: '/b/', hops: 1 }
+    });
+    // The first step temporary, the last lasting; and a chain that ends at a draft.
+    const first = run(
+      site(),
+      { type: 'redirect.add', from: '/d/', pageId: 'pg_pricing01' },
+      { type: 'redirect.add', from: '/c/', to: '/d/', temporary: true },
+      { type: 'redirect.add', from: '/f/', to: '/soon/' },
+      { type: 'redirect.add', from: '/e/', to: '/f/' }
+    );
+    expect(fares(first, '/c/')).toMatchObject({ outcome: 'redirected', status: 302 });
+    expect(fares(first, '/d/')).toMatchObject({ outcome: 'redirected', status: 301 });
+    expect(fares(first, '/e/')).toMatchObject({ outcome: 'unmapped', reason: 'draft' });
   });
 
   it('counts a draft unmapped until it is published, and an address a redirect keeps there as sent on', () => {
@@ -107,7 +124,9 @@ describe('migrationParity', () => {
       { type: 'redirect.add', from: '/old/', pageId: 'pg_pricing01' }
     );
     expect(fares(s, '/blog/pricing/')).toMatchObject({ outcome: 'matched', to: '/blog/pricing/' });
-    expect(fares(s, '/blog/old/')).toMatchObject({ outcome: 'redirected', to: '/blog/pricing/' });
+    expect(fares(s, '/blog/old/')).toMatchObject({ outcome: 'redirected', to: '/blog/pricing/', status: 301 });
+    const chained = run(s, { type: 'redirect.add', from: '/older/', to: '/old/' });
+    expect(fares(chained, '/blog/older/')).toMatchObject({ to: '/blog/pricing/', via: { first: '/blog/old/', hops: 1 } });
     expect(fares(s, '/blog/')).toMatchObject({ outcome: 'matched', to: '/blog/' });
     expect(fares(s, '/blog')).toMatchObject({ outcome: 'matched', to: '/blog/' });
     expect(fares(s, '/pricing/')).toEqual({ outcome: 'unmapped', reason: 'outside' });
@@ -121,6 +140,35 @@ describe('migrationParity', () => {
   it('never takes what a query names for the page at its path', () => {
     expect(fares(site(), '/?p=42')).toEqual({ outcome: 'unmapped', reason: 'query' });
     expect(fares(site(), '/pricing/?feed=rss2')).toEqual({ outcome: 'unmapped', reason: 'query' });
+    // A redirect at the path answers it whatever the query, which goes along.
+    const s = run(site(), { type: 'redirect.add', from: '/index.php', pageId: 'pg_pricing01' });
+    expect(fares(s, '/index.php?p=42')).toMatchObject({ outcome: 'redirected', to: '/pricing/?p=42' });
+  });
+
+  it('finds a file’s address an import recorded with a final slash', () => {
+    const s = run(site(), { type: 'redirect.add', from: '/offer.html', pageId: 'pg_pricing01' });
+    expect(fares(s, '/offer.html/')).toMatchObject({ outcome: 'redirected', to: '/pricing/', status: 301 });
+  });
+
+  it('reads the project, never what the import noted', () => {
+    const s = run(site(), {
+      type: 'wordpressMigration.record',
+      batch: {
+        id: 'wm_noted001',
+        importedAt: '2026-12-01T10:00:00.000Z',
+        items: [],
+        urls: [
+          { kind: 'page', from: '/moved-since/', status: 'matched', to: '/moved-since/' },
+          { kind: 'post', from: '/dropped/', status: 'redirect', to: '/pricing/' }
+        ]
+      }
+    } as EditOperation);
+    expect(migrationParity(s)!.counts).toEqual({ matched: 0, redirected: 0, unmapped: 2 });
+  });
+
+  it('reads a site in Coming soon as it will be once public', () => {
+    const s = imported(run(site(), { type: 'site.update', visibility: 'coming-soon' }), '/pricing/');
+    expect(rowOf(s, '/pricing/')).toMatchObject({ outcome: 'matched' });
   });
 
   it('says why a redirect arrives nowhere, and takes another site’s address as a place', () => {
@@ -143,16 +191,27 @@ describe('migrationParity', () => {
     expect(fares(looped, '/shop/')).toMatchObject({ outcome: 'redirected', to: 'https://shop.example.com/cart', status: 301 });
   });
 
-  it('reads escapes as the website does, and marks an address that differs in capitals alone', () => {
+  it('reads escapes as the website does, and takes one that differs in capitals for another address', () => {
     const s = run(site(), { type: 'page.create', pageId: 'pg_japan0001', title: 'News', route: '/お知らせ/' });
     const matched = fares(s, `${encodeURI('/お知らせ').toLowerCase()}/`);
     expect(matched).toEqual({ outcome: 'matched', to: '/お知らせ/', title: 'News' });
     expect(fares(s, '/pricing')).toEqual({ outcome: 'matched', to: '/pricing/', title: 'Pricing' });
-    expect(fares(s, '/Pricing/')).toMatchObject({ outcome: 'matched', otherCase: true });
+    expect(fares(s, '/Pricing/')).toEqual({ outcome: 'unmapped', reason: 'case', to: '/pricing/' });
+    const kept = run(site(), { type: 'redirect.add', from: '/old-prices/', pageId: 'pg_pricing01' });
+    expect(fares(kept, '/Old-Prices/')).toEqual({ outcome: 'unmapped', reason: 'case', to: '/old-prices/' });
   });
 
   it('lists an address several imports found once, as the latest has it', () => {
-    const once = imported(site(), '/pricing/', '/gone/');
+    const once = run(site(), {
+      type: 'wordpressMigration.record',
+      batch: {
+        id: 'wm_first001',
+        importedAt: '2026-12-01T10:00:00.000Z',
+        items: [],
+        // One import found an address twice: as the post there, and as an archive.
+        urls: [post('/pricing/'), { kind: 'category', from: '/pricing/', status: 'unmapped' }, post('/gone/')]
+      }
+    } as EditOperation);
     const twice = run(once, {
       type: 'wordpressMigration.record',
       batch: {

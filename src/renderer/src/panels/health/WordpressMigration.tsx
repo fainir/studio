@@ -10,10 +10,11 @@ import { ArrowRight, CircleCheck, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import type { MigrationUrlKind } from '@shared/wordpress-migration';
 import { isExternalRedirect } from '@shared/redirects';
+import { holdingMode } from '@shared/site-visibility';
 import { migrationParity, type MigrationParity, type ParityOutcome, type ParityRow } from '@generator/migration-parity';
 import { api, commitOps, getState, trackHistory, useStore } from '../../store';
 import { viewRole } from '../../lib/remote-session';
-import { openRedirects } from '../../lib/open-destination';
+import { openSiteSettings, siteSettingsGroups } from '../../lib/site-settings';
 import { useScheduleTick } from '../../lib/schedule-tick';
 import { Segmented } from '../../components/ui';
 import { HealthRow, ShowMore, useRowBatches } from './parts';
@@ -73,6 +74,10 @@ export function WordpressMigration({
   const [busy, setBusy] = useState(false);
   // The list chosen; until one is, the first with an address in it, what to put right before the rest.
   const [chosen, setChosen] = useState<ParityOutcome | null>(null);
+  // Where Redirects is offered: not with the design locked (Content mode).
+  const redirects = useStore((s) => siteSettingsGroups(s).includes('redirects'));
+  const held = useStore((s) => !!s.snapshot && !!holdingMode(s.snapshot.state.site));
+  const when = held ? 'once it is public' : 'as you would publish it now';
   const { counts, rows } = parity;
   const total = rows.length;
   const shown = chosen ?? (counts.unmapped ? 'unmapped' : counts.redirected ? 'redirected' : 'matched');
@@ -111,8 +116,8 @@ export function WordpressMigration({
         <>
           <p className="health-note">
             {counts.unmapped
-              ? `${(total - counts.unmapped).toLocaleString('en')} of ${total.toLocaleString('en')} ${total === 1 ? 'URL works' : 'URLs work'} on the website as you would publish it now. Visitors to an unmapped one would not find what was there.`
-              : `${total === 1 ? 'The URL works' : `All ${total.toLocaleString('en')} URLs work`} on the website as you would publish it now.`}
+              ? `${(total - counts.unmapped).toLocaleString('en')} of ${total.toLocaleString('en')} ${total === 1 ? 'URL works' : 'URLs work'} on the website ${when}. Visitors to an unmapped one would not find what was there.`
+              : `${total === 1 ? 'The URL works' : `All ${total.toLocaleString('en')} URLs work`} on the website ${when}.`}
           </p>
           <div className="migration-bar">
             <Segmented<ParityOutcome>
@@ -129,9 +134,20 @@ export function WordpressMigration({
                 )
               }))}
             />
-            <button className="btn btn-sm" onClick={() => openRedirects()}>
-              Go to Redirects
-            </button>
+            {redirects && (
+              <button
+                className="btn btn-sm"
+                // Read-only, Redirects offers nothing to add: its tester takes focus.
+                onClick={() =>
+                  openSiteSettings(null, {
+                    section: 'site-redirects',
+                    control: ['#site-redirects-add:not(:disabled)', '#site-redirects-test']
+                  })
+                }
+              >
+                Go to Redirects
+              </button>
+            )}
           </div>
           {list.length === 0 ? (
             <p className="health-note">{EMPTY[shown]}</p>
@@ -194,12 +210,10 @@ function UrlRow({ row: r }: { row: ParityRow }) {
       <span className="health-hint">{detail(r)}</span>
       {r.via && (
         <span className="health-hint">
-          It goes through {r.via.length === 1 ? 'another old address' : `${r.via.length} other old addresses`}, starting with{' '}
-          <Address>{r.via[0]}</Address>. Send it there directly so it keeps working if one of them changes.
+          Your redirect leads there through {r.via.hops === 1 ? 'another old address' : `${r.via.hops} other old addresses`}, starting with{' '}
+          <Address>{r.via.first}</Address>. Change it to lead straight to {r.to !== undefined && <Address>{r.to}</Address>} so it keeps
+          working if one of them changes.
         </span>
-      )}
-      {r.otherCase && (
-        <span className="health-hint">The website’s address has different capital letters, which many hosts treat as another address.</span>
       )}
     </HealthRow>
   );
@@ -235,6 +249,8 @@ function detail(r: ParityRow): ReactNode {
       return <>Its redirect leads to {there}, where the website has nothing.</>;
     case 'pending':
       return <>Its redirect leads to {there}, which has nothing to show until a post there is published.</>;
+    case 'case':
+      return <>The website has {there}, with different capital letters. Many hosts treat that as another address.</>;
     case 'loop':
       return 'Its redirect goes round a loop of old addresses and never arrives.';
     case 'invalid':

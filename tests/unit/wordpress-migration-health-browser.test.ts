@@ -23,10 +23,13 @@ const ENTRY = [
   `import { HealthModal } from ${renderer('panels/StatusBar')};`,
   `import { RedirectsFields } from ${renderer('panels/RedirectsManager')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { remoteOpening } from ${JSON.stringify(resolve('src/shared/remote-snapshot'))};`,
   'const snapshot = (revision) => ({ state: window.__project, revision, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], history: { entries: [] }, ...window.__snap });',
   'const App = () => { const modal = useStore((s) => s.modal); const state = useStore((s) => s.snapshot.state); return [h(RedirectsFields, { key: "r", state, problems: [] }), modal?.kind === "health" && h(HealthModal, { key: "h" })]; };',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: null, pageId: window.__project.site.homePageId, viewport: 1280, keptSampleContent: [], snapshot: snapshot(1) }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));",
+  'window.__health = () => flushSync(() => useStore.setState({ modal: { kind: "health" } }));',
+  'window.__guest = () => { window.__snap = { workspaceKey: remoteOpening("j1") }; flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: "admitted", joinId: "j1", role: "collaborator" }, snapshot: snapshot(2) })); };',
   'window.__edit = (project, revision) => { window.__project = project; flushSync(() => useStore.setState({ snapshot: snapshot(revision) })); };'
 ].join('\n');
 
@@ -138,21 +141,14 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
   it('opens from Redirects at its heading, lists what is unmapped first, and follows the project', async () => {
     await open();
     await link().click();
-    await expect
-      .poll(() =>
-        card()
-          .locator('h3')
-          .evaluate((el) => el === document.activeElement)
-      )
-      .toBe(true);
+    await expect.poll(() => card().locator('h3:focus').count()).toBe(1);
     // Still in view once the search audit's list has come above it.
     await page.locator('[data-group="seo"]').waitFor();
     await expect
-      .poll(() =>
-        card()
-          .locator('h3')
-          .evaluate((el) => el.getBoundingClientRect().top < innerHeight / 2)
-      )
+      .poll(async () => {
+        const [head, body] = [await card().locator('h3').boundingBox(), await page.locator('.modal-body').boundingBox()];
+        return !!head && !!body && head.y >= body.y && head.y < body.y + body.height / 2;
+      })
       .toBe(true);
     expect(await card().locator('h4').textContent()).toBe('URLs found in this import');
     expect(await choices()).toEqual(['Unmapped 25', 'Redirected 1', 'Matched 1:1 1']);
@@ -160,17 +156,21 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard.png` });
     await card().getByRole('button', { name: 'Show more URLs' }).click();
     expect(await card().locator('.health-row').count()).toBe(25);
+    expect(await card().locator('.health-row').nth(20).locator('code').first().textContent()).toBe('/lost-20/');
+    await expect.poll(() => card().locator('.health-row').nth(20).and(page.locator(':focus')).count()).toBe(1);
 
     await card().getByRole('radio', { name: 'Redirected' }).click();
     const row = await card().locator('.health-row').textContent();
     expect(row).toContain('Temporary (302)');
     expect(row).toContain('Chain');
     expect(row).toContain('Goes to Pricing at /pricing/.');
+    expect(row).toContain('through another old address, starting with /b/. Change it to lead straight to /pricing/');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-redirected.png` });
 
     const fixed = run(state, { type: 'redirect.add', from: '/lost-0/', pageId: 'pg_pricing01' });
     await page.evaluate(`window.__edit(${json(fixed)}, 2)`);
     expect(await choices()).toEqual(['Unmapped 24', 'Redirected 2', 'Matched 1:1 1']);
+    expect(await card().locator('.health-row', { hasText: '/lost-0/' }).textContent()).toContain('Permanent (301)');
   });
 
   it('is dismissed in one change, with its Undo in the footer, and its link in Redirects goes with it', async () => {
@@ -182,11 +182,14 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
       .toEqual([[{ operations: [{ type: 'wordpressMigration.manage', action: 'dismiss' }] }, 'Dismiss WordPress migration scorecard']]);
     await page.evaluate(`window.__edit(${json(run(state, { type: 'wordpressMigration.manage', action: 'dismiss' }))}, 2)`);
     expect(await card().count()).toBe(0);
-    expect(await page.locator('.health-summary').evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => page.locator('.health-summary:focus').count()).toBe(1);
     expect(await page.locator('#site-redirects-test').count()).toBe(1);
     expect(await page.locator('.so-redirects-actions').textContent()).not.toContain('WordPress migration');
     await page.locator('.health-receipt').getByRole('button', { name: 'Undo' }).click();
     await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e1', 'w1']]);
+    await page.evaluate(`window.__edit(${json(state)}, 3)`);
+    await expect.poll(() => card().count()).toBe(1);
+    await expect.poll(() => page.locator('.health-receipt').textContent()).toContain('The WordPress migration scorecard is back.');
   });
 
   it('is read and not dismissed in a read-only project, and never there without a WordPress import', async () => {
@@ -201,5 +204,18 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     await page.context().close();
     await open(plain);
     expect(await link().count()).toBe(0);
+    await page.evaluate('window.__health()');
+    await page.locator('.health-summary').waitFor();
+    expect(await card().count()).toBe(0);
+  });
+
+  it('is not there for a live session’s guest', async () => {
+    await open();
+    expect(await link().count()).toBe(1);
+    await page.evaluate('window.__guest()');
+    expect(await link().count()).toBe(0);
+    await page.evaluate('window.__health()');
+    await page.locator('.health-summary').waitFor();
+    expect(await card().count()).toBe(0);
   });
 });

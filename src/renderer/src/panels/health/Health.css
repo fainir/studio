@@ -1537,6 +1537,8 @@
   }
   .wordpress-migration .health-text code {
     overflow-wrap: anywhere;
+    /* Copied into Test an address, or a new redirect. */
+    user-select: text;
   }
   [dir='rtl'] .migration-go {
     transform: scaleX(-1);

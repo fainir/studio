@@ -1,16 +1,17 @@
 /**
  * How the addresses a WordPress import found (#5770, shared/wordpress-migration) fare on the website as the project
- * would publish it now (#5783): each served at the same address, sent on by a redirect, or lost. Worked out afresh from
+ * has it now (#5783): each served at the same address, sent on by a redirect, or lost. Worked out afresh from
  * the project, never from what the import noted of each (`status`, `to`), so an entry published, an address changed or
  * a redirect added since counts at once. Every address is followed as Test an address follows it (./redirect-trace), so
- * the two never disagree.
+ * the two agree, but for capital letters: an address spelled with others is another one here. A site kept back (Coming
+ * soon or Maintenance) is read as it will be once it is public, since that is when its old addresses come to it.
  */
 import type { ProjectState } from '@shared/types';
 import type { MigrationUrlKind, WordpressMigrationUrl } from '@shared/wordpress-migration';
 import { isScheduledEntry } from '@shared/collections';
 import { isExternalRedirect } from '@shared/redirects';
 import { siteMount } from '@shared/public-url';
-import { readablePath } from '@shared/routes';
+import { isFileAddress, readablePath } from '@shared/routes';
 import { createRedirectTracer } from './redirect-trace';
 
 export const PARITY_OUTCOMES = ['unmapped', 'redirected', 'matched'] as const;
@@ -20,10 +21,10 @@ export type ParityOutcome = (typeof PARITY_OUTCOMES)[number];
  * Why an address is unmapped: it is outside the folder the website is published in (`outside`), it is told apart by its
  * query, which the website's addresses never are (`query`), a draft or a scheduled entry is there or at the end of its
  * redirect (`draft`, `scheduled`), its redirect leads to an address the website has nothing at (`missing`), waits for an
- * archive or the feed (`pending`), goes round in a loop (`loop`) or names no address the site can have (`invalid`), or
- * nothing is there (`none`).
+ * archive or the feed (`pending`), goes round in a loop (`loop`) or names no address the site can have (`invalid`), the
+ * website's own differs from it in capital letters, which many hosts tell apart (`case`), or nothing is there (`none`).
  */
-export type UnmappedReason = 'outside' | 'query' | 'draft' | 'scheduled' | 'missing' | 'pending' | 'loop' | 'invalid' | 'none';
+export type UnmappedReason = 'outside' | 'query' | 'draft' | 'scheduled' | 'missing' | 'pending' | 'loop' | 'invalid' | 'case' | 'none';
 
 /** One of the old site's addresses, and how it fares. */
 export interface ParityRow {
@@ -42,12 +43,10 @@ export interface ParityRow {
   title?: string;
   /** A redirect's status: 302 when any step of the way is temporary. */
   status?: 301 | 302;
-  /** The old addresses a chain of redirects passes through on the way, in order. */
-  via?: string[];
+  /** A chain's first old address on the way, the website's folder included, and how many it passes through in all. */
+  via?: { first: string; hops: number };
   /** Why it is unmapped. */
   reason?: UnmappedReason;
-  /** Kept at an address that differs from this one in capital letters alone, which many hosts tell apart. */
-  otherCase?: true;
 }
 
 export interface MigrationParity {
@@ -93,9 +92,12 @@ function fate(state: ProjectState, trace: ReturnType<typeof createRedirectTracer
   const lost = (reason: UnmappedReason, at: { to?: string; title?: string } = {}): Fate => ({ outcome: 'unmapped', reason, ...at });
   const cut = from.search(/[?#]/);
   const path = cut < 0 ? from : from.slice(0, cut);
-  const at = withinMount(mount, path);
-  if (at === null) return lost('outside');
-  const t = trace(at);
+  const within = withinMount(mount, path);
+  if (within === null) return lost('outside');
+  // An import gives every address a final slash, a file's (`/offer.html`, of a permalink ending in one) among them.
+  const file = within.replace(/\/$/, '');
+  const at = isFileAddress(file) ? file : within;
+  const t = trace(at + (cut < 0 ? '' : from.slice(cut)));
   if (!t) return lost('none');
   const { end, hops } = t;
   // What a query names (`/?p=42`) is not what the website has at the path: only a redirect there sends it anywhere.
@@ -109,15 +111,14 @@ function fate(state: ProjectState, trace: ReturnType<typeof createRedirectTracer
   if (end.kind === 'outside') return lost('outside');
   // Where the way starts, as the website spells it.
   const spelled = hops.length ? hops[0].from : end.to;
-  const otherCase = slashed(spelled) !== slashed(readablePath(at)) ? { otherCase: true as const } : {};
-  if (!hops.length) return { outcome: 'matched', ...named, ...otherCase };
+  if (slashed(spelled) !== slashed(readablePath(at))) return lost('case', { to: mount + spelled });
+  if (!hops.length) return { outcome: 'matched', ...named };
   return {
     outcome: 'redirected',
     ...named,
     to: t.landing ?? named.to,
     status: t.temporary ? 302 : 301,
-    ...(hops.length > 1 ? { via: hops.slice(1).map((h) => h.from) } : {}),
-    ...otherCase
+    ...(hops.length > 1 ? { via: { first: mount + hops[1].from, hops: hops.length - 1 } } : {})
   };
 }
 
