@@ -25,6 +25,12 @@ const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', pa
  * The dialog drawn as the editor draws it (Editor.tsx): while the store's modal is Client review of the project open,
  * and gone when another project opens.
  */
+/** The progress bar as the page holds it: what it reads, without the DOM types this tsconfig leaves out. */
+interface Bar {
+  value: number;
+  max: number;
+}
+
 const ENTRY = [
   `import ${renderer('styles/index.css')};`,
   "import { createElement as h } from 'react';",
@@ -662,7 +668,7 @@ describe.skipIf(!browserInstalled)('Client review dialog (#5931)', { timeout: 60
     await emit({ phase: 'capture', done: 0, total: 4, missed: [], route: '/', title: 'Home', label: 'Desktop' });
     await expect.poll(() => heading.innerText()).toBe('Picture 1 of 4');
     expect(await now.innerText()).toBe('Home at Desktop');
-    expect(await bar.evaluate((el: HTMLProgressElement) => [el.value, el.max])).toEqual([0, 4]);
+    expect(await bar.evaluate((el) => [(el as unknown as Bar).value, (el as unknown as Bar).max])).toEqual([0, 4]);
     expect(await cells()).toEqual([
       ['current', 'pending'],
       ['pending', 'pending']
@@ -671,7 +677,7 @@ describe.skipIf(!browserInstalled)('Client review dialog (#5931)', { timeout: 60
     await emit({ phase: 'capture', done: 2, total: 4, missed: [1], route: '/about/', title: 'About', label: 'Desktop' });
     await expect.poll(() => heading.innerText()).toBe('Picture 3 of 4');
     expect(await now.innerText()).toBe('About at Desktop');
-    expect(await bar.evaluate((el: HTMLProgressElement) => [el.value, el.max])).toEqual([2, 4]);
+    expect(await bar.evaluate((el) => [(el as unknown as Bar).value, (el as unknown as Bar).max])).toEqual([2, 4]);
     expect(await cells()).toEqual([
       ['taken', 'missing'],
       ['current', 'pending']
