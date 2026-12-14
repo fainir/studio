@@ -6,7 +6,7 @@ import { parseStyleScopeKey } from '@shared/types';
 import { STYLE_PROP_MAP } from '@shared/styles';
 import { declaredTokens } from '@engine/tokens';
 import { packsGeneration } from '@catalogue/index';
-import { ownStyleChanges, ownStylesWords, type OwnStyleEntry, type OwnStyleRule } from '@engine/own-styles';
+import { ownStyleChanges, ownStylesIntro, ownStylesWords, type OwnStyleEntry, type OwnStyleRule } from '@engine/own-styles';
 import { openEditorDestination } from '../lib/open-destination';
 import { getState } from '../store';
 import { styleDesignAt } from './inspector/definition-parts';
@@ -102,7 +102,7 @@ export function OwnStyleList({ state, active }: { state: ProjectState; active: b
       </div>
       <p className="ss-custom-intro">
         {entries.length
-          ? 'These keep their values when site styles change. A custom value never follows them; open an element to reset it.'
+          ? ownStylesIntro(entries.flatMap((e) => e.rules))
           : 'No element sets style values of its own: every element follows the site styles it started with.'}
       </p>
       {groups.map(([k, g]) => (
