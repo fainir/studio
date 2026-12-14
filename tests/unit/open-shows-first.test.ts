@@ -81,6 +81,7 @@ const { ProjectLifecycle } = await import('../../src/main/controller/lifecycle')
 const { ExternalChanges } = await import('../../src/main/controller/external-changes');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
+const { SCHEMA_VERSION } = await import('@shared/types');
 const { sha } = await import('../../src/main/project/fsutil');
 
 type Snap = {
@@ -487,6 +488,8 @@ describe('what an opening finds after the editor has the project (#959)', () => 
 
   it('sweeps history it no longer needs as the next command after the open, which does not wait for it', async () => {
     const dir = await makeProject('sweep');
+    // A project whose History was read as it opened: with none, what History's store holds is kept while it is open (#6424).
+    writeFileSync(join(dir, '.siteorigin/history/history.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, entries: [], cursor: 0 }));
     const orphan = '{"orphan":true}\n';
     writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(orphan)}.json`), orphan);
     const sweep = holdMethod('sweep');
