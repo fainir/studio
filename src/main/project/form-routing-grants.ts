@@ -150,8 +150,8 @@ export function reviewed(
 /**
  * Whether a grant taken from the ledger allows a batch: the same batch, at the same revision, under the same run,
  * making exactly the changes it was given for. A batch that changes no form's routing, not the head code, not where
- * Site search sends, keeps the site asking for consent (or releases nothing by not asking), and adds no embedded widget
- * needs none.
+ * Site search sends, keeps the site asking for consent (or releases nothing by not asking), adds no embedded widget, and
+ * has no collection load comments from a new address of the author's own needs none.
  */
 export function admits(
   filed: Filed | null,
@@ -161,7 +161,7 @@ export function admits(
   changes: readonly FormRoutingChange[],
   site: KeyedSiteChanges = {}
 ): boolean {
-  if (!changes.length && !site.headCode && !site.search && !site.consent && !site.widgets) return true;
+  if (!changes.length && !site.headCode && !site.search && !site.consent && !site.widgets && !site.comments) return true;
   if (!filed || filed.revision !== revision || filed.run !== run || filed.operations !== operations) return false;
   const keys = keysOf(changes, site);
   return keys.length === filed.keys.length && keys.every((k, i) => k === filed.keys[i]);
