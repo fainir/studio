@@ -32,6 +32,8 @@ export interface MenuContext {
   imported(id: string): { kind: 'post' | 'page'; key: string } | undefined;
   /** The ID of the page that listed the site's latest posts (`page_for_posts`), which the collection's index is here. */
   postsPage?: string;
+  /** That page's old address, as a path a static site writes (`/journal/`): a custom link to it goes to the index too (#6127). */
+  postsPath?: string;
   /** The post or page this read brings at an old address of the site, as a path a static site writes (`/about/`). */
   atPath(path: string): { kind: 'post' | 'page'; key: string } | undefined;
   /** Why the site's item `item` (a post, page or other type's) is not brought by this read. */
@@ -208,7 +210,8 @@ function targetOf(
       return { target: { kind: 'lost', why: 'it links to a media file, which the import doesn’t bring as a page' }, fallback };
     const kind = found.type === 'page' ? 'page' : 'post';
     // The page that listed the latest posts is the collection's index here (#4102).
-    if (kind === 'page' && ctx.postsPage && id === ctx.postsPage) return { target: { kind: 'index', postType: 'post' }, fallback };
+    if (kind === 'page' && ctx.postsPage && id === ctx.postsPage)
+      return { target: { kind: 'index', postType: 'post', postsPage: true }, fallback };
     const brought = ctx.imported(id);
     if (brought) return { target: { kind: brought.kind, postId: id, key: brought.key }, fallback };
     return { target: { kind, postId: id, why: ctx.why(found) }, fallback };
@@ -248,11 +251,13 @@ function targetOf(
     sitePath(url.pathname) === homePath &&
     url.searchParams.get('page_id')?.trim() === ctx.postsPage
   )
-    return { target: { kind: 'index', postType: 'post' }, fallback: url.href };
+    return { target: { kind: 'index', postType: 'post', postsPage: true }, fallback: url.href };
   // The old site's own pages are the imported ones: its address is the project's Home.
   if (origin && url.origin === origin && !url.search) {
     const path = sitePath(url.pathname);
     if (path === homePath && !url.hash) return { target: { kind: 'home' }, fallback: 'Home' };
+    if (ctx.postsPath && !url.hash && path.toLowerCase() === ctx.postsPath.toLowerCase())
+      return { target: { kind: 'index', postType: 'post', postsPage: true }, fallback: url.href };
     const at = url.hash ? undefined : ctx.atPath(path.toLowerCase());
     if (at) return { target: { kind: at.kind, postId: '', key: at.key }, fallback: url.href };
   }

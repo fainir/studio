@@ -38,6 +38,8 @@ export interface ReadRequest {
   dump?: WordPressDump;
   /** The WordPress post types read as posts (#2132); the reader's default without. */
   postTypes?: string[];
+  /** The page a WordPress export's author named as the one that listed its latest posts (#6127), by its ID. */
+  postsPage?: string;
   /** A WordPress review's site, kept by its first read or converted again from what it kept (#3699). */
   keeping?: SiteKeeping;
   /** A WordPress export packed in ZIP file `path` with its uploads (#3702): the member that is the export. */
@@ -144,6 +146,8 @@ export interface ReadOptions {
   keeping?: SiteKeeping;
   /** A WordPress export packed in ZIP file `path` with its uploads (#3702). */
   zip?: ZipExport;
+  /** The page a WordPress export's author named as the one that listed its latest posts (#6127), by its ID. */
+  postsPage?: string;
   /** The WordPress site is a database dump rather than an export (#3701): with a site, the one chosen of a network's (#4438). */
   dump?: WordPressDump;
   /** `path` is a backup of the whole WordPress site (#3704), as Import recognised it. */
@@ -201,7 +205,15 @@ export function createSourceReader(
     }
   };
   return {
-    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal, keeping, zip, dump, backup, password, page, site } = {}) {
+    read(
+      kind,
+      path,
+      pages,
+      known,
+      withPages,
+      postTypes,
+      { onProgress, signal, keeping, zip, postsPage, dump, backup, password, page, site } = {}
+    ) {
       // A website extracted from a ZIP file is named by that file, never the folder it was extracted into (#5391).
       const name = site?.name ?? basename(path);
       return new Promise<WordPressRead | NetworkRead>((resolve, reject) => {
@@ -312,6 +324,7 @@ export function createSourceReader(
             ...(postTypes ? { postTypes } : {}),
             ...(keeping ? { keeping } : {}),
             ...(zip ? { zip } : {}),
+            ...(postsPage && kind === 'wordpress' && !dump && !backup ? { postsPage } : {}),
             ...(dump ? { dump } : {}),
             ...(backup ? { backup } : {}),
             ...(password !== undefined && backup ? { password } : {}),

@@ -176,6 +176,12 @@ interface PostReviewRead {
   pages: boolean;
   postTypes: string[];
   /**
+   * The pages a WordPress export's review offers to name as the old site's posts page (#6127), by their IDs, and the
+   * one named: kept by every read of the review after that doesn't name another.
+   */
+  postsPages?: string[];
+  postsPage?: string;
+  /**
    * The custom fields it offers by meta key (#3879), and those the author ticked: kept through a read for other post
    * types, which may not offer them, so choosing those types again brings them again.
    */
@@ -945,6 +951,10 @@ export class PostsImport {
     // has not seen beside it: the review shows it, and they tick it again.
     const own = ownSettings(s.state);
     const settings = choices.settings?.filter((k) => k === 'icon' || k === 'logo' || own[k] === pending.own[k]);
+    // The old site's posts page (#6127): one of the pages this review offered, or none; left out, the one named before.
+    const postsPage = choices.postsPage === undefined ? pending.read.postsPage : (choices.postsPage ?? undefined);
+    if (postsPage !== undefined && !pending.read.postsPages?.includes(postsPage))
+      return { ok: false, message: 'That page can’t be named as the posts page.' };
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
@@ -959,7 +969,7 @@ export class PostsImport {
       replaceStarter,
       id,
       fields,
-      { ...choices, ...(settings ? { settings } : {}) },
+      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null },
       pending.password
     );
     pending.reading = planned;
@@ -1151,6 +1161,7 @@ export class PostsImport {
             ...(extracted ? { site: extracted.from } : {}),
             ...(keeping ? { keeping } : {}),
             ...(zip ? { zip } : {}),
+            ...(choices.postsPage ? { postsPage: choices.postsPage } : {}),
             ...(dump ? { dump } : {}),
             ...(backup ? { backup } : {}),
             ...(password !== undefined ? { password } : {}),
@@ -1381,6 +1392,13 @@ export class PostsImport {
           ...(webPage ? { page: webPage } : {}),
           ...(siteZip ? { siteZip } : {}),
           postTypes: (source.postTypes ?? []).map((t) => t.type),
+          // The pages the review offers as the old posts page (#6127), and the one named.
+          ...(plan.source.postsPageOffer
+            ? {
+                postsPages: plan.source.postsPageOffer.pages.map((p) => p.id),
+                ...(plan.source.postsPageOffer.chosen ? { postsPage: plan.source.postsPageOffer.chosen } : {})
+              }
+            : {}),
           customFields: (preview.customFields ?? []).map((f) => f.key),
           chosenFields: customFields
         },

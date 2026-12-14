@@ -431,6 +431,11 @@
     vertical-align: -1px;
     border: 1px solid var(--text);
   }
+  /* The old posts page (#6127): as wide as its longest page's title needs, never wider than the review. */
+  .post-import-posts-page {
+    align-self: flex-start;
+    max-width: 100%;
+  }
   .post-import-choice-note {
     margin: 0;
     font-size: 12px;

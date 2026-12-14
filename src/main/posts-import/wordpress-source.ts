@@ -299,6 +299,12 @@ export interface WordPressSourceOptions {
   /** The post types converted as posts (#2132). */
   postTypes?: readonly string[];
   /**
+   * The page an export's author named, in the review, as the one that listed the site's latest posts (#6127): an export
+   * doesn't say, as a database does (`page_for_posts`). Taken only from an export read with its pages, and only for a
+   * page it offers (ParsedSource.postsPageOffer).
+   */
+  chosenPostsPage?: string;
+  /**
    * The conversion may let go of the site's items as it reads them, so a large site is never held twice: `site.items`
    * is left empty. Without it the site is left as it was, to be converted again.
    */
@@ -321,7 +327,19 @@ export interface WordPressSourceOptions {
  */
 export async function wordpressSource(
   site: WordPressSite,
-  { label, pictures: lookup, pages, emit, known, withPages = false, postTypes, consume = false, progress, readFrom }: WordPressSourceOptions
+  {
+    label,
+    pictures: lookup,
+    pages,
+    emit,
+    known,
+    withPages = false,
+    postTypes,
+    chosenPostsPage,
+    consume = false,
+    progress,
+    readFrom
+  }: WordPressSourceOptions
 ): Promise<ParsedSource> {
   // Why a picture an item names is not there: an export of posts alone lists none; a database lost it.
   const notIncluded =
@@ -386,17 +404,25 @@ export async function wordpressSource(
   // text, is never imported as one.
   const postsId = option('page_for_posts');
   // One an earlier import brought as a page (from an export, which doesn't name it) stays that page, updated as one.
+  const importedAsPage = (id: string) => !!siteKey && Object.hasOwn(pages, importedPageId(siteKey, id));
+  // An export names none (#6127): the author may name one of the pages it offers in the review, and nothing else is
+  // ever taken for it, however empty a page is.
+  const offersPostsPage = readFrom === 'export' && !options && withPages;
   const postsPageId =
     option('show_on_front') === 'page' &&
     /^[1-9]\d{0,19}$/.test(postsId) &&
     postsId !== (front === 'page' ? frontId : '') &&
-    !(siteKey && Object.hasOwn(pages, importedPageId(siteKey, postsId)))
+    !importedAsPage(postsId)
       ? postsId
-      : '';
+      : offersPostsPage && chosenPostsPage && /^[1-9]\d{0,19}$/.test(chosenPostsPage) && !importedAsPage(chosenPostsPage)
+        ? chosenPostsPage
+        : '';
   /** That page, published, which the collection's index takes the place of, with its title for the report. */
   let postsPage: { id: string; oldPath?: string } | undefined;
   let postsPageTitle: string | undefined;
   const postsPageWords: string[] = [];
+  /** The pages an export offers the author to name as its posts page (#6127). */
+  const postsPageOffer: NonNullable<ParsedSource['postsPageOffer']>['pages'] = [];
   /** What the site says of `item` that its SEO plugin's placeholders can stand for. */
   const seoItem = (item: WordPressItem, title: string): SeoItem => ({
     title,
@@ -553,6 +579,11 @@ export async function wordpressSource(
       return {};
     }
   };
+  /** Whether an export's page is its front page, which is at the site's own address: a database names it instead (#3705). */
+  const exportFront = (item: WordPressItem): boolean => {
+    const { url } = ownUrl(item);
+    return !!oldPathOf(item.link, siteOrigin) && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
+  };
   type Accepted = { item: WordPressItem; key: string; status: { draft: boolean; reason?: string; live?: true } };
   const accepted: Accepted[] = [];
   const unpublished: string[] = [];
@@ -615,16 +646,39 @@ export async function wordpressSource(
   const unpublishedPages: string[] = [];
   for (const item of pageItems) {
     const status = statusDraft(item.status, item.password);
-    // Only a published one: a draft keeps its own text, and one in the trash is told of as any other page there is.
-    if (postsPageId && item.id === postsPageId && status?.live) {
+    // An export's published pages, but its front page, one an earlier import brought as a page, which stays that page,
+    // and one whose ID a post has, which a link by that ID goes to.
+    const offerable =
+      offersPostsPage &&
+      !!status?.live &&
+      /^[1-9]\d{0,19}$/.test(item.id) &&
+      !exportFront(item) &&
+      !importedAsPage(item.id) &&
+      byId.get(item.id)?.kind !== 'post';
+    // Only a published one: a draft keeps its own text, and one in the trash is told of as any other page there is. The
+    // one an export's author named is one it offers: never its front page, which goes on Home.
+    const named = !!postsPageId && item.id === postsPageId && !!status?.live && (!!options || offerable);
+    // The one named is offered whatever the most the list offers, so it can be named again or let go of.
+    if (offerable && !postsPageOffer.some((p) => p.id === item.id) && (named || postsPageOffer.length < MAX_IMPORT_PAGES)) {
       const oldPath = oldPathOf(item.link, siteOrigin);
-      postsPage = { id: postsPageId, ...(oldPath ? { oldPath } : {}) };
-      postsPageTitle = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
-      // The index has no sharing words of its own, so the ones the old page had are told, to be written again (#6162).
-      const { seo, notes } = wordpressSeo(item.meta, seoItem(item, postsPageTitle), item.link, siteOrigin);
-      postsPageWords.push(...notes.filter((n) => /sharing|for X/.test(n)));
-      if (seo?.socialTitle) postsPageWords.push(`Its sharing title read: “${seo.socialTitle}”`);
-      if (seo?.socialDescription) postsPageWords.push(`Its sharing description read: “${seo.socialDescription}”`);
+      postsPageOffer.push({
+        id: item.id,
+        title: htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page',
+        ...(oldPath ? { oldPath } : {})
+      });
+    }
+    if (named) {
+      // Two items with its ID: neither comes in as a page. An export's author named the first; a database, as before, the last.
+      if (!postsPage || options) {
+        const oldPath = oldPathOf(item.link, siteOrigin);
+        postsPage = { id: postsPageId, ...(oldPath ? { oldPath } : {}) };
+        postsPageTitle = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
+        // The index has no sharing words of its own, so the ones the old page had are told, to be written again (#6162).
+        const { seo, notes } = wordpressSeo(item.meta, seoItem(item, postsPageTitle), item.link, siteOrigin);
+        postsPageWords.push(...notes.filter((n) => /sharing|for X/.test(n)));
+        if (seo?.socialTitle) postsPageWords.push(`Its sharing title read: “${seo.socialTitle}”`);
+        if (seo?.socialDescription) postsPageWords.push(`Its sharing description read: “${seo.socialDescription}”`);
+      }
       continue;
     }
     if (!status) {
@@ -660,7 +714,8 @@ export async function wordpressSource(
   };
   const menuRead = wordpressMenus(site, menuItems, {
     imported: (id) => byId.get(id),
-    ...(postsPage ? { postsPage: postsPage.id } : {}),
+    // A custom link to the old address of the page an export's author named goes to the index too (#6127).
+    ...(postsPage ? { postsPage: postsPage.id, ...(!options && postsPage.oldPath ? { postsPath: postsPage.oldPath } : {}) } : {}),
     atPath: (path) => byPath.get(path),
     why,
     home: site.home
@@ -1133,12 +1188,9 @@ export async function wordpressSource(
     const { item, key, status } = acceptedPages.shift()!;
     const ownLink = item.link;
     const oldPath = oldPathOf(ownLink, siteOrigin);
-    // WordPress's static front page is at the site's own address.
-    const { url } = ownUrl(item);
-    // A database names it (#3705); an export says only where each page is.
-    const frontPage = options
-      ? front === 'page' && item.id === frontId
-      : !!oldPath && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
+    // WordPress's static front page is at the site's own address. A database names it (#3705); an export says only
+    // where each page is.
+    const frontPage = options ? front === 'page' && item.id === frontId : exportFront(item);
     const title = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
     const { meta } = item;
     const search = wordpressSeo(meta, seoItem(item, title), ownLink, siteOrigin);
@@ -1268,6 +1320,9 @@ export async function wordpressSource(
     ...(siteOrigin ? { site: siteOrigin } : {}),
     ...(siteKey ? { siteKey } : {}),
     ...(withPages && postsPage ? { postsPage } : {}),
+    ...(offersPostsPage && postsPageOffer.length
+      ? { postsPageOffer: { pages: postsPageOffer, ...(postsPage ? { chosen: postsPage.id } : {}) } }
+      : {}),
     ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}),
     ...(folders !== undefined ? { wordpressFolders: folders } : {}),
     ...(Object.keys(nested).length ? { categoryPaths: nested } : {}),

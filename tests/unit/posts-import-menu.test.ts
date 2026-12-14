@@ -85,10 +85,10 @@ vi.mock('../../src/main/posts-import/process', async () => {
     known: never,
     withPages?: boolean,
     postTypes?: string[],
-    opts: { keeping?: Keeping } = {}
+    opts: { keeping?: Keeping; postsPage?: string } = {}
   ) =>
     kind === 'wordpress'
-      ? readWordPress(path, pages, undefined, known, withPages, postTypes, undefined, opts.keeping)
+      ? readWordPress(path, pages, undefined, known, withPages, postTypes, undefined, opts.keeping, undefined, opts.postsPage)
       : readMarkdownFolder(path, pages);
   // An archive's pictures, opened here rather than in the import reader's process (#4283).
   const archivePictures = {
@@ -103,6 +103,7 @@ const { copyFileSync } = await import('node:fs');
 const { createStarterState } = await import('@catalogue/starters');
 const { headerMenu, shellMenu } = await import('@engine/tree');
 const { menuExport } = await import('./fixtures/posts-import/wordpress-menus');
+const { postsPageExport } = await import('./fixtures/posts-import/wordpress-posts-page');
 const { applyOperations } = await import('@pipeline/apply');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
@@ -449,12 +450,12 @@ describe('a WordPress site’s menus (#3706)', () => {
     (shellMenu(s, 'footer')!.node.props.links ?? shellMenu(s, 'footer')!.schema.default) as Array<{ label: string; link: unknown }>;
 
   /** A new Business site, open, with a review of the Riverside export and its two menus. */
-  async function reviewedExport() {
+  async function reviewedExport(xml = menuExport()) {
     env.userData = tmp('so-import-userdata-');
     const dir = tmp('so-import-site-');
     await (await ProjectSession.create(dir, createStarterState('business', 'Riverside Bakery', false))).close();
     const folder = tmp('so-import-wxr-');
-    writeFileSync(join(folder, 'export.xml'), menuExport());
+    writeFileSync(join(folder, 'export.xml'), xml);
     const c = new Controller(() => null);
     c.send = () => undefined;
     controllers.push(c);
@@ -493,6 +494,64 @@ describe('a WordPress site’s menus (#3706)', () => {
     expect(undone.collections.posts).toBeUndefined();
     expect(links(undone)).toEqual(before.header);
     expect(footerLinks(undone)).toEqual(before.footer);
+  });
+
+  it('sends the menu’s link to the old posts page the author names to the blog, through every read of the review (#6127)', async () => {
+    const { c, opening, preview } = await reviewedExport(postsPageExport());
+    // An export doesn't say which page listed the posts: none is taken for it until the author names one.
+    expect(preview.postsPage).toEqual({
+      pages: [
+        { id: '2', title: 'About us', path: '/about/' },
+        { id: '23', title: 'Clay journal', path: '/journal/' },
+        { id: '24', title: 'Notes', path: '/notes/' }
+      ],
+      chosen: null
+    });
+    expect(preview.pages.map((p) => p.title)).toContain('Clay journal');
+    // Only a page the review offered: not its front page, not a post.
+    for (const id of ['25', '26', '12', '999', '1'.repeat(30)])
+      expect(await c.refreshPostImport(preview.id, opening, ['post'], undefined, false, [], undefined, { postsPage: id })).toEqual({
+        ok: false,
+        message: 'That page can’t be named as the posts page.'
+      });
+    const named = await c.refreshPostImport(preview.id, opening, ['post'], undefined, false, [], undefined, { postsPage: '23' });
+    if (!named.ok) throw new Error(named.message);
+    expect(named.preview.postsPage?.chosen).toBe('23');
+    expect(named.preview.pages.map((p) => p.title)).not.toContain('Clay journal');
+    // Another page named in its place: Clay journal comes back as a page, and Notes goes.
+    const notes = await c.refreshPostImport(named.preview.id, opening, ['post'], undefined, false, [], undefined, { postsPage: '24' });
+    if (!notes.ok) throw new Error(notes.message);
+    expect(notes.preview.postsPage?.chosen).toBe('24');
+    expect(notes.preview.pages.map((p) => p.title)).toEqual(expect.arrayContaining(['Clay journal']));
+    expect(notes.preview.pages.map((p) => p.title)).not.toContain('Notes');
+    const back = await c.refreshPostImport(notes.preview.id, opening, ['post'], undefined, false, [], undefined, { postsPage: '23' });
+    if (!back.ok) throw new Error(back.message);
+    // Another choice read again keeps it: Replace Home here.
+    const home = await c.refreshPostImport(back.preview.id, opening, ['post'], undefined, 'replace');
+    if (!home.ok) throw new Error(home.message);
+    expect([home.preview.frontPage?.into, home.preview.postsPage?.chosen]).toEqual([true, '23']);
+    // Cleared, the page comes as a page again; named again, it goes.
+    const cleared = await c.refreshPostImport(home.preview.id, opening, ['post'], undefined, 'replace', [], undefined, { postsPage: null });
+    if (!cleared.ok) throw new Error(cleared.message);
+    expect([cleared.preview.postsPage?.chosen, cleared.preview.pages.some((p) => p.title === 'Clay journal')]).toEqual([null, true]);
+    const again = await c.refreshPostImport(cleared.preview.id, opening, ['post'], undefined, 'replace', [], undefined, {
+      postsPage: '23'
+    });
+    if (!again.ok) throw new Error(again.message);
+
+    const main = again.preview.menus!.find((m) => m.name === 'Main')!;
+    const r = await c.commitPostImport(again.preview.id, opening, false, 'skip', { menus: { header: main.id } });
+    expect(r).toMatchObject({ ok: true, menus: { header: 'Main' } });
+    const after = c.snapshot()!.state;
+    expect(Object.values(after.pages).map((p) => p.title)).not.toContain('Clay journal');
+    expect(Object.values(after.pages).map((p) => p.title)).toContain('Notes');
+    expect(links(after).find((l) => l.label === 'Clay journal')?.link).toEqual({ type: 'collection', target: 'posts' });
+    expect((after.site.redirects ?? []).find((x) => x.from === '/journal/')).toMatchObject({ to: '/blog/' });
+    const kiln = Object.values(after.collections.posts.entries).find((e) => e.title === 'Kiln day')!;
+    expect(JSON.stringify(kiln).match(/"link":\{[^}]*\}/g)).toEqual([
+      '"link":{"type":"collection","target":"posts"}',
+      '"link":{"type":"collection","target":"posts"}'
+    ]);
   });
 
   it('refuses a menu the review didn’t offer for that part, and imports nothing', async () => {

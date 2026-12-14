@@ -714,7 +714,8 @@ export function PostImportReviewModal({
   const startersRef = useRef<HTMLDivElement>(null);
   // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take
   // it. A starter page's choice is named by its page's key (#3097).
-  const refocus = useRef<'types' | 'front' | 'download' | `starter:${string}` | `settings:${string}` | null>(null);
+  const refocus = useRef<'types' | 'front' | 'postsPage' | 'download' | `starter:${string}` | `settings:${string}` | null>(null);
+  const postsPageRef = useRef<HTMLSelectElement>(null);
   const settingsRef = useRef<HTMLSpanElement>(null);
   const typesApplyRef = useRef<HTMLButtonElement>(null);
   // Update review was for the custom fields alone: focus goes back to them, not the post types.
@@ -743,13 +744,15 @@ export function PostImportReviewModal({
     const own =
       was === 'front'
         ? frontRef.current
-        : was.startsWith('starter:')
-          ? startersRef.current
-          : was.startsWith('settings:')
-            ? settingsRef.current
-            : was === 'download'
-              ? downloadRef.current
-              : typesRef.current;
+        : was === 'postsPage'
+          ? postsPageRef.current
+          : was.startsWith('starter:')
+            ? startersRef.current
+            : was.startsWith('settings:')
+              ? settingsRef.current
+              : was === 'download'
+                ? downloadRef.current
+                : typesRef.current;
     if (
       at &&
       at !== document.body &&
@@ -760,6 +763,7 @@ export function PostImportReviewModal({
     )
       return;
     if (was === 'front') return frontRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
+    if (was === 'postsPage') return postsPageRef.current?.focus();
     // Not read again: focus goes back to the button pressed, which stays.
     if (was === 'download') return downloadRef.current?.focus();
     if (was === 'types' && typesApplyRef.current && !typesApplyRef.current.disabled) return typesApplyRef.current.focus();
@@ -1106,6 +1110,7 @@ export function PostImportReviewModal({
     replaceStarter = (preview.starterPages ?? []).filter((p) => p.into).map((p) => p.key),
     settings = settingRows.filter((x) => x.chosen).map((x) => x.key),
     content = preview.content !== false,
+    postsPage,
     from = 'types'
   }: {
     download?: PostImportExisting;
@@ -1113,7 +1118,9 @@ export function PostImportReviewModal({
     replaceStarter?: string[];
     settings?: PostImportSettingKey[];
     content?: boolean;
-    from?: 'types' | 'front' | `starter:${string}` | `settings:${string}`;
+    /** The page named as the old posts page (#6127), or null for none: sent only when that choice changes. */
+    postsPage?: string | null;
+    from?: 'types' | 'front' | 'postsPage' | `starter:${string}` | `settings:${string}`;
   } = {}) => {
     follow(preview.id);
     setReading(true);
@@ -1131,29 +1138,42 @@ export function PostImportReviewModal({
     try {
       // The starter pages chosen to be replaced (#3097) stay chosen through every read again.
       const replacing = replaceStarter.length > 0;
-      // A review of the old site's settings (#3705) says every choice, those of its settings too.
-      r = preview.settings
-        ? await api.project.refreshPostImport(
-            preview.id,
-            opening,
-            download ? chosenTypes(preview) : asked,
-            download,
-            intoHome,
-            replaceStarter,
-            sendFields ? fields : undefined,
-            { settings, content }
-          )
-        : sendFields
-          ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter, fields)
-          : download
-            ? replacing
-              ? await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, intoHome, replaceStarter)
-              : await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, ...(intoHome ? [intoHome] : []))
-            : replacing
-              ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter)
-              : intoHome
-                ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome)
-                : await api.project.refreshPostImport(preview.id, opening, asked);
+      // A review of the old site's settings (#3705) says every choice, those of its settings too. The old posts page
+      // (#6127) is said only when it is the choice made: any other read again keeps the one named.
+      r =
+        postsPage !== undefined
+          ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter, undefined, {
+              ...(preview.settings ? { settings, content } : {}),
+              postsPage
+            })
+          : preview.settings
+            ? await api.project.refreshPostImport(
+                preview.id,
+                opening,
+                download ? chosenTypes(preview) : asked,
+                download,
+                intoHome,
+                replaceStarter,
+                sendFields ? fields : undefined,
+                { settings, content }
+              )
+            : sendFields
+              ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter, fields)
+              : download
+                ? replacing
+                  ? await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, intoHome, replaceStarter)
+                  : await api.project.refreshPostImport(
+                      preview.id,
+                      opening,
+                      chosenTypes(preview),
+                      download,
+                      ...(intoHome ? [intoHome] : [])
+                    )
+                : replacing
+                  ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter)
+                  : intoHome
+                    ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome)
+                    : await api.project.refreshPostImport(preview.id, opening, asked);
     } catch {
       r = {
         ok: false,
@@ -2110,6 +2130,11 @@ export function PostImportReviewModal({
       .filter((sp) => sp.into)
       .map((sp) => `The starter’s “${sp.starter}” at ${sp.route}, and its sections, by “${sp.title}”`)
   ].filter(Boolean);
+  // The old posts page an export's author named (#6127), and what naming it does, or why one would.
+  const postsPageChosen = preview.postsPage?.pages.find((pg) => pg.id === preview.postsPage?.chosen);
+  const postsPageNote = postsPageChosen
+    ? `“${postsPageChosen.title}” isn’t imported as a page. The list of posts at ${preview.collection.route} takes its place: links and menu items to it go there${postsPageChosen.path ? ', and so does its old address' : ''}.`
+    : `A WordPress export doesn’t say which page listed the latest posts. If one of these did, choose it, and the list of posts at ${preview.collection.route} takes its place.`;
   // A page choice offered, the row is there whichever is chosen, so choosing never moves the choices under it.
   const offersPages = !blocked && (!!preview.frontPage || !!preview.starterPages?.length);
   // What the summary says of them (#5953).
@@ -2484,6 +2509,34 @@ export function PostImportReviewModal({
             </span>
           </div>
         ))}
+      </div>
+    ),
+    // Shown in a review that can't be imported too while a page is named, which may be why: the choice can be undone.
+    (!blocked || !!preview.postsPage?.chosen) && preview.content !== false && !!preview.postsPage?.pages.length && (
+      // An export doesn't say which page listed the old site's latest posts (#6127): the author names it, or none.
+      <div key="posts-page" className="post-import-choice" data-testid="post-import-posts-page">
+        <h4 className="post-import-choice-title" id={`post-import-posts-page-title-${preview.id}`}>
+          The old posts page
+        </h4>
+        <select
+          ref={postsPageRef}
+          className="select post-import-posts-page"
+          value={preview.postsPage.chosen ?? ''}
+          disabled={busy || reading}
+          onChange={(e) => void reread({ postsPage: e.target.value || null, from: 'postsPage' })}
+          aria-labelledby={`post-import-posts-page-title-${preview.id}`}
+          aria-describedby={`post-import-posts-page-note-${preview.id}`}
+        >
+          <option value="">None of these pages</option>
+          {preview.postsPage.pages.map((pg) => (
+            <option key={pg.id} value={pg.id}>
+              {pg.path ? `${pg.title} at ${pg.path}` : pg.title}
+            </option>
+          ))}
+        </select>
+        <p className="post-import-choice-note" id={`post-import-posts-page-note-${preview.id}`}>
+          {postsPageNote}
+        </p>
       </div>
     ),
     !blocked && menus.length > 0 && (

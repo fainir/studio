@@ -1020,6 +1020,67 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 6127: names the old posts page of an export, reading it again for that, and keeps focus on the choice', async () => {
+    const pages = [
+      { id: '2', title: 'About us', path: '/about/' },
+      { id: '23', title: 'Clay journal', path: '/journal/' },
+      { id: '24', title: 'Notes' }
+    ];
+    const journal = (id: string, chosen: string | null): PostImportPreview =>
+      preview([post('Kiln day')], {
+        id,
+        pages: [
+          { title: 'About us', from: 'About us', route: '/about/', draft: false, notes: [] },
+          ...(chosen ? [] : [{ title: 'Clay journal', from: 'Clay journal', route: '/journal/', draft: false, notes: [] }])
+        ],
+        postsPage: { pages, chosen }
+      });
+    await open(journal('r1', null), 'post-import-posts-page');
+    const select = page.getByRole('combobox', { name: 'The old posts page' });
+    expect(await select.inputValue()).toBe('');
+    expect(await select.locator('option').allTextContents()).toEqual([
+      'None of these pages',
+      'About us at /about/',
+      'Clay journal at /journal/',
+      'Notes'
+    ]);
+    expect(await page.getByTestId('post-import-posts-page').textContent()).toContain(
+      'A WordPress export doesn’t say which page listed the latest posts.'
+    );
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: journal('r2', '23') })}`);
+    // Chosen as a person chooses: the list has focus.
+    await select.focus();
+    await select.selectOption('23');
+    await expect.poll(() => select.inputValue()).toBe('23');
+    expect(await page.getByTestId('post-import-posts-page').textContent()).toContain(
+      '“Clay journal” isn’t imported as a page. The list of posts at /blog/ takes its place'
+    );
+    // Read again, the choice that was disabled has focus back.
+    await page.waitForFunction('document.activeElement?.closest("[data-testid=post-import-posts-page]") != null', undefined, {
+      timeout: 5000
+    });
+    // A read that fails leaves the choice as it was.
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: false, message: 'The export is gone.' })}`);
+    await select.selectOption('');
+    await expect.poll(() => select.inputValue()).toBe('23');
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: journal('r3', null) })}`);
+    await select.selectOption('');
+    await expect.poll(() => select.inputValue()).toBe('');
+    // A review that can't be imported still shows the page named, which may be why, so it can be let go of.
+    const blocked = { ...journal('r4', '23'), problems: ['Riverside has no posts or pages to import.'] };
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: blocked })}`);
+    await select.selectOption('23');
+    await expect.poll(() => select.inputValue()).toBe('23');
+    expect(await select.isEnabled()).toBe(true);
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', [], undefined, false, [], undefined, { postsPage: '23' }],
+      ['refresh', 'r2', 'w1', [], undefined, false, [], undefined, { postsPage: null }],
+      ['refresh', 'r2', 'w1', [], undefined, false, [], undefined, { postsPage: null }],
+      ['refresh', 'r3', 'w1', [], undefined, false, [], undefined, { postsPage: '23' }]
+    ]);
+    expect(errors).toEqual([]);
+  });
+
   it('issue 5311: offers Replace Home (/) while Home has sections, and keeps it through another choice read again', async () => {
     const welcome = (id: string, front: Partial<PostImportPreview['frontPage']> = {}, starterInto = false): PostImportPreview =>
       preview([], {

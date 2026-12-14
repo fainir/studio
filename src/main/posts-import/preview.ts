@@ -167,6 +167,15 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     ...(plan.source.readNote ? { readNote: plan.source.readNote } : {}),
     ...(plan.source.postTypes ? { postTypes: plan.source.postTypes.map(({ type, count, chosen }) => ({ type, count, chosen })) } : {}),
     ...(plan.chooseTypes && plan.problems.length === 1 ? { chooseTypes: true as const } : {}),
+    // The pages an export's author can name as the old posts page (#6127), and the one named.
+    ...(plan.source.postsPageOffer
+      ? {
+          postsPage: {
+            pages: plan.source.postsPageOffer.pages.map(({ id, title, oldPath }) => ({ id, title, ...(oldPath ? { path: oldPath } : {}) })),
+            chosen: plan.source.postsPageOffer.chosen ?? null
+          }
+        }
+      : {}),
     ...(plan.customFields
       ? {
           customFields: plan.customFields.offers.map(({ key, name, label, type, count, chosen, existing }) => ({

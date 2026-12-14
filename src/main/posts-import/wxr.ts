@@ -265,7 +265,9 @@ export async function readWordPress(
   progress?: ReportProgress,
   keeping?: SiteKeeping,
   /** The export is this member of ZIP file `file`, its pictures the ZIP file's uploads, all read in place (#3702). */
-  zip?: ZipExport
+  zip?: ZipExport,
+  /** The page the author named in the review as the one that listed the site's latest posts (#6127). */
+  chosenPostsPage?: string
 ): Promise<WordPressRead> {
   const label = basename(file);
   const read = async (lookup: PictureLookup, exported: () => Promise<ExportText>): Promise<WordPressRead> => {
@@ -291,6 +293,7 @@ export async function readWordPress(
       known,
       withPages,
       postTypes,
+      ...(chosenPostsPage ? { chosenPostsPage } : {}),
       consume: true,
       progress,
       readFrom: 'export'

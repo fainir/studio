@@ -3640,6 +3640,14 @@ export interface PostImportPreview {
    */
   starterPages?: Array<{ key: string; title: string; route: string; starter: string; into: boolean }>;
   /**
+   * The published pages of a WordPress export the author can name as the one that listed the old site's latest posts
+   * (#6127), which an export, unlike a database, doesn't say: each by its WordPress `id`, its `title` and its old `path`
+   * (none for one at a query address), and the one named (`chosen`, null for none). The page named is not imported:
+   * the collection's index takes its place, its menu links and links in the text go there, and its old address is
+   * sent there. The author chooses with refreshPostImport (PostImportChoices.postsPage).
+   */
+  postsPage?: { pages: Array<{ id: string; title: string; path?: string }>; chosen: string | null };
+  /**
    * The old site's settings the import can bring, when its source knows them (#3705): all of a database's, or the
    * tagline and language an export gives (#5966), each beside what the project has now. The author chooses with refreshPostImport.
    */
@@ -3822,6 +3830,11 @@ export interface PostImportChoices {
    * rest are updated. Only with `update`, and only those the review offers to update.
    */
   keepPosts?: string[];
+  /**
+   * The page of a WordPress export that listed the old site's latest posts (#6127), by an ID the review offers
+   * (PostImportPreview.postsPage), or null for none: a review read again without it keeps the one named before.
+   */
+  postsPage?: string | null;
 }
 
 /**

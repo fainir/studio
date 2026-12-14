@@ -476,6 +476,12 @@ export interface ParsedSource {
    * collection's index is that page here.
    */
   postsPage?: { id: string; oldPath?: string };
+  /**
+   * The published pages of a WordPress export read with its pages that its author may name as the one that listed the
+   * site's latest posts (#6127), which an export doesn't name: each by its ID, title and old address. `chosen`: the one
+   * named, which is `postsPage`, as a database's is.
+   */
+  postsPageOffer?: { pages: Array<{ id: string; title: string; oldPath?: string }>; chosen?: string };
   /** A WordPress site read from a database dump rather than an export (#3701). */
   dump?: true;
   /** The old site as its posts' IDs belong to it (its address with its installation's path), when the export says. */
@@ -553,7 +559,11 @@ export interface SourceSiteFiles {
 export type SourceMenuTarget =
   | { kind: 'post' | 'page'; postId: string; key?: string; why?: string }
   | { kind: 'term'; taxonomy: 'categories' | 'tags'; label: string; slug: string }
-  | { kind: 'index'; postType: string }
+  /**
+   * A post type's index here. `postsPage`: in the place of the old site's posts page (#4102, #6127), as its old address
+   * is, whichever post types are imported.
+   */
+  | { kind: 'index'; postType: string; postsPage?: true }
   | { kind: 'home' }
   | { kind: 'url'; url: string }
   | { kind: 'none' }

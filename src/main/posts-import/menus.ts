@@ -133,8 +133,9 @@ function menuLink(target: SourceMenu['items'][number]['target'], at: MenuLinks, 
         ? { link: { type: 'collection', target: at.collectionId, term: { taxonomy: target.taxonomy, id }, ...tab } }
         : { why: `its ${target.taxonomy === 'categories' ? 'category' : 'tag'} (${target.label}) comes with no imported post` };
     }
+    // The old posts page's place is the collection's index whatever is imported, as its old address goes there (#6127).
     case 'index':
-      return at.postTypes.has(target.postType)
+      return target.postsPage || at.postTypes.has(target.postType)
         ? { link: { type: 'collection', target: at.collectionId, ...tab } }
         : { why: `it lists the site’s “${target.postType}” items, which this import doesn’t bring` };
     case 'home':

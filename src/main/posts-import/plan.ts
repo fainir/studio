@@ -415,6 +415,11 @@ export interface PostImportPlan {
     siteKey?: string;
     dump?: true;
     postTypes?: ParsedSource['postTypes'];
+    /**
+     * The pages a WordPress export's review offers to name as the old posts page, and the one named (#6127): only while
+     * the collection has an index to take its place, or one is named.
+     */
+    postsPageOffer?: ParsedSource['postsPageOffer'];
     readNote?: string;
   };
   collection: { id: string; name: string; route: string; create: boolean };
@@ -1327,8 +1332,16 @@ export function planPostImport(
   const target = postImportTargetProblem(state, opts.collectionId ?? null);
   // An export of pages alone makes no collection, and needs none (#1847): only posts need one they can go into.
   const withPosts = source.posts.length > 0;
+  // Whether the collection has an index page on the website, which an old posts page's place is taken by (#6127).
+  const postsIndexed = existing ? Object.hasOwn(collectionIndexRoutes(state), collectionId) : withPosts && archived && route !== '/';
   const pagesIn = (source.pages ?? []).map((p) => titled(p, state.site.name));
   if (target && (withPosts || (!pagesIn.length && !settingsAlone))) problems.push(target);
+  // The page an export's author named as the old posts page is left out for the index: with none, it would be lost.
+  const namedPostsPage = source.postsPageOffer?.pages.find((p) => p.id === source.postsPageOffer?.chosen);
+  if (content && namedPostsPage && !postsIndexed)
+    problems.push(
+      `“${namedPostsPage.title}” is named as the old posts page, but ${name} has no index page on the website to take its place. Choose None of these pages for it.`
+    );
   if (!existing && !target && withPosts) {
     const holder =
       taken.get(lower(route))?.label ??
@@ -3096,6 +3109,8 @@ export function planPostImport(
       ...(source.siteKey ? { siteKey: source.siteKey } : {}),
       ...(source.dump ? { dump: true as const } : {}),
       ...(source.postTypes ? { postTypes: source.postTypes } : {}),
+      // Offered only while the collection has an index to take the page's place, or while one is named, to let go of.
+      ...(source.postsPageOffer && (source.postsPageOffer.chosen || postsIndexed) ? { postsPageOffer: source.postsPageOffer } : {}),
       ...(source.readNote ? { readNote: source.readNote } : {})
     },
     collection: { id: collectionId, name, route, create: !existing && withPosts },
