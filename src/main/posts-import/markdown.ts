@@ -12,6 +12,7 @@
 
 import { YAML11_SCHEMA, load as loadYaml } from 'js-yaml';
 import { parse as parseToml } from 'smol-toml';
+import { isCalendarDate } from '@shared/dates';
 import { acorn } from '../lazy-packages';
 
 /** A frontmatter value: text, true/false, or a list of words. */
@@ -455,9 +456,8 @@ function jsValue(node: JsNode, own: Set<string>): JsValue {
   if (day !== undefined) {
     // Only a day as posts write one, the same day to JavaScript: `new Date("2099-02-30")` is March 2nd, and
     // `new Date("2024-01-01oops")` no date at all. A Date can be changed by code, which a text can't.
-    const time = Date.parse(day);
-    if (/^\d{4}-\d{2}-\d{2}/.test(day) && !Number.isNaN(time) && new Date(time).toISOString().startsWith(day.slice(0, 10)))
-      return { kind: 'plain', value: day, date: true };
+    // The day is checked as written: in UTC a time near midnight falls on the day beside it (#5999).
+    if (isCalendarDate(day.slice(0, 10)) && !Number.isNaN(Date.parse(day))) return { kind: 'plain', value: day, date: true };
   }
   if (node.type === 'ArrayExpression') {
     const items = node.elements as (JsNode | null)[];
