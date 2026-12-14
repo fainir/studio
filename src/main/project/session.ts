@@ -167,6 +167,7 @@ import {
   ThemeUnavailableError
 } from './project-lock';
 import * as projectLocking from './session-lock';
+import { otherProjectIn } from './replaced-project';
 import * as canonicalConflicts from './session-conflicts';
 import type { ConvertOptions } from './session-conflicts';
 import * as canonicalWrites from './session-writes';
@@ -227,6 +228,8 @@ export type {
 export interface OpenOptions {
   /** Take the lock from the owner with this token (an unlock), or from any owner. */
   force?: boolean | string;
+  /** The project the folder must hold, by its ID (#6368): a different one there is refused, its name as `replacedBy`. */
+  projectId?: string;
   /**
    * Start the project's preview just before its generated files are published; stopped, and waited for, if it then
    * fails. `prepare` is told first, once anything a crash interrupted is recovered and before the documents are read,
@@ -854,6 +857,7 @@ export class ProjectSession extends EventEmitter {
   historyByteLimit = 512 * 1024 * 1024;
   private gcCountdown = 0;
   private heartbeat: NodeJS.Timeout | null = null;
+  /** The folder was found gone, or holding a different project (#6368): this session never writes or reads it again. */
   private folderGone = false;
   /** Run currently holding the writer lock. */
   /** `hashes`: the SHA-256 of each document's text as the run's markers last hashed it, by path. */
@@ -1017,6 +1021,9 @@ export class ProjectSession extends EventEmitter {
             now ? judgeLock(s.local('lock.json'), now, instanceId, false).owner : { host: 'another computer', token: NO_LOCK }
           );
         }
+        // A reopening of one project opens no other found in its folder (#6368), before anything is recovered or written.
+        const other = opts.projectId ? await otherProjectIn(dir, opts.projectId) : null;
+        if (other) throw Object.assign(new Error('A different project is in the folder.'), { replacedBy: other.name });
         await s.ensureLocalDirs();
         preparing();
         await s.openLocked(opts.preview, opts.shown, opts.sweepLater, opts.adoptTheme);
@@ -1363,6 +1370,9 @@ export class ProjectSession extends EventEmitter {
   }
   checkFolder(): Promise<boolean> {
     return projectLocking.checkFolder(this.host);
+  }
+  private noteReplaced(other: string, claimed?: boolean): Promise<void> {
+    return projectLocking.noteReplaced(this.host, other, claimed);
   }
   private startHeartbeat(): void {
     return projectLocking.startHeartbeat(this.host);
@@ -4329,6 +4339,7 @@ type SessionSees = {
   fileMentions: ProjectSession['fileMentions'];
   finishSave: ProjectSession['finishSave'];
   folderGone: ProjectSession['folderGone'];
+  noteReplaced: ProjectSession['noteReplaced'];
   gateAssets: ProjectSession['gateAssets'];
   gcCountdown: ProjectSession['gcCountdown'];
   generate: ProjectSession['generate'];
