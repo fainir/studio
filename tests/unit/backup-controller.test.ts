@@ -40,7 +40,9 @@ const env = vi.hoisted(() => ({
   userData: '',
   chosen: null as string | null,
   duringCopy: null as null | (() => Promise<void>),
-  copies: 0
+  copies: 0,
+  // What the final move of an unpacked project does instead of moving it, when set.
+  move: null as null | (() => Promise<void>)
 }));
 // The project's files copied as Duplicate project copies them, with a hook to change the project meanwhile.
 vi.mock('../../src/main/export', async (importOriginal) => {
@@ -55,7 +57,9 @@ vi.mock('../../src/main/export', async (importOriginal) => {
       env.duringCopy = null;
       await hook?.();
       return copied;
-    }
+    },
+    replaceEmptyFolder: async (...args: Parameters<typeof real.replaceEmptyFolder>) =>
+      env.move ? env.move() : real.replaceEmptyFolder(...args)
   };
 });
 vi.mock('electron', () => ({
@@ -89,6 +93,7 @@ beforeEach(() => {
   env.userData = temp('userdata');
   env.chosen = null;
   env.duringCopy = null;
+  env.move = null;
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
@@ -441,5 +446,61 @@ describe('automatic backups of the open project', () => {
     expect(await second.backUpNow(second.openingKey!)).toEqual({ ok: true });
     expect(readdirSync(folder)).toHaveLength(2);
     expect(readFileSync(join(folder, newer[0]!)).equals(bytes)).toBe(true);
+  });
+
+  it('keep the backups of a project away from its folder when a ZIP file unpacked there never lands (#6472)', async () => {
+    const project = await makeProject();
+    const first = controller();
+    expect((await first.trustAndOpen(project)).ok).toBe(true);
+    const opening = first.openingKey!;
+    await backupKnown(first);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await first.chooseBackupFolder(opening)).toEqual({ ok: true });
+    expect(await first.setBackupSchedule(opening, 1, 2)).toEqual({ ok: true });
+    expect(await first.backUpNow(opening)).toEqual({ ok: true });
+    const zip = join(temp('zip'), 'storefront.zip');
+    copyFileSync(join(folder, readdirSync(folder)[0]!), zip);
+    // Edited once more, so a backup is owed, and closed before it is made.
+    const edited = await first.apply(
+      { operations: [{ type: 'brief.update', description: 'The shop', notes: 'April 802' }] },
+      { label: 'Edit brief', opening }
+    );
+    expect(edited.ok).toBe(true);
+    expect(await first.flush()).toBe(true);
+    await first.close();
+    controllers.splice(controllers.indexOf(first), 1);
+    const file = join(env.userData, 'project-backups.json');
+    const kept = readFileSync(file, 'utf8');
+    expect(record().pending).toBe(true);
+
+    // The project set aside, and the ZIP file opened where it was: the disk fills as the copy moves into place.
+    renameSync(project, `${project}-aside`);
+    const second = controller();
+    env.chosen = dirname(project);
+    env.move = async () => {
+      throw Object.assign(new Error('ENOSPC: no space left on device, rename'), { code: 'ENOSPC' });
+    };
+    expect((await second.open(zip)).message).toMatch(/There is not enough space to unpack/);
+    expect(readdirSync(dirname(project))).toEqual(['storefront-aside']);
+    // Its record is as it was: schedule, backups made and the backup owed.
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(JSON.parse(kept));
+
+    // Called off just before the move: kept the same.
+    env.move = async () => {
+      second.cancelUnpacking();
+      throw Object.assign(new Error('Called off'), { name: 'AbortError' });
+    };
+    expect((await second.open(zip)).ok).toBe(false);
+    expect(readdirSync(dirname(project))).toEqual(['storefront-aside']);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(JSON.parse(kept));
+
+    // Put back, the project is backed up as before, the edit it owes included.
+    env.move = null;
+    renameSync(`${project}-aside`, project);
+    expect((await second.trustAndOpen(project)).ok).toBe(true);
+    const status = await backupKnown(second);
+    expect(status.automatic).toMatchObject({ folder, intervalHours: 1, keep: 2 });
+    expect(record().pending).toBe(true);
   });
 });

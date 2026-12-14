@@ -517,7 +517,7 @@ export class BackupRecordsUnreadable extends Error {
 }
 
 /** The records as read: those that can be used, and the others, kept as they are (never used, never lost). */
-interface Records {
+export interface Records {
   records: Record<string, BackupRecord>;
   others: Record<string, unknown>;
 }
@@ -622,7 +622,8 @@ export class BackupStore {
         // Counted in this app run whether or not it is written: what was read is kept as changed (no file read as none).
         this.cache ??= Promise.resolve(read);
       }
-      await this.write(read, after, next ? [] : [key]);
+      // Dropped only when a record is removed: a change that leaves none as there was none keeps one that can't be used.
+      await this.write(read, after, next || !was ? [] : [key]);
       if (opts.asked) take();
       return next;
     });
@@ -654,16 +655,45 @@ export class BackupStore {
   /**
    * Remove the record of every project kept for the project folder `dir`, whatever its ID (a folder just made there holds
    * none of them), and write the records if there was one. Taken only once written, so a removal that failed changes nothing.
+   * Returns what was removed, for `restore` to put back should no project land in the folder after all (#6472).
    */
-  async forgetFolder(dir: string): Promise<void> {
+  async forgetFolder(dir: string): Promise<Records> {
     const run = this.writes.then(async () => {
       const read = await this.load();
       const all = read.records;
       const gone = [...Object.keys(all), ...Object.keys(read.others)].filter((k) => backupKeyFolder(k) === dir);
-      if (!gone.length) return;
+      const removed: Records = { records: {}, others: {} };
+      if (!gone.length) return removed;
+      for (const k of gone) {
+        if (all[k]) removed.records[k] = all[k];
+        else removed.others[k] = read.others[k];
+      }
       const after = Object.fromEntries(Object.entries(all).filter(([k]) => !gone.includes(k)));
       await this.write(read, after, gone);
       for (const k of gone) delete all[k];
+      return removed;
+    });
+    this.writes = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * Put back what `forgetFolder` removed (#6472), each only where nothing has been kept as its key since, and write the
+   * records. Taken before the write, as what a backup records is, so one the disk refuses now is written with the next change.
+   */
+  async restore(removed: Records): Promise<void> {
+    const run = this.writes.then(async () => {
+      const read = await this.load();
+      const all = read.records;
+      const free = (k: string) => !all[k] && !(k in read.others);
+      const records = Object.entries(removed.records).filter(([k]) => free(k));
+      const others = Object.entries(removed.others).filter(([k]) => free(k));
+      if (!records.length && !others.length) return;
+      for (const [k, r] of records) all[k] = r;
+      for (const [k, r] of others) read.others[k] = r;
+      for (const [k] of [...records, ...others]) this.unwritten.add(k);
+      this.cache ??= Promise.resolve(read);
+      await this.write(read, { ...all });
     });
     this.writes = run.catch(() => undefined);
     return run;

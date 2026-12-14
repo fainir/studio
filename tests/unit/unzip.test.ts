@@ -618,6 +618,62 @@ describe('unpacking a project into a new folder', () => {
     expect(readdirSync(parent)).toEqual([]);
   });
 
+  it('undoes what was done for a claimed folder the project never lands in, and only that (#6472)', async () => {
+    const zip = zipFile([{ name: 'cafe/siteorigin.project.json', data: '{}' }]);
+    const parent = temp();
+    const undone: string[] = [];
+    // Undone in full before the unpacking ends, and only once the private folder (and the space it took) is gone.
+    const prepare = async (dir: string) => async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      expect(readdirSync(parent).filter((n) => n.startsWith('.siteorigin-open-'))).toEqual([]);
+      undone.push(dir);
+    };
+    // The move fails: a full disk.
+    const rename = fsp.rename.bind(fsp);
+    const full = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to) === join(parent, 'cafe')) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+      return rename(from, to);
+    });
+    await expect(unpackProject(zip, await project(zip), parent, 'cafe', { beforePublish: prepare })).rejects.toMatchObject({
+      code: 'ENOSPC'
+    });
+    full.mockRestore();
+    expect(undone).toEqual([join(parent, 'cafe')]);
+    expect(readdirSync(parent)).toEqual([]);
+    // Called off once claimed.
+    undone.length = 0;
+    const abort = new AbortController();
+    const off = unpackProject(zip, await project(zip), parent, 'cafe', {
+      signal: abort.signal,
+      beforePublish: async (dir) => {
+        abort.abort();
+        return prepare(dir);
+      }
+    });
+    await expect(off).rejects.toMatchObject({ name: 'AbortError' });
+    expect(undone).toEqual([join(parent, 'cafe')]);
+    // Someone else's files in the first folder claimed: undone there, kept where the project lands.
+    undone.length = 0;
+    let claims = 0;
+    const dest = await unpackProject(zip, await project(zip), parent, 'cafe', {
+      beforePublish: async (dir) => {
+        if (claims++ === 0) writeFileSync(join(dir, 'theirs.txt'), 'mine');
+        return prepare(dir);
+      }
+    });
+    expect(dest).toBe(join(parent, 'cafe-2'));
+    expect(undone).toEqual([join(parent, 'cafe')]);
+    // An undo that fails leaves the unpacking's own error to say what happened.
+    const failing = vi.spyOn(fsp, 'rename').mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+    const refused = unpackProject(zip, await project(zip), temp(), 'cafe', {
+      beforePublish: async () => async () => {
+        throw new Error('undo failed');
+      }
+    });
+    await expect(refused).rejects.toMatchObject({ code: 'EACCES' });
+    failing.mockRestore();
+  });
+
   it('gives a project named like a Windows device a folder Windows can use', async () => {
     const zip = zipFile([{ name: 'siteorigin.project.json', data: '{}' }]);
     const parent = temp();
