@@ -1,5 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowLeft, ArrowRight, Copy, Plus, X } from 'lucide-react';
 import type { StyleValue } from '@shared/types';
 import {
@@ -10,6 +10,7 @@ import {
   switchTrackMode,
   trackListError,
   trackListKind,
+  trackShares,
   trackText,
   writeTrackList,
   type GridTrack,
@@ -45,6 +46,8 @@ export function GridTracksControl({
   value,
   under,
   fallback,
+  measuredShares,
+  sizeWords,
   options,
   clears,
   describedBy,
@@ -57,6 +60,11 @@ export function GridTracksControl({
   under: StyleValue | undefined;
   /** The tracks in effect where nothing is set here or shows through: Columns' equal columns, for Column sizes. */
   fallback?: { text: string; from: string };
+  /** The columns' widths as the page lays them out at this size, where it does: the chips are drawn in proportion to
+   *  them, so a length beside an fr share reads as wide as it is. */
+  measuredShares?: number[];
+  /** The screens the edited size is, in words ("phones"), for what a change sets; none for All sizes. */
+  sizeWords?: string;
   options?: Array<{ value: string; label: string }>;
   /**
    * Taking every track away (or Row heights and Extra column widths back to auto) removes the rule, since nothing
@@ -247,10 +255,22 @@ export function GridTracksControl({
       : list.autoFit
         ? `As many ${many} as fit`
         : list.tracks.length
-          ? `${list.tracks.length} ${list.tracks.length === 1 ? one : many}`
+          ? // Row heights and Extra column widths repeat over every row or column they reach: never a count of rows.
+            kind === 'auto'
+            ? list.tracks.length === 1
+              ? `Every ${propId === 'gridAutoRows' ? 'row' : 'column'}`
+              : `${list.tracks.length} ${many}, repeating`
+            : `${list.tracks.length} ${list.tracks.length === 1 ? one : many}`
           : `No ${many}`;
   const inherited = here === undefined && (under !== undefined || fromFallback);
   const blockedAdd = addBlocked(list);
+  // Columns drawn in proportion, as wide as their share of the grid (#5940), while they fit side by side.
+  const shares =
+    kind === 'columns' && list && !list.autoFit && list.tracks.length > 1 && list.tracks.length <= 6
+      ? measuredShares?.length === list.tracks.length
+        ? measuredShares
+        : trackShares(list)
+      : null;
   return (
     <div className="style-tracks" ref={root} role="group" aria-label={label} aria-describedby={describedBy}>
       <div className="style-tracks-head">
@@ -307,7 +327,8 @@ export function GridTracksControl({
       </div>
       {inherited && (
         <p className="style-custom-hint">
-          {fromFallback ? `Showing ${fallback!.from}.` : `Showing the ${many} from elsewhere.`} A change here saves {many} of its own.
+          {fromFallback ? `${capital(fallback!.from)}.` : `Showing the ${many} from elsewhere.`}{' '}
+          {sizeWords ? `A change here sets ${many} for ${sizeWords}.` : `A change here saves ${many} of its own.`}
         </p>
       )}
       {site && !asText ? (
@@ -331,14 +352,18 @@ export function GridTracksControl({
         />
       ) : (
         list.tracks.length > 0 && (
-          <ol className={`style-tracks-list${inherited ? ' is-inherited' : ''}`} aria-label={capital(many)}>
+          <ol
+            // Drawn quieter whenever nothing here sets them: shown through from elsewhere, or auto where nothing does.
+            className={`style-tracks-list${here === undefined ? ' is-inherited' : ''}${shares ? ' is-proportional' : ''}`}
+            aria-label={capital(many)}
+          >
             {list.autoFit && (
               <li className="style-tracks-fit-mark" aria-hidden="true">
                 auto-fit
               </li>
             )}
             {list.tracks.map((t, i) => (
-              <li key={i}>
+              <li key={i} style={shares ? { flexGrow: shares[i] } : undefined}>
                 <button
                   type="button"
                   className="style-track"
@@ -358,38 +383,12 @@ export function GridTracksControl({
           </ol>
         )
       )}
-      {kind === 'columns' && (!textMode || custom) && (
-        <div className="style-tracks-fit">
-          <Tooltip label="Auto-fit" state={fitBlocked ?? 'Repeats the column as many times as fit, wrapping the rest'}>
-            <button
-              type="button"
-              role="switch"
-              className="switch"
-              aria-checked={!!list?.autoFit}
-              aria-disabled={!!fitBlocked || undefined}
-              aria-labelledby={`${id}-fit`}
-              aria-describedby={fitBlocked ? `${id}-fit-why` : undefined}
-              onClick={toggleFit}
-            />
-          </Tooltip>
-          <span id={`${id}-fit`}>Auto-fit</span>
-          {fitBlocked && (
-            <span id={`${id}-fit-why`} className="sr-only">
-              {fitBlocked}
-            </span>
-          )}
-        </div>
-      )}
-      {problem && (
-        <div className="field-error style-custom-error" role="alert">
-          {problem} <span className="field-saved">Not saved.</span>
-        </div>
-      )}
       {open !== null && list && list.tracks[open] && (
         <TrackPopover
           key={open}
           anchor={() => root.current?.querySelector<HTMLElement>(`[data-track="${open}"]`) ?? root.current}
           title={`${capital(one)} ${open + 1}`}
+          rows={kind !== 'columns' && !propId.includes('Column')}
           track={list.tracks[open]}
           index={open}
           total={list.tracks.length}
@@ -419,6 +418,33 @@ export function GridTracksControl({
             if (refocus) focus(`[data-track="${at}"]`);
           }}
         />
+      )}
+      {kind === 'columns' && (!textMode || custom) && (
+        <div className="style-tracks-fit">
+          <Tooltip label="Auto-fit" state={fitBlocked ?? 'Repeats the column as many times as fit, wrapping the rest'}>
+            <button
+              type="button"
+              role="switch"
+              className="switch"
+              aria-checked={!!list?.autoFit}
+              aria-disabled={!!fitBlocked || undefined}
+              aria-labelledby={`${id}-fit`}
+              aria-describedby={fitBlocked ? `${id}-fit-why` : undefined}
+              onClick={toggleFit}
+            />
+          </Tooltip>
+          <span id={`${id}-fit`}>Auto-fit</span>
+          {fitBlocked && (
+            <span id={`${id}-fit-why`} className="sr-only">
+              {fitBlocked}
+            </span>
+          )}
+        </div>
+      )}
+      {problem && (
+        <div className="field-error style-custom-error" role="alert">
+          {problem} <span className="field-saved">Not saved.</span>
+        </div>
       )}
     </div>
   );
@@ -478,12 +504,13 @@ function TracksText({
 }
 
 /**
- * One track's sizes, over its button: non-modal, it closes on Escape (focus back to the track), a press outside, or
+ * One track's sizes, under the tracks: non-modal, it closes on Escape (focus back to the track), a press outside, or
  * Tab past either end. Default is one size; Min/Max a minmax() pair. The arrow keys step a size in its own unit.
  */
 function TrackPopover({
   anchor,
   title,
+  rows,
   track,
   index,
   total,
@@ -502,6 +529,8 @@ function TrackPopover({
   /** The track's button, looked up as it is needed: a track just added is drawn after the popover first is. */
   anchor: () => HTMLElement | null;
   title: string;
+  /** Sizing rows: Min and Max are heights. */
+  rows: boolean;
   track: GridTrack;
   index: number;
   total: number;
@@ -524,7 +553,6 @@ function TrackPopover({
   const titleId = useId();
   const close = useRef(onClose);
   close.current = onClose;
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const [modeProblem, setModeProblem] = useState<string | null>(null);
 
   // Global shortcuts stand aside while it is open, as for a menu.
@@ -535,28 +563,14 @@ function TrackPopover({
     };
   }, []);
 
-  // Under the track, flipped above when the window has no room below, kept 8px inside it.
-  useLayoutEffect(() => {
-    const place = () => {
-      const el = box.current;
-      if (!el) return;
-      const from = anchor();
-      if (!from?.isConnected) return close.current(false);
-      const a = from.getBoundingClientRect();
-      const h = el.offsetHeight;
-      const w = el.offsetWidth;
-      const below = a.bottom + 6;
-      const top = below + h <= innerHeight - 8 ? below : Math.max(8, a.top - 6 - h);
-      const left = Math.max(8, Math.min(a.left, innerWidth - 8 - w));
-      setAt((p) => (p && p.left === left && p.top === top ? p : { left, top }));
-    };
-    place();
-    window.addEventListener('scroll', place, true);
-    window.addEventListener('resize', place);
-    return () => {
-      window.removeEventListener('scroll', place, true);
-      window.removeEventListener('resize', place);
-    };
+  // In the panel's flow under the tracks, so nothing it edits is covered (#5940): scrolled into view as it opens, with
+  // focus on its first field, and closed if its track goes.
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ block: 'nearest' });
+    box.current?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!anchor()?.isConnected) close.current(false);
   });
 
   /**
@@ -573,10 +587,18 @@ function TrackPopover({
     close.current(false);
   };
   useEffect(() => {
+    // It closes once the press outside is over, not as it starts: in the panel's flow, closing moves what is under it
+    // up, and a press that began on Row heights or Auto-fit must still end there.
     const down = (e: PointerEvent) => {
       const t = e.target as Node;
       if (box.current?.contains(t) || anchor()?.contains(t)) return;
-      leave.current();
+      const up = () => {
+        window.removeEventListener('pointerup', up, true);
+        window.removeEventListener('pointercancel', up, true);
+        leave.current();
+      };
+      window.addEventListener('pointerup', up, true);
+      window.addEventListener('pointercancel', up, true);
     };
     // Focus let go to the page (a field that committed on Enter, or put its saved size back): Escape still closes it.
     const escape = (e: globalThis.KeyboardEvent) => {
@@ -603,12 +625,6 @@ function TrackPopover({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Focus moves in once it is placed.
-  const placed = !!at;
-  useEffect(() => {
-    if (placed) box.current?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
-  }, [placed]);
-
   const setMode = (to: GridTrack['kind']) => {
     if (to === track.kind) return;
     setModeProblem(onChange(switchTrackMode(track, to, autoFit)));
@@ -629,14 +645,14 @@ function TrackPopover({
     );
   };
 
-  return createPortal(
+  return (
     <div
       ref={box}
       className="style-track-pop"
       role="dialog"
       aria-labelledby={titleId}
       tabIndex={-1}
-      style={at ? { left: at.left, top: at.top } : { visibility: 'hidden', left: 0, top: 0 }}
+      data-track-editor
       onKeyDown={(e) => {
         if (e.key === 'Tab') {
           // Tabbing past either end leaves the popover for its track, so the place in the panel is kept.
@@ -675,7 +691,11 @@ function TrackPopover({
           onChange={setMode}
           options={[
             { value: 'size', label: 'Default', tip: 'One size' },
-            { value: 'minmax', label: 'Min/Max', tip: 'Never narrower than Min, never wider than Max' }
+            {
+              value: 'minmax',
+              label: 'Min/Max',
+              tip: rows ? 'Never shorter than Min, never taller than Max' : 'Never narrower than Min, never wider than Max'
+            }
           ]}
         />
       </div>
@@ -738,8 +758,7 @@ function TrackPopover({
           </button>
         </Tooltip>
       </div>
-    </div>,
-    document.body
+    </div>
   );
 }
 

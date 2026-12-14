@@ -439,6 +439,16 @@ export const STYLE_PROPS: StylePropDef[] = [
   { id: 'rowGap', label: 'Row gap', group: 'layout', kind: 'length', tokenGroup: 'space', placeholder: '24px', advanced: true },
   { id: 'columnGap', label: 'Column gap', group: 'layout', kind: 'length', tokenGroup: 'space', placeholder: '24px', advanced: true },
   {
+    id: 'gridArea',
+    label: 'Grid area',
+    group: 'layout',
+    kind: 'area',
+    advanced: true,
+    placeholder: 'main',
+    description:
+      'The named area of its grid this fills, wherever it comes in the page; Auto places it by its order again. Reading and keyboard order do not change. Column start, Column span and Row span set alongside it still move its edges. Applies from tablet up unless a phone value is set.'
+  },
+  {
     id: 'columnStart',
     label: 'Column start',
     group: 'layout',
@@ -468,16 +478,6 @@ export const STYLE_PROPS: StylePropDef[] = [
     advanced: true,
     description: 'Rows this takes up inside a grid, for a tall featured card. Applies from tablet up unless a phone value is set.',
     options: Array.from({ length: MAX_ROW_SPAN }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))
-  },
-  {
-    id: 'gridArea',
-    label: 'Grid area',
-    group: 'layout',
-    kind: 'area',
-    advanced: true,
-    placeholder: 'main',
-    description:
-      'The named area of its grid this fills, wherever it comes in the page; Auto places it by its order again. Reading and keyboard order do not change. Column start, Column span and Row span set alongside it still move its edges. Applies from tablet up unless a phone value is set.'
   },
   {
     id: 'alignSelf',
@@ -1468,7 +1468,7 @@ export function styleSetFor(node: { kind: string; rich?: boolean }): string[] | 
     ...clip
   ];
   // How an item sits inside a grid or stack parent.
-  const child = ['columnStart', 'columnSpan', 'rowSpan', 'gridArea', 'alignSelf', 'flexGrow', 'flexShrink', 'order'];
+  const child = ['gridArea', 'columnStart', 'columnSpan', 'rowSpan', 'alignSelf', 'flexGrow', 'flexShrink', 'order'];
   const placed = ['position', ...INSET_SIDES, 'zIndex', 'float', 'clear'];
   const motion = [
     'translateX',

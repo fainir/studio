@@ -91,7 +91,7 @@ import { FooterNewsletterSection } from './footer-newsletter';
 import { contentMode } from '../../lib/content-mode';
 import { usePanelHidden } from '../../lib/hideable';
 import { contentModeOn } from '@shared/content-mode';
-import { gridAreasAround, isGridChild, isOrderedChild } from '../../lib/grid-child';
+import { gridAreasAround, gridAround, isGridChild, isOrderedChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
 import {
   type ListItemNote,
@@ -1449,6 +1449,7 @@ export function InstanceInspector({
             allowed={placementStyleControls(def, 'root', codeStyled) ?? undefined}
             gridChild={isGridChild(state, selection, scope)}
             gridAreas={gridAreasAround(state, selection, scope)}
+            gridParent={gridAround(state, selection)}
             orderedChild={isOrderedChild(state, selection, scope)}
             measured
             grouped={partInInteractionGroup(def, 'root', inGroupAt(state, owner, node.id))}
@@ -1521,6 +1522,7 @@ export function InstanceInspector({
             // A part inside the code sits in markup no tree describes: only the whole component can be told apart.
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
             gridAreas={styledPart === 'root' ? gridAreasAround(state, selection, scope) : undefined}
+            gridParent={styledPart === 'root' ? gridAround(state, selection) : undefined}
             orderedChild={styledPart === 'root' && isOrderedChild(state, selection, scope)}
             measured={styledPart === 'root'}
             // A code component's stylesheet is its code: what it gives the placement's box is measured on the page.

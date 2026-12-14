@@ -18,17 +18,17 @@ import type {
 } from '@shared/types';
 import { CONTAINER_SCOPES, isBinding, isContainerScope } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
-import { cascadeStyles, styleWinnerInRange, type StyleLayer, type StylePropDef } from '@shared/styles';
+import { cascadeStyles, styleWinnerInRange, wideOnlyStyle, type StyleLayer, type StylePropDef } from '@shared/styles';
 import { designLayers, startingVariants } from '@shared/variants';
 import { itemStylesOf } from '@shared/item-styles';
 import { findParent } from '@engine/tree';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { isCardLink, isCarouselTrack } from '@engine/card-links';
-import { treeFor } from '@shared/model';
+import { refLabel, treeFor } from '@shared/model';
 import { gridAreaNames } from '@shared/grid-areas';
 
 /** The styles that place an item in its parent grid. */
-export const GRID_CHILD_PROPS: readonly string[] = ['columnStart', 'columnSpan', 'rowSpan', 'gridArea'];
+export const GRID_CHILD_PROPS: readonly string[] = ['gridArea', 'columnStart', 'columnSpan', 'rowSpan'];
 
 /** The layouts whose items `order` moves: a grid, and a vertical or horizontal stack. */
 const ORDERED_LAYOUTS: readonly string[] = ['grid', 'stack', 'row'];
@@ -319,7 +319,10 @@ export function gridAreasAround(state: ProjectState, ref: ElementRef, scope: Sty
       const own =
         range && (styleWinnerInRange(layers, size, range, 'containerType')?.value ?? styles[size]?.containerType) !== 'inline-size';
       const read = (prop: string) => (own ? styleWinnerInRange(layers, size, range, prop)?.value : undefined) ?? styles[size]?.[prop];
-      if (read('layout') === 'grid') for (const name of gridAreaNames(read('gridTemplateAreas'))) names.add(name);
+      // Areas for all sizes are kept off phones by the stylesheet: a phone has only areas of its own to offer.
+      const areas = read('gridTemplateAreas');
+      const keptOff = size === 'phone' && !own && areas === styles.base?.gridTemplateAreas && wideOnlyStyle('gridTemplateAreas', areas);
+      if (read('layout') === 'grid' && !keptOff) for (const name of gridAreaNames(areas)) names.add(name);
     }
     return false;
   });
@@ -327,6 +330,98 @@ export function gridAreasAround(state: ProjectState, ref: ElementRef, scope: Sty
 }
 
 const SIZES = SCREEN_SIZES;
+
+/** What a grid's diagram draws at one screen size: its column and row sizes, its column count and its named areas. */
+export interface GridShape {
+  layout: unknown;
+  columns: unknown;
+  gridTemplate: unknown;
+  gridTemplateRows: unknown;
+  gridAutoRows: unknown;
+  gridTemplateAreas: unknown;
+}
+
+/** The grid an item sits directly in, as its placement diagram draws it (#5940). */
+export interface GridAround {
+  /** The grid's name, as Layers gives it. */
+  name: string;
+  /** The grid itself, where it is an element of the same tree as the item, so the item's Inspector can select it. */
+  ref: ElementRef | null;
+  /** Its styles at each screen size, cascaded. */
+  sizes: Partial<Record<ScreenSize, GridShape>>;
+  /** At each size, the grid's other items placed in each named area, by name: so placing one says who is there. */
+  occupants: Partial<Record<ScreenSize, Record<string, string[]>>>;
+}
+
+/**
+ * The grid around the element `ref` styles, at every screen size, for the diagram at the head of a grid item's
+ * placement: null where its parent is not a grid at any size, or cannot be told.
+ */
+export function gridAround(state: ProjectState, ref: ElementRef, look?: EditedLook): GridAround | null {
+  const at = styledNode(state, ref, look);
+  if (!at) return null;
+  let found: GridAround | null = null;
+  someParentBox(at.walk, at.frame, at.node.id, (layers, frame, node) => {
+    const styles = cascadeStyles(layers);
+    const sizes: Partial<Record<ScreenSize, GridShape>> = {};
+    for (const size of SIZES) {
+      const s = styles[size] ?? {};
+      // A value for all sizes that the stylesheet keeps off phones (uneven columns, areas) is not the phone's.
+      const read = (prop: string) =>
+        size === 'phone' && s[prop] === styles.base?.[prop] && wideOnlyStyle(prop, s[prop]) ? undefined : s[prop];
+      sizes[size] = {
+        layout: s.layout,
+        columns: s.columns,
+        gridTemplate: read('gridTemplate'),
+        gridTemplateRows: s.gridTemplateRows,
+        gridAutoRows: s.gridAutoRows,
+        gridTemplateAreas: read('gridTemplateAreas')
+      };
+    }
+    // Not a grid: a slot shown in more than one place goes on to the next.
+    if (!SIZES.some((z) => sizes[z]?.layout === 'grid')) return false;
+    // Selectable from the item where it is in the same tree, not a design's box seen through a placement.
+    const own = frame.tree === at.frame.tree && node.kind === 'element';
+    const parentRef: ElementRef | null = own ? { owner: ref.owner, instancePath: ref.instancePath, nodeId: node.id } : null;
+    const named = node.kind === 'element' && typeof node.name === 'string' && node.name.trim() ? node.name.trim() : null;
+    let name = named ?? 'Grid';
+    if (!named && parentRef) {
+      try {
+        name = refLabel(state, parentRef);
+      } catch {
+        name = 'Grid';
+      }
+    }
+    // The grid's other items in the same tree placed by name, as Layers names them.
+    const occupants: Partial<Record<ScreenSize, Record<string, string[]>>> = {};
+    if (own && node.kind === 'element') {
+      for (const id of node.children) {
+        const child = frame.tree.nodes[id];
+        // Any styled box (text, an image, an element), not a repeat or slot, which render none of their own, nor a placed
+        // component, whose placement rules a design reads.
+        if (!child || id === at.node.id || child.kind === 'repeat' || child.kind === 'slot' || child.kind === 'instance') continue;
+        const childStyles = cascadeStyles(boxLayers(at.walk, frame, child));
+        let label = 'Another element';
+        try {
+          label = refLabel(state, { owner: ref.owner, instancePath: ref.instancePath, nodeId: id });
+        } catch {
+          // Unnamed: the generic name stands.
+        }
+        for (const size of SIZES) {
+          const v = childStyles[size]?.gridArea;
+          // An area for all sizes is kept off phones, as the grid's own areas are.
+          const kept = size === 'phone' && v === childStyles.base?.gridArea && wideOnlyStyle('gridArea', v);
+          if (typeof v !== 'string' || v.trim() === 'auto' || kept) continue;
+          const at_ = (occupants[size] ??= {});
+          (at_[v.trim()] ??= []).push(label);
+        }
+      }
+    }
+    found = { name, ref: parentRef, sizes, occupants };
+    return true;
+  });
+  return found;
+}
 
 /** Whether the element `ref` styles is a direct item of a grid, so its column and row placement does something. */
 export function isGridChild(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): boolean {

@@ -36,7 +36,7 @@ import { layoutItems } from '../LayoutItems';
 import { Tooltip } from '../../components/Tooltip';
 import { openSection, type MenuItem } from '../../components/ui';
 import { whereName } from '../StyleProvenance';
-import { isGridChild, isOrderedChild, designGridRef, gridAreasAround } from '../../lib/grid-child';
+import { isGridChild, isOrderedChild, designGridRef, gridAreasAround, gridAround } from '../../lib/grid-child';
 import { StyleControls } from '../StyleControls';
 import { ConditionControls } from '../ConditionControls';
 import {
@@ -188,6 +188,7 @@ export function DefinitionNodeInspector({
   const childRef = designGridRef(selection, owner, node.id, studio || !!look);
   const gridChild = isGridChild(state, childRef, scope, look ?? undefined);
   const gridAreas = gridChild ? gridAreasAround(state, childRef, scope, look ?? undefined) : undefined;
+  const gridParent = gridChild ? gridAround(state, childRef, look ?? undefined) : undefined;
   const orderedChild = isOrderedChild(state, childRef, scope, look ?? undefined);
   const lookInherited = lookLayers ? cascadeStyles(lookLayers.filter((l) => l.styles !== lookOption!.styles?.[node.id])) : undefined;
   // The look's preview renders only while the Inspector is on screen: a hidden one would prepare it again on every change.
@@ -573,6 +574,7 @@ export function DefinitionNodeInspector({
                 }
                 gridChild={gridChild}
                 gridAreas={gridAreas}
+                gridParent={gridParent}
                 orderedChild={orderedChild}
                 grouped={inGroupAt(state, owner, node.id)}
                 properties={followable}
@@ -648,6 +650,7 @@ export function DefinitionNodeInspector({
               allowed={(placedDef && partStyleControls(placedDef, 'root')) ?? styleSetFor(node)}
               gridChild={gridChild}
               gridAreas={gridAreas}
+              gridParent={gridParent}
               orderedChild={orderedChild}
               grouped={inGroupAt(state, owner, node.id)}
               layers={
@@ -706,6 +709,7 @@ export function DefinitionNodeInspector({
               ownStates={ownStatesOf(node)}
               gridChild={gridChild}
               gridAreas={gridAreas}
+              gridParent={gridParent}
               orderedChild={orderedChild}
               grouped={inGroupAt(state, owner, node.id)}
               image={defImage}

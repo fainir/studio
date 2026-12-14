@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { Plus, X } from 'lucide-react';
+import { flushSync } from 'react-dom';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ChevronRight, Plus, X } from 'lucide-react';
 import type { StyleValue } from '@shared/types';
 import {
   MAX_AREA_TRACKS,
@@ -10,6 +11,8 @@ import {
   type GridAreaRect
 } from '@shared/grid-areas';
 import { Tooltip } from '../components/Tooltip';
+import { GridDiagram, areaPlace, diagramRows } from './GridDiagram';
+import { gridHintHandlers } from '../lib/grid-hint';
 
 const EDGES = [
   ['columnStart', 'Column start'],
@@ -18,22 +21,28 @@ const EDGES = [
   ['rowEnd', 'Row end']
 ] as const;
 type Edge = (typeof EDGES)[number][0];
+/** Each edge's opposite along its axis. */
+const PAIR: Record<Edge, Edge> = { columnStart: 'columnEnd', columnEnd: 'columnStart', rowStart: 'rowEnd', rowEnd: 'rowStart' };
+const AXES = [
+  ['column', 'Columns'],
+  ['row', 'Rows']
+] as const;
 
-/** Where an area sits, in words: "Column 1 to 2, row 1". */
-function areaCells(r: GridAreaRect): string {
-  const span = (a: number, b: number) => (a === b ? `${a}` : `${a} to ${b}`);
-  return `${r.columnStart === r.columnEnd ? 'Column' : 'Columns'} ${span(r.columnStart, r.columnEnd)}, ${r.rowStart === r.rowEnd ? 'row' : 'rows'} ${span(r.rowStart, r.rowEnd)}`;
-}
+const areaCells = areaPlace;
 
 /** A name no area has yet: area-1, area-2… */
 function freshName(rects: GridAreaRect[]): string {
   for (let n = rects.length + 1; ; n++) if (!rects.some((r) => r.name === `area-${n}`)) return `area-${n}`;
 }
 
-/** The first cell no area covers, reading across then down, as a one-cell area; null when every cell is taken. */
-function freeCell(rects: GridAreaRect[], name: string): GridAreaRect | null {
+/**
+ * The first cell no area covers, reading across the grid's `width` columns then down (a full grid gets a new row, not
+ * a new column), as a one-cell area; null when every cell is taken.
+ */
+function freeCell(rects: GridAreaRect[], name: string, width = MAX_AREA_TRACKS): GridAreaRect | null {
+  const across = Math.min(MAX_AREA_TRACKS, Math.max(width, ...rects.map((r) => r.columnEnd)));
   for (let row = 1; row <= MAX_AREA_TRACKS; row++)
-    for (let column = 1; column <= MAX_AREA_TRACKS; column++) {
+    for (let column = 1; column <= across; column++) {
       const cell = { name, columnStart: column, columnEnd: column, rowStart: row, rowEnd: row };
       if (!gridAreaRectError(cell, rects)) return cell;
     }
@@ -51,6 +60,11 @@ export function GridAreasControl({
   value,
   under,
   clears,
+  columns,
+  rows,
+  rowSizes,
+  hint,
+  emptyNote,
   describedBy,
   onSet
 }: {
@@ -60,6 +74,16 @@ export function GridAreasControl({
   under: StyleValue | undefined;
   /** Removing the last area removes the rule; otherwise it writes `none`, so no areas from elsewhere come back. */
   clears: boolean;
+  /** The grid's columns at the same size, each as its share of the width, so the map draws them in proportion. */
+  columns?: number[];
+  /** The grid's row sizes at the same size (Row sizes), for how many rows the map draws. */
+  rows?: StyleValue;
+  /** The rows' heights as the page lays them out, where it measures them. */
+  rowSizes?: number[];
+  /** The map is the page's layout at the previewed size: pointing at an area outlines it on the canvas. */
+  hint?: boolean;
+  /** On a phone: why there are none here, when All sizes' areas do not reach phones. */
+  emptyNote?: string;
   describedBy?: string;
   onSet: (v: StyleValue | null) => unknown;
 }) {
@@ -104,8 +128,24 @@ export function GridAreasControl({
   keys.current.length = rects.length;
 
   const [open, setOpen] = useState<number | null>(null);
+  /** The control that opened the editor (the area in the map, or its row), for focus to go back to as it closes. */
+  const opener = useRef<HTMLElement | null>(null);
+  const toggle = (key: number, from: HTMLElement) => {
+    opener.current = from;
+    setOpen(open === key ? null : key);
+  };
+  const hints = useMemo(() => gridHintHandlers('self'), []);
+  useEffect(() => hints.clear, [hints]);
   const root = useRef<HTMLDivElement>(null);
   const focus = (selector: string) => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(selector)?.focus());
+  /** Closes the open editor, focus going back to the control it was opened from while that is there, else its row. */
+  const close = (key: number) => {
+    setOpen(null);
+    const from = opener.current;
+    opener.current = null;
+    if (from?.isConnected) requestAnimationFrame(() => from.focus());
+    else focus(`[data-area="${key}"] [data-area-open]`);
+  };
   const id = useId();
 
   const save = (next: GridAreaRect[]) => {
@@ -134,10 +174,15 @@ export function GridAreasControl({
     return true;
   };
 
-  const add = () => {
+  const width = columns?.length || undefined;
+  /** Adds an area at a cell (one pressed in the map), or at the first free one. */
+  const add = (at?: { row: number; column: number }) => {
     const name = freshName(latest.current);
-    const cell = freeCell(latest.current, name);
-    if (!cell) return;
+    const cell = at
+      ? { name, columnStart: at.column, columnEnd: at.column, rowStart: at.row, rowEnd: at.row }
+      : freeCell(latest.current, name, width);
+    if (!cell || gridAreaRectError(cell, latest.current)) return;
+    opener.current = null;
     const key = nextKey.current++;
     keys.current = [...keys.current, key];
     known.current = [...known.current, name];
@@ -171,9 +216,25 @@ export function GridAreasControl({
     return null;
   };
 
-  const count = rects.length === 1 ? '1 area' : `${rects.length || 'No'} areas`;
+  // On a phone that All sizes' areas do not reach (emptyNote says why), none is said for phones.
+  const count = !rects.length && emptyNote ? 'None on phones' : rects.length === 1 ? '1 area' : `${rects.length || 'No'} areas`;
+  const inherited = value === undefined && pending === null && rects.length > 0;
+  const openName = open === null ? null : (rects[keys.current.indexOf(open)]?.name ?? null);
   return (
-    <div className="style-areas" ref={root} role="group" aria-label={label} aria-describedby={describedBy}>
+    <div
+      className="style-areas"
+      ref={root}
+      role="group"
+      aria-label={label}
+      aria-describedby={describedBy}
+      // Escape closes the open area's editor from its map region or row too, back to where it was opened from.
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || open === null || e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        close(open);
+      }}
+    >
       <div className="style-areas-head">
         <span className="style-areas-count" id={`${id}-count`}>
           {count}
@@ -184,31 +245,53 @@ export function GridAreasControl({
             className="icon-btn sm"
             aria-label="Add area"
             data-area-add
-            aria-disabled={!freeCell(rects, freshName(rects)) || undefined}
-            onClick={add}
+            aria-disabled={!freeCell(rects, freshName(rects), width) || undefined}
+            onClick={() => add()}
           >
             <Plus aria-hidden="true" />
           </button>
         </Tooltip>
       </div>
-      {value === undefined && pending === null && rects.length > 0 && (
-        <p className="style-custom-hint">Showing the areas from elsewhere. A change here saves areas of its own.</p>
+      {/* Always drawn, empty cells and all: a grid with no areas yet shows where one can go. */}
+      {columns && columns.length > 0 && (
+        <GridDiagram
+          label={`${label} map`}
+          columns={columns ?? []}
+          rows={diagramRows(rows, rects, rowSizes?.length ?? 0)}
+          rowSizes={rowSizes}
+          hint={hint ? 'self' : false}
+          onCell={(row, column) => add({ row, column })}
+          areas={rects}
+          active={openName}
+          inherited={inherited}
+          areaAction="open"
+          onArea={(name) => {
+            const at = rects.findIndex((r) => r.name === name);
+            const key = keys.current[at];
+            const from = root.current?.querySelector<HTMLElement>(`[data-diagram-area="${CSS.escape(name)}"]`);
+            if (key !== undefined && from) toggle(key, from);
+          }}
+        />
       )}
+      {!rects.length && emptyNote && <p className="style-custom-hint">{emptyNote}</p>}
+      {inherited && <p className="style-custom-hint">Showing the areas from elsewhere. A change here saves areas of its own.</p>}
       {rects.length > 0 && (
         <ul>
           {rects.map((r, i) => {
             const key = keys.current[i];
             return (
               <li key={key} data-area={key} className="style-area">
-                <div className="style-filter-head">
+                <div className="style-area-head">
                   <button
                     type="button"
                     className="style-area-open"
                     data-area-open
                     aria-expanded={open === key}
                     aria-controls={`${id}-${key}`}
-                    onClick={() => setOpen(open === key ? null : key)}
+                    {...(hint ? hints.on(r) : {})}
+                    onClick={(e) => toggle(key, e.currentTarget)}
                   >
+                    <ChevronRight className="style-area-chevron" aria-hidden="true" />
                     <span className="style-area-name">{r.name}</span>
                     <span className="style-area-cells">{areaCells(r)}</span>
                   </button>
@@ -224,10 +307,7 @@ export function GridAreasControl({
                     areaKey={key}
                     rect={r}
                     onChange={(next) => change(key, next)}
-                    onClose={() => {
-                      setOpen(null);
-                      focus(`[data-area="${key}"] [data-area-open]`);
-                    }}
+                    onClose={() => close(key)}
                   />
                 )}
               </li>
@@ -258,6 +338,11 @@ function AreaEditor({
   // Why the draft cannot be written, and which fields it is about.
   const [problem, setProblem] = useState<{ text: string; on: 'name' | 'cells' } | null>(null);
   const problemId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  // Opened below the map and the list, it is brought into view whole: its fields and Done, not just its name.
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
   // The saved area changing (a commit landing, an undo) brings the fields to it.
   const savedKey = JSON.stringify(rect);
   useEffect(() => {
@@ -266,6 +351,15 @@ function AreaEditor({
     setProblem(null);
   }, [savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /**
+   * Leaving an edge field writes the draft, except for another edge field of the same area: moving an area means
+   * changing its start and then its end, and the start alone can come after the old end. The draft is written when
+   * focus leaves the edges (or on Enter, the arrows and Done). Name writes as it is left, as any field does.
+   */
+  const leaveField = (to: EventTarget | null) => {
+    if (to instanceof HTMLInputElement && box.current?.querySelector('.style-area-edges')?.contains(to)) return;
+    commit(name, edges);
+  };
   /** Writes the draft when it can be; false, with the reason shown, when it cannot. */
   const commit = (nextName: string, nextEdges: Record<Edge, string>): boolean => {
     // An emptied name puts the area's name back.
@@ -309,12 +403,31 @@ function AreaEditor({
     const now = Number(edges[edge]) || rect[edge];
     const stepped = Math.min(MAX_AREA_TRACKS, Math.max(1, now + (e.key === 'ArrowUp' ? 1 : -1)));
     const next = { ...edges, [edge]: String(stepped) };
+    // A start stepped past its end takes the end along, and an end stepped before its start the start, so stepping
+    // moves the area rather than stopping at an error.
+    const pair = PAIR[edge];
+    const other = Number(next[pair]) || rect[pair];
+    if (edge.endsWith('Start') ? stepped > other : stepped < other) next[pair] = String(stepped);
     setEdges(next);
     commit(name, next);
   };
 
   return (
-    <div className="style-area-editor" id={id} role="group" aria-label={`Edit area ${rect.name}`} data-area-editor={areaKey}>
+    <div
+      ref={box}
+      className="style-area-editor"
+      id={id}
+      role="group"
+      aria-label={`Edit area ${rect.name}`}
+      data-area-editor={areaKey}
+      // Escape closes it from anywhere in it (Done too); a field's own Escape is handled first.
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }}
+    >
       <label className="style-area-field">
         <span>Name</span>
         <input
@@ -328,25 +441,38 @@ function AreaEditor({
           onKeyDown={(e) => keys(e)}
         />
       </label>
-      <div className="style-area-edges">
-        {EDGES.map(([edge, words]) => (
-          <label className="style-area-field" key={edge}>
-            <span>{words}</span>
-            <input
-              className={`input sm${problem?.on === 'cells' ? ' is-invalid' : ''}`}
-              inputMode="numeric"
-              value={edges[edge]}
-              {...invalid('cells')}
-              onChange={(e) => setEdges({ ...edges, [edge]: e.target.value.replace(/\s+/g, '') })}
-              onBlur={() => commit(name, edges)}
-              onKeyDown={(e) => keys(e, edge)}
-            />
-          </label>
+      <div className="style-area-edges" role="group" aria-label="Cells it covers">
+        <span aria-hidden="true" />
+        <span className="style-area-edge-head" aria-hidden="true">
+          Start
+        </span>
+        <span className="style-area-edge-head" aria-hidden="true">
+          End
+        </span>
+        {AXES.map(([axis, words]) => (
+          <Fragment key={axis}>
+            <span className="style-area-axis" aria-hidden="true">
+              {words}
+            </span>
+            {EDGES.filter(([edge]) => edge.startsWith(axis)).map(([edge, fieldName]) => (
+              <input
+                key={edge}
+                className={`input sm${problem?.on === 'cells' ? ' is-invalid' : ''}`}
+                inputMode="numeric"
+                aria-label={fieldName}
+                value={edges[edge]}
+                {...invalid('cells')}
+                onChange={(e) => setEdges({ ...edges, [edge]: e.target.value.replace(/\s+/g, '') })}
+                onBlur={(e) => leaveField(e.relatedTarget)}
+                onKeyDown={(e) => keys(e, edge)}
+              />
+            ))}
+          </Fragment>
         ))}
       </div>
       {problem && (
         <div className="field-error style-custom-error" id={problemId} role="alert">
-          {problem.text}
+          {problem.text} <span className="field-saved">Not saved.</span>
         </div>
       )}
       {/* Done writes the draft first: one that cannot be written stays open, with the reason. Pressing it leaves the
@@ -395,6 +521,7 @@ export function GridAreaControl({
   const [problem, setProblem] = useState<string | null>(null);
   const problemId = useId();
   const field = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
   useEffect(() => {
     setCustom(false);
     setProblem(null);
@@ -415,6 +542,7 @@ export function GridAreaControl({
   return (
     <div className="style-area-pick">
       <select
+        ref={picker}
         className={`select sm grow style-select${set === undefined ? ' is-inherited' : ' is-set'}`}
         value={custom ? CUSTOM : (set ?? '')}
         aria-label={label}
@@ -467,8 +595,12 @@ export function GridAreaControl({
             } else if (e.key === 'Escape') {
               e.preventDefault();
               e.stopPropagation();
-              setCustom(false);
-              setProblem(null);
+              // Focus goes back to the menu it came from rather than being lost with the field.
+              flushSync(() => {
+                setCustom(false);
+                setProblem(null);
+              });
+              picker.current?.focus();
             }
           }}
         />
