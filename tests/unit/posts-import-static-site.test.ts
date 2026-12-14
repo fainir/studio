@@ -886,3 +886,95 @@ describe('pictures inside a page’s tables (#5300)', () => {
     expect(nodes.indexOf('Bob, owner')).toBeLessThan(nodes.indexOf(`"${assetIds[0]}"`));
   });
 });
+
+describe('a page that asks search engines not to list it (#5969)', () => {
+  function booking(): string {
+    const root = mkdtempSync(join(scratch, 'booking-'));
+    write(root, 'index.html', '<title>Workshop</title><main><p>Classes</p></main>');
+    write(
+      root,
+      'classes.html',
+      '<html><head><title>Classes</title><meta name="robots" content="index, follow"></head><body><p>Pottery</p></body></html>'
+    );
+    write(
+      root,
+      'thanks.html',
+      '<html><head><title>Class booked</title><meta name="robots" content="noindex, follow"></head><body><p>See you there</p></body></html>'
+    );
+    return root;
+  }
+
+  it('comes in published and hidden from search engines, out of the sitemap, and says so', async () => {
+    const root = booking();
+    const state = createStarterState('blank', 'Workshop', false);
+    const plan = planPostImport(state, await readStaticSite(root, {}), '2026-12-07');
+    const listed = plan.pages.find((p) => p.from === 'classes.html')!;
+    const hidden = plan.pages.find((p) => p.from === 'thanks.html')!;
+    expect(listed.draft).toBe(false);
+    expect(hidden.draft).toBe(false);
+    const review = new Map(postImportPreview('r', plan).pages.map((p) => [p.from, p.notes]));
+    expect(review.get('classes.html')).toEqual([]);
+    expect(review.get('thanks.html')).toEqual([
+      'It asked search engines not to list it, so Hide from search engines is on. It is still part of the website, not a draft.'
+    ]);
+    const next = commit(state, selectPlan(plan, 'skip'));
+    const at = (route: string) => Object.values(next.pages).find((p) => p.route === route)!;
+    expect(at('/thanks/').seo.noindex).toBe(true);
+    expect(at('/thanks/').draft).toBeFalsy();
+    expect(at('/classes/').seo.noindex).toBeFalsy();
+    const sitemap = generateSitemap({ ...next, site: { ...next.site, baseUrl: 'https://bridge.example' } }) ?? '';
+    expect(sitemap).toContain('https://bridge.example/classes/');
+    expect(sitemap).not.toContain('/thanks/');
+  });
+
+  it('keeps the front page hidden when it takes the place of Home, and a saved setting when it asks for nothing', async () => {
+    const root = booking();
+    write(root, 'index.html', '<title>Workshop</title><meta name="robots" content="noindex"><main><p>Classes</p></main>');
+    const state = createStarterState('business', 'Workshop', false);
+    const plan = planPostImport(state, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'replace' });
+    expect(
+      postImportPreview('r', plan)
+        .pages.find((p) => p.from === 'index.html')
+        ?.notes.join()
+    ).toContain('Hide from search engines');
+    const next = commit(state, selectPlan(plan, 'skip'));
+    expect(next.pages[next.site.homePageId].seo.noindex).toBe(true);
+    // Imported again: updating hides a page that now asks, and leaves hidden one that no longer does.
+    write(root, 'thanks.html', '<title>Class booked</title><meta name="description" content="Booked."><main><p>See you soon</p></main>');
+    write(root, 'classes.html', '<title>Classes</title><meta name="robots" content="noindex"><main><p>Full</p></main>');
+    const later = planPostImport(next, await readStaticSite(root, {}), '2026-12-08');
+    // Pages already here say nothing new, as skipping leaves them as they are.
+    expect(
+      postImportPreview('r', later)
+        .pages.flatMap((p) => p.notes)
+        .join()
+    ).not.toContain('Hide from search engines');
+    const again = commit(next, selectPlan(later, 'update'));
+    const at = (route: string) => Object.values(again.pages).find((p) => p.route === route)!;
+    expect(JSON.stringify(at('/thanks/').nodes)).toContain('See you soon');
+    expect(at('/thanks/').seo.noindex).toBe(true);
+    expect(at('/classes/').seo.noindex).toBe(true);
+  });
+
+  it.each(['</head><meta name="robots" content="noindex"><body>', '</head><body><meta name="robots" content="noindex">'])(
+    'reads one outside the head (%s)',
+    (middle) => {
+      expect(pageParts(`<html><head><title>T</title>${middle}<p>Words</p></body></html>`).noindex).toBe(true);
+    }
+  );
+
+  it.each([
+    ['<meta name="ROBOTS" content="NoIndex">', true],
+    ['<meta name="robots" content="none">', true],
+    ['<meta name="robots" content="index, follow"><meta name="robots" content="noindex">', true],
+    ['<meta name="robots" content="index, nofollow">', false],
+    ['<meta name="robots" content="noimageindex">', false],
+    ['<meta name="robots" content="nonetheless, noindexing">', false],
+    ['<template><meta name="robots" content="noindex"></template>', false],
+    ['<meta name="googlebot" content="noindex">', false],
+    ['<!-- <meta name="robots" content="noindex"> -->', false],
+    ['<script>const m = \'<meta name="robots" content="noindex">\';</script>', false]
+  ])('reads %s', (meta, noindex) => {
+    expect(pageParts(`<html><head><title>T</title>${meta}</head><body><p>Words</p></body></html>`).noindex).toBe(noindex);
+  });
+});

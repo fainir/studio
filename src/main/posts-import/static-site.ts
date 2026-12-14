@@ -362,8 +362,20 @@ function ownMarkup(html: string): string {
   return depth ? out : out + html.slice(from);
 }
 
+/** Whether a robots meta in `html` says not to list the page. */
+function asksNotToBeListed(html: string): boolean {
+  for (const t of tagsOf(html)) {
+    if (t.close || t.name !== 'meta') continue;
+    const a = attributes(t.text);
+    if ((a.name ?? '').toLowerCase() === 'robots' && /(?:^|[\s,])(?:noindex|none)(?=$|[\s,])/i.test(a.content ?? '')) return true;
+  }
+  return false;
+}
+
 /**
- * What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. With
+ * What a page holds for its import: its title, description, the HTML of its text, where it sends visitors on, and
+ * whether it asks search engines not to list it (#5969: a robots meta saying `noindex` or `none`, wherever in the page,
+ * as search engines take one; one naming a single crawler, as `googlebot`, is not for them all). With
  * `shown` (a published page's, #5395), its text is its `<main>` only when it has the one, `shown` takes it for one a
  * browser shows, and no element its platform adds (`added`, #5644) holds it; otherwise its whole body, navigation and
  * all, where which parts a screen shows is told apart as everything else in it is.
@@ -372,7 +384,7 @@ export function pageParts(
   html: string,
   shown?: (attrs: Record<string, string>) => boolean,
   added?: (attrs: Record<string, string>) => boolean
-): { title: string; description: string; body: string; refresh: string | null } {
+): { title: string; description: string; body: string; refresh: string | null; noindex: boolean } {
   // Never a title, a text or a link from what isn't shown as the page's.
   const text = ownMarkup(html);
   const head = inside(text, 'head') ?? '';
@@ -388,6 +400,7 @@ export function pageParts(
       if (to) refresh = to;
     }
   }
+  const noindex = asksNotToBeListed(text);
   // Its own text: its <main> when it marks one; else its <body> (or all of it, less its <head>), less its navigation,
   // which the site's menus are made of instead.
   let main = inside(text, 'main');
@@ -425,11 +438,12 @@ export function pageParts(
         title,
         description: description.slice(0, 1000),
         body: inside(text, 'body', true) ?? withoutElements(text, 'head', 'keep'),
-        refresh
+        refresh,
+        noindex
       };
   }
   const body = main ?? withoutElements(inside(text, 'body', true) ?? withoutElements(text, 'head', 'keep'), 'nav', 'keep');
-  return { title, description: description.slice(0, 1000), body, refresh };
+  return { title, description: description.slice(0, 1000), body, refresh, noindex };
 }
 
 /**
@@ -891,7 +905,10 @@ export async function readStaticSite(
       body,
       oldPath,
       ...(home ? { frontPage: true as const } : {}),
-      ...(parts.description ? { seo: { description: parts.description } } : {}),
+      // Never `false`: a page that asks for nothing leaves what the project's own page has.
+      ...(parts.description || parts.noindex
+        ? { seo: { ...(parts.description ? { description: parts.description } : {}), ...(parts.noindex ? { noindex: true } : {}) } }
+        : {}),
       notes
     });
   }
