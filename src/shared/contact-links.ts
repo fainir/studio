@@ -310,7 +310,11 @@ export function contactMismatch(
   if (!opens) return null;
   const opened = opens.kind === 'email' ? `mailto:${opens.address}` : `tel:${opens.digits}`;
   const shown = contactInText(text);
-  if (shown && short) return null;
+  // A whole number shown beside a short one the link dials: no repair, as the link's number may be the one meant.
+  if (shown && short)
+    return shown.kind === 'tel' && dialString(String(text)) === opens.digits
+      ? null
+      : { kind: shown.kind, shown: String(text).trim(), opens: opened, repair: null };
   if (shown) {
     if (sameContact(shown, opens) || extendsLink(shown, opens)) return null;
     return { kind: shown.kind, shown: String(text).trim(), opens: opened, repair: linkTo(shown, link as LinkValue) };

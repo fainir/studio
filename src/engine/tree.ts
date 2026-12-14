@@ -239,7 +239,8 @@ export function propLinkPairs(
   for (const { text, link, blocked } of shown) {
     const t = Object.hasOwn(fields, text) ? fields[text] : undefined;
     const l = Object.hasOwn(fields, link) ? fields[link] : undefined;
-    if (t?.type !== 'string' || (l?.type !== 'link' && !(blocked && link.startsWith(OTHER)))) continue;
+    // A link inside a block, or to an address of its own, counts whatever its destination is named.
+    if (t?.type !== 'string' || (l?.type !== 'link' && !blocked)) continue;
     // The same pair outside a block as well as inside one is the outside one's.
     const key = `${text}\u0000${link}`;
     const was = found.get(key);
@@ -343,7 +344,7 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     const prop = marker && PROP_TEXT_HOOK.exec(marker);
     const dest = to && PROP_NAME.exec(to);
     // An href or a click handler of its own decides where the link goes instead.
-    const elsewhere = [...tag.attrs.keys()].some((k) => k === 'href' || /^on(:|[a-z])/i.test(k));
+    const elsewhere = [...tag.attrs.keys()].some((k) => k === 'href' || k === '...' || /^on(:|[a-z])/i.test(k));
     // The design's own words on a link to somewhere else share them with another destination.
     // So are its marked words on a link laid out in a way not read here (`<span>{actionLabel}</span>`).
     if (prop && !(word && prop[2] === word[1] && dest && !elsewhere)) {
@@ -465,9 +466,11 @@ function readTag(src: string, from: number): { attrs: Map<string, string> | null
     for (; i < src.length; i++) {
       const c = src[i];
       if (c === '"' || c === "'" || c === '`') {
-        const q = src.indexOf(c, i + 1);
+        // To the quote that closes the string, past escaped ones.
+        let q = i + 1;
+        while (q < src.length && src[q] !== c) q += src[q] === '\\' ? 2 : 1;
         // Unclosed to the end: nothing after it is read again.
-        if (q < 0) return ((i = src.length), null);
+        if (q >= src.length) return ((i = src.length), null);
         i = q;
       } else if (c === '{') depth++;
       else if (c === '}' && --depth === 0) return src.slice(start + 1, i++);
@@ -481,7 +484,12 @@ function readTag(src: string, from: number): { attrs: Map<string, string> | null
     if (src.startsWith('/>', i)) return { attrs: null, end: i + 2 };
     // The `{link}` shorthand is `link={link}`; a spread could set anything, so a tag with one reads as nothing.
     if (src[i] === '{') {
-      if (/^\{\s*\.\.\./.test(src.slice(i, i + 20))) return { attrs: null, end: i + 1 };
+      // A spread could set the link: it is kept as `...`, so the tag pairs nothing but its marked words still count.
+      if (/^\{\s*\.\.\./.test(src.slice(i, i + 20))) {
+        if (expression() === null) return { attrs: null, end: i };
+        attrs.set('...', '');
+        continue;
+      }
       const v = expression();
       const short = v === null ? null : /^\s*([A-Za-z_$][\w$]*)\s*$/.exec(v);
       if (!short || attrs.has(short[1])) return { attrs: null, end: i };

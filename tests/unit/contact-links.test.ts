@@ -333,6 +333,8 @@ describe('numbers among a button’s words (#6075)', () => {
     expect(contactMismatch('Call 24/7 (020 7946 0018)', tel('02079460100'))).toMatchObject({ repair: null });
     expect(contactMismatch('Call +1 555 0134 (24/7)', tel('+15550199'))).toMatchObject({ repair: null });
     expect(contactMismatch('Call +1 555 0134 (24/7)', tel('+15550134'))).toBeNull();
+    // A whole number shown beside a short number the link dials.
+    expect(contactMismatch('030 1234567', tel('116117'))).toMatchObject({ opens: 'tel:116117', repair: null });
     // A short number the site may have counts; an emergency number or a room doesn't.
     expect(contactMismatch('Call 116117 or 911', tel('+27215550150'))).toMatchObject({ repair: null });
     expect(contactMismatch('Dial 911 or room 101', tel('+27215550150'))).toBeNull();
@@ -458,6 +460,9 @@ describe('contact details keep their link with the visible address or number', (
     // Also on a link to another of the item's own fields.
     const other = `<SoLink data-so-text={so_text?.('items.value', item.id)} link={item.chat}><span>{item.value}</span></SoLink>`;
     expect(list(`{#each items as item}${call}${other}{/each}`)).toEqual(new Set(['value']));
+    // And on a link whose spread could set its destination.
+    const spread = `<SoLink {...buttonAttrs} data-so-text={so_text?.('items.value', item.id)} link={item.chat}>{item.value}</SoLink>`;
+    expect(list(`{#each items as item}${call}${spread}{/each}`)).toEqual(new Set(['value']));
     // The call pair itself is still the editor's to follow.
     expect(itemLinkPairs({ ...shipped, source: `{#each items as item}${call}${chat}{/each}` } as ComponentDefinition, 'items')).toEqual([
       { text: 'value', link: 'link' }
@@ -574,6 +579,9 @@ describe('contact details keep their link with the visible address or number', (
     const sticky = { ...shipped, properties: { ...shipped.properties, stickyLink: shipped.properties.actionLink } } as ComponentDefinition;
     const stuck = `${PROPS}${marked}{#snippet bar()}<SoLink link={stickyLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>{/snippet}`;
     expect(propLinkPairs({ ...sticky, source: stuck } as ComponentDefinition)).toEqual([]);
+    // So does one inside a block whose destination the script makes.
+    const local = `${PROPS}${marked}{#snippet bar()}<SoLink link={whatsappLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>{/snippet}`;
+    expect(propLinkPairs({ ...shipped, source: local } as ComponentDefinition)).toEqual([]);
     expect(propLinkPairs({ ...sticky, source: stuck } as ComponentDefinition, { every: true })).toEqual([
       { text: 'actionLabel', link: 'actionLink' }
     ]);
