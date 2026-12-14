@@ -367,6 +367,7 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
           <button
             ref={req.confirmFirst && !req.stayLabel ? safe : undefined}
             className={confirmClass}
+            data-external-link={req.confirmExternal || undefined}
             data-autofocus={req.confirmFirst && !req.stayLabel ? true : undefined}
             // An Enter still held from the question before never answers this one: only a fresh press does.
             {...ignoreHeldKey}

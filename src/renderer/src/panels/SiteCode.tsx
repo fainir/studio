@@ -391,7 +391,12 @@ function IntegrationLinks({ integration: { id, name, fields, links, setup } }: {
         </p>
       )}
       <div className="site-integration-link-row">
-        <button type="button" className="link-btn site-integration-link" onClick={() => void api.app.openExternal(links.setting)}>
+        <button
+          data-external-link
+          type="button"
+          className="link-btn site-integration-link"
+          onClick={() => void api.app.openExternal(links.setting)}
+        >
           Where to find the {settingName(fields[0])}
           <span className="sr-only"> on the {name} website</span>
           <ExternalLink size={12} aria-hidden />
@@ -1016,6 +1021,7 @@ export function IntegrationFields({
                     {/* The name is the way to the service's site, to sign up or open its dashboard: one quiet link a row
                         in the row's own ink, so the list reads as its services and their actions rather than as links. */}
                     <button
+                      data-external-link
                       type="button"
                       className="link-btn site-integration-service"
                       onClick={() => void api.app.openExternal(integration.links.service)}

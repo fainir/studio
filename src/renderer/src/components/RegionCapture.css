@@ -76,7 +76,6 @@
     color: rgb(255 255 255 / 0.78);
     font: inherit;
     font-size: 12px;
-    cursor: pointer;
   }
   .region-capture-modes button svg {
     width: 14px;

@@ -26,7 +26,13 @@ export function siteSearchScope(site: SiteDoc): string {
 /** A link out to where Upstash search is set up, opened in the browser. */
 function SetupLink({ url, children }: { url: string; children: ReactNode }) {
   return (
-    <button type="button" className="link-btn site-search-link" data-url={url} onClick={() => void window.builder.app.openExternal(url)}>
+    <button
+      data-external-link
+      type="button"
+      className="link-btn site-search-link"
+      data-url={url}
+      onClick={() => void window.builder.app.openExternal(url)}
+    >
       {children} <ExternalLink size={12} aria-hidden />
     </button>
   );

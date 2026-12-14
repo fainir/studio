@@ -127,7 +127,6 @@
     font: inherit;
     font-size: 12px;
     font-weight: 500;
-    cursor: pointer;
   }
   .np-applied-chip > span {
     min-width: 0;
@@ -301,7 +300,6 @@
     border-radius: var(--r-sm);
     color: var(--text);
     font-size: 13px;
-    cursor: pointer;
   }
   .np-search-tag > svg,
   .np-search .search-clear > svg {
@@ -1533,7 +1531,6 @@
     color: var(--text-2);
     font: inherit;
     font-size: 12px;
-    cursor: pointer;
   }
   /* Chosen as a kind of site is (.np-type): the accent's tint and edge, apart from the focus outline. */
   .np-style[data-on] {
@@ -1704,7 +1701,6 @@
     color: var(--text);
     font: inherit;
     text-align: start;
-    cursor: pointer;
   }
   /* Focus goes round the whole choice, picture and name, 2px out: the only ring a style takes. */
   .np-style-tile:focus-visible {

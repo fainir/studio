@@ -153,7 +153,6 @@
     font-size: 12px;
     font-weight: 600;
     text-align: start;
-    cursor: pointer;
   }
   .studio-board-choose:focus-visible {
     outline: none;
@@ -255,7 +254,6 @@
     box-shadow:
       0 0 0 1px rgb(0 0 0 / 0.08),
       var(--shadow-md);
-    cursor: pointer;
     transition:
       box-shadow 120ms,
       height 180ms ease;
@@ -346,7 +344,6 @@
     font: inherit;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-    cursor: pointer;
   }
   .studio-board-zoom-level:hover {
     background: var(--hover);

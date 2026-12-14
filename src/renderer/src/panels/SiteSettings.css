@@ -327,7 +327,6 @@
     font-size: 13px;
     line-height: 18px;
     text-align: start;
-    cursor: pointer;
     outline-offset: -2px;
   }
   .ssg-row > svg {

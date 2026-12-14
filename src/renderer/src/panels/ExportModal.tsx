@@ -2496,6 +2496,7 @@ export function ExportModal() {
                   <>
                     <Tooltip state={e.previewUrl}>
                       <button
+                        data-external-link
                         className="btn btn-sm"
                         aria-describedby={`export-history-path-${i} export-history-preview-${i}`}
                         onClick={() => void api.app.openExternal(e.previewUrl!)}
@@ -2826,6 +2827,7 @@ export function ExportModal() {
                     <>
                       <Tooltip state={receipt.previewUrl}>
                         <button
+                          data-external-link
                           type="button"
                           className="btn btn-sm"
                           aria-describedby={`${hostingId}-path ${hostingId}-preview`}

@@ -358,7 +358,6 @@
     background: none;
     font-size: 12px;
     line-height: inherit;
-    cursor: pointer;
   }
   .sd-line-jump:hover {
     background: var(--active);
@@ -936,7 +935,6 @@
     font: inherit;
     color: inherit;
     text-align: start;
-    cursor: pointer;
     text-decoration: underline dotted;
     text-decoration-color: var(--border-control);
     text-underline-offset: 3px;

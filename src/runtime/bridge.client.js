@@ -144,7 +144,7 @@ style.textContent =
   ' html[data-so-editing] [data-so-unlinked] { cursor: default; box-shadow: none; opacity: 0.6; outline: 2px dashed #d97706; outline-offset: 2px; }' +
   // An empty slot, where the author can put content: a labelled drop area, never part of the site, on a light
   // ground of its own so its words read on a dark section too.
-  ' html[data-so-editing] [data-so-slot-empty] { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-sizing: border-box; min-height: 72px; padding: 12px 16px; border: 2px dashed rgba(100, 116, 139, 0.55); border-radius: 8px; background: #f8fafc; color: #475569; font: 13px/1.35 system-ui, -apple-system, sans-serif; text-align: center; }' +
+  ' html[data-so-editing] [data-so-slot-empty] { cursor: default; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-sizing: border-box; min-height: 72px; padding: 12px 16px; border: 2px dashed rgba(100, 116, 139, 0.55); border-radius: 8px; background: #f8fafc; color: #475569; font: 13px/1.35 system-ui, -apple-system, sans-serif; text-align: center; }' +
   ' html[data-so-editing] [data-so-slot-empty] strong { font-weight: 600; } html[data-so-editing] [data-so-slot-empty] span { opacity: 0.8; }' +
   // A code component that threw while the page rendered (#1526): a note in its place, naming it and the error, on a
   // light ground of its own so its words read on a dark section too. Preview leaves it out, as visitors would see the
@@ -153,13 +153,13 @@ style.textContent =
   ' html[data-so-editing] [data-so-render-error] strong { font-weight: 600; }' +
   // An empty list of images (a Gallery or Carousel with none chosen yet): the same box, where the images will go, on a
   // light ground of its own so its words read on a dark section too.
-  ' html[data-so-editing] [data-so-list-empty] { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-height: 160px; padding: 16px; border: 2px dashed rgba(100, 116, 139, 0.55); border-radius: 8px; background: #f8fafc; color: #475569; font: 14px/1.4 system-ui, -apple-system, sans-serif; text-align: center; }' +
+  ' html[data-so-editing] [data-so-list-empty] { cursor: default; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-height: 160px; padding: 16px; border: 2px dashed rgba(100, 116, 139, 0.55); border-radius: 8px; background: #f8fafc; color: #475569; font: 14px/1.4 system-ui, -apple-system, sans-serif; text-align: center; }' +
   ' html[data-so-editing] [data-so-list-empty] strong { font-weight: 600; } html[data-so-editing] [data-so-list-empty] span { max-width: 46ch; opacity: 0.8; }' +
   // An empty container (a Grid, Row or Stack with nothing in it yet): a dashed frame naming its kind, tall enough to
   // see and pick, with a grid's columns ruled in its gaps where its items will go. The label spans every column, so
   // even columns that fit as many as they can are all there. In the container's own colours, so it shows on a dark
   // section too. Preview leaves the container as visitors get it: with nothing in it, often no height at all.
-  ' html[data-so-editing] [data-so-empty-layout] { outline: 1px dashed color-mix(in srgb, currentColor 55%, transparent); outline-offset: -1px; column-rule: 1px dashed color-mix(in srgb, currentColor 50%, transparent); column-rule-break: none; }' +
+  ' html[data-so-editing] [data-so-empty-layout] { cursor: default; outline: 1px dashed color-mix(in srgb, currentColor 55%, transparent); outline-offset: -1px; column-rule: 1px dashed color-mix(in srgb, currentColor 50%, transparent); column-rule-break: none; }' +
   ' html[data-so-editing] [data-so-empty-layout]::before { content: attr(data-so-empty-layout) / ""; display: block; grid-column: 1 / -1; flex: 1 1 auto; align-self: stretch; box-sizing: border-box; min-block-size: 72px; min-inline-size: 0; padding: 6px 10px; color: color-mix(in srgb, currentColor 80%, transparent); font: 600 12px/1.35 system-ui, -apple-system, sans-serif; letter-spacing: normal; text-align: start; text-transform: none; }' +
   // A move dropped on the canvas, before its save reaches the page (move-preview.js): what it hides takes no room, and an
   // empty container a copy is shown in has no empty frame around it.
@@ -208,7 +208,7 @@ style.textContent =
   // then framed, so it reads as content visitors see over the page.
   ' html[data-so-editing] [data-so-overlay]:not([data-so-peek]):not([data-so-overlay-open]):not(#so-editor) { display: none !important; }' +
   ' html[data-so-editing] [data-so-overlay]:is([data-so-peek], [data-so-overlay-open]) { outline: 2px dashed rgba(100, 116, 139, 0.6); outline-offset: 3px; }' +
-  ' html[data-so-editing] .so-overlay-peek { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; margin: 4px 0; padding: 6px 10px; border: 1px dashed rgba(100, 116, 139, 0.7); border-radius: 6px; background: #f8fafc; color: #334155; font: 600 12px/1.35 system-ui, -apple-system, sans-serif; letter-spacing: normal; text-align: start; text-transform: none; cursor: pointer; }' +
+  ' html[data-so-editing] .so-overlay-peek { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; margin: 4px 0; padding: 6px 10px; border: 1px dashed rgba(100, 116, 139, 0.7); border-radius: 6px; background: #f8fafc; color: #334155; font: 600 12px/1.35 system-ui, -apple-system, sans-serif; letter-spacing: normal; text-align: start; text-transform: none; cursor: default; }' +
   ' html[data-so-editing] .so-overlay-peek::after { content: "Show to edit"; margin-inline-start: auto; font-weight: 500; opacity: 0.75; }' +
   ' html[data-so-editing] .so-overlay-peek[aria-expanded="true"]::after { content: "Hide"; }' +
   // A closed disclosure the selection is inside, in Edit (hidden-reveal.js): its content shows without it opening.

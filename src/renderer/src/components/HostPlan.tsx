@@ -42,7 +42,7 @@ export function HostPlan({
         {recommended && `${RECOMMENDED_HOST_NOTE} `}
         {brief ? hostingReadyLine(provider, mode) : hostingPlanLine(provider, mode)}
       </span>
-      <button type="button" className="link-btn host-plan-link" onClick={() => void api.app.openExternal(plansUrl)}>
+      <button data-external-link type="button" className="link-btn host-plan-link" onClick={() => void api.app.openExternal(plansUrl)}>
         See {HOSTING_PROVIDER_LABELS[provider]}’s plans <ExternalLink size={12} aria-hidden />
       </button>
     </p>
@@ -53,6 +53,7 @@ export function HostPlan({
 export function HostSignUp({ provider }: { provider: CloudHostingProviderId }) {
   return (
     <button
+      data-external-link
       type="button"
       className="link-btn host-plan-link"
       onClick={() => void api.app.openExternal(HOSTING_FREE_PLANS[provider].signUpUrl)}

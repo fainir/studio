@@ -278,6 +278,7 @@ function Problem({ message, check }: { message?: string | null; check?: ShopifyC
 function ShopifyLink({ url, children, primary }: { url: string; children: ReactNode; primary?: boolean }): ReactNode {
   return (
     <button
+      data-external-link
       type="button"
       className={primary ? 'btn btn-sm btn-primary shopify-go' : 'link-btn shopify-link'}
       onClick={() => void api.app.openExternal(url)}

@@ -110,7 +110,6 @@
     background: none;
     color: var(--text);
     text-align: start;
-    cursor: pointer;
   }
   .packages-row:hover {
     background: var(--hover);
@@ -309,9 +308,6 @@
     font-size: 12px;
     line-height: 18px;
     text-align: start;
-  }
-  .packages-use.go {
-    cursor: pointer;
   }
   .packages-use.go:focus-visible {
     outline-offset: -2px;
@@ -738,7 +734,6 @@
     flex-wrap: wrap;
     gap: 6px;
     min-width: 0;
-    cursor: pointer;
   }
   .packages-pick-name {
     font-weight: 600;

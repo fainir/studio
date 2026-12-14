@@ -308,6 +308,7 @@ export function HostedMedia({
       {
         label: 'Open in browser',
         icon: <ExternalLink />,
+        external: true,
         disabled: !file.url,
         description: noAddress,
         onSelect: () => file.url && void api.app.openExternal(file.url)

@@ -15,7 +15,7 @@ export function PasswordHostGuides({ hosts }: { hosts: readonly PasswordHost[] }
             <span>
               <strong>{label}.</strong> {steps}
             </span>
-            <button type="button" className="link-btn password-host-link" onClick={() => void api.app.openExternal(url)}>
+            <button data-external-link type="button" className="link-btn password-host-link" onClick={() => void api.app.openExternal(url)}>
               {label}’s guide <ExternalLink size={12} aria-hidden />
             </button>
           </li>

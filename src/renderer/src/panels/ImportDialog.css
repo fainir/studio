@@ -241,7 +241,6 @@
     font-size: 13px;
     line-height: 18px;
     text-align: start;
-    cursor: pointer;
   }
   .import-tool:hover:not(:disabled) {
     background: var(--hover);
@@ -287,7 +286,6 @@
   /* A radio card: the control edge, raised; the one chosen ringed in the accent. Two classes, so it holds over the
      page dialog's option card it is drawn from. */
   .page-dialog-option.import-site {
-    cursor: pointer;
     background: var(--raised);
     border-color: var(--border-control);
   }

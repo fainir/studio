@@ -250,7 +250,6 @@
     background: none;
     color: var(--text);
     text-align: start;
-    cursor: pointer;
   }
   /* Focus rings the whole card, outside the chosen ring, so focus and choice never read as one mark. */
   .psl-pick:focus-visible {

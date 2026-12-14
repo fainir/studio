@@ -677,7 +677,6 @@
     color: var(--text-2);
     font: inherit;
     text-align: start;
-    cursor: pointer;
   }
   .share-pick:hover {
     background: var(--hover);

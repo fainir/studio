@@ -321,6 +321,7 @@ function SiteAddress({
       </span>
       <div className="publish-popover-actions">
         <button
+          data-external-link
           type="button"
           className={`btn btn-sm${primary ? ' btn-primary' : ''}`}
           aria-describedby={addressId}

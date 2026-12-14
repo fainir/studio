@@ -977,7 +977,7 @@ function publishedOn(iso: string): string {
 /** Open what a site serves now, at its address, to see it before replacing it (#2656). */
 function OpenLive({ url, describedBy }: { url: string; describedBy: string }) {
   return (
-    <button type="button" className="btn" aria-describedby={describedBy} onClick={() => void api.app.openExternal(url)}>
+    <button data-external-link type="button" className="btn" aria-describedby={describedBy} onClick={() => void api.app.openExternal(url)}>
       <ExternalLink size={13} aria-hidden /> Open live site
     </button>
   );
@@ -1053,6 +1053,7 @@ export function LiveReceipt({
         {/* The one primary action of a fresh receipt; under the target, Publish is. A finished publish hands focus here,
             so a key still held from Publish never opens the browser. */}
         <button
+          data-external-link
           type="button"
           className={`btn${primary ? ' btn-primary' : ''}`}
           aria-describedby={urlId}
@@ -1087,6 +1088,7 @@ function UnkeptPreview({ url, id }: { url: string; id: string }) {
       </span>
       <span className="publish-receipt-actions">
         <button
+          data-external-link
           type="button"
           className="btn"
           aria-describedby={`${id}-url ${id}`}
@@ -1172,7 +1174,7 @@ function FirstPublishSteps({
           <li data-testid="publish-next-form">
             <span className="publish-next-row">
               <strong>{formPage.form === 'signup' ? 'Test your signup form' : 'Test your contact form'}</strong>
-              <button type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(formPage.url)}>
+              <button data-external-link type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(formPage.url)}>
                 <ExternalLink size={13} aria-hidden /> <span className="label">Open the {formPage.title} page</span>
               </button>
             </span>

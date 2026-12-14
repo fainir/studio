@@ -56,7 +56,6 @@
     font-size: 13px;
     font-weight: 500;
     text-align: start;
-    cursor: pointer;
   }
   .settings-nav-item > svg {
     flex: none;
@@ -1185,7 +1184,6 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    cursor: pointer;
   }
   .dictation-tier-choice > input {
     margin: 0;

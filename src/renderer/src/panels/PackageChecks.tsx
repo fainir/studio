@@ -346,6 +346,7 @@ export function AdvisoryList({ advisories, label = 'Security advisories' }: { ad
           </span>
           {a.url && (
             <button
+              data-external-link
               type="button"
               className="link-btn packages-link"
               aria-label={`Read the advisory for ${a.name}: ${a.title}`}
@@ -395,7 +396,13 @@ export function UpdatePicker({
         </span>
         <span className={`badge${u.kind === 'major' ? ' amber' : ''}`}>{UPDATE_LABEL[u.kind]}</span>
       </label>
-      <button type="button" className="link-btn packages-link" aria-label={`Release notes for ${u.name}`} onClick={() => open(u.releases)}>
+      <button
+        data-external-link
+        type="button"
+        className="link-btn packages-link"
+        aria-label={`Release notes for ${u.name}`}
+        onClick={() => open(u.releases)}
+      >
         Release notes <ExternalLink aria-hidden="true" />
       </button>
     </li>

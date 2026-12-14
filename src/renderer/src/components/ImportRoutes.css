@@ -51,7 +51,6 @@
     font-size: 13px;
     line-height: 18px;
     text-align: start;
-    cursor: pointer;
   }
   .import-route:not([data-open]) .import-route-head:hover {
     background: var(--hover);

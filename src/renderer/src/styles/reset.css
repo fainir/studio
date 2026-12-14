@@ -56,6 +56,14 @@
     cursor: default;
     background: none;
   }
+  /* A disclosure's summary reads as a button, over selectable text too. */
+  summary {
+    cursor: default;
+  }
+  /* A slider is dragged along its track. */
+  input[type='range']:enabled {
+    cursor: ew-resize;
+  }
   /* A solid 2px outline (3:1 or better in both themes), 2px out, is the one focus indicator; it survives
      clipping containers and elements that set their own box-shadow. Text fields show the same outline whenever
      they hold the caret (pointer or keyboard), and keep their own edge, so a red invalid edge stays visible. */

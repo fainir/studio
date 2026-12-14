@@ -32,7 +32,13 @@ export function LinkedText({ text, links }: { text: string; links: readonly Text
     if (at < from) continue;
     if (at > from) parts.push(text.slice(from, at));
     parts.push(
-      <button key={`${at}:${link.words}`} type="button" className="link-btn linked-text" onClick={link.run}>
+      <button
+        key={`${at}:${link.words}`}
+        type="button"
+        className="link-btn linked-text"
+        data-external-link={link.external || undefined}
+        onClick={link.run}
+      >
         {link.words}
         {link.external && <ExternalLink size={11} aria-hidden className="linked-text-out" />}
       </button>

@@ -566,7 +566,6 @@
     align-items: center;
     gap: 8px;
     color: var(--text);
-    cursor: pointer;
   }
   /* The name, title and description share what the two status columns leave: those take what their heading and their
      longest word need, on one line. */
@@ -643,7 +642,6 @@
     background: transparent;
     text-align: start;
     color: var(--text);
-    cursor: pointer;
     border-radius: var(--r-sm);
     /* Focus brought to a row from below (Shift+Tab, Back) shows it whole under the sticky header. */
     scroll-margin-top: 52px;

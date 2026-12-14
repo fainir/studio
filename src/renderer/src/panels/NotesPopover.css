@@ -295,7 +295,6 @@
     font-size: 12px;
     font-weight: 500;
     white-space: nowrap;
-    cursor: pointer;
   }
   .notes-popover .composer-chip:is(:hover, [aria-expanded='true']) {
     background: var(--hover);
@@ -342,7 +341,6 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    cursor: pointer;
     border-radius: var(--r-sm);
   }
   .notes-popover .composer-chip-main {
@@ -474,7 +472,6 @@
     padding-block: 0;
     padding-inline: 31px 8px;
     list-style: none;
-    cursor: pointer;
     border-radius: var(--r-sm);
     font-size: 12.5px;
     font-weight: 600;
@@ -587,7 +584,6 @@
     color: var(--text);
     font: inherit;
     font-size: 12px;
-    cursor: pointer;
     transition:
       border-color 120ms,
       background 120ms;
@@ -783,7 +779,6 @@
     color: inherit;
     font: inherit;
     text-align: start;
-    cursor: pointer;
     border-radius: var(--r-xs);
   }
   /* Editing, a note keeps its words where they were: the box's text sits on the note's own 13px lines, and it takes
@@ -867,7 +862,6 @@
     font-size: 11.5px;
     font-weight: 500;
     white-space: nowrap;
-    cursor: pointer;
   }
   .notes-popover .row-tag::after {
     content: '';
@@ -995,7 +989,6 @@
     color: var(--accent-text);
     font: inherit;
     font-weight: 500;
-    cursor: pointer;
   }
   .notes-popover .notes-foot-link:hover {
     background: var(--hover);

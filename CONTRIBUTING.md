@@ -178,6 +178,7 @@ The Daintree assistant's `/work-batch` skill (`.daintree/assistant/.claude/skill
 - **The AI gets typed tools only.** No shell, filesystem or network access, and no image bytes are sent to a model.
 - **Plain language in the UI.** The editor is for people who make websites (business sites, portfolios, blogs), not developers. Code features stay behind Developer mode.
 - **Accessibility.** Every control is reachable and operable by keyboard, has an accessible name, and meets WCAG 2.2 AA contrast in light and dark themes.
+- **Cursors.** The arrow on everything that operates the editor, its chrome on the canvas included; the hand only on a link that opens the browser (an `a[href]`, or a control with `data-external-link`: `MenuItem.external`, `ConfirmRequest.confirmExternal`, `TextLink.external`); a cursor of its own only where a drag or the text under it calls for one (`grab`, a resize cursor, `text`, `not-allowed`). Show that something can be clicked with its hover and pressed states. One rule in `src/renderer/src/styles/primitives.css` writes `cursor: pointer`; `tests/unit/renderer-cursor-css.test.ts` fails any other.
 - **No AI attribution** in commits, pull requests or docs.
 
 ## Commits

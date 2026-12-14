@@ -197,11 +197,7 @@
       outline-offset: 0;
     }
   }
-  /* A page a press picks on (#5506) says so under the pointer: the cursor, its picture's ring firming as a card's
-     does, and, until the author has picked from a page once, a hint that settles in after a moment's hover. */
-  .size-compare-page[data-pickable] {
-    cursor: pointer;
-  }
+  /* A page a press picks on (#5506) says so under the pointer: its picture's ring firms as a card's does, and, until the author has picked from a page once, a hint that settles in after a moment's hover. */
   .size-compare-frame:has(.size-compare-page[data-pickable]:hover) {
     box-shadow:
       0 0 0 1px var(--border-control),

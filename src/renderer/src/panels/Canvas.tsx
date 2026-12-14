@@ -6513,7 +6513,7 @@ export function Canvas() {
             )}
             {!studioView && canOpenInBrowser(getState()) && (
               <Tooltip label="Open in browser">
-                <button className="pill-step" aria-label="Open in browser" onClick={openPreviewInBrowser}>
+                <button data-external-link className="pill-step" aria-label="Open in browser" onClick={openPreviewInBrowser}>
                   <ExternalLink />
                 </button>
               </Tooltip>

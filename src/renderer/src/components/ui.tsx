@@ -430,6 +430,8 @@ export interface MenuItem {
   onSelect?: () => void;
   disabled?: boolean;
   danger?: boolean;
+  /** Opens a page in the browser: the one kind of item with the hand (primitives.css, the link rule). */
+  external?: boolean;
   /** Drawn quieter, for an item that is offered but not ready (a provider still to be set up); it can still be chosen. */
   muted?: boolean;
   /** A neutral badge after the label: what the item is (the default), not a choice. Put it in `ariaLabel` too. */
@@ -684,6 +686,7 @@ export function Menu({
         const props = {
           className: `menu-item${it.danger ? ' danger' : ''}${it.muted ? ' muted' : ''}${it.description ? ` described${it.wrap ? ' wrap' : ''}` : ''}`,
           'aria-disabled': it.disabled || undefined,
+          'data-external-link': it.external || undefined,
           'aria-label': it.ariaLabel,
           'aria-describedby': it.ariaLabel && it.description ? `${idBase}-d${i}` : undefined,
           textValue: it.label,

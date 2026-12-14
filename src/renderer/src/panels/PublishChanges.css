@@ -241,11 +241,7 @@
   }
   .publish-popover .publish-popover-settings {
     color: var(--text-2);
-    cursor: pointer;
     border-radius: 0 0 var(--r-md) var(--r-md);
-  }
-  .publish-popover .publish-popover-review {
-    cursor: pointer;
   }
   .publish-popover .publish-popover-review:hover {
     background: color-mix(in srgb, var(--text) 5%, transparent);
