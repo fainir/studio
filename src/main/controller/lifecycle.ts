@@ -183,6 +183,7 @@ import {
   isTrusted,
   wasTrusted,
   loadSettings,
+  movedFrom,
   rememberGetStartedHidden,
   rememberProjectParent,
   removeRecent,
@@ -2574,6 +2575,13 @@ export class ProjectLifecycle {
         return e.damaged ? this.damagedProject(dir, e.damaged, inFolder(e.message, dir)) : { ok: false, message: inFolder(e.message, dir) };
       else return { ok: false, message: openFailure(e, dir) ?? inFolder(`Could not open the project: ${(e as Error).message}`, dir) };
     }
+    // Its own folder, moved (#6364): its automatic backups, kept by the folder they were set up in, go with it before
+    // anything of this opening reads or writes them, and before its missing entry gives way.
+    if (opts.replaces !== undefined && !session.readOnly) {
+      const id = session.state.manifest.projectId;
+      const from = await movedFrom(dir, id, opts.replaces).catch(() => undefined);
+      if (from !== undefined) await this.peers.backups.moved(id, from, session.dir).catch(() => undefined);
+    }
     // A save the opening finished for a crash was never told of as saves are: owed a backup all the same (#6355), on
     // record before anything can drop this opening.
     if (session.finishedSaveOnOpen) await this.peers.backups.owed(session);
@@ -2649,17 +2657,14 @@ export class ProjectLifecycle {
       if (!handed) shown();
     }
     // Only an opening that is listed takes over a missing entry: one open read-only leaves the list as it was.
-    if (!session.readOnly) {
-      const listed = await addRecent(
+    if (!session.readOnly)
+      await addRecent(
         dir,
         projectDisplayName(session.state),
         session.state.manifest.projectId,
         opts.replaces,
         lockPins(session.state)
       ).catch(() => undefined);
-      // Its own folder, moved (#6364): its automatic backups go on from here, as they did where it was.
-      if (listed?.movedFrom !== undefined) void this.peers.backups.moved(session, listed.movedFrom).catch(() => undefined);
-    }
     trace('open', `answered ok ${Date.now() - began}ms after the open began`);
     // Taken over while it was handed over (its heartbeat saw another app's lock): open, but not to edit.
     if (opts.expect && session.readOnly) return { ok: false, message: session.readOnly.reason };

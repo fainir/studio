@@ -586,14 +586,27 @@ function withPin<T extends RecentProject>(r: T, pinned: boolean): T {
 }
 
 /**
+ * The folder a project opened in `dir` for the missing entry of `replaces` (Find folder…) moved from, when `dir` is that
+ * entry's own folder, moved or renamed on its disk: the same project, by its ID, in the folder of the same identity on
+ * its disk as when it was listed, with nothing at the old place (#6364). A copy of it (an editable ZIP opened again, a
+ * Finder duplicate) is a new folder, and a move to another disk can't be told from one: neither is.
+ */
+export async function movedFrom(dir: string, projectId: string, replaces: string): Promise<string | undefined> {
+  const old = (await loadSettings()).recents.find((r) => r.dir === replaces);
+  if (!old || old.dir === dir || !listedFolderGone(old.dir) || !sameProject(old, { dir, name: '', openedAt: '', projectId }))
+    return undefined;
+  const folderId = folderIdentity(dir);
+  return folderId !== undefined && old.folderId === folderId ? old.dir : undefined;
+}
+
+/**
  * Lists a project folder as the one opened last. `replaces` is the missing entry the author chose this folder for
  * (Find folder… on its card, #217): it is dropped when this is the same project and its old folder is still not
  * there, in the same save, so the list never shows both. A folder that already had its own entry takes it over only
  * when it is that entry's own folder, moved (#1541): another working copy of the same project (an editable ZIP opened
  * into two folders keeps its ID) is a separate workspace, and the missing entry keeps its place and its pin. Any other
  * project leaves that entry as it was, never pushed off the end of the list by this opening. A pinned project stays pinned when it is opened again, and when
- * its moved folder takes over its missing entry (#259); opening it takes no other project off the list. The answer
- * names the folder it moved from when the folder taken over is that entry's own, by its identity on its disk (#6364).
+ * its moved folder takes over its missing entry (#259); opening it takes no other project off the list.
  */
 export async function addRecent(
   dir: string,
@@ -601,9 +614,8 @@ export async function addRecent(
   projectId: string,
   replaces?: string,
   themeReleases?: readonly { id: string; digest: string }[] | null
-): Promise<{ movedFrom?: string }> {
+) {
   const s = await loadSettings();
-  let movedFrom: string | undefined;
   // An older entry may name the same folder through a link: each entry's folder is resolved once, so the entries
   // dropped are exactly the ones whose pin is looked at.
   const real = canonicalDir(dir);
@@ -634,16 +646,12 @@ export async function addRecent(
     // And those of the folder it moved from, whose entry it takes over.
     const moved = [...(entry.historyReleases ?? []), ...(old.historyReleases ?? [])];
     if (moved.length) entry.historyReleases = moved.filter((p, i) => moved.findIndex((q) => q.id === p.id && q.digest === p.digest) === i);
-    // The very folder it was listed with, moved or renamed on its disk (#6364): what this computer keeps of it by its
-    // folder (its automatic backups) goes with it. A copy (an editable ZIP opened again) is a new folder, and keeps none.
-    if (folderId !== undefined && old.folderId === folderId) movedFrom = old.dir;
     rest = rest.filter((r) => r !== old);
     old = undefined;
   }
   // A pinned project opened again takes no other project's place, even one an unpin has left past the end.
   s.recents = pinned ? [withPin(entry, true), ...rest] : capped([entry, ...rest], old);
   await saveSettings();
-  return movedFrom === undefined ? {} : { movedFrom };
 }
 
 /** Remembers the folder a new project was just created in. */
