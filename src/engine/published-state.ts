@@ -44,7 +44,8 @@ export function publishedState(state: ProjectState): ProjectState {
         from: r.from,
         to: r.to + r.query + r.hash,
         ...temporary,
-        ...(r.rule.archiveOf !== undefined ? { archiveOf: r.rule.archiveOf } : {})
+        ...(r.rule.archiveOf !== undefined ? { archiveOf: r.rule.archiveOf } : {}),
+        ...(r.rule.archiveOf !== undefined && r.rule.grouping !== undefined ? { grouping: r.rule.grouping } : {})
       }
     ];
   });

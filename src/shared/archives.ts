@@ -122,6 +122,31 @@ export function authorArchiveTail(prefix: string, route: string): { slug: string
 }
 
 /**
+ * The term ID and page number an address of a term's archive in grouping `taxonomy` under `prefix` names
+ * (`tag/reading/page/2/`), or null for any other (#5734). Only a later page as an archive numbers one.
+ */
+export function termArchiveTail(prefix: string, route: string, taxonomy: string): { id: string; page: number } | null {
+  if (!route.toLowerCase().startsWith(prefix.toLowerCase())) return null;
+  const tail = route.slice(prefix.length).toLowerCase();
+  const folder = `${groupingFolder(taxonomy)}/`;
+  if (!tail.startsWith(folder)) return null;
+  const m = /^([a-z0-9-]+)\/(?:page\/([2-9]|[1-9]\d{1,8})\/)?$/.exec(tail.slice(folder.length));
+  // A term may be called `page`: the folder before it says it is a term's (`tag/page/page/2/`).
+  return m && isTermId(m[1]) ? { id: m[1], page: m[2] ? Number(m[2]) : 1 } : null;
+}
+
+/**
+ * Whether `route` is the address of a term's archive page, of any grouping folder a collection at `prefix` with these
+ * archive `folders` has: not its index's, a later page of it or an author's (#5734).
+ */
+export function isTermArchiveAddress(prefix: string, route: string, folders: readonly string[]): boolean {
+  const tail = archivePathTail(prefix, route, folders);
+  if (tail === null) return false;
+  const folder = /^([a-z0-9-]+)\//.exec(tail.toLowerCase())?.[1];
+  return folder !== undefined && folder !== 'page' && folder !== AUTHOR_ARCHIVE_FOLDER;
+}
+
+/**
  * The path after the collection's prefix in a possible generated archive address, for a collection with these archive
  * `folders` (archiveFolders of its settings; the built-in ones unless given). An author's slug may be in any script
  * an address part can be (`author/ана/`), as validateSegment has it.
@@ -285,9 +310,11 @@ export function archivePages(state: ProjectState, today?: string): ArchivePage[]
  * archive is not there yet: it will be once one is (#2784). None
  * when the collection, its term archives, the grouping or the term is gone, when a published entry is filed under it
  * (whatever keeps its archive away then is a fault), or for any other address. Each collection's published terms are
- * worked out once, the first time it is asked about, so a long list of old addresses walks its entries once.
+ * worked out once, the first time it is asked about, so a long list of old addresses walks its entries once. A later
+ * page waits too for an old address `from` of the same later page (`…/page/2/`, a renamed term's, #5734): the archive
+ * had it before and will again; any other old address leading to one the archive may never have does not wait.
  */
-export function termArchiveAwaiter(state: ProjectState): (collectionId: string, path: string) => ArchiveTerm | undefined {
+export function termArchiveAwaiter(state: ProjectState): (collectionId: string, path: string, from?: string) => ArchiveTerm | undefined {
   const published = new Map<string, Set<string>>();
   const filed = (collection: Collection) => {
     let terms = published.get(collection.settings.id);
@@ -303,7 +330,7 @@ export function termArchiveAwaiter(state: ProjectState): (collectionId: string, 
     published.set(collection.settings.id, terms);
     return terms;
   };
-  return (collectionId, path) => {
+  return (collectionId, path, from) => {
     const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
     const prefix: unknown = collection?.settings?.route;
     if (
@@ -315,8 +342,11 @@ export function termArchiveAwaiter(state: ProjectState): (collectionId: string, 
     )
       return undefined;
     if (typeof prefix !== 'string' || prefix === '/' || validateRoute(prefix)) return undefined;
+    const later = from === undefined ? undefined : /\/page\/([2-9]|[1-9]\d{1,8})\/$/.exec(from.toLowerCase())?.[1];
     for (const taxonomy of archiveGroupings(collection)) {
-      const term = archiveTerms(collection, taxonomy).find(({ id }) => archiveRoute(prefix, { taxonomy, id }, 1).toLowerCase() === path);
+      const at = termArchiveTail(prefix, path, taxonomy);
+      if (!at || (at.page > 1 && String(at.page) !== later)) continue;
+      const term = archiveTerms(collection, taxonomy).find(({ id }) => id === at.id);
       if (term) return filed(collection).has(`${taxonomy}\n${term.id}`) ? undefined : { taxonomy, id: term.id };
     }
     return undefined;

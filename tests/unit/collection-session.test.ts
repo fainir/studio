@@ -12,6 +12,7 @@ import { SCHEMA_VERSION } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
 import { foreignDocument, readState } from '../../src/main/project/documents';
+import { publishedState } from '@engine/published-state';
 
 const dirs: string[] = [];
 const open: ProjectSession[] = [];
@@ -332,6 +333,49 @@ describe('collections on disk', () => {
     expect(shown()).toEqual(before);
     await ok(s.redo());
     expect(shown()).toEqual(after);
+  });
+
+  it("keeps a renamed category's delivered archive address in the site's settings, undone and redone with the rename", async () => {
+    const { dir, s } = await make();
+    await ok(s.apply({ operations: blog }, { label: 'Start the blog' }));
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News' },
+            { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', draft: false, terms: { categories: ['news'] } }
+          ]
+        },
+        { label: 'File' }
+      )
+    );
+    expect(await s.recordPublished(publishedState(s.state))).toBeNull();
+    const site = () => read(dir, 'siteorigin/site.json').redirects;
+    expect(site()).toBeUndefined();
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' }
+          ]
+        },
+        { label: 'Rename category' }
+      )
+    );
+    const kept = [{ from: '/blog/category/news/', to: '/blog/category/studio-news/', archiveOf: 'posts', grouping: 'categories' }];
+    const terms = () => [
+      read(dir, `${POSTS}/collection.json`).taxonomies.categories.terms,
+      read(dir, `${POSTS}/entries/en_winter.json`).terms
+    ];
+    const renamed = [{ 'studio-news': { label: 'Studio news' } }, { categories: ['studio-news'] }];
+    expect(site()).toEqual(kept);
+    expect(terms()).toEqual(renamed);
+    await ok(s.undo());
+    expect(site()).toBeUndefined();
+    expect(terms()).toEqual([{ news: { label: 'News' } }, { categories: ['news'] }]);
+    await ok(s.redo());
+    expect(site()).toEqual(kept);
+    expect(terms()).toEqual(renamed);
   });
 
   it('saves a layout edit in the collection’s settings alone, undoes it as one step, and keeps it from the assistant', async () => {

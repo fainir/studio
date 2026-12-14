@@ -3,7 +3,7 @@ import type { Collection, ProjectState, SiteRedirect } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { normalizeRoute, normalizeFileAddress } from '@shared/routes';
 import { publicUrl } from '@shared/public-url';
-import { siteEntries, findEntry, collectionRouteOwner, archiveRouteOwner } from '@shared/collections';
+import { siteEntries, findEntry, collectionRouteOwner, archiveFolders, archiveRouteOwner } from '@shared/collections';
 import {
   isExternalRedirect,
   externalRedirectProblem,
@@ -20,7 +20,14 @@ import {
 import { RSS_HREF } from '@shared/rss-files';
 import { keptOwnerAt } from '@shared/published';
 import { isArchiveAddressOf, type EntryAddress } from './collections';
-import { authorArchiveTail } from '@shared/archives';
+import {
+  archivePages,
+  authorArchiveAwaiter,
+  authorArchiveTail,
+  isTermArchiveAddress,
+  termArchiveAwaiter,
+  termArchiveTail
+} from '@shared/archives';
 import { authorWithSlug, projectAuthors } from '@shared/authors';
 import { fail } from './tree';
 import type { OpResult } from './apply-types';
@@ -205,6 +212,40 @@ function refuseAuthorPage(state: ProjectState, c: Collection, from: string, to: 
     );
 }
 
+/**
+ * The collection whose archive folders hold `from` (it must be `collectionId`), when no archive page is there and none
+ * waits for a published post (a term's or an author's with only drafts): an address the archive has given up, such as
+ * a renamed or removed term's (#5734).
+ */
+function vacantArchiveAddress(
+  state: ProjectState,
+  collectionId: string,
+  from: string
+): { collectionId: string; label: string; index: string } | undefined {
+  const owner = archiveRouteOwner(state, from);
+  if (owner?.kind !== 'collection' || owner.collectionId !== collectionId) return undefined;
+  // Only a term's archive address: the index's later pages and an author's are the archive's alone.
+  const c = state.collections[collectionId];
+  if (typeof c.settings.route !== 'string' || !isTermArchiveAddress(c.settings.route, from, archiveFolders(c.settings))) return undefined;
+  const key = from.toLowerCase();
+  if (archivePages(state).some((p) => p.route.toLowerCase() === key)) return undefined;
+  if (termArchiveAwaiter(state)(collectionId, key, from) || authorArchiveAwaiter(state)(collectionId, key)) return undefined;
+  return { collectionId, label: owner.label, index: String(state.collections[collectionId].settings.route) };
+}
+
+/**
+ * Whether `to` is one of collection `collectionId`'s archive pages: one the website has, or a term's that waits for a
+ * published post (see termArchiveAwaiter, which an old address `from` of the same later page waits with).
+ */
+function leadsToArchiveOf(state: ProjectState, collectionId: string, from: string, to: string | undefined): boolean {
+  if (to === undefined || isExternalRedirect(to)) return false;
+  const key = splitRedirectTarget(to).path.toLowerCase();
+  return (
+    archivePages(state).some((p) => p.collectionId === collectionId && p.route.toLowerCase() === key) ||
+    !!termArchiveAwaiter(state)(collectionId, key, from)
+  );
+}
+
 /** Keep an old address working: an author's own redirect, refused at an address the site already has. */
 export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResult {
   const from = typedOldPath(op.from);
@@ -222,7 +263,14 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     owner.collectionId === op.archiveOf &&
     (!isArchiveAddressOf(state.collections[owner.collectionId], from) ||
       (typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null));
-  if (owner && !ownedAlias) fail(`${from} is the address of ${owner.label}. Choose another address.`);
+  // One in the collection's archive folders where no archive page is, nor will be once a post is published (a renamed
+  // or removed term's old address, #5734), may still lead to one of the collection's archive pages: the collection
+  // keeps it, as it keeps a renamed term's own (see below).
+  const vacant =
+    !ownedAlias && owner?.kind === 'collection' && (op.archiveOf === undefined || op.archiveOf === owner.collectionId)
+      ? vacantArchiveAddress(state, owner.collectionId, from)
+      : undefined;
+  if (owner && !ownedAlias && !vacant) fail(`${from} is the address of ${owner.label}. Choose another address.`);
   // One in the author folder leads out of it, or to the first page of an author's archive where no chain of old
   // addresses comes back round (below), so none can loop once the collection's author pages are off.
   const authorAlias = owner?.kind === 'collection' && typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null;
@@ -231,11 +279,14 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   if (redirectIndex(state, from) >= 0 || keptPublishedAt(state, from))
     fail(`${from} already sends visitors on. Change where it goes instead.`);
   const target = redirectTarget(state, op, from);
+  if (vacant && !leadsToArchiveOf(state, vacant.collectionId, from, target.to))
+    fail(`${from} is inside the folders kept for ${vacant.label}, so it can only lead to one of them, such as ${vacant.index}.`);
   // One leading to a collection's archive page can be the collection's (an import's old category and tag addresses),
   // which follows it when it moves (see SiteRedirect.archiveOf). An archive page's address is never an old address, so
   // it ends a chain there and is no loop.
   let archiveOf: { archiveOf: string } | undefined;
-  if (op.archiveOf !== undefined) {
+  if (vacant) archiveOf = { archiveOf: vacant.collectionId };
+  else if (op.archiveOf !== undefined) {
     const c = own(state.collections, op.archiveOf) ?? fail('The collection whose archive the old address leads to does not exist.');
     if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path))
       fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
@@ -244,7 +295,7 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   }
   const temporary = op.temporary ? { temporary: true as const } : {};
   appendRedirect(state, { from, custom: true, ...target, ...temporary, ...archiveOf } as SiteRedirect);
-  if (!archiveOf) refuseRedirectLoop(state, from);
+  if (!archiveOf || vacant) refuseRedirectLoop(state, from);
   refuseAuthorAliasLoop(state, from, target.to);
   return { from, ...target, ...temporary };
 }
@@ -291,6 +342,20 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   ) {
     fail(`${was.from} is inside the collection's archive folders. Choose an address in that archive, or remove the redirect.`);
   }
+  // A term's old address there sent somewhere new leads to an archive page that is there or waits for a published
+  // post, as a new one must (#5734).
+  const prefix = ownFolder ? state.collections[owner.collectionId].settings.route : undefined;
+  const termAddress =
+    ownFolder &&
+    typeof prefix === 'string' &&
+    isTermArchiveAddress(prefix, was.from, archiveFolders(state.collections[owner.collectionId].settings));
+  if (
+    ownFolder &&
+    termAddress &&
+    (was.to === undefined || redirectTargetKey(target.to!) !== redirectTargetKey(was.to)) &&
+    !leadsToArchiveOf(state, owner.collectionId, was.from, target.to)
+  )
+    fail(`${was.from} is inside the collection's archive folders. Choose one of its archive pages, or remove the redirect.`);
   // One in the author folder leads out of it, or to an author's archive, as redirect.add has it (#4333, #4339).
   if (ownFolder && target.to !== undefined && (was.to === undefined || redirectTargetKey(target.to) !== redirectTargetKey(was.to)))
     refuseAuthorPage(state, state.collections[owner.collectionId], was.from, target.to);
@@ -298,12 +363,25 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   const archiveOf =
     was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder) ? { archiveOf: was.archiveOf } : {};
   const temporary = (op.temporary ?? was.temporary) ? { temporary: true as const } : {};
+  // One a term's rename kept stays its grouping's while it leads into that grouping's archive (#5734).
+  const keptPrefix =
+    archiveOf.archiveOf !== undefined && Object.hasOwn(state.collections, archiveOf.archiveOf)
+      ? state.collections[archiveOf.archiveOf].settings.route
+      : undefined;
+  const grouping =
+    typeof was.grouping === 'string' &&
+    typeof keptPrefix === 'string' &&
+    target.to !== undefined &&
+    termArchiveTail(keptPrefix, splitRedirectTarget(target.to).path, was.grouping) !== null
+      ? { grouping: was.grouping }
+      : {};
   state.site.redirects![i] = {
     from: was.from,
     ...(was.custom ? { custom: true } : {}),
     ...target,
     ...temporary,
-    ...archiveOf
+    ...archiveOf,
+    ...grouping
   } as SiteRedirect;
   // Sent somewhere else, it never goes back to the page an export delivered it for, should this redirect go later.
   const recorded = keptOwnerAt(
