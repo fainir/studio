@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { listStart, settleListStarts } from '../../shared/list-starts';
+import { typedText } from '../../shared/typed-text';
 import { bridge, MAX_COMMIT_CHARS, RICH_COPY_NODES } from './state.js';
 import { descOf, findAll, keepTyped, markMoved, marksText, plainText, sameDesc, send, shownText, TEXT_ATTR, typeableText } from './dom.js';
 import { scheduleRects } from './rects.js';
@@ -141,7 +142,7 @@ function wordRange(el, node, at) {
  * editor that checks the page showed the text it holds now before anything typed over it is taken (the Posts writer's
  * Live writing, #5505).
  */
-export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, keep, seed, selectAll, from, report) {
+export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, keep, seed, selectAll, from, report, multiline) {
   // An answer to an older double-click leaves the newer one waiting for its own answer. A press (clickHit) is answered
   // the same way: a later press has moved on from it.
   const hit = !hitId
@@ -214,6 +215,8 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   if (node && !el.contains(node)) node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue === hit.at.text);
   const rich = el.classList.contains('so-rich');
   if (rich) settleListStarts(el);
+  // A field that declares its lines (#6329): its line breaks and blank lines are part of what is typed and saved.
+  const lines = !rich && multiline === true;
   // before: the plain text shown as the edit began, so the editor can tell what the author typed over.
   bridge.editing = {
     el,
@@ -222,8 +225,9 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     original: el.innerHTML,
     rich,
     copyOnly: !!copyOnly,
-    before: rich ? null : plainText(el).replace(/\s+/g, ' ').trim(),
-    base: editedForm(el, rich),
+    multiline: lines,
+    before: rich ? null : typedText(plainText(el), lines),
+    base: editedForm(el, rich, lines),
     // Its words exactly as the page shows them, which a carried edit's caret is measured in (carryEdit).
     raw: el.textContent,
     keep: !!keep,
@@ -281,7 +285,7 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   send('textEditStarted', {
     desc,
     editId,
-    ...(report ? (rich ? { shown: richCopy(el) } : { shown: plainText(el).replace(/\s+/g, ' ').trim() }) : {})
+    ...(report ? (rich ? { shown: richCopy(el) } : { shown: typedText(plainText(el), lines) }) : {})
   });
   // Text put back is kept again at once, under this edit, and differs from what the page saved (#3768).
   if (seeded) {
@@ -379,7 +383,7 @@ export function carryEdit() {
   if (!(e.desc.bind ? typeableText : shownText)(next)) return false;
   // The one text node of the page's that holds the words (Svelte marks its place with an empty one beside it).
   const words = textNodes(next).filter((n) => n.length);
-  if (!wordsOnly(next) || words.length !== 1 || next.textContent !== e.raw || editedForm(next, false) !== e.base) return false;
+  if (!wordsOnly(next) || words.length !== 1 || next.textContent !== e.raw || editedForm(next, false, e.multiline) !== e.base) return false;
   // The page's own markup, which Escape and an unchanged edit leave it showing.
   const own = next.innerHTML;
   const outline = e.outline;
@@ -553,7 +557,7 @@ function sendCheckpoint() {
   if (rich && copy && JSON.stringify(copy).length <= MAX_COMMIT_CHARS) return send('textDraft', { desc, editId, rich: copy });
   // Plain text longer than a commit takes is kept as far as it goes (its quotes and backslashes counted as sent), to be
   // copied likewise.
-  const text = (moved ? bridge.editing.typed.text : plainText(left)).replace(/\s+/g, ' ').trim();
+  const text = typedText(moved ? bridge.editing.typed.text : plainText(left), bridge.editing.multiline);
   let kept = text.slice(0, MAX_COMMIT_CHARS);
   while (JSON.stringify(kept).length > MAX_COMMIT_CHARS) kept = kept.slice(0, Math.floor(kept.length * 0.9));
   send('textDraft', { desc, editId, text: kept, ...(rich || kept !== text ? { wordsOnly: true } : {}) });
@@ -625,13 +629,14 @@ function onEditInput() {
   requestAnimationFrame(keepCaretClear);
 }
 /**
- * What an edit's text is, as a commit hands it over: plain text as its words with the spacing evened out, both as
+ * What an edit's text is, as a commit hands it over: plain text as its words with the spacing evened out (its lines
+ * kept, for a `multiline` field: shared/typed-text), both as
  * commitEdit reads them and as typed (a change of case under a site's uppercase style is still a change to what is
  * saved), rich text as the copy of its structure (marks, lists and links, not the comments Svelte leaves); null when
  * that is too large to copy.
  */
-export function editedForm(el, rich) {
-  if (!rich) return [plainText(el), el.textContent].map((t) => t.replace(/\s+/g, ' ').trim()).join('\u0000');
+export function editedForm(el, rich, multiline = false) {
+  if (!rich) return [plainText(el), el.textContent].map((t) => typedText(t, multiline)).join('\u0000');
   const copy = richCopy(el);
   return copy ? JSON.stringify(copy) : null;
 }
@@ -643,7 +648,7 @@ export function editedForm(el, rich) {
  */
 export function noteChanged() {
   if (!bridge.editing) return;
-  const now = bridge.editing.base == null ? null : editedForm(bridge.editing.el, bridge.editing.rich);
+  const now = bridge.editing.base == null ? null : editedForm(bridge.editing.el, bridge.editing.rich, bridge.editing.multiline);
   const changed = now === null ? bridge.editing.el.innerHTML !== bridge.editing.original : now !== bridge.editing.base;
   if (changed === !!bridge.editing.changed) return;
   bridge.editing.changed = changed;
@@ -685,7 +690,9 @@ function onEditKey(e) {
     e.preventDefault();
     endEditByKey(cancelEdit);
   } else if (e.key === 'Enter' && !bridge.editing.rich) {
-    // With Shift too: plain text is saved as one line, so no line break goes into it.
+    // Shift+Enter starts a new line in a field that keeps its lines, as the browser types one. Otherwise, with Shift
+    // too, Enter ends the edit: a one-line field is saved as one line, so no line break goes into it.
+    if (e.shiftKey && bridge.editing.multiline && !mod && !e.altKey) return;
     e.preventDefault();
     endEditByKey(commitEdit);
   } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -765,7 +772,7 @@ export function commitEdit(detached = false) {
   // to turn into its stored form; plain text as its words.
   const payload = rich
     ? { desc, editId, rich: richCopy(left) }
-    : { desc, editId, text: (moved ? bridge.editing.typed.text : plainText(el)).replace(/\s+/g, ' ').trim() };
+    : { desc, editId, text: typedText(moved ? bridge.editing.typed.text : plainText(el), bridge.editing.multiline) };
   if (detached) Object.assign(payload, { detached: true }, typeof before === 'string' ? { before } : {});
   // Too much to send: put the text back and say why, rather than lose the edit on the way. Anything less goes to the
   // editor, which holds it to its field's own limit and offers back text the field refuses (#1447).

@@ -78,6 +78,8 @@ export interface CodeTextTarget {
   field?: string;
   itemId?: string;
   rich: boolean;
+  /** Plain text whose field keeps its line breaks (#6329): the canvas types and saves its lines as they show. */
+  multiline?: true;
   /** What History calls the property or field. */
   label: string;
 }
@@ -397,7 +399,14 @@ export function codeTextTarget(state: ProjectState, d: Pick<BridgeDesc, 'ctx' | 
   const placed = Object.hasOwn(props, marked.prop) ? props[marked.prop] : undefined;
   // A value read from somewhere else (an entry's field) is changed there.
   if (isBinding(placed) || isEntryBinding(placed)) return null;
-  const target: CodeTextTarget = { owner: p.owner, nodeId: placement.id, prop: marked.prop, rich: field.rich, label: field.label };
+  const target: CodeTextTarget = {
+    owner: p.owner,
+    nodeId: placement.id,
+    prop: marked.prop,
+    rich: field.rich,
+    ...(field.multiline ? { multiline: true as const } : {}),
+    label: field.label
+  };
   if (marked.field === undefined) return target;
   // An object's field names no item; a list's names the one it is.
   if (field.object) return marked.itemId === undefined ? { ...target, field: marked.field } : null;

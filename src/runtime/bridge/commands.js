@@ -65,6 +65,7 @@ import { startReplay, stopReplay } from './replay.js';
 import { startScrollMotionPreview, stopScrollMotionPreview } from './scroll-motion-preview.js';
 import { reportHistory } from './reporting.js';
 import { columnGridMessage } from './column-grid.js';
+import { typedText } from '../../shared/typed-text';
 
 /** The id of the editor's page request on its way, if any (see the navigate message). */
 let navRequest = null;
@@ -395,7 +396,8 @@ export function installCommands() {
               m.payload.seed,
               m.payload.all,
               m.payload.from,
-              m.payload.report
+              m.payload.report,
+              m.payload.multiline
             );
             break;
           case 'chromeScale':
@@ -426,8 +428,8 @@ export function installCommands() {
                 bridge.editing.base = null;
                 if (c.el.innerHTML === c.left) {
                   c.el.innerHTML = c.original;
-                  if (!bridge.editing.rich) bridge.editing.before = plainText(c.el).replace(/\s+/g, ' ').trim();
-                  bridge.editing.base = editedForm(c.el, bridge.editing.rich);
+                  if (!bridge.editing.rich) bridge.editing.before = typedText(plainText(c.el), bridge.editing.multiline);
+                  bridge.editing.base = editedForm(c.el, bridge.editing.rich, bridge.editing.multiline);
                   // What is kept of the typing for a reused row is the saved text again, as the page shows.
                   keepTyped();
                   const range = document.createRange();
