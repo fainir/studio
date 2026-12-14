@@ -15,7 +15,7 @@
  * has its own of. Nothing in the folder is changed, and nothing outside it is read.
  */
 import { promises as fs } from 'node:fs';
-import { basename, join, posix } from 'node:path';
+import { basename, extname, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { decodeEntities } from '@shared/html-entities';
 import { NOT_FOUND_DEFAULTS } from '@shared/not-found';
@@ -25,7 +25,7 @@ import { emptyReport, htmlToPlain, htmlToRichText } from '@shared/html-reader';
 import { MediaTable, segmentsWithin } from './media';
 import { readContained, readContainedHead } from './files';
 import { folderLookup, SITE_ZIP_WORDING, type PictureLookup } from './pictures';
-import { linkedFileFormat, pathExtension } from './file-formats';
+import { formatOfExtension, pathExtension } from './file-formats';
 import { brandTokenEntries, mergeCssDeclarations, readCssDeclarations, type CssDeclarations } from './css-tokens';
 import {
   MAX_EXPORT_BYTES,
@@ -47,6 +47,8 @@ import { importedPageLink, linkNotes, pageLink, reportNotes, splitHref } from '.
 const PAGE = /\.html?$/i;
 /** A folder's own page, as a web server finds it at the folder's address. */
 const INDEX = /^index\.html?$/i;
+/** An address that names a folder: one ending in a slash, \`.\` or \`..\`, or an empty one. */
+const FOLDER_ADDRESS = /(?:^|\/)(?:\.\.?)?$/;
 /** The most folders deep, below the site's top, that pages are looked for. */
 const MAX_DEPTH = 8;
 /** The most files and folders looked through: a folder with more is no hand-made site, and is read only so far. */
@@ -83,7 +85,7 @@ function fileFinder(files: readonly string[]): (address: string) => string | und
 
 /** Why a link to a file of the site that is none the import brings for a link isn't kept. */
 function noDownload(file: string): string {
-  const ext = pathExtension(file);
+  const ext = extname(file).slice(1).toLowerCase();
   return `the import makes no download from ${ext ? `a .${ext} file` : 'a file without an extension'}`;
 }
 
@@ -741,7 +743,7 @@ export async function readStaticSite(
     if (!segs) return undefined;
     const rel = segs.join('/').toLowerCase();
     // An address ending in a slash (or `.`, `..`) names a folder, whose own page it is.
-    const folder = !segs.length || /(?:^|\/)(?:\.\.?)?$/.test(path);
+    const folder = !segs.length || FOLDER_ADDRESS.test(path);
     if (!folder && byFile.has(rel)) return byFile.get(rel);
     if (byFolder.has(rel)) return byFolder.get(rel);
     return folder ? undefined : byStem.get(rel);
@@ -784,7 +786,7 @@ export async function readStaticSite(
       const b = isLocal(files.base) ? splitHref(files.base).path : '';
       const to = b ? within(f.dir, b) : null;
       if (to) {
-        const folder = !to.length || /(?:^|\/)(?:\.\.?)?$/.test(b);
+        const folder = !to.length || FOLDER_ADDRESS.test(b);
         dir = folder ? to : to.slice(0, -1);
         basePath = b;
       } else
@@ -829,12 +831,13 @@ export async function readStaticSite(
       if (!path) return importedPageLink(f.key, t, query, section, newTab, links);
       // A file the library takes (a PDF menu, a recording): it comes into Assets, and the link downloads it there.
       const segs = within(dir, path);
-      if (segs?.length && linkedFileFormat(path))
+      // By the name the address decodes to, so one that escapes its dot or a \`#\` is told by its ending all the same.
+      if (segs?.length && formatOfExtension(extname(segs[segs.length - 1])))
         return { type: 'document', target: media.fileKey(`/${segs.join('/')}`), ...(newTab ? { newTab: true } : {}) };
       // One of the project's own pages, at that address (an import into a project that has it).
       const own = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
       if (own) return own;
-      const file = segs && !path.endsWith('/') ? fileAt(segs.join('/')) : undefined;
+      const file = segs && !FOLDER_ADDRESS.test(path) ? fileAt(segs.join('/')) : undefined;
       if (file) {
         if (!unkept.has(file)) unkept.set(file, new Set());
         unkept.get(file)!.add(f.rel);
