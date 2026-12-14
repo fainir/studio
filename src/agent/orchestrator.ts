@@ -103,7 +103,9 @@ import {
   asksToImportPosts,
   asksToOpenInEditor,
   asksToRestoreVersion,
-  asksToSaveVersion
+  asksToSaveVersion,
+  asksOnlyHowTo,
+  withoutHowTo
 } from './editor-nav';
 import {
   addsTools,
@@ -2873,6 +2875,13 @@ export class Orchestrator extends ConversationStore {
     const gateText = withoutNoteFeedback(maskCode(userMsg.text));
     /** And the request a "Continue" carries on, read the same way. */
     const requestGate = request ? withoutNoteFeedback(maskCode(request)) : request;
+    /**
+     * A request that only asks how or where to do something ("Hey, how do I import my old site from WordPress?", #5776)
+     * is answered in words: it never moves the editor or the preview, nor opens Import, whoever asks for the tools.
+     */
+    const howToOnly = asksOnlyHowTo(gateText);
+    /** The request as going somewhere reads it: without its questions about how to (#5776). */
+    const navText = withoutHowTo(gateText);
     /** A request typed into the chat that asks for a component (or a "continue" of one): a small site run is given the tool that builds one whole. */
     const componentAsked =
       !ask && (asksForComponent(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForComponent(requestGate)));
@@ -2922,9 +2931,9 @@ export class Orchestrator extends ConversationStore {
       switch (g) {
         case 'open_page':
         case 'editor_views':
-          return true;
+          return !howToOnly;
         case 'import_posts':
-          return !session.readOnly;
+          return !session.readOnly && !howToOnly;
         case 'versions':
           return !!session.versionsInfo && !!session.reviewVersion;
         case 'restore_version':
@@ -2985,7 +2994,7 @@ export class Orchestrator extends ConversationStore {
         case 'api_endpoints':
           return !!endpointHost;
         case 'preview':
-          return !run.delegation && !!runHost.controlPreview;
+          return !run.delegation && !!runHost.controlPreview && !howToOnly;
         case 'undo_redo':
           return !run.delegation && !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText);
         case 'performance':
@@ -3014,7 +3023,7 @@ export class Orchestrator extends ConversationStore {
       .filter((m) => m?.role === 'user' && typeof m.text === 'string')
       .map((m) => withoutNoteFeedback(maskCode(m.text)));
     const groupAsked: Record<ToolGroup, boolean> = {
-      open_page: asksToOpenPage(gateText, session.state),
+      open_page: asksToOpenPage(navText, session.state),
       editor_views: asksToOpenInEditor(gateText, session.state),
       import_posts: asksToOpenInEditor(gateText, session.state) && asksToImportPosts(gateText),
       versions: asksAboutVersions(masked),
@@ -3047,7 +3056,7 @@ export class Orchestrator extends ConversationStore {
       remove_source: sourceAsked && asksToRemoveSource(gateText, session.state),
       api_endpoints: endpointAsked,
       shop: shopifyAsked,
-      preview: asksForPreview(gateText) || asksToShowPage(gateText, session.state),
+      preview: asksForPreview(navText) || asksToShowPage(navText, session.state),
       undo_redo: asksForHistory(gateText),
       components: componentAsked || svelteAsked,
       component_source: false,
@@ -3395,9 +3404,9 @@ export class Orchestrator extends ConversationStore {
       ? {}
       : // A "continue" carries on a request that may have stepped History already: it never steps it again.
         {
-          preview: !!runHost.controlPreview,
+          preview: !!runHost.controlPreview && !howToOnly,
           history: !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText),
-          asked: { preview: asksForPreview(gateText) || asksToShowPage(gateText, session.state), history: asksForHistory(gateText) }
+          asked: { preview: asksForPreview(navText) || asksToShowPage(navText, session.state), history: asksForHistory(gateText) }
         };
     /** What Undo and Redo would step now, read as each step's tools are chosen. */
     const historyNext = () => {

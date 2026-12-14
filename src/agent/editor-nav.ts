@@ -70,7 +70,7 @@ const importAsked = (text: string) =>
  * Whether a request asks to import content (IMPORT_POSTS) or to open Import, in any of its clauses ("add a button to
  * import a CSV, then open Import"): open_in_editor is offered with its view (#1964).
  */
-export const asksToImportPosts = (text: string): boolean => stepsOf(text).some(importAsked);
+export const asksToImportPosts = (text: string): boolean => stepsOf(withoutHowTo(text)).some(importAsked);
 /** Importing posts, or importing them again, in either order ("re-import my WordPress export", "a second Markdown import"). */
 const IMPORT_WORD = String.raw`\b(?:re-?)?import(?:s|ed|ing)?\b`;
 const POSTS_WORD = String.raw`(?:\b(?:posts?|blog|articles?|wordpress|markdown|wxr|wpress|exports?|folders?|sql|(?:database\s+)?dumps?)\b|\.wpress\b)`;
@@ -82,8 +82,40 @@ const ABOUT_IMPORT = new RegExp(String.raw`${IMPORT_WORD}[^.?!\n]{0,60}?${POSTS_
 export const asksAboutImportingPosts = (text: string): boolean => ABOUT_IMPORT.test(text);
 /** The site's API endpoints and the variables they read, named anywhere in a request that asks to be taken somewhere. */
 const ENDPOINT_PLACE = /\bapi\s+endpoints?\b|\benvironment\s+variables?\b|\benv\s+vars?\b|\.env\b/iu;
-/** A question about how to do something asks for directions, not to be taken there. */
-const HOW_TO = /^\s*(?:how|where)\s+(?:do|can|would|should|could)\s+(?:i|we|you)\b/iu;
+/**
+ * A greeting or polite lead-in before a request (#5776): "Hey,", "Hi there!", "Quick question:", "OK so". Several may
+ * stand together ("Hi, quick question:").
+ */
+const LEAD_IN = String.raw`(?:(?:hey|hi|hiya|hello|howdy|yo|ok(?:ay)?|so|um+|well|sorry|excuse\s+me|thanks|good\s+(?:morning|afternoon|evening|day)|(?:a\s+)?quick\s+question|question)(?:\s+(?:there|all|team|everyone))?(?:\s*[,!.:;\u2013\u2014-]+\s*|\s+))*`;
+/** Asking to be told how ("could you tell me how", "please explain how", "I was wondering how"). */
+const TELL_ME = String.raw`(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:tell|show|explain\s+to|remind)\s+me\s+|(?:please\s+)?explain\s+|i\s+(?:was\s+)?wonder(?:ing)?\s+|i['\u2019]?d\s+like\s+to\s+know\s+|do\s+you\s+know\s+`;
+/**
+ * A question about how or where to do something asks for directions, not to be taken there: "how do I import my posts",
+ * "where can I find Redirects", "how to import a CSV", after a greeting or a polite lead-in too (#5776).
+ */
+const HOW_TO = new RegExp(
+  String.raw`^\s*${LEAD_IN}(?:(?:please\s+)?(?:(?:how|where)\s+(?:do|does|can|would|should|could|might|will|may)\s+(?:i|we|you|one)\b|how\s+to\b)|(?:${TELL_ME})(?:how|where)\b)`,
+  'iu'
+);
+/** A sentence that only greets ("Hi there!", "Thanks."). */
+const GREETING_ONLY = new RegExp(String.raw`^\s*${LEAD_IN}\s*$`, 'iu');
+/** A request's sentences, each with what ends it. */
+const sentencesOf = (text: string) => text.split(/(?<=[?!\n]|\.(?=\s|$))/u);
+/**
+ * The request without its questions about how or where to do something, nor sentences that only greet (#5776): what is
+ * left asks for something to be done ("How do I import my posts? Open Import." asks to open Import). A request with
+ * none is returned as it is.
+ */
+export function withoutHowTo(text: string): string {
+  const sentences = sentencesOf(text);
+  if (!sentences.some((s) => HOW_TO.test(s))) return text;
+  return sentences
+    .filter((s) => !HOW_TO.test(s) && !GREETING_ONLY.test(s))
+    .join('')
+    .trim();
+}
+/** Whether a request only asks how or where to do something (#5776): it is answered in words, and opens nothing. */
+export const asksOnlyHowTo = (text: string): boolean => withoutHowTo(text) === '';
 /** Words for a placed section, and for being brought to one ("scroll to the testimonials", "select the hero section"). */
 const SECTION_WORDS = /\bsections?\b/iu;
 const SECTION_VERBS = /\b(?:scroll|jump|skip)\s+(?:down\s+|up\s+|back\s+)?to\b|\b(?:select|highlight|focus\s+on|find)\b/iu;
@@ -108,7 +140,7 @@ const ENTRY_WORDS = /\b(?:posts?|blog\s+posts?|articles?|entr(?:y|ies)|collectio
  * for going there with one of them named, a section asked to be scrolled to or selected, or Export or Share asked for.
  */
 export function asksToOpenInEditor(text: string, state?: ProjectState): boolean {
-  if (HOW_TO.test(text)) return false;
+  text = withoutHowTo(text);
   // Each clause on its own: an edit to a button in one ("make the button blue") says nothing of going somewhere in the
   // next ("then scroll to the testimonials section").
   if (clausesOf(text).some(clauseAsks) || asksToImportPosts(text)) return true;
@@ -168,7 +200,7 @@ function clauseAsks(clause: string): boolean {
  * of one part of the site ("make a version of the hero in blue") is an edit, not a saved version.
  */
 export function asksToSaveVersion(text: string): boolean {
-  if (HOW_TO.test(text)) return false;
+  text = withoutHowTo(text);
   // A client's sign-off snapshot is a review edition (#1984), never a version of the site.
   text = text.replace(new RegExp(REVIEW_EDITION.source, 'giu'), ' ');
   // A snapshot is always the site's; a version is when it is saved or kept ("save a version"), or named as the site's
@@ -233,7 +265,7 @@ const namesVersion = (text: string, names: readonly string[]) =>
  * button colour") is an edit. Asking how to is a question, answered in words. The restore itself asks the author first.
  */
 export function asksToRestoreVersion(text: string, names: readonly string[] = []): boolean {
-  if (HOW_TO.test(text)) return false;
+  text = withoutHowTo(text);
   const t = withoutEditions(text);
   return GO_BACK_TO_VERSION.test(t) || (RESTORE_WORDS.test(t) && (VERSION_WORDS.test(t) || namesVersion(t, names)));
 }
@@ -262,7 +294,7 @@ const NOT_MADE = /\b(?:don['’]?t|do\s+not|never|no\s+need|without)\b/iu;
  * in words.
  */
 export function asksForReviewEdition(text: string): boolean {
-  return !HOW_TO.test(text) && REVIEW_EDITION.test(text);
+  return REVIEW_EDITION.test(withoutHowTo(text));
 }
 
 /**
@@ -273,7 +305,8 @@ export function asksForReviewEdition(text: string): boolean {
 export function asksToCaptureReviewEdition(text: string): boolean {
   if (!asksForReviewEdition(text)) return false;
   // Clause by clause, the making word before the edition it names: "list the editions, then take me to About" makes none.
-  return text.split(/[.?!\n;]+|\bthen\b/iu).some((clause) => {
+  // A question about how to capture one captures none (#5776).
+  return withoutHowTo(text).split(/[.?!\n;]+|\bthen\b/iu).some((clause) => {
     const named = clause.search(REVIEW_EDITION);
     const made = clause.search(MAKE_EDITION);
     return named >= 0 && made >= 0 && made < named + 40 && !NOT_MADE.test(clause.slice(0, Math.max(named, made)));
@@ -287,7 +320,7 @@ export function asksToCaptureReviewEdition(text: string): boolean {
  */
 export function asksToSaveToLibrary(text: string): boolean {
   // Asking how to save one is a question, never a request to save it.
-  if (HOW_TO.test(text)) return false;
+  text = withoutHowTo(text);
   return new RegExp(String.raw`\b(?:save|add|put|keep|store|copy)\b[^.?!\n]{0,60}?\b(?:to|in|into)\s+` + LIBRARY, 'iu').test(text);
 }
 
