@@ -605,6 +605,9 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     const body = links.props.body as RichText;
     expect(text(body)).toEqual(['p:Dev Nolan, Tutor']);
     expect(JSON.stringify(body)).toContain(`{"type":"page","target":"${piano.id}"}`);
+    expect((body[0] as { spans: Array<{ text: string; link?: unknown }> }).spans.filter((x) => x.link).map((x) => x.text)).toEqual([
+      'Dev Nolan'
+    ]);
     expect(hero.props).toMatchObject({
       heading: 'Spring concert',
       lead: 'Open this banner to reserve your seat.',
