@@ -1464,8 +1464,8 @@ export function planPostImport(
     collectionId?: string | null;
     /**
      * The old site's front page goes on the Home page, below its sections (`home`) or in their place (`replace`, #5311).
-     * `default`, a review nothing has been chosen for yet: it fills an empty Home, one with no sections and no search
-     * settings of its own, and is a page of its own beside any other.
+     * `default`, a review nothing has been chosen for yet: it fills an empty Home, one with no sections, no search
+     * settings and no title of its own, and is a page of its own beside any other.
      */
     frontPage?: 'home' | 'replace' | 'default';
     replaceStarter?: readonly string[];
@@ -1822,7 +1822,7 @@ export function planPostImport(
   const frontFills =
     !!front && (frontText(front).sections.some((s) => richTextToPlain(s).trim() !== '') || frontText(front).widgets.length > 0);
   // An empty Home left as it is would be what visitors meet first, with the old front page at an address of its own.
-  const homeEmpty = !!homePage && !homePage.rootIds.length && !Object.values(homePage.seo).some(Boolean);
+  const homeEmpty = homePage?.title === 'Home' && !homePage.rootIds.length && !Object.values(homePage.seo).some(Boolean);
   const frontChoice = opts.frontPage === 'default' ? (homeEmpty ? 'home' : undefined) : opts.frontPage;
   const intoHome = frontChoice ? front : undefined;
   if (intoHome) pageIds.set(intoHome.key, homePage!.id);
@@ -2025,8 +2025,11 @@ export function planPostImport(
       pageRoute.set(p.key, at);
     }
   }
+  let frontOwnRoute: string | undefined;
   for (const p of sourcePages) {
-    if (pageRoute.has(p.key)) continue;
+    // Home's, when nobody chose that (#6261), is placed here too, to say where it would come in as a page of its own.
+    const unchosen = p === intoHome && opts.frontPage === 'default';
+    if (pageRoute.has(p.key) && !unchosen) continue;
     const at = routeAt(p);
     const id = pageIds.get(p.key);
     const wanted = at !== null && at !== '/' ? normalizeRoute(at) : null;
@@ -2047,6 +2050,10 @@ export function planPostImport(
         return null;
       };
       r = (folder !== '/' ? pick(folder, 100) : null) ?? pick('/', Number.MAX_SAFE_INTEGER)!;
+    }
+    if (unchosen) {
+      frontOwnRoute = r;
+      continue;
     }
     pageRoutes.set(lower(r), p.key);
     pageRoute.set(p.key, r);
@@ -3653,7 +3660,8 @@ export function planPostImport(
             into: !!intoHome,
             sections: homePage!.rootIds.length,
             ...(homeReplaceable ? { replaceable: true as const } : {}),
-            ...(homeReplaced ? { replace: true as const } : {})
+            ...(homeReplaced ? { replace: true as const } : {}),
+            ...(frontOwnRoute ? { at: frontOwnRoute } : {})
           }
         }
       : postsHome

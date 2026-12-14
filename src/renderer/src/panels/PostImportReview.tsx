@@ -2323,6 +2323,8 @@ export function PostImportReviewModal({
   const pageChoicesSaid = plural(pageChoices, 'page choice', 'page choices');
   // Where a page of its own comes in, said before it is chosen: the review in hand has it only while it is chosen.
   for (const pg of preview.pages) if (!pg.existing && pg.oldPath && pg.route !== pg.oldPath) landed.current.set(pg.oldPath, pg.route);
+  // The front page's too, where Home is filled with it before anything was chosen (#6261).
+  if (preview.frontPage?.at) landed.current.set('/', preview.frontPage.at);
   const landsAt = (old: string) => landed.current.get(old);
   // The first list of what to check, and the one that says why an old address is lost: where the summary's counts lead.
   const checkFirst = toCheck.length

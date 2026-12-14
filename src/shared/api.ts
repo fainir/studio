@@ -3910,6 +3910,8 @@ export interface PostImportFrontPage {
   replaceable?: true;
   /** With `into`: its text takes the place of Home's sections, which go. */
   replace?: true;
+  /** Filling Home with nothing chosen yet (#6261): the address it would have as a page of its own. */
+  at?: string;
 }
 
 /**
