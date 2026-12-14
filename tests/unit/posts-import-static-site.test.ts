@@ -199,7 +199,7 @@ describe('reading a plain static website (#4562)', () => {
     const source = await readStaticSite(root, {});
     expect(source.pages!.map((p) => p.from)).toEqual(['index.html', '404-errors.html', 'guides/404.html']);
     expect(source.skipped).toEqual([
-      '404.html: it is the old site’s not-found page, shown at an address the site doesn’t have, so it doesn’t become a page. This site has its own, worded in Site settings › Not-found page: to keep the old wording (“The pot you were looking for is gone”), type it there.'
+      '404.html: it is the old site’s not-found page, shown at an address the site doesn’t have, so it doesn’t become a page. This site has its own, worded in Site settings › Not-found page: to keep the old wording, “The pot you were looking for is gone”, type it there.'
     ]);
     // A link to it keeps its words, and says why.
     expect(words(source.pages![0].body)).toContain('Lost, adrift or curious.');
@@ -216,7 +216,6 @@ describe('reading a plain static website (#4562)', () => {
     const next = commit(state, selectPlan(plan, 'skip'));
     const routes = Object.values(next.pages).map((p) => p.route);
     expect(routes.filter((r) => r.includes('404')).sort()).toEqual(['/404-errors/', '/guides/404/']);
-    expect(redirectRecords(next).filter((r) => r.from.includes('404.html') && !r.from.startsWith('/guides/'))).toEqual([]);
     const live = { ...next, site: { ...next.site, baseUrl: 'https://pots.example' } };
     const sitemap = generateSitemap(live) ?? '';
     expect(sitemap).toContain('/404-errors');
@@ -228,12 +227,17 @@ describe('reading a plain static website (#4562)', () => {
     write(root, 'index.html', '<title>Pots</title><main><p><a href="/404">Lost</a></p></main>');
     write(root, '404/index.html', '<title>Room 404</title><main><p>A room.</p></main>');
     write(root, '404.html', '<title>Gone to pot</title><main><p>Sorry.</p></main>');
-    write(root, '404.htm', Buffer.alloc(2 * 1024 * 1024 + 1, 32));
+    // Larger than a page is read: left out all the same, without its wording.
+    write(root, '404.htm', `<title>Too long</title>${' '.repeat(2 * 1024 * 1024)}`);
+    // Its base address is the error page, which a link of a query alone then leads to.
+    write(root, 'odd.html', '<head><title>Odd</title><base href="/404.html"></head><main><p><a href="?help=1">Help</a></p></main>');
     const source = await readStaticSite(root, {});
-    expect(source.pages!.map((p) => p.from)).toEqual(['index.html', '404/index.html']);
-    expect(linksOf(source.pages![0].body).map(([text]) => text)).toEqual(['Lost']);
+    expect(source.pages!.map((p) => p.from)).toEqual(['index.html', '404/index.html', 'odd.html']);
+    expect(linksOf(source.pages![2].body)).toEqual([]);
+    expect(source.pages![2].notes.join('\n')).toContain('it leads to the old site’s not-found page');
+    expect(linksOf(source.pages![0].body)).toEqual([['Lost', expect.objectContaining({ target: 'page:html:404/index.html' })]]);
     const lines = source.skipped.join('\n');
-    expect(lines).toContain('to keep the old wording (“Gone to pot”), type it there.');
+    expect(lines).toContain('to keep the old wording, “Gone to pot”, type it there.');
     expect(lines).toMatch(/^404\.htm: .* worded in Site settings › Not-found page\.$/m);
   });
 

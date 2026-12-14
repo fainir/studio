@@ -564,7 +564,7 @@ async function errorPageLine(realRoot: string, root: string, f: Found): Promise<
   } catch {
     // Left out all the same: only its wording is not quoted.
   }
-  return `${f.rel}: it is the old site’s not-found page, shown at an address the site doesn’t have, so it doesn’t become a page. This site has its own, worded in Site settings › Not-found page${heading && heading !== NOT_FOUND_DEFAULTS.heading ? `: to keep the old wording (“${heading}”), type it there` : ''}.`;
+  return `${f.rel}: it is the old site’s not-found page, shown at an address the site doesn’t have, so it doesn’t become a page. This site has its own, worded in Site settings › Not-found page${heading && heading !== NOT_FOUND_DEFAULTS.heading ? `: to keep the old wording, “${heading}”, type it there` : ''}.`;
 }
 
 /**
@@ -798,11 +798,13 @@ export async function readStaticSite(
       }
       const { path, query, section } = splitHref(t);
       // Only a query (`?print=1`): this very page, or the one its base address names.
-      const page = path ? pageAt(dir, path) : basePath !== null ? (pageAt(f.dir, basePath) ?? f.key) : f.key;
+      const page = path ? pageAt(dir, path) : basePath !== null ? pageAt(f.dir, basePath) : f.key;
       if (page) return importedPageLink(page, t, query, section, newTab, links);
+      const to = path ? within(dir, path) : within(f.dir, basePath!);
+      if (to?.length === 1 && leadsToErrorPage(to[0])) return lost(t, 'it leads to the old site’s not-found page, which is left out.');
+      if (!path) return importedPageLink(f.key, t, query, section, newTab, links);
       // A file the library takes (a PDF menu, a recording): it comes into Assets, and the link downloads it there.
       const segs = within(dir, path);
-      if (segs?.length === 1 && leadsToErrorPage(segs[0])) return lost(t, 'it leads to the old site’s not-found page, which is left out.');
       if (segs?.length && linkedFileFormat(path))
         return { type: 'document', target: media.fileKey(`/${segs.join('/')}`), ...(newTab ? { newTab: true } : {}) };
       // One of the project's own pages, at that address (an import into a project that has it).
