@@ -24,7 +24,7 @@ import {
 } from '../../src/renderer/src/lib/layer-rows';
 import { P, prop } from '@catalogue/dsl';
 import { contentSection, installThemeDesigns, placeOnHome } from './fixtures/inspector-workflows-designs';
-import type { DesignSpec } from './fixtures/packs';
+import { projectDesign, type DesignSpec } from './fixtures/packs';
 
 /** A section whose Container part holds two slots, Left and Right, and is hidden at every size. */
 const twoSlots = (): DesignSpec => ({
@@ -415,6 +415,52 @@ describe('Finding in Layers (#4168)', () => {
     expect(matches('claim yours')).toEqual([partKey(owner, given.id, 'action')]);
     // Words written into the design itself.
     expect(matches('stocks last')).toEqual([partKey(owner, given.id, 'note'), partKey(owner, empty.id, 'note')]);
+  });
+
+  /** A card with a heading and a button, each filled in on each placement, and no part but itself. */
+  const booking = (): DesignSpec => ({
+    componentId: 'test.booking',
+    name: 'Booking card',
+    category: 'layout',
+    properties: {
+      heading: P.str('Heading', 'Atelier du samedi'),
+      bookingLabel: P.str('Booking label', 'Voir le programme'),
+      link: { ...P.link('Booking page'), default: { type: 'url', target: 'https://example.com/' } }
+    },
+    parts: { root: { nodeId: 'root', label: 'Booking card', styleControls: [] } },
+    build: (b) =>
+      b.el('root', 'section', { name: 'Booking card' }, [
+        b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
+        b.link('action', prop('link'), prop('bookingLabel'), 'primary', { name: 'Button' })
+      ])
+  });
+
+  it('finds a placement by the words it shows when its design exposes no part for them (#6062)', () => {
+    const s = createStarterState('business', 'Test Studio', false);
+    const pageId = s.site.homePageId;
+    // A project component, whose placements keep following its defaults rather than copying them.
+    const def = projectDesign(s, booking());
+    const [wrapper] = installThemeDesigns(s, bare());
+    const kept = placeOnHome(s, def);
+    expect(kept.props).not.toHaveProperty('bookingLabel');
+    const given = placeOnHome(s, def);
+    given.props = { heading: 'La brioche du dimanche', bookingLabel: 'Prévenir les parents' };
+    const holder = placeOnHome(s, wrapper);
+    const owner = { kind: 'page' as const, id: pageId };
+    const state = applyOperations(s, [
+      { type: 'node.insert', owner, parentId: holder.id, slot: 'content', index: 0, definitionId: def.id }
+    ]).state;
+    const slotted = (state.pages[pageId].nodes[holder.id] as InstanceNode).slots!.content[0];
+    const matches = (query: string) => [...findIn(state, pageId, query)!.matches];
+    // Each placement's own words, on that placement alone.
+    expect(matches('parents')).toEqual([layerKey(owner, given.id)]);
+    expect(matches('PREVENIR les parents')).toEqual([layerKey(owner, given.id)]);
+    // An inherited default, at the top of the page and inside a slot; never where it was replaced.
+    expect(matches('voir programme')).toEqual([layerKey(owner, kept.id), layerKey(owner, slotted)]);
+    // The layer's name and the words it shows are searched together.
+    expect(matches('booking card parents')).toEqual([layerKey(owner, given.id)]);
+    // Words a layer in its slot shows are that layer's, not the holder's.
+    expect(matches('voir programme')).not.toContain(layerKey(owner, holder.id));
   });
 
   it('counts every row a find searches, parts and slots included (#5235)', () => {

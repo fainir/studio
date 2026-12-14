@@ -4,10 +4,11 @@
  * needs to be placed (its depth, its place among its siblings, the guides it carries) is worked out here, for every
  * row, from the project and the branches open.
  */
-import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import type { ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { childLists, displayName } from '@engine/tree';
 import { layerSlots } from './layer-drop';
-import { hiddenAncestor, layerLabel, nodesHolding, partWords, rowVisibility, type Size } from '@shared/layers';
+import { hiddenAncestor, layerLabel, nodesHolding, partWords, rowVisibility, wordsOf, type Size } from '@shared/layers';
+import { renderedContent } from '@generator/checks';
 import { showsPart } from '@shared/page-shell';
 import { fold } from '@shared/fold';
 import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
@@ -415,20 +416,33 @@ const findWords = (query: string) => fold(query).split(/\s+/).filter(Boolean);
 
 /**
  * What a row is found by: a layer's own name, its type and the words it shows (all of them, not only the excerpt its
- * row has room for); a part's name and the words the placement gives it (#5235); a slot's name.
+ * row has room for; a placement's other words are findLayers'); a part's name and the words the placement gives it (#5235); a slot's name.
  */
 function rowFindText(state: ProjectState, r: ItemRow): string {
   if (r.kind === 'slot') return r.label;
   const n = r.tree.nodes[r.id];
   if (!n) return '';
-  if (r.kind === 'part')
-    return n.kind === 'instance' ? [state.components[n.definitionId]?.parts[r.pid]?.label ?? '', partWords(state, n, r.pid)].join(' ') : '';
+  if (r.kind === 'part') return n.kind === 'instance' ? partFindText(state, n, r.pid) : '';
   const ownerDef = r.owner.kind === 'component' ? state.components[r.owner.id] : undefined;
   // The component being edited is its root's name; a layer's own name. Its type and words are found either way: a
   // named layer's are what it would show unnamed (a section renamed "Intro" is still found by its component and heading).
   const own = ownerDef?.tree?.rootIds[0] === r.id ? (ownerDef.name ?? '') : (n.name ?? '');
   const shown = layerLabel(state, r.tree, n.name ? ({ ...n, name: undefined } as GraphNode) : n, ownerDef);
   return [own, shown.full].join(' ');
+}
+
+/** What a part's row is found by: its name and the words the placement gives it. */
+const partFindText = (state: ProjectState, n: InstanceNode, pid: string) =>
+  [state.components[n.definitionId]?.parts[pid]?.label ?? '', partWords(state, n, pid)].join(' ');
+
+/**
+ * Per placement in a tree, every word it shows (#6062), its own and the defaults it keeps, as Find and replace reads
+ * them: what a design says outside any part is on no other row. Slot content is its own layers', not the placement's.
+ */
+function shownWords(state: ProjectState, tree: NodeTree): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const c of renderedContent(state, tree)) if (c.kind === 'text') out.set(c.nodeId, `${out.get(c.nodeId) ?? ''} ${wordsOf(c.value)}`);
+  return out;
 }
 
 /** Every row a find searches: each layer, part and slot of the lists, closed branches included. */
@@ -456,9 +470,25 @@ export function findLayers(
   const keep = new Set<string>();
   const holders = new Set<string>();
   let first: string | null = null;
+  const has = (text: string) => {
+    const hay = fold(text);
+    return words.every((w) => hay.includes(w));
+  };
+  // Read once per tree, and only when a placement is not found by its row's own text.
+  const shown = new Map<NodeTree, ReadonlyMap<string, string>>();
+  const placementShows = (r: ItemRow, own: string) => {
+    const n = r.tree.nodes[r.id];
+    if (r.kind !== 'layer' || n?.kind !== 'instance') return false;
+    // Words one of its parts has are found on that part's row (#5235).
+    if (Object.keys(state.components[n.definitionId]?.parts ?? {}).some((pid) => pid !== 'root' && has(partFindText(state, n, pid))))
+      return false;
+    let byId = shown.get(r.tree);
+    if (!byId) shown.set(r.tree, (byId = shownWords(state, r.tree)));
+    return has(`${own} ${byId.get(r.id) ?? ''}`);
+  };
   for (const r of searchedRows(state, lists, size)) {
-    const hay = fold(rowFindText(state, r));
-    if (!words.every((w) => hay.includes(w))) continue;
+    const own = rowFindText(state, r);
+    if (!has(own) && !placementShows(r, own)) continue;
     first ??= r.key;
     matches.add(r.key);
     keep.add(r.key);
