@@ -1751,11 +1751,10 @@ export async function recoverInterruptedRun(
     if (isCanonicalPath(path)) await need(path, d, () => session.diskPresent(path).then((t) => (t === null ? null : sha(t))));
   for (const [path, d] of Object.entries(runFiles))
     if (isRunFile(path)) await need(path, d, () => readRunFile(session.dir, path).then(runFileHash));
-  const leftUnfinished = () => {
+  if (unread.length) {
     session.recoveryNotes.push(runLeftUnfinished(`the version of ${unread.join(', ')} from before it`));
-    return 'unfinished' as const;
-  };
-  if (unread.length) return leftUnfinished();
+    return 'unfinished';
+  }
   // One not read yet (its file changed since it was looked at) is read now.
   const beforeOf = async (path: string, h: string | null) => (h === null ? null : befores.has(h) ? befores.get(h) : read(path, h));
   const conflicts: string[] = [];
@@ -1857,7 +1856,7 @@ export async function recoverInterruptedRun(
   }
   // A file restored by an earlier, interrupted attempt may not have reached the disk for good yet.
   await session.syncFoldersOf([...Object.keys(run.paths ?? {}).filter(isCanonicalPath), ...Object.keys(runFiles).filter(isRunFile)]);
-  if (unread.length) return leftUnfinished();
+  if (unread.length) return 'unfinished';
   await removeDurable(session.local('sessions', 'active-run.json'));
 }
 
