@@ -629,7 +629,7 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     expect(fromExport.settings).toEqual({ offered: true, tagline: 'Bread and cakes', language: 'en-GB' });
     // And which folders its archives are in (#4103): its own category base, and WordPress's for its tags.
     expect(fromExport.wordpressFolders).toBeUndefined();
-    expect(wordpressFolders).toEqual({ category: 'topics', tag: 'tag', author: 'author' });
+    expect(wordpressFolders).toEqual({ category: 'topics', tag: 'tag', author: 'author', date: '' });
     // A category under another is at its parent's address in both.
     expect(fromExport.categoryPaths).toEqual({ events: 'news/events' });
     expect(settings).toEqual({

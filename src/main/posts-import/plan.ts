@@ -1605,7 +1605,7 @@ export function planPostImport(
   // folder names none.
   const home = source.kind === 'wordpress' && source.siteKey ? homeOf(source.siteKey) : null;
   // The old site's date archives its posts and pages link to (#6288), as a grouping of their own.
-  source = withDateArchives(source, home, mount);
+  source = withDateArchives(source, home, mount, existing);
   /** A page's old address on the website, which it keeps working, or null for one outside the website's folder. */
   const oldAt = (p: SourcePage) => (p.oldPath ? onWebsite(mount, p.oldPath) : null);
   // The address a page is given here: its old one with the folder the WordPress site was installed in taken off
@@ -1692,16 +1692,17 @@ export function planPostImport(
         })
       );
     };
-    const free = (id: string) =>
+    // The Dates grouping (#6288) never fills one made by hand: it is no taxonomy of the site's that one was made for.
+    const free = (id: string, t: SourceTaxonomy) =>
       isGroupingId(id) &&
       !RESERVED_GROUPING_IDS.has(id) &&
       !claimed.has(id) &&
-      (Object.hasOwn(taxonomies, id) ? !taxonomies[id].wordpressTaxonomy : !folderHeld(id));
+      (Object.hasOwn(taxonomies, id) ? !taxonomies[id].wordpressTaxonomy && !t.dates : !folderHeld(id));
     for (const t of own) {
       if (ids.has(t.key)) continue;
       const stem = groupingStem(t.key);
       let id = stem;
-      for (let n = 2; !free(id); n++) id = `${stem.slice(0, 50)}-${n}`;
+      for (let n = 2; !free(id, t); n++) id = `${stem.slice(0, 50)}-${n}`;
       ids.set(t.key, id);
       claimed.add(id);
     }
@@ -4339,11 +4340,16 @@ function linksToOldSite(
  * A link to an address one of the import's own posts or pages had is to that one. Unchanged for any other source, one
  * with plain addresses, and a site with its own taxonomy of the grouping's key.
  */
-function withDateArchives(source: ParsedSource, home: string | null, mount: string): ParsedSource {
+function withDateArchives(
+  source: ParsedSource,
+  home: string | null,
+  mount: string,
+  existing: ProjectState['collections'][string] | undefined
+): ParsedSource {
   const site = source.site;
   const folders = source.wordpressFolders;
   const folder = folders === null ? null : folders?.date === undefined ? '' : folders.date;
-  if (source.kind !== 'wordpress' || home === null || !site || folder === null || !source.posts.length) return source;
+  if (source.kind !== 'wordpress' || home === null || !site || folder === null) return source;
   if ([...(source.ownTaxonomyKeys ?? []), ...(source.taxonomies ?? []).map((t) => t.key)].includes(DATE_TAXONOMY)) return source;
   const slashed = (path: string) => lower(`${path.replace(/\/+$/, '')}/`);
   const held = new Set<string>();
@@ -4369,8 +4375,11 @@ function withDateArchives(source: ParsedSource, home: string | null, mount: stri
   for (const p of source.posts) read(p.body);
   for (const p of source.pages ?? []) {
     read(p.body);
-    for (const w of p.widgets ?? []) propLinks(w.props).forEach(look);
+    for (const w of p.widgets ?? []) read(w.fallback);
   }
+  // The dates an earlier import kept (#6288): updating its posts keeps them filed there, and a link to one reaches it.
+  const earlier = Object.values(existing?.settings.taxonomies ?? {}).find((t) => t.wordpressTaxonomy === DATE_TAXONOMY);
+  for (const id of Object.keys(earlier?.terms ?? {})) if (dateArchiveAt(id.replaceAll('-', '/'), '') === id) linked.add(id);
   if (!linked.size) return source;
   let filed = false;
   const posts = source.posts.map((p) => {
@@ -4384,7 +4393,7 @@ function withDateArchives(source: ParsedSource, home: string | null, mount: stri
       customTerms: { ...p.customTerms, [DATE_TAXONOMY]: on.map((slug) => ({ label: dateArchiveLabel(slug), slug })) }
     };
   });
-  if (!filed) return source;
+  if (!filed && !earlier) return source;
   const dates: SourceTaxonomy = {
     key: DATE_TAXONOMY,
     label: DATE_GROUPING_LABEL,

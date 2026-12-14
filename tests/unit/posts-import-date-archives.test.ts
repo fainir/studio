@@ -168,6 +168,33 @@ describe('WordPress date archives a page links to (#6288)', () => {
     expect(plan.posts.some((p) => p.terms.date)).toBe(false);
   });
 
+  it('keeps the dates an earlier import kept when the site is imported again with fewer links', async () => {
+    const after = imported(planPostImport(state, await fromExport(), '2026-12-14'));
+    const again = planPostImport(after, await fromExport(export_(`<p>${at('/2026/', 'This year')}</p>`)), '2026-12-15');
+    expect(again.problems).toEqual([]);
+    expect(Object.fromEntries(again.posts.filter((p) => p.title.endsWith(' page')).map((p) => [p.title, p.terms.date]))).toEqual({
+      'Front page': ['2026-03-01', '2026'],
+      'Back page': ['2026-03-01', '2026']
+    });
+    // And a later import of the pages alone still sends a link to a kept date to its archive.
+    const pagesOnly = await fromExport(export_(`<p>${at('/2026/03/01/', 'Double issue')}</p>`));
+    const plan = planPostImport(after, { ...pagesOnly, posts: [] }, '2026-12-15');
+    expect(plan.pages?.find((p) => p.title === 'Print archive')?.sections.flatMap(links)).toEqual([term('2026-03-01')]);
+  });
+
+  it('never fills a grouping of the same ID made by hand', async () => {
+    const handMade = structuredClone(imported(planPostImport(state, await fromExport(export_('<p>Nothing linked.</p>')), '2026-12-14')));
+    handMade.collections.posts.settings.taxonomies = {
+      ...handMade.collections.posts.settings.taxonomies,
+      date: { label: 'Date', terms: { soon: { label: 'Soon' } } }
+    };
+    const plan = planPostImport(handMade, await fromExport(), '2026-12-15');
+    expect(plan.problems).toEqual([]);
+    expect(plan.taxonomies?.date).toEqual({ label: 'Date', terms: { soon: { label: 'Soon' } } });
+    expect(plan.taxonomies?.['date-2']).toMatchObject({ label: 'Dates', wordpressTaxonomy: 'date' });
+    expect(Object.keys(plan.taxonomies?.['date-2']?.terms ?? {}).sort()).toEqual(['2018-01', '2024', '2026', '2026-03-01']);
+  });
+
   it('adds nothing when no date archive is linked', async () => {
     const plan = planPostImport(state, await fromExport(export_('<p>Nothing linked.</p>')), '2026-12-14');
     expect(plan.taxonomies?.date).toBeUndefined();
@@ -195,6 +222,7 @@ describe('date archive addresses', () => {
     expect(dateArchiveAt('2018/01', '')).toBe('2018-01');
     expect(dateArchiveAt('2024', '')).toBe('2024');
     expect(dateArchiveAt('date/2024', 'date')).toBe('2024');
+    expect(dateArchiveAt('archives/date/2026/02/28', 'archives/date')).toBe('2026-02-28');
     expect(dateArchiveAt('2024', 'date')).toBeNull();
     expect(dateArchiveAt('2026/13', '')).toBeNull();
     expect(dateArchiveAt('2026/02/30', '')).toBeNull();
@@ -206,6 +234,7 @@ describe('date archive addresses', () => {
   it('names them', () => {
     expect(dateArchiveLabel('2026-03-01')).toBe('1 March 2026');
     expect(dateArchiveLabel('2018-01')).toBe('January 2018');
+    expect(dateArchiveLabel('2025-02-09')).toBe('9 February 2025');
     expect(dateArchiveLabel('2024')).toBe('2024');
   });
 });
