@@ -2513,6 +2513,7 @@ export class ProjectLifecycle {
     };
     const opening = ProjectSession.open(dir, INSTANCE_ID, {
       force: opts.force,
+      projectId: opts.project,
       preview,
       sweepLater: true,
       ...(opts.adopt ? { adoptTheme: opts.adopt } : {}),
@@ -2546,6 +2547,8 @@ export class ProjectLifecycle {
       }
     } catch (e) {
       trace('open', `could not be read after ${Date.now() - began}ms: ${(e as Error)?.constructor?.name ?? 'Error'}: ${traced(e)}`);
+      const replacedBy = (e as { replacedBy?: string }).replacedBy;
+      if (replacedBy !== undefined) return { ok: false, message: replacedReopenMessage(replacedBy, asked) };
       // A project another app is editing, or whose theme is not here, opens for inspection instead (spec 16.6, 18.1).
       const locked = e instanceof ProjectLockedError;
       if (locked || e instanceof ThemeUnavailableError) {

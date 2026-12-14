@@ -3,7 +3,7 @@
  * under the same name, at its path. How it is found, and what the open project then says. The open project never
  * unlocks, reloads, copies or reopens it in its own place.
  */
-import { MANIFEST_FILE } from './documents';
+import { isSafeId, MANIFEST_FILE } from './documents';
 import { safeJoin } from './fsutil';
 import { readFileAt } from './stable-read';
 import type { ProjectManifest } from '@shared/types';
@@ -52,7 +52,7 @@ export async function otherProjectIn(dir: string, projectId: string): Promise<{ 
   }
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null;
   const { projectId: id, name, workingCopyName } = manifest as Partial<Record<keyof ProjectManifest, unknown>>;
-  if (typeof id !== 'string' || !id || id === projectId) return null;
+  if (!isSafeId(id) || id === projectId) return null;
   const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   return { name: text(workingCopyName) || text(name) };
 }

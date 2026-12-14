@@ -57,18 +57,18 @@ async function otherProjectHere(session: LockHost): Promise<{ name: string } | n
  * nothing to unlock. A lock of its own still in the folder (the files were replaced around it) is taken out under the
  * claim, as closing would, so the other project is not left locked.
  */
-export async function noteReplaced(session: LockHost, other: string) {
+export async function noteReplaced(session: LockHost, other: string, claimed = !!session.fence?.claimed) {
   if (session.folderGone) return;
   session.folderGone = true;
+  session.readOnly = replacedInfo(other, projectDisplayName(session.state));
   session.stopHeartbeat();
-  if (session.lockState === 'held' && session.fence?.claimed) {
+  if (session.lockState === 'held' && claimed) {
     const lockPath = session.local('lock.json');
     const seen = await readLock(lockPath).catch(() => null);
     if (seen && parseLock(seen.text)?.token === session.lockToken) await removeIfUnchanged(lockPath, seen).catch(() => undefined);
   }
   if (session.lockState === 'held') session.lockState = 'released';
   session.lockToken = null;
-  session.readOnly = replacedInfo(other, projectDisplayName(session.state));
   // As for a takeover: whatever is writing into the folder, or running there, stops.
   session.emit('lock-lost');
   session.emit('history');
@@ -89,7 +89,7 @@ export interface LockHost {
   heartbeat: NodeJS.Timeout | null;
   lastBeat: number;
   local: (...parts: string[]) => string;
-  noteReplaced: (other: string) => Promise<void>;
+  noteReplaced: (other: string, claimed?: boolean) => Promise<void>;
   lockOwner: string | null;
   lockState: 'none' | 'held' | 'released';
   lockToken: string | null;
@@ -398,6 +398,9 @@ export async function checkLock(session: LockHost, claimed = !!session.fence?.cl
     session.emit('history');
     return 'lost';
   }
+  // Still this session's lock, but around a different project's files (#6368): nothing more is written to them.
+  const replaced = await otherProjectHere(session);
+  if (replaced && session.lockState === 'held') return (await session.noteReplaced(replaced.name, claimed), 'lost');
   // Only the time changes, never the content, and only under the claim, so a heartbeat never touches a lock that
   // replaced this one. Each beat is later than the last even if this computer's clock steps back.
   if (beat) {

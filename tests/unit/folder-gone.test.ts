@@ -321,10 +321,13 @@ describe('an open project whose folder now holds a different project', { timeout
     );
     renameSync(dir, `${dir}-moved`);
     renameSync(other, dir);
+    const theirs = readFileSync(join(dir, '.siteorigin', 'lock.json'), 'utf8');
     await session.refreshLock();
     await vi.waitFor(() => expect(c.snapshot()?.readOnly?.reason).toMatch(/different project/));
     expect(c.snapshot()?.readOnly?.canUnlock).toBe(false);
     expect(session.state.manifest.projectId).toBe(mine);
+    // The other app's lock is that app's: left exactly as it was.
+    expect(readFileSync(join(dir, '.siteorigin', 'lock.json'), 'utf8')).toBe(theirs);
   });
 
   it('loads none of the other project into a copy already read-only, and will not unlock into it', async () => {
@@ -360,8 +363,25 @@ describe('an open project whose folder now holds a different project', { timeout
     renameSync(other, dir);
     const parent = temp('copies');
     const r = await c.duplicate({ name: 'Copy', parentDir: parent, opening: c.snapshot()!.workspaceKey, mode: 'copy' });
-    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/different project, also called “Gone Site”/) });
+    expect(r).toMatchObject({ ok: false, field: 'form', message: expect.stringMatching(/different project, also called “Gone Site”/) });
     expect(readdirSync(parent)).toEqual([]);
+  });
+
+  it('stays open as it was when the other project arrives while Unlock asks to leave it', async () => {
+    const { dir, c, session, watchers } = await openProject();
+    for (const w of watchers) w.close();
+    rmSync(join(dir, '.siteorigin', 'lock.json'));
+    await session.refreshLock();
+    const other = await otherProject();
+    const lifecycle = partOf<{ mayLeave(): Promise<boolean> }>(c, 'lifecycle');
+    // The author answers a question about unsaved text while a sync swaps the folders.
+    vi.spyOn(lifecycle, 'mayLeave').mockImplementation(async () => {
+      renameSync(dir, `${dir}-moved`);
+      renameSync(other, dir);
+      return true;
+    });
+    expect(await c.unlock()).toMatchObject({ ok: false, message: expect.stringMatching(/different project/) });
+    expect(c.session).toBe(session);
   });
 
   it('reopens nothing in its place when the other project arrives while Unlock closes it', async () => {
@@ -372,16 +392,20 @@ describe('an open project whose folder now holds a different project', { timeout
     expect(c.snapshot()?.readOnly?.canUnlock).toBe(true);
     const other = await otherProject();
     const close = session.close.bind(session);
+    let theirs: Record<string, string> = {};
     // The swap lands after every look Unlock makes before closing the project, as a sync could.
     vi.spyOn(session, 'close').mockImplementation(async () => {
       renameSync(dir, `${dir}-moved`);
       renameSync(other, dir);
+      theirs = filesIn(dir);
       return close();
     });
+    const opened = vi.spyOn(ProjectSession.prototype as unknown as { openLocked(): Promise<void> }, 'openLocked');
     expect(await c.unlock()).toMatchObject({ ok: false, message: expect.stringMatching(/different project, also called “Gone Site”/) });
     expect(c.session).toBeNull();
-    // The other project is left as it was found: not locked by this app.
-    expect(existsSync(join(dir, '.siteorigin', 'lock.json'))).toBe(false);
+    // Refused before anything of the other project was recovered, read or written, and left unlocked.
+    expect(opened).not.toHaveBeenCalled();
+    expect(filesIn(dir)).toEqual(theirs);
   });
 
   it('stops, taking its own lock out, when its files are replaced by another project’s around that lock', async () => {
@@ -393,13 +417,13 @@ describe('an open project whose folder now holds a different project', { timeout
     for (const name of readdirSync(dir)) if (name !== '.siteorigin') rmSync(join(dir, name), { recursive: true, force: true });
     for (const name of readdirSync(other)) if (name !== '.siteorigin') renameSync(join(other, name), join(dir, name));
     expect(existsSync(join(dir, '.siteorigin', 'lock.json'))).toBe(true);
-    await expect(session.stillOwner()).resolves.toBe(true);
+    // The check every write makes first finds it, before any watch has said a thing.
+    await expect(session.stillOwner()).resolves.toBe(false);
+    expect(c.snapshot()?.readOnly).toMatchObject({ reason: expect.stringMatching(/different project/), canUnlock: false });
+    expect(existsSync(join(dir, '.siteorigin', 'lock.json'))).toBe(false);
     const r = await session.reloadFromDisk();
     expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/different project/) });
     expect(session.state.manifest.projectId).toBe(mine);
-    expect(c.snapshot()?.readOnly).toMatchObject({ reason: expect.stringMatching(/different project/), canUnlock: false });
-    expect(existsSync(join(dir, '.siteorigin', 'lock.json'))).toBe(false);
-    await expect(session.stillOwner()).resolves.toBe(false);
   });
 
   it('is found when the other project has none of the app’s local folders', async () => {
