@@ -269,14 +269,18 @@ export function withShownLengths(r: SeoOverviewRow, preview: DocumentPreview | n
 }
 
 /**
- * What the view says when nothing is to fix. A title in the length that reads well can still be too wide for results,
- * which its meter says: the all-clear says so too (#5702).
+ * What the view says when nothing is to fix. Words in the length that reads well can still be too wide for results,
+ * which their meter says: the all-clear says so too (#5702). A description cut on phones alone is the usual state of a
+ * full one, so that is left to its meter.
  */
 export function allClear(preview: DocumentPreview | null): string {
-  const cutOn = preview ? cutDevices(preview.serp, 'title') : [];
-  return cutOn.length
-    ? `Nothing to fix for search or sharing, though its search title may be cut on ${onDevices(cutOn)}.`
-    : 'Nothing to fix for search or sharing.';
+  const title = preview ? cutDevices(preview.serp, 'title') : [];
+  const description = preview ? cutDevices(preview.serp, 'description') : [];
+  const cuts = [
+    ...(title.length ? [`its search title may be cut on ${onDevices(title)}`] : []),
+    ...(description.includes('desktop') ? [`its description may be cut on ${onDevices(description)}`] : [])
+  ];
+  return cuts.length ? `Nothing to fix for search or sharing, though ${cuts.join(', and ')}.` : 'Nothing to fix for search or sharing.';
 }
 
 function imageStatus(meta: Pick<EffectiveSeo, 'imageSource' | 'image'>): SeoImageStatus {

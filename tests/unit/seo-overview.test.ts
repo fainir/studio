@@ -9,7 +9,9 @@ import type { ProjectState } from '@shared/types';
 import { runSeoAudit } from '@pipeline/seo-audit';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@pipeline/seo-rules';
 import {
+  allClear,
   lengthFinding,
+  withShownLengths,
   seoOverview,
   seoOverviewProblems,
   seoTextStatus,
@@ -433,16 +435,25 @@ describe('seoOverview', () => {
     expect(withShownLengths(r, null)).toBe(r);
   });
 
-  it('says in the all-clear when a title in range is too wide for results (#5702)', () => {
+  it('says in the all-clear when words in range are too wide for results (#5702)', () => {
     const { state, services } = auditSite();
-    const said = (seoTitle: string) => {
-      const set = run(state, { type: 'page.update', pageId: services, seoTitle });
+    const said = (seoTitle: string, description = 'Weekly wheel classes and private lessons in the studio.') => {
+      const set = run(state, { type: 'page.update', pageId: services, seoTitle, description });
       expect(row(seoOverview(set), SERVICES).title.status).toBe('good');
       return allClear(previewDocument(set, { kind: 'page', pageId: services }));
     };
     expect(said('Classes and commissions')).toBe('Nothing to fix for search or sharing.');
     expect(said('W'.repeat(32))).toBe('Nothing to fix for search or sharing, though its search title may be cut on computers.');
     expect(said('W'.repeat(50))).toBe('Nothing to fix for search or sharing, though its search title may be cut on computers and phones.');
+    // Cut on a computer too, a description is named; on phones alone it is left to its meter.
+    const title = 'Classes and commissions';
+    expect(said(title, 'あ'.repeat(70))).toBe(
+      'Nothing to fix for search or sharing, though its description may be cut on computers and phones.'
+    );
+    expect(said(title, 'あ'.repeat(50))).toBe('Nothing to fix for search or sharing.');
+    expect(said('W'.repeat(32), 'あ'.repeat(70))).toBe(
+      'Nothing to fix for search or sharing, though its search title may be cut on computers, and its description may be cut on computers and phones.'
+    );
     expect(allClear(null)).toBe('Nothing to fix for search or sharing.');
   });
 
