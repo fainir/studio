@@ -1435,9 +1435,7 @@ export function selectPlan(
   // A page already here kept as it is (#6213) is neither made a draft nor published by the import: what a text linking
   // to it says of that follows.
   const keptNotes =
-    existing === 'update'
-      ? keptLinkNotes(plan.draftLinkNotes, keepPages, plan.draftPostLinkNotes, keep)
-      : new Map<string, string | null>();
+    existing === 'update' ? keptLinkNotes(plan.draftLinkNotes, keepPages, plan.draftPostLinkNotes, keep) : new Map<string, string | null>();
   const settled = <T extends { notes: string[] }>(x: T): T => {
     const notes = settleNotes(x.notes, keptNotes);
     return notes === x.notes ? x : { ...x, notes };
@@ -2452,7 +2450,11 @@ export function planPostImport(
           `It links to “${named}”, which is a draft unless the posts already here are updated: publish that post, or change the link, before the website is exported.`
         );
       else if (arrivesDraft.get(key))
-        out.push(already.has(key) ? isDraft : `It links to “${named}”, which arrives as a draft: publish that post, or change the link, before the website is exported.`);
+        out.push(
+          already.has(key)
+            ? isDraft
+            : `It links to “${named}”, which arrives as a draft: publish that post, or change the link, before the website is exported.`
+        );
       else if (updateDrafts.has(key))
         said(
           'updates',
