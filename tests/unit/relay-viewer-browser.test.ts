@@ -767,7 +767,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
         await s.tab.waitForSelector('[data-phase="name"]');
         await expect.poll(said).toContain('Your request to join was canceled.');
         expect(await said()).not.toContain('Waiting');
-        expect(await s.tab.evaluate(() => document.activeElement?.id)).toBe('name');
+        expect(await s.tab.evaluate(`document.activeElement?.id`)).toBe('name');
         // Nothing comes back to say the guest is still waiting.
         await wait(300);
         expect(await said()).toBe('Your request to join was canceled. You can ask to join again.');
@@ -789,7 +789,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await expect.poll(() => s.tab.textContent('#screen-title')).toBe('The host ended the session');
       // The end screen's heading takes focus; the reason that renames it in place is said, and nothing left over says
       // the guest is still watching.
-      expect(await s.tab.evaluate(() => document.activeElement?.id)).toBe('screen-title');
+      expect(await s.tab.evaluate(`document.activeElement?.id`)).toBe('screen-title');
       await expect.poll(said).toBe('The host ended the session');
     } finally {
       await s.done();
@@ -801,7 +801,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       const guestId = await ask(t);
       await admit(t, guestId);
       const list = await t.host.next('rpc:request');
-      const answer = (requestId: string, method: string, result: unknown) =>
+      const answer = (requestId: string, method: 'notes.list' | 'notes.add', result: unknown) =>
         t.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method, ok: true, result });
       answer(list.requestId, 'notes.list', { notes: [], guestNotes: true });
       await t.tab.click('#notes-button');
