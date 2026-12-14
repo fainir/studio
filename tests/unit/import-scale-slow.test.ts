@@ -29,11 +29,13 @@ afterAll(() => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-const MENU = '1 block theme navigation menu (“Main”): it is WordPress’s or a plugin’s own data, not a post or page.';
+// The seed's block menu is WordPress's default one, which lists the site's pages itself (#6220): it is to rebuild.
+const MENU =
+  'The block theme navigation menu “Main”: WordPress filled it as it showed each page (its page list), so it has no links of its own to bring. Rebuild what it showed in the header or footer by hand.';
 const leftOut = (source: string) => [
+  MENU,
   `101 more posts: an import brings at most 1,000 new ones. Import the same ${source} again afterwards to bring the rest.`,
-  `12 more pages: an import brings at most 200 new ones. Import the same ${source} again afterwards to bring the rest.`,
-  MENU
+  `12 more pages: an import brings at most 200 new ones. Import the same ${source} again afterwards to bring the rest.`
 ];
 
 /**

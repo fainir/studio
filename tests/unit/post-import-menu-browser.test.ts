@@ -745,9 +745,9 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       name: 'Main',
       locations: [],
       items: [
-        { label: 'Home', depth: 0 },
+        { label: 'Home', depth: 0, to: '/' },
         { label: 'Services', depth: 0 },
-        { label: 'Workshops', depth: 1 },
+        { label: 'Workshops', depth: 1, to: '/blog/workshops/' },
         { label: 'Old post', depth: 1, left: 'what it links to is in the trash or was never published' }
       ],
       header: { links: 3 },
@@ -766,12 +766,14 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       addedToFooter: true
     });
     const main = menuOf('Main');
+    // Each link that stays says where it goes (#6220).
     expect(await main.getByRole('listitem').allTextContents()).toEqual([
-      'Home',
+      'Home to /',
       'Services',
-      'Workshops',
+      'Workshops to /blog/workshops/',
       'Old post (left out: what it links to is in the trash or was never published)'
     ]);
+    expect(await main.getByRole('listitem').first().locator('.mono').textContent()).toBe('/');
     expect(await main.getByTestId('post-import-menu-none').isChecked()).toBe(true);
     expect(await page.getByRole('checkbox', { name: 'Add a Blog link to the header menu and footer links' }).isChecked()).toBe(true);
     // Imported with no menu chosen: nothing is said of menus.

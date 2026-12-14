@@ -512,7 +512,8 @@
   .post-import-wpmenu-items li.left {
     color: var(--text-2);
   }
-  .post-import-wpmenu-left {
+  .post-import-wpmenu-left,
+  .post-import-wpmenu-to {
     color: var(--text-2);
   }
   /* Chosen, an option that puts the export over what is here says so in reading ink, beside the warning mark, which
