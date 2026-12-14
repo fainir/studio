@@ -140,15 +140,15 @@ async function built(name: string, theme: string): Promise<string> {
 
 /** What the page shows of the styles written for it, each of which the theme has a default for. */
 const shown = (page: Page) =>
-  page.evaluate(() => {
-    const of = (selector: string, property: string) =>
+  page.evaluate(`(() => {
+    const of = (selector, property) =>
       [...document.querySelectorAll(selector)].map((el) => getComputedStyle(el).getPropertyValue(property));
     return {
       button: of('main a.so-btn', 'padding-inline-start'),
       picture: of('main .so-img', 'width'),
       badges: of('.badge', 'min-height')
     };
-  });
+  })()`);
 
 const HOME = { button: ['61px'], picture: ['140px'], badges: ['20px', '20px'] };
 const ABOUT_PAGE = { button: ['73px'], picture: ['90px'], badges: ['20px', '20px'] };
@@ -198,7 +198,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the styles of a built w
       // From Home to About and back without loading a document, which adds About's stylesheets to Home's.
       const page = await browser!.newPage();
       await page.goto(address + '/', { waitUntil: 'networkidle' });
-      await page.evaluate(() => void ((window as { stayed?: boolean }).stayed = true));
+      await page.evaluate('window.stayed = true');
       const move = async (to: string) => {
         await page.locator('main a.so-btn').click();
         await page.waitForURL(address + to);
@@ -207,7 +207,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the styles of a built w
       await expect.poll(() => shown(page)).toEqual(ABOUT_PAGE);
       await move('/');
       await expect.poll(() => shown(page)).toEqual(HOME);
-      expect(await page.evaluate(() => (window as { stayed?: boolean }).stayed)).toBe(true);
+      expect(await page.evaluate('window.stayed')).toBe(true);
       await page.close();
     },
     240_000
