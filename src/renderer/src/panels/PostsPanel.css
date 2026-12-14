@@ -501,8 +501,9 @@
   }
   /* Its count says something only while it is being typed in, or once it is over, under the title: a heading with no
      hint keeps its words the full width rather than leaving room at its end for a count. */
+  /* Clear of the title's 2px focus ring and its 2px offset, which the writer puts focus in as an entry opens. */
   .post-title-input + .field-count {
-    margin-top: 1px;
+    margin-top: 6px;
   }
   .post-title-input + .field-count:not(.field-error) {
     position: static;
@@ -1980,6 +1981,70 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+  }
+  /* While the main list shows the entries, the sidebar shows what narrows them (#5910): each status, then each grouping's
+     terms, a row each with how many entries it leaves, right-aligned in tabular figures. The chosen ones are the shared
+     row's selected shape: the accent's tint, edge and ink. A term that leaves none is quieter, still there to choose. */
+  .posts-scopes {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 6px 6px 16px;
+  }
+  .posts-scope-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .posts-scope-heading {
+    margin: 0 0 4px;
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .posts-scope.list-item {
+    min-height: 30px;
+    padding-inline: 8px 10px;
+    font: inherit;
+    font-size: 13px;
+    cursor: default;
+  }
+  .posts-scope-count {
+    flex: none;
+    min-width: 2ch;
+    text-align: end;
+    font-size: 12px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .posts-scope.selected .posts-scope-count {
+    color: inherit;
+  }
+  /* Any status, or Any category or tag, chosen: the group at rest. The chosen face without the accent, which is kept
+     for a filter that is on (tokens.css), so an unnarrowed collection shows no blue at all. */
+  .posts-scope.resting {
+    background: var(--active);
+    font-weight: 500;
+  }
+  /* A scope that leaves nothing recedes, count and all, still there to choose. */
+  .posts-scope.none:not(:hover),
+  .posts-scope.none:not(:hover) .posts-scope-count {
+    color: var(--text-3);
+  }
+  .posts-scope-sub {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .posts-scope-subheading {
+    margin: 10px 0 2px;
+    padding: 0 8px;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    color: var(--text-3);
   }
   .posts-note {
     margin: 4px 12px;

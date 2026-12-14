@@ -181,9 +181,12 @@ assert.equal(await homeNodes(), homeBefore, 'Home keeps its sections');
 await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await body.count(), 0, 'Escape closes the entry to its list'));
-await eventually(async () => assert.equal(await win.locator(`.posts-panel [data-post="${entryId}"]`).count(), 1, 'its list shows'));
+// The collection's list is the main list now; the sidebar beside it narrows the posts rather than repeating them (#5910).
+const listedRow = win.locator(`.entry-list [data-entry="${entryId}"]`);
+await eventually(async () => assert.equal(await listedRow.count(), 1, 'its list shows'));
+assert.equal(await win.locator('.posts-panel [data-post]').count(), 0, 'the sidebar does not repeat its posts');
 assert.equal(await homeNodes(), homeBefore, 'Home still keeps its sections');
-await win.locator(`.posts-panel [data-post="${entryId}"]`).click();
+await listedRow.locator('.entry-list-title').click();
 await body.waitFor();
 // Home chosen in the command menu puts the writer away and opens Home where the author left it: the section, still selected.
 // By keyboard alone, the pointer still over Close Content: its tooltip goes as the menu opens, and stays gone (#6037).

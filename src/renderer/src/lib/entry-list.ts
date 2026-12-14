@@ -5,7 +5,7 @@
  */
 import type { Collection, ProjectState } from '@shared/types';
 import { POSTS_COLLECTION_ID, collectionKind } from '@shared/collections';
-import { postCounts, postRows, rowCounts, type PostRow, type PostSort, type PostStatus } from './posts';
+import { postCounts, postRows, rowCounts, type PostGrouping, type PostRow, type PostSort, type PostStatus } from './posts';
 import { entriesCount, entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import { sourceOfCollection } from '@shared/sources';
 import { importOffer } from '@pipeline/content-import';
@@ -22,6 +22,8 @@ export interface EntryListView {
   showStatus: boolean;
   /** Whether a find or a filter narrows the list. */
   filtered: boolean;
+  /** How many entries the find matches in the whole collection, whatever the status and term (all of them unfound). */
+  found: number;
 }
 
 /** The list's order: an article collection's newest first, as a blog reads; a record collection's own order. */
@@ -29,25 +31,33 @@ export const entryListSort = (collection: Collection): PostSort => (isArticleCol
 
 /**
  * The collection's entries that match `query` (their title, address, byline, excerpt, text, groupings or fields, as the
- * sidebar's find reads them) and `status`. `collections` are the project's, for the entries a reference field names,
- * and `directory` its author directory, for the names a byline credits.
+ * sidebar's find reads them), `status` and, when given, the one category or tag `grouping` (the working set, #5910).
+ * `collections` are the project's, for the entries a reference field names, and `directory` its author directory, for
+ * the names a byline credits.
  */
 export function entryListView(
   collection: Collection,
   query: string,
   status: PostStatus,
   collections: Record<string, Collection> = {},
-  directory: Pick<ProjectState, 'authors'> = {}
+  directory: Pick<ProjectState, 'authors'> = {},
+  grouping?: PostGrouping,
+  // Records keep their own order, but under Scheduled the next release leads, as in a collection of articles (#6009).
+  sort: PostSort = status === 'scheduled' ? 'newest' : entryListSort(collection)
 ): EntryListView {
-  // Records keep their own order, but under Scheduled the next release leads, as in a collection of articles.
-  const sort = status === 'scheduled' ? 'newest' : entryListSort(collection);
   const finding = !!query.trim();
   const totals = postCounts(collection);
-  const kept = finding ? postRows(collection, query, sort, {}, collections, directory) : null;
+  // What the words and the term leave, whatever the status: what each status filter counts.
+  const kept = finding || grouping ? postRows(collection, query, sort, grouping ? { grouping } : {}, collections, directory) : null;
   const counts = kept ? rowCounts(kept) : totals;
-  const rows = kept && status === 'all' ? kept : postRows(collection, query, sort, { status }, collections, directory);
+  const rows =
+    kept && status === 'all'
+      ? kept
+      : postRows(collection, query, sort, { status, ...(grouping ? { grouping } : {}) }, collections, directory);
   const showStatus = totals.drafts > 0 || totals.scheduled > 0 || status !== 'all';
-  return { rows, counts, totals, showStatus, filtered: finding || status !== 'all' };
+  // How many the find matches in the whole collection, whatever the status and term: whether a no-match is the find's.
+  const found = !finding ? totals.all : grouping ? postRows(collection, query, sort, {}, collections, directory).length : kept!.length;
+  return { rows, counts, totals, showStatus, filtered: finding || status !== 'all' || !!grouping, found };
 }
 
 /** The line under the list's heading: how many entries, and how many of them are drafts ("12 team members, including 3 drafts"). */
@@ -76,35 +86,48 @@ function statusKind(collection: Collection, status: PostStatus, n = 2): string {
 }
 
 /**
- * What the list says when its find and filter leave nothing, and the one way back it offers: a find that matches
- * nothing at all is cleared (the filter stays); a find with matches under another status shows them all (the find
- * stays); a filter alone shows the whole collection. `counts` are each filter's, of what the find leaves.
+ * What the list says when its find and filters leave nothing, and the one way back it offers: a find that matches
+ * nothing anywhere is cleared (the filters stay); a category or tag (`term`, by name, #5910) that leaves nothing is let
+ * go of; a find with matches under another status shows them all (the find stays); a filter alone shows the whole
+ * collection, or all of the term's. `counts` are each status filter's, of what the find and term leave; `found`, how many
+ * the find matches in the whole collection (every status, every term).
  */
 export function entryListNoMatch(
   collection: Collection,
   query: string,
   status: PostStatus,
-  counts: Record<PostStatus, number>
-): { text: string; action: { label: string; to: 'all' | 'unfind' } } {
+  counts: Record<PostStatus, number>,
+  term?: string,
+  found?: number
+): { text: string; action: { label: string; to: 'all' | 'unfind' | 'unfile' } } {
   const plural = pluralNoun(entryNounLower(collection));
   const q = query.trim();
+  if (q && found === 0) return { text: `No ${plural} match “${q}”.`, action: { label: 'Clear find', to: 'unfind' } };
+  const under = term ? ` filed under ${term}` : '';
+  if (term && !counts.all)
+    return {
+      text: q ? `No ${plural}${under} match “${q}”.` : `No ${plural}${under}.`,
+      action: { label: `Show ${plural} in every category and tag`, to: 'unfile' }
+    };
   // No drafts is not something still to come: only ready entries are "yet".
   if (!q)
-    return {
-      text: `No ${statusKind(collection, status)}${status === 'drafts' ? '' : ' yet'}.`,
-      action: { label: `Show all ${plural}`, to: 'all' }
-    };
+    return term
+      ? { text: `No ${statusKind(collection, status)}${under}.`, action: { label: `Show all ${plural} in ${term}`, to: 'all' } }
+      : {
+          text: `No ${statusKind(collection, status)}${status === 'drafts' ? '' : ' yet'}.`,
+          action: { label: `Show all ${plural}`, to: 'all' }
+        };
   if (status !== 'all' && counts.all > 0) {
     // Said with where they are, so the find is never taken for one that failed: the other status with the most.
     const others = (['published', 'scheduled', 'drafts'] as const).filter((s) => s !== status);
     const other: PostStatus = others.reduce((a, b) => (counts[b] > counts[a] ? b : a));
     const n = counts[other];
     return {
-      text: `No ${statusKind(collection, status)} match “${q}”, but ${n} ${statusKind(collection, other, n)} ${n === 1 ? 'does' : 'do'}.`,
+      text: `No ${statusKind(collection, status)}${under} match “${q}”, but ${n} ${statusKind(collection, other, n)} ${n === 1 ? 'does' : 'do'}.`,
       action: { label: 'Show all matches', to: 'all' }
     };
   }
-  return { text: `No ${plural} match “${q}”.`, action: { label: 'Clear find', to: 'unfind' } };
+  return { text: `No ${plural}${under} match “${q}”.`, action: { label: 'Clear find', to: 'unfind' } };
 }
 
 /**
@@ -119,17 +142,25 @@ export function entryListAnnouncement(
   counts: Record<PostStatus, number>,
   shown: number,
   total: number,
-  was: boolean
+  was: boolean,
+  term?: string,
+  found?: number
 ): string {
   const q = query.trim();
   if (!total) return was ? emptyCollectionTitle(collection) : '';
+  // Under a category or tag (#5910): how many of the collection it leaves, by its name.
+  if (term) {
+    if (!shown) return entryListNoMatch(collection, query, status, counts, term, found).text;
+    const kind = statusKind(collection, status, shown);
+    return `${shown} ${kind} in ${term}${q ? ` ${shown === 1 ? 'matches' : 'match'} “${q}”` : ''}`;
+  }
   if (!q && status === 'all')
     return was
       ? total === 1
         ? `The 1 ${entryNounLower(collection)} shown`
         : `All ${total} ${statusKind(collection, 'all', total)} shown`
       : '';
-  if (!shown) return entryListNoMatch(collection, query, status, counts).text;
+  if (!shown) return entryListNoMatch(collection, query, status, counts, undefined, found).text;
   const kind = statusKind(collection, status, shown);
   return q ? `${shown} ${kind} ${shown === 1 ? 'matches' : 'match'} “${q}”` : `${shown} ${kind}`;
 }

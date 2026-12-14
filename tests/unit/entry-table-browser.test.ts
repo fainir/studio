@@ -552,6 +552,8 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     const at = (entryId: string, publishAt: string) =>
       ({ type: 'entry.update', collectionId: 'team', entryId, publishAt }) as EditOperation;
     await mount(applyOperations(team(), [at(id(1), '2999-09-30T11:59:00Z'), at(id(2), '2999-03-07T11:59:00Z')]).state);
+    // With the sidebar hidden (none is mounted here), the main list offers the status filter itself (#5910).
+    await so('panels', { leftTab: null });
     await page.getByRole('radio', { name: /^Scheduled/ }).click();
     const rows = page.locator('.entry-list-row');
     await expect
@@ -559,6 +561,8 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
       .toEqual([id(2), id(1)]);
     expect(await rows.first().getAttribute('aria-label')).toMatch(/^Member 2, scheduled for .*2999 at /);
     expect(await rows.first().locator('time').textContent()).toContain('2999');
+    // The order the list says it is in is Scheduled's own (#6009), wherever it is chosen.
+    expect(await page.locator('.entry-list-order select option:checked').textContent()).toBe('Next release first');
     await toTable();
     const status = cell(id(1), await colOf('Status'));
     expect(await status.locator('time').textContent()).toContain('2999');
@@ -643,20 +647,25 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
   it('shows a new entry begun in the sidebar in the table’s list, takes a jump’s drafts, and gives the sidebar back when asked (#5308)', async () => {
     await mount();
     await so('sidebarDraft', 'Kiln notes');
-    // The sidebar shows its own form while List shares the pane with it.
-    expect(await page.locator('.entry-list-add').count()).toBe(0);
+    const typed = () => page.locator('.entry-list-add input, .entry-list-add textarea').first().inputValue();
+    // Begun in the sidebar, its form is the main list's while List shows: the sidebar beside it narrows the entries
+    // rather than listing them, so it has no form to name one in (#5910). One form, with the title typed.
+    await expect.poll(typed).toBe('Kiln notes');
+    expect(await page.locator('.entry-list-add').count()).toBe(1);
     await toTable();
-    await expect.poll(() => page.locator('.entry-list-add input, .entry-list-add textarea').first().inputValue()).toBe('Kiln notes');
+    await expect.poll(typed).toBe('Kiln notes');
     // A jump to the collection's drafts filters the table, the sidebar being put away.
     await so('askDrafts');
     await expect.poll(() => page.getByRole('radio', { name: /^Drafts/ }).getAttribute('aria-checked')).toBe('true');
     expect(await so('request')).toBeNull();
     await expect.poll(async () => (await drawnRows()).every((r) => Number(r!.slice(4)) % 25 === 0)).toBe(true);
-    // Asked for (the shortcut, its rail button), the sidebar shows beside the table, its draft back there.
+    // Asked for (the shortcut, its rail button), the sidebar shows beside the table with the working set's scopes: the
+    // draft stays the main list's, still one form with its title (#5910).
     await so('toggleSidebar');
     expect(await so('tableShown')).toBeNull();
-    await expect.poll(() => page.locator('.entry-list-add').count()).toBe(0);
     await grid().waitFor();
+    expect(await page.locator('.entry-list-add').count()).toBe(1);
+    expect(await typed()).toBe('Kiln notes');
   });
 
   it('shows a sidebar hidden before or while the table shows the first time it is asked for again (#5308)', async () => {

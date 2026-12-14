@@ -14,7 +14,9 @@
   }
   .entry-list {
     width: 100%;
-    max-width: 52rem;
+    /* Room for a story's title on two lines beside its status and date, its excerpt, and who wrote it and where it is
+       filed (#5910), still a bounded reading width on a wide window. */
+    max-width: 60rem;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -178,11 +180,93 @@
   }
   /* As the sidebar's status filter: the chosen status holds 3:1 against its tray by an edge, not only by weight, and
      every count is readable text. */
-  .entry-list-tools > .entry-list-new {
+  /* List or Table and New at the toolbar's end, together in either view. */
+  .entry-list-tools > .entry-list-views {
+    margin-inline-start: auto;
+    display: flex;
+  }
+  .entry-list-tools > .entry-list-new:not(.entry-list-views + .entry-list-new) {
     margin-inline-start: auto;
   }
   .entry-list-tools .entry-list-new + .entry-list-new {
     margin-inline-start: 0;
+  }
+  .entry-list-category {
+    width: auto;
+    max-width: 14rem;
+    height: 32px;
+  }
+  /* What the list shows, and what is picked from it: a line of its own in the toolbar that is always there, so a filter
+     chosen or the first entry picked never moves a row (#5910). The filters narrowing it are tokens in the accent's
+     tint, edge and ink (a filter that is on), each taken away by itself; Clear filters takes them all, the find too. */
+  .entry-list-summary {
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-height: 28px;
+  }
+  /* How many a narrowing leaves (the whole collection's count is its heading's). */
+  .entry-list-shown {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    margin-inline-end: 2px;
+  }
+
+  /* The order both lists share, at the line's end, after what is picked. */
+  .entry-list-order {
+    margin-inline-start: auto;
+  }
+  .entry-list-picked + .entry-list-order {
+    margin-inline-start: 4px;
+  }
+  .entry-list-order .select {
+    width: auto;
+    height: 26px;
+    font-size: 12px;
+  }
+  .entry-list-token {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding-block: 0;
+    padding-inline: 9px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    color: var(--accent-text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .entry-list-token > svg {
+    width: 13px;
+    height: 13px;
+  }
+  .entry-list-token:hover > svg {
+    color: var(--text);
+  }
+  .entry-list-clear {
+    color: var(--text-2);
+  }
+  .entry-list-picked {
+    margin-inline-start: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .entry-list-picked-count {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   /* A source's list: where its entries are edited, with its Sync now, at the toolbar's end. */
   .entry-list-tools > .entry-list-where {
@@ -205,11 +289,6 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  .entry-list-tools .segmented button[aria-checked='true'] {
-    box-shadow:
-      var(--shadow-sm),
-      inset 0 0 0 1px var(--text-3);
-  }
   .entry-list-filter {
     display: inline-flex;
     align-items: baseline;
@@ -231,16 +310,70 @@
   }
   /* Columns for what the collection has: Draft once it has drafts, dates once it has them; never an empty track. */
   .entry-list-rows {
+    /* A list that picks has a column for each row's check first. */
+    --entry-pick-col: ;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: var(--entry-pick-col) auto minmax(0, 1fr) auto;
     row-gap: 1px;
     padding: 4px;
   }
+  .entry-list-rows.picking {
+    --entry-pick-col: 20px;
+  }
   .entry-list-rows:is(.has-status, .has-dates) {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: var(--entry-pick-col) auto minmax(0, 1fr) auto auto;
   }
   .entry-list-rows.has-status.has-dates {
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    grid-template-columns: var(--entry-pick-col) auto minmax(0, 1fr) auto auto auto;
+  }
+  /* The check that picks a row: a 24px target at its start, its box at the control edge's 3:1, filled with the accent
+     once picked, as the sidebar's picked check is. Clicking it picks; anywhere else on the row opens the entry. */
+  .entry-list-pick {
+    width: 24px;
+    height: 24px;
+    justify-self: start;
+    margin-inline-start: -4px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-xs);
+  }
+  .entry-list-check {
+    width: 16px;
+    height: 16px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-xs);
+    background: var(--panel);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+    color: var(--on-accent);
+  }
+  .entry-list-check > svg {
+    width: 12px;
+    height: 12px;
+    stroke-width: 3;
+  }
+  .entry-list-pick:hover .entry-list-check {
+    box-shadow: inset 0 0 0 1px var(--text-2);
+  }
+  .entry-list-row.picked .entry-list-check {
+    background: var(--accent-fill);
+    box-shadow: none;
+  }
+  /* A picked row takes the accent's tint, as the sidebar's picked rows do; its rules give way, as a hovered row's do. */
+  .entry-list-row.picked {
+    background: var(--accent-soft);
+  }
+  .entry-list-row.picked::before,
+  .entry-list-row.picked + .entry-list-row::before {
+    opacity: 0;
+  }
+  /* The entry last open, come back from: a quiet ring the control edge's colour, never the accent of a pick or focus. */
+  .entry-list-row.was-open:not(.picked, :focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  .entry-list-row.was-open::before,
+  .entry-list-row.was-open + .entry-list-row::before {
+    opacity: 0;
   }
   .entry-list-row {
     position: relative;
@@ -273,6 +406,10 @@
   .entry-list-row:hover {
     background: var(--hover);
   }
+  /* A picked row keeps its tint under the pointer, so a pick stays legible while it is looked over. */
+  .entry-list-row.picked:hover {
+    background: var(--accent-soft);
+  }
   /* A row under the pointer or focus is its own shape: the rules either side of it give way. */
   .entry-list-row:is(:hover, :focus-visible)::before,
   .entry-list-row:is(:hover, :focus-visible) + .entry-list-row::before {
@@ -296,11 +433,12 @@
     height: 16px;
   }
   .entry-list-rows.pictured .entry-list-row {
-    min-height: 56px;
+    min-height: 64px;
+    padding-block: 8px;
   }
   .entry-list-rows.pictured .entry-list-thumb {
-    width: 40px;
-    height: 40px;
+    width: 48px;
+    height: 48px;
     border-radius: var(--r-sm);
     background: var(--active);
   }
@@ -340,15 +478,30 @@
     gap: 2px;
     min-width: 0;
   }
+  /* A title takes two lines before it is cut short, so a long one still says which story it is. */
   .entry-list-title {
     font-size: 14px;
     font-weight: 500;
     line-height: 20px;
     color: var(--text);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: break-word;
+  }
+  /* Who wrote it and where it is filed: quiet facts under its text. */
+  .entry-list-facts {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .entry-list-facts {
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
+
   .entry-list-sub {
     font-size: 12px;
     line-height: 16px;
@@ -398,11 +551,13 @@
     color: inherit;
     font-weight: 600;
   }
-  /* A title being found steps down to regular, so its match stands out by as much as one in the line under it. */
-  .entry-list-title:has(mark) {
+  .entry-list-row .entry-list-facts mark {
+    color: var(--text-2);
+  }
+  /* While a find marks matches, every title steps down to regular, so a match stands out by as much in a title as in
+     the line under it, and titles matched and not keep one weight down the list. */
+  .entry-list-rows:has(mark) .entry-list-title {
     font-weight: 400;
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
   .entry-list-sub mark {
     color: var(--text);
@@ -494,7 +649,7 @@
     min-height: 0;
   }
   .entry-table-wrap {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-height: 240px;
     overflow: auto;
     border-radius: var(--r-md);
@@ -560,6 +715,10 @@
   .entry-table th.numeric .entry-table-sort {
     justify-content: flex-end;
   }
+  /* The sheet's own edge closes the last row: no rule doubled against it. */
+  .entry-table-row:last-child > td {
+    border-bottom-color: transparent;
+  }
   .entry-table-row > td {
     height: 36px;
     padding: 0 10px;
@@ -598,6 +757,10 @@
     background: var(--raised);
   }
   :where(:root:not([data-appearance='dark'])) .entry-table-row > td.editable:not(.editing):is(:hover, :focus-visible) {
+    background: var(--raised);
+  }
+  /* An unpicked check is the white sheet's, as a form control on it is, never a grey that reads as disabled. */
+  :where(:root:not([data-appearance='dark'])) .entry-list-row:not(.picked) .entry-list-check {
     background: var(--raised);
   }
   .entry-table-row > td.editable:not(.editing):is(:hover, :focus-visible) .entry-cell-text {
@@ -675,7 +838,7 @@
       scroll-padding-top: 104px;
     }
     .entry-list-rows.has-status.has-dates {
-      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      grid-template-columns: var(--entry-pick-col) auto minmax(0, 1fr) auto auto;
     }
     .entry-list-row {
       column-gap: 10px;

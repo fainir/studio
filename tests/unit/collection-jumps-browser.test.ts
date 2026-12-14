@@ -50,10 +50,11 @@ const ENTRY = [
   "  flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'admitted', joinId: 'j1', role }, snapshot: { workspaceKey: remoteOpening('j1'), state, revision: 1, readOnly }, pageId: state.site.homePageId, templateMode: null, leftTab: 'pages', workspace: null, post: null, contentReturn: null, contentRequest: null }));",
   "  flushSync(() => root.render(h('section', { 'aria-label': 'Sources' }, h(SectionSources, { state, owner, node: state.pages[owner.id].nodes[nodeId] }))));",
   '};',
-  // Content, its sidebar and its main list, showing `collection`, with what a jump asked of it.
+  // Content, its sidebar and its main list, showing `collection` whole (no working set left from before), with what a
+  // jump asked of it.
   'window.posts = (state, collection, request, key, keep) => {',
   '  flushSync(() => root.render(null));',
-  "  flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'idle' }, screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId, leftTab: 'posts', post: null, postView: 'write', contentCollection: collection, contentIndex: false, contentRequest: request, ...(keep ? {} : { newEntry: null }) }));",
+  "  flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'idle' }, screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId, leftTab: 'posts', post: null, postView: 'write', contentCollection: collection, contentIndex: false, contentRequest: request, contentScope: null, contentPicked: null, ...(keep ? {} : { newEntry: null }) }));",
   "  flushSync(() => root.render(h('div', { key }, h('div', { id: 'side' }, h(PostsPanel)), h('div', { id: 'main' }, h(PostWriter, { hidden: false })))));",
   '};',
   "window.focusedName = () => document.activeElement?.getAttribute('aria-label') ?? null;",
@@ -384,14 +385,19 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     await expect(page.locator('#side').getByLabel('New team member title').count()).resolves.toBe(0);
     expect(await saved()).toEqual([]);
 
+    // Its drafts: the main list shows just those, and the sidebar's Status scope says Drafts is the one chosen (#5910).
+    const titles = () => page.locator('#main .entry-list-row .entry-list-title').allInnerTexts();
+    const scope = (name: RegExp) => page.locator('#side').getByRole('radio', { name }).getAttribute('aria-checked');
     await posts({ opening: 'w', collectionId: 'team', kind: 'drafts', seq: 2 }, 2);
-    await expect.poll(() => page.locator('.posts-list .post-title').allInnerTexts()).toEqual(['Dana Draft']);
+    await expect.poll(titles).toEqual(['Dana Draft']);
+    expect(await scope(/^Drafts/)).toBe('true');
     expect((await store()).contentRequest).toBeNull();
 
     // One asked in another opening is let go, and the list keeps every entry.
     await posts({ opening: 'elsewhere', collectionId: 'team', kind: 'drafts', seq: 3 }, 3);
     await expect.poll(() => store().then((x) => x.contentRequest)).toBeNull();
-    await expect(page.locator('.posts-list .post-title').count()).resolves.toBe(6);
+    await expect.poll(async () => (await titles()).length).toBe(6);
+    expect(await scope(/^Any status/)).toBe('true');
   });
 
   it('says which entry a selected card shows, opens it, and Back returns to the page with the same card selected', async () => {

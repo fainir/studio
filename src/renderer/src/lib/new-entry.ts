@@ -72,13 +72,13 @@ export const newEntryOf = (s: Pick<State, 'newEntry' | 'snapshot'>): NewEntryDra
   s.newEntry && s.newEntry.opening === s.snapshot?.workspaceKey ? s.newEntry : null;
 
 /**
- * Where the new entry's form shows now: the main list, while one is on screen for a draft begun there (or begun in the
- * sidebar, while the Table view has put the sidebar away: #5308), else the sidebar.
+ * Where the new entry's form shows now: the main list, while one is on screen, wherever the draft was begun (the sidebar
+ * then shows the working set's scopes, not a list to name it in: #5910), else the sidebar.
  */
 export function newEntryShownAt(s: Pick<State, 'newEntry' | 'snapshot' | 'entryListShown' | 'entryTableShown'>): 'sidebar' | 'list' | null {
   const d = newEntryOf(s);
   if (!d) return null;
-  return (d.at === 'list' || s.entryTableShown === d.opening) && s.entryListShown === d.opening ? 'list' : 'sidebar';
+  return s.entryListShown === d.opening ? 'list' : 'sidebar';
 }
 
 /**
@@ -224,7 +224,8 @@ async function createIn(d: NewEntryDraft, t: string, opening: object): Promise<v
   // left as they are): the new one waits in the list, with what was typed for it as its text.
   if (!saved || contentChoiceCount() !== choice || typed.elsewhere) return void keepTyped(ref, t, noun, typed.text);
   // Opened and started on in one go: no key typed between the two goes anywhere else.
-  flushSync(() => setState({ post: ref, postView: 'write', postReveal: null, postOpening: null }));
+  // A new one opened ends a group pick, as opening any entry does (#5910).
+  flushSync(() => setState({ post: ref, postView: 'write', postReveal: null, postOpening: null, contentPicked: null }));
   if (!startOpenPost(ref, typed.text)) void keepTyped(ref, t, noun, typed.text);
 }
 
