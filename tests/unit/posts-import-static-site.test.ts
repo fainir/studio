@@ -1688,4 +1688,59 @@ describe('links to a page’s sections (#6265)', () => {
       expect(page).toContain(`"href":"#${id}"`);
     }
   });
+
+  it('keeps the links to the sections a page already has when the same folder comes in again (#6265)', async () => {
+    const root = classes();
+    const state = createStarterState('blank', 'Riverside classes', false);
+    const first = commit(
+      state,
+      selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-14', { frontPage: 'home' }), 'skip')
+    );
+    const homeId = first.site.homePageId;
+    const aboutId = importedPageId(`folder:${importedFolderId(realpathSync(root))}`, 'about.html');
+    for (const choice of ['update', 'skip'] as const) {
+      // A page added beside them links to their sections too.
+      write(root, 'visit.html', `<html><body><h1>Visit</h1><p>Find <a href="index.html#doors">the door</a>.</p></body></html>`);
+      const plan = selectPlan(planPostImport(first, await readStaticSite(root, {}), '2026-12-15', { frontPage: 'home' }), choice);
+      const after = commit(first, plan);
+      const anchors = Object.values(after.pages[homeId].nodes).flatMap((n) => (n.anchor ? [n.anchor] : []));
+      expect(anchors).toEqual(expect.arrayContaining(['booking', 'doors', 'fees']));
+      const linksIn = (pageId: string) =>
+        after.pages[pageId].rootIds.flatMap((id) => {
+          const n = after.pages[pageId].nodes[id];
+          return n.kind === 'instance' && Array.isArray(n.props.body) ? linksOf(n.props.body as RichText).map(([, l]) => l) : [];
+        });
+      if (choice === 'update') {
+        expect(linksIn(homeId)).toEqual([
+          { type: 'anchor', target: 'booking' },
+          { type: 'anchor', target: 'doors' },
+          { type: 'page', target: homeId },
+          { type: 'anchor', target: 'fees' }
+        ]);
+        expect(linksIn(aboutId)).toEqual([
+          { type: 'page', target: homeId, anchor: 'doors' },
+          { type: 'page', target: homeId, anchor: 'booking' },
+          { type: 'page', target: homeId }
+        ]);
+      }
+      const visit = Object.values(after.pages).find((p) => p.route === '/visit/')!;
+      expect(linksIn(visit.id)).toEqual([{ type: 'page', target: homeId, anchor: 'doors' }]);
+      expect(validateState(after).filter((d) => d.code === 'LINK_SECTION_MISSING')).toEqual([]);
+    }
+  });
+
+  it('keeps a link to the page’s main content as it was, and leaves out one to a page its base address lacks (#6265)', async () => {
+    const root = mkdtempSync(join(scratch, 'classes-'));
+    write(root, 'index.html', `<html><body><h1>Classes</h1><p><a href="#main">Skip ahead</a>.</p><h2 id="map">Map</h2></body></html>`);
+    write(
+      root,
+      'sub/page.html',
+      `<html><head><base href="gone.html"></head><body><h1>Sub</h1><p><a href="#map">The map</a>.</p></body></html>`
+    );
+    const source = await readStaticSite(root, {});
+    const [home, sub] = ['index.html', 'sub/page.html'].map((rel) => source.pages!.find((p) => p.from === rel)!);
+    expect(linksOf(home.body)).toEqual([['Skip ahead', { type: 'anchor', target: 'main' }]]);
+    expect(linksOf(sub.body)).toEqual([]);
+    expect(sub.notes.join(' ')).toContain('“#map”');
+  });
 });

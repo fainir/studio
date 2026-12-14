@@ -18,6 +18,7 @@
 import { promises as fs } from 'node:fs';
 import { basename, extname, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
+import { RESERVED_ANCHORS } from '@engine/tree';
 import { decodeEntities } from '@shared/html-entities';
 import { NOT_FOUND_DEFAULTS } from '@shared/not-found';
 import { documentAddressParts, linkFromTarget, richTextToPlain, type RichPages } from '@shared/richtext';
@@ -877,9 +878,11 @@ export async function readStaticSite(
       const t = href.trim();
       if (!t) return null;
       // A section of this page (#6265), or of the one its base address names: kept until the page's sections are known.
-      if (t.startsWith('#') && t.length > 1) {
+      // A place every page of the website has (`#main`) is this page's as it was.
+      if (t.startsWith('#') && t.length > 1 && !RESERVED_ANCHORS.has(t.slice(1))) {
         const page = basePath !== null ? pageAt(f.dir, basePath) : f.key;
-        if (page) return importedPageLink(page, t, '', t, newTab, links, true);
+        if (!page) return lost(t, `${here} has no page there.`);
+        return importedPageLink(page, t, '', t, newTab, links, true);
       }
       // Another site's address, an email address or a phone number, kept as it is; a place on this page has none.
       if (!isLocal(t)) {

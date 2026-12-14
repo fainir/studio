@@ -4200,7 +4200,17 @@ function plannedSections(
         if (id && SECTION_ANCHOR_RE.test(id) && !t.twice.has(id) && !taken!.has(id)) kept.add(id);
       }
     }
-    if (kept.size && pageId) out.set(pageId, kept);
+    // A page an earlier import made, which this one leaves or updates (#6265): a link keeps a section its source still
+    // heads and the page already has, as that import gave it. The page's anchors stay as they are.
+    const linkable = new Set(kept);
+    if (pageId && here.has(p.key) && Object.hasOwn(state.pages, pageId)) {
+      const has = new Set(anchorsOf(state.pages[pageId]));
+      for (const section of t.sections) {
+        const id = !isGallerySection(section) && section[0] ? headingId(section[0]) : undefined;
+        if (id && has.has(id) && !t.twice.has(id)) linkable.add(id);
+      }
+    }
+    if (linkable.size && pageId) out.set(pageId, linkable);
     t.sections = t.sections.map((section) =>
       section.map((b, k) => {
         const id = headingId(b);
