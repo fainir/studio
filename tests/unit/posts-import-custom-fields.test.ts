@@ -844,7 +844,10 @@ describe('one meta key imported again with more or less of what ACF says of it (
     const asked = structuredClone(state);
     const form = Object.values(asked.pages[asked.site.homePageId].nodes).find((n) => n.kind === 'instance')!;
     const choices = (sources: object) => Object.assign(form, { choiceSources: sources });
-    choices({ q1: { query: { collectionId: 'posts' }, labelField: 'field.onShow' } });
+    choices({
+      q1: { query: { collectionId: 'events' }, labelField: 'title' },
+      q2: { query: { collectionId: 'posts' }, labelField: 'field.onShow' }
+    });
     expect((await plan(asked))[2].conflict!.conversion).toMatchObject({
       chosen: false,
       blocked: says(`“${displayName(asked, form)}” in ${home.title}`, 'On show', 'yes or no')
