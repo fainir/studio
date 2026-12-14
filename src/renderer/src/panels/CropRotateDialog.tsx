@@ -13,7 +13,7 @@ import {
   sameEdit,
   settleEdit,
   shapeCrop,
-  turnRect,
+  turnDraft,
   turnedSize,
   wholeRect,
   type CropHandle,
@@ -40,6 +40,12 @@ const HANDLE_NAMES: Record<Exclude<CropHandle, 'move'>, string> = {
 
 /** How tall the picture is drawn at most, in the dialog's pixels. */
 const STAGE_MAX_HEIGHT = 440;
+/** The least it may be held to in a low window: past this the dialog scrolls instead. */
+const STAGE_MIN_HEIGHT = 240;
+/** What the window needs around the picture: the dialog's margins, title, tools, hint and footer, in px. */
+const STAGE_AROUND = 336;
+/** The side of the square the crop's own preview is drawn in, in px. */
+const PREVIEW_SIZE = 184;
 /** How far a small picture is enlarged at most: past this its pixels are blocks, not a picture. */
 const MAX_ZOOM = 8;
 /** From this enlargement on, the picture is drawn in its own pixels rather than smoothed, so a trim lands where it shows. */
@@ -95,10 +101,29 @@ function shapeOf(crop: CropRect | undefined, size: Size): { id: string; tall: bo
   return { id: 'free', tall: false };
 }
 
+/** How tall the picture may be drawn in a window this high, so the tools and the fields stay in view with it. */
+const stageLimit = () => Math.min(STAGE_MAX_HEIGHT, Math.max(STAGE_MIN_HEIGHT, window.innerHeight - STAGE_AROUND));
+
+/** The source drawn at `scale` and rotated in place, filling a box of its rotated size. */
+function pictureStyle(turned: Size, rotate: QuarterTurn, scale: number): React.CSSProperties {
+  const box = { width: turned.width * scale, height: turned.height * scale };
+  // The picture's own box before it is rotated: rotated a quarter, its width becomes the box's height.
+  const own = turnedSize(box, rotate);
+  return {
+    width: own.width,
+    height: own.height,
+    left: (box.width - own.width) / 2,
+    top: (box.height - own.height) / 2,
+    transform: `rotate(${rotate}deg)`,
+    imageRendering: scale >= CRISP_ZOOM ? 'pixelated' : undefined
+  };
+}
+
 /**
  * Crop and rotate a library image (#1932): its source (the picture it was added as) is shown rotated as the edit says,
  * with the crop drawn over it to drag, by its frame, edges and corners, nudge with the arrow keys, or set to the pixel
- * in the fields under it. A shape holds the crop to it. Apply sends the edit, made of the source again whatever was
+ * in the fields beside it, under a preview of the crop alone, enlarged when it is small (#5728): the whole picture stays
+ * on the stage, so judging a small crop never means leaving it. A shape holds the crop to it. Apply sends the edit, made of the source again whatever was
  * shown before; Restore original shows the picture as it was added. Nothing changes until one of them is chosen.
  */
 export function CropRotateDialog({
@@ -176,8 +201,8 @@ export function CropRotateDialog({
   const way = tall ?? turned.height > turned.width;
   const ratio = ratioOf(shape, way);
 
-  // The picture is drawn as large as the dialog allows, never wider than it nor taller than STAGE_MAX_HEIGHT, and a
-  // small one no more than MAX_ZOOM times its size.
+  // The picture is drawn as large as the dialog allows, never wider than it nor taller than the window leaves room for
+  // (stageLimit), and a small one no more than MAX_ZOOM times its size.
   const frame = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
   useLayoutEffect(() => {
@@ -193,11 +218,20 @@ export function CropRotateDialog({
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  const scale = room > 0 ? Math.min(room / turned.width, STAGE_MAX_HEIGHT / turned.height, MAX_ZOOM) : 0;
+  const [limit, setLimit] = useState(stageLimit);
+  useEffect(() => {
+    const fit = () => {
+      setLimit(stageLimit());
+      // The picture is no longer where the pointer took hold of it: a drag is put back, as Escape puts it.
+      if (!gesture.current) return;
+      setCrop(gesture.current.start);
+      finish();
+    };
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+  const scale = room > 0 ? Math.min(room / turned.width, limit / turned.height, MAX_ZOOM) : 0;
   const stage = { width: turned.width * scale, height: turned.height * scale };
-  // The picture's own box before it is rotated: rotated a quarter, its width becomes the stage's height.
-  const quarter = rotate % 180 !== 0;
-  const pic = quarter ? { width: stage.height, height: stage.width } : stage;
   const ready = shown === 'ok' && scale > 0;
   // Nothing on the picture can be changed while it is being applied, or while there is no picture to change.
   const locked = busy || !ready;
@@ -325,8 +359,8 @@ export function CropRotateDialog({
 
   const turn = (dir: 1 | -1) => {
     finish();
-    setCrop((c) => turnRect(c, turned, dir));
-    if (framed.current) framed.current = turnRect(framed.current, turned, dir);
+    setCrop((c) => turnDraft(c, turned, dir));
+    if (framed.current) framed.current = turnDraft(framed.current, turned, dir);
     setRotate((r) => nextTurn(r, dir));
     // A held shape rotates with the picture: a wide crop rotated is a tall one. A direction that follows the picture
     // does that by itself, except on a square one, which has no direction to follow.
@@ -377,6 +411,8 @@ export function CropRotateDialog({
   const changed = !sameEdit(draft, was) || (rebuild && !!draft);
   const canApply = !busy && changed && shown === 'ok';
   const box = { left: shownRect.x * scale, top: shownRect.y * scale, width: shownRect.width * scale, height: shownRect.height * scale };
+  // The crop alone, as large as the preview holds it: exactly the pixels Apply keeps.
+  const zoom = Math.min(PREVIEW_SIZE / shownRect.width, PREVIEW_SIZE / shownRect.height, MAX_ZOOM);
   // An edge's own target needs room beside the corners' and, across the frame, room from the opposite edge's.
   const handles = cropHandles(ratio).filter(
     (h) =>
@@ -564,147 +600,176 @@ export function CropRotateDialog({
             </button>
           </Tooltip>
         </div>
-        <div
-          ref={frame}
-          className="crop-dialog-frame"
-          style={stage.height ? { minHeight: Math.max(stage.height, OFF_MIN) + STAGE_PAD * 2 } : undefined}
-        >
-          {!ready && (
-            <div className="crop-dialog-off" id={offId}>
-              {!src ? (
-                <>
-                  <Spinner decorative />
-                  <p>Waiting for the site preview to start. The picture appears here as soon as it’s running.</p>
-                </>
-              ) : shown === 'failed' ? (
-                <>
-                  <ImageOff aria-hidden="true" />
-                  <p>The original picture couldn’t be shown. It may be missing from the project folder.</p>
-                  {onLocate && (
-                    <button
-                      ref={locate}
-                      className="btn btn-sm"
-                      autoFocus
-                      disabled={busy || locating}
-                      onClick={() => {
-                        // One at a time; once it is back, the picture is asked for again, past any cache.
-                        setLocating(true);
-                        void onLocate()
-                          .then((back) => back && setTries((n) => n + 1))
-                          .finally(() => setLocating(false));
+        <div className="crop-dialog-main">
+          <div
+            ref={frame}
+            className="crop-dialog-frame"
+            style={stage.height ? { minHeight: Math.max(stage.height, OFF_MIN) + STAGE_PAD * 2 } : undefined}
+          >
+            {!ready && (
+              <div className="crop-dialog-off" id={offId}>
+                {!src ? (
+                  <>
+                    <Spinner decorative />
+                    <p>Waiting for the site preview to start. The picture appears here as soon as it’s running.</p>
+                  </>
+                ) : shown === 'failed' ? (
+                  <>
+                    <ImageOff aria-hidden="true" />
+                    <p>The original picture couldn’t be shown. It may be missing from the project folder.</p>
+                    {onLocate && (
+                      <button
+                        ref={locate}
+                        className="btn btn-sm"
+                        autoFocus
+                        disabled={busy || locating}
+                        onClick={() => {
+                          // One at a time; once it is back, the picture is asked for again, past any cache.
+                          setLocating(true);
+                          void onLocate()
+                            .then((back) => back && setTries((n) => n + 1))
+                            .finally(() => setLocating(false));
+                        }}
+                      >
+                        {locating ? <Spinner decorative /> : <FileSearch />} Locate the original…
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <p className="crop-dialog-loading">
+                    <Spinner decorative /> Loading the original…
+                  </p>
+                )}
+              </div>
+            )}
+            {src && shown !== 'failed' && (
+              <div
+                className={`crop-dialog-stage${ready ? '' : ' is-loading'}`}
+                // The picture and its crop handles are placed by its own left and top, whichever way the editor reads (#4564).
+                dir="ltr"
+                style={{ width: stage.width, height: stage.height }}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerEnd}
+                onPointerCancel={onPointerEnd}
+                onLostPointerCapture={onPointerEnd}
+              >
+                {/* The picture and the shade over what the crop leaves out are clipped to the picture; the crop's handles
+                    are not, so one on the picture's edge keeps its whole target. */}
+                <div className="crop-dialog-picture">
+                  <img
+                    src={src}
+                    alt=""
+                    draggable={false}
+                    onLoad={() => setLoad({ src, state: 'ok' })}
+                    onError={() => setLoad({ src, state: 'failed' })}
+                    style={pictureStyle(turned, rotate, scale)}
+                  />
+                  {ready && <span className="crop-dialog-shade" style={box} />}
+                </div>
+                {ready && (
+                  <div
+                    className={`crop-dialog-crop${tight ? ' tight' : ''}${fills ? ' fills' : ''}`}
+                    style={box}
+                    tabIndex={busy ? -1 : 0}
+                    role="group"
+                    aria-label="Crop frame"
+                    aria-describedby={hintId}
+                    aria-disabled={busy || undefined}
+                    data-active={active ? '' : undefined}
+                    onPointerDown={begin('move')}
+                    onKeyDown={nudge('move')}
+                  >
+                    <span className="crop-dialog-thirds" aria-hidden="true" />
+                    {!busy && handles.map((h) => <span key={`m-${h}`} className={`crop-dialog-mark m-${h}`} aria-hidden="true" />)}
+                    {!busy &&
+                      handles.map((h) => (
+                        <button
+                          key={h}
+                          type="button"
+                          className={`crop-dialog-handle h-${h}`}
+                          aria-label={HANDLE_NAMES[h as Exclude<CropHandle, 'move'>]}
+                          data-active={active === h ? '' : undefined}
+                          onPointerDown={begin(h)}
+                          onKeyDown={nudge(h)}
+                          onFocus={() => setGrip(h)}
+                          onBlur={() => setGrip((g) => (g === h ? null : g))}
+                        />
+                      ))}
+                    {active && (
+                      <span className={`crop-dialog-chip${chip.place}`} style={{ left: `calc(50% + ${chip.shift}px)` }} aria-hidden="true">
+                        {made.width} × {made.height}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="crop-dialog-side">
+            <div className="crop-dialog-preview">
+              <p className="crop-dialog-preview-head">
+                <span>Preview</span>
+                {ready && <span className="crop-dialog-preview-zoom">{Math.round(zoom * 100)}%</span>}
+              </p>
+              <div className="crop-dialog-preview-box" aria-hidden="true">
+                {ready && (
+                  <div
+                    className="crop-dialog-preview-crop"
+                    dir="ltr"
+                    style={{ width: shownRect.width * zoom, height: shownRect.height * zoom }}
+                  >
+                    <div
+                      className="crop-dialog-preview-picture"
+                      style={{
+                        left: -shownRect.x * zoom,
+                        top: -shownRect.y * zoom,
+                        width: turned.width * zoom,
+                        height: turned.height * zoom
                       }}
                     >
-                      {locating ? <Spinner decorative /> : <FileSearch />} Locate the original…
-                    </button>
-                  )}
-                </>
-              ) : (
-                <p className="crop-dialog-loading">
-                  <Spinner decorative /> Loading the original…
-                </p>
-              )}
-            </div>
-          )}
-          {src && shown !== 'failed' && (
-            <div
-              className={`crop-dialog-stage${ready ? '' : ' is-loading'}`}
-              // The picture and its crop handles are placed by its own left and top, whichever way the editor reads (#4564).
-              dir="ltr"
-              style={{ width: stage.width, height: stage.height }}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerEnd}
-              onPointerCancel={onPointerEnd}
-              onLostPointerCapture={onPointerEnd}
-            >
-              {/* The picture and the shade over what the crop leaves out are clipped to the picture; the crop's handles
-                  are not, so one on the picture's edge keeps its whole target. */}
-              <div className="crop-dialog-picture">
-                <img
-                  src={src}
-                  alt=""
-                  draggable={false}
-                  onLoad={() => setLoad({ src, state: 'ok' })}
-                  onError={() => setLoad({ src, state: 'failed' })}
-                  style={{
-                    width: pic.width,
-                    height: pic.height,
-                    left: (stage.width - pic.width) / 2,
-                    top: (stage.height - pic.height) / 2,
-                    transform: `rotate(${rotate}deg)`,
-                    imageRendering: scale >= CRISP_ZOOM ? 'pixelated' : undefined
-                  }}
-                />
-                {ready && <span className="crop-dialog-shade" style={box} />}
+                      <img src={src ?? undefined} alt="" draggable={false} style={pictureStyle(turned, rotate, zoom)} />
+                    </div>
+                  </div>
+                )}
               </div>
-              {ready && (
-                <div
-                  className={`crop-dialog-crop${tight ? ' tight' : ''}${fills ? ' fills' : ''}`}
-                  style={box}
-                  tabIndex={busy ? -1 : 0}
-                  role="group"
-                  aria-label="Crop frame"
-                  aria-describedby={hintId}
-                  aria-disabled={busy || undefined}
-                  data-active={active ? '' : undefined}
-                  onPointerDown={begin('move')}
-                  onKeyDown={nudge('move')}
-                >
-                  <span className="crop-dialog-thirds" aria-hidden="true" />
-                  {!busy && handles.map((h) => <span key={`m-${h}`} className={`crop-dialog-mark m-${h}`} aria-hidden="true" />)}
-                  {!busy &&
-                    handles.map((h) => (
-                      <button
-                        key={h}
-                        type="button"
-                        className={`crop-dialog-handle h-${h}`}
-                        aria-label={HANDLE_NAMES[h as Exclude<CropHandle, 'move'>]}
-                        data-active={active === h ? '' : undefined}
-                        onPointerDown={begin(h)}
-                        onKeyDown={nudge(h)}
-                        onFocus={() => setGrip(h)}
-                        onBlur={() => setGrip((g) => (g === h ? null : g))}
-                      />
-                    ))}
-                  {active && (
-                    <span className={`crop-dialog-chip${chip.place}`} style={{ left: `calc(50% + ${chip.shift}px)` }} aria-hidden="true">
-                      {made.width} × {made.height}
-                    </span>
-                  )}
-                </div>
-              )}
             </div>
-          )}
-        </div>
-        <div className="crop-dialog-bar">
-          <div className="crop-dialog-fields" role="group" aria-label="Crop in pixels">
-            <CropField mark="W" name="Width in pixels" value={shownRect.width} disabled={locked} onCommit={(n) => setField('width', n)} />
-            <span className="crop-dialog-times" aria-hidden="true">
-              ×
-            </span>
-            <CropField
-              mark="H"
-              name="Height in pixels"
-              value={shownRect.height}
-              disabled={locked}
-              onCommit={(n) => setField('height', n)}
-            />
-            <span className="crop-dialog-sep" aria-hidden="true" />
-            <CropField
-              mark="X"
-              name="Left, in pixels from the picture’s left edge"
-              value={shownRect.x}
-              disabled={locked}
-              onCommit={(n) => setField('x', n)}
-            />
-            <CropField
-              mark="Y"
-              name="Top, in pixels from the picture’s top edge"
-              value={shownRect.y}
-              disabled={locked}
-              onCommit={(n) => setField('y', n)}
-            />
+            <div className="crop-dialog-facts">
+              <div className="crop-dialog-fields" role="group" aria-label="Crop in pixels">
+                <CropField
+                  mark="W"
+                  name="Width in pixels"
+                  value={shownRect.width}
+                  disabled={locked}
+                  onCommit={(n) => setField('width', n)}
+                />
+                <span className="crop-dialog-times" aria-hidden="true">
+                  ×
+                </span>
+                <CropField
+                  mark="H"
+                  name="Height in pixels"
+                  value={shownRect.height}
+                  disabled={locked}
+                  onCommit={(n) => setField('height', n)}
+                />
+                <CropField
+                  mark="X"
+                  name="Left, in pixels from the picture’s left edge"
+                  value={shownRect.x}
+                  disabled={locked}
+                  onCommit={(n) => setField('x', n)}
+                />
+                <CropField
+                  mark="Y"
+                  name="Top, in pixels from the picture’s top edge"
+                  value={shownRect.y}
+                  disabled={locked}
+                  onCommit={(n) => setField('y', n)}
+                />
+              </div>
+              <p className="crop-dialog-status">{status}</p>
+            </div>
           </div>
-          <p className="crop-dialog-status">{status}</p>
         </div>
         <p className="crop-dialog-hint" id={hintId} hidden={!ready}>
           {hintFills.current

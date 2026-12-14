@@ -70,16 +70,32 @@ export function turnRect(r: CropRect, size: Size, dir: 1 | -1): CropRect {
     : { x: r.y, y: size.width - r.x - r.width, width: r.height, height: r.width };
 }
 
+/**
+ * A crop being made, turned as `turnRect` turns it, covering the very pixels `roundRect` gives it now: a half pixel left
+ * by a held shape would otherwise round the other way once turned, and take in a different row. It moves only as far as
+ * that takes and its size keeps its fraction, so it stays centred, and its shape exact, for what is done to it next.
+ */
+export function turnDraft(r: CropRect, size: Size, dir: 1 | -1): CropRect {
+  const turned = turnRect(r, size, dir);
+  const shown = turnRect(roundRect(r, size), size, dir);
+  // The places that round to the one shown, just short of half a pixel either side: on the half itself, the next sum done
+  // with it could fall the other way.
+  const near = (at: number, to: number) => Math.min(Math.max(at, to - 0.499), to + 0.499);
+  return { ...turned, x: near(turned.x, shown.x), y: near(turned.y, shown.y) };
+}
+
 const sameRect = (a: CropRect, b: CropRect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /**
  * A crop held inside the picture and to whole pixels, each side at least one pixel and at most the picture's. Its size
- * is rounded first, then its place, so moving a crop never changes its size.
+ * is rounded first, then its place, so moving a crop never changes its size. A half the arithmetic left a hair short
+ * (48.49999999999999) still rounds up, so fitting the same shape again gives the same pixels.
  */
 export function roundRect(r: CropRect, bounds: Size): CropRect {
+  const round = (n: number) => Math.round(n + 1e-6);
   const axis = (at: number, length: number, limit: number) => {
-    const size = Math.min(Math.max(1, Math.round(length)), Math.max(1, limit));
-    return [Math.min(Math.max(0, Math.round(at)), Math.max(0, limit - size)), size] as const;
+    const size = Math.min(Math.max(1, round(length)), Math.max(1, limit));
+    return [Math.min(Math.max(0, round(at)), Math.max(0, limit - size)), size] as const;
   };
   const [x, width] = axis(r.x, r.width, bounds.width);
   const [y, height] = axis(r.y, r.height, bounds.height);

@@ -1,7 +1,7 @@
 // Design capture harness for the Crop and rotate dialog (Assets, #1932): a wide photo whole, cropped to a held shape
 // and already edited, a tall photo, a wide one rotated a quarter, a very small picture with see-through pixels, a crop
 // smaller than its handles, a handle focused from the keyboard and one mid-drag, the picture loading, missing and with
-// no preview running, the dialog applying, and the dialog in a narrow window. Opt-in only, never part of
+// no preview running, the dialog applying, a small crop beside its enlarged preview, and the dialog in a narrow window. Opt-in only, never part of
 // `npm run test:e2e`:
 //
 //   DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/crop-rotate-dialog.mjs
@@ -239,6 +239,23 @@ await shot('tiny-crop', {
   },
   check: '.crop-dialog-crop.tight'
 });
+// The issue's crop (#5728): 64 × 64 of a tall photo in the least window, its preview enlarged beside the whole picture.
+await bothThemes('icon-crop', {
+  viewport: { width: 1100, height: 700 },
+  open: [tall(), {}],
+  prepare: async (page) => {
+    await pick('1:1')(page);
+    for (const [name, value] of [
+      ['Width in pixels', '64'],
+      ['Left, in pixels from the picture’s left edge', '470'],
+      ['Top, in pixels from the picture’s top edge', '580']
+    ]) {
+      await page.getByRole('spinbutton', { name }).fill(value);
+      await page.keyboard.press('Enter');
+    }
+  },
+  check: '.crop-dialog-preview-crop img'
+});
 // A corner focused from the keyboard.
 await shot('handle-focus', {
   open: [wide(), {}],
@@ -269,8 +286,10 @@ await shot('no-preview', { open: [wide(), { devUrl: null }], check: '.crop-dialo
 await shot('applying', { open: [edited(), { busy: true }], check: '.modal-foot .btn-primary:disabled' });
 // A narrow window, a held shape: the tools wrap.
 await shot('narrow', { viewport: { width: 720, height: 820 }, open: [wide(), {}], prepare: pick('3:2') });
+// Narrower still, as at a high zoom: the preview and the fields go under the stage.
+await shot('stacked', { viewport: { width: 600, height: 820 }, open: [wide(), {}], prepare: pick('3:2') });
 
 await browser.close();
 const count = readdirSync(OUT).filter((f) => f.startsWith('crop-') && f.endsWith('.png')).length;
-if (written.length !== 17 || count < written.length) throw new Error(`expected 17 captures, wrote ${written.length}, found ${count}`);
+if (written.length !== 20 || count < written.length) throw new Error(`expected 20 captures, wrote ${written.length}, found ${count}`);
 console.log(`crop and rotate capture: ${written.length} images in ${OUT}`);

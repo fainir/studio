@@ -1,13 +1,17 @@
 @layer components {
   /* ---------- Crop and rotate (Assets, #1932) ----------
-   * The picture as it was added, rotated as the edit says, fills the stage up to 440px tall; the crop is a clear frame
+   * The picture as it was added, rotated as the edit says, fills the stage up to 440px tall, less in a low window; the crop is a clear frame
    * over a dimmed picture, marked at its corners (and the middles of its edges while no shape is held). Rotate, the
-   * shapes and Start over sit over it in one row; under it, the crop's size and position to the pixel, and what it is
-   * made from.
+   * shapes and Start over sit over it in one row; beside it, the crop alone, enlarged when it is small (#5728), its size
+   * and position to the pixel, and what it is made from.
    *
    * Everything drawn on the picture (the frame, its marks, the guides, the shade, the size while dragging and the focus
    * ring) takes fixed colours, never the theme's: the picture is the same in light and dark. The frame and its marks
    * are white with a dark edge, so they hold on a white picture and a black one alike. */
+  /* The stage is as tall as its width allows, so a scrollbar that came and went would draw it at two sizes in turn. */
+  .modal-body:has(> .crop-dialog) {
+    scrollbar-gutter: stable;
+  }
   .crop-dialog {
     display: flex;
     flex-direction: column;
@@ -33,6 +37,19 @@
     margin: 0 4px;
     background: var(--border);
     flex: none;
+  }
+
+  /* The stage, and beside it the crop's own column: under it where the window is too narrow for both. */
+  .crop-dialog-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 200px;
+    gap: 16px;
+  }
+  .crop-dialog-side {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
   }
 
   /* The stage: the picture, centred with room for the frame's marks and focus ring. It keeps the picture's size while
@@ -350,17 +367,62 @@
     bottom: calc(100% + 16px);
   }
 
-  /* Under the stage: the crop to the pixel (the size it makes, and where it sits), then what it is made from. */
-  .crop-dialog-bar {
+  /* The crop alone, in a square that keeps its size whatever the crop's shape, so nothing under it moves during a
+     drag. A crop with see-through pixels shows them on the checker, as the stage does. */
+  .crop-dialog-preview-head {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 16px;
+    justify-content: space-between;
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .crop-dialog-preview-zoom {
+    font-weight: 400;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .crop-dialog-preview-box {
+    display: grid;
+    place-items: center;
+    width: 200px;
+    height: 200px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .crop-dialog-preview-crop {
+    position: relative;
+    overflow: hidden;
+    background-image: var(--checker);
+    background-size: 12px 12px;
+  }
+  .crop-dialog-preview-picture {
+    position: absolute;
+  }
+  .crop-dialog-preview-picture img {
+    position: absolute;
+    display: block;
+    max-width: none;
+    transform-origin: center;
+  }
+
+  /* Under the preview: the crop to the pixel (the size it makes, and where it sits), then what it is made from. */
+  .crop-dialog-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .crop-dialog-fields {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 8px minmax(0, 1fr);
     align-items: center;
     gap: 6px;
+  }
+  /* X and Y sit under W and H. */
+  .crop-dialog-field:nth-of-type(4) {
+    grid-column: 3;
   }
   .crop-dialog-field {
     display: inline-flex;
@@ -386,7 +448,8 @@
     font-weight: 500;
   }
   .crop-dialog-input {
-    width: calc(4ch + 2px);
+    flex: 1;
+    min-width: 0;
     height: 26px;
     padding: 0;
     border: 0;
@@ -416,13 +479,17 @@
     color: var(--disabled-ink);
   }
   .crop-dialog-times {
+    text-align: center;
     color: var(--text-3);
     font-size: 12px;
   }
+  /* Room for its longest, three lines: a wrap during a drag would resize the dialog beside a short picture. */
   .crop-dialog-status {
-    margin-block: 0;
-    margin-inline: auto 0;
+    min-height: 54px;
+    margin: 0;
+    line-height: 18px;
     font-size: 12px;
+    text-wrap: pretty;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
@@ -435,6 +502,32 @@
   .crop-dialog-hint[hidden] {
     display: block;
     visibility: hidden;
+  }
+
+  @media (max-width: 680px) {
+    .crop-dialog-main {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .crop-dialog-side {
+      flex-direction: row;
+      align-items: flex-start;
+      gap: 16px;
+    }
+    .crop-dialog-facts {
+      flex: 1;
+      min-width: 0;
+      max-width: 220px;
+    }
+  }
+  /* Too narrow for the fields beside the preview as well. */
+  @media (max-width: 480px) {
+    .crop-dialog-side {
+      flex-direction: column;
+    }
+    .crop-dialog-facts {
+      flex: none;
+      width: 200px;
+    }
   }
 
   /* Assets' details: the edit's controls under the picture's name and size. */
@@ -458,6 +551,7 @@
   /* Forced colours strip the shade's box-shadow, the guides' borders and the marks' fill: the crop's drawing is colour
      values over a picture, so it opts out (#2264). */
   @media (forced-colors: active) {
+    .crop-dialog-preview-crop,
     .crop-dialog-stage {
       forced-color-adjust: none;
     }
