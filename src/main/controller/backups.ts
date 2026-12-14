@@ -225,7 +225,8 @@ export class ProjectBackups {
     o.rerecord = null;
     // Owed, and maybe not yet on record: tried once more as it closes (no write when it is), and waited for as the app
     // quits (BackupStore.busy), so the next opening makes it.
-    if (o.pending || o.recording) void this.deps.store.update(o.key, owing(o)).catch(() => undefined);
+    // A backup being made isn't counted: it records what it owes itself, as it is recorded or called off (run).
+    if (o.pending) void this.deps.store.update(o.key, owing(o)).catch(() => undefined);
   }
 
   /** Whether the records are still being written, and once they are: the app waits for them as it quits (#6453). */
@@ -806,6 +807,8 @@ export class ProjectBackups {
         const now = this.current;
         if (now && now !== o && now.key === o.key && (now.record?.folder ?? folder) === folder && !now.pending) {
           now.pending = true;
+          // On record there too, or said and tried again there while it can't be (#6453).
+          this.keepOwed(now);
           this.schedule(now);
         }
       }
