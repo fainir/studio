@@ -139,6 +139,11 @@ export interface WordPressSite {
   items: WordPressItem[];
   terms: WordPressTerm[];
   authors: WordPressAuthor[];
+  /**
+   * The screen sizes its Elementor kit shows (#6166), as a mask (elementor.ts): set only on what a review keeps of a
+   * site, whose items no longer hold the kit. Read from its items when left out.
+   */
+  elementorDevices?: number;
   /** Site options a reader keeps from its allowlist (#3689), by name. Carried, not imported yet. */
   options?: ReadonlyMap<string, string>;
   /** Carried, not imported yet. */

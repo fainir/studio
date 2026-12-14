@@ -17,6 +17,7 @@ import type { RichPages } from '@shared/richtext';
 import { openRegularFile } from '../regular-file';
 import { folderLookup, networkScoped } from './pictures';
 import { phpUnserialize } from './siteorigin';
+import { elementorSettingsKept } from './elementor';
 import {
   DumpError,
   DumpPrefixError,
@@ -94,6 +95,12 @@ const PRIMARY_CATEGORY_PLUGINS: ReadonlyArray<readonly [string, string]> = [
   ['wp-seopress/', '_seopress_robots_primary_cat']
 ];
 
+/**
+ * An Elementor kit's meta the import reads (#6166): that it is a kit, and the screen sizes it shows, all of its settings
+ * the dump keeps. Kept only for Elementor's own items.
+ */
+const ELEMENTOR_KIT_META = new Set(['_elementor_template_type', '_elementor_page_settings']);
+
 /** The meta of an attachment the import reads: its file, its sizes, its description. Kept only for attachments. */
 const ATTACHMENT_META = new Set(['_wp_attached_file', '_wp_attachment_metadata', '_wp_attachment_image_alt']);
 
@@ -107,9 +114,7 @@ export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set([
   'panels_data',
   '_elementor_data',
   '_elementor_edit_mode',
-  // An Elementor kit's: the screen sizes the site shows (#6166).
-  '_elementor_template_type',
-  '_elementor_page_settings',
+  ...ELEMENTOR_KIT_META,
   'footnotes',
   ...SEO_META_KEYS,
   ...PRIMARY_CATEGORY_PLUGINS.map(([, key]) => key),
@@ -134,8 +139,9 @@ export const WORDPRESS_OPTIONS: ReadonlySet<string> = new Set([
   'tag_base',
   'show_on_front',
   'page_on_front',
-  // The Elementor kit that says which screen sizes the site shows (#6166).
+  // The Elementor kit that says which screen sizes the site shows, and whether it shows more than three (#6166).
   'elementor_active_kit',
+  'elementor_experiment-additional_custom_breakpoints',
   'page_for_posts',
   'site_icon',
   'upload_path',
@@ -236,7 +242,8 @@ class Kept {
         const key = text(values, 'meta_key');
         const id = idOf(values, 'post_id');
         if (!WORDPRESS_META_KEYS.has(key) || !this.items.has(id)) return;
-        push(this.meta, id, [idOf(values, 'meta_id'), key, text(values, 'meta_value')]);
+        const value = text(values, 'meta_value');
+        push(this.meta, id, [idOf(values, 'meta_id'), key, key === '_elementor_page_settings' ? elementorSettingsKept(value) : value]);
         return;
       }
       case 'terms':
@@ -599,7 +606,15 @@ function assemble(
     const type = trimmed(p, 'post_type');
     // In the order WordPress reads them, so a key kept twice reads as the first.
     const rows = (kept.meta.get(id) ?? [])
-      .filter(([, key]) => (ATTACHMENT_META.has(key) ? type === 'attachment' : MENU_ITEM_META.has(key) ? type === 'nav_menu_item' : true))
+      .filter(([, key]) =>
+        ATTACHMENT_META.has(key)
+          ? type === 'attachment'
+          : MENU_ITEM_META.has(key)
+            ? type === 'nav_menu_item'
+            : ELEMENTOR_KIT_META.has(key)
+              ? type === 'elementor_library'
+              : true
+      )
       .sort((a, b) => byId(a[0], b[0]));
     metas.set(id, rows.length ? postMeta(rows.map(([, key, value]) => [key, value] as const)) : NO_META);
   }

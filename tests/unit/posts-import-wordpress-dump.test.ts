@@ -1941,4 +1941,57 @@ describe('Elementor content hidden on every device, from a compressed database d
     expect(JSON.stringify(page)).not.toMatch(/SUNNY21|Winter/);
     expect(page.notes).toContain('Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.');
   });
+
+  it('takes the sizes from the active kit, keeping only those of its settings and only on the kit', async () => {
+    const hidden = { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet', hide_mobile: 'hidden-mobile' };
+    const kitSettings =
+      'a:2:{s:10:"custom_css";s:26:"a{background:url(secret)};";s:18:"active_breakpoints";a:1:{i:0;s:15:"viewport_laptop";}}';
+    const posts: Post[] = [
+      {
+        id: 901,
+        type: 'elementor_library',
+        status: 'publish',
+        slug: 'default-kit',
+        title: 'Default Kit',
+        date: '2019-02-01 00:00:00',
+        meta: [
+          ['_elementor_template_type', 'kit'],
+          ['_elementor_page_settings', kitSettings]
+        ]
+      },
+      {
+        id: 902,
+        type: 'page',
+        status: 'publish',
+        slug: 'laptops',
+        title: 'Laptops',
+        date: '2019-02-01 00:00:00',
+        content: '<p>Copy.</p>',
+        meta: [
+          ['_elementor_edit_mode', 'builder'],
+          ['_elementor_page_settings', kitSettings],
+          [
+            '_elementor_data',
+            JSON.stringify([
+              {
+                id: 'c1',
+                elType: 'container',
+                settings: hidden,
+                elements: [{ id: 'c2', elType: 'widget', widgetType: 'heading', settings: { title: 'Shown on laptops' }, elements: [] }]
+              }
+            ])
+          ]
+        ]
+      }
+    ];
+    const site = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', [['elementor_active_kit', '901']], posts)));
+    expect(site.items.find((i) => i.id === '901')!.meta.get('_elementor_page_settings')).toBe(
+      'a:1:{s:18:"active_breakpoints";a:1:{i:0;s:15:"viewport_laptop";}}'
+    );
+    expect(site.items.find((i) => i.id === '902')!.meta.get('_elementor_page_settings')).toBeUndefined();
+    expect(JSON.stringify(serialize(site).toString('latin1'))).not.toContain('secret');
+    const dir = uploadsFolder();
+    const source = await wordpressSource(site, { label: 'site', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true });
+    expect(JSON.stringify(source.pages!.find((p) => p.title === 'Laptops')!.body)).toContain('Shown on laptops');
+  });
 });

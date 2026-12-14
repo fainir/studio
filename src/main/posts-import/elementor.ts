@@ -49,18 +49,41 @@ const DEFAULT_DEVICES = 0b111;
 /** The screen sizes an element's own settings hide it on. */
 const hiddenOn = (s: Obj) => DEVICES.reduce((m, d, i) => (s[`hide_${d}`] === `hidden-${d}` ? m | (1 << i) : m), 0);
 
-/**
- * The screen sizes a site shows, from its Elementor kit (#6166): the one the site's `elementor_active_kit` option names,
- * else its only one. Its `_elementor_page_settings` list them as `viewport_<size>`; a kit that lists none shows the three
- * every site has. Undefined when the source holds no kit to tell by.
- */
-export function elementorDevices(kits: Array<{ id: string; settings: string | undefined }>, active = ''): number | undefined {
-  const kit = kits.find((k) => k.id === active) ?? (kits.length === 1 ? kits[0] : undefined);
-  if (!kit) return undefined;
-  const listed = obj(phpUnserialize(kit.settings ?? '')).active_breakpoints;
+/** The extra screen sizes a kit's settings list as active (`viewport_<size>`), in PHP's serialized form; null for none. */
+function kitSizes(settings: string): string[] | null {
+  const listed = obj(phpUnserialize(settings)).active_breakpoints;
   const named = Array.isArray(listed) ? listed : listed && typeof listed === 'object' ? Object.values(listed) : null;
-  if (!named) return DEFAULT_DEVICES;
-  return DEVICES.reduce((m, d, i) => (named.includes(`viewport_${d}`) ? m | (1 << i) : m), 1);
+  return named ? DEVICES.slice(3).filter((d) => named.includes(`viewport_${d}`)) : null;
+}
+
+/**
+ * What a database dump keeps of an Elementor document's settings (#6166): the screen sizes a kit lists as active and
+ * nothing else, as PHP's serialized form, so its other settings (custom CSS, colours) never stand in the model.
+ */
+export function elementorSettingsKept(settings: string): string {
+  const sizes = kitSizes(settings);
+  if (!sizes) return 'a:0:{}';
+  const items = sizes.map((d, i) => `i:${i};s:${`viewport_${d}`.length}:"viewport_${d}";`).join('');
+  return `a:1:{s:18:"active_breakpoints";a:${sizes.length}:{${items}}}`;
+}
+
+/**
+ * The screen sizes a site shows (#6166), as Elementor finds them: desktop, tablet and mobile always, and the extra sizes
+ * its active kit's settings list, unless the site turned extra sizes off. The active kit is the one the
+ * `elementor_active_kit` option names (none there: the three), else, in an export that has no options, its only
+ * published kit. Undefined when the source has no kit to tell by.
+ */
+export function elementorDevices(
+  kits: Array<{ id: string; status: string; settings: string | undefined }>,
+  options?: ReadonlyMap<string, string>
+): number | undefined {
+  if (options?.get('elementor_experiment-additional_custom_breakpoints')?.trim() === 'inactive') return DEFAULT_DEVICES;
+  const active = options?.get('elementor_active_kit')?.trim();
+  const published = kits.filter((k) => k.status === 'publish');
+  const kit = active ? kits.find((k) => k.id === active) : published.length === 1 ? published[0] : undefined;
+  if (!kit) return active ? DEFAULT_DEVICES : undefined;
+  const sizes = kitSizes(kit.settings ?? '') ?? [];
+  return sizes.reduce((m, d) => m | (1 << DEVICES.indexOf(d as (typeof DEVICES)[number])), DEFAULT_DEVICES);
 }
 
 /**
@@ -477,8 +500,19 @@ export function elementorParts(
   if (!produced && !cut && !hidden) return 'empty';
   // Said in the import's notes, never left out without a word.
   if (cut) widgets.push({ kind: 'more' });
-  // Past the most it reads, a switch hiding something is taken to: its copy's teaser is never read either.
-  if (cut && /"hide_[a-z_]+"\s*:\s*"hidden-/.test(raw)) hidden = true;
+  // Past the most it reads, its elements are still looked through, as far as it reads, for one hidden on every size,
+  // whose words its copy's teaser may hold.
+  if (cut && !hidden) {
+    let seen = 0;
+    const anyHidden = (items: unknown, depth: number, masked: number): boolean =>
+      list(items).some((item) => {
+        if (++seen > MAX_ELEMENTS || depth > MAX_DEPTH) return false;
+        const el = obj(item);
+        const mask = (masked | hiddenOn(obj(el.settings))) & devices;
+        return mask === devices || anyHidden(el.elements, depth + 1, mask);
+      });
+    hidden = anyHidden(tree, 0, 0);
+  }
   return [{ widgets, ...(hidden ? { hidden: true as const } : {}), ...(someDevices ? { someDevices: true as const } : {}) }];
 }
 

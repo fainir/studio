@@ -3,7 +3,7 @@
  * site's design on a page, in place of the plain copy Elementor keeps in the post's content.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ProjectState, RichText } from '@shared/types';
@@ -11,9 +11,11 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { validateState } from '@pipeline/validate';
-import { readWordPress } from '../../src/main/posts-import/wxr';
+import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
 import { knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
-import { elementorDevices, elementorParts, elementorWidget } from '../../src/main/posts-import/elementor';
+import { elementorDevices, elementorParts, elementorSettingsKept, elementorWidget } from '../../src/main/posts-import/elementor';
+import { keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
+import { folderLookup } from '../../src/main/posts-import/pictures';
 import type { SoWidget } from '../../src/main/posts-import/siteorigin';
 import type { ParsedSource } from '../../src/main/posts-import/source';
 
@@ -998,33 +1000,44 @@ describe('Elementor content hidden on every device (#6166)', () => {
     }
   });
 
-  it('reads the sizes a site shows from its Elementor kit, the one it names active first', () => {
+  it('reads the sizes a site shows from its Elementor kit, as Elementor finds them', () => {
     const settings = (sizes: string[]) =>
       `a:1:{s:18:"active_breakpoints";a:${sizes.length}:{${sizes.map((x, i) => `i:${i};s:${x.length}:"${x}";`).join('')}}}`;
+    const kit = (id: string, sizes?: string[], status = 'publish') => ({ id, status, settings: sizes ? settings(sizes) : undefined });
+    const opts = (o: Record<string, string>) => new Map(Object.entries(o));
     expect(elementorDevices([])).toBeUndefined();
+    // An export names no active kit: its only published one, never a draft or one of two.
+    expect(elementorDevices([kit('1'), kit('2')])).toBeUndefined();
+    expect(elementorDevices([kit('1', ['viewport_laptop'], 'draft'), kit('2')])).toBe(0b111);
+    expect(elementorDevices([kit('1')])).toBe(0b111);
+    // Desktop, tablet and mobile always, whatever the list leaves out.
+    expect(elementorDevices([kit('1', ['viewport_mobile', 'viewport_laptop'])])).toBe(0b10111);
+    // Sparse, as PHP keeps a list a key was taken out of.
     expect(
-      elementorDevices([
-        { id: '1', settings: undefined },
-        { id: '2', settings: undefined }
-      ])
-    ).toBeUndefined();
-    expect(elementorDevices([{ id: '1', settings: 'a:0:{}' }])).toBe(0b111);
-    expect(elementorDevices([{ id: '1', settings: settings(['viewport_mobile', 'viewport_laptop']) }])).toBe(0b10101);
+      elementorDevices([{ id: '1', status: 'publish', settings: 'a:1:{s:18:"active_breakpoints";a:1:{i:3;s:19:"viewport_widescreen";}}' }])
+    ).toBe(0b1111);
+    const two = [kit('1', ['viewport_laptop']), kit('2', ['viewport_widescreen', 'viewport_tablet_extra', 'viewport_mobile_extra'])];
+    expect(elementorDevices(two, opts({ elementor_active_kit: '2' }))).toBe(0b1101111);
+    // The kit it names is gone: Elementor shows the three.
+    expect(elementorDevices(two, opts({ elementor_active_kit: '9' }))).toBe(0b111);
+    // Extra sizes turned off: the three, whatever the kit lists.
     expect(
-      elementorDevices(
-        [
-          { id: '1', settings: settings(['viewport_mobile']) },
-          { id: '2', settings: settings(['viewport_tablet', 'viewport_widescreen']) }
-        ],
-        '2'
-      )
-    ).toBe(0b1011);
+      elementorDevices(two, opts({ elementor_active_kit: '1', 'elementor_experiment-additional_custom_breakpoints': 'inactive' }))
+    ).toBe(0b111);
     // Hidden on desktop, tablet and mobile: on a site whose kit shows laptops too, still shown there.
     const three = JSON.stringify([container(HIDDEN, widget('heading', { title: 'On laptops' }))]);
     expect(texts(elementorParts('builder', three, 0b10111))).toEqual(['<h2>On laptops</h2>']);
     // A switch for a size the kit doesn't show changes nothing.
     const stray = JSON.stringify([container(HIDDEN, widget('heading', { title: 'Gone' })), container({ hide_laptop: '' })]);
     expect(elementorParts('builder', stray, 0b111)).toEqual([{ widgets: [], hidden: true }]);
+  });
+
+  it('keeps only the sizes a kit lists of its settings', () => {
+    const full =
+      'a:3:{s:10:"custom_css";s:21:"a{background:url(x)};";s:18:"active_breakpoints";a:2:{i:0;s:15:"viewport_mobile";i:1;s:15:"viewport_laptop";}s:12:"system_color";s:4:"#fff";}';
+    expect(elementorSettingsKept(full)).toBe('a:1:{s:18:"active_breakpoints";a:1:{i:0;s:15:"viewport_laptop";}}');
+    expect(elementorDevices([{ id: '1', status: 'publish', settings: elementorSettingsKept(full) }])).toBe(0b10111);
+    expect(elementorSettingsKept('a:1:{s:10:"custom_css";s:3:"a{}";}')).toBe('a:0:{}');
   });
 
   it('takes the sizes from the export’s kit', async () => {
@@ -1041,6 +1054,22 @@ describe('Elementor content hidden on every device (#6166)', () => {
     const withLaptop = await read(wxr([kit(90, ['mobile', 'tablet', 'laptop']), page(20)]), s);
     expect(JSON.stringify(withLaptop.pages![0].body)).toContain('Shown on laptops 20');
     expect(count(withLaptop.pages![0].notes, SOME_SIZES)).toBe(1);
+    // What a review keeps of the site holds the sizes, never the kit.
+    const file = wxr([kit(90, ['mobile', 'tablet', 'laptop']), page(22)]);
+    const parsed = readWxr(readFileSync(file, 'utf8'), 'export.xml');
+    const header = keptSiteHeader(parsed);
+    expect(header.elementorDevices).toBe(0b10111);
+    const again = await wordpressSource(
+      { ...header, items: parsed.items.filter((i) => i.type !== 'elementor_library') },
+      {
+        label: 'export.xml',
+        pictures: folderLookup(dirname(file), realpathSync(dirname(file))),
+        pages: pagesOf(s),
+        known: knownPosts(s),
+        withPages: true
+      }
+    );
+    expect(JSON.stringify(again.pages![0].body)).toContain('Shown on laptops 22');
     const defaults = await read(wxr([kit(90), page(21)]), s);
     expect(JSON.stringify(defaults.pages![0].body)).not.toContain('Shown on laptops');
     expect(count(defaults.pages![0].notes, LEFT_OUT)).toBe(1);

@@ -373,12 +373,7 @@ export async function wordpressSource(
   const options = site.options;
   const option = (name: string) => options?.get(name)?.trim() ?? '';
   // The screen sizes the site's Elementor kit shows (#6166), read before any item is let go of.
-  const elementorSizes = elementorDevices(
-    site.items
-      .filter((i) => i.type === 'elementor_library' && i.meta.get('_elementor_template_type')?.trim() === 'kit')
-      .map((i) => ({ id: i.id, settings: i.meta.get('_elementor_page_settings') })),
-    option('elementor_active_kit')
-  );
+  const elementorSizes = site.elementorDevices ?? siteElementorDevices(site);
   const tagline = decodeEntities((options ? option('blogdescription') : (site.description ?? '')).slice(0, FIELD_CHARS), true)
     .replace(/\s+/g, ' ')
     .trim();
@@ -1324,6 +1319,14 @@ export function keptAcf(site: WordPressSite): Map<string, AcfField> {
  * wordpressSource reads of it: its menus' locations and every category, tag and menu (#3706) included, with any other
  * term a menu links to. Its installation's address, the options it doesn't read, and every other term are left out.
  */
+/** The screen sizes a site's Elementor kit shows (#6166): elementorDevices of its kits and options. */
+function siteElementorDevices(site: WordPressSite): number | undefined {
+  const kits = site.items
+    .filter((i) => i.type === 'elementor_library' && i.meta.get('_elementor_template_type')?.trim() === 'kit')
+    .map((i) => ({ id: i.id, status: i.status, settings: i.meta.get('_elementor_page_settings') }));
+  return elementorDevices(kits, site.options);
+}
+
 export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'> {
   const options = site.options ? [...site.options].filter(([name]) => SETTING_OPTIONS.has(name)) : null;
   // A term of another taxonomy that a menu links to, which names the link that has no words of its own.
@@ -1340,6 +1343,11 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     language: site.language,
     ...(site.description !== undefined ? { description: site.description } : {}),
     ...(site.readNote ? { readNote: site.readNote } : {}),
+    // Its items' kit is not kept: the sizes it shows are (#6166).
+    ...(() => {
+      const sizes = site.elementorDevices ?? siteElementorDevices(site);
+      return sizes !== undefined ? { elementorDevices: sizes } : {};
+    })(),
     terms: site.terms
       .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
       .map(({ id, taxonomy, slug, name, parent }) => ({ id, taxonomy, slug, name, ...(parent ? { parent } : {}) })),
