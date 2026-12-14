@@ -855,7 +855,16 @@ export async function readStaticSite(
     let body: RichText;
     let unread = false;
     try {
-      body = htmlToRichText(parts.body, { image: (img) => media.key(img.src, dir), link, pictureLinks: true }, report);
+      body = htmlToRichText(
+        parts.body,
+        {
+          image: (img) => media.key(img.src, dir),
+          link,
+          pictureLinks: true,
+          base: new URL(f.rel.split('/').map(encodeURIComponent).join('/'), 'https://page.invalid/').href
+        },
+        report
+      );
     } catch (e) {
       body = [];
       unread = true;

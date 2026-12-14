@@ -486,7 +486,11 @@ describe('the links around pictures (#5976)', () => {
 
   it('takes a link to the picture’s own file, or a copy of it, as no link, and one to another file as one', () => {
     const at = (href: string, img: string) => {
-      const { links } = read(`<a href="${href}"><img ${img}></a>`, { pictureLinks: true, image: ({ src }) => `m:${src}` });
+      const { links } = read(`<a href="${href}"><img ${img}></a>`, {
+        pictureLinks: true,
+        base: 'https://old.example/post/',
+        image: ({ src }) => `m:${src}`
+      });
       expect(links).toHaveLength(1);
       return links[0];
     };
@@ -501,6 +505,10 @@ describe('the links around pictures (#5976)', () => {
     kept('https://old.example/image?q=booking', 'src="https://old.example/image?q=preview"');
     kept('https://old.example/image.jpg?id=pot.jpg', 'src="https://old.example/image.jpg?id=pot-300x200.jpg"');
     kept('https://old.example/image.jpg?q=booking', 'src="https://old.example/image.jpg?q=preview"');
+    expect(at('/maps/campus.jpg', 'src="https://cdn.example/maps/campus.jpg"')).not.toBeUndefined();
+    kept('https://old.example/map.jpg', 'src="https://old.example/pot.jpg" srcset="/map.jpg 1200px, /pot.jpg 1x"');
+    expect(at('/image?id=7', 'src="https://old.example/image?id=7"')).toBeUndefined();
+    expect(at('/image?id=7', 'src="dot.gif" data-src="/image?id=7"')).toBeUndefined();
     // Only a picture file is a copy of the picture, whatever its address looks like.
     kept('https://old.example/book.html', 'src="https://old.example/book-300x200.html"');
     kept('https://old.example/book/', 'src="https://old.example/offer.jpg" srcset="https://old.example/book/ 2x"');

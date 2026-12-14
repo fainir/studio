@@ -112,6 +112,8 @@ export interface ReadHtmlOptions {
   link: (href: string, newTab: boolean, rel: string[], picture?: boolean) => LinkValue | null;
   /** True to say where the link around each picture goes (see LinkedImageBlock): what reads the text then does something with it. */
   pictureLinks?: true;
+  /** The page's own address, which its pictures' and links' are read from to tell a link to the picture itself. */
+  base?: string;
   /** WordPress's classic editor: blank lines separate paragraphs and a single line break is a break. */
   autop?: boolean;
   /** WordPress shortcodes: [caption] becomes a captioned picture, [embed] a link, and the rest are removed. */
@@ -1486,24 +1488,20 @@ export function srcsetCandidates(srcset: string): Array<{ url: string; w?: numbe
 /** Query names that ask for a picture file at another size or quality, or past a cache: never for another picture. */
 const SAME_PICTURE = ['w', 'h', 'width', 'height', 'resize', 'fit', 'quality', 'strip', 'ssl', 'dpr', 'v', 'ver'];
 
-/** Where a picture's address, or a link's, leads, read as the page's own. */
+/** Where a picture's address, or a link's, leads, read from the page's own. */
 interface FileAddress {
-  /** Its host, none for an address from the site's root, which names none. */
-  host: string;
-  /** Its path and query. */
-  path: string;
+  /** Its host, path and query. */
+  at: string;
   /** Whether it names a picture file: nothing else is taken for a copy of one. */
   picture: boolean;
-  /** Its path and query for the file it is a copy of, as WordPress names one at another size (`-300x200`, `-scaled`). */
+  /** The same for the file it is a copy of, as WordPress names one at another size (`-300x200`, `-scaled`). */
   whole: string;
 }
 
-function fileAddress(address: string): FileAddress | null {
-  const text = address.trim();
+function fileAddress(address: string, base = 'https://page.invalid/a/b/c/d/e/f/g/h/'): FileAddress | null {
   let u: URL;
   try {
-    // Both addresses compared are one page's, so any page does. Its folders are deep enough for `../`.
-    u = new URL(text, 'https://page.invalid/a/b/c/d/e/f/g/h/');
+    u = new URL(address.trim(), base);
     // WordPress.com's picture service holds the picture's own address in its path.
     if (/^i\d\.wp\.com$/.test(u.host)) u = new URL(`https:/${u.pathname}${u.search}`);
   } catch {
@@ -1512,7 +1510,7 @@ function fileAddress(address: string): FileAddress | null {
   const picture = /\.(?:avif|gif|jpe?g|png|webp)$/i.test(u.pathname);
   if (picture) for (const name of SAME_PICTURE) u.searchParams.delete(name);
   const whole = u.pathname.replace(/-\d+x\d+(\.\w+)$/, '$1').replace(/-scaled(\.\w+)$/, '$1');
-  return { host: /^\/(?!\/)/.test(text) ? '' : u.host, path: u.pathname + u.search, picture, whole: whole + u.search };
+  return { at: u.host + u.pathname + u.search, picture, whole: u.host + whole + u.search };
 }
 
 /** A link around pictures: where it leads, as fileAddress reads it, what the import makes of it, and its own name, each read once. */
@@ -1526,19 +1524,17 @@ interface PictureAnchor {
  * Whether a link to `file` only opens `img`: the picture's own address, or the picture file it shows, at another size as
  * its candidates or WordPress name one. A link to anything but a picture file is never taken for a copy of the picture.
  */
-function opensItself(file: FileAddress | null, img: HtmlImage): boolean {
+function opensItself(file: FileAddress | null, img: HtmlImage, base?: string): boolean {
   if (!file) return false;
-  const read = (addresses: Array<string | undefined>) => addresses.flatMap((s) => (s?.trim() ? (fileAddress(s) ?? []) : []));
+  const read = (addresses: Array<string | undefined>) => addresses.flatMap((s) => (s?.trim() ? (fileAddress(s, base) ?? []) : []));
   const own = read([img.src, img.lazy]);
-  if (own.some((o) => o.host === file.host && o.path === file.path)) return true;
+  if (own.some((o) => o.at === file.at)) return true;
   if (!file.picture) return false;
-  const candidates = [img.srcset, img.lazySrcset].flatMap((s) => (s ? srcsetCandidates(s).map((c) => c.url) : []));
-  return [...own, ...read(candidates)].some(
-    (o) =>
-      o.picture &&
-      (!o.host || !file.host || o.host === file.host) &&
-      (o.path === file.path || (o.whole !== o.path && o.whole === file.whole))
+  // A candidate whose size can't be read is none, as in a browser.
+  const candidates = [img.srcset, img.lazySrcset].flatMap((s) =>
+    srcsetCandidates(s ?? '').flatMap((c) => (c.w !== undefined || c.x !== undefined ? c.url : []))
   );
+  return [...own, ...read(candidates)].some((o) => o.picture && (o.at === file.at || (o.whole !== o.at && o.whole === file.whole)));
 }
 
 /** The link around each picture in `el`, the nearest to it: `around` for one with none nearer. */
@@ -1567,8 +1563,8 @@ function pictureIn(
   const href = a.attrs.href?.trim() ?? '';
   let anchor = linked.anchors.get(a);
   // A link that downloads the file is no way to open the picture.
-  if (!anchor) linked.anchors.set(a, (anchor = { file: href && a.attrs.download === undefined ? fileAddress(href) : null }));
-  if (opensItself(anchor.file, img)) return { assetId: key, alt: img.alt };
+  if (!anchor) linked.anchors.set(a, (anchor = { file: href && a.attrs.download === undefined ? fileAddress(href, opts.base) : null }));
+  if (opensItself(anchor.file, img, opts.base)) return { assetId: key, alt: img.alt };
   if (anchor.link === undefined) {
     const link = href ? opts.link(href, a.attrs.target === '_blank', relsFromAttribute(a.attrs.rel), true) : null;
     // A place on the page itself is none in the import's: its sections have no names of the old page's.

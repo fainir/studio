@@ -854,7 +854,7 @@ describe('pictures that are links (#5976)', () => {
       `<ul><li><table><tr><td><figure><a href="../open-studio.html" target="_blank"><img src="../media/kiln.jpg" alt="Table"></a><figcaption>Booking</figcaption></figure></td></tr></table></li></ul>
 <a href="gone.html"><img src="../media/kiln.jpg" alt="Gone"></a>
 <img src="../media/kiln.jpg" alt="Plain">
-<a href="../media/kiln.jpg"><img src="../media/kiln.jpg" alt="Itself"></a>
+<a href="/media/kiln.jpg"><img src="../media/kiln.jpg" alt="Itself"></a>
 <a href="https://example.org/" rel="nofollow"><figure><img src="../media/kiln.jpg" alt="Friends"></figure></a>
 <a href="../booking.pdf"><img src="../media/kiln.jpg" alt="Form"></a>`
     );
@@ -924,7 +924,9 @@ describe('pictures that are links (#5976)', () => {
     ]);
     expect(notes).toContain('A picture in its text was a link, and no longer is: where it went could not be kept.');
     const still = await imported(booking, galleryWith(['none', 'link'], { type: 'none', target: '' }));
-    expect(still.items.map((i) => i.action)).toEqual(['link']);
+    expect(still.items.map((i) => [i.action, i.link])).toEqual([
+      ['link', { type: 'page', target: pageId(still.root, 'open-studio.html') }]
+    ]);
   });
 
   it('says so when the site’s gallery has no links for its pictures', async () => {

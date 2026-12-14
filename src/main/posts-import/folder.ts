@@ -828,7 +828,16 @@ export async function readMarkdownFolder(
     try {
       blocks = unread
         ? []
-        : htmlToRichText(markdownToHtml(body), { image: (img) => media.key(img.src, f.dir), link, pictureLinks: true }, report);
+        : htmlToRichText(
+            markdownToHtml(body),
+            {
+              image: (img) => media.key(img.src, f.dir),
+              link,
+              pictureLinks: true,
+              base: new URL([...f.dir, ''].map(encodeURIComponent).join('/'), 'https://page.invalid/').href
+            },
+            report
+          );
     } catch (e) {
       blocks = [];
       unread = true;

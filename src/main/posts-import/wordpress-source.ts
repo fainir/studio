@@ -721,6 +721,7 @@ export async function wordpressSource(
       image: (img) => media.key(img.src),
       link,
       pictureLinks: true,
+      base,
       autop: !blocks,
       shortcodes: true,
       gallery,

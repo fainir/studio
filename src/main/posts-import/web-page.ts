@@ -468,7 +468,7 @@ export async function readWebPage(
     return kept?.type === 'collection' || kept?.type === 'entry' || kept?.type === 'document' ? null : kept;
   };
   const report = emptyReport();
-  const body: RichText = htmlToRichText(parts.body, { image, link, pictureLinks: true, published }, report);
+  const body: RichText = htmlToRichText(parts.body, { image, link, pictureLinks: true, base: base.href, published }, report);
   report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
   const words = richTextToPlain(body).trim();
   if ((!words || LOADING.test(words)) && !media.items.length) {
