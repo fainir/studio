@@ -18,7 +18,9 @@ import {
   pickImagesField,
   pickLabel,
   pickOperations,
+  pickPosition,
   pickRoom,
+  placePick,
   planChoice,
   planPicks,
   sampleRows,
@@ -252,6 +254,30 @@ describe('choosing images', () => {
     expect(pickLabel(3, 6)).toBe('Replace sample images with 3 images');
     expect(pickAnnouncement(3, 6)).toBe('Added 3 images in place of the samples.');
     expect(pickAnnouncement(1, 0)).toBe('Added 1 image.');
+  });
+
+  it('says where the added images went in the gallery (#5935)', () => {
+    expect(pickAnnouncement(3, 0, 4)).toBe('Added 3 images at positions 4 to 6.');
+    expect(pickAnnouncement(1, 0, 7)).toBe('Added 1 image at position 7.');
+    // In place of the samples they start the gallery: that is what is said.
+    expect(pickAnnouncement(3, 6, 1)).toBe('Added 3 images in place of the samples.');
+  });
+});
+
+describe('the gallery as it will be (#5935)', () => {
+  it('numbers a chosen image by its final place, after the images already there', () => {
+    expect(pickPosition(3, 0)).toBe(4);
+    expect(pickPosition(3, 2)).toBe(6);
+    expect(pickPosition(0, 0)).toBe(1);
+  });
+
+  it('moves one chosen image to a place in the choice, the rest keeping their order', () => {
+    expect(placePick(['a', 'b', 'c', 'd'], 'd', 0)).toEqual(['d', 'a', 'b', 'c']);
+    expect(placePick(['a', 'b', 'c', 'd'], 'a', 2)).toEqual(['b', 'c', 'a', 'd']);
+    expect(placePick(['a', 'b', 'c'], 'b', 9)).toEqual(['a', 'c', 'b']);
+    expect(placePick(['a', 'b', 'c'], 'b', -1)).toEqual(['b', 'a', 'c']);
+    // An image not in the choice changes nothing.
+    expect(placePick(['a', 'b'], 'z', 0)).toEqual(['a', 'b']);
   });
 });
 
