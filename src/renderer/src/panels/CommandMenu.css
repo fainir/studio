@@ -414,10 +414,10 @@
   .cmdk .menu-item .cmdk-place.cmdk-address {
     display: block;
     max-width: none;
-    text-align: left;
+    text-align: left; /* physical: the address runs right to left to keep its end; its start is the menu's start */
   }
   .cmdk:dir(rtl) .menu-item .cmdk-place.cmdk-address {
-    text-align: right;
+    text-align: right; /* physical: the menu's start in a right-to-left editor */
   }
   .cmdk .menu-item .cmdk-current {
     flex: none;

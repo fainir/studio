@@ -267,7 +267,8 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
     const waiting = 'Still searching your pages. Enter waits for the results.';
     try {
       await page.evaluate('window.__worker.stop()');
-      await type('ord-2026-42');
+      // Words no test before has searched for, so the menu holds no answer for them yet.
+      await type('lanes ordinance');
       // Past a pause anyone notices, no row looks like the one Enter runs: Enter waits for the answer's first row.
       await expect.poll(() => page.locator('.cmdk-hint').textContent()).toBe(waiting);
       expect(await first().count()).toBe(0);

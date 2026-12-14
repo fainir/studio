@@ -295,7 +295,7 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     for (let i = 0; i < 40 && (await search().getAttribute('aria-activedescendant')) !== id; i++) await page.keyboard.press('ArrowDown');
     expect(await search().getAttribute('aria-activedescendant')).toBe(id);
     const cue = insert.locator('.cmdk-line > .cmdk-label + .cmdk-enter-adds .cmdk-enter-text');
-    const said = await cue.evaluate((el: HTMLElement) => `${el.dataset.verb ?? ''}${el.dataset.rest ?? ''}`);
+    const said = `${(await cue.getAttribute('data-verb')) ?? ''}${(await cue.getAttribute('data-rest')) ?? ''}`;
     expect(said).toMatch(/^Insert (after|inside|at the end of|in a new section after) /);
     expect(await cue.getAttribute('data-verb')).toBe('Insert');
     expect(await insert.getAttribute('aria-description')).toBe(said);
