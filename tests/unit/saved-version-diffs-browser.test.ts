@@ -196,11 +196,11 @@ describe.skipIf(!browserInstalled)('A saved version’s review, line by line (#4
   it('folds the files and their lines under Technical details outside Developer mode, and reads nothing until a file opens (#5246)', async () => {
     await open(false);
     await reviewOf('Launch');
-    // The plain summary leads; the safety note reads as a sentence.
+    // What restoring changes leads; the safety note reads as a sentence.
     const panel = page.getByTestId('version-diffs').locator('..');
-    expect(await panel.innerText()).toContain('Restoring it:');
+    expect(await panel.innerText()).toContain('What restoring this version changes');
     expect(await panel.innerText()).toContain(
-      'Restoring this version saves your current work first as a version of its own, and Undo takes it back in one step.'
+      'Your current work is saved as a version of its own first, and Undo takes back the restore in one step.'
     );
     const fold = page.getByTestId('version-diffs').locator('details.version-diffs-details');
     expect(await fold.getAttribute('open')).toBeNull();

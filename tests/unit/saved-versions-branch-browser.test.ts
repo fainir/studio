@@ -163,7 +163,7 @@ describe.skipIf(!browserInstalled)('Saved versions names the design branch on th
   const reviewV1 = async () => {
     await page.locator('li[data-version="v1"] [data-row-action="restore"]').click();
     await page.getByTestId('restore-version').waitFor();
-    await page.getByText('Restoring it:').waitFor();
+    await page.getByTestId('version-scope').waitFor();
   };
 
   it('names the branch on the canvas, not the conversation the chat has open, when saving and restoring', async () => {
@@ -208,7 +208,7 @@ describe.skipIf(!browserInstalled)('Saved versions names the design branch on th
     // Undo of the switch gives the site back to the main conversation's design: nothing is said of a branch.
     await page.evaluate('window.reviewAt = 2; window.canvas(2, { designOwner: "c_root" })');
     await expect.poll(() => restoring().count()).toBe(0);
-    await page.getByText('Restoring it:').waitFor();
+    await page.getByTestId('version-scope').waitFor();
 
     // Redo puts the branch back on the canvas: the review names it again.
     await page.evaluate('window.reviewAt = 3; window.canvas(3, { designOwner: "c_fork" })');

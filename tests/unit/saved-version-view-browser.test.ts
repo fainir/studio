@@ -175,7 +175,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     // Its heading takes focus, so what is shown is read out; the note says it is not the site as it is now.
     await expect.poll(focused).toBe('Before launch');
     await expect(view().textContent()).resolves.toContain(
-      'These are this version’s pages as it saved them, not as they are now. Looking at them changes nothing.'
+      'These are this version’s pages as it saved them, not as they are now. Looking at them changes nothing, and their links and forms do nothing here: choose another page from the list.'
     );
     expect(await view().getByRole('heading', { name: 'Before launch' }).getAttribute('aria-describedby')).toBe(
       'version-view-when version-view-note'
