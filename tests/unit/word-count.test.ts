@@ -64,6 +64,10 @@ describe('the writer’s word count and reading time', () => {
     expect(readingMinutes(para(sentence.repeat(96)))).toBe(11);
     // The long vowel mark and the repetition mark are part of their words.
     expect(textLength(para('コーヒー々'))).toEqual({ words: 0, characters: 5 });
+    // Half-width kana count as their full-width letters, a voicing mark joined to the letter it voices.
+    expect(textLength(para('ﾊﾟｰﾃｨｰ'))).toEqual(textLength(para('パーティー')));
+    expect(textLength(para('ﾊﾟｰﾃｨｰ'))).toEqual({ words: 0, characters: 5 });
+    expect(textLength(para('ﾞ ﾟ'))).toEqual({ words: 0, characters: 0 });
   });
 
   it('counts Chinese by character, traditional and simplified alike', () => {

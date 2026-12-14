@@ -394,7 +394,8 @@ const UNSPACED_CHARACTER = /(?=[\p{L}\p{N}])[\p{scx=Hani}\p{scx=Hira}\p{scx=Kana
 /** The words and unspaced characters in a rich text value (see TextLength). */
 export function textLength(body: unknown): TextLength {
   if (!Array.isArray(body) || !body.every(isRichBlock)) return { words: 0, characters: 0 };
-  const plain = richTextToPlain(body as RichText);
+  // Compatibility forms folded first, so half-width kana's separate voicing marks (ﾊﾟ) join their letters (パ).
+  const plain = richTextToPlain(body as RichText).normalize('NFKC');
   let characters = 0;
   const spaced = plain.replace(UNSPACED_CHARACTER, () => {
     characters++;
