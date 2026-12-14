@@ -11,7 +11,7 @@ import { pageAlive, type PageUpd } from '../lib/page-settings';
 import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../components/ui';
 import { useStore } from '../store';
 import { guestSeoScope } from '../lib/remote-session';
-import { CanonicalUrlField, RevisionDateField } from '../components/SeoFields';
+import { CanonicalUrlField, RevisionDateField, SharingTextFields } from '../components/SeoFields';
 import { SHARING_IMAGE_SHAPE, sharingView } from '../lib/sharing';
 import type { DocumentPreview } from '../lib/seo-preview';
 import { ImageEditor } from './PropEditors';
@@ -159,47 +159,70 @@ export function PageSearchFields({
       )}
       {section(
         'sharing',
-        <LockedFields value={locked}>
-          {/* The page's own choice, or the site's while it has none: the picker shows both, and Use the site’s image returns to it. */}
-          <div className="col seo-field-group" style={{ gap: 6 }} data-seo-field="socialImage">
-            <fieldset
-              className="col seo-field-group"
-              disabled={locked}
-              style={{ gap: 4 }}
-              aria-label={`Sharing image: ${sharing.imageName ?? 'none'}`}
-              aria-describedby={imageDescribedBy}
-            >
-              <ImageEditor
-                title="Sharing image"
-                value={{ assetId: page.seo.socialImage || null, alt: '' }}
-                state={state}
-                picture={sharing.picker}
-                info={locked ? undefined : imageInfo}
-                onChange={(v) =>
-                  upd(
-                    { socialImage: v.assetId },
-                    v.assetId ? 'Change sharing image' : sharing.picker.inherited ? 'Use the site’s sharing image' : 'Remove sharing image'
-                  )
-                }
-              />
-            </fieldset>
-            {/* One line for what the picker can't show itself, with the way to the site's image, which only the host
+        <>
+          <LockedFields value={textLocked}>
+            <SharingTextFields
+              ids={ids}
+              keep={`page:${page.id}`}
+              keepWhile={pageAlive(page.id)}
+              title={page.seo.socialTitle}
+              description={page.seo.socialDescription}
+              titleFallback={page.seo.title || defaultTitle}
+              descriptionFallback={page.seo.description || siteDescription || 'Describe this page'}
+              onTitle={(v) => upd({ socialTitle: v }, 'Change sharing title')}
+              onDescription={(v) => upd({ socialDescription: v }, 'Change sharing description')}
+              onTyped={on}
+            />
+          </LockedFields>
+          <LockedFields value={locked}>
+            {/* The page's own choice, or the site's while it has none: the picker shows both, and Use the site’s image returns to it. */}
+            <div className="col seo-field-group" style={{ gap: 6 }} data-seo-field="socialImage">
+              <fieldset
+                className="col seo-field-group"
+                disabled={locked}
+                style={{ gap: 4 }}
+                aria-label={`Sharing image: ${sharing.imageName ?? 'none'}`}
+                aria-describedby={imageDescribedBy}
+              >
+                <ImageEditor
+                  title="Sharing image"
+                  value={{ assetId: page.seo.socialImage || null, alt: '' }}
+                  state={state}
+                  picture={sharing.picker}
+                  info={locked ? undefined : imageInfo}
+                  onChange={(v) =>
+                    upd(
+                      { socialImage: v.assetId },
+                      v.assetId
+                        ? 'Change sharing image'
+                        : sharing.picker.inherited
+                          ? 'Use the site’s sharing image'
+                          : 'Remove sharing image'
+                    )
+                  }
+                />
+              </fieldset>
+              {/* One line for what the picker can't show itself, with the way to the site's image, which only the host
             changes. Locked, the picker says whose image it is, and there is nothing to change. */}
-            {(sharing.imageStatus || siteImageLink) && (
-              <div className="field-hint seo-image-status">
-                {sharing.imageStatus && <span id={`${ids}-image-status`}>{sharing.imageStatus}</span>}
-                {siteImageLink && (
-                  <SiteSettingLink field="socialImage" label={sharing.imageSource === 'none' ? 'Set a site image' : 'Change site image'} />
-                )}
-              </div>
-            )}
-            {crop && (
-              <div className="field-hint" id={`${ids}-image-crop`}>
-                {crop}
-              </div>
-            )}
-          </div>
-        </LockedFields>
+              {(sharing.imageStatus || siteImageLink) && (
+                <div className="field-hint seo-image-status">
+                  {sharing.imageStatus && <span id={`${ids}-image-status`}>{sharing.imageStatus}</span>}
+                  {siteImageLink && (
+                    <SiteSettingLink
+                      field="socialImage"
+                      label={sharing.imageSource === 'none' ? 'Set a site image' : 'Change site image'}
+                    />
+                  )}
+                </div>
+              )}
+              {crop && (
+                <div className="field-hint" id={`${ids}-image-crop`}>
+                  {crop}
+                </div>
+              )}
+            </div>
+          </LockedFields>
+        </>
       )}
       {section(
         'visibility',

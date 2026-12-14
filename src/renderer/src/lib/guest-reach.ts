@@ -69,7 +69,10 @@ export function guestReaches(dest: EditorDestination, role: GuestRole, state: Pr
     case 'author':
       return false;
     case 'pageSeo':
-      return Object.hasOwn(state.pages, dest.pageId) && (role !== 'copy-editor' || dest.field === 'title' || dest.field === 'description');
+      return (
+        Object.hasOwn(state.pages, dest.pageId) &&
+        (role !== 'copy-editor' || ['title', 'description', 'socialTitle', 'socialDescription'].includes(dest.field))
+      );
     case 'entry': {
       const collection = Object.hasOwn(state.collections, dest.collectionId) ? state.collections[dest.collectionId] : undefined;
       return (

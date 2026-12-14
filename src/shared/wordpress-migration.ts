@@ -28,7 +28,7 @@ export const WORDPRESS_SEO_PLUGINS = ['yoast', 'rank-math', 'seopress'] as const
 export type WordpressSeoPlugin = (typeof WORDPRESS_SEO_PLUGINS)[number];
 
 /** The search settings an inventory says the source of, each by the plugin it came from. */
-export const WORDPRESS_SEO_FIELDS = ['title', 'description', 'canonical', 'socialImage'] as const;
+export const WORDPRESS_SEO_FIELDS = ['title', 'description', 'socialTitle', 'socialDescription', 'canonical', 'socialImage'] as const;
 export type WordpressSeoSources = Partial<Record<(typeof WORDPRESS_SEO_FIELDS)[number], WordpressSeoPlugin>>;
 
 /** The most posts and pages one batch names: what a review brings, its new and updated items counted apart, and more. */
@@ -150,7 +150,14 @@ export const WORDPRESS_MIGRATION_ITEM = z
     key: z.string().min(1).max(200),
     target: ITEM_TARGET,
     seo: z
-      .object({ title: PLUGIN.optional(), description: PLUGIN.optional(), canonical: PLUGIN.optional(), socialImage: PLUGIN.optional() })
+      .object({
+        title: PLUGIN.optional(),
+        description: PLUGIN.optional(),
+        socialTitle: PLUGIN.optional(),
+        socialDescription: PLUGIN.optional(),
+        canonical: PLUGIN.optional(),
+        socialImage: PLUGIN.optional()
+      })
       .strict(),
     shortcodes: z.array(z.string().min(1).max(80)).min(1).max(MAX_MIGRATION_SHORTCODES).optional(),
     missing: z

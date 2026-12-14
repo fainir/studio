@@ -37,6 +37,8 @@ const PAGE_FIELDS: ReadonlySet<string> = new Set([
   'navLabel',
   'seoTitle',
   'description',
+  'socialTitle',
+  'socialDescription',
   'noindex',
   'searchHidden',
   'socialImage',

@@ -388,6 +388,8 @@ const PAGE_SETTINGS: Record<PageField, [section: string, label: string]> = {
   showFooter: ['Header & footer', 'Show shared footer'],
   title: ['Search & sharing', 'Search title'],
   description: ['Search & sharing', 'Description'],
+  socialTitle: ['Search & sharing', 'Sharing title'],
+  socialDescription: ['Search & sharing', 'Sharing description'],
   socialImage: ['Search & sharing', 'Sharing image'],
   noindex: ['Search & sharing', 'Hide from search engines'],
   canonical: ['Search & sharing', 'Canonical URL'],
@@ -423,6 +425,8 @@ export const ENTRY_FIELDS: readonly EntryField[] = [
   'excerpt',
   'seoTitle',
   'seoDescription',
+  'socialTitle',
+  'socialDescription',
   'canonical',
   'structuredType',
   'body'
@@ -492,6 +496,8 @@ export function locate(state: ProjectState, dest: LocatedDestination, currentPag
       showFooter: showsPart(page, 'footer'),
       title: seo.title ?? '',
       description: seo.description ?? '',
+      socialTitle: seo.socialTitle ?? '',
+      socialDescription: seo.socialDescription ?? '',
       socialImage: imageNamed(state, seo.socialImage),
       noindex: !!seo.noindex,
       canonical: seo.canonical ?? '',
@@ -525,6 +531,12 @@ export function locate(state: ProjectState, dest: LocatedDestination, currentPag
       seoDescription: paged
         ? ['Search & sharing', 'Description']
         : `${name} has no pages of its own, so its entries have no search settings.`,
+      socialTitle: paged
+        ? ['Search & sharing', 'Sharing title']
+        : `${name} has no pages of its own, so its entries have no search settings.`,
+      socialDescription: paged
+        ? ['Search & sharing', 'Sharing description']
+        : `${name} has no pages of its own, so its entries have no search settings.`,
       canonical: paged ? ['Search & sharing', 'Canonical URL'] : `${name} has no pages of its own, so its entries have no search settings.`,
       structuredType: paged
         ? ['Search & sharing', 'Search engines read it as']
@@ -546,6 +558,8 @@ export function locate(state: ProjectState, dest: LocatedDestination, currentPag
       excerpt: entry.excerpt ?? '',
       seoTitle: seo.title ?? '',
       seoDescription: seo.description ?? '',
+      socialTitle: seo.socialTitle ?? '',
+      socialDescription: seo.socialDescription ?? '',
       canonical: seo.canonical ?? '',
       structuredType: ENTRY_STRUCTURED_TYPE_LABELS[entryType(collection.settings, entry)]
     };

@@ -93,7 +93,7 @@ const loaded = async (img, file) => {
 };
 const cardImage = () => card().locator('.share-card-image img');
 const pickerThumb = () => picker().locator('.insp-image-thumb img');
-const field = (label) => section().locator('.field', { has: win.locator('label', { hasText: label }) });
+const field = (label) => section().locator('.field', { has: win.locator('label', { hasText: new RegExp(`^${label}`) }) });
 /** The editor has every edit saved, so the next one typed starts from them (an edit begun before the last one lands is held). */
 const allSaved = () => eventually(async () => assert.equal(await win.locator('.toolbar .save-state').innerText(), 'Saved'));
 

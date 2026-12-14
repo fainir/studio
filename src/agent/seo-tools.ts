@@ -37,6 +37,8 @@ export const PAGE_SEO_ARGS = z
     pageId: z.string().min(1).describe('ID or route.'),
     seoTitle: text(TEXT_LIMITS.seoTitle),
     description: text(TEXT_LIMITS.pageDescription),
+    socialTitle: text(TEXT_LIMITS.seoTitle).describe('Link preview title. "" follows seoTitle.'),
+    socialDescription: text(TEXT_LIMITS.pageDescription).describe('Link preview text. "" follows description.'),
     noindex: z.boolean().optional(),
     searchHidden: z.boolean().optional().describe("Out of the site's own search."),
     socialImage: image(),

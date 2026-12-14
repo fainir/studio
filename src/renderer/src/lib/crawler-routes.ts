@@ -28,7 +28,11 @@ export function crawlerRoutes(state: ProjectState): CrawlerRoute[] {
     if (!had) out.set(key, { route, title, noindex: noindex || hidden });
     else if (noindex && !generated) had.noindex = true;
   };
-  for (const meta of createSeoResolver(state).published()) add(meta.route, meta.socialTitle || meta.title, meta.noindex);
+  // A page's own title or an entry's, never the words written for link cards.
+  for (const meta of createSeoResolver(state).published()) {
+    const entry = meta.subject.kind === 'entry' ? state.collections[meta.subject.collectionId]?.entries[meta.subject.entryId] : undefined;
+    add(meta.route, entry ? entry.seo?.title || entry.title : meta.title, meta.noindex);
+  }
   try {
     // Read as the SEO view reads them: a record too damaged to work out its archives never hides the rest.
     for (const archive of archivePages(publishedState(readableState(state)))) {

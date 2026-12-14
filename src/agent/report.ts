@@ -127,6 +127,8 @@ const PAGE_FIELDS = {
   navLabel: 'menu label',
   seoTitle: 'search title',
   description: 'description',
+  socialTitle: 'sharing title',
+  socialDescription: 'sharing description',
   noindex: 'search visibility',
   searchHidden: 'site search visibility',
   draft: 'draft status',
@@ -156,6 +158,10 @@ function pageFieldValue(state: ProjectState, page: PageDoc, field: PageField): u
       return seo?.title || undefined;
     case 'description':
       return seo?.description || undefined;
+    case 'socialTitle':
+      return seo?.socialTitle || undefined;
+    case 'socialDescription':
+      return seo?.socialDescription || undefined;
     case 'noindex':
       return Boolean(seo?.noindex);
     case 'searchHidden':
@@ -195,6 +201,8 @@ function applyPageUpdateSnapshot(page: PageDoc, op: Extract<EditOperation, { typ
   if (op.navLabel !== undefined) page.navLabel = op.navLabel || undefined;
   if (!page.seo || typeof page.seo !== 'object' || Array.isArray(page.seo)) page.seo = {};
   if (op.description !== undefined) page.seo.description = op.description || undefined;
+  if (op.socialTitle !== undefined) page.seo.socialTitle = op.socialTitle.trim() || undefined;
+  if (op.socialDescription !== undefined) page.seo.socialDescription = op.socialDescription.trim() || undefined;
   if (op.noindex !== undefined) page.seo.noindex = op.noindex || undefined;
   if (op.searchHidden !== undefined) page.seo.searchHidden = op.searchHidden || undefined;
   if (op.showHeader !== undefined) page.showHeader = op.showHeader;
@@ -556,6 +564,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           const title = op.title?.trim() || `${src.title} copy`;
           const seo = src.seo && typeof src.seo === 'object' && !Array.isArray(src.seo) ? { ...src.seo } : {};
           delete seo.title;
+          delete seo.socialTitle;
           delete seo.canonical;
           const copy: PageDoc = {
             ...src,

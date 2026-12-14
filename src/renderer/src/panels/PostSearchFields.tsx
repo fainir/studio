@@ -17,7 +17,7 @@ import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../components/ui';
-import { CanonicalUrlField } from '../components/SeoFields';
+import { CanonicalUrlField, SharingTextFields } from '../components/SeoFields';
 import { SHARING_IMAGE_SHAPE, type PictureStandIn } from '../lib/sharing';
 import { getState, useStore } from '../store';
 import { aiHandoffOffered, guestSeoScope, isRemoteShell } from '../lib/remote-session';
@@ -197,38 +197,54 @@ export function PostSearchFields({
       )}
       {section(
         'sharing',
-        <LockedFields value={locked}>
-          {/* The post's own choice, or what it follows while it has none: the picker shows both, as a page's does. */}
-          <div className="col seo-field-group" style={{ gap: 6 }} data-seo-field="socialImage">
-            <fieldset
-              className="col seo-field-group"
-              disabled={locked}
-              style={{ gap: 4 }}
-              aria-label={`Sharing image: ${imageName ?? 'none'}`}
-              aria-describedby={crop ? cropId : undefined}
-            >
-              <ImageEditor
-                title="Sharing image"
-                value={{ assetId: seo.socialImage || null, alt: '' }}
-                state={state}
-                picture={picker}
-                info={locked ? undefined : `${imageNote} ${SHARING_IMAGE_SHAPE}`}
-                onChange={(v) => void change({ kind: 'socialImage', assetId: v.assetId })}
-              />
-            </fieldset>
-            {/* While it shows the site's image, that image is changed where the site keeps it, as a page's picker offers. */}
-            {!seo.socialImage && !featured && !hostLocked && (
-              <div className="field-hint seo-image-status">
-                <SiteSettingLink field="socialImage" label={siteImage ? 'Change site image' : 'Set a site image'} />
-              </div>
-            )}
-            {crop && (
-              <div className="field-hint" id={cropId}>
-                {crop}
-              </div>
-            )}
-          </div>
-        </LockedFields>
+        <>
+          <LockedFields value={textLocked}>
+            <SharingTextFields
+              ids={ids}
+              keep={home}
+              keepWhile={alive}
+              title={seo.socialTitle}
+              description={seo.socialDescription}
+              titleFallback={seo.title || entry.title}
+              descriptionFallback={seo.description || entry.excerpt || siteDescription || `Describe this ${noun}`}
+              onTitle={(v) => change({ kind: 'socialTitle', text: v })}
+              onDescription={(v) => change({ kind: 'socialDescription', text: v })}
+              onTyped={on}
+            />
+          </LockedFields>
+          <LockedFields value={locked}>
+            {/* The post's own choice, or what it follows while it has none: the picker shows both, as a page's does. */}
+            <div className="col seo-field-group" style={{ gap: 6 }} data-seo-field="socialImage">
+              <fieldset
+                className="col seo-field-group"
+                disabled={locked}
+                style={{ gap: 4 }}
+                aria-label={`Sharing image: ${imageName ?? 'none'}`}
+                aria-describedby={crop ? cropId : undefined}
+              >
+                <ImageEditor
+                  title="Sharing image"
+                  value={{ assetId: seo.socialImage || null, alt: '' }}
+                  state={state}
+                  picture={picker}
+                  info={locked ? undefined : `${imageNote} ${SHARING_IMAGE_SHAPE}`}
+                  onChange={(v) => void change({ kind: 'socialImage', assetId: v.assetId })}
+                />
+              </fieldset>
+              {/* While it shows the site's image, that image is changed where the site keeps it, as a page's picker offers. */}
+              {!seo.socialImage && !featured && !hostLocked && (
+                <div className="field-hint seo-image-status">
+                  <SiteSettingLink field="socialImage" label={siteImage ? 'Change site image' : 'Set a site image'} />
+                </div>
+              )}
+              {crop && (
+                <div className="field-hint" id={cropId}>
+                  {crop}
+                </div>
+              )}
+            </div>
+          </LockedFields>
+        </>
       )}
       {section(
         'visibility',

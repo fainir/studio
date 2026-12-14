@@ -258,6 +258,12 @@ export const UPSERT_ENTRY_ARGS = z
       .max(TEXT_LIMITS.pageDescription)
       .optional()
       .describe('Meta description for search results. "" goes back to the excerpt.'),
+    socialTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe('Link preview title. "" follows the search title.'),
+    socialDescription: z
+      .string()
+      .max(TEXT_LIMITS.pageDescription)
+      .optional()
+      .describe('Link preview text. "" follows the search description.'),
     categories: z
       .array(z.string().min(1).max(80))
       .max(20)
@@ -740,6 +746,8 @@ export function bodyPart(
 function entrySeo(entry: EntryDoc): Record<string, unknown> {
   const seo = entry.seo && typeof entry.seo === 'object' ? entry.seo : {};
   return given({
+    socialTitle: seo.socialTitle || undefined,
+    socialDescription: seo.socialDescription || undefined,
     socialImage: seo.socialImage || undefined,
     canonical: seo.canonical || undefined,
     noindex: seo.noindex === true ? true : undefined,

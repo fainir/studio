@@ -488,6 +488,8 @@ const REPLACED_ENTRY_KEYS = new Set([
   'body',
   'seoTitle',
   'description',
+  'socialTitle',
+  'socialDescription',
   'values'
 ]);
 

@@ -14,7 +14,7 @@ import type { PostRef } from './posts';
 
 /** One change to a post's search settings, as its control reports it. */
 export type PostSeoChange =
-  | { kind: 'title' | 'description'; text: string }
+  | { kind: 'title' | 'description' | 'socialTitle' | 'socialDescription'; text: string }
   | { kind: 'socialImage'; assetId: string | null }
   | { kind: 'canonical'; url: string }
   | { kind: 'noindex' | 'searchHidden'; on: boolean }
@@ -41,6 +41,16 @@ export function postSeoEdit(entry: EntryDoc, change: PostSeoChange): PostSeoEdit
     case 'description': {
       const text = change.text.trim();
       return text !== (seo.description ?? '') ? { fields: { description: text }, label: 'Change post description' } : null;
+    }
+    case 'socialTitle': {
+      const text = change.text.trim();
+      return text !== (seo.socialTitle ?? '') ? { fields: { socialTitle: text }, label: 'Change post sharing title' } : null;
+    }
+    case 'socialDescription': {
+      const text = change.text.trim();
+      return text !== (seo.socialDescription ?? '')
+        ? { fields: { socialDescription: text }, label: 'Change post sharing description' }
+        : null;
     }
     case 'socialImage':
       return {

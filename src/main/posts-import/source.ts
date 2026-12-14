@@ -81,6 +81,9 @@ export interface SourceSeo {
   /** "" when the source's own is the title a page has without one: updating a page already here clears its own (#5977). */
   title?: string;
   description?: string;
+  /** The words for link cards, when the source gave its own (#6162). */
+  socialTitle?: string;
+  socialDescription?: string;
   /** An absolute http(s) address, checked as an entry's is; "" when the plugin names the item's own (#2276). */
   canonical?: string;
   /** `false` when the plugin says to list it: updating a post or page already here clears its own noindex (#2276). */

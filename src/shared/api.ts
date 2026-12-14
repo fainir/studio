@@ -1983,6 +1983,8 @@ export type EditorDestination =
       field:
         | 'title'
         | 'description'
+        | 'socialTitle'
+        | 'socialDescription'
         | 'noindex'
         | 'canonical'
         | 'socialImage'
@@ -1998,7 +2000,8 @@ export type EditorDestination =
       kind: 'entry';
       collectionId: string;
       entryId: string;
-      field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body';
+      field:
+        'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'socialTitle' | 'socialDescription' | 'canonical' | 'structuredType' | 'body';
       picture?: number;
       /** One of the collection's own fields, by name, in place of `field`. */
       value?: string;

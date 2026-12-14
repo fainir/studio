@@ -477,6 +477,8 @@ export function copyEditorBatchProblem(
       const fields = pageSeo.get(op.pageId) ?? new Set<string>();
       if (op.seoTitle !== undefined) fields.add('title');
       if (op.description !== undefined) fields.add('description');
+      if (op.socialTitle !== undefined) fields.add('socialTitle');
+      if (op.socialDescription !== undefined) fields.add('socialDescription');
       pageSeo.set(op.pageId, fields);
       continue;
     }
@@ -700,7 +702,10 @@ function entryProblem(was: EntryDoc, now: EntryDoc, named: ReadonlySet<string>, 
   const leaves = Object.keys(ENTRY_LEAVES).filter((k) => named.has(k));
   if (!sameExcept(was, now, ...leaves, 'seo', 'values'))
     return 'A copy editor writes an entry’s words and search text, and nothing else of it.';
-  const seo = new Set([...(named.has('seoTitle') ? ['title'] : []), ...(named.has('description') ? ['description'] : [])]);
+  const seo = new Set([
+    ...(named.has('seoTitle') ? ['title'] : []),
+    ...['description', 'socialTitle', 'socialDescription'].filter((k) => named.has(k))
+  ]);
   if (!changedOnly(was.seo, now.seo, seo)) return 'Only the host can change how search engines treat an entry.';
   const values = new Set([...named].filter((k) => k.startsWith('values.')).map((k) => k.slice('values.'.length)));
   if (!sameValue(was.values, now.values) && !sameExcept(fieldsIn(was.values), fieldsIn(now.values), ...values)) return COPY_ONLY;

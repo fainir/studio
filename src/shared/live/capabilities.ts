@@ -121,6 +121,8 @@ export const COLLABORATOR_PAGE_FIELDS = [
   'route',
   'seoTitle',
   'description',
+  'socialTitle',
+  'socialDescription',
   'socialImage',
   'showHeader',
   'showFooter',
@@ -147,6 +149,8 @@ export const COLLABORATOR_ENTRY_FIELDS = [
   'bodyPicture',
   'seoTitle',
   'description',
+  'socialTitle',
+  'socialDescription',
   'socialImage'
 ] as const;
 

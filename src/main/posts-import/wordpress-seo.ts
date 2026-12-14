@@ -78,6 +78,11 @@ const PLUGINS: ReadonlyArray<{
   id: WordpressSeoPlugin;
   title: string;
   description: string;
+  socialTitle: string;
+  socialDescription: string;
+  /** Its words for X alone, which have no home of their own here. */
+  xTitle: string;
+  xDescription: string;
   canonical: string;
   token: RegExp;
   names: Record<string, Value>;
@@ -87,8 +92,12 @@ const PLUGINS: ReadonlyArray<{
     id: 'yoast',
     title: '_yoast_wpseo_title',
     description: '_yoast_wpseo_metadesc',
+    socialTitle: '_yoast_wpseo_opengraph-title',
+    socialDescription: '_yoast_wpseo_opengraph-description',
+    xTitle: '_yoast_wpseo_twitter-title',
+    xDescription: '_yoast_wpseo_twitter-description',
     canonical: '_yoast_wpseo_canonical',
-    token: /%%([a-z0-9_]+)%%/gi,
+    token: /%%([a-z0-9_-]+)%%/gi,
     names: {
       excerpt: 'excerpt',
       excerpt_only: 'ownExcerpt',
@@ -105,6 +114,10 @@ const PLUGINS: ReadonlyArray<{
     id: 'rank-math',
     title: 'rank_math_title',
     description: 'rank_math_description',
+    socialTitle: 'rank_math_facebook_title',
+    socialDescription: 'rank_math_facebook_description',
+    xTitle: 'rank_math_twitter_title',
+    xDescription: 'rank_math_twitter_description',
     canonical: 'rank_math_canonical_url',
     token: /%([a-z_]+)(?:\(([^()%]*)\))?%/g,
     names: {
@@ -125,8 +138,12 @@ const PLUGINS: ReadonlyArray<{
     id: 'seopress',
     title: '_seopress_titles_title',
     description: '_seopress_titles_desc',
+    socialTitle: '_seopress_social_fb_title',
+    socialDescription: '_seopress_social_fb_desc',
+    xTitle: '_seopress_social_twitter_title',
+    xDescription: '_seopress_social_twitter_desc',
     canonical: '_seopress_robots_canonical',
-    token: /%%([a-z0-9_]+)%%/gi,
+    token: /%%([a-z0-9_-]+)%%/gi,
     names: {
       excerpt: 'shortExcerpt',
       post_excerpt: 'shortExcerpt',
@@ -356,9 +373,11 @@ export function wordpressSeo(
   const seo: SourceSeo = {};
   const sources: WordpressSeoSources = {};
   const notes: string[] = [];
-  for (const field of ['title', 'description'] as const) {
-    const what = field === 'title' ? 'search title' : 'search description';
+  for (const [field, what] of TEXT_FIELDS) {
+    const social = field === 'socialTitle' || field === 'socialDescription';
     let refused: string | undefined;
+    /** Sharing words that couldn't be filled in, as written, for when another plugin's stand instead. */
+    let lost: { plugin: string; words: string } | undefined;
     let kept: (typeof PLUGINS)[number] | undefined;
     for (const plugin of PLUGINS) {
       const raw = metaText(meta, plugin[field]);
@@ -374,7 +393,9 @@ export function wordpressSeo(
       }
       if ('stock' in f) break;
       if ('unknown' in f) {
-        refused ??= `Its ${what} was left out: it uses the SEO plugin’s “${f.unknown}” placeholder, which the import can’t fill in.`;
+        if (social) lost ??= { plugin: plugin.name, words: decodeEntities(raw.slice(0, META_CHARS), true) };
+        // Sharing words are shown as written, so the author can write them again.
+        refused ??= `Its ${what} was left out: it uses the SEO plugin’s “${f.unknown}” placeholder, which the import can’t fill in.${social ? ` It read: “${decodeEntities(raw.slice(0, META_CHARS), true)}”` : ''}`;
         continue;
       }
       if (f.text) {
@@ -382,10 +403,13 @@ export function wordpressSeo(
         sources[field] = plugin.id;
         refused = undefined;
         kept = plugin;
+        if (lost)
+          notes.push(`Its ${what} from ${lost.plugin} couldn’t be filled in, so ${plugin.name}’s was kept. It read: “${lost.words}”`);
       }
     }
     if (refused) notes.push(refused);
   }
+  notes.push(...xWords(meta, about, seo));
   let own: URL | undefined;
   try {
     own = ownLink ? new URL(ownLink, siteOrigin ? `${siteOrigin}/` : undefined) : undefined;
@@ -442,6 +466,40 @@ export function wordpressSeo(
   return { ...(Object.keys(seo).length ? { seo } : {}), ...(Object.keys(sources).length ? { sources } : {}), notes };
 }
 
+/** The text settings read, each with the name a note gives it. */
+const TEXT_FIELDS = [
+  ['title', 'search title'],
+  ['description', 'search description'],
+  ['socialTitle', 'sharing title'],
+  ['socialDescription', 'sharing description']
+] as const;
+
+/**
+ * Notes on the words a plugin gave an item for X alone, where they differ from what every network is given here, each
+ * with the words so the author can recover them. Rank Math's are its own only with its “use Facebook data” switch off.
+ */
+function xWords(meta: PostMeta, about: SeoItem, seo: SourceSeo): string[] {
+  const notes: string[] = [];
+  // With no words carried, the page's are written by the new site, which the plugin's words for X never match.
+  const shared = [
+    ['xTitle', 'title', seo.socialTitle ?? seo.title],
+    ['xDescription', 'description', seo.socialDescription ?? seo.description]
+  ] as const;
+  for (const [key, what, used] of shared) {
+    for (const plugin of PLUGINS) {
+      if (plugin.id === 'rank-math' && metaText(meta, 'rank_math_twitter_use_facebook') !== 'off') continue;
+      const raw = metaText(meta, plugin[key]);
+      if (!raw) continue;
+      const f = fill(raw, plugin, meta, about, false);
+      const said = 'text' in f ? f.text : decodeEntities(raw.slice(0, META_CHARS), true);
+      if (!said || (used !== undefined && seoText(said) === seoText(used))) continue;
+      notes.push(`Its ${what} for X differs, and one sharing ${what} is used for every network. It read: “${said}”`);
+      break;
+    }
+  }
+  return notes;
+}
+
 /** Each plugin's sharing picture, as the attachment ID it keeps and the address beside it. */
 const SOCIAL_FIELDS: ReadonlyArray<[string, string, WordpressSeoPlugin]> = [
   ['_yoast_wpseo_opengraph-image-id', '_yoast_wpseo_opengraph-image', 'yoast'],
@@ -451,7 +509,8 @@ const SOCIAL_FIELDS: ReadonlyArray<[string, string, WordpressSeoPlugin]> = [
 
 /** Every meta key the readers here look at (#3699): what a review keeps of an item's meta between its choices. */
 export const SEO_META_KEYS: ReadonlySet<string> = new Set([
-  ...PLUGINS.flatMap((p) => [p.title, p.description, p.canonical]),
+  ...PLUGINS.flatMap((p) => [p.title, p.description, p.socialTitle, p.socialDescription, p.xTitle, p.xDescription, p.canonical]),
+  'rank_math_twitter_use_facebook',
   '_yoast_wpseo_primary_category',
   '_seopress_robots_primary_cat',
   '_yoast_wpseo_meta-robots-noindex',

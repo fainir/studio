@@ -44,7 +44,7 @@ export const COPY_EDITOR_CELL_SOURCE = 2000;
 const COPY_EDITOR_CELL_SPANS = COPY_EDITOR_CELL_SOURCE * 4;
 
 /** The page settings a copy editor may change: what search results and link previews show of it (#2187). */
-export const COPY_EDITOR_PAGE_FIELDS = ['seoTitle', 'description'] as const;
+export const COPY_EDITOR_PAGE_FIELDS = ['seoTitle', 'description', 'socialTitle', 'socialDescription'] as const;
 
 /**
  * The details of an entry a copy editor may write (#2187): its words, the description of the picture it already has,
@@ -60,7 +60,9 @@ export const COPY_EDITOR_ENTRY_FIELDS = [
   'featuredImageAlt',
   'values',
   'seoTitle',
-  'description'
+  'description',
+  'socialTitle',
+  'socialDescription'
 ] as const;
 
 /** Whether a copy editor may write a custom field of this kind: words, plain or rich, never a date or anything else. */

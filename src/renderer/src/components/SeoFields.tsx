@@ -1,6 +1,7 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { checkCanonicalUrl } from '@shared/seo';
 import { isCalendarDate } from '@shared/dates';
+import { TEXT_LIMITS } from '@shared/text-limits';
 import { DraftInput, Field, useLockedFields, type DraftProblem } from './ui';
 
 /** Why typed text can't be a canonical URL, or null when it can (empty text clears it). */
@@ -135,5 +136,73 @@ export function RevisionDateField({
         )}
       </div>
     </Field>
+  );
+}
+
+/**
+ * The words a page's or a post's link card says when they are not its search words (#6162): each empty field follows
+ * the search title or description, shown as its placeholder. `ids` starts each field's id and `keep` its kept text's
+ * place; `onTyped` hears what is typed and not saved yet, for the previews.
+ */
+export function SharingTextFields({
+  ids,
+  keep,
+  keepWhile,
+  title,
+  description,
+  titleFallback,
+  descriptionFallback,
+  onTitle,
+  onDescription,
+  onTyped
+}: {
+  ids?: string;
+  keep: string;
+  keepWhile: () => boolean;
+  title: string | undefined;
+  description: string | undefined;
+  titleFallback: string;
+  descriptionFallback: string;
+  onTitle: (text: string) => unknown;
+  onDescription: (text: string) => unknown;
+  onTyped: { socialTitle: (dirty: boolean, draft: string) => void; socialDescription: (dirty: boolean, draft: string) => void };
+}) {
+  return (
+    <>
+      <div data-seo-field="socialTitle" data-entry-field="socialTitle" style={{ display: 'contents' }}>
+        <Field label="Sharing title" info="The title link previews show. Leave empty to use the search title.">
+          <DraftInput
+            prose
+            wrap
+            className="input input-wrap"
+            id={ids && `${ids}-social-title`}
+            limit={TEXT_LIMITS.seoTitle}
+            keep={`${keep}:socialTitle`}
+            keepWhile={keepWhile}
+            value={title ?? ''}
+            placeholder={titleFallback}
+            onDirty={onTyped.socialTitle}
+            onCommit={(v) => onTitle(v)}
+          />
+        </Field>
+      </div>
+      <div data-seo-field="socialDescription" data-entry-field="socialDescription" style={{ display: 'contents' }}>
+        <Field label="Sharing description" info="What link previews show under the title. Leave empty to use the search description.">
+          <DraftInput
+            prose
+            multiline
+            rows={3}
+            id={ids && `${ids}-social-description`}
+            limit={TEXT_LIMITS.pageDescription}
+            keep={`${keep}:socialDescription`}
+            keepWhile={keepWhile}
+            value={description ?? ''}
+            placeholder={descriptionFallback}
+            onDirty={onTyped.socialDescription}
+            onCommit={(v) => onDescription(v)}
+          />
+        </Field>
+      </div>
+    </>
   );
 }
