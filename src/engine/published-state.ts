@@ -56,7 +56,7 @@ export function publishedState(state: ProjectState): ProjectState {
   // An imported old address set aside (#5961) is no redirect of the website, but goes with the project while what it
   // leads to does.
   const parked = redirectRecords(state).filter(isParkedRedirect);
-  // One naming a draft's address says what is not published yet.
+  // One naming a draft's address says what is not published yet, unless a redirect there answers until it is.
   const draftAt = new Set(
     !parked.length
       ? []
@@ -65,6 +65,7 @@ export function publishedState(state: ProjectState): ProjectState {
           ...siteEntries(state).flatMap((e) => (unpublished(e.entry) ? [e.route.toLowerCase()] : []))
         ]
   );
+  for (const r of redirects) draftAt.delete(r.from.toLowerCase());
   for (const r of parked)
     if (
       !(r.to !== undefined && draftAt.has(redirectTargetKey(r.to))) &&

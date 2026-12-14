@@ -4714,12 +4714,15 @@ export function planOperations(
   const inFolder = !!home;
   const origin = inFolder ? new URL(siteKey!).origin : '';
   const written = (path: string) => `${origin}${path.replace(/%/g, '%25')}`;
-  // With no folder to add, spelled in the old site's own as that site spelled it. Left off should it not read back as
-  // `from`, which is kept without it as any other old address is.
-  const oldUrl = (from: string) => {
+  // The post's or page's own (`path`) as the old site spelled it; any other, with no folder to add, in the old site's
+  // folder as that site spelled it. Left off should it not read back as `from`, which is kept without it as any other
+  // old address is.
+  const oldUrl = (from: string, path?: string) => {
+    const reads = (url: string) => lower(oldUrlUnder(plan.mount, url) ?? '') === lower(from);
+    if (inFolder && path && reads(written(path))) return { oldUrl: written(path) };
     const under = lower(from).startsWith(`${lower(home)}/`);
     const url = written(!plan.mount && under ? `${home}${from.slice(home.length)}` : `${plan.mount}${from}`);
-    return inFolder && lower(oldUrlUnder(plan.mount, url) ?? '') === lower(from) ? { oldUrl: url } : {};
+    return inFolder && reads(url) ? { oldUrl: url } : {};
   };
   /**
    * An old address the website has no address for only because of the folder it is published in now, if any: kept set
@@ -4731,7 +4734,7 @@ export function planOperations(
   type AsideTarget = { pageId: string } | { entryId: string } | { to: string; archiveOf?: string };
   const aside = (path: string | undefined, target: AsideTarget, matched = false) => {
     if (!inFolder || !path || plan.mount === home || (matched && !plan.unplaced)) return;
-    const under = lower(path).startsWith(`${lower(home)}/`) ? home : '';
+    const under = lower(path).startsWith(`${lower(home)}/`) ? path.slice(0, home.length) : '';
     const rest = path.slice(under.length);
     const route = normalizeRoute(rest, { oldAddress: true });
     if (redirectSourceProblem(route) || lower(route) !== lower(rest)) return;
@@ -5057,7 +5060,7 @@ export function planOperations(
     } as EditOperation);
   for (const p of pages)
     if (p.redirectFrom)
-      ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId, ...oldUrl(p.redirectFrom) } as EditOperation);
+      ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId, ...oldUrl(p.redirectFrom, p.oldPath) } as EditOperation);
   for (const p of plan.posts)
     for (const from of p.addressRedirects ?? [])
       ops.push({ type: 'redirect.add', from, entryId: p.entryId, ...oldUrl(from) } as EditOperation);
@@ -5065,10 +5068,10 @@ export function planOperations(
   // own from a site in a folder, whose whole address goes with it.
   for (const p of plan.posts)
     if (p.redirectFrom && (p.existing || inFolder))
-      ops.push({ type: 'redirect.add', from: p.redirectFrom, entryId: p.entryId, ...oldUrl(p.redirectFrom) } as EditOperation);
+      ops.push({ type: 'redirect.add', from: p.redirectFrom, entryId: p.entryId, ...oldUrl(p.redirectFrom, p.oldPath) } as EditOperation);
   for (const p of pagesHere)
     if (p.redirectFrom)
-      ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId, ...oldUrl(p.redirectFrom) } as EditOperation);
+      ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId, ...oldUrl(p.redirectFrom, p.oldPath) } as EditOperation);
   // Each the collection's own, so it follows the collection's moves, even before its archive is there.
   for (const r of plan.archiveRedirects)
     ops.push({ type: 'redirect.add', from: r.from, to: r.to, archiveOf: c.id, ...oldUrl(r.from) } as EditOperation);

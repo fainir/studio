@@ -108,17 +108,17 @@ export function settleOldUrls(state: ProjectState, { read = false }: { read?: bo
     !leadsHome(state, r, at) &&
     (fits ??= placeFinder(state))(r, at) &&
     !leadsRound(r, at);
-  let changed = false;
-  const next = list.map((item, i) => {
-    const w = wanted[i];
-    if (!w) return item;
+  const next = [...list];
+  const settle = (w: (typeof wanted)[number], i: number, inPlace: boolean) => {
+    if (!w || (w.at !== null && lower(w.r.from) === lower(w.at)) !== inPlace) return;
     const here = w.at !== null && free(w.r, w.at);
-    const from = !here ? w.r.oldUrl! : lower(w.r.from) === lower(w.at!) ? w.r.from : w.at!;
-    if (from !== w.r.oldUrl) kept.set(lower(from), pathOf(state.site, w.r));
-    if (from === w.r.from) return item;
-    changed = true;
-    return { ...w.r, from };
-  });
+    const from = !here ? w.r.oldUrl! : inPlace ? w.r.from : w.at!;
+    if (here) kept.set(lower(from), pathOf(state.site, w.r));
+    if (from !== w.r.from) next[i] = { ...w.r, from };
+  };
+  // One already in place keeps it before one set aside comes to it.
+  wanted.forEach((w, i) => settle(w, i, true));
+  wanted.forEach((w, i) => settle(w, i, false));
   // A list of its own: the one before is still the undo step's, with its addresses as they were (redirectKeys).
-  if (changed) state.site.redirects = next as SiteRedirect[];
+  if (next.some((r, i) => r !== list[i])) state.site.redirects = next as SiteRedirect[];
 }

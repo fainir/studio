@@ -228,8 +228,13 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     ]) {
       const host = 'https://harbourkitchen.example';
       const state = mount ? publish(site(), host + mount) : site();
-      expect(Object.values((await imported(state, host + home, host + post)).collections.posts.entries)).toHaveLength(2);
+      const s = await imported(state, host + home, host + post);
+      expect(Object.values(s.collections.posts.entries)).toHaveLength(2);
+      expect(errors(s).filter((d) => d.severity === 'error')).toEqual([]);
     }
+    // One the export spells otherwise than the site's own folder is kept as it spells it.
+    const cased = await imported(site(), 'https://harbourkitchen.example/News', 'https://harbourkitchen.example/news/supper/');
+    expect(rulesOf(publish(cased, 'https://harbourkitchen.example/news'))).toContain('/news/supper/ /news/blog/first-supper/ 301');
   });
 
   it('works at a draft page’s address until it is published, whichever came first', async () => {
@@ -334,6 +339,14 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     const { from } = redirectFrom(s, '/newsletter/tag/salt/');
     const told = publishedState(run(s, { type: 'redirect.update', from, to: '/draft/' }));
     expect(JSON.stringify(told.site.redirects)).not.toContain('/draft/');
+    // But one naming an address that a redirect answers until its draft is published.
+    const answered = run(
+      s,
+      { type: 'redirect.add', from: '/old-contact/', to: '/contact/' },
+      { type: 'redirect.update', from, to: '/old-contact/' }
+    );
+    const waiting = run(answered, { type: 'page.create', pageId: 'pg_draft002', title: 'Old', route: '/old-contact/', draft: true });
+    expect(publishedState(waiting).site.redirects).toContainEqual(expect.objectContaining({ from, to: '/old-contact/' }));
     // And, working, through a published project worked out without its drafts.
     const working = publishedState(publish(s, OLD));
     expect(redirectFrom(working, '/newsletter/tag/salt/').from).toBe('/tag/salt/');
@@ -359,6 +372,12 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     const merged = await read();
     expect(isParkedRedirect(redirectFrom(merged, '/newsletter/tag/salt/'))).toBe(true);
     expect(errors(merged)).toEqual([]);
+    // One in place keeps it before another that was set aside and could come to it.
+    const there = redirectFrom(publish(before, OLD), '/newsletter/tag/salt/');
+    const twin = 'https://other.example/newsletter/tag/salt/';
+    edit('pages/pg_salt0001.json', { route: '/salt/' });
+    edit('site.json', { redirects: [{ ...there, from: twin, oldUrl: twin, to: '/about/' }, there] });
+    expect((await read()).site.redirects!.map((r) => r.from)).toEqual([twin, '/tag/salt/']);
     // A page with no address is still read, for the author to be told of it.
     edit('pages/pg_salt0001.json', { route: null });
     expect((await read()).pages.pg_salt0001.route).toBeNull();
