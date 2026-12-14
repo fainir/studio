@@ -78,12 +78,11 @@ function site(kind: 'audio' | 'video', players: number, links: number): ProjectS
         schemaVersion: 1,
         id: 'journal',
         name: 'Journal',
-        singular: 'Entry',
-        route: '/journal',
-        perPage: 9,
-        fields: { clip: { type: 'audio', label: 'Clip', default: { url: '' } } }
+        route: '/journal/',
+        fields: { clip: { type: 'audio', label: 'Clip', default: { url: '' } } },
+        taxonomies: {},
+        template: null as never
       },
-      taxonomies: {},
       entries
     }
   };
