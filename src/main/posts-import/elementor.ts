@@ -41,7 +41,7 @@ export const ELEMENTOR = 'Elementor';
 /**
  * The screen sizes Elementor can hide an element on (#6166), each a bit of a mask: its Responsive switches, saved as
  * `hide_desktop: 'hidden-desktop'` and so on. Desktop, tablet and mobile are always active; the others only on a site
- * that turned them on, which a layout setting any of their switches is taken to show.
+ * whose Elementor kit turned them on (elementorDevices).
  */
 const DEVICES = ['desktop', 'tablet', 'mobile', 'widescreen', 'laptop', 'tablet_extra', 'mobile_extra'] as const;
 const DEFAULT_DEVICES = 0b111;
@@ -69,30 +69,22 @@ export function elementorSettingsKept(settings: string): string {
 
 /**
  * The screen sizes a site shows (#6166), as Elementor finds them: desktop, tablet and mobile always, and the extra sizes
- * its active kit's settings list, unless the site turned extra sizes off. The active kit is the one the
- * `elementor_active_kit` option names (none there: the three), else, in an export that has no options, its only
- * published kit. Undefined when the source has no kit to tell by: a layout's own switches are then all it goes by.
+ * its active kit's settings list. A database says all of it: extra sizes switched off, or no kit where its
+ * `elementor_active_kit` option points, is the three. An export, which has no options, has only its kits: its only
+ * published one is taken. Undefined when an export has none to go by.
  */
 export function elementorDevices(
   kits: Array<{ id: string; status: string; settings: string | undefined }>,
   options?: ReadonlyMap<string, string>
 ): number | undefined {
   if (options?.get('elementor_experiment-additional_custom_breakpoints')?.trim() === 'inactive') return DEFAULT_DEVICES;
-  const active = options?.get('elementor_active_kit')?.trim();
   const published = kits.filter((k) => k.status === 'publish');
-  // A database that names no active kit says nothing of it: only an export, which has no options, goes by its kits.
-  const kit = active ? kits.find((k) => k.id === active) : !options && published.length === 1 ? published[0] : undefined;
-  if (!kit) return active ? DEFAULT_DEVICES : undefined;
+  const active = options?.get('elementor_active_kit')?.trim();
+  const kit = options ? (active ? kits.find((k) => k.id === active) : undefined) : published.length === 1 ? published[0] : undefined;
+  if (!kit) return options ? DEFAULT_DEVICES : undefined;
   const sizes = kitSizes(kit.settings ?? '') ?? [];
   return sizes.reduce((m, d) => m | (1 << DEVICES.indexOf(d as (typeof DEVICES)[number])), DEFAULT_DEVICES);
 }
-
-/**
- * The screen sizes a layout shows when the site's kit doesn't say: the three every site has, and each other one any of
- * its elements has a switch for.
- */
-const devicesOf = (raw: string) =>
-  DEVICES.reduce((m, d, i) => (i < 3 || new RegExp(`"hide_${d}"\\s*:`).test(raw) ? m | (1 << i) : m), DEFAULT_DEVICES);
 
 /** An Elementor switch: saved as `yes`, or left out when off. */
 const on = (v: unknown) => v === 'yes' || truthy(v);
@@ -433,7 +425,8 @@ export function elementorParts(
   let known = 0;
   let produced = 0;
   let cut = false;
-  const devices = siteDevices ?? devicesOf(raw);
+  // With no kit to go by, the three every site has: the import's notes say they were guessed.
+  const devices = siteDevices ?? DEFAULT_DEVICES;
   let hidden = false;
   let someDevices = false;
   /**

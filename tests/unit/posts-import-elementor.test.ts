@@ -891,7 +891,7 @@ describe('a heading above a section of its own in an Elementor container (#3654)
 describe('Elementor content hidden on every device (#6166)', () => {
   const LEFT_OUT = 'Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.';
   const GUESSED =
-    'Content its Elementor layout hides on desktop, tablet and mobile was left out. The export doesn’t say which screen sizes the site shows: if it added one (a laptop or widescreen size), check none of it shows there.';
+    'Content its Elementor layout hides on desktop, tablet and mobile was left out. The export doesn’t include the site’s Elementor kit, which says whether it added other screen sizes (laptop, widescreen or an extra tablet or mobile size): if it did, check none of it shows there.';
   const SOME_SIZES =
     'Some of its Elementor layout was shown only on some screen sizes, and is brought for every size: check which of it to keep before publishing.';
   const HIDDEN = { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet', hide_mobile: 'hidden-mobile' };
@@ -982,24 +982,16 @@ describe('Elementor content hidden on every device (#6166)', () => {
     expect(flags(unbrought)).toEqual({ hidden: false, someDevices: false });
   });
 
-  it('without a kit, keeps for a size the layout uses what is hidden on desktop, tablet and mobile alone', () => {
-    const pretty = JSON.stringify(
-      [
-        container(HIDDEN, widget('heading', { title: 'On laptops' })),
-        container({}, container({ hide_laptop: '', hide_widescreen: '' }, widget('heading', { title: 'Everywhere' }))),
-        container({ ...HIDDEN, hide_laptop: 'hidden-laptop' }, widget('heading', { title: 'On wide screens' })),
-        container({ ...HIDDEN, hide_laptop: 'hidden-laptop', hide_widescreen: 'hidden-widescreen' }, widget('heading', { title: 'Gone' }))
-      ],
-      null,
-      2
+  it('without a kit, goes by desktop, tablet and mobile alone, whatever switches the layout has, and says they were guessed', () => {
+    const parts = layout(
+      container(HIDDEN, widget('heading', { title: 'Gone' })),
+      container({ hide_laptop: '', hide_widescreen: 'hidden-widescreen' }, widget('heading', { title: 'Everywhere' }))
     );
-    const parts = elementorParts('builder', pretty);
-    expect(texts(parts)).toEqual(['<h2>On laptops</h2>', '<h2>Everywhere</h2>', '<h2>On wide screens</h2>']);
-    expect(flags(parts)).toEqual({ hidden: true, someDevices: true });
-    for (const size of ['tablet_extra', 'mobile_extra']) {
-      const extra = layout(container(HIDDEN, widget('heading', { title: 'Kept' })), container({ [`hide_${size}`]: '' }));
-      expect(texts(extra)).toEqual(['<h2>Kept</h2>']);
-    }
+    expect(texts(parts)).toEqual(['<h2>Everywhere</h2>']);
+    expect(parts).toMatchObject([{ hidden: true, sizesGuessed: true }]);
+    expect(elementorParts('builder', JSON.stringify([container(HIDDEN, widget('heading', { title: 'Gone' }))]), 0b111)).toEqual([
+      { widgets: [], hidden: true }
+    ]);
   });
 
   it('reads the sizes a site shows from its Elementor kit, as Elementor finds them', () => {
@@ -1012,8 +1004,9 @@ describe('Elementor content hidden on every device (#6166)', () => {
     expect(elementorDevices([kit('1'), kit('2')])).toBeUndefined();
     expect(elementorDevices([kit('1', ['viewport_laptop'], 'draft'), kit('2')])).toBe(0b111);
     expect(elementorDevices([kit('1')])).toBe(0b111);
-    // A database that names no active kit: its kits say nothing.
-    expect(elementorDevices([kit('1', ['viewport_laptop'])], opts({}))).toBeUndefined();
+    // A database that names no active kit: Elementor shows the three, whatever kits it holds.
+    expect(elementorDevices([kit('1', ['viewport_laptop'])], opts({}))).toBe(0b111);
+    expect(elementorDevices([], opts({}))).toBe(0b111);
     // Desktop, tablet and mobile always, whatever the list leaves out.
     expect(elementorDevices([kit('1', ['viewport_mobile', 'viewport_laptop'])])).toBe(0b10111);
     // Sparse, as PHP keeps a list a key was taken out of.

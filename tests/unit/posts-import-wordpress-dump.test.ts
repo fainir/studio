@@ -1939,9 +1939,7 @@ describe('Elementor content hidden on every device, from a compressed database d
     expect(shown).toContain('Layout-only May heading');
     expect(shown).not.toContain('May offer.');
     expect(JSON.stringify(page)).not.toMatch(/SUNNY21|Winter/);
-    expect(page.notes.some((n) => n.startsWith('Content its Elementor layout hides on desktop, tablet and mobile was left out.'))).toBe(
-      true
-    );
+    expect(page.notes).toContain('Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.');
   });
 
   it('takes the sizes from the active kit, keeping only those of its settings and only on the kit', async () => {

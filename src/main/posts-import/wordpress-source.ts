@@ -966,7 +966,7 @@ export async function wordpressSource(
         if (hidden)
           layoutNotes.push(
             parts.some((p) => 'widgets' in p && p.sizesGuessed)
-              ? 'Content its Elementor layout hides on desktop, tablet and mobile was left out. The export doesn’t say which screen sizes the site shows: if it added one (a laptop or widescreen size), check none of it shows there.'
+              ? 'Content its Elementor layout hides on desktop, tablet and mobile was left out. The export doesn’t include the site’s Elementor kit, which says whether it added other screen sizes (laptop, widescreen or an extra tablet or mobile size): if it did, check none of it shows there.'
               : 'Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.'
           );
         // Its copy's teaser may hold what it hides, or, past the most it reads, what it hides further on.
