@@ -135,7 +135,16 @@ describe('ACF select and radio choices (#6205)', () => {
     // Keys 0, 1, 2... come back from PHP as a list: each its number.
     const listed = wxr([
       home(1, 'Grove cottage', 'grove-cottage', acf('floor_label', 'field_floor', '1')),
-      acfField(902, 'field_floor', 'Floor', 'floor_label', settings('select', [[0, 'Basement'], [1, 'Ground']]))
+      acfField(
+        902,
+        'field_floor',
+        'Floor',
+        'floor_label',
+        settings('select', [
+          [0, 'Basement'],
+          [1, 'Ground']
+        ])
+      )
     ]);
     const sourced = await read(listed);
     expect(sourced.posts[0].customFields!.floor_label.choices).toEqual([
@@ -208,7 +217,10 @@ describe('ACF select and radio choices (#6205)', () => {
     expect(postImportPreview('r', plan).customFields![0].conflict!.conversion!.example).toEqual({ from: '10', to: 'Available for visits' });
     expect(state.collections.posts.settings.fields).toMatchObject({
       statusCode: { type: 'enum', options: STATUS_OPTIONS },
-      floorLabel: { type: 'enum', options: [NONE, { value: 'g', label: 'Ground floor' }, { value: 'lg', label: 'Lower ground' }, { value: 'ug', label: 'ug' }] }
+      floorLabel: {
+        type: 'enum',
+        options: [NONE, { value: 'g', label: 'Ground floor' }, { value: 'lg', label: 'Lower ground' }, { value: 'ug', label: 'ug' }]
+      }
     });
     expect(entryNamed(state, 'Grove cottage').values).toEqual({ statusCode: '10', floorLabel: 'g' });
     expect(state.collections.posts.entries.barn.values).toEqual({ floorLabel: 'ug' });
@@ -238,7 +250,15 @@ describe('ACF select and radio choices (#6205)', () => {
   });
 
   it('keeps the choices, in their order, in what the review keeps of a field', () => {
-    const kept = phpUnserialize(acfSettingsKept(settings('radio', [[10, 'Ten'], [2, 'Two'], ['g', 'Ground floor']]))) as Obj;
+    const kept = phpUnserialize(
+      acfSettingsKept(
+        settings('radio', [
+          [10, 'Ten'],
+          [2, 'Two'],
+          ['g', 'Ground floor']
+        ])
+      )
+    ) as Obj;
     expect(kept.type).toBe('radio');
     expect(orderedKeys(kept.choices as Obj)).toEqual(['10', '2', 'g']);
     expect(kept.choices).toEqual({ 10: 'Ten', 2: 'Two', g: 'Ground floor' });

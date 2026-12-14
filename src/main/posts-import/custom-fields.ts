@@ -22,14 +22,7 @@ import {
   type ProjectState,
   type RepeatNode
 } from '@shared/types';
-import {
-  ACF_TYPES,
-  MAX_FIELD_CHARS,
-  type AcfChoice,
-  type CustomFieldType,
-  type SourceField,
-  type SourceFields
-} from './wordpress-fields';
+import { ACF_TYPES, MAX_FIELD_CHARS, type AcfChoice, type CustomFieldType, type SourceField, type SourceFields } from './wordpress-fields';
 
 export type { CustomFieldType };
 
