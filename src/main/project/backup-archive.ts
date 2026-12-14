@@ -578,8 +578,25 @@ export class BackupStore {
   /** Records taken but not yet written (a write that failed): while there are any, every update writes them. */
   private unwritten = new Set<string>();
   private writes: Promise<unknown> = Promise.resolve();
+  /** Updates queued or being written. */
+  private queued = 0;
 
   constructor(private readonly file: () => string) {}
+
+  /** Whether an update is still to be written: the app waits for it as it quits. */
+  get busy(): boolean {
+    return this.queued > 0;
+  }
+
+  /** Once every update queued so far is written, or failed. */
+  settled(): Promise<void> {
+    return this.writes.then(() => undefined);
+  }
+
+  /** Whether `key`'s record is on disk as taken: not one taken from a write that failed and not written since (#6453). */
+  written(key: string): boolean {
+    return !this.unwritten.has(key);
+  }
 
   private load(): Promise<Records> {
     const file = this.file();
@@ -670,7 +687,8 @@ export class BackupStore {
       if (opts.asked) take();
       return next;
     });
-    this.writes = run.catch(() => undefined);
+    this.queued++;
+    this.writes = run.catch(() => undefined).finally(() => this.queued--);
     return run;
   }
 

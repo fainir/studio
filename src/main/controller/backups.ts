@@ -111,6 +111,9 @@ export const BACKUP_CONFLICT =
   'A file has two versions to choose between in Project health, and a backup made now would keep only one of them. Choose one there, then back up again: the backups already made are kept as they are until then.';
 const INSIDE = 'Choose a folder outside the project: a backup inside it would be copied into every backup after it.';
 const REOPENED = 'The project was closed or opened again. Try again.';
+/** Why the backup owed for what was saved couldn't be put on record (#6453). */
+const UNRECORDED = (why: string | undefined) =>
+  `SiteOrigin Studio couldn’t record that the changes saved since the last backup still need one${why ? ` (${why})` : ''}, so they could be left out of backups if it quits before the next one is made. Recording it is tried again every minute, or choose Back up now.`;
 
 interface Opening {
   session: BackupSession;
@@ -139,6 +142,12 @@ interface Opening {
   waiting: string | null;
   /** Why this computer's backup records couldn't be read at the last look (BackupRecordsUnreadable), while they can't. */
   unreadable: string | null;
+  /** Why the backup owed couldn't be put on record (BackupRecord.pending), while it can't (#6453). */
+  unrecorded: string | null;
+  /** When putting it on record is tried again, while it is planned. */
+  rerecord: ReturnType<typeof setTimeout> | null;
+  /** A backup being made hasn't been recorded yet: what was saved before it began is owed until it is. */
+  recording: boolean;
 }
 
 export class ProjectBackups {
@@ -181,7 +190,10 @@ export class ProjectBackups {
       looks: 0,
       races: 0,
       waiting: null,
-      unreadable: null
+      unreadable: null,
+      unrecorded: null,
+      rerecord: null,
+      recording: false
     };
     this.current = o;
     await this.refresh(o);
@@ -209,6 +221,21 @@ export class ProjectBackups {
     this.stop(o);
     if (o.recheck) clearTimeout(o.recheck);
     o.recheck = null;
+    if (o.rerecord) clearTimeout(o.rerecord);
+    o.rerecord = null;
+    // Owed, and maybe not yet on record: tried once more as it closes (no write when it is), and waited for as the app
+    // quits (BackupStore.busy), so the next opening makes it.
+    // A backup being made isn't counted: it records what it owes itself, as it is recorded or called off (run).
+    if (o.pending) void this.deps.store.update(o.key, owing(o)).catch(() => undefined);
+  }
+
+  /** Whether the records are still being written, and once they are: the app waits for them as it quits (#6453). */
+  get writing(): boolean {
+    return this.deps.store.busy;
+  }
+
+  recordsSettled(): Promise<void> {
+    return this.deps.store.settled();
   }
 
   /** No backup planned, and the one being made called off. */
@@ -226,20 +253,58 @@ export class ProjectBackups {
       // Closed as the write landed: owed in the next opening, and in one that has read the record already.
       const closed = this.closed;
       if (!closed || closed.session.deref() !== s) return;
-      void this.deps.store.update(closed.key, (r) => (r && !r.pending ? { ...r, pending: true } : r)).catch(() => undefined);
-      if (o && o.key === closed.key && !o.pending) {
-        o.pending = true;
-        this.schedule(o);
-      }
+      // Opened again meanwhile: owed there, and said there while it can't be recorded.
+      if (o && o.key === closed.key) {
+        if (!o.pending || o.unrecorded) {
+          o.pending = true;
+          this.keepOwed(o);
+          this.schedule(o);
+        }
+      } else void this.deps.store.update(closed.key, (r) => (r && !r.pending ? { ...r, pending: true } : r)).catch(() => undefined);
       return;
     }
-    if (!o.pending) {
+    // Kept for the next opening, so a change made now is backed up even if the project closes before it is due (and
+    // even before the record has been read: the store's update reads it first). Written again by a later save while it
+    // couldn't be (#6453).
+    if (!o.pending || o.unrecorded) {
       o.pending = true;
-      // Kept for the next opening, so a change made now is backed up even if the project closes before it is due (and
-      // even before the record has been read: the store's update reads it first).
-      void this.deps.store.update(o.key, (r) => (r ? { ...r, pending: true } : r)).catch(() => undefined);
+      this.keepOwed(o);
     }
     this.schedule(o);
+  }
+
+  /**
+   * Put the backup owed on record (BackupRecord.pending), so the next opening makes it should the app stop first. One that
+   * can't be written is said (AutomaticBackup.unrecorded) and tried again a while later, saved again or not (#6453).
+   */
+  private keepOwed(o: Opening): void {
+    if (o.rerecord) clearTimeout(o.rerecord);
+    o.rerecord = null;
+    void this.deps.store.update(o.key, owing(o)).then(
+      () => this.recorded(o, null),
+      (e: unknown) => {
+        // The error's code (ENOSPC, EIO) alone: its message names the app's own file, not something to act on.
+        const code = (e as NodeJS.ErrnoException | null)?.code;
+        this.recorded(o, UNRECORDED(typeof code === 'string' ? code : undefined));
+        if (this.current !== o || o.rerecord) return;
+        o.rerecord = setTimeout(() => {
+          o.rerecord = null;
+          if (this.current === o && o.unrecorded) this.keepOwed(o);
+        }, BACKUP_WAIT_MS);
+        o.rerecord.unref?.();
+      }
+    );
+  }
+
+  /** Whether the backup owed is on record now (null), or why not: said if that changed. */
+  private recorded(o: Opening, why: string | null): void {
+    if (o.unrecorded === why) return;
+    o.unrecorded = why;
+    if (!why && o.rerecord) {
+      clearTimeout(o.rerecord);
+      o.rerecord = null;
+    }
+    if (this.current === o) this.deps.broadcast();
   }
 
   /**
@@ -296,6 +361,7 @@ export class ProjectBackups {
             pruneProblem: r.pruneProblem,
             lacking: lacking?.lacking ?? 0,
             ...(o.waiting && !o.running ? { waiting: o.waiting } : {}),
+            ...(o.unrecorded ? { unrecorded: o.unrecorded } : {}),
             lastWith: lacking?.lastWith ?? [],
             unheld: lacking?.unheld ?? 0,
             running: !!o.running
@@ -387,6 +453,8 @@ export class ProjectBackups {
     if (!next || next.folder === null) return { ok: false, message: 'Automatic backups are not set up for this project.' };
     if (this.current === o) {
       o.record = next;
+      // Written with it, should the owed backup have been taken but not yet written (#6453): said so no longer.
+      if (o.unrecorded) this.keepOwed(o);
       this.schedule(o);
       this.deps.broadcast();
     }
@@ -439,6 +507,8 @@ export class ProjectBackups {
     const record = o.record;
     // Never backed up to this folder: the first backup is due. Otherwise as the record says (BackupRecord.pending).
     if (record && record.folder !== null && (record.lastAt === null || record.pending)) o.pending = true;
+    // Owed as taken in this app run, but its write failed (opened again meanwhile): written, or said, here (#6453).
+    if (o.pending && !this.deps.store.written(o.key)) this.keepOwed(o);
     o.checked = true;
     this.schedule(o);
     this.planRecheck(o);
@@ -539,7 +609,7 @@ export class ProjectBackups {
     const r = o.record;
     if (!r || r.folder === null) return;
     if (r.lastAt === null || r.pending) o.pending = true;
-    else if (o.pending) void this.deps.store.update(o.key, (x) => (x && !x.pending ? { ...x, pending: true } : x)).catch(() => undefined);
+    else if (o.pending) this.keepOwed(o);
     this.schedule(o);
   }
 
@@ -627,6 +697,7 @@ export class ProjectBackups {
     // What is saved from here on is for the next backup. The record keeps saying a backup is owed until one is recorded,
     // so a quit or a crash meanwhile leaves it owed.
     o.pending = false;
+    o.recording = true;
     const ours = (x: BackupRecord | null): x is BackupRecord => !!x && x.folder === folder;
     this.deps.broadcast();
     let result: BackupResult = { ok: true };
@@ -643,18 +714,27 @@ export class ProjectBackups {
       // In the folder now: recorded as this project's even if it closed or its backups were changed meanwhile, so it is
       // counted and pruned with the other backups in that folder.
       const added = await this.deps.store
-        .update(o.key, (x) =>
-          x
+        .update(o.key, (x) => {
+          // Owed from here only for what is saved since it began (keepOwed, queued behind this, reads it).
+          o.recording = false;
+          return x
             ? {
                 ...x,
                 files: [...x.files, file],
                 // Owed still if saved meanwhile; an opening closed since leaves it as recorded, for the next to decide.
                 ...(ours(x) ? { lastAt: file.at, failure: null, pending: this.current === o ? o.pending : x.pending } : {})
               }
-            : x
-        )
-        // Taken in this app run whether or not it could be written (BackupStore.update), so it isn't made again.
-        .catch(() => this.deps.store.get(o.key));
+            : x;
+        })
+        .then(
+          (x) => {
+            // On record with the backup, as owed or not: nothing left to put on record (#6453).
+            if (ours(x) && this.current === o) this.recorded(o, null);
+            return x;
+          },
+          // Taken in this app run whether or not it could be written (BackupStore.update), so it isn't made again.
+          () => this.deps.store.get(o.key)
+        );
       recorded = true;
       o.races = 0;
       // Older backups go only once this one's name is known to last (its folder synced); kept, they are said to be.
@@ -714,15 +794,21 @@ export class ProjectBackups {
       }
     } finally {
       if (o.running === abort) o.running = null;
+      o.recording = false;
       // Nothing recorded: a backup is still owed, in this opening and the next (a backup asked for with nothing saved
       // since, that failed, is retried there too).
       if (!recorded) {
         o.pending = true;
-        await this.deps.store.update(o.key, (x) => (ours(x) && !x.pending ? { ...x, pending: true } : x)).catch(() => undefined);
+        await this.deps.store
+          .update(o.key, (x) => (ours(x) && !x.pending ? { ...x, pending: true } : x))
+          // Said, and tried again a while later, while it can't be written (#6453).
+          .catch(() => (this.current === o ? this.keepOwed(o) : undefined));
         // Opened again meanwhile, having read the record before this: told here.
         const now = this.current;
         if (now && now !== o && now.key === o.key && (now.record?.folder ?? folder) === folder && !now.pending) {
           now.pending = true;
+          // On record there too, or said and tried again there while it can't be (#6453).
+          this.keepOwed(now);
           this.schedule(now);
         }
       }
@@ -744,6 +830,12 @@ async function countPresent(r: BackupRecord, folder: string): Promise<{ n: numbe
   for (const f of filesIn(r, folder)) if (asWritten(await fs.lstat(join(folder, f.name)).catch(() => null), f)) present.push(f.name);
   return { n: present.length, present };
 }
+
+/**
+ * A record changed to owe a backup, while `o` owes one: saved since the last backup began, or one being made isn't
+ * recorded yet (Opening.recording). Read as the change is written, so a backup recorded before it isn't owed again.
+ */
+const owing = (o: Opening) => (r: BackupRecord | null) => (r && !r.pending && (o.pending || o.recording) ? { ...r, pending: true } : r);
 
 /**
  * How many files the site uses the last of `files` (a folder's backups, oldest first) was made without, and of those

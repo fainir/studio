@@ -5901,7 +5901,8 @@ const writesLeft = (): boolean =>
   keptDrafts.busy ||
   !!themeCatalogue?.busy() ||
   catalogueInstalls.size > 0 ||
-  appDownloads.busy();
+  appDownloads.busy() ||
+  controller.backupRecordsBusy;
 /**
  * Those writes finished before the app quits: the records, the theme catalogue and theme downloads in two seconds at most, a credential
  * save however long it takes.
@@ -5915,7 +5916,9 @@ const drainWrites = (): Promise<unknown> =>
     catalogueInstalls.size > 0 && Promise.race([stopCatalogueInstalls(), new Promise((resolve) => setTimeout(resolve, 2000))]),
     appDownloads.busy() && Promise.race([appDownloads.stop(), new Promise((resolve) => setTimeout(resolve, 2000))]),
     credentialWritesSettled(),
-    keptDrafts.settled()
+    keptDrafts.settled(),
+    // A backup owed, recorded as the project closed (#6453).
+    controller.backupRecordsBusy && Promise.race([controller.backupRecordsSettled(), new Promise((resolve) => setTimeout(resolve, 2000))])
   ]);
 /** Settles once startup (IPC, the menu) is done: no window may open before then. */
 let markStarted!: () => void;

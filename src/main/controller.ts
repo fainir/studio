@@ -571,6 +571,15 @@ export class Controller {
   /** The open project's automatic backups, and whether it has a copy off this computer (#5514). */
   private readonly backups: ProjectBackups;
 
+  /** Whether the records of automatic backups are still being written: the app waits for them as it quits (#6453). */
+  get backupRecordsBusy(): boolean {
+    return this.backups.writing;
+  }
+
+  backupRecordsSettled(): Promise<void> {
+    return this.backups.recordsSettled();
+  }
+
   private projectBackups(): ProjectBackups {
     return new ProjectBackups({
       store: new BackupStore(() => join(app.getPath('userData'), 'project-backups.json')),
