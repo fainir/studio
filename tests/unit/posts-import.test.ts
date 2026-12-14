@@ -5881,7 +5881,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // h3's (which heads no section), or one the page's layout has already.
     const anchors = target.rootIds.flatMap((id) => {
       const n = target.nodes[id];
-      return n.kind === 'instance' && after.components[n.definitionId].componentId === 'content.text' ? [[n.props.heading, n.anchor ?? null]] : [];
+      return n.kind === 'instance' && after.components[n.definitionId].componentId === 'content.text'
+        ? [[n.props.heading, n.anchor ?? null]]
+        : [];
     });
     expect(anchors).toEqual([
       ['Places disponibles', 'places'],

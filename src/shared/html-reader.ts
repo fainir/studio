@@ -1811,8 +1811,7 @@ function convert(
     } else if (KEEP.has(tag)) {
       const id = opts.headingIds && (tag === 'h1' || tag === 'h2') ? node.attrs.id?.trim() : undefined;
       out.push({ tag, children: kids(), ...(id ? { id } : {}) });
-    }
-    else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
+    } else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
     else out.push({ tag: 'span', children: kids() });
     // A list whose tables gave up pictures puts every picture in it after it, in the order they were in: one within an
     // item would part its words into two items.
@@ -1962,11 +1961,15 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   // does each section heading with an ID.
   const tops: RichBlock[][] = [];
   const ids: string[] = [];
-  const { blocks, droppedLinks } = blocksFromDom(tree, {}, {
-    link: opts.link,
-    ...(opts.topHeadings ? { topHeading: () => `${TOP_HEADING}${tops.push([]) - 1}` } : {}),
-    ...(opts.headingIds ? { sectionId: (id: string) => `${SECTION_ID}${ids.push(id) - 1}` } : {})
-  });
+  const { blocks, droppedLinks } = blocksFromDom(
+    tree,
+    {},
+    {
+      link: opts.link,
+      ...(opts.topHeadings ? { topHeading: () => `${TOP_HEADING}${tops.push([]) - 1}` } : {}),
+      ...(opts.headingIds ? { sectionId: (id: string) => `${SECTION_ID}${ids.push(id) - 1}` } : {})
+    }
+  );
   report.droppedLinks += droppedLinks;
   // A table larger than an article's table holds keeps its words, a row a paragraph, so the post still imports.
   const clean = cleanBlocks(

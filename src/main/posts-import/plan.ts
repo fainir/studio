@@ -3588,7 +3588,9 @@ function plannedSections(
     (fresh ??= new Set([
       ...RESERVED_ANCHORS,
       ...newPageIds(state),
-      ...[state.site.shell.header, state.site.shell.footer].flatMap((t) => Object.values(t.nodes).flatMap((n) => (n.anchor ? [n.anchor] : [])))
+      ...[state.site.shell.header, state.site.shell.footer].flatMap((t) =>
+        Object.values(t.nodes).flatMap((n) => (n.anchor ? [n.anchor] : []))
+      )
     ]));
   pages.forEach((p, i) => {
     const t = texts[i];
