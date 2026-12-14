@@ -17,8 +17,8 @@
  * the visitor. Along a chain the last query named wins, and so does the last section, and one temporary redirect makes
  * the whole way temporary.
  */
-import { archivePages, authorArchiveAwaiter, termArchiveAwaiter } from './archives';
-import { isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
+import { archivePages, authorArchiveAwaiter, isTermArchiveAddress, termArchiveAwaiter } from './archives';
+import { archiveFolders, isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
 import { fileAddressProblem, isFileAddress, readablePath, validateRoute, validateSegment } from './routes';
 import { RSS_HREF, siteFeedGap } from './rss-files';
 import { publicUrl, siteMount } from './public-url';
@@ -317,6 +317,10 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
   let awaited: ReturnType<typeof termArchiveAwaiter> | undefined;
   // An author's archive that waits for a published post crediting them (#4339), the same way.
   let awaitedAuthor: ReturnType<typeof authorArchiveAwaiter> | undefined;
+  const termAddressOf = (collectionId: string, at: string) => {
+    const settings = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId]?.settings : undefined;
+    return typeof settings?.route === 'string' && isTermArchiveAddress(settings.route, at, archiveFolders(settings));
+  };
   const awaitsArchive = (collectionId: string, at: string, from: string) =>
     !!(awaited ??= termArchiveAwaiter(state))(collectionId, at, from) ||
     !!(awaitedAuthor ??= authorArchiveAwaiter(state))(collectionId, at);
@@ -371,6 +375,12 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     }
     const place = placeAt(at);
     if (place) return { ok: true, ...own, ...place };
+    // A collection's own old address leading to the address of one of its terms' archive pages ends there, never on
+    // through an old address kept at it (#5734): that one is for whatever had the address before, a term renamed
+    // since, so the archive page is the way's end. It waits for the page while the archive waits for a published post,
+    // and leads nowhere while the archive has no such page.
+    if (rules.has(at) && r.archiveOf !== undefined && termAddressOf(r.archiveOf, at))
+      return { ok: false, kind: awaitsArchive(r.archiveOf, at, r.from) ? 'pending' : 'missing', to };
     if (rules.has(at)) return { next: at };
     // The website has nothing at a draft's address: a redirect ending there is left out with it (see publishedState).
     const draft = draftAt.get(at);

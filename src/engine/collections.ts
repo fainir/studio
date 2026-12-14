@@ -776,14 +776,15 @@ export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string
  * Keeps the archive of term `was` of grouping `taxonomy` in collection `collectionId` working at its old addresses now
  * its ID is `now` (#5734), as an author's slug change keeps theirs (keepAuthorArchiveAddresses). The old addresses
  * kept for the term before are sent straight to the new one, so a second rename never leads through the first, and
- * one that would lead back to itself (renamed back) goes: the archive has its address again. So does any the collection
- * kept at the term's new addresses for whatever had that ID before: they are the term's now, and nothing leading there
- * may be sent on to that other term. Each address an export delivered for a page of the term's archive
- * (PublishedDoc.archives) sends visitors on to the same page at the new ID: where the archive has it, or, while only
- * drafts are filed under the term or the collection's term archives are off, where it will be. A page number the
- * archive no longer reaches is left. Never an address an archive page has now, one anything else holds (a page, an
- * entry, a redirect of the author's own), or one the collection already sends elsewhere: the term that had it first
- * keeps it, whoever reuses the old name later.
+ * one that would lead back to itself (renamed back) goes: the archive has its address again. One the collection kept
+ * at the term's new addresses for whatever had that ID before stays, behind the archive page, for the visitors it was
+ * kept for: none leading there goes on through it (see resolveRedirects). Each address an export delivered for a page
+ * of the term's archive (PublishedDoc.archives) sends visitors on to the same page at the new ID: where the archive has
+ * it, or, while only drafts are filed under the term or the collection's term archives are off, where it will be. A
+ * page number the archive no longer reaches is left. Never an address an archive page has now, one anything else holds
+ * (a page, an entry, a redirect of the author's own), or one the collection already sends elsewhere: the term that had
+ * it first keeps it, whoever reuses the old name later. Nor to a new address anything else holds while the archive is
+ * not there.
  */
 export function keepTermArchiveAddresses(state: ProjectState, collectionId: string, taxonomy: string, was: string, now: string): void {
   if (was === now || !Object.hasOwn(state.collections, collectionId)) return;
@@ -796,12 +797,10 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
   const deliveries = Object.entries(delivered && typeof delivered === 'object' ? delivered : {}).filter(
     ([route, id]) => id === collectionId && tail(route)?.id === was
   );
-  // Nothing to keep or give way: no export delivered its archive, no old address leads there, and none is kept at its
-  // new address.
+  // Nothing to keep: no export delivered its archive, and no old address leads there.
   const ours = (r: SiteRedirect): r is KeptAlias => isKeptAlias(r) && r.archiveOf === collectionId;
   const leadsThere = (r: SiteRedirect) => ours(r) && tail(splitRedirectTarget(r.to).path)?.id === was;
-  const atNewAddress = (r: SiteRedirect) => ours(r) && tail(r.from)?.id === now;
-  if (!deliveries.length && !keptAddresses(state).some((r) => leadsThere(r) || atNewAddress(r))) return;
+  if (!deliveries.length && !keptAddresses(state).some(leadsThere)) return;
   const all = archivePages(state);
   const pages = new Set(all.map((p) => p.route.toLowerCase()));
   const ownPages = new Set(
@@ -815,9 +814,6 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
   const waiting = off || (!ownPages.size && !!termArchiveAwaiter(state)(collectionId, archiveRoute(prefix, term, 1).toLowerCase()));
   let list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
     if (!ours(r)) return [r];
-    // Its new addresses are its own: an old address kept there for whatever had the ID before gives way, so nothing
-    // leading there is ever sent on to that other term.
-    if (atNewAddress(r)) return [];
     const target = splitRedirectTarget(r.to);
     const at = tail(target.path);
     if (!at || at.id !== was) return [r];
@@ -831,18 +827,24 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
     if (pages.has(route)) continue;
     const to = archiveRoute(prefix, term, at.page);
     if (to.toLowerCase() === route || !(ownPages.has(to.toLowerCase()) || waiting)) continue;
+    // Never to anything else at the new address meanwhile (a page made there while the archive pages are off). An old
+    // address the collection keeps there is no way on: none leading there goes through it (see resolveRedirects).
+    const there = ownPages.has(to.toLowerCase()) ? undefined : holder(to, { collectionId });
+    if (there && !(there.kind === 'redirect' && 'archiveOf' in there && there.archiveOf === collectionId)) continue;
     if (holder(route, { collectionId })) continue;
     list.push({ from: route, to, archiveOf: collectionId });
   }
-  // Old addresses that now lead round into each other (kept by hand across two groupings) give way: one an archive
-  // page has now first, since visitors never reach it while the page is there.
+  // Old addresses that now lead round into each other (two terms that swapped IDs, in one grouping or across two)
+  // give way: one an archive page has now first, since visitors never reach it while the page is there, and one at the
+  // term's new address before another.
   const folders = archiveFolders(settings);
   const isTermAlias = (r: KeptAlias) =>
     r.archiveOf === collectionId &&
     isTermArchiveAddress(prefix, r.from, folders) &&
     isTermArchiveAddress(prefix, splitRedirectTarget(r.to).path, folders);
+  const atNew = (r: KeptAlias) => tail(r.from)?.id === now;
   const shadowed = (r: KeptAlias) => pages.has(r.from.toLowerCase());
-  list = breakAliasLoops(state, list, [shadowed], isTermAlias);
+  list = breakAliasLoops(state, list, [(r) => shadowed(r) && atNew(r), shadowed, atNew], isTermAlias);
   const kept = keptAddresses(state);
   if (list.length !== kept.length || list.some((r, i) => r !== kept[i])) setKeptAddresses(state, list);
 }
