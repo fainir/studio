@@ -3604,6 +3604,8 @@ export interface PostImportOldSiteLink {
   post?: true;
   /** `to` is not there yet: no published post is filed under the term, or the post is a draft. */
   pending?: true;
+  /** `to` is an archive's, from an address in a folder the import guessed (#6294): the old site may not have had it. */
+  unverified?: true;
 }
 
 /** A setting of the old site an import can bring (#3705): its name, tagline, language, site icon and logo. */
@@ -3979,6 +3981,13 @@ export interface PostImportArchiveRedirects {
    * why. One the site registered as private brings no terms at all. Absent for none.
    */
   unsure?: Array<{ label: string; terms: number; reason: string }>;
+  /**
+   * The old category and tag archive addresses of a WordPress export that the import keeps in folders it guessed
+   * (#6294): WordPress's own (`folder`, `/category/`), as the export names none and no link in its posts and pages shows
+   * where the old site served them. Each grouping's with how many it keeps, counted apart from `kept` and `pending`:
+   * none is known to be one of the old site's addresses. Absent for none.
+   */
+  unverified?: Array<{ grouping: 'categories' | 'tags'; folder: string; addresses: number }>;
 }
 
 /**

@@ -1653,7 +1653,11 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
           '<wp:postmeta><wp:meta_key><![CDATA[_thumbnail_id]]>',
           `${meta('_yoast_wpseo_title', 'Winter bread workshop')}${meta('rank_math_description', 'Learn to bake.')}<wp:postmeta><wp:meta_key><![CDATA[_thumbnail_id]]>`
         )
-        .replace('<p>We bake.</p>', '<p>We bake.</p>[contact-form-7 id="5" title="Contact"]')
+        // Its About page links to a category's and a tag's archive, which shows where the old site served them (#6294).
+        .replace(
+          '<p>We bake.</p>',
+          '<p>We bake <a href="https://riverside.example/category/news/">news</a> and <a href="https://riverside.example/tag/bread/">bread</a>.</p>[contact-form-7 id="5" title="Contact"]'
+        )
     );
     return file;
   }

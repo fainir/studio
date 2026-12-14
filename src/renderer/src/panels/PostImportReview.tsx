@@ -715,9 +715,11 @@ function OldSiteLinks({ links, site }: { links: PostImportPreview['oldSiteLinks'
               .filter(Boolean)
               .join(' and ')}
             {l.to
-              ? l.pending
-                ? `, and sends visitors to ${l.to} once ${l.post ? 'that post' : `a post ${/\/tag\/[^/]+\/$/.test(l.to) ? 'with that tag' : /\/author\/[^/]+\/$/.test(l.to) ? 'crediting that author' : 'filed under that category'}`} is published`
-                : `, kept working: it sends visitors to ${l.to}`
+              ? l.unverified
+                ? `, kept but unverified: it sends visitors to ${l.to}${l.pending ? ' once a post in that archive is published' : ''}`
+                : l.pending
+                  ? `, and sends visitors to ${l.to} once ${l.post ? 'that post' : `a post ${/\/tag\/[^/]+\/$/.test(l.to) ? 'with that tag' : /\/author\/[^/]+\/$/.test(l.to) ? 'crediting that author' : 'filed under that category'}`} is published`
+                  : `, kept working: it sends visitors to ${l.to}`
               : ''}
           </li>
         ))}
@@ -1631,8 +1633,13 @@ export function PostImportReviewModal({
   const archivesUnknown = chosen.archiveRedirects.unknown ?? [];
   // And those whose terms get pages here though nothing says the old site made them public (#6209).
   const archivesUnsure = chosen.archiveRedirects.unsure ?? [];
+  // A WordPress export's category and tag archive addresses kept in folders guessed for it (#6294): none is known to be
+  // the old site's, so they are counted apart from those that keep working.
+  const archivesGuessed = chosen.archiveRedirects.unverified ?? [];
+  const guessedCount = archivesGuessed.reduce((n, g) => n + g.addresses, 0);
   const oldAddresses =
     unverified > 0 ||
+    guessedCount > 0 ||
     archivesUnknown.length > 0 ||
     archivesUnsure.length > 0 ||
     postAddresses.kept > 0 ||
@@ -1660,7 +1667,7 @@ export function PostImportReviewModal({
       .join(', ');
     // None kept at all, only lost: the loss says it whole rather than after a "None keep working".
     // The old feed says itself on its own line (#3660).
-    if (!now && !later) return addressesLost || unverified || archivesUnknown.length ? '' : 'None keep working';
+    if (!now && !later) return addressesLost || unverified || guessedCount || archivesUnknown.length ? '' : 'None keep working';
     return now
       ? `${plural(now, 'keeps', 'keep')} working${later ? `, ${later}` : ''}`
       : `${later.charAt(0).toUpperCase()}${later.slice(1)}`;
@@ -2115,13 +2122,18 @@ export function PostImportReviewModal({
                     ? `${toStarter.toLocaleString()} ${toStarter === 1 ? 'opens the starter’s page' : 'open the starter’s pages'}`
                     : '',
                   cannot ? `${cannot.toLocaleString()} can’t keep working` : '',
-                  unverified ? `${unverified.toLocaleString()} unverified, as their post types’ old addresses weren’t confirmed` : ''
+                  unverified ? `${unverified.toLocaleString()} unverified, as their post types’ old addresses weren’t confirmed` : '',
+                  guessedCount
+                    ? `${guessedCount.toLocaleString()} unverified, as the export doesn’t say where the old site’s category and tag archives were`
+                    : ''
                 ]
                   .filter(Boolean)
                   .join(', ')
                   .replace(/^./, (c) => c.toUpperCase())}
-                {addressesSaid || toStarter || cannot || unverified ? '. ' : ''}
-                {redirectCount > 0 ? `Added ${plural(redirectCount, 'redirect', 'redirects')} for those that moved.` : ''}
+                {addressesSaid || toStarter || cannot || unverified || guessedCount ? '. ' : ''}
+                {redirectCount > 0
+                  ? `Added ${plural(redirectCount, 'redirect', 'redirects')} for those that moved${guessedCount ? ' and those unverified' : ''}.`
+                  : ''}
               </span>
               {redirectCount > 0 && (
                 <button className="btn btn-sm" onClick={() => void go('redirects')} data-testid="post-import-review-redirects">
@@ -3850,11 +3862,32 @@ export function PostImportReviewModal({
                     )}
                   </>
                 )}
+                {guessedCount > 0 && (
+                  <>
+                    {addressesSaid || toStarter || cannot || unverified ? ', ' : ''}
+                    {unverified
+                      ? `${plural(guessedCount, 'archive address', 'archive addresses')} unverified`
+                      : `${guessedCount.toLocaleString()} unverified`}
+                  </>
+                )}
                 {chosen.archiveRedirects.lost.length > 0 && (
                   <ul className="import-summary-list" data-testid="post-import-archives-lost">
                     {lostByReason(chosen.archiveRedirects.lost).map(({ reason, froms }) => (
                       <li key={reason}>
                         {listed(froms)} can’t keep working: {reason}.
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {archivesGuessed.length > 0 && (
+                  <ul className="import-summary-list" data-testid="post-import-archives-unverified">
+                    {archivesGuessed.map(({ grouping, folder, addresses: n }) => (
+                      <li key={grouping}>
+                        The export doesn’t say where the old site served its {grouping === 'categories' ? 'category' : 'tag'} archives, and
+                        no link in its posts and pages shows it, so{' '}
+                        {n === 1 ? 'one old address is' : `${n.toLocaleString()} old addresses are`} kept in WordPress’s usual folder,{' '}
+                        <code>{folder}</code>, unverified. If the old site used another folder, add a redirect in Site settings, under
+                        Redirects, for each one you know.
                       </li>
                     ))}
                   </ul>
