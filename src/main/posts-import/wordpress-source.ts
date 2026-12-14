@@ -92,6 +92,7 @@ import { RECIPE_META_KEYS, recipeFacts, withRecipeFacts, type RecipeFact } from 
 import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
 import { isOwnTaxonomy, taxonomyLabel, termAncestors, termPaths } from './wordpress-taxonomies';
 import { JOB_META_KEYS, jobDetails, jobHeldReason } from './wordpress-jobs';
+import { dateArchiveFolder } from './wordpress-dates';
 
 /** The most sections the panels of nested Elementor widgets fill on a page before their widgets stay in its text. */
 const MAX_PANEL_SECTIONS = 4;
@@ -1686,6 +1687,7 @@ export async function wordpressSource(
       const failedIn = polylang(item).language;
       add({
         ...failed,
+        ...postTypeOf(item),
         ...unfit,
         ...(failedIn ? { language: failedIn } : {}),
         // Who wrote it is known even when its text is not: a new draft of it is credited to them.
@@ -1735,6 +1737,7 @@ export async function wordpressSource(
       title,
       slug: decodeSlug(item.slug.slice(0, 400)),
       date,
+      ...postTypeOf(item),
       ...(postIn ? { language: postIn } : {}),
       draft: status.draft || !date,
       ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
@@ -2460,9 +2463,13 @@ function wordpressFolders(options: ReadonlyMap<string, string> | undefined): Wor
   return {
     category: folder(options.get('category_base') ?? '', 'category'),
     tag: folder(options.get('tag_base') ?? '', 'tag'),
-    author: folder('', 'author')
+    author: folder('', 'author'),
+    date: dateArchiveFolder(structure)
   };
 }
+
+/** An item's type when it is a custom type's (SourcePost.postType), not an ordinary post's. */
+const postTypeOf = (item: WordPressItem): { postType?: string } => (item.type === 'post' ? {} : { postType: item.type });
 
 function decodeSlug(s: string): string {
   try {

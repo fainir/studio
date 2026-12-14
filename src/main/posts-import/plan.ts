@@ -123,6 +123,7 @@ import {
   type FieldKindChoice
 } from './custom-fields';
 import type { SourceFieldValue } from './wordpress-fields';
+import { DATE_GROUPING_LABEL, DATE_TAXONOMY, dateArchiveAt, dateArchiveLabel, dateArchivesOf } from './wordpress-dates';
 import { fieldValue } from '@engine/collections';
 import { contentModeOn } from '@shared/content-mode';
 import { parentFirstOrder } from '@shared/page-tree';
@@ -1603,6 +1604,8 @@ export function planPostImport(
   // The folder the old WordPress site was installed in ("/cafe"), which its pages' routes leave off (#4102): a Markdown
   // folder names none.
   const home = source.kind === 'wordpress' && source.siteKey ? homeOf(source.siteKey) : null;
+  // The old site's date archives its posts and pages link to (#6288), as a grouping of their own.
+  source = withDateArchives(source, home, mount);
   /** A page's old address on the website, which it keeps working, or null for one outside the website's folder. */
   const oldAt = (p: SourcePage) => (p.oldPath ? onWebsite(mount, p.oldPath) : null);
   // The address a page is given here: its old one with the folder the WordPress site was installed in taken off
@@ -3307,7 +3310,11 @@ export function planPostImport(
       exported && ((tax === 'categories' && !linked.category) || (tax === 'tags' && !linked.tag));
     // The folders the site's own taxonomies' archives were in, where the source says (#6153): never guessed.
     const ownFolders: OwnFolder[] = oldFolders
-      ? filing.flatMap((g) => (g.own?.folder ? [{ taxonomy: g.id, folder: g.own.folder, nested: !!g.own.hierarchical }] : []))
+      ? filing.flatMap((g) =>
+          g.own?.folder || (g.own?.dates && g.own.folder !== undefined)
+            ? [{ taxonomy: g.id, folder: g.own.folder, nested: !!g.own.hierarchical, ...(g.own.dates ? { dates: true as const } : {}) }]
+            : []
+        )
       : [];
     source.posts.forEach((sp, i) => {
       for (const g of filing) {
@@ -3621,8 +3628,13 @@ export function planPostImport(
       }
       // And each of the site's own taxonomies' terms', in the folder the site served them from (#6153), when it says;
       // otherwise the review says their old addresses aren't known, while the collection has its terms' archives.
-      for (const { taxonomy: tax, folder } of ownFolders)
+      for (const { taxonomy: tax, folder, dates } of ownFolders)
         for (const [slug, term] of bySlug[tax]) {
+          // A date archive at its date's address alone (`/2026/03/01/`), in its folder when it has one (#6288).
+          if (dates) {
+            keep(`${home}${folder ? `/${folder}` : ''}${term.path ?? slug}`, tax, term);
+            continue;
+          }
           if (term.path) keep(`${home}/${folder}${term.path}`, tax, term);
           keep(`${home}/${folder}${slug}`, tax, term);
         }
@@ -4318,6 +4330,71 @@ function linksToOldSite(
 }
 
 /**
+ * `source` with the old site's date archives its posts and pages link to (#6288), `/2026/03/01/`, `/2018/01/` and
+ * `/2024/` in the folder its settings put them in (WordPressFolders.date), as the terms of a Dates grouping: each filed
+ * on the ordinary posts published on the old site that day, month or year, by the day the site gave them in its own time
+ * zone. Only those it would list, and only while one is linked: then its archive here takes its old address and links.
+ * A link to an address one of the import's own posts or pages had is to that one. Unchanged for any other source, one
+ * with plain addresses, and a site with its own taxonomy of the grouping's key.
+ */
+function withDateArchives(source: ParsedSource, home: string | null, mount: string): ParsedSource {
+  const site = source.site;
+  const folders = source.wordpressFolders;
+  const folder = folders === null ? null : folders?.date === undefined ? '' : folders.date;
+  if (source.kind !== 'wordpress' || home === null || !site || folder === null || !source.posts.length) return source;
+  if ([...(source.ownTaxonomyKeys ?? []), ...(source.taxonomies ?? []).map((t) => t.key)].includes(DATE_TAXONOMY)) return source;
+  const slashed = (path: string) => lower(`${path.replace(/\/+$/, '')}/`);
+  const held = new Set<string>();
+  for (const p of source.posts) for (const at of [p.oldPath, ...(p.oldAddresses ?? [])]) if (at) held.add(slashed(at));
+  for (const p of source.pages ?? []) if (p.oldPath) held.add(slashed(p.oldPath));
+  const linked = new Set<string>();
+  const look = (link: LinkValue) => {
+    if (link.type !== 'url') return;
+    try {
+      if (new URL(link.target).origin !== site) return;
+    } catch {
+      return;
+    }
+    const address = oldAddressOf(link.target, mount);
+    if (!address?.startsWith(`${home}/`) || held.has(slashed(address))) return;
+    const date = dateArchiveAt(address.slice(home.length + 1, -1), folder);
+    if (date) linked.add(date);
+  };
+  const read = (text: RichText) => {
+    for (const b of text) for (const span of spanRuns(b).flat()) if (span.link) look(span.link);
+    pictureLinks(text).forEach(look);
+  };
+  for (const p of source.posts) read(p.body);
+  for (const p of source.pages ?? []) {
+    read(p.body);
+    for (const w of p.widgets ?? []) propLinks(w.props).forEach(look);
+  }
+  if (!linked.size) return source;
+  let filed = false;
+  const posts = source.posts.map((p) => {
+    // The posts the old site listed: published there, with or without a password.
+    if (!p.date || p.postType || (p.draft && !p.wasLive)) return p;
+    const on = dateArchivesOf(p.date).filter((d) => linked.has(d));
+    if (!on.length) return p;
+    filed = true;
+    return {
+      ...p,
+      customTerms: { ...p.customTerms, [DATE_TAXONOMY]: on.map((slug) => ({ label: dateArchiveLabel(slug), slug })) }
+    };
+  });
+  if (!filed) return source;
+  const dates: SourceTaxonomy = {
+    key: DATE_TAXONOMY,
+    label: DATE_GROUPING_LABEL,
+    folder,
+    hierarchical: true,
+    paths: Object.fromEntries([...linked].map((d) => [d, d.replaceAll('-', '/')])),
+    dates: true
+  };
+  return { ...source, posts, taxonomies: [...(source.taxonomies ?? []), dates] };
+}
+
+/**
  * The old site's address of a category's or tag's archive `url` names, as it spells it in full: the address itself
  * (`/category/soil/`, which oldTermAddress reads), or the one WordPress gives an archive it read by its query at the
  * site's own address (`/?cat=3`, `/?tag=soil`: #2278). Null for an address of another site, or another query.
@@ -4516,6 +4593,11 @@ function oldTermAddress(
   // parents only where those addresses named them.
   for (const f of own) {
     if (only !== undefined && only !== f.taxonomy) continue;
+    if (f.dates) {
+      const date = dateArchiveAt(rest, f.folder);
+      if (date) return { address, taxonomy: f.taxonomy, slug: date };
+      continue;
+    }
     const at = termParts(under(f.folder));
     if (at && (f.nested || at.length === 1)) return { address, taxonomy: f.taxonomy, slug: at[at.length - 1] };
   }
@@ -4525,9 +4607,12 @@ function oldTermAddress(
 /** The folder one of a WordPress site's own taxonomies served its terms' archives from (#6153), by the grouping it fills. */
 interface OwnFolder {
   taxonomy: TaxonomyId;
+  /** "" only for the Dates grouping's, whose archives were at the installation itself. */
   folder: string;
   /** Its addresses named a term's parents before it. */
   nested: boolean;
+  /** The Dates grouping (#6288): its terms' addresses are their dates' (`2026/03/01`). */
+  dates?: true;
 }
 
 /**
