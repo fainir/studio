@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, FileDown, TriangleAlert } from 'lucide-react';
 import type { RecordTable } from '@shared/record-table';
-import type { RecordImportProblem, SheetOmission } from '@shared/api';
+import type { CollectionCsvResult, RecordImportProblem, SheetOmission } from '@shared/api';
 import { columnName, recordName } from '@shared/record-table';
 import { clipAtWord } from '@shared/clip-text';
 import { viewAsRole } from '../lib/view-as';
@@ -69,7 +69,7 @@ export async function exportCollectionCsv(collectionId: string, opening: string)
   const at = activeWorkspace(getState());
   const r = await api.project
     .exportCollectionCsv(opening, collectionId)
-    .catch((e: Error) => ({ ok: false, message: e.message, path: undefined, entries: undefined }));
+    .catch((e: Error): CollectionCsvResult => ({ ok: false, message: e.message }));
   // Said in the project it was asked in, never over the next one.
   if (getState().snapshot?.workspaceKey !== opening) return;
   if (!r.ok) {
