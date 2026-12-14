@@ -1,6 +1,6 @@
 import type { LiveCommandResult, LiveHostState, LiveJoinRequest, LiveRun } from '@shared/api';
 import type { SessionDuration } from '@shared/live/expiry';
-import { api, getState, setState, toast, useStore, type State } from '../store';
+import { api, getState, setState, toast, useStore, type LiveNotice, type State } from '../store';
 import {
   hasRoom,
   hostPresence,
@@ -36,13 +36,28 @@ export function applyLiveState(next: LiveHostState): void {
   const prev = s.live;
   // Who was where in a session that has ended (or been replaced) is shown no longer.
   const presence = s.livePresence && sameRun(liveRun(next), s.livePresence) ? s.livePresence : null;
+  const stands = noticeStands(s.liveNotice, next);
   setState({
     live: next,
     liveClock: hasRoom(next) ? readRelayClock(next) : null,
-    ...(presence !== s.livePresence ? { livePresence: presence } : {})
+    ...(presence !== s.livePresence ? { livePresence: presence } : {}),
+    // Emptied in place, which a polite status never reads out: the next telling replaces it.
+    ...(stands ? {} : { liveNotice: { ...s.liveNotice, text: '' } })
   });
   if (next.phase === 'idle' && next.lastError && hasRoom(prev) && prev.workspaceKey === s.snapshot?.workspaceKey)
     toast(next.lastError, 'info');
+}
+
+/**
+ * Whether what the status told screen readers still holds in `state`: a telling of guests asking stands while every
+ * guest it names still waits, and any telling only while its session runs (#5855).
+ */
+export function noticeStands(notice: LiveNotice, state: LiveHostState): boolean {
+  if (!notice.text) return true;
+  if (!sameRun(liveRun(state), notice.run)) return false;
+  if (!notice.guestIds) return true;
+  const still = new Set(waitingGuests(state).map((g) => g.guestId));
+  return notice.guestIds.every((id) => still.has(id));
 }
 
 let noticeId = 0;
@@ -66,8 +81,9 @@ export function applyLiveRequest(request: LiveJoinRequest): void {
     const now = shownLive(getState());
     // Each by the name the host sees in Share, so two guests asking under one name are told apart (#1796).
     const still = new Map(waitingGuests(now).map((g) => [g.guestId, g.displayName]));
-    const text = joinNotice(asked.filter((r) => sameRun(liveRun(now), r) && still.has(r.guestId)).map((r) => still.get(r.guestId)!));
-    if (text) setState({ liveNotice: { id: ++noticeId, text } });
+    const named = asked.filter((r) => sameRun(liveRun(now), r) && still.has(r.guestId));
+    const text = joinNotice(named.map((r) => still.get(r.guestId)!));
+    if (text) setState({ liveNotice: { id: ++noticeId, text, run: liveRun(now), guestIds: named.map((r) => r.guestId) } });
   }, 150);
 }
 

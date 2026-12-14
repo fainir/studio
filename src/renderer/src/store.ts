@@ -23,6 +23,7 @@ import type {
   ImportSiteChoice,
   LiveHostState,
   LivePresence,
+  LiveRun,
   LocalWorkspaceState,
   PostImportKind,
   PostImportPreview,
@@ -671,6 +672,14 @@ export interface CanvasRecordingState {
   startedAt: number;
 }
 
+/** What the live session's status last told screen readers (State.liveNotice). */
+export interface LiveNotice {
+  id: number;
+  text: string;
+  run: LiveRun | null;
+  guestIds?: string[];
+}
+
 export interface State {
   screen: 'welcome' | 'editor';
   /** A recent project being opened straight from Welcome: the window shows the editor's outline from the click until the
@@ -1068,8 +1077,12 @@ export interface State {
   live: LiveHostState;
   /** The relay's clock as the latest state with a room read it (lib/live-session.ts), or null while there is no room. */
   liveClock: RelayClock | null;
-  /** What screen readers were last told about guests asking to join; `id` changes with each telling. */
-  liveNotice: { id: number; text: string };
+  /**
+   * What screen readers were last told about guests asking to join, or what became of them; `id` changes with each
+   * telling. It belongs to `run`, and a request's telling names `guestIds`: it is taken back (`text` emptied) once any
+   * of them stops waiting or the session ends, so the status never names a guest who is no longer asking (#5855).
+   */
+  liveNotice: LiveNotice;
   /**
    * Where the collaborators of the session this app hosts are, with each guest's latest spotlight and each
    * collaborator's latest edit while they are shown (#768), as the main process last said; null with no session.
@@ -1559,7 +1572,7 @@ const live = create<State>((set) => ({
   guestNotesRetired: 0,
   live: { phase: 'idle', lastError: null },
   liveClock: null,
-  liveNotice: { id: 0, text: '' },
+  liveNotice: { id: 0, text: '', run: null },
   livePresence: null,
   elementLock: null,
   shareOpen: false,

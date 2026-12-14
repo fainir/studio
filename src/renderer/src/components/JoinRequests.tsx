@@ -4,7 +4,7 @@ import { UserPlus, X } from 'lucide-react';
 import type { LiveHostState, LiveRun } from '@shared/api';
 import type { GuestRole } from '@shared/live/limits';
 import { api, getState, setState, toast, useStore } from '../store';
-import { liveCommand, shownLive } from '../lib/live-host';
+import { liveCommand, noticeStands, shownLive } from '../lib/live-host';
 import { admittedGuests, liveRun, waitingGuests, type WaitingGuest } from '../lib/live-session';
 import { Tooltip } from './Tooltip';
 
@@ -224,7 +224,7 @@ export function JoinRequests() {
     if (!said.length) return;
     if (letIn.length) markJoined(letIn);
     setSettling(Date.now());
-    if (getState().shareOpen) setState({ liveNotice: { id: Date.now(), text: said.join('. ') } });
+    if (getState().shareOpen) setState({ liveNotice: { id: Date.now(), text: said.join('. '), run: liveRun(live) } });
     else toast(`${said.join('. ')}.`, letIn.length === said.length ? 'success' : 'info');
   }, [live, sentAnswers]);
   useEffect(() => {
@@ -263,7 +263,8 @@ export function JoinRequests() {
     <>
       {/* Mounted for as long as the editor is, so each new request is heard; never the ticking time. */}
       <span className="sr-only live-announce" role="status" aria-live="polite">
-        <span key={notice.id}>{notice.text}</span>
+        {/* Only the session shown: another opening's telling is not this one's to keep saying. */}
+        <span key={notice.id}>{noticeStands(notice, live) ? notice.text : ''}</span>
       </span>
       <div
         ref={region}
