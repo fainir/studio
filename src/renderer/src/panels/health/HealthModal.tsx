@@ -1159,15 +1159,14 @@ export function HealthModal() {
         : `${d.code}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${i}`;
     // A link a redesign left going nowhere (#5933) is given another page here, by the host: focus carries on to the next.
     const relink = d.formerPageId && !role && !readOnly ? `relink:${d.owner?.id ?? ''}:${d.site ?? ''}` : undefined;
-    const relinked = (text: string, r: { entryId?: string; revision: number; workspaceKey: string }) => {
+    // Its place is read before the change, which can take the row away before the reply does.
+    const relinking = () => {
       const rows = [...(bodyRef.current?.querySelectorAll<HTMLElement>('[data-item^="relink:"]') ?? [])];
-      settledAt.current = {
-        rows: 'relink:',
-        at: Math.max(
-          0,
-          rows.findIndex((el) => el.dataset.item === relink)
-        )
-      };
+      const at = rows.findIndex((el) => el.dataset.item === relink);
+      settledAt.current = { rows: 'relink:', at: Math.max(0, at) };
+      return () => void (settledAt.current = null);
+    };
+    const relinked = (text: string, r: { entryId?: string; revision: number; workspaceKey: string }) => {
       const undo = undoAction(r);
       setStatus(text, undo ? { undo: () => (setStatus(''), undo.run()) } : {});
     };
@@ -1189,7 +1188,7 @@ export function HealthModal() {
             open
           )
         }
-        details={relink ? <FormerLinkFix state={st} d={d} formerId={d.formerPageId!} onFixed={relinked} /> : ai?.panel}
+        details={relink ? <FormerLinkFix state={st} d={d} formerId={d.formerPageId!} onStart={relinking} onFixed={relinked} /> : ai?.panel}
       >
         {review && <span className="sr-only">To review: </span>}
         {contact ? (

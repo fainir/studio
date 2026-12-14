@@ -3343,6 +3343,7 @@ function wordsLinkedTo(value: unknown, id: string): string[] {
     if (!v || typeof v !== 'object') return;
     if (!Array.isArray(v)) return Object.values(v).forEach(walk);
     let words = '';
+    let link = '';
     const end = () => {
       const text = words.replace(/\s+/g, ' ').trim();
       if (text) out.push(text);
@@ -3351,6 +3352,8 @@ function wordsLinkedTo(value: unknown, id: string): string[] {
     for (const x of v) {
       const span = x as Partial<RichSpan> | null;
       const linked = span?.link?.type === 'page' && span.link.target === id;
+      // Two links side by side, to different sections say, are two.
+      if (linked && link !== (link = JSON.stringify(span.link))) end();
       // A space between two parts of a link is stored on its own, without the link.
       if (span && typeof span.text === 'string' && (linked || (words && !span.link && !span.text.trim()))) words += span.text;
       else {

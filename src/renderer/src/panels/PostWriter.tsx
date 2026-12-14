@@ -75,6 +75,7 @@ import {
   sameRichText
 } from '@shared/richtext';
 import { formerPage, pageAtAddress } from '@shared/former-pages';
+import { isDraftPage } from '@engine/published-state';
 import { isLinkedFile } from '../lib/documents';
 import { linkIndexes } from '../lib/link-indexes';
 import { withScheme } from '../lib/article-links';
@@ -1746,6 +1747,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const toEntry =
       kept?.type === 'entry' ? kept : href.startsWith(ENTRY_LINK_PREFIX) ? entryTarget(href.slice(ENTRY_LINK_PREFIX.length)) : null;
     const entryLink = toEntry?.target ?? '';
+    const lostTo = lost && pageAtAddress(state, lost.route);
     const indexes = linkIndexes(state);
     const indexLink =
       kept?.type === 'collection'
@@ -1784,7 +1786,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               : href && !lost
                 ? 'url'
                 : 'page',
-      page: pageLink?.type === 'page' ? pageLink.target : lost ? (pageAtAddress(state, lost.route) ?? '') : firstPage,
+      page:
+        pageLink?.type === 'page' ? pageLink.target : lost ? (lostTo && !isDraftPage(state, state.pages[lostTo]) ? lostTo : '') : firstPage,
       section: pageLink?.type === 'page' && pageLink.anchor ? { page: pageLink.target, id: pageLink.anchor } : null,
       // An entry of the collection being written in first, as the list shows them.
       entry: entryLink || (posts.find((p) => p.collectionId === post.collectionId) ?? posts[0])?.id || '',

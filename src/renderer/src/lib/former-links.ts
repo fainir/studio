@@ -5,52 +5,74 @@
 import type { EditOperation } from '@shared/ops';
 import type { EntryDoc, ProjectState } from '@shared/types';
 import type { Diagnostic } from '@shared/api';
-import { isSyncedCollection } from '@shared/collections';
+import { findEntry, isSyncedCollection } from '@shared/collections';
+import { contentModeOn } from '@shared/content-mode';
 import { formerPageLinkUses, type PageLinkUse } from '@engine/page-links';
 import { pageIds } from '@generator/checks';
 
-type Place = { kind: 'entry' | 'collection'; id: string };
+/** The finding a choice is made from: what holds the link, and where in it (engine/collections.ts, linkProblems). */
+type Finding = Pick<Diagnostic, 'owner' | 'site'>;
 
-/** The entry or collection that holds a link, as a diagnostic names it: a collection's field defaults are its own. */
-const placeOf = (u: PageLinkUse): Place | null =>
-  u.owner.kind === 'entry'
-    ? { kind: 'entry', id: u.owner.id }
-    : u.owner.kind === 'template'
-      ? { kind: 'collection', id: u.owner.id }
-      : null;
-
-/** Whether the link can be changed here: an entry synced from an external source is changed there. */
+/**
+ * Whether the link can be changed here: an entry synced from an external source is changed there, and a field's default is
+ * the site's design, which Content mode protects. Links anywhere else are never carried over by a redesign.
+ */
 const editable = (state: ProjectState, u: PageLinkUse) =>
-  u.owner.kind !== 'entry' || !isSyncedCollection(state.collections[u.owner.collectionId]?.settings);
+  u.owner.kind === 'entry'
+    ? !isSyncedCollection(state.collections[u.owner.collectionId]?.settings)
+    : u.owner.kind === 'template' && !contentModeOn(state);
+
+/** The links in the one place a finding names: an entry's text, a field or a list's cell, or a field's default. */
+function linksAt(state: ProjectState, { owner, site = '' }: Finding): Set<unknown> {
+  const [part, key, row, cell] = site.slice(0, site.lastIndexOf('|page|')).split('|');
+  const of = (v: unknown, k: string): unknown => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined);
+  let value: unknown;
+  if (owner?.kind === 'entry') {
+    const entry = findEntry(state, owner.id)?.entry;
+    value = part === 'body' ? entry?.body : entry?.values?.[key];
+    if (row !== undefined)
+      value = of(
+        (value as Array<{ id?: unknown }> | undefined)?.find((r) => r?.id === row),
+        cell
+      );
+  } else if (owner?.kind === 'collection') {
+    const field = state.collections[owner.id]?.settings.fields?.[key];
+    value = row === undefined ? field?.default : of(of(of(field, 'fields'), row), 'default');
+  }
+  const out = new Set<unknown>();
+  const walk = (v: unknown) => {
+    if (!v || typeof v !== 'object') return;
+    out.add(v);
+    Object.values(v).forEach(walk);
+  };
+  walk(value);
+  return out;
+}
 
 /** Whether links to the earlier page `formerId` can be changed here: where the finding is, and anywhere else. */
-export function formerLinkPlaces(state: ProjectState, formerId: string, owner: Diagnostic['owner']): { here: boolean; elsewhere: boolean } {
+export function formerLinkPlaces(state: ProjectState, formerId: string, finding: Finding): { here: boolean; elsewhere: boolean } {
   const out = { here: false, elsewhere: false };
-  for (const u of formerPageLinkUses(state, new Set([formerId]))) {
-    const place = placeOf(u);
-    if (!place || !editable(state, u)) continue;
-    if (place.kind === owner?.kind && place.id === owner.id) out.here = true;
-    else out.elsewhere = true;
-  }
+  const at = linksAt(state, finding);
+  for (const u of formerPageLinkUses(state, new Set([formerId]))) if (editable(state, u)) out[at.has(u.link) ? 'here' : 'elsewhere'] = true;
   return out;
 }
 
 /**
- * The edits that point links to the earlier page `formerId` at `pageId`: those `owner` holds, or every one without it. A
- * section is kept only when the page has it. `state` is left as it is.
+ * The edits that point links to the earlier page `formerId` at `pageId`: those in the place `finding` names, or every one
+ * that can be changed here without it. A section is kept only when the page has it. `state` is left as it is.
  */
-export function repointFormerLinks(state: ProjectState, formerId: string, pageId: string, owner?: Diagnostic['owner']): EditOperation[] {
+export function repointFormerLinks(state: ProjectState, formerId: string, pageId: string, finding?: Finding): EditOperation[] {
   const next: ProjectState = { ...state, collections: structuredClone(state.collections) };
   const sections = pageIds(state, pageId);
   const entries = new Map<string, { collectionId: string; entryId: string }>();
   const defaults = new Set<string>();
+  const at = finding && linksAt(next, finding);
   for (const u of formerPageLinkUses(next, new Set([formerId]))) {
-    const place = placeOf(u);
-    if (!place || !editable(state, u) || (owner && (place.kind !== owner.kind || place.id !== owner.id))) continue;
+    if (!editable(state, u) || (at && !at.has(u.link))) continue;
     u.link.target = pageId;
     if (u.link.anchor && !sections.has(u.link.anchor)) delete u.link.anchor;
     if (u.owner.kind === 'entry') entries.set(u.owner.id, { collectionId: u.owner.collectionId, entryId: u.owner.id });
-    else defaults.add(place.id);
+    else defaults.add(u.owner.id);
   }
   const changed = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
   return [

@@ -60,6 +60,13 @@ export function articleLinks(state: ProjectState): ArticleRead {
       }
       // A collection's index named by its ID is kept only while the project has that collection.
       const link = linkFromTarget(t, state.pages, newTab, rel, {}, routes);
+      // A page of the site this was redesigned from, as the writer shows a link to one: cut or copied words keep it (#5933).
+      if (!link) {
+        const [id, anchor] = t.split('#', 2);
+        return formerPage(state, id)
+          ? { type: 'page', target: id, ...(anchor ? { anchor } : {}), ...(newTab ? { newTab: true } : {}) }
+          : null;
+      }
       if (link?.type === 'collection' && !Object.hasOwn(state.collections ?? {}, link.target)) return null;
       // A download only of a file the library has (#3876).
       if (

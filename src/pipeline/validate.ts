@@ -254,7 +254,11 @@ const CONTENT_ERRORS = new Set(['LINK_SECTION_MISSING', 'LINK_TO_DRAFT', 'REDIRE
 export const stopsExportOnly = (d: Diagnostic) => d.code === 'LINK_TO_DRAFT';
 
 /** Whether a diagnostic leaves the project inconsistent enough that a change introducing it is refused. */
-export const blocksSaving = (d: Diagnostic) => d.severity === 'error' && !CONTENT_ERRORS.has(d.code);
+export const blocksSaving = (d: Diagnostic) =>
+  d.severity === 'error' &&
+  !CONTENT_ERRORS.has(d.code) &&
+  // A link still waiting for a page since a redesign (#5933): a copy of its entry, or an older one put back, brings it along.
+  d.formerPageId === undefined;
 
 /**
  * The problems in `after` that `before` does not have: what a change brings in. One that names its place (`site`) is

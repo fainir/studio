@@ -8,11 +8,11 @@ import type { EntryDoc, LinkValue, ProjectState, RichText } from '@shared/types'
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { validateState } from '@pipeline/validate';
+import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { carryOver } from '@engine/redesign';
 import { resolveRichText } from '@generator/resolve';
 import { linkShown } from '@shared/archives';
-import { formerPage } from '@shared/former-pages';
+import { formerPage, pageAtAddress } from '@shared/former-pages';
 import { richTextToMarkdown } from '@shared/richtext';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
@@ -124,6 +124,7 @@ describe('links carried into a redesign', () => {
     // The website shows the words alone.
     const [p] = resolveRichText(entry(s).body, { state: s }) as unknown as Array<{ spans: Array<{ text: string; link?: unknown }> }>;
     expect(p.spans.filter((x) => x.link).map((x) => x.text)).toEqual(['home']);
+    expect(p.spans.map((x) => x.text).join('')).toBe('Place an advance order or go home');
   });
 
   it('keeps nothing of the old pages when every link has its page', () => {
@@ -131,6 +132,12 @@ describe('links carried into a redesign', () => {
     expect(s.manifest.formerPages).toBeUndefined();
     expect(lost(s)).toEqual([]);
     expect(links(entry(s).body)[0]).toEqual(to(at(s, '/catering/')));
+    expect(links(entry(s).body)[2]).toEqual(to(s.site.homePageId, { newTab: true }));
+  });
+
+  it('matches an address whatever its capitals', () => {
+    const s = site();
+    expect(pageAtAddress({ pages: { pg_a: { ...s.pages[s.site.homePageId], id: 'pg_a', route: '/About/' } } }, '/about/')).toBe('pg_a');
   });
 
   it('finds the page again in a later redesign that has one at that address', () => {
@@ -154,6 +161,9 @@ describe('links carried into a redesign', () => {
     const edited = run(s, { type: 'entry.update', collectionId: 'notes', entryId: 'en_buns', body, values: { aside } } as EditOperation);
     expect(links(entry(edited).body)[0]).toEqual(kept);
     expect(entry(edited).values.aside).toEqual([{ type: 'p', spans: [{ text: 'Catering', link: kept }] }]);
+    // Cut and pasted in the writer, its words are read by the address it shows, which is the old page's ID.
+    expect(articleLinks(s).link(`${catering}#menu`, false, [])).toEqual(to(catering, { anchor: 'menu' }));
+    expect(articleLinks(s).link('pg_never', false, [])).toBeNull();
     // Any other page that is not there is still refused.
     expect(() =>
       run(s, {
@@ -165,20 +175,36 @@ describe('links carried into a redesign', () => {
     ).toThrow(/does not exist/);
   });
 
+  it('never stop a copy of the entry from being saved', () => {
+    const s = redesigned(old());
+    const copy = run(s, {
+      type: 'entry.create',
+      collectionId: 'notes',
+      entryId: 'en_copy',
+      title: 'Buns again',
+      body: entry(s).body
+    } as EditOperation);
+    const brought = introducedDiagnostics(lost(s), lost(copy));
+    expect(brought.length).toBeGreaterThan(0);
+    expect(brought.filter(blocksSaving)).toEqual([]);
+    // A link to a page that never was still does.
+    expect(blocksSaving({ ...brought[0], formerPageId: undefined })).toBe(true);
+  });
+
   it('reads a damaged record of the old pages as none', () => {
     const s = site();
-    for (const formerPages of [null, 'x', { pg_a: null }, { pg_a: { title: 1, route: '/' } }])
+    for (const formerPages of [null, 'x', { pg_a: null }, { pg_a: { title: 1, route: '/' } }, { pg_a: { title: 'A', route: 1 } }])
       expect(formerPage({ pages: s.pages, manifest: { ...s.manifest, formerPages: formerPages as never } }, 'pg_a')).toBeUndefined();
   });
 });
 
 describe('choosing a page for a link that lost its own', () => {
-  it('changes the links of one entry, or every one that went there, and leaves the rest', () => {
+  it('changes the links in the one place a finding names, or every one that went there, and leaves the rest', () => {
     const before = old();
     const catering = at(before, '/catering/');
     const s = redesigned(before);
     const about = at(s, '/about/');
-    const buns = { kind: 'entry', id: 'en_buns' };
+    const buns = lost(s).find((d) => d.owner?.id === 'en_buns' && d.site?.startsWith('body'))!;
     const shown = structuredClone(s);
     expect(formerLinkPlaces(s, catering, buns)).toEqual({ here: true, elsewhere: true });
     const one = repointFormerLinks(s, catering, about, buns);
@@ -186,14 +212,39 @@ describe('choosing a page for a link that lost its own', () => {
     expect(s).toEqual(shown);
     const fixed = run(s, ...one);
     expect(links(entry(fixed).body).map((l) => l.target)).toEqual([about, about, s.site.homePageId, about]);
-    expect(entry(fixed).values.order).toEqual(entry(s).values.order);
+    expect(entry(fixed).values).toEqual(entry(s).values);
     expect(entry(fixed, 'en_ryes')).toEqual(entry(s, 'en_ryes'));
-    expect(lost(fixed).some((d) => d.owner?.id === 'en_buns')).toBe(false);
+    // The Aside of the same post is its own finding, and can go to another page.
+    expect(lost(fixed)).toHaveLength(4);
+    const aside = lost(fixed).find((d) => d.owner?.id === 'en_buns')!;
+    const both = run(fixed, ...repointFormerLinks(fixed, catering, s.site.homePageId, aside));
+    expect(links(entry(both).values.aside)).toEqual([to(s.site.homePageId)]);
+    expect(entry(both).body).toEqual(entry(fixed).body);
     const all = run(s, ...repointFormerLinks(s, catering, about));
     expect(lost(all)).toEqual([]);
     expect(all.collections.notes.settings.fields?.order.default).toEqual(to(about));
     // A collection's defaults are its own finding.
-    expect(repointFormerLinks(s, catering, about, { kind: 'collection', id: 'notes' }).map((o) => o.type)).toEqual(['collection.update']);
+    const byDefault = lost(s).find((d) => d.owner?.kind === 'collection')!;
+    expect(repointFormerLinks(s, catering, about, byDefault).map((o) => o.type)).toEqual(['collection.update']);
+    // Content mode protects it, and leaves the entries' links to change.
+    const locked = { ...s, manifest: { ...s.manifest, editingMode: 'content' as const } };
+    expect(formerLinkPlaces(locked, catering, byDefault)).toEqual({ here: false, elsewhere: true });
+    expect(repointFormerLinks(locked, catering, about).map((o) => o.type)).toEqual(['entry.update', 'entry.update']);
+  });
+
+  it('names a list’s cell, and drops a section the chosen page has not got', () => {
+    const before = old();
+    const catering = at(before, '/catering/');
+    const rows = [
+      { id: 'r1', go: to(catering, { anchor: 'menu' }) },
+      { id: 'r2', go: to(catering, { newTab: true }) }
+    ];
+    const s = redesigned(
+      run(before, { type: 'entry.update', collectionId: 'notes', entryId: 'en_buns', values: { steps: rows } } as EditOperation)
+    );
+    const first = lost(s).find((d) => d.site?.startsWith('values|steps|r1|'))!;
+    const fixed = run(s, ...repointFormerLinks(s, catering, s.site.homePageId, first));
+    expect(links(entry(fixed).values.steps)).toEqual([to(s.site.homePageId), to(catering, { newTab: true })]);
   });
 
   it('leaves the entries of a collection synced from a source to the source', () => {
@@ -201,7 +252,8 @@ describe('choosing a page for a link that lost its own', () => {
     const catering = at(before, '/catering/');
     const s = redesigned(before);
     s.collections.notes.settings.sourceId = 'feed';
-    expect(formerLinkPlaces(s, catering, { kind: 'entry', id: 'en_buns' })).toEqual({ here: false, elsewhere: true });
+    const buns = lost(s).find((d) => d.owner?.id === 'en_buns')!;
+    expect(formerLinkPlaces(s, catering, buns)).toEqual({ here: false, elsewhere: true });
     expect(repointFormerLinks(s, catering, at(s, '/about/')).map((o) => o.type)).toEqual(['collection.update']);
   });
 });

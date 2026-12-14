@@ -184,7 +184,10 @@ describe.skipIf(!browserInstalled)('a link a redesign left with no page', { time
     await buns.getByRole('button', { name: 'Page to link to' }).click();
     await buns.getByRole('option', { name: /Orders/ }).click();
     await buns.getByRole('button', { name: 'Change everywhere' }).click();
-    expect(broken(await land(s))).toEqual([]);
+    const all = await land(s);
+    expect(broken(all)).toEqual([]);
+    for (const id of ['en_buns', 'en_ryes'])
+      expect(all.collections.notes.entries[id].body).toMatchObject([{ spans: [{}, { link: { type: 'page', target: orders } }, {}] }]);
   });
 
   it('is marked in the writer, which keeps where it went until it goes somewhere else', async () => {
@@ -200,9 +203,17 @@ describe.skipIf(!browserInstalled)('a link a redesign left with no page', { time
     expect(await a.evaluate((el) => getComputedStyle(el).color === getComputedStyle(el.parentElement!).color)).toBe(true);
     const read = () => page.evaluate<RichText>('postDom.readArticle(w, window.__project)');
     expect(await read()).toEqual(body);
+    // Cut and pasted, its words keep it: read from the copy the browser makes of them.
+    expect(
+      await page.evaluate<RichText>(
+        `postDom.pastedArticle('<p>An <a href="' + w.querySelector('a').getAttribute('href') + '">advance order</a></p>', window.__project, null)`
+      )
+    ).toMatchObject([{ spans: [{}, { text: 'advance order', link: { type: 'page', target: Object.keys(s.manifest.formerPages!)[0] } }] }]);
     // Pointed at a page in the writer, it is a link like any other.
     await a.evaluate((el) => el.setAttribute('href', '/orders/'));
-    expect((await read())[0]).toMatchObject({ spans: [{}, { link: { target: expect.not.stringMatching(/^$/), type: 'page' } }, {}] });
+    expect((await read())[0]).toMatchObject({
+      spans: [{}, { link: { target: Object.values(s.pages).find((p) => p.route === '/orders/')!.id, type: 'page' } }, {}]
+    });
     expect(await a.getAttribute('data-link-lost')).toBeNull();
     expect(await a.getAttribute('title')).toBeNull();
   });
