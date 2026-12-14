@@ -3004,7 +3004,7 @@ export function ExportModal() {
               <FileImage aria-hidden="true" />
               <span className="grow">
                 <strong>Client review</strong>
-                <span>Pictures of chosen pages, saved as one file a client opens without SiteOrigin Studio.</span>
+                <span>Pictures of chosen pages in one file, for a client without SiteOrigin Studio</span>
               </span>
               <button
                 type="button"

@@ -1397,8 +1397,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    margin-top: 4px;
-    padding-top: 12px;
+    padding-top: 8px;
     border-top: 1px solid var(--border);
   }
   .export-client-review > svg {
@@ -1407,16 +1406,18 @@
     height: 16px;
     color: var(--text-2);
   }
+  /* One line, as the other rows of Export files: its name, then what it makes, cut short in a narrow dialog. */
   .export-client-review > .grow {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     min-width: 0;
+    overflow: hidden;
     font-size: 12px;
-    line-height: 16px;
+    line-height: 18px;
     color: var(--text-2);
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .export-client-review strong {
+    margin-inline-end: 8px;
     font-size: 13px;
     color: var(--text);
   }

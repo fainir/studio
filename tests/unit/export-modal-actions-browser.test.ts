@@ -22,12 +22,7 @@ import {
   NETLIFY_TOKEN_URL,
   VERCEL_TOKENS_URL
 } from '@shared/hosting';
-import { controlHeights } from './control-heights';
 
-const DEFAULT_WIDTHS = [
-  { label: 'Desktop', width: 1440 },
-  { label: 'Phone', width: 390 }
-];
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://export-modal.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
@@ -112,39 +107,6 @@ const BRIDGE = `
     ${NO_GIT}
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
-`;
-
-/**
- * The bridge with the client review's calls answered (#1134): one edition captured earlier, and every capture and save
- * held until the test settles it, each call recorded on window.__calls. What the main process sends (a capture's
- * progress, #1413) is sent by the test with window.__emit.
- */
-const REVIEW_BRIDGE = `
-  const any = (path) => new Proxy(function () {}, {
-    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: () => any('')
-  });
-  const edition = (id, createdAt) => ({ editionId: id, createdAt, siteName: 'Test Studio', revision: 1, basePath: '', routes: [{ route: '/', title: 'Home' }], widths: [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }], captures: [{ route: '/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 900, sha256: 'a' }, { route: '/', width: 390, status: 'unavailable', reason: 'fonts', detail: 'Some fonts failed to load: Inter.' }], siteDigest: 'a', contentDigest: 'b' });
-  window.__editions = [edition('2026-11-20T09-00-00Z-0badc0de', '2026-11-20T09:00:00.000Z')];
-  window.__calls = [];
-  window.__settle = null;
-  const held = (name, args) => new Promise((resolve) => { window.__calls.push([name, ...args]); window.__settle = resolve; });
-  const project = new Proxy({}, { get: (_, key) =>
-    key === 'reviewEditions' ? async () => window.__editions
-    : key === 'captureReviewEdition' ? (...a) => held('capture', a).then((r) => { if (r.ok) window.__editions = [r.edition, ...window.__editions]; return r; })
-    : key === 'exportReviewSheet' ? (...a) => held('save', a)
-    : key === 'stopReviewCapture' ? async (...a) => void window.__calls.push(['stop', ...a])
-    : key === 'deleteReviewEdition' ? (...a) => held('delete', a).then((r) => { if (r.ok) window.__editions = window.__editions.filter((e) => e.editionId !== a[0]); return r; })
-    ${NO_GIT}
-    : any('project.' + String(key)) });
-  const listeners = new Map();
-  const on = (channel, cb) => {
-    listeners.set(channel, [...(listeners.get(channel) ?? []), cb]);
-    return () => listeners.set(channel, (listeners.get(channel) ?? []).filter((f) => f !== cb));
-  };
-  window.__emit = (channel, payload) => (listeners.get(channel) ?? []).forEach((cb) => cb(payload));
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'on' ? on : key === 'then' ? undefined : any(String(key))) });
-  window.__edition = edition;
 `;
 
 /** The bridge with the website export counted on window.__exports, answering as a build that names nothing would. */
@@ -2183,25 +2145,6 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(banner).not.toMatch(/draft|publish the/i);
   });
 
-  it('keeps focus on the fix above the cards while a capture holds it (#2752)', async () => {
-    await open(1480, 920, { quiet: true, state: draftLinked, bridge: REVIEW_BRIDGE });
-    await page.getByRole('button', { name: 'Client review pages' }).click();
-    // The linked draft chosen too, so the review can be captured.
-    await page
-      .locator('.client-review')
-      .getByRole('checkbox', { name: /^Internal bridge plan/ })
-      .check();
-    const fix = page.getByTestId('export-why').getByRole('button', { name: 'Show links to drafts' });
-    await fix.focus();
-    await page.locator('.client-review-actions button').dispatchEvent('click');
-    await expect.poll(() => fix.getAttribute('aria-disabled')).toBe('true');
-    const focusStays = () => page.evaluate(`document.activeElement?.getAttribute('aria-label')`);
-    expect(await focusStays()).toBe('Show links to drafts');
-    // Unavailable meanwhile: pressing it moves nothing.
-    await page.keyboard.press('Enter');
-    expect(await focusStays()).toBe('Show links to drafts');
-  });
-
   it('moves focus on when the fix above the cards goes with its link (#2752)', async () => {
     await open(1480, 920, { quiet: true, state: oneDraftLink });
     await page.getByTestId('export-why').getByRole('button').focus();
@@ -2243,20 +2186,13 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await source.getAttribute('aria-disabled')).toBeNull();
     // The dialog says why as it opens on it.
     expect(await page.getByRole('dialog').getAttribute('aria-describedby')).toBe('export-blocked-tools');
-    // Capturing review pages builds the website too, so it waits as well.
-    await page.getByRole('button', { name: 'Client review pages' }).click();
-    const capture = page.getByRole('button', { name: /^Capture/ });
-    expect(await capture.getAttribute('aria-disabled')).toBe('true');
-    expect(await page.locator('.client-review').innerText()).toContain('Capturing waits until the website can be exported.');
     // Clicked all the same, it starts nothing.
     await site.dispatchEvent('click');
-    await capture.dispatchEvent('click');
     expect(await site.locator('.export-card-end').innerText()).not.toMatch(/Building/);
     // Tools ready, preview still starting: the website exports.
     await page.evaluate(`window.__setRuntime({ state: 'starting' })`);
     expect(await note.count()).toBe(0);
     expect(await site.getAttribute('aria-disabled')).toBeNull();
-    expect(await capture.getAttribute('aria-disabled')).toBeNull();
     await site.click();
     // A failure that names no page or component is never told to check one.
     const result = page.locator('.export-result');
@@ -2563,405 +2499,17 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.evaluate<number>(`document.querySelector('.modal-body').scrollTop`)).toBe(0);
   });
 
-  it('captures chosen pages and saves an earlier edition as one file from a folded Client review section (#1134)', async () => {
-    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE });
-    // Folded, and never where the dialog opens.
-    expect(await page.evaluate<string>(`document.activeElement.textContent`)).toBe('Folder');
-    const toggle = page.getByRole('button', { name: 'Client review pages' });
-    expect(await toggle.getAttribute('aria-expanded')).toBe('false');
-    await toggle.click();
-    // The earlier edition is listed with what it holds, and the home page is chosen to start with.
-    const rows = page.locator('.client-review-editions > ul > li');
-    await expect.poll(() => rows.count()).toBe(1);
-    // Save as one file and Delete share one height (#3389).
-    expect(await controlHeights(rows.first())).toEqual([26, 26]);
-    expect(await rows.first().innerText()).toContain('1 page, 1 of 2 pictures taken');
-    // The picture it is missing is named, with its width and why, before it is saved (#1849).
-    expect(await rows.first().getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(
-      'Home (/) at Phone (390 px): Some fonts failed to load: Inter.'
-    );
-    // Named by when it was made and what it holds, and by the reference a client quotes (#5827).
-    expect(await rows.first().locator('time').first().getAttribute('datetime')).toBe('2026-11-20T09:00:00.000Z');
-    expect(await rows.first().innerText()).toContain('Reference 2026-11-20T09-00-00Z-0badc0de');
-    expect(
-      await rows
-        .first()
-        .getByRole('button', { name: /^Save as one file: .*reference 2026-11-20T09-00-00Z-0badc0de$/ })
-        .count()
-    ).toBe(1);
-    const home = page.getByRole('checkbox', { name: /^Home/ });
-    expect(await home.isChecked()).toBe(true);
-    expect(await page.getByRole('checkbox').count()).toBeGreaterThan(0);
-
-    // Saving the earlier edition: everything else waits while the chooser is open.
-    await rows
-      .first()
-      .getByRole('button', { name: /^Save as one file/ })
-      .click();
-    await expect.poll(() => page.evaluate(`window.__calls`)).toEqual([['save', '2026-11-20T09-00-00Z-0badc0de']]);
-    for (const card of await page.locator('.export-card').all()) expect(await card.getAttribute('aria-disabled')).toBe('true');
-    expect(await page.locator('.modal-foot > button', { hasText: 'Close' }).isDisabled()).toBe(true);
-    await page.evaluate(
-      `window.__settle({ ok: true, path: '/Users/me/Documents/test-studio-review.html', message: 'Saved the review pages as one file.' })`
-    );
-    const outcome = page.locator('.client-review-outcome');
-    await expect.poll(() => outcome.innerText()).toContain('Saved the review pages as one file.');
-    expect(await outcome.innerText()).toContain('Home (/) at Phone (390 px): Some fonts failed to load: Inter.');
-    expect(await outcome.innerText()).toContain('/Users/me/Documents/test-studio-review.html');
+  it('points Export files to Client review, which opens as a dialog of its own for the project open (#5931)', async () => {
+    await open(1100, 900, { quiet: true });
+    const row = page.locator('.export-client-review');
+    expect(await row.count()).toBe(1);
+    expect(await row.locator('strong').innerText()).toBe('Client review');
+    // The section it replaced is gone: nothing of a round is chosen or captured here.
+    expect(await page.locator('.client-review, .client-review-pages').count()).toBe(0);
+    await row.getByRole('button', { name: 'Open Client review' }).click();
     await expect
-      .poll(() => page.evaluate<boolean>(`document.activeElement === document.querySelector('.client-review-outcome')`))
-      .toBe(true);
-    expect(await outcome.getByRole('button', { name: 'Show in folder' }).count()).toBe(1);
-    expect(await page.locator('.export-card').first().getAttribute('aria-disabled')).toBeNull();
-
-    // A cancelled chooser goes back to its button, saying nothing.
-    const save = rows.first().getByRole('button', { name: /^Save as one file/ });
-    await save.click();
-    // The chooser takes focus while it is open.
-    await toggle.focus();
-    await page.evaluate(`window.__settle({ ok: false })`);
-    await expect
-      .poll(() => page.evaluate<boolean>(`document.activeElement?.getAttribute('aria-label')?.startsWith('Save as one file') ?? false`))
-      .toBe(true);
-
-    // Capturing: with no page chosen it says so and asks for nothing.
-    await home.uncheck();
-    const capture = page.locator('.client-review-actions button');
-    expect(await capture.getAttribute('aria-disabled')).toBe('true');
-    expect(await page.locator('.client-review-hint').innerText()).toBe('Choose at least one page.');
-    await capture.click({ force: true });
-    expect(await page.evaluate(`window.__calls.length`)).toBe(2);
-    await home.check();
-    await capture.click();
-    await expect
-      .poll(() => page.evaluate(`window.__calls.at(-1)`))
-      .toEqual(['capture', { routes: ['/'], widths: DEFAULT_WIDTHS, id: expect.any(String) }]);
-    await expect.poll(() => page.locator('.client-review-hint').innerText()).toContain('Building the pages for this review…');
-    expect(await home.isDisabled()).toBe(true);
-    await page.evaluate(
-      `window.__settle({ ok: true, path: '/p', message: 'Captured 2 pictures.', edition: { ...window.__edition('2026-11-27T10-00-00Z-1badc0de', new Date().toISOString()), captures: [{ route: '/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 900, sha256: 'a' }, { route: '/', width: 390, status: 'captured', file: 'images/001-390.png', height: 900, sha256: 'a' }] } })`
-    );
-    await expect.poll(() => rows.count()).toBe(2);
-    expect(await rows.first().innerText()).toContain('1 page, 2 pictures');
-    expect(await rows.first().getAttribute('class')).toBe('is-latest');
-    expect(await outcome.innerText()).toContain('Captured 2 pictures.');
-    // A whole edition names nothing missing, and is said as a success.
-    expect(
-      await page
-        .locator('.client-review-outcome .client-review-missing, .client-review-editions > ul > li.is-latest .client-review-missing')
-        .count()
-    ).toBe(0);
-    expect(await outcome.getAttribute('class')).toContain('shared');
-
-    // A partial one names the page, the width and why, where the author reads the outcome and in its row (#1849).
-    const asked = await page.evaluate<number>(`window.__calls.length`);
-    await capture.click();
-    await expect.poll(() => page.evaluate(`window.__calls.length`)).toBe(asked + 1);
-    const tall = 'The page is 17668 px tall at this width, more than the 16384 px a capture can hold.';
-    await page.evaluate(
-      `window.__settle({ ok: true, path: '/p', message: 'Captured 1 of 2 pictures; 1 could not be taken.', edition: { ...window.__edition('2026-11-27T11-00-00Z-2badc0de', new Date().toISOString()), routes: [{ route: '/guide/', title: 'Visitor guide' }], captures: [{ route: '/guide/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 14576, sha256: 'a' }, { route: '/guide/', width: 390, status: 'unavailable', reason: 'too-tall', detail: ${JSON.stringify(tall)} }] } })`
-    );
-    await expect.poll(() => rows.count()).toBe(3);
-    const said = `Visitor guide (/guide/) at Phone (390 px): ${tall}`;
-    await expect.poll(() => outcome.innerText()).toContain('Captured 1 of 2 pictures; 1 could not be taken.');
-    expect(await outcome.getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(said);
-    expect(await outcome.getAttribute('class')).toContain('instance');
-    expect(await outcome.getAttribute('role')).toBe('status');
-    expect(await rows.first().getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(said);
-  });
-
-  it('chooses every published page or none, and captures the widths, round and note chosen (#2138)', async () => {
-    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE, state: draftLinked });
-    await page.getByRole('button', { name: 'Client review pages' }).click();
-    await expect.poll(() => page.locator('.client-review-editions > ul > li').count()).toBe(1);
-    const boxes = page.locator('.client-review-pages input[type="checkbox"]');
-    const ticked = () => page.locator('.client-review-pages input:checked').count();
-    const total = await boxes.count();
-    const hint = page.locator('.client-review-hint');
-    const capture = page.locator('.client-review-actions button');
-    await page.getByRole('button', { name: 'Clear' }).click();
-    expect(await ticked()).toBe(0);
-    expect(await capture.getAttribute('aria-disabled')).toBe('true');
-    // Every published page and entry, and no draft the author did not tick.
-    const selectAll = page.getByRole('button', { name: 'Select all published' });
-    await selectAll.click();
-    expect(await ticked()).toBe(total - 1);
-    // With every published page chosen it has nothing left to do, and says so.
-    expect(await selectAll.getAttribute('aria-disabled')).toBe('true');
-    const draft = page.locator('.client-review-pages li', { hasText: '/bridge-plan/' }).getByRole('checkbox');
-    expect(await draft.isChecked()).toBe(false);
-    // A ticked draft stays ticked.
-    await draft.check();
-    await page.getByRole('checkbox', { name: /^Home/ }).uncheck();
-    await selectAll.click();
-    expect(await ticked()).toBe(total);
-
-    const width = (name: RegExp) => page.getByRole('checkbox', { name });
-    const custom = page.getByRole('textbox', { name: 'Custom width' });
-    // What is wrong with the widths is said under them; the hint by Capture points there.
-    const error = page.locator('.client-review-error');
-    await width(/^Desktop/).uncheck();
-    await width(/^Phone/).uncheck();
-    expect(await error.innerText()).toBe('Choose at least one width to capture.');
-    expect(await hint.innerText()).toBe('Check the widths above.');
-    expect(await capture.getAttribute('aria-disabled')).toBe('true');
-    await width(/^Tablet/).check();
-    expect(await capture.getAttribute('aria-disabled')).toBeNull();
-    // A short number still being typed is on its way to a width: Capture waits, and the error waits for the field to
-    // be left.
-    await custom.fill('31');
-    expect(await error.count()).toBe(0);
-    expect(await capture.getAttribute('aria-disabled')).toBe('true');
-    await custom.blur();
-    expect(await error.innerText()).toBe('The custom width must be a whole number of pixels from 320 to 2560.');
-    // Once said, it stays when the field is returned to, until the width changes.
-    await custom.focus();
-    expect(await error.count()).toBe(1);
-    for (const bad of ['319', '2561', '12.5', 'wide', '   80000']) {
-      await custom.fill(bad);
-      await custom.blur();
-      expect(await error.innerText()).toBe('The custom width must be a whole number of pixels from 320 to 2560.');
-      expect(await hint.innerText()).toBe('Check the widths above.');
-      expect(await custom.getAttribute('aria-invalid')).toBe('true');
-    }
-    await custom.fill('834');
-    expect(await error.innerText()).toBe('834 px is asked for twice.');
-    await custom.fill('1024');
-
-    const round = page.getByRole('textbox', { name: 'Round name (optional)' });
-    const note = page.getByRole('textbox', { name: 'Note for the reviewer (optional)' });
-    await round.fill('  Round 2: Pricing ');
-    await note.fill('Check the new prices.');
-    await capture.click();
-    await expect.poll(() => page.evaluate(`window.__calls.at(-1)?.[0]`)).toBe('capture');
-    const asked = await page.evaluate<Record<string, unknown>>(`window.__calls.at(-1)[1]`);
-    expect(asked).toMatchObject({
-      widths: [
-        { label: 'Custom', width: 1024 },
-        { label: 'Tablet', width: 834 }
-      ],
-      round: 'Round 2: Pricing',
-      note: 'Check the new prices.'
-    });
-    expect(asked.routes).toHaveLength(total);
-    // A capture that fails keeps the words for the next try; one that succeeds starts the next round empty.
-    await page.evaluate(`window.__settle({ ok: false, message: 'The review build failed.' })`);
-    await expect.poll(() => capture.getAttribute('aria-disabled')).toBeNull();
-    expect(await round.inputValue()).toBe('  Round 2: Pricing ');
-    expect(await note.inputValue()).toBe('Check the new prices.');
-    await capture.click();
-    await expect.poll(() => page.evaluate(`window.__calls.length`)).toBe(2);
-    await page.evaluate(
-      `window.__settle({ ok: true, path: '/p', message: 'Captured 2 pictures.', edition: { ...window.__edition('2026-11-27T10-00-00Z-1badc0de', new Date().toISOString()), round: 'Round 2: Pricing', note: 'Check the new prices.' } })`
-    );
-    const row = page.locator('.client-review-editions > ul > li.is-latest');
-    await row.waitFor();
-    expect(await row.locator('strong').innerText()).toBe('Round 2: Pricing');
-    expect(await row.locator('.client-review-note').innerText()).toBe('Check the new prices.');
-    expect(await round.inputValue()).toBe('');
-    expect(await note.inputValue()).toBe('');
-    expect(errors).toEqual([]);
-  });
-
-  it('deletes a captured edition only once the author confirms it (#2138)', async () => {
-    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE });
-    await page.getByRole('button', { name: 'Client review pages' }).click();
-    const rows = page.locator('.client-review-editions > ul > li');
-    await expect.poll(() => rows.count()).toBe(1);
-    const remove = rows.first().getByRole('button', { name: /^Delete edition: the edition of / });
-    const question = page.getByRole('dialog', { name: 'Delete review edition?' });
-    await remove.click();
-    await question.getByRole('button', { name: 'Cancel' }).click();
-    await expect.poll(() => question.count()).toBe(0);
-    expect(await page.evaluate(`window.__calls`)).toEqual([]);
-    expect(await rows.count()).toBe(1);
-    await remove.click();
-    await question.getByRole('button', { name: 'Delete edition' }).click();
-    await expect.poll(() => page.evaluate(`window.__calls`)).toEqual([['delete', '2026-11-20T09-00-00Z-0badc0de', 'w1']]);
-    expect(await page.locator('.client-review-hint').innerText()).toContain('Deleting the review edition…');
-    expect(await page.locator('.modal-foot > button', { hasText: 'Close' }).isDisabled()).toBe(true);
-    await page.evaluate(`window.__settle({ ok: true, message: 'Deleted the review edition.' })`);
-    await expect.poll(() => rows.count()).toBe(0);
-    await expect
-      .poll(() => page.evaluate<boolean>(`document.activeElement === document.querySelector('.client-review-outcome')`))
-      .toBe(true);
-    expect(await page.locator('.client-review-outcome').innerText()).toBe('Deleted the review edition.');
-    expect(errors).toEqual([]);
-  });
-
-  it('takes back the delete question when the project changes under it (#2138)', async () => {
-    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE });
-    await page.getByRole('button', { name: 'Client review pages' }).click();
-    await page.getByRole('button', { name: /^Delete edition: the edition of / }).click();
-    const question = page.getByRole('dialog', { name: 'Delete review edition?' });
-    await question.waitFor();
-    await page.evaluate(`window.__setOpening('w2')`);
-    await expect.poll(() => question.count()).toBe(0);
-    expect(await page.evaluate(`window.__calls`)).toEqual([]);
-    expect(errors).toEqual([]);
-  });
-
-  it('offers a draft to capture only when ticked, labelled a draft, while the website export still waits on links to it (#1848)', async () => {
-    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE, state: draftLinked });
-    await page.getByRole('button', { name: 'Client review pages' }).click();
-    const rows = page.locator('.client-review-editions > ul > li');
-    await expect.poll(() => rows.count()).toBe(1);
-    const draft = page.locator('.client-review-pages li', { hasText: '/bridge-plan/' });
-    expect(await draft.locator('.badge').innerText()).toBe('Draft');
-    expect(await draft.getByRole('checkbox', { name: /^Internal bridge plan.*Draft/ }).isChecked()).toBe(false);
-    // Home and the post link to the draft: a review without it waits, as the website export does.
-    const capture = page.locator('.client-review-actions button');
-    expect(await capture.getAttribute('aria-disabled')).toBe('true');
-    expect(await page.locator('.client-review-hint').innerText()).toBe(
-      'The website links to Internal bridge plan, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.'
-    );
-    await capture.click({ force: true });
-    expect(await page.evaluate(`window.__calls`)).toEqual([]);
-    // Ticked, the review shows it; the website export still waits on the links.
-    await draft.getByRole('checkbox').check();
-    expect(await capture.getAttribute('aria-disabled')).toBeNull();
-    expect(await page.locator('.export-card:not(.secondary)').getAttribute('aria-disabled')).toBe('true');
-    await capture.click();
-    await expect
-      .poll(() => page.evaluate(`window.__calls.at(-1)`))
-      .toEqual(['capture', { routes: ['/', '/bridge-plan/'], widths: DEFAULT_WIDTHS, id: expect.any(String), drafts: ['pg_plan'] }]);
-    await page.evaluate(
-      `window.__settle({ ok: true, path: '/p', message: 'Captured 4 pictures.', edition: { ...window.__edition('2026-11-27T10-00-00Z-1badc0de', new Date().toISOString()), routes: [{ route: '/', title: 'Home' }, { route: '/bridge-plan/', title: 'Internal bridge plan', draft: true }], captures: ['/', '/bridge-plan/'].flatMap((route, i) => [1440, 390].map((width) => ({ route, width, status: 'captured', file: 'images/00' + (i + 1) + '-' + width + '.png', height: 900, sha256: 'a' }))) } })`
-    );
-    await expect.poll(() => rows.count()).toBe(2);
-    expect(await rows.first().innerText()).toContain('2 pages (1 draft), 4 pictures');
-    expect(errors).toEqual([]);
-  });
-
-  it('offers a draft entry that is linked to, and captures it once ticked (#2327)', async () => {
-    const state = applyOperations(draftLinked, [
-      { type: 'page.update', pageId: 'pg_plan', draft: false },
-      {
-        type: 'entry.create',
-        collectionId: 'posts',
-        entryId: 'en_next',
-        title: 'Summer closures',
-        publishedAt: '2026-12-01',
-        body: ['Soon.']
-      },
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_notes', body: ['Read [the closures](/blog/summer-closures/) first.'] }
-    ]).state;
-    state.site.baseUrl = 'https://studio.example';
-    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE, state });
-    await page.getByRole('button', { name: 'Client review pages' }).click();
-    await expect.poll(() => page.locator('.client-review-editions > ul > li').count()).toBe(1);
-    const draft = page.locator('.client-review-pages li', { hasText: '/blog/summer-closures/' });
-    expect(await draft.locator('.badge').innerText()).toBe('Draft');
-    expect(await draft.getByRole('checkbox').isChecked()).toBe(false);
-    const capture = page.locator('.client-review-actions button');
-    expect(await capture.getAttribute('aria-disabled')).toBe('true');
-    expect(await page.locator('.client-review-hint').innerText()).toBe(
-      'The website links to Summer closures, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.'
-    );
-    await draft.getByRole('checkbox').check();
-    expect(await capture.getAttribute('aria-disabled')).toBeNull();
-    await capture.click();
-    await expect
-      .poll(() => page.evaluate(`window.__calls.at(-1)`))
-      .toEqual([
-        'capture',
-        { routes: ['/', '/blog/summer-closures/'], widths: DEFAULT_WIDTHS, id: expect.any(String), draftEntries: ['en_next'] }
-      ]);
-    expect(errors).toEqual([]);
-  });
-
-  it('captures nothing when a chosen draft entry is published while its edits are being saved (#2327)', async () => {
-    const drafted = applyOperations(draftLinked, [
-      { type: 'page.update', pageId: 'pg_plan', draft: false },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_next', title: 'Summer closures', publishedAt: '2026-12-01' }
-    ]).state;
-    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE, state: drafted });
-    await page.getByRole('button', { name: 'Client review pages' }).click();
-    await expect.poll(() => page.locator('.client-review-editions > ul > li').count()).toBe(1);
-    await page.locator('.client-review-pages li', { hasText: '/blog/summer-closures/' }).getByRole('checkbox').check();
-    const release = await page.evaluateHandle('window.__holdEdits()');
-    await page.getByRole('button', { name: 'Capture 2 pages' }).click();
-    const published = applyOperations(drafted, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_next', draft: false }]).state;
-    await page.evaluate(`window.__setProject(${JSON.stringify(published).replace(/</g, '\\u003c')})`);
-    await release.evaluate((f: () => void) => f());
-    await expect
-      .poll(() => page.locator('.client-review-outcome').innerText())
-      .toContain('The pages to capture changed. Check them, then capture again.');
-    expect(await page.evaluate(`window.__calls.filter((c) => c[0] === 'capture').length`)).toBe(0);
-    expect(errors).toEqual([]);
-  });
-
-  it('says how far a capture has got and stops it, keeping the editions captured before (#1413)', async () => {
-    await open(1100, 900, { bridge: REVIEW_BRIDGE });
-    await page.getByRole('button', { name: 'Client review pages' }).click();
-    const rows = page.locator('.client-review-editions > ul > li');
-    await expect.poll(() => rows.count()).toBe(1);
-    await page.locator('.client-review-pages label', { hasText: '/about/' }).getByRole('checkbox').check();
-    await page.getByRole('button', { name: 'Capture 2 pages' }).click();
-    await expect.poll(() => page.evaluate(`window.__calls.at(-1)?.[0]`)).toBe('capture');
-    expect(await page.evaluate(`window.__calls.at(-1)[1].routes`)).toEqual(['/', '/about/']);
-    const id = await page.evaluate<string>(`window.__calls.at(-1)[1].id`);
-    expect(id).toMatch(/\S/);
-    const emit = (p: object) => page.evaluate(`window.__emit('review:progress', ${JSON.stringify({ id, ...p })})`);
-    const hint = page.locator('.client-review-hint');
-    // The build first, then each picture as it is taken, with the work done so far.
-    await expect.poll(() => hint.innerText()).toBe('Building the pages for this review…');
-    await emit({ phase: 'build' });
-    expect(await hint.innerText()).toBe('Building the pages for this review…');
-    await emit({ phase: 'capture', done: 0, total: 4, route: '/', title: 'Home', label: 'Desktop' });
-    await expect.poll(() => hint.innerText()).toBe('Picturing Home at Desktop, 0 of 4 done');
-    await emit({ phase: 'capture', done: 2, total: 4, route: '/about/', title: 'About', label: 'Desktop' });
-    await expect.poll(() => hint.innerText()).toBe('Picturing About at Desktop, 2 of 4 done');
-    // Another capture's word, arriving late, is not this one's.
-    await page.evaluate(`window.__emit('review:progress', { id: 'earlier', phase: 'saving', done: 4, total: 4 })`);
-    expect(await hint.innerText()).toBe('Picturing About at Desktop, 2 of 4 done');
-    // The dialog stays put while it works, but the capture can be stopped.
-    expect(await page.locator('.modal-foot > button', { hasText: 'Close' }).isDisabled()).toBe(true);
-    const stop = page.getByRole('button', { name: 'Stop capture' });
-    await stop.click();
-    await expect.poll(() => page.evaluate(`window.__calls.at(-1)`)).toEqual(['stop', id]);
-    await expect.poll(() => hint.innerText()).toBe('Stopping the capture…');
-    expect(await stop.getAttribute('aria-disabled')).toBe('true');
-    // Asked once, however often it is pressed.
-    await stop.click({ force: true });
-    expect(await page.evaluate(`window.__calls.filter((c) => c[0] === 'stop').length`)).toBe(1);
-    await page.evaluate(
-      `window.__settle({ ok: false, stopped: true, message: 'The capture was stopped. No edition was kept; the editions captured before are unchanged.' })`
-    );
-    // Said as news, not as a failure; nothing partial listed, the earlier edition still there and the dialog free.
-    const outcome = page.locator('.client-review-outcome');
-    await expect.poll(() => outcome.innerText()).toContain('The capture was stopped.');
-    expect(await outcome.getAttribute('role')).toBe('status');
-    expect(await outcome.getAttribute('class')).not.toContain('danger');
-    await expect
-      .poll(() => page.evaluate<boolean>(`document.activeElement === document.querySelector('.client-review-outcome')`))
-      .toBe(true);
-    expect(await page.getByRole('button', { name: 'Stop capture' }).count()).toBe(0);
-    expect(await rows.count()).toBe(1);
-    // Named by when it was made and what it holds, and by the reference a client quotes (#5827).
-    expect(await rows.first().locator('time').first().getAttribute('datetime')).toBe('2026-11-20T09:00:00.000Z');
-    expect(await rows.first().innerText()).toContain('Reference 2026-11-20T09-00-00Z-0badc0de');
-    expect(
-      await rows
-        .first()
-        .getByRole('button', { name: /^Save as one file: .*reference 2026-11-20T09-00-00Z-0badc0de$/ })
-        .count()
-    ).toBe(1);
-    expect(await page.locator('.modal-foot > button', { hasText: 'Close' }).isDisabled()).toBe(false);
-    // A late word from the capture that ended changes nothing, then or in the capture after it.
-    await emit({ phase: 'capture', done: 3, total: 4, route: '/about/', title: 'About', label: 'Phone' });
-    expect(await hint.innerText()).toBe('');
-    await page.getByRole('button', { name: 'Capture 2 pages' }).click();
-    await expect.poll(() => hint.innerText()).toBe('Building the pages for this review…');
-    await emit({ phase: 'saving', done: 4, total: 4 });
-    expect(await hint.innerText()).toBe('Building the pages for this review…');
-    await expect.poll(() => page.evaluate(`window.__calls.filter((c) => c[0] === 'capture').length`)).toBe(2);
-    const second = await page.evaluate<string>(`window.__calls.at(-1)[1].id`);
-    expect(second).not.toBe(id);
-    await page.evaluate(`window.__emit('review:progress', ${JSON.stringify({ id: second, phase: 'build' })})`);
-    // The build itself is stopped (#1891), so the capture says it is stopping, not that it waits for the build.
-    await page.getByRole('button', { name: 'Stop capture' }).click();
-    await expect.poll(() => hint.innerText()).toBe('Stopping the capture…');
+      .poll(() => page.evaluate(`window.__modal && { kind: window.__modal.kind, opening: window.__modal.opening }`))
+      .toEqual({ kind: 'client-review', opening: 'w1' });
   });
 
   it('says each stage of a website export and calls it off with Escape or Cancel export, back on the options as they were (#1891)', async () => {
@@ -3987,22 +3535,6 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       { name: 'Jane Citizen', email: 'jane@example.com' }
     ]);
     expect(await again.getByRole('button', { name: 'Push to branch', exact: true }).getAttribute('aria-disabled')).toBeNull();
-  });
-
-  it('captures the pages chosen, not only the home page, and drops a page that is no longer published (#1134)', async () => {
-    await open(1100, 900, { bridge: REVIEW_BRIDGE });
-    await page.getByRole('button', { name: 'Client review pages' }).click();
-    const about = page.locator('.client-review-pages label', { hasText: '/about/' }).getByRole('checkbox');
-    await about.check();
-    await page.getByRole('button', { name: 'Capture 2 pages' }).click();
-    await expect
-      .poll(() => page.evaluate(`window.__calls.at(-1)`))
-      .toEqual(['capture', { routes: ['/', '/about/'], widths: DEFAULT_WIDTHS, id: expect.any(String) }]);
-    // The section stays open while it works.
-    await page.getByRole('button', { name: 'Client review pages' }).click({ force: true });
-    expect(await page.getByRole('button', { name: 'Client review pages' }).getAttribute('aria-expanded')).toBe('true');
-    await page.evaluate(`window.__settle({ ok: false, message: 'The website no longer has a page at /about/ to capture.' })`);
-    await expect.poll(() => page.locator('.client-review-outcome[role="alert"]').innerText()).toContain('no longer has a page at /about/');
   });
 });
 
@@ -7692,42 +7224,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     });
   });
 
-  it('opens on Export files when asked for Client review pages, or for the files', async () => {
-    await open({ ask: { kind: 'export', section: 'review' } });
-    expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
-    expect(await page.getByRole('button', { name: 'Client review pages' }).getAttribute('aria-expanded')).toBe('true');
-    await page.context().close();
+  it('opens on Export files when asked for the files', async () => {
     await open({ ask: { kind: 'export', tab: 'files' } });
     expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
-  });
-
-  it('brings Client review pages’ first contents into view when it opens, asked for or toggled (#4210)', async () => {
-    const inView = () =>
-      page.evaluate(`(() => {
-        const legendEl = document.querySelector('.client-review-pages legend');
-        const introEl = document.querySelector('.client-review-intro');
-        if (!legendEl || !introEl) return false;
-        let box = introEl.parentElement;
-        while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-        const view = box ? box.getBoundingClientRect() : { top: 0, bottom: innerHeight };
-        const legend = legendEl.getBoundingClientRect();
-        const intro = introEl.getBoundingClientRect();
-        return intro.top >= view.top && legend.bottom <= Math.min(view.bottom, innerHeight);
-      })()`);
-    for (const height of [640, 540]) {
-      await open({ ask: { kind: 'export', section: 'review' }, height });
-      await expect.poll(inView).toBe(true);
-      expect(await page.evaluate('document.activeElement?.classList.contains("client-review-toggle")')).toBe(true);
-      await page.context().close();
-      // Unfolded by its toggle, from the end of the dialog.
-      await open({ ask: { kind: 'export', tab: 'files' }, height });
-      const toggle = page.getByRole('button', { name: 'Client review pages' });
-      await toggle.scrollIntoViewIfNeeded();
-      await toggle.click();
-      await expect.poll(inView).toBe(true);
-      expect(await page.evaluate('document.activeElement?.classList.contains("client-review-toggle")')).toBe(true);
-      await page.context().close();
-    }
   });
 
   it('never publishes to a target chosen for a full site, and says why', async () => {
