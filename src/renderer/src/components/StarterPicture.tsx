@@ -8,14 +8,14 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { findTheme, getTheme } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
-import { kitSheetPages, sheetPreviewFile, type SheetSection } from '@catalogue/kit-sheets';
+import { isSketch, kitSheetPages, sheetPreviewFile, type SheetPart, type SheetSection, type SketchMark } from '@catalogue/kit-sheets';
 import type { KitCoverPage } from '@catalogue/kit-covers';
 import { siteLookVars } from '@catalogue/site-look';
-import { usePackPreview, usePreviewExtent } from './PackPreview';
+import { usePackPreviewState, usePreviewExtent } from './PackPreview';
 import { hasCovers, installedVariation, KitCoverCard } from './KitCoverPreview';
 import './StarterPicture.css';
 
-type PageSketch = { name: string; sections: Array<SheetSection & { whole?: boolean }> };
+type PageSketch = { name: string; sections: SheetPart[] };
 
 /** A starter's pages on this theme: a kit's pages and sections, or the showcase's kinds of component (catalogue/showcase.ts). */
 function starterPages(starter: StarterId, themeId: string): PageSketch[] {
@@ -45,6 +45,33 @@ function siteLook(themeId: string, variationId?: string): CSSProperties {
   return siteLookVars(theme.tokens, variationId ? theme.styleVariations?.find((v) => v.id === variationId) : undefined) as CSSProperties;
 }
 
+/** What a section is drawn as when there is nothing to draw it from: some content, never a gap or an empty page. */
+const UNPICTURED: SketchMark[] = [{ kind: 'heading' }, { kind: 'text' }];
+
+/**
+ * A section drawn as what it holds (#5895): its headings in the site's own face, and shapes in the site's colours for
+ * its text, pictures and the rest. Nothing is fetched for it, so no sheet waits for one.
+ */
+function SectionSketch({ marks, fill = (t) => t }: { marks: readonly SketchMark[]; fill?: (text: string) => string }) {
+  return (
+    <div className="sheet-sketch">
+      {(marks.length ? marks : UNPICTURED).map((m, i) =>
+        m.kind === 'heading' && m.text ? (
+          <b key={i}>{fill(m.text)}</b>
+        ) : m.kind === 'cards' ? (
+          <span key={i} className="mark cards">
+            {[0, 1, 2].map((c) => (
+              <span key={c} className={m.picture ? 'pictured' : undefined} />
+            ))}
+          </span>
+        ) : (
+          <span key={i} className={`mark ${m.kind}`} />
+        )
+      )}
+    </div>
+  );
+}
+
 /**
  * One section's thumbnail, cropped to where its content ends, as the Insert panel shows it: in the style variation the
  * sheet is drawn in when the theme drew the section in it (#4053), so the page and its sections share one look.
@@ -53,21 +80,19 @@ function SectionShot({
   themeId,
   section,
   variation,
-  whole,
   onReady
 }: {
   themeId: string;
   section: SheetSection;
   variation?: string;
-  whole?: boolean;
   onReady: (ready: boolean) => void;
 }) {
   const file = sheetPreviewFile(getTheme(themeId).previews?.[section.componentId], section, variation);
-  const url = usePackPreview(file ? themeId : undefined, file);
+  const preview = usePackPreviewState(themeId, file);
+  const url = preview.state === 'ready' ? preview.url : null;
   // Cropped where its content ends, unless that content is drawn too close to the page colour to be told from it.
-  const measured = usePreviewExtent(file && !whole ? themeId : undefined, file, url);
-  const extent = whole ? 1 : measured;
-  const ready = !file || !!url;
+  const extent = usePreviewExtent(file ? themeId : undefined, file, url);
+  const ready = preview.state !== 'loading';
   useEffect(() => onReady(ready), [ready, onReady]);
   // A thumbnail taken away while it loads (the sheets of another theme, another kit's pages) is no longer waited for.
   const report = useRef(onReady);
@@ -81,7 +106,8 @@ function SectionShot({
   useEffect(() => {
     if (url) setHeld({ url, extent });
   }, [url, extent]);
-  const shown = url ? { url, extent } : file ? held : null;
+  if (preview.state === 'missing') return <SectionSketch marks={UNPICTURED} />;
+  const shown = url ? { url, extent } : held;
   if (!shown || shown.extent <= 0) return null;
   return (
     <div className="sheet-shot" style={{ aspectRatio: `320 / ${Math.max(24, Math.round(200 * shown.extent))}` }}>
@@ -127,16 +153,23 @@ function PageSheet({
       </div>
       {page.sections.length ? (
         <div className="sheet-page">
-          {page.sections.map((s, i) => (
-            <SectionShot
-              key={`${i}:${s.componentId}`}
-              themeId={themeId}
-              section={s}
-              variation={variation}
-              whole={s.whole}
-              onReady={(r) => onReady(`${at}:${i}:${s.componentId}`, r)}
-            />
-          ))}
+          {page.sections.map((s, i) =>
+            isSketch(s) ? (
+              <SectionSketch
+                key={`${i}:sketch`}
+                marks={s.marks}
+                fill={(t) => t.replaceAll('{siteName}', () => siteName).replaceAll('{pageTitle}', () => page.name)}
+              />
+            ) : (
+              <SectionShot
+                key={`${i}:${s.componentId}`}
+                themeId={themeId}
+                section={s}
+                variation={variation}
+                onReady={(r) => onReady(`${at}:${i}:${s.componentId}`, r)}
+              />
+            )
+          )}
         </div>
       ) : (
         <>
@@ -156,7 +189,7 @@ function PageSheet({
 
 /**
  * What a starter makes, drawn as its pages in the site's own colours: Home as a tall sheet built from the theme's
- * real section thumbnails in the order the starter builds it, and each other page beside it, showing its top. A
+ * real section thumbnails in the order the starter builds it (a section of basic elements sketched, SectionSketch), and each other page beside it, showing its top. A
  * blank site is its one empty page, at the same scale. `homeOnly`: a kit on a card, where the picture is the card's
  * own (tokens.css), is its Home alone, edge to edge from the top, as a cover would show it; its header still lists
  * every page.
@@ -179,7 +212,7 @@ function StarterArt({
   const single = homeOnly && starter !== 'blank' && starter !== 'showcase';
   // Only the pages drawn are waited for.
   const pages = single ? all.slice(0, 1) : all;
-  const keys = () => pages.flatMap((p, at) => p.sections.map((s, i) => `${at}:${i}:${s.componentId}`));
+  const keys = () => pages.flatMap((p, at) => p.sections.flatMap((s, i) => (isSketch(s) ? [] : [`${at}:${i}:${s.componentId}`])));
   const [waiting, setWaiting] = useState<Set<string>>(() => new Set(keys()));
   const onReady = useRef((key: string, ready: boolean) =>
     setWaiting((w) => {

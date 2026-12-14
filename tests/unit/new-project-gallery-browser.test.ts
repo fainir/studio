@@ -15,7 +15,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getTheme, releasesKeyOf, type ThemePack } from '@catalogue/index';
 import { catalogueEntries, type ThemeCatalogueEntry, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
-import type { SiteType } from '@catalogue/content';
+import type { PackTree, SiteType } from '@catalogue/content';
 import type { CatalogueIndex } from '@catalogue/catalogue-index';
 import { PACK_FORMAT } from '@catalogue/pack';
 import { SCHEMA_VERSION } from '@shared/types';
@@ -987,6 +987,39 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await card(kit.name).locator('.starter-art').count()).toBe(1);
     expect(await card(kit.name).locator('.kit-cover-card, .kit-cover').count()).toBe(0);
     expect((await calls('app.packPreview')).filter((c) => String(c[2]).startsWith('covers/'))).toEqual([]);
+  });
+
+  it('draws a kit whose Home is built from basic elements as what it holds, never as the empty page (#5895)', async () => {
+    const kit = coverless.siteKits![0];
+    const home = {
+      rootIds: ['story', 'banner'],
+      nodes: {
+        story: { id: 'story', kind: 'element', tag: 'section', children: ['title', 'photo'] },
+        title: { id: 'title', kind: 'text', tag: 'h1', text: 'Notes on making a home work' },
+        photo: { id: 'photo', kind: 'image', image: {} },
+        banner: { id: 'banner', kind: 'instance', componentId: 'cta.banner', props: {} }
+      }
+    } as unknown as PackTree;
+    const pages = kit.pages.map((p) => (p.route === '/' ? { ...p, layout: undefined, tree: home } : p));
+    await open({ installed: [{ ...coverless, siteKits: [{ ...kit, pages }] }] });
+    const art = card(kit.name).locator('.starter-art');
+    await art.locator('.sheet-sketch b').waitFor();
+    expect(await art.locator('.sheet-sketch b').innerText()).toBe('Notes on making a home work');
+    expect(await art.locator('.sheet-empty').count()).toBe(0);
+    // Its heading and picture stand inside the card, at a size that shows.
+    const seen = await page.evaluate<{ inside: boolean; width: number; height: number }[]>(`(() => {
+      const art = document.querySelector('.sheet-sketch').closest('.starter-art');
+      const frame = art.getBoundingClientRect();
+      return [...art.querySelectorAll('.sheet-sketch b, .sheet-sketch .picture')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { inside: r.left >= frame.left && r.right <= frame.right && r.top < frame.bottom, width: r.width, height: r.height };
+      });
+    })()`);
+    expect(seen).toHaveLength(2);
+    for (const s of seen) {
+      expect(s.inside).toBe(true);
+      expect(Math.min(s.width, s.height)).toBeGreaterThan(8);
+    }
   });
 
   it('pictures a design with no cover in its style by a preview of that style as the site is named, never a sketched page', async () => {
