@@ -136,7 +136,15 @@ import { isDroppedAddress } from '@shared/published';
 import { isUntouchedStarterPage } from '@catalogue/starters';
 import { pageLinkUses } from '@engine/page-links';
 import { hasLocks } from '@engine/locks';
-import { isLanguageCode, pageLanguage, sameLanguage, siteLanguage, siteLanguageProblem } from '@shared/languages';
+import {
+  directionIn,
+  isLanguageCode,
+  languageDirection,
+  pageLanguage,
+  sameLanguage,
+  siteLanguage,
+  siteLanguageProblem
+} from '@shared/languages';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import { clipAtWord } from '@shared/clip-text';
 import type { PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
@@ -786,11 +794,11 @@ function addsRegion(a: string, b: string): boolean {
 
 /**
  * The language a new page takes from the web page it was, which declares `declared` (#5980): its own when that is not the
- * one it would be in here, and none when it would be anyway. The website's usual language (`usual`, its front page's)
- * is this site's too when they differ only by a region one of them leaves unsaid: an `en-GB` website in an `en` site is
- * in one language, never two that search and the language switcher would tell apart. A page already here that it goes into (`into`) keeps its
- * language while it has one of its own, translations, or sections that stay (`keeps`), and `notes` says so, as they do
- * of a declaration that is no language code.
+ * one it would be in here, and none when it would be anyway. The source's usual language (`usual`: a website's front
+ * page's, or a single page's own) is this site's too when they differ only by a region one of them leaves unsaid and run
+ * the same way: an `en-GB` website in an `en` site is in one language, never two that search and the language switcher
+ * would tell apart. A page already here that it goes into (`into`) keeps its language while it has one of its own,
+ * translations, or sections that stay (`keeps`), and `notes` says so, as they do of a declaration a page can't take.
  */
 function plannedLanguage(
   state: ProjectState,
@@ -806,7 +814,9 @@ function plannedLanguage(
     return undefined;
   }
   const now = into ? pageLanguage(state.site, into) : siteLanguage(state.site);
-  if (sameLanguage(declared, now) || (sameLanguage(declared, usual ?? declared) && addsRegion(declared, now))) return undefined;
+  const siteToo =
+    !!usual && sameLanguage(declared, usual) && addsRegion(declared, now) && languageDirection(declared) === directionIn(state.site, now);
+  if (sameLanguage(declared, now) || siteToo) return undefined;
   if (into && (keeps || into.language || into.translationGroup)) {
     notes.push(`It gives its language as “${declared}”, but the page it goes into stays in “${now}”. Check Language in Page settings.`);
     return undefined;
@@ -2151,7 +2161,7 @@ export function planPostImport(
     if (at) pageClaims.set(lower(at), (pageClaims.get(lower(at)) ?? 0) + 1);
   }
   const pageRedirects = new Set<string>();
-  const usualLanguage = sourcePages.find((p) => p.frontPage)?.language;
+  const frontLanguage = sourcePages.find((p) => p.frontPage)?.language;
   const pages: PlannedPage[] = sourcePages.map((p, i) => {
     const pageId = pageIds.get(p.key)!;
     const pr = pageRoute.get(p.key)!;
@@ -2205,7 +2215,8 @@ export function planPostImport(
     const frontPage = at === '/' && !!p.frontPage;
     const starter = replacing.get(p.key);
     const into = p === intoHome ? homePage : starter;
-    const language = plannedLanguage(state, p.language, usualLanguage, into, p === intoHome && homeKept > 0, notes);
+    const usual = source.kind === 'web-page' ? p.language : frontLanguage;
+    const language = plannedLanguage(state, p.language, usual, into, p === intoHome && homeKept > 0, notes);
     if (starter)
       notes.push(
         `It takes the place of the starter’s page “${clipAtWord(starter.title, 200).text}” at ${starter.route}, whose sections it replaces. Every link to that page leads here.`

@@ -1584,6 +1584,20 @@ describe('the language a page declares (#5980)', () => {
     ).toEqual(['ar', 'en-US', 'es']);
   });
 
+  it('keeps a regional language the website doesn’t show to be its usual one, or that runs another way', async () => {
+    const punjabi = applyOperations(createStarterState('blank', 'Pottery', false), [{ type: 'site.update', language: 'pa' }]).state;
+    for (const home of ['<html>', '<html lang="pa-PK">']) {
+      const root = school(home);
+      write(root, 'lahore.html', page('<html lang="pa-PK">', 'Lahore'));
+      const lahore = (await planned(root, punjabi)).pages.find((p) => p.from === 'lahore.html')!;
+      expect(lahore.language, home).toBe('pa-PK');
+    }
+    // With no language on its front page, a website has none that is usual: each page keeps what it says.
+    const state = createStarterState('blank', 'Pottery', false);
+    const untagged = await planned(school('<html>'), state);
+    expect(untagged.pages.find((p) => p.from === 'british.html')!.language).toBe('en-gb');
+  });
+
   it('leaves the language Home has while it keeps its sections or translations, and says so', async () => {
     const root = school('<html lang="es">');
     const kept = createStarterState('business', 'Pottery', false);
