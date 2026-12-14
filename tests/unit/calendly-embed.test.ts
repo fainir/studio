@@ -149,7 +149,9 @@ describe('Calendly in both embed readers', () => {
     expect(site.embedFrameAddress({ src: `${LINK}?hide_gdpr_banner=1`, host: 'calendly.com' }, 'localhost:4173')).toBe(
       `${LINK}?hide_gdpr_banner=1&embed_domain=localhost%3A4173&embed_type=Inline`
     );
-    expect(site.embedFrameAddress({ src: 'https://media.example/harbour', host: 'media.example' }, 'harbour.example')).toBe('https://media.example/harbour');
+    expect(site.embedFrameAddress({ src: 'https://media.example/harbour', host: 'media.example' }, 'harbour.example')).toBe(
+      'https://media.example/harbour'
+    );
     const frame = embedFrameSvelte(false);
     expect(() => compile(frame, { generate: 'client', filename: EMBED_FRAME_FILE })).not.toThrow();
     expect(frame).toContain('src={address}');

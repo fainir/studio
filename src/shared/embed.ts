@@ -753,7 +753,7 @@ function jsString(quoted: string): string | null {
  */
 function calcomCalls(code: string): Array<{ ns: string | null; args: CalcomValue[] }> | null {
   const tokens: Array<[kind: 's' | 'id' | 'n' | 'p', text: string]> = [];
-  for (let at = 0; code.slice(at).trim(); ) {
+  for (let at = 0; code.slice(at).trim();) {
     CALCOM_TOKEN.lastIndex = at;
     const m = CALCOM_TOKEN.exec(code);
     if (!m) return null;
@@ -780,7 +780,8 @@ function calcomCalls(code: string): Array<{ ns: string | null; args: CalcomValue
     const [kind, text] = tokens[i];
     if (kind === 's') return (i++, { v: text });
     if (kind === 'n') return (i++, { v: Number(text) });
-    if (kind === 'id') return text === 'true' || text === 'false' || text === 'null' ? (i++, { v: text === 'null' ? null : text === 'true' }) : null;
+    if (kind === 'id')
+      return text === 'true' || text === 'false' || text === 'null' ? (i++, { v: text === 'null' ? null : text === 'true' }) : null;
     if (take('p', '[') !== null) {
       const items: CalcomValue[] = [];
       return list(']', () => {

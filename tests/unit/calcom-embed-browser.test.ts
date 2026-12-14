@@ -77,7 +77,9 @@ async function bundle(): Promise<string> {
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'client', runes: true, css: 'injected' }).js.code : source;
+          const code = path.endsWith('.svelte')
+            ? compile(source, { filename: path, generate: 'client', runes: true, css: 'injected' }).js.code
+            : source;
           return { code, moduleType: 'js' };
         }
       }
@@ -127,15 +129,14 @@ describe.skipIf(!browserInstalled)('a Cal.com booking embed in a browser (#5782)
   const shown = (frame: Frame) => frame.evaluate(() => document.body.style.visibility);
 
   it('frames the booking page as Cal.com’s embed does, and answers it once with the settings it takes', async () => {
-    const { page } = await open([{ url: `${LINK}?theme=dark&layout=week_view&hideEventTypeDetails=true`, title: 'Book', clickToLoad: false }]);
+    const { page } = await open([
+      { url: `${LINK}?theme=dark&layout=week_view&hideEventTypeDetails=true`, title: 'Book', clickToLoad: false }
+    ]);
     try {
       await expect.poll(() => calcom(page).length).toBe(1);
       const [frame] = calcom(page);
       await expect.poll(() => shown(frame)).toBe('visible');
-      expect(await got(frame)).toEqual([
-        'parentKnowsIframeReady',
-        'ui {"theme":"dark","layout":"week_view","hideEventTypeDetails":true}'
-      ]);
+      expect(await got(frame)).toEqual(['parentKnowsIframeReady', 'ui {"theme":"dark","layout":"week_view","hideEventTypeDetails":true}']);
       const iframe = page.locator('iframe');
       expect(await iframe.getAttribute('src')).toBe(
         `${LINK}/embed?embed=so-embed&theme=dark&layout=week_view&hideEventTypeDetails=true&embedType=inline`
@@ -184,9 +185,13 @@ describe.skipIf(!browserInstalled)('a Cal.com booking embed in a browser (#5782)
       await expect.poll(() => got(calcom(page)[0]).catch(() => null)).toEqual(['parentKnowsIframeReady']);
       const before = await page.locator('iframe').elementHandle();
       await page.evaluate(`window.setProps(0, { url: '${LINK}?hideEventTypeDetails=true' })`);
-      await expect.poll(() => page.locator('iframe').getAttribute('src')).toBe(`${LINK}/embed?embed=so-embed&hideEventTypeDetails=true&embedType=inline`);
+      await expect
+        .poll(() => page.locator('iframe').getAttribute('src'))
+        .toBe(`${LINK}/embed?embed=so-embed&hideEventTypeDetails=true&embedType=inline`);
       expect(await before!.evaluate((el) => el.isConnected)).toBe(false);
-      await expect.poll(() => got(calcom(page)[0]).catch(() => null)).toEqual(['parentKnowsIframeReady', 'ui {"hideEventTypeDetails":true}']);
+      await expect
+        .poll(() => got(calcom(page)[0]).catch(() => null))
+        .toEqual(['parentKnowsIframeReady', 'ui {"hideEventTypeDetails":true}']);
       expect(await page.locator('iframe').count()).toBe(1);
     } finally {
       await page.close();

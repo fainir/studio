@@ -687,7 +687,9 @@ describe('what the inspector says at a map’s and an embed’s fields', () => {
   });
 
   it('says why a paste can’t be shown, where content loads from, and asks for a title', () => {
-    expect(embedFieldNotes({ url: 'http://media.example/x' }).url?.error).toMatch(/secure connection.*Visitors see nothing here until then/);
+    expect(embedFieldNotes({ url: 'http://media.example/x' }).url?.error).toMatch(
+      /secure connection.*Visitors see nothing here until then/
+    );
     expect(checkEmbedUrl('<iframe srcdoc="x"></iframe>')).toMatchObject({
       status: 'unsupported',
       message: expect.stringMatching(/Paste the address of the content instead/)
