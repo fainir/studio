@@ -1,7 +1,7 @@
 /** Redirect operations (`redirect.*`). */
 import type { Collection, ProjectState, SiteRedirect } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { normalizeOldAddress } from '@shared/routes';
+import { addressKey, normalizeOldAddress } from '@shared/routes';
 import { publicUrl } from '@shared/public-url';
 import { siteEntries, findEntry, isEntryPath, collectionRouteOwner, archiveFolders, archiveRouteOwner } from '@shared/collections';
 import {
@@ -61,8 +61,8 @@ function typedSitePath(input: string, what: string, details?: typeof AT_OLD_ADDR
 /** The old address the author typed for a redirect, spelled as its visitors ask for it (see normalizeOldAddress). */
 const typedOldPath = (input: string): string => normalizeOldAddress(typedSitePath(input, 'The old address', AT_OLD_ADDRESS));
 
-/** What a refusal adds when the address is taken only in other capitals than those typed (`from`). */
-const inOtherCapitals = (from: string, taken: string): string =>
+/** What a refusal adds when the address is taken only in another spelling than the one typed (`from`): capitals, or accents typed apart. */
+const inOtherSpelling = (from: string, taken: string): string =>
   from === taken ? '' : ` Some hosts read ${from} and ${taken} as one address, so the website can’t keep both.`;
 
 /** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry or address. */
@@ -113,7 +113,7 @@ function redirectTarget(
   const to = route + query + hash;
   const err = destinationProblem(state.site.redirects, to, from);
   if (err) fail(`${to}: ${err}`);
-  if (route.toLowerCase() === from.toLowerCase() || oldAddressNamed(path) === from)
+  if (addressKey(route) === addressKey(from) || oldAddressNamed(path) === from)
     fail(`${from} cannot send visitors to itself. Choose another address.`);
   return { to };
 }
@@ -149,7 +149,7 @@ function mayLoop(state: ProjectState, from: string): boolean {
     return found;
   };
   const seen = new Set<string>();
-  for (let key = from.toLowerCase(); ;) {
+  for (let key = addressKey(from); ;) {
     if (seen.has(key)) return true;
     seen.add(key);
     const r = at(key);
@@ -165,7 +165,7 @@ function mayLoop(state: ProjectState, from: string): boolean {
  */
 function refuseRedirectLoop(state: ProjectState, from: string) {
   if (!mayLoop(state, from)) return;
-  const problem = resolveRedirects(state, 'website').problems.find((p) => p.from.toLowerCase() === from.toLowerCase());
+  const problem = resolveRedirects(state, 'website').problems.find((p) => addressKey(p.from) === addressKey(from));
   if (problem?.kind === 'loop')
     fail(
       `Sending ${from} there would make a loop of old addresses (${loopText(problem.cycle, from)}) that never arrives anywhere. Choose another address.`
@@ -184,7 +184,7 @@ function authorAliasLoop(state: ProjectState, from: string): boolean {
   // Only a chain that comes back to an address it has been through, past such an old address.
   const seen = new Set<string>();
   let alias = false;
-  for (let key = from.toLowerCase(); ;) {
+  for (let key = addressKey(from); ;) {
     if (seen.has(key)) return alias;
     seen.add(key);
     const i = redirectIndex(state, key);
@@ -236,8 +236,8 @@ function vacantArchiveAddress(
   // Only a term's archive address: the index's later pages and an author's are the archive's alone.
   const c = state.collections[collectionId];
   if (typeof c.settings.route !== 'string' || !isTermArchiveAddress(c.settings.route, from, archiveFolders(c.settings))) return undefined;
-  const key = from.toLowerCase();
-  if (archivePages(state).some((p) => p.route.toLowerCase() === key)) return undefined;
+  const key = addressKey(from);
+  if (archivePages(state).some((p) => addressKey(p.route) === key)) return undefined;
   if (termArchiveAwaiter(state)(collectionId, key, from) || authorArchiveAwaiter(state)(collectionId, key)) return undefined;
   return { collectionId, label: owner.label, index: String(state.collections[collectionId].settings.route) };
 }
@@ -248,9 +248,9 @@ function vacantArchiveAddress(
  */
 function leadsToArchiveOf(state: ProjectState, collectionId: string, from: string, to: string | undefined): boolean {
   if (to === undefined || isExternalRedirect(to)) return false;
-  const key = splitRedirectTarget(to).path.toLowerCase();
+  const key = redirectTargetKey(to);
   return (
-    archivePages(state).some((p) => p.collectionId === collectionId && p.route.toLowerCase() === key) ||
+    archivePages(state).some((p) => p.collectionId === collectionId && addressKey(p.route) === key) ||
     !!termArchiveAwaiter(state)(collectionId, key, from)
   );
 }
@@ -299,10 +299,10 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   if (from === '/') fail('The Home page address cannot send visitors elsewhere.', AT_OLD_ADDRESS);
   const err = redirectSourceProblem(from);
   if (err) fail(`${from}: ${err}`, AT_OLD_ADDRESS);
-  const page = Object.values(state.pages).find((p) => p.route.toLowerCase() === from.toLowerCase());
+  const page = Object.values(state.pages).find((p) => addressKey(p.route) === addressKey(from));
   if (page)
     fail(
-      `${page.route} is the address of the page “${page.title}”.${inOtherCapitals(from, page.route)} Move the page first, or choose another address.`,
+      `${page.route} is the address of the page “${page.title}”.${inOtherSpelling(from, page.route)} Move the page first, or choose another address.`,
       AT_OLD_ADDRESS
     );
   const owner = collectionRouteOwner(state, from);
@@ -322,7 +322,7 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
       ? vacantArchiveAddress(state, owner.collectionId, from)
       : undefined;
   if (owner && !ownedAlias && !vacant)
-    fail(`${owner.route} is the address of ${owner.label}.${inOtherCapitals(from, owner.route)} Choose another address.`, AT_OLD_ADDRESS);
+    fail(`${owner.route} is the address of ${owner.label}.${inOtherSpelling(from, owner.route)} Choose another address.`, AT_OLD_ADDRESS);
   // One in the author folder leads out of it, or to the first page of an author's archive where no chain of old
   // addresses comes back round (below), so none can loop once the collection's author pages are off.
   const authorAlias = owner?.kind === 'collection' && typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null;
@@ -331,7 +331,7 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   const at = redirectIndex(state, from);
   const kept = at >= 0 ? state.site.redirects![at].from : keptPublishedAt(state, from)?.from;
   if (kept !== undefined)
-    fail(`${kept} already sends visitors on.${inOtherCapitals(from, kept)} Change where it goes instead.`, AT_OLD_ADDRESS);
+    fail(`${kept} already sends visitors on.${inOtherSpelling(from, kept)} Change where it goes instead.`, AT_OLD_ADDRESS);
   const target = redirectTarget(state, op, from);
   // No page or entry can be chosen there, so only for an address typed is it about where it goes (#5964).
   if (vacant && !leadsToArchiveOf(state, vacant.collectionId, from, target.to))

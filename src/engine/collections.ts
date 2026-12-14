@@ -92,7 +92,7 @@ import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredD
 import { checkCollectionComments } from '@shared/comments';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { AUTHOR_ID_RE, entryCreditsProblem, projectAuthors, storedCredits } from '@shared/authors';
-import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
+import { addressKey, addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock, type RichSpan } from '@shared/richtext';
 import { formerPage } from '@shared/former-pages';
 import { newId } from '@shared/ids';
@@ -2679,7 +2679,7 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
   const out: CollectionDiagnostic[] = [];
   const assets = state.assets.assets;
   const claim = (route: string, label: string, owner: CollectionDiagnostic['owner']) => {
-    const key = route.toLowerCase();
+    const key = addressKey(route);
     if (routes.has(key))
       out.push({ severity: 'error', code: 'ROUTE_DUPLICATE', message: `${routes.get(key)} and ${label} share ${route}.`, owner });
     else routes.set(key, label);

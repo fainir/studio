@@ -20,7 +20,7 @@ import {
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { isSafeCssValue } from '@shared/styles';
-import { slugify, suggestRoute, validateRoute } from '@shared/routes';
+import { addressKey, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { collectionRouteOwner, keptPublishedAddresses, findEntry, archiveRouteOwner } from '@shared/collections';
 import { type AddressOwner, keptOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { withoutAddress } from '@shared/redirects';
@@ -492,17 +492,17 @@ export function routeTaken(state: ProjectState, route: string, exceptPageId?: st
   return Object.values(state.pages).some((p) => p.id !== exceptPageId && p.route.toLowerCase() === route.toLowerCase());
 }
 
-/** Where the old address `route` is kept working, compared as case-insensitive filesystems do; -1 when it is not. */
+/** Where the old address `route` is kept working, compared as disks that fold names do (addressKey); -1 when it is not. */
 export function redirectIndex(state: ProjectState, route: string): number {
   const list: unknown = state.site.redirects;
   if (!Array.isArray(list)) return -1;
-  const key = route.toLowerCase();
+  const key = addressKey(route);
   const known = redirectKeys(list);
   return known ? (known.first.get(key) ?? -1) : list.findIndex((r) => typeof r?.from === 'string' && isAddressKey(r.from, key));
 }
 
 /**
- * Where each address's first redirect is in a list of them, by the address in lowercase, and the addresses kept more
+ * Where each address's first redirect is in a list of them, by the address's key (addressKey), and the addresses kept more
  * than once: a long import (#4551) looks each line's address up here rather than through every redirect again. Kept
  * only for a list redirect.add made (appendRedirect), and only while it is as long as it was then: a list is otherwise
  * replaced whole, spliced shorter, or given another redirect at the same address (redirect.update), never added to in
@@ -514,7 +514,7 @@ const keysByList = new WeakMap<unknown[], RedirectKeys>();
 function addKey(known: RedirectKeys, item: unknown, i: number) {
   const from = (item as { from?: unknown } | null)?.from;
   if (typeof from !== 'string') return;
-  const key = from.toLowerCase();
+  const key = addressKey(from);
   if (known.first.has(key)) known.twice.add(key);
   else known.first.set(key, i);
 }
@@ -543,13 +543,13 @@ export function appendRedirect(state: ProjectState, record: SiteRedirect) {
 }
 
 /**
- * Whether `address` is the one `key` (an address in lowercase) names, ignoring case: by length first, so a long list of
- * redirects is looked through without lowercasing each (Import redirects adds thousands at once, #4551). Lowercase only
- * ever lengthens an address (İ), so one longer than the key, or shorter with no İ, isn't it.
+ * Whether `address` is the one `key` (an addressKey) names, ignoring case and how its accents are spelled: by length
+ * first for one of plain characters, which is as long as its key, so a long list of redirects is looked through without
+ * spelling each anew (Import redirects adds thousands at once, #4551).
  */
 export function isAddressKey(address: string, key: string): boolean {
-  if (address.length > key.length || (address.length < key.length && !address.includes('\u0130'))) return false;
-  return address.toLowerCase() === key;
+  if (address.length !== key.length && /^[\x20-\x7e]*$/.test(address)) return false;
+  return addressKey(address) === key;
 }
 
 /**
@@ -565,7 +565,7 @@ function routeReserved(state: ProjectState, route: string, forPageId?: string): 
 
 /** The address an export delivered for a page that has left it, kept working at `route` (see shared/published). */
 export function keptPublishedAt(state: ProjectState, route: string): SiteRedirect | undefined {
-  const key = route.toLowerCase();
+  const key = addressKey(route);
   // Only an address an export recorded is kept (addressesLeft): one it never recorded is looked up without working out
   // every kept one, which looks through all the site's redirects (an import adds thousands, #4551).
   const recorded = (list: unknown) => !!list && typeof list === 'object' && Object.hasOwn(list, key);

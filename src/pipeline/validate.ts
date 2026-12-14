@@ -70,7 +70,7 @@ import {
   parseStyleScopeKey
 } from '@shared/types';
 import { conditionShapeValid, entryBindingProblems, plainBinding } from '@engine/entry-bindings';
-import { validateRoute } from '@shared/routes';
+import { addressKey, validateRoute } from '@shared/routes';
 import { siteMount } from '@shared/public-url';
 import {
   libraryFileAt,
@@ -563,6 +563,8 @@ export function coreValidation(state: ProjectState, cache?: ValidationCache): Co
 function siteDiagnostics(state: ProjectState): Diagnostic[] {
   const out: Diagnostic[] = [];
   const routes = new Map<string, string>();
+  // How each address in `routes` is spelled by what has it: two spellings of one address (#6120) are named apart.
+  const spelled = new Map<string, string>();
   // The addresses only a draft page holds: the first old address kept at one shares it, sending visitors on until the
   // draft is published and takes it over (#1363).
   const draftOnly = new Set<string>();
@@ -576,7 +578,7 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
     }
     const err = validateRoute(p.route);
     if (err) out.push({ severity: 'error', code: 'ROUTE_INVALID', message: `${p.title}: ${err}`, owner: { kind: 'page', id } });
-    const key = p.route.toLowerCase();
+    const key = addressKey(p.route);
     if (routes.has(key))
       out.push({
         severity: 'error',
@@ -587,6 +589,7 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
     if (!routes.has(key) && isDraftPage(state, p)) draftOnly.add(key);
     else draftOnly.delete(key);
     routes.set(key, p.title);
+    spelled.set(key, p.route);
     if (p.language !== undefined && !isLanguageCode(p.language))
       out.push({
         severity: 'warning',
@@ -676,10 +679,19 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
         site: redirectPlace(from)
       });
     if (parked) continue;
-    const key = from.toLowerCase();
+    const key = addressKey(from);
+    const other = spelled.get(key);
     if (routes.has(key) && !draftOnly.delete(key))
-      out.push({ severity: 'error', code: 'ROUTE_DUPLICATE', message: `${routes.get(key)} and the old address ${from} share ${from}.` });
+      out.push({
+        severity: 'error',
+        code: 'ROUTE_DUPLICATE',
+        message:
+          other === undefined || other === from
+            ? `${routes.get(key)} and the old address ${from} share ${from}.`
+            : `${routes.get(key)} and the old address ${from} share an address: some hosts read ${other} and ${from} as one.`
+      });
     routes.set(key, `The old address ${from}`);
+    spelled.set(key, from);
   }
   // One finding for them all, as they are left out together and come back together (#5961).
   if (outsideFolder)

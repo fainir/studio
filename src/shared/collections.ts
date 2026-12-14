@@ -5,7 +5,7 @@
  * working, so nothing here lets two of them claim the same address.
  */
 import type { Collection, CollectionKind, EntryDoc, ProjectState, SiteRedirect } from './types';
-import { isDeviceName, numberedSlug, slugify, validateRoute, validateSegment } from './routes';
+import { addressKey, isDeviceName, numberedSlug, slugify, validateRoute, validateSegment } from './routes';
 import { addressesLeft } from './published';
 import { atScheduleMoment, isScheduledEntry, scheduleClock, scheduleNow } from './generation-day';
 
@@ -483,10 +483,10 @@ export function archiveFolders(settings: { taxonomies?: unknown } | undefined): 
   return out;
 }
 
-/** Whether `route` is under one of the archive `folders` (ARCHIVE_FOLDERS unless given) of a collection at `prefix` (both compared in lowercase). */
+/** Whether `route` is under one of the archive `folders` (ARCHIVE_FOLDERS unless given) of a collection at `prefix` (both compared as addresses, addressKey). */
 export function underArchiveFolder(prefix: string, route: string, folders: readonly string[] = ARCHIVE_FOLDERS): boolean {
-  const p = prefix.toLowerCase();
-  const r = route.toLowerCase();
+  const p = addressKey(prefix);
+  const r = addressKey(route);
   return folders.some((f) => r.startsWith(`${p}${f}/`) && r.length > p.length + f.length + 1);
 }
 
@@ -501,10 +501,10 @@ export function archiveRouteOwner(state: ProjectState, route: string, exceptColl
   return undefined;
 }
 
-/** The collection or entry holding `route`, or the collection whose archive pages may use it (compared as case-insensitive file systems do), if any. */
+/** The collection or entry holding `route`, or the collection whose archive pages may use it (compared as disks that fold names do, addressKey), if any. */
 export function collectionRouteOwner(state: ProjectState, route: string): RouteOwner | undefined {
-  const key = route.toLowerCase();
-  return collectionRoutes(state).find((o) => o.route.toLowerCase() === key) ?? archiveRouteOwner(state, route);
+  const key = addressKey(route);
+  return collectionRoutes(state).find((o) => addressKey(o.route) === key) ?? archiveRouteOwner(state, route);
 }
 
 /** What one entry of a collection is called, capitalised: its singular name, "Post" for the blog, else "Entry". */

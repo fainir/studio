@@ -23,7 +23,7 @@ import {
   type OverruledRedirect,
   type RedirectProblem
 } from '@shared/redirects';
-import { normalizeOldAddress, readablePath } from '@shared/routes';
+import { addressKey, normalizeOldAddress, readablePath } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
 import { isDraftPage, websiteRedirects } from '@engine/published-state';
 import { runsOnNode } from '@shared/deploy-target';
@@ -544,7 +544,7 @@ export function RedirectsFields({
     else if (draft.from === null) {
       // One already kept is changed rather than added again: the form for it is a click away, and this one is kept.
       const old = normalizeOldAddress(from);
-      const same = list.find((r) => r.from.toLowerCase() === old.toLowerCase());
+      const same = list.find((r) => addressKey(r.from) === addressKey(old));
       if (same)
         found.from = (
           <>
