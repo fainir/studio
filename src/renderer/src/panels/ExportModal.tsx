@@ -1499,7 +1499,8 @@ export function ExportModal() {
   useLayoutEffect(() => setForPages(false), [workspaceKey, pagesGateOffer, pagesGated, pagesForms, pagesRoutes]);
   const assetUsage = useStore((s) => s.snapshot?.assetUsage);
   // What the complete editable project carries beyond the website, said on its card before it goes.
-  const extrasText = useMemo(() => (state ? editableExtrasText(state, assetUsage) : null), [state, assetUsage]);
+  // A scheduled entry (#5839) is counted as one until its time comes, and then as nothing the website leaves out.
+  const extrasText = useMemo(() => (state ? editableExtrasText(state, assetUsage) : null), [state, assetUsage, scheduleTick]);
   // The author's word to send the brief and to-do list with the editable project (#2194). It holds for the opening and
   // the documents the tick named, and is off again once an export has carried them.
   const [consent, setConsent] = useState<ExportNotesConsent | null>(null);
