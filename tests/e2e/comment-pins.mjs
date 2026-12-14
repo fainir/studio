@@ -324,7 +324,7 @@ try {
   await win.getByRole('button', { name: 'Show notes' }).click();
   const noteRow = win.locator('.notes-row:has-text("Make the heading shorter")');
   await noteRow.waitFor();
-  assert.match(await noteRow.locator('.notes-meta').textContent(), / on Home/);
+  assert.match(await noteRow.locator('.notes-jump').textContent(), / on Home/);
   assert.equal(await win.locator('.notes-btn').getAttribute('aria-label'), 'Notes & tasks, 1 note open', 'Notes & tasks counts it');
   await win.screenshot({ path: join(SHOTS, 'comment-pins-note.png') });
   await win.keyboard.press('Escape');

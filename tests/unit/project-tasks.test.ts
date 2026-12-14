@@ -16,8 +16,18 @@ const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => env.userData, isPackaged: false } }));
 
 const { validateOperation } = await import('@shared/ops');
-const { MAX_TASKS, TASKS_FILE, isTaskOp, newTaskId, notesTickedOff, rewrittenSourceNote, taskFromNote, taskTargetFound, tasksDocProblem } =
-  await import('@shared/tasks');
+const {
+  MAX_TASKS,
+  TASKS_FILE,
+  isTaskOp,
+  newTaskId,
+  noteTaskParts,
+  notesTickedOff,
+  rewrittenSourceNote,
+  taskFromNote,
+  taskTargetFound,
+  tasksDocProblem
+} = await import('@shared/tasks');
 const { TEXT_LIMITS } = await import('@shared/text-limits');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
@@ -758,5 +768,39 @@ describe('typing in a task while the AI works', () => {
     expect(summary).toBe('Edit project task in Project tasks (task.update: title, note)');
     expect(summary).not.toContain(SECRET);
     expect(summary).not.toContain('Call first');
+  });
+});
+
+describe('a task made from a long note (#5781)', () => {
+  const long =
+    'The architect signed off the new materials and the photos, but the credits are still pending. Before we publish the case study, check with the photographer about print and web usage, put the attribution on each image and keep the page private until we have written approval.';
+
+  it('takes a note that fits as its title, with no note of its own', () => {
+    expect(noteTaskParts('Swap this hero photo')).toEqual({ title: 'Swap this hero photo' });
+  });
+
+  it('takes the first sentence as the title and the rest as the note, saying nothing twice', () => {
+    const parts = noteTaskParts(long);
+    expect(parts.title).toBe('The architect signed off the new materials and the photos, but the credits are still pending.');
+    expect(parts.note).toBe(
+      'Before we publish the case study, check with the photographer about print and web usage, put the attribution on each image and keep the page private until we have written approval.'
+    );
+    expect(`${parts.title} ${parts.note}`).toBe(long);
+  });
+
+  it('skips a first sentence too short to name the work', () => {
+    const text = `Quick one. ${long}`;
+    expect(noteTaskParts(text).title).toBe(
+      'Quick one. The architect signed off the new materials and the photos, but the credits are still pending.'
+    );
+  });
+
+  it('cuts a first sentence too long for a title between words, the note picking up where it stops', () => {
+    const text = `${'word '.repeat(60)}end.`;
+    const { title, note } = noteTaskParts(text);
+    expect(title.length).toBeLessThanOrEqual(TEXT_LIMITS.taskTitle);
+    expect(title.endsWith('word…')).toBe(true);
+    expect(note?.startsWith('…word')).toBe(true);
+    expect(`${title.slice(0, -1)} ${note!.slice(1)}`).toBe(text);
   });
 });

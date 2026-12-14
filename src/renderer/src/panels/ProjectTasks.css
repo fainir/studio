@@ -3,8 +3,9 @@
      hand-off; To do; Done folded), each task a row on one grid in every lane: its place in the AI's order, its round
      box (the Get started checklist's to-do circle), its title (edited where it shows: its field's edge comes only
      with the caret) with its note and link under it, and its actions. NotesPopover.css gives the window, the composer, the cards and the row their shape. */
+  /* The box's column is a full 24px, so the box's target clears the title beside it (WCAG 2.5.8). */
   .notes-popover .task.list-row {
-    grid-template-columns: 18px 20px minmax(0, 1fr) 52px;
+    grid-template-columns: 18px 24px minmax(0, 1fr) 52px;
   }
   /* The gutter holds the AI's number at rest and the drag grip while the row is pointed at. */
   .notes-popover .task-place {
@@ -72,8 +73,64 @@
     border-color: var(--border-control);
     background: var(--raised);
   }
-  .notes-popover .task .field-counted > .task-title:not(:focus) {
+  /* Its count shows only near the limit (metered), under it, with no room kept for it beside the text: at rest a title
+     is only its words, and taking the caret never rewraps them or moves the list (#5781). */
+  .notes-popover .task .field-counted > .task-title {
     padding-inline-end: 4px;
+  }
+  .notes-popover .task .field-counted > .field-count:not(.field-error) {
+    position: static;
+    justify-content: flex-end;
+    height: auto;
+    margin-block: 2px;
+  }
+  .notes-popover .task .field-counted:not(:focus-within) > .field-count:not(.field-error) {
+    display: none;
+  }
+  /* At rest a long title shows three lines and a long note two, and the whole of either while it is edited (#5781). The
+     title's height counts its padding and border, so a title of exactly three lines is shown whole and not marked. One
+     held short (marked by TaskList) is read from a copy of its words its frame draws over it, on the same metrics, cut
+     after the last whole word with an ellipsis; the field's own text is hidden under it until it takes focus. The copy
+     is silent to assistive technology, which reads the field. */
+  .notes-popover .task .task-title:not(:focus) {
+    max-height: calc(3 * 20px + 6px + 2px);
+    overflow: hidden;
+  }
+  .notes-popover .task :is(.task-title, .task-note .textarea)[data-clamped]:not(:focus) {
+    color: transparent;
+  }
+  .notes-popover .task :is(.field-counted, .task-note .field-frame)[data-clamp-text]:not(:focus-within)::after {
+    content: attr(data-clamp-text) / '';
+    position: absolute;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    pointer-events: none;
+  }
+  .notes-popover .task .field-counted[data-clamp-text]::after {
+    inset-block-start: 0;
+    inset-inline: -2px 2px;
+    padding-block: 4px;
+    padding-inline: 4px 5px;
+    -webkit-line-clamp: 3;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .notes-popover .task-note .field-frame {
+    position: relative;
+  }
+  .notes-popover .task-note .field-frame[data-clamp-text]::after {
+    inset-block-start: 0;
+    inset-inline: 0;
+    padding-block: 2px;
+    padding-inline: 4px;
+    -webkit-line-clamp: 2;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
   }
   /* Finished work is quiet: its tick in ink, not the accent (its title struck through in the text colour below). */
   .notes-popover .task.done > .task-check {
@@ -95,16 +152,53 @@
   .notes-popover .task.done .task-title:focus {
     text-decoration: none;
   }
+  /* A clamped title's drawn copy is finished work too, struck through as the field's own text is. */
+  .notes-popover .task:is(.done, .checking) .field-counted[data-clamp-text]::after {
+    color: var(--text-2);
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  }
+  /* A task's note is a quiet line of its own under the title, read as text until it is edited, as the title is: no frame,
+     grip or room kept for a count at rest (#5781). Pointed at, a faint edge says it can be written in; editing, the
+     field's own frame, count and focus ring come back. */
   .notes-popover .task-note {
     width: 100%;
-    margin-block: 2px;
+    margin-block: 3px 2px;
     margin-inline: -2px 0;
+  }
+  .notes-popover .task-note .field-frame {
+    min-height: 0;
+    resize: none;
+  }
+  .notes-popover .task-note .field-frame:not(:focus-within) {
+    border-color: transparent;
+    background: transparent;
+  }
+  .notes-popover .task-note .field-frame:not(:focus-within):hover {
+    border-color: var(--border);
+  }
+  .notes-popover .task-note .field-frame:not(:focus-within) > .field-count:not(.field-error) {
+    display: none;
+  }
+  /* Editing, it keeps its size and place: the frame draws round the lines it has, its focus ring in the room kept
+     about it at rest, and it grows only as its words do. Nothing about its size may hang on focus: a field that shrank
+     as it lost focus would move the row under a click that had just begun. */
+  .notes-popover .task-note .field-frame:focus-within {
+    resize: vertical;
   }
   .notes-popover .task-note .textarea {
     min-height: 0;
-    padding: 3px 4px;
+    padding: 2px 4px;
     font-size: 12px;
     line-height: 18px;
+    color: var(--text-2);
+  }
+  .notes-popover .task-note .textarea:focus {
+    color: var(--text);
+  }
+  .notes-popover .task-note .textarea:not(:focus) {
+    max-height: calc(2 * 18px + 4px);
+    overflow: hidden;
   }
   /* The note a task was made from, rewritten since (#5749): its new words under the task's, marked as a caution. */
   .notes-popover .task-source-changed {
@@ -128,6 +222,16 @@
   .notes-popover .task-source-changed q {
     color: var(--text);
   }
+  /* Under the title and its note: where the task leads, and the note it came from. */
+  .notes-popover .task-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    margin-block: 3px 2px;
+  }
   /* Where a task leads: a quiet chip under its title, the place's colour coming up when it is pointed at. */
   .notes-popover .task-link {
     position: relative;
@@ -136,12 +240,11 @@
     gap: 4px;
     max-width: 100%;
     height: 20px;
-    margin-block: 1px;
-    margin-inline: 1px 0;
+    margin: 0;
     padding-block: 0;
     padding-inline: 5px 7px;
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--r-sm);
     background: var(--hover);
     color: var(--text-2);
     font: inherit;
@@ -182,24 +285,26 @@
     border-color: var(--nt-ai-edge);
   }
   .notes-popover .lane-next .notes-lane-head {
-    height: 40px;
+    height: 36px;
     margin: -2px -4px 2px;
     padding-block: 0;
-    padding-inline: 28px 6px;
+    padding-inline: 30px 6px;
     border-bottom: 1px solid var(--nt-ai-edge);
     border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;
     background: var(--nt-ai);
   }
   .notes-popover .lane-next .notes-lane-head > svg {
     inset-inline-start: 10px;
-    top: 13px;
+    top: 11px;
   }
   .notes-popover .lane-next .notes-lane-head h3 {
     color: var(--accent-text);
   }
+  /* On the AI's tint the button keeps a 3:1 edge with the tinted control border (tokens.css). */
   .notes-popover .lane-next .tasks-handoff {
     flex: none;
     margin-inline-start: auto;
+    border-color: var(--border-control-tinted);
   }
   .notes-popover .lane-next .tasks-handoff > svg {
     width: 14px;
@@ -295,7 +400,7 @@
   .notes-popover .task-grip {
     position: absolute;
     top: 2px;
-    inset-inline-start: -4px;
+    inset-inline-start: 0;
     inset-inline-end: -2px;
     height: 28px;
     display: none;
