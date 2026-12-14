@@ -953,17 +953,34 @@ const tableShape = (rows: number, cells: number) => `${rows} ${rows === 1 ? 'row
 
 /**
  * Plain text as a table's rows, as a spreadsheet writes it: a line to a row, a tab between cells, and the words as
- * written. Null without a tab; 'uneven' when the rows differ in length, 'empty' when no cell has words.
+ * written. Null for one line without a tab; 'uneven' when the rows are no block of cells (they differ in length, or a
+ * quote opens a cell that a tab or line break then parts), 'empty' when no cell has words.
  */
 function tabbedRows(plain: string): RichSpan[][][] | 'uneven' | 'empty' | null {
-  if (!plain.includes('\t')) return null;
-  const rows = plain
-    .replace(/(\r\n|\r|\n)$/, '')
-    .split(/\r\n|\r|\n/)
-    .map((line) => line.split('\t'));
-  if (rows.some((r) => r.length !== rows[0].length)) return 'uneven';
+  const lines = plain.replace(/(\r\n|\r|\n)$/, '').split(/\r\n|\r|\n/);
+  if (lines.length === 1 && !lines[0].includes('\t')) return null;
+  const rows = lines.map((line) => line.split('\t'));
+  const parted = (text: string) => text.startsWith('"') && text.split('"').length % 2 === 0;
+  if (rows.some((r) => r.length !== rows[0].length || r.some(parted))) return 'uneven';
   if (!rows.some((r) => r.some((text) => /\S/.test(text)))) return 'empty';
   return rows.map((r) => r.map((text) => (text ? [{ text }] : [])));
+}
+
+/**
+ * Plain text pasted as written over a table's cells (Paste and Match Style): see tablePaste. False when it is not for
+ * the cells, and goes in as any words do.
+ */
+export function pasteCells(
+  root: HTMLElement,
+  plain: string,
+  state: ProjectState,
+  command: (edit: () => void) => void,
+  say: (message: string) => void
+): boolean {
+  const cells = tablePaste(root, [], plain, state, null);
+  if (typeof cells === 'function') command(cells);
+  else if (cells && root.isContentEditable) say(cells);
+  return cells !== null;
 }
 
 /**
@@ -972,9 +989,10 @@ function tabbedRows(plain: string): RichSpan[][][] | 'uneven' | 'empty' | null {
  * cell the selection starts in, right and down: over cells of the same shape as the copy's table, or from a caret, when
  * the table has room for it. 'words' for a table of one cell put in one cell: its words go in as words. Otherwise, what
  * to tell the author, nothing changed: a table can't go inside a cell, only over whole cells (never words left out of
- * the selection), and only into cells it fits. A copy with no table whose plain text is in tabbed rows is that table
- * (#6010); tabbed text that is none goes in as text inside one cell, and never over several. `unread` says why a copied
- * table read as nothing.
+ * the selection), and only into cells it fits. `unread` says why a copied table read as nothing.
+ *
+ * A copy with no table, pasted over several cells of a table, fills them from its plain text in tabbed rows (#6010), and
+ * only cells of its shape: otherwise they are kept and the author told. Inside one cell it is the text it is.
  */
 function tablePaste(
   root: HTMLElement,
@@ -996,17 +1014,18 @@ function tablePaste(
   const table = tableOf(range.startContainer);
   const endTable = tableOf(range.endContainer);
   if (!table && !endTable) return null;
-  if (!table || table !== endTable) return 'To paste a table over a table’s cells, select only cells of that table.';
-  if (unread) return `The copied table is ${unread}, so it wasn’t pasted.`;
   const cellOf = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest('td, th') ?? null;
   const inCell = cellOf(range.startContainer);
   const oneCell = !!inCell && inCell === cellOf(range.endContainer);
-  if (typeof tabbed === 'string') {
-    if (oneCell) return null;
-    return tabbed === 'empty'
-      ? 'The copied table is empty, so it wasn’t pasted.'
-      : 'The copied rows have different lengths, so they weren’t pasted over the cells. Copy a full block of cells, or click inside one cell.';
-  }
+  if (tabbed && oneCell) return null;
+  // Lines without a tab are a column of cells, or else any words of several lines.
+  if (tabbed && !plain.includes('\t') && table !== endTable) return null;
+  if (!table || table !== endTable) return 'To paste a table over a table’s cells, select only cells of that table.';
+  if (unread) return `The copied table is ${unread}, so it wasn’t pasted.`;
+  if (tabbed && plain.length > MAX_ENTRY_CHARS) return 'The copied text is more than a post can hold, so it wasn’t pasted.';
+  if (tabbed === 'empty') return 'The copied cells are empty, so they weren’t pasted.';
+  if (tabbed === 'uneven')
+    return 'The copied text isn’t a full block of cells, so it wasn’t pasted over them. Click inside one cell to paste it as text.';
   const only: { rows: RichSpan[][][] } | null = tabbed
     ? { rows: tabbed }
     : pasted.length === 1 && isTableBlock(pasted[0])
@@ -1044,7 +1063,8 @@ function tablePaste(
   if (!from || !to || to[0] < from[0] || (to[0] === from[0] && to[1] < from[1]))
     return 'To paste a table here, click a cell of the table or select some of its cells.';
   const height = only.rows.length;
-  const width = Math.max(...only.rows.map((r) => r.length));
+  // Counted one at a time: a copy of very many lines is more than a call takes as arguments.
+  const width = only.rows.reduce((n, r) => Math.max(n, r.length), 0);
   // A table of one cell, with the selection inside one cell: its words, in place of the words selected.
   if (height === 1 && width === 1 && oneCell) return 'words';
   const top = Math.min(from[0], to[0]);
@@ -1064,6 +1084,9 @@ function tablePaste(
   // One cell takes a copy from there.
   const block = from[0] === to[0] || (from[1] === 0 && to[1] === rows[to[0]].length - 1);
   const matches = block && to[0] - from[0] + 1 === height && Math.abs(to[1] - from[1]) + 1 === width;
+  // Text is read as cells only over several it matches: from one cell, it could replace cells the author never chose.
+  if (tabbed && (one || !matches))
+    return `The copied text has ${copied}. Select that many cells to fill them, or click inside one cell to paste it as text.`;
   if (!one && !matches) return `The copied table has ${copied}. Select that many cells, or click one cell to paste from there.`;
   const fits = top + height <= rows.length && rows.slice(top, top + height).every((r) => left + width <= r.length);
   if (!fits) return `The copied table has ${copied}, more than fit from this cell. Click a cell with enough room to its right and below.`;

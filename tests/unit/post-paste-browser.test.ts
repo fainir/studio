@@ -466,7 +466,7 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
       // Plain text only, with and without the line break a copy of whole lines ends in.
       for (const end of ['', '\n', '\r\n']) {
         const out = await pasteOver(timetable(before), after, [0, 0], [5, 5], '', tsv(after) + end);
-        expect(out).toMatchObject({ body: filled, said: [], commands: 1 });
+        expect(out).toMatchObject({ body: filled, said: [], commands: 1, caret: '13:30 and 17:00', offset: 15 });
       }
       // A code editor's HTML, which lays the same text out as lines, not as a table.
       const code = `<div style="white-space: pre;">${after.map((r) => `<div><span>${r.join('\t')}</span></div>`).join('')}</div>`;
@@ -489,18 +489,71 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
     it('keeps the cells and says why when tab-separated text doesn’t fit the selection (#6010)', async () => {
       const original = [{ type: 'table', rows: [row(...before[0]), row(...before[1])] }];
       for (const [plain, message] of [
-        ['A\tB\tC\nD\tE', 'different lengths'],
-        ['A\tB\tC\n\nD\tE\tF', 'different lengths'],
-        ['\t\t\n\t\t', 'is empty'],
-        ['A\tB\nC\tD', '2 rows of 2 cells']
+        ['A\tB\tC\nD\tE', 'full block'],
+        ['A\tB\tC\n\nD\tE\tF', 'full block'],
+        // A quoted cell holding the tab: two cells a row as written, not the three a split on tabs counts.
+        ['"a\tb"\tc\n"d\te"\tf', 'full block'],
+        ['\t\t\n\t\t', 'are empty'],
+        ['A\tB\nC\tD', '2 rows of 2 cells'],
+        ['A\nB', '2 rows of 1 cell']
       ]) {
         const out = await pasteOver(timetable(before), after, [0, 0], [5, 5], '', plain);
         expect(out).toMatchObject({ body: original, commands: 0 });
         expect(out.said).toEqual([expect.stringContaining(message)]);
       }
-      // Inside one cell, text that is no block of cells goes in as the text it is.
-      const inside = await pasteOver(timetable(before), after, [1, 0], [1, 7], '', 'Hout\tBay\nTown');
-      expect(inside).toMatchObject({ said: [], commands: 1 });
+    });
+
+    it('takes tabbed text as text inside one cell, never filling cells that weren’t selected (#6010)', async () => {
+      // Words of one cell selected, a whole cell, and a caret: rows of tabs that would fit from there, as indented code has.
+      for (const [a, b] of [
+        [
+          [1, 0],
+          [1, 7]
+        ],
+        [
+          [0, 0],
+          [0, 5]
+        ],
+        [
+          [1, 0],
+          [1, 0]
+        ]
+      ] as [number, number][][]) {
+        const out = await pasteOver(timetable(before), after, a, b, '', '\tgo()\n\tstop()');
+        expect(out).toMatchObject({ said: [], commands: 1 });
+        const rows = (out.body[0] as { rows: { text: string }[][][] }).rows;
+        expect(JSON.stringify(rows)).toContain('go()');
+        expect(rows[1]).toEqual(row(...before[1]));
+      }
+    });
+
+    it('fills a column from lines without tabs (#6010)', async () => {
+      const column = [['Bay 1'], ['Bay 2']];
+      const out = await pasteOver(timetable(column), column, [0, 0], [1, 5], '', 'North\nSouth\n');
+      expect(out).toMatchObject({ body: [{ type: 'table', rows: [row('North'), row('South')] }], said: [], commands: 1 });
+    });
+
+    it('fills the cells the same way from Paste and Match Style (#6010)', async () => {
+      const matched = async (plain: string, a: [number, number], b: [number, number]) => {
+        await page.setContent(`<!doctype html><div id="body" contenteditable="true">${timetable(before)}</div><script>${script}</script>`);
+        return page.evaluate<{ body: RichText; said: string[]; taken: boolean }>(`(() => {
+          const { plain, a, b, state } = ${JSON.stringify({ plain, a, b, state })};
+          const el = document.getElementById('body');
+          el.focus();
+          const cells = [...el.querySelectorAll('td')];
+          getSelection().setBaseAndExtent(cells[a[0]].firstChild, a[1], cells[b[0]].firstChild, b[1]);
+          const said = [];
+          const taken = postDom.pasteCells(el, plain, state, (edit) => edit(), (m) => said.push(m));
+          return { body: postDom.readArticle(el, state), said, taken };
+        })()`);
+      };
+      const filled = await matched(tsv(after), [0, 0], [5, 5]);
+      expect(filled).toMatchObject({ body: [{ type: 'table', rows: [row(...after[0]), row(...after[1])] }], said: [], taken: true });
+      const refused = await matched('A\tB\nC\tD', [0, 0], [5, 5]);
+      expect(refused.taken).toBe(true);
+      expect(refused.said).toEqual([expect.stringContaining('2 rows of 2 cells')]);
+      // Words for one cell are left to go in as any words do.
+      expect(await matched(tsv(after), [1, 0], [1, 7])).toMatchObject({ said: [], taken: false });
     });
   });
 

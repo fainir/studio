@@ -214,6 +214,7 @@ import {
   insertRule,
   insertTable,
   outdentItem,
+  pasteCells,
   pasteClipboard,
   placeCaret,
   readArticle,
@@ -1688,7 +1689,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           at.startOffset === was.startOffset &&
           at.endContainer === was.endContainer &&
           at.endOffset === was.endOffset;
-        if (text && same && root.current === el && el.contains(document.activeElement))
+        if (!text || !same || root.current !== el || !el.contains(document.activeElement)) return;
+        if (!pasteCells(el, text, getState().snapshot?.state ?? state, command, (message) => toast(message, 'info')))
           command(() => document.execCommand('insertText', false, text));
       },
       () => undefined
