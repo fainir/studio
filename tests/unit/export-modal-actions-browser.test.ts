@@ -9,6 +9,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { SHOPIFY_UNCONNECTED, shopUnconnectedNote, validateState } from '@pipeline/validate';
 import { installComponent, makeInstance } from '@engine/install';
 import type { EditOperation } from '@shared/ops';
 import { SCHEMA_VERSION, type HandoverPublication, type ProjectState } from '@shared/types';
@@ -1321,6 +1322,62 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
     await row.getByRole('button', { name: 'Go to field' }).click();
     await page.waitForFunction('window.__modal === null');
+  });
+
+  it('says once that the shop has no store connected, leading to its settings, without stopping the export (#5881)', async () => {
+    const state = createStarterState('showcase', 'Shop', false, 'foundation');
+    await open(1480, 920, { quiet: true, state });
+    expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toContain('the shop has no store connected');
+    await openChecks(page);
+    const box = page.getByTestId('export-shop-review');
+    expect(await box.locator('.export-review-head').innerText()).toBe('The shop has no store connected');
+    const row = box.getByTestId('export-shop-note');
+    expect(await row.count()).toBe(1);
+    expect(await row.locator('.export-review-what').innerText()).toMatch(
+      /^The site is not connected to a Shopify store, so visitors will see no products in the 5 shop sections on Pricing\./
+    );
+    expect(await inReach()).toEqual([true, true]);
+    // Its sections are said here, so Project health's count leaves them out; a draft's, said nowhere else, is counted.
+    const found = validateState(state).filter((d) => d.code === SHOPIFY_UNCONNECTED);
+    expect(found).toHaveLength(5);
+    const send = (list: unknown[]) =>
+      page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(list)} } }))`);
+    await send(found);
+    const counted = page.getByTestId('export-health-summary').filter({ hasText: 'warning' });
+    expect(await counted.count()).toBe(0);
+    await send([...found, { ...found[0], owner: { kind: 'page', id: 'pg_draft' } }]);
+    await expect.poll(() => counted.innerText()).toContain('1 warning');
+    // Asked for from the toolbar with the fold put away, the fold opens at its action.
+    const toggle = page.getByTestId('publish-checks').locator('.publish-checks-toggle');
+    await toggle.click();
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+    await page.evaluate("window.__store.setState({ modal: { kind: 'export', tab: 'files', focus: 'shop' } })");
+    await page.waitForFunction("document.activeElement?.textContent === 'Go to Shopify store'");
+    expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+    await row.getByRole('button', { name: 'Go to Shopify store' }).click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__site')).toEqual(['site', expect.any(String)]);
+  });
+
+  it('keeps the shop’s note on an earlier export until a store is connected, then says to export again (#5881)', async () => {
+    const state = createStarterState('showcase', 'Shop', false, 'foundation');
+    const recent = [
+      {
+        kind: 'site',
+        format: 'folder',
+        path: '/exports/shop',
+        exportedAt: '2026-12-14T09:00:00.000Z',
+        revision: 1,
+        notes: [shopUnconnectedNote(state)]
+      }
+    ];
+    await open(1480, 920, { quiet: true, state, recent, bridge: COUNT_BRIDGE });
+    const line = page.getByRole('region', { name: 'Recent exports' }).locator('.export-note-line');
+    expect(await line.getByRole('button', { name: 'Go to Shopify store' }).count()).toBe(1);
+    const connection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'mock.shop', apiVersion: '2026-10' };
+    await page.evaluate(`window.__setProject(${JSON.stringify({ ...state, site: { ...state.site, shopify: connection } })})`);
+    expect(await line.innerText()).toContain('Shopify store connected since this export. Export again so visitors see its products.');
+    expect(await line.getByRole('button').count()).toBe(0);
   });
 
   it('names a collection whose source’s last sync failed on both tabs, without stopping either, until a sync succeeds (#2812)', async () => {

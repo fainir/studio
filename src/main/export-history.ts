@@ -62,6 +62,7 @@ const DESTINATION = z.discriminatedUnion('kind', [
     })
     .strict(),
   z.object({ kind: z.literal('site'), field: FIELD, from: z.string().min(1).max(2000).optional() }).strict(),
+  z.object({ kind: z.literal('siteSection'), section: z.literal('site-shopify') }).strict(),
   z.object({ kind: z.literal('pageSeo'), pageId: ID, field: FIELD }).strict(),
   z
     .object({ kind: z.literal('entry'), collectionId: ID, entryId: ID, field: FIELD, picture: z.number().int().nonnegative().optional() })

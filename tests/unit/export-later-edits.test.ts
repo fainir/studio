@@ -90,9 +90,9 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
-async function openProject() {
+async function openProject(state = createStarterState('business', 'Bookshop', false)) {
   const dir = temp('project');
-  await (await ProjectSession.create(dir, createStarterState('business', 'Bookshop', false))).close();
+  await (await ProjectSession.create(dir, state)).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
   partOf(c, 'lifecycle').startRuntime = async () => undefined;
@@ -183,6 +183,43 @@ describe('a website export’s receipt (#1892)', () => {
     const r = await c.buildStaticTo(zip, 'zip');
     expect(r, r.message).toMatchObject({ ok: true, laterEdits: true });
     expect(c.snapshot()!.recentExports[0]).toMatchObject({ path: zip, laterEdits: true });
+  });
+});
+
+describe('an export of a shop with no Shopify store (#5881)', () => {
+  const shopNotes = (r: { notes?: Array<{ message: string; destination?: unknown }> }) =>
+    (r.notes ?? []).filter((n) => n.message.includes('Shopify store'));
+
+  it('says it once with the website and the editable project, leading to the store’s settings, and delivers both', async () => {
+    const c = await openProject(createStarterState('showcase', 'Shop', false, 'foundation'));
+    const note = {
+      message: expect.stringMatching(
+        /^The site is not connected to a Shopify store, so visitors will see no products in the 5 shop sections/
+      ),
+      destination: { kind: 'siteSection', section: 'site-shopify' }
+    };
+    env.pick = async () => temp('out');
+    const website = await c.exportStatic('folder');
+    expect(website.ok, website.message).toBe(true);
+    expect(shopNotes(website)).toEqual([note]);
+    expect(shopNotes(c.snapshot()!.recentExports[0])).toEqual([note]);
+    env.pick = async () => temp('source');
+    const source = await c.exportSource('folder');
+    expect(source.ok, source.message).toBe(true);
+    expect(shopNotes(source)).toEqual([note]);
+    expect(shopNotes(c.snapshot()!.recentExports[0])).toEqual([note]);
+  });
+
+  it('says nothing of it on a site with no shop', async () => {
+    const plain = await openProject();
+    env.pick = async () => temp('out');
+    const r = await plain.exportStatic('folder');
+    expect(r.ok, r.message).toBe(true);
+    expect(shopNotes(r)).toEqual([]);
+    env.pick = async () => temp('source');
+    const source = await plain.exportSource('folder');
+    expect(source.ok, source.message).toBe(true);
+    expect(shopNotes(source)).toEqual([]);
   });
 });
 

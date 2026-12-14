@@ -111,6 +111,14 @@ describe('the export history file', () => {
     expect((await readExportHistory(path)).history.exports[0].notes).toEqual([{ message: 'A form sends nowhere.' }, fine]);
   });
 
+  it('keeps a note’s way to the Shopify store’s settings (#5881)', async () => {
+    const path = local();
+    const shop = { message: 'Connect a store.', destination: { kind: 'siteSection', section: 'site-shopify' } };
+    const unknown = { message: 'Look here.', destination: { kind: 'siteSection', section: 'site-elsewhere' } };
+    writeFileSync(path, JSON.stringify({ exports: [{ ...site(1), notes: [shop, unknown] }] }));
+    expect((await readExportHistory(path)).history.exports[0].notes).toEqual([shop, { message: 'Look here.' }]);
+  });
+
   it('reads a link as none, and never writes where the local folder is not a folder', async () => {
     const path = local();
     const elsewhere = join(dirs[0], 'elsewhere.json');

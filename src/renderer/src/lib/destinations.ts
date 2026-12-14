@@ -13,9 +13,17 @@ import { RESPONSIVE_SCOPES, parseStyleScopeKey } from '@shared/types';
 import { findParent } from '@engine/tree';
 import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
+import { isShopifyConnection } from '@shared/shopify/connection';
 import { TURNSTILE_PROP, formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { withChoiceSources } from '@shared/form-choice-sources';
-import { API_ACTION_STATIC_CODE, LOCAL_URL_CODE, PAYMENT_LINK_CODE, SHOPIFY_UNCONNECTED, websiteTrees } from '@pipeline/validate';
+import {
+  API_ACTION_STATIC_CODE,
+  LOCAL_URL_CODE,
+  PAYMENT_LINK_CODE,
+  SHOPIFY_UNCONNECTED,
+  websiteShopProblems,
+  websiteTrees
+} from '@pipeline/validate';
 import { serviceOf } from '@pipeline/website-forms';
 import { hostRuleMessages } from '@generator/host-redirects';
 import { collectionRouteOwner } from '@shared/collections';
@@ -448,7 +456,7 @@ export function destinationLabel(dest: EditorDestination): string {
 
 /**
  * Whether what an export note describes still holds in the project as it is now: `open` while it does, `fixed` once it
- * was put right after the export, `gone` when the form it names (or the Site search) is no longer on the website (removed, or on a page
+ * was put right after the export, `gone` when the form it names (or the Site search, or every shop section) is no longer on the website (removed, or on a page
  * now kept as a draft). Null for a note with nothing to fix. `forms` are the notes for the website's forms visitors
  * cannot send now (websiteFormNotes), and `trees` what the website shows now (websiteTrees of the published state),
  * passed in when several notes are read against one project.
@@ -478,6 +486,13 @@ export function noteState(
     // Gone once the website shows no Site search; fixed by an address that works, or by the site's own index.
     if (dest.field === 'search') return !showsSiteSearch(state) ? 'gone' : searchService(state.site)?.endpoint === null ? 'open' : 'fixed';
     return dest.field !== 'baseUrl' ? null : publicUrl(state.site) ? 'fixed' : 'open';
+  }
+  // The shop with no store (shopUnconnectedNote): gone once the website shows no shop section, store or not, else fixed by
+  // a store it can read.
+  if (dest.kind === 'siteSection' && dest.section === 'site-shopify') {
+    const unconnected = { ...state, site: { ...state.site, shopify: undefined } };
+    if (!websiteShopProblems(unconnected, trees).length) return 'gone';
+    return isShopifyConnection(state.site.shopify) ? 'fixed' : 'open';
   }
   // Only an SEO finding leads to a page's settings, a post or an element; an export note never does.
   if (dest.kind !== 'form') return null;

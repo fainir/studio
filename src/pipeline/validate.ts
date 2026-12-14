@@ -8,7 +8,7 @@ import { DATA_ATTRIBUTE_KINDS, dataAttributesProblem } from '@shared/data-attrib
 import { filterColors } from '@shared/filters';
 import { textShadowColors } from '@shared/text-shadows';
 import { isTransitionValue } from '@shared/transitions';
-import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
+import { healthRulesOf, isRuleOff, withoutTurnedOff } from '@shared/health-rules';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
 import { checkPaymentLink, PAYMENT_PROVIDERS, providerList } from '@shared/payment-links';
@@ -2711,6 +2711,51 @@ export function websiteFormNotes(
         ]
       : []
   );
+}
+
+/**
+ * The shop sections the published website shows while it has no Shopify store it can read (#5881), each as Project
+ * health reports it, in the order of websiteTrees. Drafts are left out, as the website leaves them out. `trees` are
+ * those of the published state, passed in when they are already worked out.
+ */
+export function websiteShopProblems(state: ProjectState, trees?: ReturnType<typeof websiteTrees>): Diagnostic[] {
+  if (isShopifyConnection(state.site.shopify)) return [];
+  return (trees ?? websiteTrees(publishedState(state))).flatMap(({ owner, tree, label }) =>
+    tree?.nodes ? shopUnconnectedDiagnostics(state, owner, tree, label) : []
+  );
+}
+
+/** More places than this are counted after the first few, so the note stays one sentence however large the shop is. */
+const SHOP_PLACES_NAMED = 3;
+
+/**
+ * The one note that the website's shop will show visitors no products (websiteShopProblems), however many sections it
+ * has, leading to the Shopify store in Site settings. A note, never a stop: a test export may mean it. Null with a
+ * store connected, with no shop section on the published website, or with the check turned off in Project health (#4553).
+ */
+export function shopUnconnectedNote(state: ProjectState): ExportNote | null {
+  if (isShopifyConnection(state.site.shopify) || isRuleOff(state.manifest, SHOPIFY_UNCONNECTED)) return null;
+  const trees = websiteTrees(publishedState(state));
+  const problems = websiteShopProblems(state, trees);
+  if (!problems.length) return null;
+  const at = new Set(problems.map((d) => `${d.owner?.kind}:${d.owner?.id}`));
+  // Pages by their titles, one for pages that share it; the shared header and footer, and a collection's layouts, as parts.
+  const places = [
+    ...new Set(
+      trees
+        .filter((t) => at.has(`${t.owner.kind}:${t.owner.id}`))
+        .map((t) => (t.owner.kind === 'page' ? t.label : t.owner.kind === 'shell' ? `the shared ${t.owner.id}` : `the ${t.label}`))
+    )
+  ];
+  const more = places.length - SHOP_PLACES_NAMED;
+  const named = more > 1 ? [...places.slice(0, SHOP_PLACES_NAMED), `${more} more places`] : places;
+  const where = named.length < 2 ? named[0] : `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
+  const store =
+    state.site.shopify === undefined ? 'The site is not connected to a Shopify store' : 'The site’s Shopify connection cannot be used';
+  return {
+    message: `${store}, so visitors will see no products in ${problems.length === 1 ? 'the shop section' : `the ${problems.length} shop sections`} on ${where}. The sample products show only in the editor. Connect a store in Site settings › Shopify store.`,
+    destination: { kind: 'siteSection', section: 'site-shopify' }
+  };
 }
 
 /**

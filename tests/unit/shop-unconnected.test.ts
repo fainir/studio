@@ -10,11 +10,11 @@ import type { ShopifyConnection } from '@shared/shopify/connection';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { SHOPIFY_UNCONNECTED, coreValidation, validateState } from '@pipeline/validate';
+import { SHOPIFY_UNCONNECTED, coreValidation, shopUnconnectedNote, validateState, websiteShopProblems } from '@pipeline/validate';
 import { ValidationCache } from '@engine/validation-cache';
 import { isShopSection } from '@engine/shop-sections';
-import { healthNotes } from '@shared/export-summary';
-import { destinationForDiagnostic, destinationLabel } from '../../src/renderer/src/lib/destinations';
+import { healthNotes, publishChecksText } from '@shared/export-summary';
+import { destinationForDiagnostic, destinationLabel, noteState } from '../../src/renderer/src/lib/destinations';
 
 const MOCK: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'mock.shop', apiVersion: '2026-10' };
 /** The five sections that read the store themselves, as the Foundation theme names them. */
@@ -184,5 +184,122 @@ describe('the finding', () => {
     const counted = healthNotes({ seo: [], diagnostics: all, shown: [] });
     const before = healthNotes({ seo: [], diagnostics: without, shown: [] });
     expect(counted.warnings - before.warnings).toBe(SECTIONS.length);
+  });
+});
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- the renderer's readiness is loaded untyped, as other node tests load it, so its DOM types stay out of this project. */
+const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+describe('the one note before a publish and after an export (#5881)', () => {
+  const pageOf = (s: ProjectState) => placements(s, 'shop.product-grid')[0][0].id;
+  const connect = (s: ProjectState) => applyOperations(s, [{ type: 'shopify.connect', connection: { ...MOCK } }]).state;
+
+  it('says it once however many sections there are, leading to the store’s settings', () => {
+    const s = showcase();
+    expect(websiteShopProblems(s)).toHaveLength(SECTIONS.length);
+    expect(shopUnconnectedNote(s)).toEqual({
+      message: `The site is not connected to a Shopify store, so visitors will see no products in the ${SECTIONS.length} shop sections on Pricing. The sample products show only in the editor. Connect a store in Site settings › Shopify store.`,
+      destination: { kind: 'siteSection', section: 'site-shopify' }
+    });
+    expect(shopUnconnectedNote(showcase({ provider: 'shopify', connectionId: 'x' }))).toEqual({
+      message: expect.stringMatching(/^The site’s Shopify connection cannot be used, so visitors/),
+      destination: { kind: 'siteSection', section: 'site-shopify' }
+    });
+  });
+
+  it('names the first places a large shop is on and counts the rest', () => {
+    const base = showcase();
+    const search = defOf(base, 'shop.search').id;
+    const grown = (n: number) =>
+      Array.from({ length: n }, (_, i) => i).reduce(
+        (s, i) =>
+          applyOperations(s, [
+            { type: 'page.create', pageId: `pg_s${i}`, title: `Shelf ${i}`, route: `/shelf-${i}/` },
+            { type: 'node.insert', owner: { kind: 'page', id: `pg_s${i}` }, parentId: null, definitionId: search }
+          ]).state,
+        base
+      );
+    const where = (n: number) => / shop sections on (.*?)\. The sample/.exec(shopUnconnectedNote(grown(n))!.message)![1];
+    expect(where(1)).toBe('Pricing and Shelf 0');
+    expect(where(3)).toBe('Pricing, Shelf 0, Shelf 1 and Shelf 2');
+    expect(where(4)).toBe('Pricing, Shelf 0, Shelf 1 and 2 more places');
+    expect(where(5)).toBe('Pricing, Shelf 0, Shelf 1 and 3 more places');
+  });
+
+  it('says one section as one, and counts only those on the website, the shared header’s among them', () => {
+    const s = showcase();
+    const search = defOf(s, 'shop.search').id;
+    const drafted = applyOperations(s, [{ type: 'page.update', pageId: pageOf(s), draft: true }]).state;
+    const header: OwnerRef = { kind: 'shell', id: 'header' };
+    const one = applyOperations(drafted, [{ type: 'node.insert', owner: header, parentId: null, definitionId: search }]).state;
+    expect(shopUnconnectedNote(one)!.message).toMatch(/ no products in the shop section on the shared header\. The sample/);
+    const two = applyOperations(one, [
+      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: null, definitionId: search }
+    ]).state;
+    const home = s.pages[s.site.homePageId].title;
+    expect(shopUnconnectedNote(two)!.message).toContain(` in the 2 shop sections on ${home} and the shared header. `);
+  });
+
+  it('says nothing with a store connected, on a site with no shop, for a draft alone, or with the check turned off', () => {
+    const s = showcase();
+    expect(shopUnconnectedNote(connect(s))).toBeNull();
+    expect(shopUnconnectedNote(createStarterState('studio', 'Folio', false))).toBeNull();
+    const draft = applyOperations(s, [{ type: 'page.update', pageId: pageOf(s), draft: true }]).state;
+    expect(found(draft)).toHaveLength(SECTIONS.length);
+    expect(shopUnconnectedNote(draft)).toBeNull();
+    const off = { ...s, manifest: { ...s.manifest, healthRules: { [SHOPIFY_UNCONNECTED]: 'off' } } } as ProjectState;
+    expect(shopUnconnectedNote(off)).toBeNull();
+    // At another level it is still said.
+    const info = { ...s, manifest: { ...s.manifest, healthRules: { [SHOPIFY_UNCONNECTED]: 'info' } } } as ProjectState;
+    expect(shopUnconnectedNote(info)).not.toBeNull();
+  });
+
+  it('is one thing to review, never a stop, and none while the holding page is on', async () => {
+    const { contentFacts, publishStops, websiteReadiness } = await load('../../src/renderer/src/lib/publish-readiness');
+    const r = websiteReadiness(showcase(), '2026-12-14');
+    expect(r.shopNote).toEqual(shopUnconnectedNote(showcase()));
+    const facts = contentFacts({ ...r, sourceSyncs: [] }, []);
+    expect(facts.shop).toBe(true);
+    const stops = publishStops({ readOnly: false, aiBusy: false, heldBack: false, toolsSettingUp: false, ...facts });
+    expect(stops.filter((x: { at: string }) => x.at === 'shop')).toEqual([{ at: 'shop', kind: 'review' }]);
+    expect(contentFacts({ ...r, held: 'coming-soon', sourceSyncs: [] }, []).shop).toBe(false);
+    expect(
+      publishChecksText({
+        forms: 2,
+        sampleContacts: 0,
+        search: false,
+        shop: true,
+        notices: 0,
+        sourceSyncs: 0,
+        tasks: 0,
+        problems: 0,
+        warnings: 0,
+        seo: 0,
+        other: 0,
+        samples: 0
+      }).lead
+    ).toBe('2 forms visitors can’t send yet and the shop has no store connected.');
+  });
+
+  it('is not counted again with Project health’s warnings, which still count a draft’s', () => {
+    const s = showcase();
+    const counted = (x: ProjectState) => healthNotes({ seo: [], diagnostics: found(x), shown: websiteShopProblems(x) }).warnings;
+    expect(counted(s)).toBe(0);
+    const draft = applyOperations(s, [{ type: 'page.update', pageId: pageOf(s), draft: true }]).state;
+    expect(counted(draft)).toBe(SECTIONS.length);
+  });
+
+  it('is open until a store is connected, and gone once the website shows no shop section', () => {
+    const s = showcase();
+    const note = shopUnconnectedNote(s)!;
+    expect(noteState(s, note, [])).toBe('open');
+    expect(noteState(connect(s), note, [])).toBe('fixed');
+    const drafted = applyOperations(s, [{ type: 'page.update', pageId: pageOf(s), draft: true }]).state;
+    expect(noteState(drafted, note, [])).toBe('gone');
+    // With a store too, no products are promised to visitors of a website with no shop.
+    expect(noteState(connect(drafted), note, [])).toBe('gone');
+    // Another section of Site settings is not the shop's.
+    expect(noteState(s, { message: 'x', destination: { kind: 'siteSection', section: 'site-endpoints' } }, [])).toBeNull();
   });
 });
