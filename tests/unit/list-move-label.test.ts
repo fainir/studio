@@ -140,6 +140,7 @@ describe('a list row named by History after the field it was typed in (#6018)', 
     const second = retitle('row-2', 'Firing a test tile');
     const moved = list({ kind: 'move', itemId: 'row-2', index: 2 });
     await Promise.all([first, second, moved]);
+    expect(rows().map((r) => r.id)).toEqual(['row-1', 'row-3', 'row-2']);
     expect(labels()).toContainEqual(expect.stringContaining('Move “Firing a test tile” from 2 to 3'));
   });
 
@@ -148,6 +149,14 @@ describe('a list row named by History after the field it was typed in (#6018)', 
     await retitle('row-2', 'Firing a test tile');
     await list({ kind: 'move', itemId: 'row-2', index: 2 });
     expect(labels()).toContainEqual(expect.stringContaining('Move “Firing a test tile” from 2 to 3'));
+  });
+
+  it('drops a save once the window shows it, so a title since undone is not read back', async () => {
+    await retitle('row-2', 'Firing a test tile');
+    await session.undo();
+    refresh(null);
+    await list({ kind: 'move', itemId: 'row-2', index: 2 });
+    expect(labels()).toContainEqual(expect.stringContaining('Move “Glazing a bowl” from 2 to 3'));
   });
 
   it('keeps the project’s title after a save that was refused', async () => {
