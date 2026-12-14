@@ -1837,7 +1837,6 @@
     font: inherit;
     font-size: 12px;
     font-weight: 500;
-    cursor: pointer;
   }
   .export-place-chip:hover:not(:disabled) {
     color: var(--text);
