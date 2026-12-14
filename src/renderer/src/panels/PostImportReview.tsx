@@ -871,10 +871,11 @@ export function PostImportReviewModal({
   const [bases, setBases] = useState(() => typeBasesOf(first));
   // Into a collection of records, the fields the import adds that its pages show (#6142), by meta key: none until ticked,
   // as importing a field is no consent to publish it. Sent when importing; a field the review doesn't add is left out.
-  // Kept for the collection they were ticked for alone: another's field of the same key starts unticked.
+  // Kept for the collection, and the custom type, they were ticked for alone: another's field of the same key starts unticked.
   const [shownFor, setShownFor] = useState<{ at: string; keys: ReadonlySet<string> }>(() => ({ at: '', keys: new Set() }));
-  const showFields = shownFor.at === preview.collection.id ? shownFor.keys : NONE_SHOWN;
-  const setShowFields = (keys: ReadonlySet<string>) => setShownFor({ at: preview.collection.id, keys });
+  const shownAt = `${preview.collection.id}\n${preview.collection.forType?.type ?? ''}`;
+  const showFields = shownFor.at === shownAt ? shownFor.keys : NONE_SHOWN;
+  const setShowFields = (keys: ReadonlySet<string>) => setShownFor({ at: shownAt, keys });
   const [reading, setReading] = useState(false);
   // Read again for the ticked post types, rather than for a page choice or a download: only then does Post types say so.
   const [readingTypes, setReadingTypes] = useState(false);
@@ -3211,7 +3212,7 @@ export function PostImportReviewModal({
                 ? ` ${plural(unfound, 'value names', 'values name')} nothing it brings (${examples.map((v) => `“${v}”`).join(', ')}${unfound > examples.length ? ' and more' : ''}).${
                     left.length
                       ? forType
-                        ? ` Some name ${namesAnd(left)}: import those first, then these again, to link them.`
+                        ? ` Some name ${namesAnd(left)}: import those first to link to them.`
                         : ` Some name ${namesAnd(left)}, which this import leaves out.`
                       : ''
                   }`

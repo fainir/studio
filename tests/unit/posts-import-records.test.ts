@@ -96,6 +96,9 @@ describe('a collection of records made for a custom post type (#6142)', () => {
       id: 'assets-2',
       route: '/assets-2/'
     });
+    // Nor another collection's archive folder.
+    const blog = applyOperations(state, [{ type: 'collection.create', collectionId: 'posts', route: '/blog/' } as EditOperation]).state;
+    expect(newCollectionFor(blog, 'property', [{ oldPath: '/blog/category/x/' }]).route).toBe('/properties/');
     const paged = applyOperations(state, [{ type: 'page.create', title: 'Properties', route: '/properties/' } as EditOperation]).state;
     expect(newCollectionFor(paged, 'property', [{ oldPath: '/Property/x/' }])).toMatchObject({
       id: 'properties-2',

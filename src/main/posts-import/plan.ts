@@ -953,9 +953,16 @@ export function newCollectionFor(state: ProjectState, type: string, posts: reado
   );
   const [folder] = at;
   const owners = routeOwners(state);
-  // An address a collection may have that nothing here holds: never the website's own (`/assets/`).
+  // An address a collection may have that nothing here holds: never the website's own (`/assets/`), nor another
+  // collection's archive folder (`/blog/category/`).
   const free = (route: string) =>
     !validateRoute(route) &&
+    !Object.values(state.collections).some(
+      (c) =>
+        typeof c.settings.route === 'string' &&
+        hasArchivePages(c.settings) &&
+        archiveFolders(c.settings).some((f) => lower(route).startsWith(`${lower(c.settings.route!)}${f}/`))
+    ) &&
     !owners.some((o) => lower(o.route) === lower(route) || underArchiveFolder(route, o.route, archiveFolders(undefined))) &&
     !archiveRouteOwner(state, route);
   const fits =
