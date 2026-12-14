@@ -6738,7 +6738,10 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
         'a-zero.md': post('title: Schedule 0\ndate: 2024-01-02'),
         'b-one.md': post('title: Schedule 1\ndate: 2024-01-02\npublished_at: 2099-12-31'),
         'c-two.md': post('title: Schedule 2\npublished_at: 2099-12-31'),
-        'd-three.md': post('title: Schedule 3\ndate: 2024-01-02\npublishDate: 2099-12-31')
+        'd-three.md': post('title: Schedule 3\ndate: 2024-01-02\npublishDate: 2099-12-31'),
+        'e-null.md': post('title: Null\ndate: 2024-01-02\npublished_at: null'),
+        'f-tilde.md': post('title: Tilde\ndate: 2024-01-02\npublished_at: ~'),
+        'g-both.md': post('title: Both\ndate: 2098-01-01\npublished_at: 2099-12-31')
       }),
       {}
     );
@@ -6747,7 +6750,10 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       ['Schedule 0', false, undefined],
       ['Schedule 1', true, held],
       ['Schedule 2', true, held],
-      ['Schedule 3', true, held]
+      ['Schedule 3', true, held],
+      ['Null', false, undefined],
+      ['Tilde', false, undefined],
+      ['Both', true, held]
     ]);
   });
 

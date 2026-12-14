@@ -895,7 +895,8 @@ function scheduleOf(
   for (const k of PUBLISH_KEYS) {
     if (unreadable.includes(k)) return cantRead(k, script);
     const v = data[k];
-    if (v === undefined || typeof v === 'boolean' || !String(v).trim()) continue;
+    // A YAML null (`published_at: null`, `~`) sets no publication day.
+    if (v === undefined || typeof v === 'boolean' || !String(v).trim() || /^(?:null|~)$/i.test(String(v).trim())) continue;
     publishDay = day(v);
     if (!publishDay) return `its ${k} “${String(v).trim().slice(0, 40)}” is not a date, such as 2024-03-01`;
     break;
