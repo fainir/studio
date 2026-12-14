@@ -701,16 +701,16 @@ function buildRenderOf(settings: unknown): string | undefined {
 
 /**
  * `buildRenderOf` the YAML or TOML text of a post's settings, with YAML's anchors and merges read as Hugo reads them.
- * `unread` when the text can't be parsed whole yet speaks of a build option's render: it can't be told whether the page
+ * `unread` when the text can't be parsed whole yet speaks of a build option: it can't be told whether the page
  * is rendered, so the post is never taken for published.
  */
 function buildRenderIn(lines: string[], toml: boolean): { render?: string; unread?: true } {
   const text = lines.join('\n');
   try {
-    const render = buildRenderOf(toml ? parseToml(text) : loadYaml(text, { schema: YAML11_SCHEMA }));
+    const render = buildRenderOf(toml ? parseToml(text, { integersAsBigInt: 'asNeeded' }) : loadYaml(text, { schema: YAML11_SCHEMA }));
     return render ? { render } : {};
   } catch {
-    return /\b_?build\b/i.test(text) && /\brender\b/i.test(text) ? { unread: true } : {};
+    return /\b_?build\b/i.test(text) ? { unread: true } : {};
   }
 }
 
