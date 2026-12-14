@@ -387,4 +387,135 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     await apply().click();
     expect(await applied()).toEqual([null, null]);
   });
+
+  describe('the preview of the crop (#5728)', () => {
+    /**
+     * Where the preview draws the source, worked back into the picture's own pixels: the part of the rotated picture its
+     * window shows, the enlargement, and whether it and the stage draw the same file the same way round.
+     */
+    const preview = () =>
+      page.evaluate(() => {
+        const rect = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+        const view = rect('.crop-dialog-preview-crop');
+        const whole = rect('.crop-dialog-preview-picture img');
+        const stage = rect('.crop-dialog-stage');
+        const img = document.querySelector<HTMLImageElement>('.crop-dialog-preview-picture img')!;
+        const main = document.querySelector<HTMLImageElement>('.crop-dialog-picture img')!;
+        const [w, h] = [...document.querySelectorAll<HTMLInputElement>('.crop-dialog-input')].map((e) => Number(e.value));
+        const zoom = view.width / w;
+        return {
+          crop: [view.width / zoom, view.height / zoom, (view.left - whole.left) / zoom, (view.top - whole.top) / zoom].map(Math.round),
+          square: Math.abs(view.height / h - zoom) < 0.01,
+          zoom,
+          side: Math.max(view.width, view.height),
+          whole: [whole.width / zoom, whole.height / zoom].map(Math.round),
+          stage: [stage.width, stage.height],
+          same: img.src === main.src && img.style.transform === main.style.transform
+        };
+      });
+    const set = async (name: RegExp, value: number) => {
+      const field = page.getByRole('spinbutton', { name });
+      await field.fill(String(value));
+      await field.press('Enter');
+    };
+    /** The issue's crop: 64 × 64 at 470, 580 of a 1024 × 1280 photo. */
+    const icon = async () => {
+      await page.getByRole('radio', { name: '1:1' }).click();
+      await set(/^Width/, 64);
+      await set(/^Left/, 470);
+      await set(/^Top/, 580);
+    };
+
+    it('enlarges a small crop to exactly its pixels, with the fields and the whole picture in view at the least window', async () => {
+      await page.setViewportSize({ width: 1100, height: 700 });
+      await open(photo({ width: 1024, height: 1280 }));
+      const before = await preview();
+      expect(before.crop).toEqual([1024, 1280, 0, 0]);
+      await icon();
+      const after = await preview();
+      expect(after).toMatchObject({ crop: [64, 64, 470, 580], whole: [1024, 1280], square: true, same: true });
+      // About 22px across on the stage; large enough to judge here.
+      expect((await boxes()).crop.width).toBeLessThan(30);
+      expect(after.side).toBeCloseTo(184, 0);
+      // The whole picture is where it was, and nothing needs scrolling to.
+      expect(after.stage).toEqual(before.stage);
+      const body = (await page.locator('.modal-body').boundingBox())!;
+      for (const q of [
+        '.crop-dialog-tools',
+        '.crop-dialog-stage',
+        '.crop-dialog-preview-box',
+        '.crop-dialog-fields',
+        '.crop-dialog-status'
+      ]) {
+        const box = (await page.locator(q).boundingBox())!;
+        expect(box.y, q).toBeGreaterThanOrEqual(body.y);
+        expect(box.y + box.height, q).toBeLessThanOrEqual(body.y + body.height);
+      }
+      // One request: the preview draws the picture the stage has loaded.
+      expect(loaded).toHaveLength(1);
+      await apply().click();
+      expect(await applied()).toEqual([{ rotate: 0, crop: { x: 470, y: 580, width: 64, height: 64 } }]);
+    });
+
+    it('follows the arrow keys, a shape, each rotation and a drag while it lasts', async () => {
+      await open(photo({ width: 1536, height: 1024 }));
+      await set(/^Width/, 90);
+      await set(/^Height/, 60);
+      await set(/^Left/, 300);
+      await set(/^Top/, 200);
+      await page.getByRole('group', { name: 'Crop frame' }).focus();
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowDown');
+      expect(await preview()).toMatchObject({ crop: [90, 60, 301, 201], square: true });
+      const right = page.getByRole('button', { name: 'Rotate right' });
+      for (const [crop, whole] of [
+        [
+          [60, 90, 763, 301],
+          [1024, 1536]
+        ],
+        [
+          [90, 60, 1145, 763],
+          [1536, 1024]
+        ],
+        [
+          [60, 90, 201, 1145],
+          [1024, 1536]
+        ],
+        [
+          [90, 60, 301, 201],
+          [1536, 1024]
+        ]
+      ]) {
+        await right.click();
+        expect(await preview()).toMatchObject({ crop, whole, square: true, same: true });
+      }
+      await page.getByRole('radio', { name: '1:1' }).click();
+      expect((await preview()).crop).toEqual([60, 60, 316, 201]);
+      // Mid-drag, before the pointer is let go.
+      const box = (await page.locator('.crop-dialog-crop').boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2 + 40, { steps: 3 });
+      const dragged = (await preview()).crop;
+      expect(dragged).toEqual(await fields());
+      expect(dragged[2]).toBeGreaterThan(400);
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      expect((await preview()).crop).toEqual([60, 60, 316, 201]);
+    });
+
+    it('holds a sliver and the least crop inside its square, and the square where it is', async () => {
+      await open(photo({ width: 4000, height: 3000 }));
+      const square = () => page.locator('.crop-dialog-preview-box').boundingBox();
+      const at = await square();
+      await set(/^Width/, 16);
+      const sliver = await preview();
+      expect(sliver.side).toBeCloseTo(184, 0);
+      expect(sliver.square).toBe(true);
+      await set(/^Height/, 16);
+      // No more than eight times its size: past that its pixels are blocks.
+      expect((await preview()).zoom).toBeCloseTo(8, 1);
+      expect(await square()).toEqual(at);
+    });
+  });
 });
