@@ -35,6 +35,8 @@ import { LinkCountControls } from './LinkCountControls';
 import { getState, markDraft, useStore, type PendingEdit } from '../store';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
+import { entryLinkHint, readsAsStored, richLinkEntries, richLinkTables, shownLinkTarget } from '../lib/rich-link-entries';
+import { linkableLabel } from '../lib/linkable-entries';
 import './RichTextField.css';
 
 type Command = 'bold' | 'italic' | 'link' | BlockKind | 'ul' | 'ol' | 'add' | 'remove' | 'up' | 'down';
@@ -260,6 +262,13 @@ interface LinkDraft {
   /** The destination when the field opened, and as typed since. */
   from: string;
   target: string;
+  /**
+   * The destination as the text holds it when the field opened. A link to an entry is shown by the entry's address
+   * (from) but goes to the entry: until the destination is edited, it is the stored one that is read and applied (#6297).
+   */
+  stored: string;
+  /** The destination has been typed in or chosen since the field opened: it is read as it now is. */
+  edited?: boolean;
   /** What the link says about a web address when the field opened, and as ticked since. */
   fromRel: LinkRel[];
   rel: LinkRel[];
@@ -281,6 +290,9 @@ interface LinkDraft {
  * Whether a link can open a new tab: one that takes a visitor to a page, or a file opened in the browser (#6192). Mail
  * and phone links open their own apps, and a download opens nothing.
  */
+/** The destination as Apply takes it: the stored one until the shown one is edited (LinkDraft.stored). */
+const typedTarget = (l: LinkDraft): string => (l.stored && !l.edited ? l.stored : l.target);
+
 const tabbed = (l: LinkValue | null): boolean =>
   !!l &&
   (l.type === 'page' ||
@@ -351,6 +363,8 @@ export function RichTextField({
   const linkDirty =
     !!link &&
     (link.target.trim() !== link.from ||
+      // The address it opened on, typed or chosen again, that now goes to something else (#6297).
+      (!!link.edited && link.stored !== link.from && !readsAsStored(link.target, link.stored, getState().snapshot?.state, pages)) ||
       link.rel.join() !== link.fromRel.join() ||
       link.newTab !== link.fromNewTab ||
       !sameCount(link.count, link.fromCount));
@@ -537,7 +551,9 @@ export function RichTextField({
     if (cmd === 'link') {
       const f = linkAt(before, pages);
       if (!f) return;
-      const target = f.kind === 'link' ? f.tokens[0].target : '';
+      // A link to an entry is shown by the entry's address, which Apply reads back to the same entry (#6297).
+      const stored = f.kind === 'link' ? f.tokens[0].target : '';
+      const target = shownLinkTarget(stored, getState().snapshot?.state, pages);
       const rel = f.kind === 'link' ? f.tokens[0].rel : [];
       const newTab = f.kind === 'link' && f.tokens[0].newTab;
       const count = f.kind === 'link' ? f.tokens[0].count : undefined;
@@ -550,6 +566,7 @@ export function RichTextField({
         label: said,
         from: target,
         target,
+        stored,
         fromRel: rel,
         rel,
         fromNewTab: newTab,
@@ -631,7 +648,7 @@ export function RichTextField({
     // An entry's page or a term's archive by its address too, as the page reads its links back (#2278).
     const to =
       typedLink(target, pages) ??
-      (live ? linkFromTarget(target, pages, false, undefined, collectionIndexRoutes(live), linkRoutes(live)) : null);
+      (live ? linkFromTarget(target, pages, false, undefined, richLinkTables(live).indexes, richLinkTables(live).routes) : null);
     // A download only of a file the library has now (#3876): a token for another is no destination.
     return to?.type === 'document' &&
       !(live && Object.hasOwn(live.assets.assets, to.target) && isLinkedFileKind(live.assets.assets[to.target].kind))
@@ -647,7 +664,7 @@ export function RichTextField({
         error: link.existing ? 'Type where the link goes, or press Remove link to take it off.' : 'Type where the link goes.'
       });
     // A collection's index is stored, and written, by the collection.
-    const to = destination(link.target);
+    const to = destination(typedTarget(link));
     // An event name that cannot be used is said beside it, and applies nothing until it is fixed: while the link is one
     // that can be counted, so the name is still shown.
     if (to && countable(to.type) && countProblem(link.count)) return;
@@ -745,13 +762,17 @@ export function RichTextField({
 
   const live = getState().snapshot?.state;
   const pageChoices = live ? live.site.pageOrder.filter((p) => Object.hasOwn(live.pages, p)).map((p) => live.pages[p]) : [];
+  // Entries with pages of their own, drafts too, offered by their addresses beside the pages (#6297).
+  const entryChoices = live && link ? richLinkEntries(live) : [];
   const typed = link ? typedLink(link.target, pages) : null;
   const site = useStore((s) => s.snapshot?.state.site);
-  // Pages to choose from while the destination could be one.
-  const listed = pageChoices.length > 0 && (!typed || typed.type === 'page');
+  // Pages and entries to choose from while the destination could be one.
+  const listed = pageChoices.length + entryChoices.length > 0 && (!typed || typed.type === 'page');
   // Where the link would go if applied now, as Apply reads it: offered a new tab only when that is a page or an opened file.
-  const goes = link ? destination(link.target) : null;
+  const goes = link ? destination(typedTarget(link)) : null;
   const opensTab = tabbed(goes);
+  // A destination that goes to an entry says which one, and whether the website leaves it out.
+  const entryHint = goes?.type === 'entry' ? entryLinkHint(goes.target, live) : undefined;
 
   return (
     <div className="rich-field" ref={root}>
@@ -839,7 +860,7 @@ export function RichTextField({
             value={link.target}
             aria-invalid={!!link.error || undefined}
             aria-describedby={link.error ? `${uid}-link-message` : `${uid}-link-hint`}
-            onChange={(e) => setLinkDraft({ ...link, target: e.target.value, error: undefined, notice: undefined })}
+            onChange={(e) => setLinkDraft({ ...link, target: e.target.value, edited: true, error: undefined, notice: undefined })}
             onKeyDown={(e) => {
               if (isImeComposing(e)) return;
               if (e.key === 'Enter') {
@@ -854,11 +875,16 @@ export function RichTextField({
               setLinkDraft({ ...link, error: undefined, notice: 'This link is not applied yet: press Apply to add it, or Cancel.' });
             }}
           />
-          {pageChoices.length > 0 && (
+          {listed && (
             <datalist id={`${uid}-pages`}>
               {pageChoices.map((p) => (
                 <option key={p.id} value={p.route}>
                   {p.title}
+                </option>
+              ))}
+              {entryChoices.map((e) => (
+                <option key={e.id} value={e.route}>
+                  {linkableLabel(e)}
                 </option>
               ))}
             </datalist>
@@ -871,8 +897,9 @@ export function RichTextField({
           ) : (
             <div className={`field-hint rich-link-feedback${link.notice ? ' rich-link-notice' : ''}`} id={`${uid}-link-hint`} role="status">
               {link.notice ??
+                entryHint ??
                 (listed
-                  ? 'A page from the list, a web address, an email address or a phone number.'
+                  ? `${entryChoices.length ? 'A page or entry' : 'A page'} from the list, a web address, an email address or a phone number.`
                   : 'A page address, web address, email address or phone number.')}
             </div>
           )}
@@ -881,7 +908,13 @@ export function RichTextField({
             <SwitchRow
               checked={!!goes.open}
               onChange={(open) =>
-                setLinkDraft({ ...link, target: linkToTarget(documentMode(goes, open), pages), error: undefined, notice: undefined })
+                setLinkDraft({
+                  ...link,
+                  target: linkToTarget(documentMode(goes, open), pages),
+                  edited: true,
+                  error: undefined,
+                  notice: undefined
+                })
               }
               label={OPEN_FILE_LABEL}
             />
