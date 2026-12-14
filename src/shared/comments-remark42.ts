@@ -244,9 +244,7 @@ export const REMARK42_COMMENTS: CommentAdapter = {
       required: true,
       max: 64,
       problem: (v) =>
-        SITE_ID.test(v)
-          ? null
-          : 'Enter a Site ID from your Remark42 server’s SITE setting: letters, digits, dots, hyphens and underscores.'
+        SITE_ID.test(v) ? null : 'Enter a Site ID from your Remark42 server’s SITE setting: letters, digits, dots, hyphens and underscores.'
     },
     {
       key: 'theme',

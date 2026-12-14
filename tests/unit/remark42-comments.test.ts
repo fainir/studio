@@ -36,7 +36,8 @@ const on = (settings: Record<string, string> = {}): CollectionComments => ({
   settings: { host: HOST, siteId: 'blog', ...settings }
 });
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
-const update = (value: CollectionComments | null) => ({ type: 'collection.update', collectionId: 'journal', comments: value }) as EditOperation;
+const update = (value: CollectionComments | null) =>
+  ({ type: 'collection.update', collectionId: 'journal', comments: value }) as EditOperation;
 const journal = (value: CollectionComments | null): ProjectState => apply(createStarterState('journal', 'Studio', false), [update(value)]);
 
 const dirs: string[] = [];
@@ -63,8 +64,16 @@ describe('Remark42’s settings', () => {
       value: on({ siteId: 'My_site.v2-1', theme: 'dark' })
     });
     // It has no hosted service to fall back on.
-    expect(checkCollectionComments(on({ host: '' }))).toEqual({ ok: false, message: 'Remark42 needs its Server address.', field: 'settings.host' });
-    expect(checkCollectionComments(on({ siteId: ' ' }))).toEqual({ ok: false, message: 'Remark42 needs its Site ID.', field: 'settings.siteId' });
+    expect(checkCollectionComments(on({ host: '' }))).toEqual({
+      ok: false,
+      message: 'Remark42 needs its Server address.',
+      field: 'settings.host'
+    });
+    expect(checkCollectionComments(on({ siteId: ' ' }))).toEqual({
+      ok: false,
+      message: 'Remark42 needs its Site ID.',
+      field: 'settings.siteId'
+    });
     for (const host of [
       'http://remark42.example.org',
       `${HOST}/remark42`,
@@ -78,7 +87,8 @@ describe('Remark42’s settings', () => {
     ])
       expect(checkCollectionComments(on({ host }))).toEqual({
         ok: false,
-        message: 'Enter the https:// address your own Remark42 is served from, such as https://comments.example.com, with no path after it.',
+        message:
+          'Enter the https:// address your own Remark42 is served from, such as https://comments.example.com, with no path after it.',
         field: 'settings.host'
       });
     for (const siteId of ['my site', 'blog,news', 'blog"', 'b/log', 'x'.repeat(65)])
@@ -86,7 +96,8 @@ describe('Remark42’s settings', () => {
   });
 
   it('take the three themes and no other', () => {
-    for (const theme of ['auto', 'light', 'dark']) expect(checkCollectionComments(on({ theme }))).toEqual({ ok: true, value: on({ theme }) });
+    for (const theme of ['auto', 'light', 'dark'])
+      expect(checkCollectionComments(on({ theme }))).toEqual({ ok: true, value: on({ theme }) });
     expect(checkCollectionComments(on({ theme: 'sepia' }))).toEqual({
       ok: false,
       message: 'Remark42’s Theme is one of auto, light, dark.',
