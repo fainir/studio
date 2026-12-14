@@ -540,3 +540,98 @@ describe('a build stopped by a redirect to a missing section', () => {
     );
   });
 });
+
+describe('two spellings of one accented address (#6120)', () => {
+  /** "é" as one letter, and as an "e" with its accent typed apart: one folder to macOS. */
+  const COMPOSED = '/café/';
+  const APART_CAFE = '/café/';
+  const SOME_HOSTS = (typed: string, kept: string) =>
+    `${kept} already sends visitors on. Some hosts read ${typed} and ${kept} as one address, so the website can’t keep both. Change where it goes instead.`;
+
+  it('lets only the first be kept, however the other is spelled, one change at a time or in one batch', () => {
+    for (const [first, second] of [
+      [COMPOSED, APART_CAFE],
+      [APART_CAFE, COMPOSED]
+    ]) {
+      const kept = run(site(), { type: 'redirect.add', from: first, pageId: 'pg_port00001' });
+      expect(refusal(kept, { type: 'redirect.add', from: second, pageId: 'pg_cafe00001' })).toBe(SOME_HOSTS(second, first));
+      // One saved before, and so looked up without the batch's own index of addresses.
+      const saved = withRedirects(site(), [{ from: first, custom: true, pageId: 'pg_port00001' }]);
+      expect(refusal(saved, { type: 'redirect.add', from: second, to: '/contact/' })).toBe(SOME_HOSTS(second, first));
+      expect(
+        refusal(
+          site(),
+          { type: 'redirect.add', from: first, pageId: 'pg_port00001' },
+          { type: 'redirect.add', from: second, pageId: 'pg_cafe00001' }
+        )
+      ).toBe(`Operation 2 (redirect.add): ${SOME_HOSTS(second, first)}`);
+    }
+    // In other capitals as well.
+    expect(
+      refusal(run(site(), { type: 'redirect.add', from: COMPOSED, pageId: 'pg_port00001' }), {
+        type: 'redirect.add',
+        from: '/CAFÉ/',
+        to: '/contact/'
+      })
+    ).toBe(SOME_HOSTS('/CAFÉ/', COMPOSED));
+  });
+
+  it('is refused at a page’s address spelled with its accents apart', () => {
+    const s = run(site(), { type: 'page.create', pageId: 'pg_guide0001', title: 'Guide', route: '/ガイド/' });
+    expect(refusal(s, { type: 'redirect.add', from: '/ガイド/', to: '/contact/' })).toBe(
+      '/ガイド/ is the address of the page “Guide”. Some hosts read /ガイド/ and /ガイド/ as one address, so the website can’t keep both. Move the page first, or choose another address.'
+    );
+  });
+
+  it('gives the second line of an import the reason, and keeps the first as it was pasted', () => {
+    for (const [lines, kept, refused, rule] of [
+      ['/caf%C3%A9/ /au-port/ 301\n/cafe%CC%81/ /cafe-du-port/ 301', COMPOSED, APART_CAFE, '/caf%C3%A9/ /au-port/ 301'],
+      ['/cafe%CC%81/ /au-port/ 301\n/caf%C3%A9/ /cafe-du-port/ 301', APART_CAFE, COMPOSED, '/cafe%CC%81/ /au-port/ 301']
+    ]) {
+      const plan = planRedirectImport(site(), parseRedirectImport(lines));
+      expect(plan.rows.map((r) => r.from ?? r.problem)).toEqual([kept, SOME_HOSTS(refused, kept)]);
+      expect(plan.ops).toHaveLength(1);
+      const state = run(site(), ...plan.ops);
+      expect(state.site.redirects).toEqual([{ from: kept, custom: true, pageId: 'pg_port00001' }]);
+      expect(rules(generateHostRedirects(state)!)).toContain(rule);
+    }
+  });
+
+  it('is not taken by Test an address for the one the site keeps', () => {
+    const s = run(site(), { type: 'redirect.add', from: COMPOSED, pageId: 'pg_port00001' });
+    expect(traceRedirect(s, '/caf%C3%A9/')?.landing).toBe('/au-port/');
+    expect(traceRedirect(s, '/cafe%CC%81/')).toMatchObject({ hops: [], end: { kind: 'none', otherwise: COMPOSED } });
+    expect(traceRedirect(s, APART)).toMatchObject({ hops: [], end: { kind: 'none' } });
+    expect(traceRedirect(s, APART)?.end).not.toHaveProperty('otherwise');
+    // One kept with its accent typed apart is found at that spelling alone.
+    const apart = run(site(), { type: 'redirect.add', from: APART_CAFE, pageId: 'pg_port00001' });
+    expect(traceRedirect(apart, '/cafe%CC%81/')?.landing).toBe('/au-port/');
+    expect(traceRedirect(apart, '/caf%C3%A9/')).toMatchObject({ hops: [], end: { kind: 'none', otherwise: APART_CAFE } });
+  });
+
+  it('keeps a page moved along out of an old address spelled with its accents apart', () => {
+    const s = run(
+      site(),
+      { type: 'page.create', pageId: 'pg_drafts001', title: 'Drafts', route: '/drafts/' },
+      { type: 'page.create', pageId: 'pg_guide0001', title: 'Guide', route: '/drafts/\u30ac\u30a4\u30c9/' },
+      { type: 'redirect.add', from: '/news/\u30ab\u3099\u30a4\u30c9/', to: '/contact/' }
+    );
+    expect(refusal(s, { type: 'page.update', pageId: 'pg_drafts001', route: '/news/' })).toMatch(
+      /would move “Guide” to \/news\/\u30ac\u30a4\u30c9\/, an old address kept working for visitors going to \/contact\//
+    );
+  });
+
+  it('is an error in Project health when a hand-edited project keeps both, and the website keeps the first', () => {
+    const s = withRedirects(site(), [
+      { from: COMPOSED, custom: true, pageId: 'pg_port00001' },
+      { from: APART_CAFE, custom: true, pageId: 'pg_cafe00001' }
+    ]);
+    expect(validateState(s).filter((d) => d.code === 'ROUTE_DUPLICATE')).toEqual([
+      expect.objectContaining({
+        severity: 'error',
+        message: `The old address ${COMPOSED} and the old address ${APART_CAFE} share an address: some hosts read ${COMPOSED} and ${APART_CAFE} as one.`
+      })
+    ]);
+    expect(resolveRedirects(s).live.map((r) => [r.from, r.to])).toEqual([[COMPOSED, '/au-port/']]);
+  });
+});

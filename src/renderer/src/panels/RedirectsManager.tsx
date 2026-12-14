@@ -23,7 +23,7 @@ import {
   type OverruledRedirect,
   type RedirectProblem
 } from '@shared/redirects';
-import { normalizeOldAddress, readablePath } from '@shared/routes';
+import { addressKey, normalizeOldAddress, readablePath } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
 import { isDraftPage, websiteRedirects } from '@engine/published-state';
 import { runsOnNode } from '@shared/deploy-target';
@@ -310,10 +310,10 @@ export function RedirectsFields({
     [resolved]
   );
   // The old addresses something else has now, with what has each (#6014): the website leaves their redirects out.
-  const overruled = useMemo(() => new Map(resolved.overruled.map((o) => [o.from.toLowerCase(), o])), [resolved]);
+  const overruled = useMemo(() => new Map(resolved.overruled.map((o) => [addressKey(o.from), o])), [resolved]);
   // The drafts by address: one at an old address takes it over once it is published (#1363).
   const draftAt = useMemo(
-    () => new Map(Object.values(state.pages).flatMap((p) => (isDraftPage(state, p) ? [[p.route.toLowerCase(), p] as const] : []))),
+    () => new Map(Object.values(state.pages).flatMap((p) => (isDraftPage(state, p) ? [[addressKey(p.route), p] as const] : []))),
     [state]
   );
   // What the project is now, for a save that comes back refused after it has moved on.
@@ -544,7 +544,7 @@ export function RedirectsFields({
     else if (draft.from === null) {
       // One already kept is changed rather than added again: the form for it is a click away, and this one is kept.
       const old = normalizeOldAddress(from);
-      const same = list.find((r) => r.from.toLowerCase() === old.toLowerCase());
+      const same = list.find((r) => addressKey(r.from) === addressKey(old));
       if (same)
         found.from = (
           <>
@@ -937,8 +937,8 @@ export function RedirectsFields({
     /^(\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(query.trim()) && pathOf(query.trim()) !== '/'
       ? (() => {
           const path = pathOf(query.trim());
-          const key = normalizeOldAddress(path.split(/[?#]/)[0]).toLowerCase();
-          return { path, has: list.find((r) => r.from.toLowerCase() === key) };
+          const key = addressKey(normalizeOldAddress(path.split(/[?#]/)[0]));
+          return { path, has: list.find((r) => addressKey(r.from) === key) };
         })()
       : null;
   const shownText = narrowed ? `${rows.length} of ${count(list.length, 'redirect')}` : count(list.length, 'redirect');
@@ -972,8 +972,8 @@ export function RedirectsFields({
   const rowOf = (r: SiteRedirect) => {
     const where = destination(state, entryById, r, live.get(r.from));
     const throughTemporary = !r.temporary && live.get(r.from)?.temporary;
-    const heir = draftAt.get(r.from.toLowerCase());
-    const taken = overruled.get(r.from.toLowerCase());
+    const heir = draftAt.get(addressKey(r.from));
+    const taken = overruled.get(addressKey(r.from));
     const takenText = taken && !goneOf(r) ? overruledText(state, taken) : null;
     const found = findings(r.from);
     const severity = severityOf(r);
@@ -1274,7 +1274,7 @@ export function RedirectsFields({
         <RedirectAddressTest
           state={state}
           unused={(address) => {
-            const o = overruled.get(address.toLowerCase());
+            const o = overruled.get(addressKey(address));
             return o && destination(state, entryById, o.rule, undefined).path;
           }}
           onEdit={

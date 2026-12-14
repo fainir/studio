@@ -65,7 +65,8 @@ import {
   slugify,
   validateRoute,
   validateSegment,
-  isFileAddress
+  isFileAddress,
+  addressKey
 } from '@shared/routes';
 import {
   cleanBlocks,
@@ -618,7 +619,9 @@ export interface ArchiveSeen {
   updatePending?: true;
 }
 
-const lower = (s: string) => s.toLowerCase();
+// Addresses as the engine compares them (addressKey): capitals and two spellings of one accent are one address (#6120),
+// so the review plans only what saving allows.
+const lower = addressKey;
 
 /**
  * An old site's address the imported text still links to, with how many posts (and pages) link to it. `to` is where
@@ -2784,7 +2787,7 @@ export function planPostImport(
         return null;
       }
       // Another author's archive in the collection's own author folder (#4339): theirs, whatever a redirect there says.
-      const shelf = authorsOn ? authorArchiveTail(route, from) : null;
+      const shelf = authorsOn ? authorArchiveTail(route, lower(from)) : null;
       const owner = shelf?.page === 1 ? slugHolders.find((a) => a.id !== author && lower(a.slug) === shelf.slug) : undefined;
       if (owner) return lose(`it is the address of ${owner.name}’s archive`);
       // The collection's own index, which the import makes there or which is there already.
@@ -2793,8 +2796,9 @@ export function planPostImport(
       // there, once one is, takes the address from it.
       const reserved =
         underArchiveFolder(route, from, folders) &&
-        archivePathTail(route, from, folders) !== null &&
-        !(!tax && authorArchiveTail(route, from));
+        // Read at its key, as the engine reads it: an archive's address with its accents typed apart is the archive's.
+        archivePathTail(route, lower(from), folders) !== null &&
+        !(!tax && authorArchiveTail(route, lower(from)));
       const holder = taken.get(k) ?? archiveRouteOwner(state, from, collectionId);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
@@ -5021,7 +5025,7 @@ export function planOperations(
   const oldUrl = (from: string, path?: string) => {
     const reads = (url: string) => lower(oldUrlUnder(plan.mount, url) ?? '') === lower(from);
     if (inFolder && path && reads(written(path))) return { oldUrl: written(path) };
-    const under = lower(from).startsWith(`${lower(home)}/`);
+    const under = from.toLowerCase().startsWith(`${home.toLowerCase()}/`);
     const url = written(!plan.mount && under ? `${home}${from.slice(home.length)}` : `${plan.mount}${from}`);
     return inFolder && reads(url) ? { oldUrl: url } : {};
   };
@@ -5037,7 +5041,8 @@ export function planOperations(
   for (const p of [...plan.pages, ...plan.posts]) if (p.oldPath) claims.set(lower(p.oldPath), (claims.get(lower(p.oldPath)) ?? 0) + 1);
   const aside = (path: string | undefined, target: AsideTarget) => {
     if (!inFolder || !path || (claims.get(lower(path)) ?? 0) > 1) return;
-    const under = lower(path).startsWith(`${lower(home)}/`) ? path.slice(0, home.length) : '';
+    // Matched in lowercase alone, so the folder's length is the length cut from the path.
+    const under = path.toLowerCase().startsWith(`${home.toLowerCase()}/`) ? path.slice(0, home.length) : '';
     const rest = path.slice(under.length);
     const canBe = (at: string) => !redirectSourceProblem(at) && lower(normalizeOldAddress(at)) === lower(at);
     // In the old site's folder, or at the domain's root, where that folder is part of it.

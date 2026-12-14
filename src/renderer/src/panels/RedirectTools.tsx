@@ -324,7 +324,8 @@ function endText(t: RedirectTrace, language?: string): ReactNode {
           {end.otherwise !== undefined && (
             <>
               {' '}
-              The site has <code>{end.otherwise}</code>, which differs only in capital letters: many hosts take it for another address.
+              The site has <code>{end.otherwise}</code>, which differs only in its capitals or in how its letters are written: some hosts
+              read the two as one address, and others as two.
             </>
           )}
         </>

@@ -7,6 +7,7 @@
 import { addressesLeft } from './published';
 import { keptPublishedAddresses } from './collections';
 import type { ProjectState, PublishedDoc } from './types';
+import { addressKey } from './routes';
 
 type PageLike = { id: string; route: string };
 
@@ -190,7 +191,7 @@ export function planRouteMove(
     if (p.id !== pageId) {
       const old = kept.find(
         (r): r is { from: string; pageId?: unknown; entryId?: unknown; to?: unknown } =>
-          typeof (r as { from?: unknown })?.from === 'string' && (r as { from: string }).from.toLowerCase() === next.toLowerCase()
+          typeof (r as { from?: unknown })?.from === 'string' && addressKey((r as { from: string }).from) === addressKey(next)
       );
       if (old && old.pageId !== p.id && !(p.draft === true && p.id !== state.site.homePageId)) {
         const owner = typeof old.pageId === 'string' && Object.hasOwn(state.pages, old.pageId) ? state.pages[old.pageId] : undefined;

@@ -16,7 +16,7 @@ import {
   resolveRedirects,
   splitRedirectTarget
 } from '@shared/redirects';
-import { normalizeOldAddress, normalizeRoute } from '@shared/routes';
+import { addressKey, normalizeOldAddress, normalizeRoute } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
 import { buildFollowsRedirect, createSectionCheck, sectionNamer } from '@generator/redirect-sections';
 import { redirectIndex } from './apply-helpers';
@@ -86,11 +86,11 @@ function* importOrder(working: ProjectState, lines: readonly ImportLine[]): Gene
   const named = lines.map((l) =>
     l.problem === undefined ? oldAddressNamed(splitRedirectTarget(pastedDestination(working.site, l.to)).path) : null
   );
-  /** The lines still to go in for each old address, in lowercase, in the paste's order. */
+  /** The lines still to go in for each old address, by its key (addressKey), in the paste's order. */
   const left = new Map<string, number[]>();
   fromOf.forEach((from, i) => {
     if (from === null) return;
-    const key = from.toLowerCase();
+    const key = addressKey(from);
     const there = left.get(key);
     if (there) there.push(i);
     else left.set(key, [i]);
@@ -113,7 +113,7 @@ function* importOrder(working: ProjectState, lines: readonly ImportLine[]): Gene
     while (path.length) {
       const last = path[path.length - 1];
       const old = named[last];
-      const next = old === null ? undefined : left.get(old.toLowerCase())?.[0];
+      const next = old === null ? undefined : left.get(addressKey(old))?.[0];
       if (next !== undefined && !waiting.has(next)) {
         path.push(next);
         waiting.add(next);
@@ -133,7 +133,7 @@ function* importOrder(working: ProjectState, lines: readonly ImportLine[]): Gene
       for (const j of path.splice(at)) waiting.delete(j);
       placed.add(l);
       // Always the first left for its address, as only that one is waited for.
-      if (fromOf[l] !== null) left.get(fromOf[l].toLowerCase())!.shift();
+      if (fromOf[l] !== null) left.get(addressKey(fromOf[l]))!.shift();
       yield { l: lines[l], loops };
     }
   }
@@ -148,13 +148,9 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
   const working: ProjectState = { ...state, site: { ...state.site, redirects: [...(state.site.redirects ?? [])] } };
   // A destination that is exactly a published page's or entry's address names that one, so the redirect follows it
   // when it moves, as one added with A page or An entry does.
-  const pageAt = new Map(
-    Object.values(state.pages).flatMap((p) => (isDraftPage(state, p) ? [] : [[p.route.toLowerCase(), p.id] as const]))
-  );
+  const pageAt = new Map(Object.values(state.pages).flatMap((p) => (isDraftPage(state, p) ? [] : [[addressKey(p.route), p.id] as const])));
   // One scheduled (#5504) is out of drafts already: named too, so the redirect follows it to wherever it is by its time.
-  const entryAt = new Map(
-    siteEntries(state).flatMap((e) => (e.entry.draft !== false ? [] : [[e.route.toLowerCase(), e.entry.id] as const]))
-  );
+  const entryAt = new Map(siteEntries(state).flatMap((e) => (e.entry.draft !== false ? [] : [[addressKey(e.route), e.entry.id] as const])));
   const rows: ImportRow[] = [];
   const ops: Op<'redirect.add'>[] = [];
   for (const { l, loops } of importOrder(working, lines)) {
@@ -189,7 +185,7 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
     try {
       const added = redirectAdd(working, candidate) as { from: string; to?: string };
       const kept = added.to !== undefined ? splitRedirectTarget(added.to) : null;
-      const key = kept && !kept.query && !kept.hash && kept.path !== RSS_HREF ? kept.path.toLowerCase() : null;
+      const key = kept && !kept.query && !kept.hash && kept.path !== RSS_HREF ? addressKey(kept.path) : null;
       const pageId = key !== null ? pageAt.get(key) : undefined;
       const entryId = key !== null && pageId === undefined ? entryAt.get(key) : undefined;
       const target = pageId !== undefined ? { pageId } : entryId !== undefined ? { entryId } : { to: added.to! };
@@ -220,17 +216,17 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
   // the address it leads to.
   if (ops.length) {
     const { live, problems } = resolveRedirects(working, 'website');
-    const added = new Set(rows.flatMap((r) => (r.from !== undefined ? [r.from.toLowerCase()] : [])));
+    const added = new Set(rows.flatMap((r) => (r.from !== undefined ? [addressKey(r.from)] : [])));
     const notes = new Map<string, string>();
     for (const p of problems) {
-      const key = p.from.toLowerCase();
+      const key = addressKey(p.from);
       if (!added.has(key) || notes.has(key)) continue;
       if (p.kind === 'missing')
         notes.set(key, `The site has nothing at ${p.to} yet, so the website leaves this out until something is there.`);
       else if (p.kind === 'pending') notes.set(key, `The website leaves this out until ${p.to} has something to show.`);
     }
     for (const r of live) {
-      const key = r.from.toLowerCase();
+      const key = addressKey(r.from);
       if (!added.has(key) || notes.has(key)) continue;
       const draft = r.page ? isDraftPage(working, r.page) : r.entry ? isDraftEntry(r.entry.entry) : false;
       if (draft && r.entry && isScheduledEntry(r.entry.entry))
@@ -243,13 +239,13 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
     const namer = sectionNamer(working, redirectRecords(working));
     const sections = new Map<string, ImportSection>();
     for (const r of live) {
-      const key = r.from.toLowerCase();
+      const key = addressKey(r.from);
       if (!added.has(key) || notes.has(key) || !r.hash) continue;
       const found = check({ to: r.to, page: r.page }, r.hash);
       if (found?.status === 'missing') {
         // The redirect to change: this line's, or the one further along the way that names the section.
         const by = namer(r.rule);
-        const own = by.toLowerCase() === key;
+        const own = addressKey(by) === key;
         const stops = buildFollowsRedirect(working, r.from);
         const effect = stops ? 'so the website export stops on this redirect' : 'so visitors land at the top of the page';
         sections.set(key, {
@@ -267,9 +263,9 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
     }
     for (const r of rows) {
       if (r.from === undefined) continue;
-      const note = notes.get(r.from.toLowerCase());
+      const note = notes.get(addressKey(r.from));
       if (note) r.note = note;
-      const section = sections.get(r.from.toLowerCase());
+      const section = sections.get(addressKey(r.from));
       if (section) r.section = section;
     }
   }

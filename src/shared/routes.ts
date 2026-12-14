@@ -300,6 +300,14 @@ export function normalizeOldAddress(input: string): string {
 }
 
 /**
+ * An address as hosts and disks that fold names compare it, for telling whether two are one: in lowercase, and with its
+ * accents composed (#6120), since "/café/" with "é" and with an "e" and an accent typed apart is one folder to macOS.
+ * Composed again after lowercasing, as a capital's lowercase can compose with an accent after it ("J̌" is "ǰ").
+ * Every page's address is its own key; an old address keeps its spelling and is only compared through this.
+ */
+export const addressKey = (address: string): string => address.normalize('NFC').toLowerCase().normalize('NFC');
+
+/**
  * Why a page's old address can't be kept working, or null: a "/" at each end, and parts of letters and digits of any
  * script, spaces, hyphens, underscores and tildes, each as long as a page's can be. Any valid route is one.
  */

@@ -23,6 +23,7 @@ import { archivePages, authorArchiveAwaiter, archiveTerms, isTermArchiveAddress,
 import { projectAuthors } from './authors';
 import { archiveFolders, isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
 import {
+  addressKey,
   fileAddressProblem,
   isFileAddress,
   normalizeOldAddress,
@@ -117,7 +118,7 @@ export function holderName(state: ProjectState, by: AddressHolder): string {
  * `from` when it is one of them.
  */
 export function loopText(cycle: string[], from: string): string {
-  const i = cycle.findIndex((f) => f.toLowerCase() === from.toLowerCase());
+  const i = cycle.findIndex((f) => addressKey(f) === addressKey(from));
   const round = i > 0 ? [...cycle.slice(i), ...cycle.slice(0, i)] : cycle;
   return [...round, round[0]].join(' → ');
 }
@@ -187,7 +188,7 @@ export function splitRedirectTarget(to: string): { path: string; query: string; 
 }
 
 /** What a redirect sends visitors to without its query and section, in lowercase: the address it leads to, as looked up. */
-export const redirectTargetKey = (to: string): string => splitRedirectTarget(to).path.toLowerCase();
+export const redirectTargetKey = (to: string): string => addressKey(splitRedirectTarget(to).path);
 
 /** A query and section as a browser sends them: letters of other alphabets escaped, escapes already there kept. */
 export function encodedSuffix(query: string, hash: string): string {
@@ -436,25 +437,25 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
   // The pages holding their addresses, and in the website's view the drafts apart, where visitors are never sent.
   const holders = view === 'website' ? Object.values(state.pages).filter((p) => !draftPage(p)) : Object.values(state.pages);
   const draftAt = new Map(
-    view === 'website' ? Object.values(state.pages).flatMap((p) => (draftPage(p) ? [[p.route.toLowerCase(), p] as const] : [])) : []
+    view === 'website' ? Object.values(state.pages).flatMap((p) => (draftPage(p) ? [[addressKey(p.route), p] as const] : [])) : []
   );
   // An entry a draft page's address hid (a hand-edited clash) has its page on the website.
   const entries = siteEntries(view === 'website' ? { ...state, pages: Object.fromEntries(holders.map((p) => [p.id, p])) } : state);
   const entryById = new Map(entries.map((e) => [e.entry.id, e]));
-  const pageAt = new Map(holders.map((p) => [p.route.toLowerCase(), p]));
-  const entryAt = new Map(entries.map((e) => [e.route.toLowerCase(), e]));
+  const pageAt = new Map(holders.map((p) => [addressKey(p.route), p]));
+  const entryAt = new Map(entries.map((e) => [addressKey(e.route), e]));
   // A collection's archive pages, by address: places an address can lead to, worked out only when one might. Archive
   // pages never depend on redirects to other addresses, so working them out here never comes back round.
   let archives: Map<string, { route: string; title: string; archive: ArchivePage }> | undefined;
   // Only an address under a collection's own can be one of its archive pages: any other never needs them worked out.
   const prefixes = Object.values(state.collections ?? {}).flatMap((c) =>
-    typeof c?.settings?.route === 'string' ? [c.settings.route.toLowerCase()] : []
+    typeof c?.settings?.route === 'string' ? [addressKey(c.settings.route)] : []
   );
   const archiveAt = (key: string) => {
     if (!prefixes.some((p) => key.startsWith(p))) return undefined;
     archives ??= new Map(
       archivePages(state).map((p) => [
-        p.route.toLowerCase(),
+        addressKey(p.route),
         { route: p.route, title: state.collections[p.collectionId]?.settings?.name ?? p.route, archive: p }
       ])
     );
@@ -496,12 +497,12 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     if (place.entry) return { kind: 'entry', entry: place.entry, draft: isDraftEntry(place.entry.entry) };
     return { kind: 'archive', archive: place.archive! };
   };
-  // The redirects kept, by their old address in lowercase, as case-insensitive file systems compare them.
+  // The redirects kept, by their old address as disks that fold names compare them (addressKey).
   const rules = new Map<string, SiteRedirect>();
   // Those left out since something else has their address.
   const overruled: OverruledRedirect[] = [];
   for (const r of list) {
-    const key = r.from.toLowerCase();
+    const key = addressKey(r.from);
     if (redirectSourceProblem(r.from) || rules.has(key)) continue;
     // One that leads to a page or an entry that is gone holds nothing, as it always has.
     if (r.pageId !== undefined && !Object.hasOwn(state.pages, r.pageId)) continue;
@@ -526,7 +527,7 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     if (isExternalRedirect(to)) return { ok: true, ...own, to, title: to };
     const { path, query, hash } = splitRedirectTarget(to);
     Object.assign(own, { query, hash });
-    const at = path.toLowerCase();
+    const at = addressKey(path);
     if (at === key) return { ok: false, kind: 'self' };
     // The site's feed is a file no old address can be (it is reserved), so the way ends there, once there is one.
     if (path === RSS_HREF) {
@@ -678,14 +679,14 @@ export function liveRedirects(state: ProjectState): LiveRedirect[] {
 export function redirectsToPage(state: ProjectState, pageId: string): SiteRedirect[] {
   const list = redirectRecords(state);
   const leads = new Set(list.filter((r) => r.pageId === pageId));
-  const at = new Set([...leads].map((r) => r.from.toLowerCase()));
+  const at = new Set([...leads].map((r) => addressKey(r.from)));
   const isHome = pageId === state.site.homePageId;
   const ends = resolveRedirects(state, 'website').live.filter((r) => r.page?.id === pageId && r.rule.to !== undefined);
   // Nearest first, so the address each one leads to has been looked at.
   for (const r of ends.sort((a, b) => a.hops - b.hops))
     if (r.hops ? at.has(redirectTargetKey(r.rule.to!)) : !isHome) {
       leads.add(r.rule);
-      at.add(r.from.toLowerCase());
+      at.add(addressKey(r.from));
     }
   return list.filter((r) => leads.has(r));
 }
@@ -823,8 +824,8 @@ function traceIn(state: ProjectState, graph: () => ReturnType<typeof redirectGra
   let path = readablePath(rawPath || '/');
   if (!isFileAddress(path) && !path.endsWith('/')) path += '/';
   const { rules, step, placeAt, draftAt, draftPage } = graph();
-  const lower = path.toLowerCase();
-  // What is there is found without its capitals, and answers only at its own spelling.
+  const lower = addressKey(path);
+  // What is there is found without its capitals or however its accents are spelled, and answers only at its own spelling.
   const held = rules.get(lower)?.from ?? placeAt(lower)?.to ?? draftAt.get(lower)?.route;
   const key = held === path ? lower : `\0${path}`;
   const asEnd = (place: { to: string; title: string; page?: PageDoc; entry?: SiteEntry }): TraceEnd =>

@@ -14,7 +14,7 @@ import { archivePages, authorArchiveTail } from '@shared/archives';
 import { authorWithSlug, projectAuthors } from '@shared/authors';
 import { archiveRouteOwner, collectionRoutes, entryRoute, findEntry, hasAuthorArchives, keptPublishedAddresses } from '@shared/collections';
 import { siteMount } from '@shared/public-url';
-import { isFileAddress, readablePath } from '@shared/routes';
+import { addressKey, isFileAddress, readablePath } from '@shared/routes';
 import {
   isExternalRedirect,
   isParkedRedirect,
@@ -28,7 +28,7 @@ import {
 import { keepsInArchive } from './apply-redirects';
 import { isDraftPage } from './published-state';
 
-const lower = (s: string) => s.toLowerCase();
+const lower = addressKey;
 
 /** Whether the page or entry `r` leads to is gone, as a merge or a hand edit may leave it: it holds no address then. */
 const leadsNowhere = (state: ProjectState, r: SiteRedirect): boolean =>

@@ -8,6 +8,7 @@ import type { ProjectState } from '@shared/types';
 import { isImageBlock } from '@shared/richtext';
 import { RSS_HREF } from '@shared/rss-files';
 import { addressesLeft } from '@shared/published';
+import { addressKey } from '@shared/routes';
 import {
   MAX_MIGRATION_ITEMS,
   MAX_MIGRATION_MISSING,
@@ -63,12 +64,14 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   const { plan, reviewed } = input;
   if (plan.source.kind !== 'wordpress') return null;
   const collectionId = plan.collection.id;
-  const lower = (s: string) => s.toLowerCase();
+  // Addresses as the import plan and the engine compare them (#6120).
+  const lower = addressKey;
   const items: WordpressMigrationItem[] = [];
   const urls: WordpressMigrationUrl[] = [];
   const seen = new Set<string>();
   const url = (row: WordpressMigrationUrl) => {
-    const k = `${row.kind}\n${lower(row.from)}`;
+    // Each spelling the old site had is a row of its own: an exact-match host answers each apart.
+    const k = `${row.kind}\n${row.from.toLowerCase()}`;
     if (seen.has(k)) return;
     seen.add(k);
     // A reason the review gives in full (one naming a long address) is clipped: the record is never why an import fails.

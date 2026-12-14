@@ -92,7 +92,7 @@ import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredD
 import { checkCollectionComments } from '@shared/comments';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { AUTHOR_ID_RE, entryCreditsProblem, projectAuthors, storedCredits } from '@shared/authors';
-import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
+import { addressKey, addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock, type RichSpan } from '@shared/richtext';
 import { formerPage } from '@shared/former-pages';
 import { newId } from '@shared/ids';
@@ -151,15 +151,15 @@ const excepted = (o: RouteOwner, except: Except) =>
 
 /**
  * What holds each address of the site, built once for an operation that checks many (moving a collection, numbering
- * a slug), so the check is one lookup per address. Compared as case-insensitive file systems do.
+ * a slug), so the check is one lookup per address. Compared as disks that fold names do (addressKey).
  */
 function routeIndex(state: ProjectState): (route: string, except?: Except) => RouteOwner | undefined {
   const byRoute = new Map<string, RouteOwner[]>();
   for (const o of routeOwners(state)) {
-    const key = o.route.toLowerCase();
+    const key = addressKey(o.route);
     byRoute.set(key, [...(byRoute.get(key) ?? []), o]);
   }
-  return (route, except = {}) => byRoute.get(route.toLowerCase())?.find((o) => !excepted(o, except));
+  return (route, except = {}) => byRoute.get(addressKey(route))?.find((o) => !excepted(o, except));
 }
 
 /** What already holds `route`, apart from the claims `except` names. */
@@ -379,11 +379,11 @@ export function entryAddressesInUse(state: ProjectState): Map<string, EntryAddre
   for (const c of Object.values(state.collections ?? {}))
     for (const e of Object.values(c?.entries ?? {})) {
       const route = e?.draft === false && typeof e.slug === 'string' ? entryRoute(c, e) : undefined;
-      if (route !== undefined) out.set(route.toLowerCase(), { entryId: e.id, old: false });
+      if (route !== undefined) out.set(addressKey(route), { entryId: e.id, old: false });
     }
   // With the addresses an export delivered for an entry that has left them since, which the site keeps working (#1888).
   for (const r of [...keptAddresses(state), ...keptPublishedAddresses(state)])
-    if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(r.from.toLowerCase(), { entryId: r.entryId, old: true });
+    if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(addressKey(r.from), { entryId: r.entryId, old: true });
   return out;
 }
 
@@ -391,7 +391,7 @@ export function entryAddressesInUse(state: ProjectState): Map<string, EntryAddre
 function claimOwnAddresses(state: ProjectState, routes: ReadonlyMap<string, string>) {
   const list = keptAddresses(state);
   const own = (r: SiteRedirect) =>
-    typeof r?.entryId === 'string' && typeof r.from === 'string' && routes.get(r.from.toLowerCase()) === r.entryId;
+    typeof r?.entryId === 'string' && typeof r.from === 'string' && routes.get(addressKey(r.from)) === r.entryId;
   // An imported old site's is only set aside (#5961, withoutAddress).
   if (list.some(own))
     setKeptAddresses(
@@ -436,7 +436,7 @@ function keepsAddress(
     held.entryId === entryId &&
     !keptAddresses(state).some((r) => typeof r?.from === 'string' && r.from.toLowerCase() === from.toLowerCase());
   if (held && !delivered) return false;
-  return atStart ? atStart.get(from.toLowerCase())?.entryId === entryId : published;
+  return atStart ? atStart.get(addressKey(from))?.entryId === entryId : published;
 }
 
 /**
@@ -2382,7 +2382,7 @@ function keepOldAddress(state: ProjectState, c: Collection, entry: EntryDoc, fro
   if (route === undefined) fail(`${label}: entries of ${c.settings.name} have no pages, so no old address can send visitors to one.`);
   const err = from === '/' ? 'the Home page keeps its own address.' : oldEntryAddressProblem(from);
   if (err) fail(`${label}: ${from.slice(0, 80)} cannot be kept as its old address: ${err}`);
-  if (from.toLowerCase() === route!.toLowerCase()) fail(`${label}: ${from} is its own address, not an old one.`);
+  if (addressKey(from) === addressKey(route!)) fail(`${label}: ${from} is its own address, not an old one.`);
   refuseTaken(state, from, {}, 'old address');
   const archive = archiveRouteOwner(state, from);
   if (archive) fail(`${from} is kept for ${archive.label}. Choose another old address.`);
@@ -2566,7 +2566,7 @@ export function entryRemove(
   // The address it answers at now, when that was an old address of its own as the batch began (taken back during it):
   // visitors' bookmarks to it go on to the replacement like the old addresses it still keeps.
   const current = entryRoute(c, entry);
-  const start = current !== undefined ? atStart?.get(current.toLowerCase()) : undefined;
+  const start = current !== undefined ? atStart?.get(addressKey(current)) : undefined;
   const reclaimed = start?.entryId === entry.id && start.old;
   const handed = keptAddresses(state)
     .filter((r) => r?.entryId === entry.id && typeof r.from === 'string')
@@ -2641,7 +2641,7 @@ export function entryRemove(
     // Nothing else of the batch reaches it through this ID, even created again; a replacement entry keeps what it
     // was handed as its own for the rest of the batch.
     for (const [key, a] of [...atStart]) if (a.entryId === entry.id) atStart.delete(key);
-    if (heir && 'entryId' in heir) for (const from of handed) atStart.set(from.toLowerCase(), { entryId: heir.entryId, old: true });
+    if (heir && 'entryId' in heir) for (const from of handed) atStart.set(addressKey(from), { entryId: heir.entryId, old: true });
   }
   return { collectionId: c.settings.id, entryId: entry.id, referencesRepointed: uses.length + refs.length };
 }
@@ -2679,7 +2679,7 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
   const out: CollectionDiagnostic[] = [];
   const assets = state.assets.assets;
   const claim = (route: string, label: string, owner: CollectionDiagnostic['owner']) => {
-    const key = route.toLowerCase();
+    const key = addressKey(route);
     if (routes.has(key))
       out.push({ severity: 'error', code: 'ROUTE_DUPLICATE', message: `${routes.get(key)} and ${label} share ${route}.`, owner });
     else routes.set(key, label);

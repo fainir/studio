@@ -5,7 +5,7 @@
  */
 import type { PageDoc, ProjectState } from './types';
 import { isLanguageCode, languageKey, pageLanguage, translationGroup, translationMembers, translationPeers } from './languages';
-import { normalizeRoute, validateRoute } from './routes';
+import { addressKey, normalizeRoute, validateRoute } from './routes';
 import { routeFolder, routeWithin } from './page-tree';
 import { redirectRecords, resolveRedirects } from './redirects';
 import { collectionRouteOwner, isDraftEntry } from './collections';
@@ -126,11 +126,11 @@ export function liveOldAddresses(state: ProjectState): Set<string> {
     return new Set(
       resolveRedirects(state, 'website')
         .live.filter((r) => (r.page ? !draft(r.page) : r.entry ? !isDraftEntry(r.entry.entry) : true))
-        .map((r) => r.from.toLowerCase())
+        .map((r) => addressKey(r.from))
     );
   } catch {
     // Damaged data the website's old addresses can't be worked out from: every one the project keeps holds its address.
-    return new Set(redirectRecords(state).map((r) => r.from.toLowerCase()));
+    return new Set(redirectRecords(state).map((r) => addressKey(r.from)));
   }
 }
 
@@ -144,8 +144,8 @@ export function newPageAddressProblem(state: ProjectState, route: string, kept?:
   if (r === '/') return 'Only the Home page can be at "/".';
   const invalid = validateRoute(r);
   if (invalid) return invalid;
-  const key = r.toLowerCase();
-  const owner = Object.values(state.pages).find((p) => p && p.route.toLowerCase() === key);
+  const key = addressKey(r);
+  const owner = Object.values(state.pages).find((p) => p && addressKey(p.route) === key);
   if (owner) return `“${owner.title}” already uses ${r}. Choose another address.`;
   const held = collectionRouteOwner(state, r);
   if (held) return `${r} is the address of ${held.label}. Choose another address.`;

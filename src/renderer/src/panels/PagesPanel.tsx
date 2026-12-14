@@ -37,7 +37,7 @@ import {
   Folder,
   FolderOpen
 } from 'lucide-react';
-import { suggestRoute } from '@shared/routes';
+import { addressKey, suggestRoute } from '@shared/routes';
 import {
   MAX_PAGE_SIZE,
   archivePageSize,
@@ -219,7 +219,7 @@ function newPageRoute(st: ProjectState, title: string, parent = '/'): { route: s
   const held = collectionRoutes(st).map((o) => o.route);
   const taken = (r: string) =>
     [...Object.values(st.pages).map((p) => p.route), ...kept.map((x) => (x as { from?: unknown })?.from), ...held].some(
-      (u) => typeof u === 'string' && u.toLowerCase() === r.toLowerCase()
+      (u) => typeof u === 'string' && addressKey(u) === addressKey(r)
     );
   return suggestRoute(title, taken, 'page', parent);
 }
