@@ -928,8 +928,7 @@ export function pasteClipboard(
 }
 
 /** `rows` rows of `cells` cells, as the author reads a table's shape. */
-const tableShape = (rows: number, cells: number) =>
-  `${rows} ${rows === 1 ? 'row' : 'rows'} of ${cells} ${cells === 1 ? 'cell' : 'cells'}`;
+const tableShape = (rows: number, cells: number) => `${rows} ${rows === 1 ? 'row' : 'rows'} of ${cells} ${cells === 1 ? 'cell' : 'cells'}`;
 
 /**
  * How a copy holding a table goes in where the selection touches a table of the writer's (#5835). Null when it doesn't
@@ -939,12 +938,7 @@ const tableShape = (rows: number, cells: number) =>
  * to tell the author, nothing changed: a table can't go inside a cell, and only into cells it fits. `tooLarge` when the
  * copy held a table larger than the text can keep (it read as nothing).
  */
-function tablePaste(
-  root: HTMLElement,
-  pasted: RichText,
-  state: ProjectState,
-  tooLarge: boolean
-): (() => void) | 'words' | string | null {
+function tablePaste(root: HTMLElement, pasted: RichText, state: ProjectState, tooLarge: boolean): (() => void) | 'words' | string | null {
   const doc = root.ownerDocument;
   const sel = doc.getSelection();
   if (!sel?.rangeCount || (!tooLarge && !pasted.some(isTableBlock))) return null;
@@ -1003,8 +997,7 @@ function tablePaste(
   const matches = block && to[0] - from[0] + 1 === height && Math.abs(to[1] - from[1]) + 1 === width;
   if (!one && !matches) return `The copied table has ${copied}. Select that many cells, or click one cell to paste from there.`;
   const fits = top + height <= rows.length && rows.slice(top, top + height).every((r) => left + width <= r.length);
-  if (!fits)
-    return `The copied table has ${copied}, more than fit from this cell. Click a cell with enough room to its right and below.`;
+  if (!fits) return `The copied table has ${copied}, more than fit from this cell. Click a cell with enough room to its right and below.`;
   return () => {
     let last: HTMLElement | null = null;
     let length = 0;

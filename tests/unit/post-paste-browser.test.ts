@@ -368,10 +368,15 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
       const one = await pasteOver(timetable(larger), [after[0]], [3, 0], [5, 5]);
       expect(one.body).toEqual([{ type: 'table', rows: [row(...larger[0]), row(...after[0]), row(...larger[2])] }]);
       // A caret in a cell takes the paste from there, right and down, when it fits.
-      const caret = await pasteOver(timetable(larger), [['A', 'B'], ['C', '']], [4, 2]);
-      expect(caret.body).toEqual([
-        { type: 'table', rows: [row(...larger[0]), row('Bay 2', 'A', 'B'), row('Bay 3', 'C', '')] }
-      ]);
+      const caret = await pasteOver(
+        timetable(larger),
+        [
+          ['A', 'B'],
+          ['C', '']
+        ],
+        [4, 2]
+      );
+      expect(caret.body).toEqual([{ type: 'table', rows: [row(...larger[0]), row('Bay 2', 'A', 'B'), row('Bay 3', 'C', '')] }]);
       expect(caret.said).toEqual([]);
       // A selection that ends where the next cell's words start leaves that cell out.
       const edge = await pasteOver(timetable(before), [after[0]], [0, 0], [3, 0]);
