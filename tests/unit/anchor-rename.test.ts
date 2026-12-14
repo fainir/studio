@@ -237,9 +237,21 @@ describe('changing a section’s Anchor ID', () => {
     const t = structuredClone(s);
     t.site.redirects = [{ from: '/hours/', to: '/#visiting-hours' }];
     const after = run(t, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: 'visit' });
-    expect(guestEditProblem(t, after)).toMatch(/^A redirect sends visitors to \/ with this section, and only the host/);
+    expect(guestEditProblem(t, after)).toMatch(/^A redirect sends visitors to \/ with a section, and only the host/);
     expect(
       guestEditProblem(s, run(s, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: 'visit' }))
     ).toBeNull();
+    // Two redirects that trade sections leave the same targets in the list, and are still the host's to change.
+    const both = structuredClone(t);
+    both.site.redirects = [
+      { from: '/hours/', to: '/#visiting-hours' },
+      { from: '/story/', to: '/#visit' }
+    ];
+    const traded = structuredClone(both);
+    traded.site.redirects = [
+      { from: '/hours/', to: '/#visit' },
+      { from: '/story/', to: '/#visiting-hours' }
+    ];
+    expect(guestEditProblem(both, traded)).toMatch(/only the host/);
   });
 });

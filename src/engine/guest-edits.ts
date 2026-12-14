@@ -150,18 +150,27 @@ export function guestEditProblem(before: ProjectState, after: ProjectState): str
  * anchor takes the site's redirects to it along, and the site's redirects are the host's.
  */
 function guestRedirectSectionChange(before: ProjectState, after: ProjectState): string | null {
-  // By where each one sends visitors, so a redirect a page in the same batch sets aside under its old address counts too.
-  const targets = (s: ProjectState) =>
-    (Array.isArray(s.site?.redirects) ? s.site.redirects : []).flatMap((r) =>
-      r && typeof r === 'object' && typeof r.to === 'string' ? [r.to] : []
-    );
-  const was = targets(before);
-  const now = targets(after);
+  const list = (s: ProjectState): Array<{ to?: unknown }> => (Array.isArray(s.site?.redirects) ? s.site.redirects : []);
   const base = (to: string) => to.split('#')[0];
-  const moved = now.find((to) => !was.includes(to) && was.some((old) => !now.includes(old) && base(old) === base(to)));
-  return moved
-    ? `A redirect sends visitors to ${base(moved)} with this section, and only the host can change where it sends them. Leave the anchor as it is.`
-    : null;
+  const moved = (old: unknown, to: unknown) => typeof old === 'string' && typeof to === 'string' && old !== to && base(old) === base(to);
+  const message = (to: string) =>
+    `A redirect sends visitors to ${base(to)} with a section, and only the host can change which. Leave the anchor as it is.`;
+  const was = list(before);
+  const now = list(after);
+  // Rule by rule where the list keeps its order, and by how many send visitors to each place, so a redirect a page in the
+  // same batch sets aside under its old address counts too.
+  if (was.length === now.length)
+    for (let i = 0; i < now.length; i++) if (moved(was[i]?.to, now[i]?.to)) return message(now[i].to as string);
+  const counts = (l: Array<{ to?: unknown }>) => {
+    const out = new Map<string, number>();
+    for (const r of l) if (r && typeof r.to === 'string') out.set(r.to, (out.get(r.to) ?? 0) + 1);
+    return out;
+  };
+  const a = counts(was);
+  const b = counts(now);
+  for (const [to, n] of b)
+    if (n > (a.get(to) ?? 0) && [...a].some(([old, m]) => m > (b.get(old) ?? 0) && moved(old, to))) return message(to);
+  return null;
 }
 
 /**

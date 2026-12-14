@@ -1,7 +1,8 @@
 import type { OwnerRef, ProjectState, SiteRedirect } from '@shared/types';
 import { partsShown } from '@shared/page-shell';
-import { isExternalRedirect, splitRedirectTarget } from '@shared/redirects';
-import { fail } from './tree';
+import { isExternalRedirect, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
+import { fail, pageShell } from './tree';
+import { isDraftPage } from './published-state';
 import { sectionLinkUses, type PageLinkUse } from './page-links';
 import { refuseSyncedHolders } from './collections';
 
@@ -51,11 +52,16 @@ export function anchorFollowers(state: ProjectState, owner: OwnerRef, prev: stri
   if (!prev || prev === next || owner.kind !== 'page') return null;
   const page = state.pages[owner.id];
   if (!page) return null;
-  const shown = new Set<string>(partsShown(page));
-  /** The designs placed on the page or in the shared parts it shows: their own links show on it. */
+  /** The shared header and footer as the page shows them: in its language, when a part has a version of its own. */
+  const shells = new Map(partsShown(page).map((part) => [part as string, pageShell(state, page, part)]));
+  /** The designs the page shows, placed on it, in the shared parts it shows, or inside another of them. */
   const placed = new Set<string>();
-  for (const tree of [page, ...[...shown].map((part) => state.site.shell[part as 'header' | 'footer'])])
-    for (const n of Object.values(tree.nodes)) if (n.kind === 'instance') placed.add(n.definitionId);
+  const queue = [page, ...shells.values()].flatMap((tree) => Object.values(tree.nodes));
+  for (let n = queue.shift(); n; n = queue.shift())
+    if (n.kind === 'instance' && !placed.has(n.definitionId)) {
+      placed.add(n.definitionId);
+      queue.push(...Object.values(state.components[n.definitionId]?.tree?.nodes ?? {}));
+    }
   const follow: PageLinkUse[] = [];
   const stuck: PageLinkUse[] = [];
   for (const use of sectionLinkUses(state, null, prev)) {
@@ -65,20 +71,33 @@ export function anchorFollowers(state: ProjectState, owner: OwnerRef, prev: stri
       if (link.target === page.id) (shared ? stuck : follow).push(use);
     } else if (holder.kind === 'page') {
       if (holder.id === page.id) follow.push(use);
-    } else if ((holder.kind === 'shell' && shown.has(holder.id)) || (holder.kind === 'component' && placed.has(holder.id))) stuck.push(use);
+    } else if (holder.kind === 'shell') {
+      const shell = shells.get(holder.id);
+      if (shell && (!use.nodeId || Object.hasOwn(shell.nodes, use.nodeId))) stuck.push(use);
+    } else if (holder.kind === 'component' && placed.has(holder.id)) stuck.push(use);
   }
 
   const route = pathKey(page.route);
+  const pageRoutes = new Set(Object.values(state.pages).map((p) => pathKey(p.route)));
+  // A draft can sit at an old address the website still sends on elsewhere: there the same section is another page's.
+  const draft = isDraftPage(state, page);
   const redirects: SectionRedirect[] = [];
   const stuckRedirects: SectionRedirect[] = [];
+  const elsewhere: SectionRedirect[] = [];
   for (const r of state.site.redirects ?? []) {
     if (typeof r.to !== 'string' || isExternalRedirect(r.to)) continue;
     const { path, hash } = splitRedirectTarget(r.to);
     if (fragmentOf(hash) !== prev) continue;
     const key = pathKey(path);
-    if (key === route) redirects.push(r as SectionRedirect);
-    // One that names another page goes to that page's own element; any other address may lead here.
-    else if (!Object.values(state.pages).some((p) => pathKey(p.route) === key)) stuckRedirects.push(r as SectionRedirect);
+    if (key === route) (draft ? stuckRedirects : redirects).push(r as SectionRedirect);
+    // One that names another page goes to that page's own element; any other address may lead here through others.
+    else if (!pageRoutes.has(key)) elsewhere.push(r as SectionRedirect);
+  }
+  if (elsewhere.length) {
+    const here = new Set<string>();
+    for (const view of ['preview', 'website'] as const)
+      for (const live of resolveRedirects(state, view).live) if (live.page?.id === page.id) here.add(live.from.toLowerCase());
+    for (const r of elsewhere) if (here.has(r.from.toLowerCase())) stuckRedirects.push(r);
   }
 
   if (stuck.length || stuckRedirects.length) {
