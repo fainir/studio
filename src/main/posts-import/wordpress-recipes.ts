@@ -60,7 +60,7 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
  * leading whole number): empty for none, unless `showZero`, the plugin's own flag for a time shown as 0 minutes.
  */
 export function recipeTime(value: string | undefined, showZero = false): string {
-  // Its leading number, as `1e-2` or `2.5`, cut to a whole one: 0 for none.
+  // Its leading number, as `1e-2` or `2.5`, cut to a whole one, as `-0.5` is 0: 0 for none, and a negative one none.
   const lead = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i.exec(value ?? '');
   const read = lead ? Math.trunc(Number(lead[0])) : 0;
   if (!Number.isFinite(read) || read < 0 || read > 9_999_999) return '';
@@ -114,24 +114,30 @@ const PARTS = new Set(['equipment', 'ingredients', 'instructions', 'notes'].map(
 const NAME = `${CONTAINER}-name`;
 /** The longest name a note gives a copy. */
 const NAME_CHARS = 200;
-/** Elements whose words a browser reads as text alone, never as markup, to their end tag. */
+/**
+ * Elements whose words a browser reads as text alone, never as markup, to their end tag: one never closed (an SVG's
+ * `<title />`) is read as markup.
+ */
 const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript']);
 
-/** A comment, a start tag with its classes, or an end tag, where it is in the text: the parts of HTML a copy is read by. */
+/**
+ * A comment that is a marker or the plugin's options, a start tag of a copy's own classes, or a
+ * heading's end tag, where it is in the text: the parts of HTML a copy is read by, and nothing else, so a long post costs
+ * only its copies.
+ */
 type Token =
   | { kind: 'comment'; at: number; end: number; text: string }
   | { kind: 'open'; at: number; end: number; name: string; classes: ReadonlySet<string> }
   | { kind: 'close'; at: number; end: number; name: string };
 
 /**
- * The comments and tags of `html` as a browser reads them, in one pass: a tag's attributes each to its end (a quoted
- * value to its quote, so a `<` or a marker in one is a word), and what a raw text element holds as its words.
+ * The comments and tags of `html` a copy is read by (Token), as a browser reads them, in one pass: a tag's attributes
+ * each to its end (a quoted value to its quote, so a `<` or a marker in one is a word), and what a raw text element
+ * holds as its words.
  */
-function tokens(html: string): Token[] {
+export function tokens(html: string): Token[] {
   const out: Token[] = [];
   const space = /\s/;
-  /** How deep in SVG or MathML it is, where a `title` or `style` holds markup, as a browser reads it. */
-  let foreign = 0;
   let i = 0;
   while ((i = html.indexOf('<', i)) >= 0) {
     if (html.startsWith('<!--', i)) {
@@ -139,7 +145,8 @@ function tokens(html: string): Token[] {
       const abrupt = html.startsWith('<!-->', i) ? i + 5 : html.startsWith('<!--->', i) ? i + 6 : -1;
       const close = abrupt >= 0 ? abrupt - 3 : html.indexOf('-->', i + 4);
       const end = close < 0 ? html.length : close + 3;
-      out.push({ kind: 'comment', at: i, end, text: abrupt >= 0 ? '' : html.slice(i + 4, close < 0 ? html.length : close) });
+      const text = abrupt >= 0 ? '' : html.slice(i + 4, close < 0 ? html.length : close);
+      if (text.length <= 4096 && (MARKER.test(text) || OPTIONS.test(text))) out.push({ kind: 'comment', at: i, end, text });
       i = end;
       continue;
     }
@@ -209,25 +216,19 @@ function tokens(html: string): Token[] {
     // A tag the text ends inside is no tag.
     if (!ended) break;
     if (closing) {
-      if (foreign && (name === 'svg' || name === 'math')) foreign--;
-      out.push({ kind: 'close', at: i, end: j, name });
+      if (/^h[1-6]$/.test(name)) out.push({ kind: 'close', at: i, end: j, name });
       i = j;
       continue;
     }
-    out.push({ kind: 'open', at: i, end: j, name, classes: new Set(classes.toLowerCase().split(/\s+/).filter(Boolean)) });
+    if (classes.toLowerCase().includes(CONTAINER))
+      out.push({ kind: 'open', at: i, end: j, name, classes: new Set(classes.toLowerCase().split(/\s+/).filter(Boolean)) });
     i = j;
-    if (name === 'svg' || name === 'math') {
-      if (html[j - 2] !== '/') foreign++;
-      continue;
-    }
-    if (foreign) continue;
     if (name === 'plaintext') break;
     if (RAW_TEXT.has(name)) {
       const endTag = new RegExp(`</${name}[\\s/>]`, 'gi');
       endTag.lastIndex = j;
       const found = endTag.exec(html);
-      if (!found) break;
-      i = found.index;
+      if (found) i = found.index;
     }
   }
   return out;
@@ -246,7 +247,7 @@ function nameOf(content: string, toks: readonly Token[], n: number, last: number
   let end = toks[last].at;
   for (let k = n + 1; k < last; k++) {
     const t = toks[k];
-    if (t.kind === 'close' && (t.name === head.name || /^h[1-6]$/.test(t.name))) {
+    if (t.kind === 'close') {
       end = t.at;
       break;
     }

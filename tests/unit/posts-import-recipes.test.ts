@@ -12,7 +12,7 @@ import { gzipSync } from 'node:zlib';
 import { readWxr } from '../../src/main/posts-import/wxr';
 import { readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
 import { keptItem, keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
-import { recipeFacts, recipeTime, withRecipeFacts, type RecipeFact } from '../../src/main/posts-import/wordpress-recipes';
+import { recipeFacts, recipeTime, tokens, withRecipeFacts, type RecipeFact } from '../../src/main/posts-import/wordpress-recipes';
 import { postMeta } from '../../src/main/posts-import/wordpress-meta';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import type { WordPressSite } from '../../src/main/posts-import/wordpress-site';
@@ -416,6 +416,16 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     expect(
       withRecipeFacts(bare(1).replace('<div class="wprm-fallback-recipe">', '<section class="wprm-fallback-recipe">'), recipes).notes
     ).toEqual([cutShort]);
+    // Words in an SVG's HTML (a textarea in its foreignObject) are words, never a marker.
+    const foreign = withRecipeFacts(
+      `<svg><foreignObject><textarea><!--WPRM Recipe 9--></textarea></foreignObject></svg>${bare(1)}`,
+      recipes
+    );
+    expect(foreign.notes).toHaveLength(1);
+    expect(foreign.content).toMatch(/Servings:/);
+    // Only what a copy is read by is kept of the text, however long it is.
+    expect(tokens(bare(1))).toHaveLength(9);
+    expect(tokens(`${'<br><p class="lead"><!-- wp:paragraph --></p>'.repeat(10_000)}${bare(1)}`).length).toBe(tokens(bare(1)).length);
     // A copy a browser reads as words (in a style element) is none.
     expect(withRecipeFacts(`<style>${bare(1)}</style>`, recipes)).toEqual({ content: `<style>${bare(1)}</style>`, notes: [] });
   });
