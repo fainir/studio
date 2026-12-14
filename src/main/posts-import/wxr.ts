@@ -13,6 +13,7 @@ import { MAX_EXPORT_BYTES, type KnownPosts, type ParsedSource, type ReportProgre
 import { ZipError } from '../unzip';
 import type { ZipArchive } from '../zip-members';
 import { postMeta, type PostMeta } from './wordpress-meta';
+import { AIOSEO_TABLE_PREFIX } from './wordpress-seo';
 import {
   authorSlug,
   POLYLANG_LANGUAGES,
@@ -39,7 +40,11 @@ const NO_TERMS: readonly WordPressItemTerm[] = [];
 /** An export item's meta, from its `wp:postmeta` elements (#3690): the readers of meta never see the export's XML. */
 export function wxrPostMeta(item: XmlElement): PostMeta {
   const rows = childElements(item, 'wp:postmeta');
-  return rows.length ? postMeta(rows.map((m) => [childText(m, 'wp:meta_key'), childText(m, 'wp:meta_value')] as const)) : NO_META;
+  // Never a key the import gives All in One SEO's table, which only a database holds (#6156).
+  const pairs = rows
+    .map((m) => [childText(m, 'wp:meta_key'), childText(m, 'wp:meta_value')] as const)
+    .filter(([key]) => !key.startsWith(AIOSEO_TABLE_PREFIX));
+  return pairs.length ? postMeta(pairs) : NO_META;
 }
 
 /** An export's text, in the encoding it says it is written in (#5582), and what the review says when it may have come out wrong. */

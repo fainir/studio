@@ -46,6 +46,7 @@ function exportFile(): string {
 const about: SeoItem = {
   title: 'Counting',
   site: 'Old Grazing',
+  tagline: '',
   excerpt: 'Herds, tallied.',
   protected: false,
   categories: [{ slug: 'fields', label: 'Fields' }],

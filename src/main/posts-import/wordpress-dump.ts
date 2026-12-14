@@ -34,7 +34,7 @@ import { MAX_NETWORK_SITES, type DumpNetwork, type KnownPosts, type NetworkRead,
 import { blogId, blogPrefix, offeredSite } from './network';
 import { archiveStamp } from './files';
 import { postMeta, type PostMeta } from './wordpress-meta';
-import { SEO_META_KEYS } from './wordpress-seo';
+import { AIOSEO_TABLE, AIOSEO_TABLE_PREFIX, SEO_META_KEYS } from './wordpress-seo';
 import type { WordpressSeoPlugin } from '@shared/wordpress-migration';
 import {
   POLYLANG_LANGUAGES,
@@ -85,8 +85,33 @@ const TABLES = {
   // A user's display name and nicename (the slug their public archive's address spells): never their login, password,
   // email address or any other detail.
   users: ['ID', 'user_nicename', 'display_name'],
-  options: ['option_name', 'option_value']
+  options: ['option_name', 'option_value'],
+  // All in One SEO keeps each item's search settings in a table of its own, which only a database holds (#6156).
+  // An optional table (OPTIONAL_TABLES): a dump whose rows of it can't be read is read without it.
+  aioseo_posts: [
+    'id',
+    'post_id',
+    'title',
+    'description',
+    'canonical_url',
+    'robots_default',
+    'robots_noindex',
+    'robots_nofollow',
+    'robots_noarchive',
+    'robots_nosnippet',
+    'robots_noimageindex',
+    'og_image_type',
+    'og_image_custom_url',
+    'og_title',
+    'og_description',
+    'twitter_use_og',
+    'twitter_title',
+    'twitter_description'
+  ]
 } as const satisfies Record<string, readonly string[]>;
+
+/** Plugins' tables of TABLES, which a dump that can't be read in full is still read without. */
+const OPTIONAL_TABLES: ReadonlyArray<keyof typeof TABLES> = ['aioseo_posts'];
 
 /**
  * Options read only to rebuild what WordPress's code would, and never kept: the active theme, the category a post
@@ -129,6 +154,16 @@ const ELEMENTOR_KIT_META = new Set(['_elementor_template_type', '_elementor_page
 /** The meta keys Rank Math and Yoast mark a product's primary category in (#6180). */
 const RANK_MATH_PRIMARY_PRODUCT_CAT = 'rank_math_primary_product_cat';
 const YOAST_PRIMARY_PRODUCT_CAT = '_yoast_wpseo_primary_product_cat';
+
+/**
+ * The SEO plugins whose search settings the import reads (wordpress-seo.ts), by the folder each runs from: those whose
+ * primary category it reads too, and All in One SEO (#6156), whose Pro edition runs on its own.
+ */
+const SEO_PLUGIN_FOLDERS: ReadonlyArray<readonly [string, WordpressSeoPlugin]> = [
+  ...PRIMARY_CATEGORY_PLUGINS.map(([folder, , id]) => [folder, id] as const),
+  ['all-in-one-seo-pack/', 'aioseo'],
+  ['all-in-one-seo-pack-pro/', 'aioseo']
+];
 
 /** The meta of an attachment the import reads: its file, its sizes, its description. Kept only for attachments. */
 const ATTACHMENT_META = new Set(['_wp_attached_file', '_wp_attachment_metadata', '_wp_attachment_image_alt']);
@@ -256,6 +291,10 @@ class Kept {
   /** Each user's display name and nicename, by their ID. */
   readonly users = new Map<string, { name: string; slug: string }>();
   readonly options = new Map<string, string>();
+  /** Each kept item's All in One SEO settings from its table (#6156), as the meta wordpress-seo.ts reads them. */
+  readonly aioseo = new Map<string, { row: string; meta: Array<readonly [string, string]> }>();
+  /** The plugin's table is in the dump, but some of its rows could not be read. */
+  aioseoUnread = false;
   /** Each theme's mods that are kept, by its stylesheet, until the active one is known. */
   readonly themeMods = new Map<string, ThemeMods>();
 
@@ -288,7 +327,8 @@ class Kept {
       case 'postmeta': {
         const key = text(values, 'meta_key');
         const id = idOf(values, 'post_id');
-        if (!WORDPRESS_META_KEYS.has(key) || !this.items.has(id)) return;
+        // A key the import gives All in One SEO's table (AIOSEO_TABLE) is never read from a meta row.
+        if (!WORDPRESS_META_KEYS.has(key) || key.startsWith(AIOSEO_TABLE_PREFIX) || !this.items.has(id)) return;
         const value = text(values, 'meta_value');
         push(this.meta, id, [idOf(values, 'meta_id'), key, key === '_elementor_page_settings' ? elementorSettingsKept(value) : value]);
         return;
@@ -339,8 +379,57 @@ class Kept {
           this.themeMods.set(name.slice('theme_mods_'.length), themeMods(text(values, 'option_value')));
         return;
       }
+      case 'aioseo_posts': {
+        const id = idOf(values, 'post_id');
+        if (!this.items.has(id)) return;
+        // Of two rows for one item, the plugin keeps the one it made first: the lowest ID, wherever the dump writes it.
+        // A row whose ID the dump leaves out comes after every row that has one.
+        const row = idOf(values, 'id');
+        const had = this.aioseo.get(id);
+        const first = (a: string, b: string) => POSITIVE_ID.test(a) && (!POSITIVE_ID.test(b) || byId(a, b) < 0);
+        if (!had || first(row, had.row)) this.aioseo.set(id, { row, meta: aioseoMeta(values) });
+        return;
+      }
     }
   }
+}
+
+/**
+ * An item's row of All in One SEO's table as meta (AIOSEO_TABLE): its title and description even when empty, since
+ * the plugin reads the table and never its copies in meta, its robots setting only when it isn't the site's default,
+ * and its sharing picture only when the row chooses an address of its own.
+ */
+function aioseoMeta(row: Row): Array<readonly [string, string]> {
+  const pairs: Array<readonly [string, string]> = [
+    [AIOSEO_TABLE.title, text(row, 'title')],
+    [AIOSEO_TABLE.description, text(row, 'description')]
+  ];
+  const canonical = trimmed(row, 'canonical_url');
+  if (canonical) pairs.push([AIOSEO_TABLE.canonical, canonical]);
+  // Its robots settings only when they are the item's own, not the site's defaults: each a 0 or 1.
+  if (trimmed(row, 'robots_default') === '0')
+    for (const [key, column] of [
+      [AIOSEO_TABLE.noindex, 'robots_noindex'],
+      [AIOSEO_TABLE.nofollow, 'robots_nofollow'],
+      [AIOSEO_TABLE.noarchive, 'robots_noarchive'],
+      [AIOSEO_TABLE.nosnippet, 'robots_nosnippet'],
+      [AIOSEO_TABLE.noimageindex, 'robots_noimageindex']
+    ] as const) {
+      const said = trimmed(row, column);
+      if (said === '0' || said === '1') pairs.push([key, said]);
+    }
+  const image = trimmed(row, 'og_image_custom_url');
+  if (trimmed(row, 'og_image_type') === 'custom_image' && image) pairs.push([AIOSEO_TABLE.image, image]);
+  // Its sharing and X words, each in a column a table made by an older version may not have: then its copies are read.
+  for (const [key, column] of [
+    [AIOSEO_TABLE.socialTitle, 'og_title'],
+    [AIOSEO_TABLE.socialDescription, 'og_description'],
+    [AIOSEO_TABLE.xTitle, 'twitter_title'],
+    [AIOSEO_TABLE.xDescription, 'twitter_description'],
+    [AIOSEO_TABLE.xUsesSocial, 'twitter_use_og']
+  ] as const)
+    if (row[column] !== undefined) pairs.push([key, key === AIOSEO_TABLE.xUsesSocial ? trimmed(row, column) : text(row, column)]);
+  return pairs;
 }
 
 function push<T>(map: Map<string, T[]>, key: string, value: T): void {
@@ -463,14 +552,32 @@ async function readSiteItems(open: () => DumpFiles, options: DumpSiteOptions): P
 async function readSiteRows(open: () => DumpFiles, { kept, any, summary }: SiteItems, options: DumpSiteOptions): Promise<WordPressSite> {
   const { addresses, active, network } = options;
   // A network's site shares the network's users, under its base prefix (#3710); of the network's own tables, only which
-  // plugins each network activates for all its sites, and which network each site is in, are read (#6172).
-  await readFiles(open(), {
+  // plugins each network activates for all its sites, and which network each site is in, are read (#6172). Tables the
+  // first read found are read where it found them, so a plugin's table the dump writes before WordPress's own
+  // (`wp_aioseo_posts`) is known for the site's (#6156); a prefix given reads as it was given, its database known for the
+  // plugin's table alone.
+  const found =
+    options.prefix === undefined
+      ? summary.prefix !== null
+        ? { prefix: summary.prefix, schema: summary.schema }
+        : {}
+      : options.schema === undefined
+        ? { optionalSchema: summary.schema }
+        : {};
+  const { unread } = await readFiles(open(), {
     tables: network ? { ...TABLES, ...NETWORK_TABLES } : TABLES,
-    ...siteAt(options),
+    optional: OPTIONAL_TABLES,
+    ...siteAt({ ...options, ...found }),
+    ...('optionalSchema' in found ? { optionalSchema: found.optionalSchema } : {}),
     ...(network ? { named: { users: `${network.base}users`, sitemeta: `${network.base}sitemeta`, blogs: `${network.base}blogs` } } : {}),
     onRow: (row) => kept.row(row)
   });
   if (kept.changed) throw new DumpError('it changed while it was being read.');
+  // Some of the plugin's rows could not be read: none of them is taken, and the review says so.
+  if (unread.includes('aioseo_posts')) {
+    kept.aioseo.clear();
+    kept.aioseoUnread = true;
+  }
   // A WordPress site has its options and its posts (#3701): tables of WordPress's shape without them are no site's.
   if (!kept.options.size) throw new DumpPrefixError('it holds no WordPress posts and options tables.', []);
   if (!any) throw new DumpError('its WordPress site holds no posts or pages.');
@@ -706,9 +813,12 @@ function assemble(
               : true
       )
       .sort((a, b) => byId(a[0], b[0]));
-    metas.set(id, rows.length ? postMeta(rows.map(([, key, value]) => [key, value] as const)) : NO_META);
+    // All in One SEO's table first, so no meta row of the same name speaks over it.
+    const pairs = [...(kept.aioseo.get(id)?.meta ?? []), ...rows.map(([, key, value]) => [key, value] as const)];
+    metas.set(id, pairs.length ? postMeta(pairs) : NO_META);
   }
   kept.meta.clear();
+  kept.aioseo.clear();
   // A list, or an object once a plugin before the last was turned off and left a gap in its keys.
   const listed = phpUnserialize(option('active_plugins'));
   const fromDump = listed && typeof listed === 'object' ? Object.values(listed).filter((a): a is string => typeof a === 'string') : [];
@@ -722,17 +832,15 @@ function assemble(
   // SEO ran on its own before Premium's version 16, and runs nothing since. A list that can't be read whole, or a record
   // that names other SEO plugins than the list, leaves which runs unknown.
   const seoOf = (list: readonly string[]) =>
-    [...PRIMARY_CATEGORY_PLUGINS.map(([folder]) => folder), 'wordpress-seo-premium/']
-      .filter((f) => list.some((a) => a.startsWith(f)))
-      .join();
-  const activeSeo = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => runs(folder));
+    [...SEO_PLUGIN_FOLDERS.map(([folder]) => folder), 'wordpress-seo-premium/'].filter((f) => list.some((a) => a.startsWith(f))).join();
+  const activeSeo = [...new Set(SEO_PLUGIN_FOLDERS.filter(([folder]) => runs(folder)).map(([, id]) => id))];
   const seoUnsure =
     networked ||
     (runs('wordpress-seo-premium/') && !runs('wordpress-seo/')) ||
     (!!option('active_plugins') && !(listed && typeof listed === 'object')) ||
     (!!listed && typeof listed === 'object' && fromDump.length !== Object.keys(listed).length) ||
     (!left && active.plugins !== undefined && seoOf(active.plugins) !== seoOf(fromDump));
-  const seoPlugin = !seoUnsure && activeSeo.length === 1 ? activeSeo[0][2] : undefined;
+  const seoPlugin = !seoUnsure && activeSeo.length === 1 ? activeSeo[0] : undefined;
   const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network, addresses.uploads);
   // WooCommerce's products are at its product base (`product` unless the shop chose another), never under the structure's front.
   const shop = phpUnserialize(option('woocommerce_permalinks'));
@@ -899,6 +1007,7 @@ function assemble(
     }),
     options,
     menus,
+    ...(kept.aioseoUnread ? { aioseoUnread: true as const } : {}),
     uploads: {
       url: uploadsBase(uploads.url, option('upload_url_path')),
       folders: uploads.folders,

@@ -1,6 +1,6 @@
 /**
  * A WordPress post's search settings as its SEO plugin kept them in the post's meta (#1514): Yoast SEO's first, then
- * Rank Math's, then SEOPress's, field by field. A value written with the plugin's placeholders (`%%title%% %%sep%%
+ * Rank Math's, then SEOPress's, then All in One SEO's (#6156), field by field. A value written with the plugin's placeholders (`%%title%% %%sep%%
  * %%sitename%%`) is filled in as the plugin filled it, from what the export holds about the item; the plugin's stock
  * title is left out, since the post's page shows its title and the site's name without one. When the site's backup
  * names the one plugin it runs (#6161), only that plugin's are read: the others' are what the site left behind.
@@ -15,11 +15,52 @@ import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-
 /** The most characters of a search title or description read: the plan shortens what it keeps to the project's limits, and says so. */
 const META_CHARS = 4000;
 
+/**
+ * All in One SEO's own table (`wp_aioseo_posts`) of an item, as a database's read keeps its row in the item's meta
+ * (wordpress-dump.ts, #6156), under keys of the import's own. The plugin reads its settings from that table: its
+ * `_aioseo_title` and `_aioseo_description` meta, all a WordPress export carries of it, are copies. `noindex` is `1`
+ * or `0` only when the item's robots settings are its own rather than the site's defaults. Every key starts with
+ * AIOSEO_TABLE_PREFIX, which no meta an export or a database's meta table gives is ever read under.
+ */
+export const AIOSEO_TABLE_PREFIX = 'aioseo_posts:';
+export const AIOSEO_TABLE = {
+  title: 'aioseo_posts:title',
+  description: 'aioseo_posts:description',
+  canonical: 'aioseo_posts:canonical_url',
+  noindex: 'aioseo_posts:robots_noindex',
+  nofollow: 'aioseo_posts:robots_nofollow',
+  noarchive: 'aioseo_posts:robots_noarchive',
+  nosnippet: 'aioseo_posts:robots_nosnippet',
+  noimageindex: 'aioseo_posts:robots_noimageindex',
+  image: 'aioseo_posts:og_image_custom_url',
+  socialTitle: 'aioseo_posts:og_title',
+  socialDescription: 'aioseo_posts:og_description',
+  xTitle: 'aioseo_posts:twitter_title',
+  xDescription: 'aioseo_posts:twitter_description',
+  xUsesSocial: 'aioseo_posts:twitter_use_og'
+} as const;
+
+/**
+ * The meta All in One SEO keeps copies of an item's settings in: what a WordPress export carries of them, and what tells
+ * that the plugin has settings for the item. A review keeps every one (SEO_META_KEYS), so it tells the same again.
+ */
+export const AIOSEO_META: readonly string[] = [
+  '_aioseo_title',
+  '_aioseo_description',
+  '_aioseo_keywords',
+  '_aioseo_og_title',
+  '_aioseo_og_description',
+  '_aioseo_twitter_title',
+  '_aioseo_twitter_description'
+];
+
 /** What the export says about an item that a placeholder can stand for. Empty or null: the export doesn't say. */
 export interface SeoItem {
   title: string;
   /** The site's name. */
   site: string;
+  /** The site's tagline: empty when it has none. */
+  tagline: string;
   /** The excerpt the author wrote, as plain text. */
   excerpt: string;
   /** Its excerpt is held back, as the plugins hold back a password-protected post's. */
@@ -43,6 +84,7 @@ export interface SeoItem {
 type Value =
   | 'title'
   | 'site'
+  | 'tagline'
   | 'sep'
   | 'page'
   | 'excerpt'
@@ -78,27 +120,30 @@ const PLUGINS: ReadonlyArray<{
   name: string;
   /** How a migration record names it (#5770). */
   id: WordpressSeoPlugin;
-  title: string;
-  description: string;
-  socialTitle: string;
-  socialDescription: string;
+  /** The meta keys of each setting, the first the item has read (even empty): All in One SEO's table before its copies. */
+  title: readonly string[];
+  description: readonly string[];
+  socialTitle: readonly string[];
+  socialDescription: readonly string[];
   /** Its words for X alone, which have no home of their own here. */
-  xTitle: string;
-  xDescription: string;
-  canonical: string;
+  xTitle: readonly string[];
+  xDescription: readonly string[];
+  canonical: readonly string[];
   token: RegExp;
+  /** The placeholders the plugin knows, when it knows only some: any other match is text, as the plugin leaves it. */
+  known?: ReadonlySet<string>;
   names: Record<string, Value>;
 }> = [
   {
     name: 'Yoast SEO',
     id: 'yoast',
-    title: '_yoast_wpseo_title',
-    description: '_yoast_wpseo_metadesc',
-    socialTitle: '_yoast_wpseo_opengraph-title',
-    socialDescription: '_yoast_wpseo_opengraph-description',
-    xTitle: '_yoast_wpseo_twitter-title',
-    xDescription: '_yoast_wpseo_twitter-description',
-    canonical: '_yoast_wpseo_canonical',
+    title: ['_yoast_wpseo_title'],
+    description: ['_yoast_wpseo_metadesc'],
+    socialTitle: ['_yoast_wpseo_opengraph-title'],
+    socialDescription: ['_yoast_wpseo_opengraph-description'],
+    xTitle: ['_yoast_wpseo_twitter-title'],
+    xDescription: ['_yoast_wpseo_twitter-description'],
+    canonical: ['_yoast_wpseo_canonical'],
     token: /%%([a-z0-9_-]+)%%/gi,
     names: {
       excerpt: 'excerpt',
@@ -114,13 +159,13 @@ const PLUGINS: ReadonlyArray<{
   {
     name: 'Rank Math',
     id: 'rank-math',
-    title: 'rank_math_title',
-    description: 'rank_math_description',
-    socialTitle: 'rank_math_facebook_title',
-    socialDescription: 'rank_math_facebook_description',
-    xTitle: 'rank_math_twitter_title',
-    xDescription: 'rank_math_twitter_description',
-    canonical: 'rank_math_canonical_url',
+    title: ['rank_math_title'],
+    description: ['rank_math_description'],
+    socialTitle: ['rank_math_facebook_title'],
+    socialDescription: ['rank_math_facebook_description'],
+    xTitle: ['rank_math_twitter_title'],
+    xDescription: ['rank_math_twitter_description'],
+    canonical: ['rank_math_canonical_url'],
     token: /%([a-z_]+)(?:\(([^()%]*)\))?%/g,
     names: {
       excerpt: 'excerpt',
@@ -138,13 +183,13 @@ const PLUGINS: ReadonlyArray<{
   {
     name: 'SEOPress',
     id: 'seopress',
-    title: '_seopress_titles_title',
-    description: '_seopress_titles_desc',
-    socialTitle: '_seopress_social_fb_title',
-    socialDescription: '_seopress_social_fb_desc',
-    xTitle: '_seopress_social_twitter_title',
-    xDescription: '_seopress_social_twitter_desc',
-    canonical: '_seopress_robots_canonical',
+    title: ['_seopress_titles_title'],
+    description: ['_seopress_titles_desc'],
+    socialTitle: ['_seopress_social_fb_title'],
+    socialDescription: ['_seopress_social_fb_desc'],
+    xTitle: ['_seopress_social_twitter_title'],
+    xDescription: ['_seopress_social_twitter_desc'],
+    canonical: ['_seopress_robots_canonical'],
     token: /%%([a-z0-9_-]+)%%/gi,
     names: {
       excerpt: 'shortExcerpt',
@@ -155,6 +200,89 @@ const PLUGINS: ReadonlyArray<{
       post_date: 'date',
       post_modified_date: 'modified',
       post_author: 'author'
+    }
+  },
+  {
+    name: 'All in One SEO',
+    id: 'aioseo',
+    title: [AIOSEO_TABLE.title, '_aioseo_title'],
+    description: [AIOSEO_TABLE.description, '_aioseo_description'],
+    socialTitle: [AIOSEO_TABLE.socialTitle, '_aioseo_og_title'],
+    socialDescription: [AIOSEO_TABLE.socialDescription, '_aioseo_og_description'],
+    xTitle: [AIOSEO_TABLE.xTitle, '_aioseo_twitter_title'],
+    xDescription: [AIOSEO_TABLE.xDescription, '_aioseo_twitter_description'],
+    canonical: [AIOSEO_TABLE.canonical],
+    // A smart tag (`#post_title`, in any case) is a word of its own: `#post_titles` is text, as is a `#` before any word it doesn't know.
+    token: /#([a-z0-9_]+)(?![a-z0-9_])/gi,
+    // Every smart tag the plugin registers (its Utils/Tags.php), The Events Calendar's two included.
+    known: new Set([
+      'alt_tag',
+      'archive_date',
+      'archive_title',
+      'attachment_caption',
+      'attachment_description',
+      'author_bio',
+      'author_first_name',
+      'author_last_name',
+      'author_link',
+      'author_link_alt',
+      'author_name',
+      'author_url',
+      'blog_link',
+      'blog_title',
+      'categories',
+      'category',
+      'category_link',
+      'category_link_alt',
+      'current_date',
+      'current_day',
+      'current_month',
+      'current_year',
+      'custom_field',
+      'description',
+      'event_end_date',
+      'event_start_date',
+      'featured_image',
+      'featured_image_url',
+      'page_number',
+      'parent_title',
+      'permalink',
+      'post_content',
+      'post_date',
+      'post_date_w3c',
+      'post_day',
+      'post_excerpt',
+      'post_excerpt_only',
+      'post_link',
+      'post_link_alt',
+      'post_modified_date',
+      'post_modified_date_w3c',
+      'post_month',
+      'post_title',
+      'post_year',
+      'search_term',
+      'separator_sa',
+      'site_description',
+      'site_link',
+      'site_link_alt',
+      'site_title',
+      'tagline',
+      'tax_name',
+      'tax_parent_name',
+      'taxonomy_description',
+      'taxonomy_title'
+    ]),
+    names: {
+      tagline: 'tagline',
+      site_description: 'tagline',
+      separator_sa: 'sep',
+      page_number: 'page',
+      post_excerpt: 'excerpt',
+      post_excerpt_only: 'ownExcerpt',
+      categories: 'categories',
+      post_date: 'date',
+      post_modified_date: 'modified',
+      author_name: 'author'
     }
   }
 ];
@@ -171,6 +299,12 @@ const FORMAT_CHARS = 60;
 /** A meta value as the plugin saved it, trimmed: empty when it has none. */
 function metaText(meta: PostMeta, key: string): string {
   return meta.get(key)?.trim() ?? '';
+}
+
+/** The value of the first of `keys` the item has, empty or not: a plugin's own table speaks over its copies in meta. */
+function firstText(meta: PostMeta, keys: readonly string[]): string {
+  const key = keys.find((k) => meta.has(k));
+  return key === undefined ? '' : metaText(meta, key);
 }
 
 /** The item's category the plugin's `key` meta marks as its primary one, if the item is in it. */
@@ -255,6 +389,8 @@ function valueOf(value: Value, meta: PostMeta, about: SeoItem, format: string | 
       return about.title;
     case 'site':
       return about.site || undefined;
+    case 'tagline':
+      return about.tagline;
     case 'sep':
       return SEPARATOR;
     case 'page':
@@ -310,8 +446,10 @@ function fill(raw: string, plugin: (typeof PLUGINS)[number], meta: PostMeta, abo
   const text = decodeEntities(raw.slice(0, META_CHARS), true);
   const found = new Map<string, string>();
   const used = new Set<Value>();
+  /** Whether a match is one of the plugin's placeholders, rather than text it leaves as it is. */
+  const placeholder = (name: string) => !plugin.known || plugin.known.has(name.toLowerCase());
   for (const [whole, name, format] of text.matchAll(plugin.token)) {
-    if (found.has(whole)) continue;
+    if (found.has(whole) || !placeholder(name)) continue;
     const key = name.toLowerCase();
     const value = Object.hasOwn(plugin.names, key) ? plugin.names[key] : Object.hasOwn(COMMON, key) ? COMMON[key] : undefined;
     const said = value ? valueOf(value, meta, about, format) : undefined;
@@ -319,10 +457,10 @@ function fill(raw: string, plugin: (typeof PLUGINS)[number], meta: PostMeta, abo
     found.set(whole, said.slice(0, META_CHARS));
     if (said) used.add(value);
   }
-  const words = text.replace(plugin.token, '').replace(/[\s\-–—|·•:]+/g, '');
+  const words = text.replace(plugin.token, (whole, name: string) => (placeholder(name) ? '' : whole)).replace(/[\s\-–—|·•:]+/g, '');
   if (isTitle && !words && used.has('title') && used.has('site') && [...used].every((v) => v === 'title' || v === 'site' || v === 'sep'))
     return { stock: true };
-  const filled = text.replace(plugin.token, (whole) => found.get(whole) ?? '');
+  const filled = text.replace(plugin.token, (whole, name: string) => (placeholder(name) ? (found.get(whole) ?? '') : whole));
   // A placeholder used many times never makes more text than a value read.
   return { text: filled.replace(/\s+/g, ' ').trim().slice(0, META_CHARS) };
 }
@@ -339,7 +477,6 @@ function sameAddress(a: URL, b: URL): boolean {
 /** The note on two SEO plugins giving the post different values for `what`, and what the import `kept` (#2785). */
 const disagree = (what: string, kept: string) => `Its SEO plugins disagree on its ${what}, so ${kept}: check it in Search & sharing.`;
 
-/** The robots directives a plugin can give a post that a page here has no setting for, in the order a note names them (#6158). */
 const UNKEPT_ROBOTS = ['noimageindex', 'noarchive', 'nosnippet'] as const;
 
 /** One setting as each plugin that says it does: `true` for the "no" directive, `false` for its opposite; undefined when they disagree. */
@@ -405,6 +542,17 @@ function robots(
   if (seopress('_seopress_robots_imageindex')) unkept.add('noimageindex');
   if (seopress('_seopress_robots_archive')) unkept.add('noarchive');
   if (seopress('_seopress_robots_snippet')) unkept.add('nosnippet');
+  // All in One SEO's table, only for an item whose robots settings are its own (#6156): 1 for the "no" directive, 0 not.
+  if (!only || only === 'aioseo') {
+    const said = (key: string, list: boolean[]) => {
+      const v = metaText(meta, key);
+      if (v === '1') list.push(true);
+      else if (v === '0') list.push(false);
+    };
+    said(AIOSEO_TABLE.noindex, index);
+    said(AIOSEO_TABLE.nofollow, follow);
+    for (const word of UNKEPT_ROBOTS) if (metaText(meta, AIOSEO_TABLE[word]) === '1') unkept.add(word);
+  }
   const i = agreed(index);
   const f = agreed(follow);
   return {
@@ -450,7 +598,7 @@ export function wordpressSeo(
     let lost: { plugin: string; words: string } | undefined;
     let kept: (typeof PLUGINS)[number] | undefined;
     for (const plugin of plugins) {
-      const raw = metaText(meta, plugin[field]);
+      const raw = firstText(meta, plugin[field]);
       if (!raw) continue;
       const f = fill(raw, plugin, meta, about, field === 'title');
       if (kept) {
@@ -489,7 +637,7 @@ export function wordpressSeo(
   let canonicalRefused: string | undefined;
   let canonicalKept: { plugin: (typeof PLUGINS)[number]; url: URL } | undefined;
   for (const plugin of plugins) {
-    const raw = metaText(meta, plugin.canonical);
+    const raw = firstText(meta, plugin.canonical);
     if (!raw) continue;
     const check = checkCanonicalUrl(raw);
     if (!check.ok || !check.url) {
@@ -551,7 +699,7 @@ const TEXT_FIELDS = [
 ] as const;
 
 /**
- * Notes on the words a plugin gave an item for X alone, where they differ from what every network is given here, each
+ * Notes on the words a plugin read (pluginsRead) gave an item for X alone, where they differ from what every network is given here, each
  * with the words so the author can recover them. Rank Math's are its own only with its “use Facebook data” switch off.
  */
 function xWords(meta: PostMeta, about: SeoItem, seo: SourceSeo, plugins: typeof PLUGINS): string[] {
@@ -564,7 +712,9 @@ function xWords(meta: PostMeta, about: SeoItem, seo: SourceSeo, plugins: typeof 
   for (const [key, what, used] of shared) {
     for (const plugin of plugins) {
       if (plugin.id === 'rank-math' && metaText(meta, 'rank_math_twitter_use_facebook') !== 'off') continue;
-      const raw = metaText(meta, plugin[key]);
+      // All in One SEO's X words are its sharing ones while its table says to use them.
+      if (plugin.id === 'aioseo' && metaText(meta, AIOSEO_TABLE.xUsesSocial) === '1') continue;
+      const raw = firstText(meta, plugin[key]);
       if (!raw) continue;
       const f = fill(raw, plugin, meta, about, false);
       const said = 'text' in f ? f.text : decodeEntities(raw.slice(0, META_CHARS), true);
@@ -576,16 +726,25 @@ function xWords(meta: PostMeta, about: SeoItem, seo: SourceSeo, plugins: typeof 
   return notes;
 }
 
-/** Each plugin's sharing picture, as the attachment ID it keeps and the address beside it. */
-const SOCIAL_FIELDS: ReadonlyArray<[string, string, WordpressSeoPlugin]> = [
+/** Each plugin's sharing picture, as the attachment ID it keeps (All in One SEO keeps none) and the address beside it. */
+const SOCIAL_FIELDS: ReadonlyArray<[string | null, string, WordpressSeoPlugin]> = [
   ['_yoast_wpseo_opengraph-image-id', '_yoast_wpseo_opengraph-image', 'yoast'],
   ['rank_math_facebook_image_id', 'rank_math_facebook_image', 'rank-math'],
-  ['_seopress_social_fb_img_attachment_id', '_seopress_social_fb_img', 'seopress']
+  ['_seopress_social_fb_img_attachment_id', '_seopress_social_fb_img', 'seopress'],
+  [null, AIOSEO_TABLE.image, 'aioseo']
 ];
 
 /** Every meta key the readers here look at (#3699): what a review keeps of an item's meta between its choices. */
 export const SEO_META_KEYS: ReadonlySet<string> = new Set([
-  ...PLUGINS.flatMap((p) => [p.title, p.description, p.socialTitle, p.socialDescription, p.xTitle, p.xDescription, p.canonical]),
+  ...PLUGINS.flatMap((p) => [
+    ...p.title,
+    ...p.description,
+    ...p.socialTitle,
+    ...p.socialDescription,
+    ...p.xTitle,
+    ...p.xDescription,
+    ...p.canonical
+  ]),
   'rank_math_twitter_use_facebook',
   '_yoast_wpseo_primary_category',
   '_seopress_robots_primary_cat',
@@ -598,12 +757,19 @@ export const SEO_META_KEYS: ReadonlySet<string> = new Set([
   '_seopress_robots_imageindex',
   '_seopress_robots_archive',
   '_seopress_robots_snippet',
-  ...SOCIAL_FIELDS.flatMap(([id, url]) => [id, url])
+  AIOSEO_TABLE.noindex,
+  AIOSEO_TABLE.nofollow,
+  AIOSEO_TABLE.noarchive,
+  AIOSEO_TABLE.nosnippet,
+  AIOSEO_TABLE.noimageindex,
+  AIOSEO_TABLE.xUsesSocial,
+  ...AIOSEO_META,
+  ...SOCIAL_FIELDS.flatMap(([id, url]) => (id ? [id, url] : [url]))
 ]);
 
 /**
  * The picture each SEO plugin shares an item with, by its `meta`, on social media (#2230), in the order its search settings are read
- * (Yoast SEO, Rank Math, SEOPress): each as the attachment ID the plugin keeps and the address it keeps beside it,
+ * (Yoast SEO, Rank Math, SEOPress, All in One SEO): each as the attachment ID the plugin keeps and the address it keeps beside it,
  * either of which may be empty, and the plugin (#5770). A plugin that names neither is left out, and so is every plugin
  * but `only`, the one the site runs, when its backup says (#6161).
  */
@@ -613,7 +779,7 @@ export function wordpressSocialImages(
 ): Array<{ id: string; url: string; plugin: WordpressSeoPlugin }> {
   return SOCIAL_FIELDS.flatMap(([idKey, urlKey, plugin]) => {
     if (only && plugin !== only) return [];
-    const id = metaText(meta, idKey);
+    const id = idKey ? metaText(meta, idKey) : '';
     const url = metaText(meta, urlKey);
     return /^[1-9]\d*$/.test(id) || url ? [{ id: /^[1-9]\d*$/.test(id) ? id : '', url, plugin }] : [];
   });
