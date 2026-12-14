@@ -1,5 +1,13 @@
 import { isBinding, type ComponentDefinition, type ProjectState } from '@shared/types';
 import {
+  CALCOM_CODE,
+  CALCOM_FRAME_ORIGIN,
+  CALCOM_LOADER,
+  CALCOM_MENTION,
+  CALCOM_NAME,
+  CALCOM_RESERVED,
+  CALCOM_SCRIPTS,
+  CALCOM_TOKEN,
   EMBED_ALLOW,
   EMBED_SANDBOX,
   EMBED_SANDBOX_OWN_SITE,
@@ -226,11 +234,228 @@ function calendlyAddress(u) {
 	return 'https://calendly.com/' + parts.join('/') + calendlyQuery(u.search);
 }
 
+/** Cal.com's inline embed names its booking page (#5782): that page is framed, and none of the embed's script is run. */
+const CALCOM_HOSTS = ['cal.com', 'www.cal.com', 'app.cal.com'];
+export const CALCOM_FRAME_ORIGIN = '${CALCOM_FRAME_ORIGIN}';
+const CALCOM_SETTINGS = ['theme', 'layout', 'hideEventTypeDetails'];
+const CALCOM_VALUES = { theme: ['auto', 'light', 'dark'], layout: ['month_view', 'week_view', 'column_view'], hideEventTypeDetails: ['true'] };
+const CALCOM_RESERVED = new Set(${JSON.stringify(CALCOM_RESERVED)});
+const CALCOM_NAME = /${CALCOM_NAME.source}/u;
+const CALCOM_CODE = /${CALCOM_CODE.source}/i;
+const CALCOM_SCRIPTS = /${CALCOM_SCRIPTS.source}/gi;
+const CALCOM_MENTION = /${CALCOM_MENTION.source}/;
+/** The loaders Cal.com's code starts with: compared as text, token for token, and never run. */
+const CALCOM_LOADER = new RegExp(${JSON.stringify(CALCOM_LOADER)});
+const CALCOM_TOKEN = /${CALCOM_TOKEN.source}/y;
+const JS_ESCAPES = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', '"': '"', "'": "'", '\\': '\\', '/': '/' };
+const calcomName = (name) => CALCOM_NAME.test(name) && name !== '.' && name !== '..';
+function calcomSegment(segment) {
+	if (/%[0-7]/.test(segment)) return false;
+	try {
+		return calcomName(decodeURIComponent(segment));
+	} catch {
+		return false;
+	}
+}
+
+function calcomQuery(search) {
+	const values = new Map();
+	for (const piece of search.slice(1).split('&')) {
+		if (!piece) continue;
+		const [entry] = new URLSearchParams('&' + piece);
+		const [key, value] = entry ?? ['', ''];
+		if (CALCOM_SETTINGS.includes(key)) values.set(key, [...(values.get(key) ?? []), value]);
+	}
+	const kept = [];
+	for (const key of CALCOM_SETTINGS) {
+		const seen = values.get(key) ?? [];
+		if (seen[0] && CALCOM_VALUES[key].includes(seen[0]) && seen.every((v) => v === seen[0])) kept.push(key + '=' + seen[0]);
+	}
+	return kept.length ? '?' + kept.join('&') : '';
+}
+
+/** A Cal.com booking link's stored address, on app.cal.com; null for another page of Cal.com's, undefined for another site's. */
+function calcomAddress(u) {
+	if (!/(?:^|\.)cal\.com$/.test(u.hostname)) return undefined;
+	if (!CALCOM_HOSTS.includes(u.hostname)) return null;
+	const parts = u.pathname.replace(/^\/|\/$/g, '').split('/');
+	const team = parts[0] === 'team';
+	// Cal.com's frame is marked so by its script, or has a name too many: an event may be called "embed".
+	const framed = u.searchParams.has('embed') || u.searchParams.has('embedType') || parts.length > (team ? 3 : 2);
+	if (parts.length > 1 && parts[parts.length - 1] === 'embed' && framed) parts.pop();
+	const names = team ? parts.slice(1) : parts;
+	if (names.length < 1 || names.length > 2 || (!team && CALCOM_RESERVED.has(parts[0].toLowerCase()))) return null;
+	if (!names.every(calcomSegment)) return null;
+	return 'https://app.cal.com/' + parts.join('/') + calcomQuery(u.search);
+}
+
+function jsString(quoted) {
+	let ok = true;
+	const text = quoted.slice(1, -1).replace(/\\(u[0-9a-fA-F]{4}|[\s\S])/g, (_, e) => {
+		if (e.length === 5) return String.fromCharCode(parseInt(e.slice(1), 16));
+		if (Object.hasOwn(JS_ESCAPES, e)) return JS_ESCAPES[e];
+		ok = false;
+		return '';
+	});
+	return ok ? text : null;
+}
+
+/** The calls of Cal.com's code after its loader, each with its namespace and its literal arguments, or null. */
+function calcomCalls(code) {
+	const tokens = [];
+	for (let at = 0; code.slice(at).trim(); ) {
+		CALCOM_TOKEN.lastIndex = at;
+		const m = CALCOM_TOKEN.exec(code);
+		if (!m) return null;
+		at = CALCOM_TOKEN.lastIndex;
+		if (m[1] === undefined) tokens.push(m[2] !== undefined ? ['id', m[2]] : m[3] !== undefined ? ['n', m[3]] : ['p', m[4]]);
+		else {
+			const text = jsString(m[1]);
+			if (text === null) return null;
+			tokens.push(['s', text]);
+		}
+	}
+	let i = 0;
+	const peek = (kind, text) => i < tokens.length && tokens[i][0] === kind && (text === undefined || tokens[i][1] === text);
+	const take = (kind, text) => (peek(kind, text) ? tokens[i++][1] : null);
+	const list = (close, item) => {
+		while (take('p', close) === null) {
+			if (!item() || (take('p', ',') === null && !peek('p', close))) return false;
+		}
+		return true;
+	};
+	const value = (depth) => {
+		if (depth > 8 || i >= tokens.length) return null;
+		const [kind, text] = tokens[i];
+		if (kind === 's') return (i++, { v: text });
+		if (kind === 'n') return (i++, { v: Number(text) });
+		if (kind === 'id') return text === 'true' || text === 'false' || text === 'null' ? (i++, { v: text === 'null' ? null : text === 'true' }) : null;
+		if (take('p', '[') !== null) {
+			const items = [];
+			return list(']', () => {
+				const item = value(depth + 1);
+				return !!item && (items.push(item.v), true);
+			}) ? { v: items } : null;
+		}
+		if (take('p', '{') !== null) {
+			const entries = new Map();
+			return list('}', () => {
+				const key = take('id') ?? take('s');
+				if (key === null || entries.has(key) || take('p', ':') === null) return false;
+				const item = value(depth + 1);
+				return !!item && (entries.set(key, item.v), true);
+			}) ? { v: entries } : null;
+		}
+		return null;
+	};
+	const calls = [];
+	while (i < tokens.length) {
+		if (take('p', ';') !== null) continue;
+		if (take('id', 'Cal') === null) return null;
+		let ns = null;
+		if (take('p', '.') !== null) {
+			if (take('id', 'ns') === null) return null;
+			ns = take('p', '.') !== null ? take('id') : take('p', '[') !== null ? take('s') : null;
+			if (ns === null || (tokens[i - 1][0] === 's' && take('p', ']') === null)) return null;
+		}
+		if (take('p', '(') === null) return null;
+		const args = [];
+		if (!list(')', () => {
+			const arg = value(0);
+			return !!arg && (args.push(arg.v), true);
+		})) return null;
+		calls.push({ ns, args });
+	}
+	return calls;
+}
+
+function calcomSettingsOf(from, into) {
+	for (const key of CALCOM_SETTINGS) {
+		const v = from.get(key);
+		const text = typeof v === 'boolean' ? String(v) : v;
+		if (typeof text === 'string' && CALCOM_VALUES[key].includes(text)) into.set(key, text);
+		else if (key === 'hideEventTypeDetails' && text === 'false') into.set(key, '');
+	}
+}
+
+function calcomAttributes(raw, allowed) {
+	const out = new Map();
+	for (const m of raw.matchAll(ATTRIBUTE)) {
+		const name = m[1].toLowerCase();
+		if (!allowed.includes(name) || out.has(name)) return null;
+		out.set(name, decode(m[2] ?? m[3] ?? m[4] ?? '').trim());
+	}
+	return out;
+}
+
+/** The booking link Cal.com's code names, with its settings; undefined for its code that can't be read; null for none of its. */
+function calcomSnippet(raw) {
+	const code = raw.trim();
+	if (!code.startsWith('<') || ![...code.matchAll(CALCOM_SCRIPTS)].some(([, attrs, body]) => CALCOM_MENTION.test(attrs + body))) return null;
+	const shape = CALCOM_CODE.exec(code);
+	if (!shape) return undefined;
+	const [, box, script, body] = shape;
+	const boxAttrs = calcomAttributes(box, ['id', 'style', 'class']);
+	const scriptAttrs = calcomAttributes(script, ['type']);
+	const id = boxAttrs && boxAttrs.get('id');
+	if (!id || !scriptAttrs || !['', 'text/javascript'].includes((scriptAttrs.get('type') ?? '').toLowerCase())) return undefined;
+	const loader = CALCOM_LOADER.exec(body);
+	const calls = calcomCalls(body.slice(loader ? loader[0].length : 0));
+	if (!calls || !calls.length) return undefined;
+	const [init, ...rest] = calls;
+	const named = typeof init.args[1] === 'string';
+	const ns = named ? init.args[1] : '';
+	const options = init.args[named ? 2 : 1];
+	if (init.ns !== null || init.args[0] !== 'init' || init.args.length > (named ? 3 : 2)) return undefined;
+	if (options !== undefined) {
+		const origin = options instanceof Map ? options.get('origin') : null;
+		if (origin !== undefined && (typeof origin !== 'string' || !/^https:\/\/(?:app\.)?cal\.com\/?$/.test(origin))) return undefined;
+	}
+	let calLink = null;
+	const config = new Map();
+	const ui = new Map();
+	for (const call of rest) {
+		const [method, arg, ...extra] = call.args;
+		if ((call.ns ?? '') !== ns || extra.length || !(arg instanceof Map)) return undefined;
+		if (method === 'ui') calcomSettingsOf(arg, ui);
+		else if (method === 'inline' && calLink === null) {
+			const link = arg.get('calLink');
+			const settings = arg.get('config');
+			if (typeof link !== 'string' || arg.get('elementOrSelector') !== '#' + id || (settings !== undefined && !(settings instanceof Map))) return undefined;
+			calLink = link;
+			if (settings) calcomSettingsOf(settings, config);
+		} else return undefined;
+	}
+	if (calLink === null || !calLink.split('/').every(calcomName)) return undefined;
+	for (const [key, value] of ui) {
+		if (value) config.set(key, value);
+		else config.delete(key);
+	}
+	const settings = [...config].filter(([, v]) => v).map(([k, v]) => k + '=' + v);
+	return 'https://app.cal.com/' + calLink + (settings.length ? '?' + settings.join('&') : '');
+}
+
+/**
+ * The settings a Cal.com frame takes from the page around it, once it says it is ready: what Cal.com's own
+ * Cal("ui", …) would send it. Its theme and layout are in its address too.
+ */
+export function calcomUi(src) {
+	const at = new URL(src).searchParams;
+	const ui = {};
+	for (const key of CALCOM_SETTINGS) if (at.get(key)) ui[key] = key === 'hideEventTypeDetails' ? true : at.get(key);
+	return ui;
+}
+
 /**
  * The address the frame asks for. Calendly takes its appearance and cookie settings only from a frame that says which
- * site embeds it, so its address gets that here, never in the link a visitor follows.
+ * site embeds it, so its address gets that here, never in the link a visitor follows. Cal.com frames its booking page
+ * as its embed does, at the page's /embed address with the settings and the namespace this site's frames share.
  */
 export function embedFrameAddress(source, domain) {
+	if (source.host === 'app.cal.com') {
+		const u = new URL(source.src);
+		return CALCOM_FRAME_ORIGIN + u.pathname + '/embed?embed=so-embed' + (u.search ? '&' + u.search.slice(1) : '') + '&embedType=inline';
+	}
 	if (source.host !== 'calendly.com') return source.src;
 	return source.src + (source.src.includes('?') ? '&' : '?') + 'embed_domain=' + encodeURIComponent(domain) + '&embed_type=Inline';
 }
@@ -255,9 +480,10 @@ function pastedAddress(raw) {
 export function parseEmbedUrl(raw) {
 	if (typeof raw !== 'string' || !raw.trim() || raw.length > MAX_PASTE) return null;
 	if (Object.hasOwn(WIDGETS, raw.trim())) return WIDGETS[raw.trim()];
-	const snippet = calendlySnippet(raw);
-	if (snippet === undefined) return null;
-	let s = snippet ?? pastedAddress(raw);
+	const calendlyCode = calendlySnippet(raw);
+	const calcomCode = calendlyCode === null ? calcomSnippet(raw) : null;
+	if (calendlyCode === undefined || calcomCode === undefined) return null;
+	let s = calendlyCode ?? calcomCode ?? pastedAddress(raw);
 	if (s === null || s.length > MAX_URL || CONTROL.test(s) || /[\s\\]/.test(s)) return null;
 	if (/^[/.]/.test(s) && !s.startsWith('//')) return null;
 	if (s.startsWith('//')) s = 'https:' + s;
@@ -271,12 +497,15 @@ export function parseEmbedUrl(raw) {
 	if (u.protocol !== 'https:') return null;
 	if (u.username || u.password || u.port || !HOSTNAME.test(u.hostname) || /^[\d.]+$/.test(u.hostname)) return null;
 	const calendly = calendlyAddress(u);
-	if (calendly === null || (snippet !== null && calendly === undefined)) return null;
-	const src = calendly ?? spotifyEmbed(u);
+	if (calendly === null || (calendlyCode !== null && calendly === undefined)) return null;
+	const calcom = calcomAddress(u);
+	if (calcom === null) return null;
+	const src = calendly ?? calcom ?? spotifyEmbed(u);
 	if (src === null) return null;
-	const source = { src, host: u.hostname.replace(/^www\./, '') };
+	const source = { src, host: calcom ? 'app.cal.com' : u.hostname.replace(/^www\./, '') };
 	const booking = bookingPreset(src);
 	if (booking) source.booking = booking;
+	if (calcom) source.link = calcom.replace(/\?.*$/, '');
 	return source;
 }
 
@@ -345,15 +574,18 @@ export function embedFrameSvelte(instrument = false): string {
     : `
 			<!-- Until the page's script runs (or without it) nothing can be framed: the content's name, over the link to it. -->
 			{#if loads && !source.widget}
-				<iframe
-					bind:this={frame}
-					src={address}
-					title={name}
-					{sandbox}
-					allow={EMBED_ALLOW}
-					loading="lazy"
-					referrerpolicy="strict-origin-when-cross-origin"
-				></iframe>
+				{#key calcom ? address : null}
+					<iframe
+						bind:this={frame}
+						src={address}
+						title={name}
+						{sandbox}
+						name={calcom ? 'cal-embed=so-embed' : undefined}
+						allow={calcom ? EMBED_ALLOW + '; payment' : EMBED_ALLOW}
+						loading="lazy"
+						referrerpolicy="strict-origin-when-cross-origin"
+					></iframe>
+				{/key}
 			{:else if mounted && waits}
 				<!-- A widget or a booking calendar on a site that asks waits for the visitor's yes, which the Privacy settings button asks for. -->
 				<div class="so-embed__show so-embed__show--consent">
@@ -407,7 +639,30 @@ export function embedFrameSvelte(instrument = false): string {
 	});
 	// Read in the browser, where the page's own site is known.
 	const address = $derived(mounted && source && !source.widget ? embedFrameAddress(source, window.location.host) : '');
-	const sandbox = $derived(mounted && source && !source.widget && new URL(source.src).origin === window.location.origin ? EMBED_SANDBOX_OWN_SITE : EMBED_SANDBOX);
+	const sandbox = $derived(address && new URL(address).origin === window.location.origin ? EMBED_SANDBOX_OWN_SITE : EMBED_SANDBOX);
+	/**
+	 * Whether the frame is Cal.com's booking page, which shows itself only once this page answers it (#5782). Its frame is
+	 * made anew for each address, so nothing the last page said is taken for this one's, and named for the namespace
+	 * this site's frames share, which no Cal.com code of the page's own uses.
+	 */
+	const calcom = $derived(!!source && !source.widget && source.host === 'app.cal.com');
+	// Cal.com's page stays hidden until the page around it answers its "ready", as Cal.com's own embed script does: this is
+	// that script's fixed reply, with the settings its Cal("ui", …) would send, and nothing else of it. Only this frame's
+	// own messages from app.cal.com are answered, and only to it, so another frame on the page never gets its reply; a
+	// page the frame loads again says it is ready again, and is answered again.
+	$effect(() => {
+		const into = frame;
+		const ui = calcom && address ? calcomUi(source.src) : null;
+		if (!into || !ui) return;
+		const heard = (event) => {
+			const data = event.data;
+			if (event.origin !== CALCOM_FRAME_ORIGIN || event.source !== into.contentWindow || !data || data.originator !== 'CAL' || data.type !== '__iframeReady') return;
+			into.contentWindow.postMessage({ originator: 'CAL', method: 'parentKnowsIframeReady' }, CALCOM_FRAME_ORIGIN);
+			if (Object.keys(ui).length) into.contentWindow.postMessage({ originator: 'CAL', method: 'ui', arg: ui }, CALCOM_FRAME_ORIGIN);
+		};
+		window.addEventListener('message', heard);
+		return () => window.removeEventListener('message', heard);
+	});
 	/** What the visitor would show: the address, or a widget's code. */
 	const showing = $derived(source ? (source.widget ? 'widget:' + String(url).trim() : source.src) : '');
 	/** What the visitor chose to show: another address or widget shows its own button again. */
@@ -469,7 +724,7 @@ export function embedFrameSvelte(instrument = false): string {
 	 * content and the site, and pressing it adds the frame with keyboard focus inside it. A link to the content on its
 	 * own site shows either way. An empty or unusable address shows nothing.
 	 */
-	${instrument ? '' : "import { onMount, tick } from 'svelte';\n\t"}import { ${instrument ? '' : 'EMBED_ALLOW, EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE, EMBEDS_ASK, embedFrameAddress, '}embedFrameStyle, parseEmbedUrl } from './${EMBED_HELPER_FILE}';
+	${instrument ? '' : "import { onMount, tick } from 'svelte';\n\t"}import { ${instrument ? '' : 'CALCOM_FRAME_ORIGIN, EMBED_ALLOW, EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE, EMBEDS_ASK, calcomUi, embedFrameAddress, '}embedFrameStyle, parseEmbedUrl } from './${EMBED_HELPER_FILE}';
 	import { fill, visitorText } from './visitor-text.js';
 	let { url = '', title = '', size = '16:9', height = 480, clickToLoad = true, class: className = '', frameClass = '' } = $props();
 	// The frame's own words, in the language of the page.
@@ -500,7 +755,7 @@ export function embedFrameSvelte(instrument = false): string {
 		{/if}`
     }
 		{#if !source.widget}
-			<p class="so-embed__links"><a class="so-embed__open" href={source.src} rel="noopener">{fill(text().embedOpen, { host: source.host })}</a></p>
+			<p class="so-embed__links"><a class="so-embed__open" href={source.link ?? source.src} rel="noopener">{fill(text().embedOpen, { host: source.host })}</a></p>
 		{/if}
 	</div>${empty}
 {/if}

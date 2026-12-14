@@ -23,7 +23,7 @@ const GEN = '\0gen:';
 const YT = 'dQw4w9WgXcQ';
 const WATCH = `https://www.youtube.com/watch?v=${YT}&t=90s`;
 const PLAYER = `https://www.youtube-nocookie.com/embed/${YT}?autoplay=1&start=90`;
-const BOOKING = 'https://cal.com/harbour-studio/consultation';
+const BOOKING = 'https://media.example/harbour-studio/consultation';
 const APP_PATHS = "export const asset = (p) => '/' + p; export const resolve = (p) => p; export const base = '';";
 
 const CASES = {
@@ -247,7 +247,7 @@ describe.skipIf(!browserInstalled)('the video player and the embed before the pa
       expect(await page.getByRole('button').count()).toBe(0);
       expect(await page.locator('iframe').count()).toBe(0);
       expect(await page.getByRole('link').count()).toBe(1);
-      expect(await page.getByRole('link', { name: 'Open on cal.com' }).getAttribute('href')).toBe(BOOKING);
+      expect(await page.getByRole('link', { name: 'Open on media.example' }).getAttribute('href')).toBe(BOOKING);
       expect(hosts).toEqual([]);
     });
   });

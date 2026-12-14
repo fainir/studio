@@ -26,7 +26,7 @@ const SESSION = 'so-test';
 const GEN = '\0gen:';
 const PLACE = { provider: 'openstreetmap', latitude: '51.4545', longitude: '-2.5879', address: '12 Harbour Street' };
 const MAP = mapFrameUrl(readMap(PLACE)!);
-const BOOKING = 'https://cal.com/harbour-studio/consultation';
+const BOOKING = 'https://media.example/harbour-studio/consultation';
 const WIDGET_SCRIPT = 'https://assets.booking.example/widget.js';
 /** A booking service the reader recognises (#5769): a fixture, so no real provider's rules are tested here. */
 const BOOKING_PRESET = { id: 'fixture', name: 'Fixture', hosts: ['booking.example'], height: 680, title: 'Book a call' };
@@ -592,8 +592,8 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     try {
       await settle(pressed.site);
       expect(await frames(pressed.site)).toBe(0);
-      expect(await pressed.site.getByRole('link', { name: 'Open on cal.com' }).getAttribute('href')).toBe(BOOKING);
-      await pressed.site.getByRole('button', { name: /Show content\s*Book a consultation\s*Loads from cal\.com/ }).click();
+      expect(await pressed.site.getByRole('link', { name: 'Open on media.example' }).getAttribute('href')).toBe(BOOKING);
+      await pressed.site.getByRole('button', { name: /Show content\s*Book a consultation\s*Loads from media\.example/ }).click();
       await expect.poll(() => frames(pressed.site)).toBe(1);
       const frame = pressed.site.locator('iframe');
       expect(await frame.getAttribute('src')).toBe(BOOKING);
@@ -657,7 +657,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
       await mode(embed, 'preview');
       await settle(embed.site);
       expect(await frames(embed.site)).toBe(0);
-      expect(await embed.site.getByText(/Loads from cal\.com on your published site/).count()).toBe(1);
+      expect(await embed.site.getByText(/Loads from media\.example on your published site/).count()).toBe(1);
       expect(embed.hosts).toEqual([]);
       // Printed from the editor, the label is the content's only name, so it stays.
       await embed.page.emulateMedia({ media: 'print' });

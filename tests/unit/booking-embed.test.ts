@@ -66,7 +66,7 @@ const PASTES: Array<[paste: string, booking: string | undefined]> = [
   ['https://app.booking.example/harbour', undefined],
   ['https://notbooking.example/harbour', undefined],
   ['https://booking.example.evil.test/harbour', undefined],
-  ['https://cal.com/harbour', undefined],
+  ['https://media.example/harbour', undefined],
   ['https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC', undefined]
 ];
 const REFUSED = [
@@ -154,9 +154,9 @@ describe('what the inspector says of a booking calendar', () => {
   });
 
   it('says nothing of bookings for other content', () => {
-    const notes = embedFieldNotes({ url: 'https://cal.com/harbour', title: '' });
+    const notes = embedFieldNotes({ url: 'https://media.example/harbour', title: '' });
     expect(notes.url?.hint).toBe(
-      'Content from cal.com. Visitors’ browsers load it from cal.com only when they press Show. The editor never loads it: see it on your published site.'
+      'Content from media.example. Visitors’ browsers load it from media.example only when they press Show. The editor never loads it: see it on your published site.'
     );
     expect(notes.title?.error).toContain('such as “Book a consultation”');
   });
@@ -179,7 +179,7 @@ describe('what the inspector says of a booking calendar', () => {
       // A fixed height already chosen is the author's.
       expect(embedBookingDefaults(def, { url: CALENDAR, size: 'fixed', height: 900 })).toBeNull();
       // Only for a booking calendar a service names.
-      expect(embedBookingDefaults(def, { url: 'https://cal.com/harbour' })).toBeNull();
+      expect(embedBookingDefaults(def, { url: 'https://media.example/harbour' })).toBeNull();
       expect(embedBookingDefaults(def, { url: '' })).toBeNull();
       // Nothing bound to data, which is known only where the page renders.
       expect(embedBookingDefaults(def, { url: { $entry: 'calendar' } })).toBeNull();
@@ -236,7 +236,7 @@ describe('a booking calendar on a site that asks for consent', () => {
     const { state } = withEmbed(blank(), CALENDAR);
     expect(showsConsent(state)).toBe(false);
     expect(generateProject(state).get(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`)).toContain('export const EMBEDS_ASK = false;');
-    const plain = withEmbed(asking(), 'https://cal.com/harbour').state;
+    const plain = withEmbed(asking(), 'https://media.example/harbour').state;
     expect(bookingHosts(plain)).toEqual([]);
     expect(showsConsent(plain)).toBe(false);
     expect(generateProject(plain).get(`${RUNTIME_DIR}/visitor-text.js`)).not.toContain('embedConsent');
@@ -264,7 +264,7 @@ describe('a booking calendar on a site that asks for consent', () => {
   it('counts every service’s sites for an address only known where the page renders', () => {
     const everything = ['book.example.net', 'booking.example', 'tall.example'];
     // An address bound to an entry's field could be any service's calendar.
-    const { state, node } = withEmbed(asking(), 'https://cal.com/harbour');
+    const { state, node } = withEmbed(asking(), 'https://media.example/harbour');
     const bound = structuredClone(state);
     (bound.pages[bound.site.homePageId].nodes[node.id] as InstanceNode).props.url = { $entry: 'calendar' };
     expect(bookingHosts(bound)).toEqual(everything);
@@ -341,7 +341,7 @@ describe('a booking calendar on a site that asks for consent', () => {
     ]).state;
     expect(bookingHosts(business)).toEqual([]);
     // With both embeds installed, and other content in them.
-    const embeds = withEmbed(withEmbed(business, '', {}, 'media.embed').state, 'https://cal.com/harbour').state;
+    const embeds = withEmbed(withEmbed(business, '', {}, 'media.embed').state, 'https://media.example/harbour').state;
     expect(Object.values(embeds.components).filter((d) => d.componentId === 'media.embed' || d.componentId === 'block.embed')).toHaveLength(
       2
     );
