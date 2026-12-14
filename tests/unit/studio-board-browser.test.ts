@@ -3,7 +3,7 @@
  * preview at the editor's width; choosing one returns to editing it; and every preview the board was given is let go
  * of as it closes or the component changes, including one that arrives after it closed.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
@@ -162,8 +162,9 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(await page.getByTestId('studio-board-hidden').count()).toBe(0);
     await page.getByRole('button', { name: /^Show Plain on the canvas/ }).click();
     await page.getByTestId('studio-board').waitFor({ state: 'detached' });
+    // The board remembers the axis it was showing, so Compare opens on it again (#5924).
     expect(await page.evaluate('[window.store.getState().definitionMode.studio, window.store.getState().variantStyle]')).toEqual([
-      { variants: { tone: 'o0' }, sample: 'defaults' },
+      { variants: { tone: 'o0' }, sample: 'defaults', boardWas: 'tone' },
       null
     ]);
     // Every preview the board was given is let go of as it closes.
@@ -310,9 +311,20 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(await page.getByRole('button', { name: /^Bold, Medium, on the canvas now/ }).textContent()).toBe('On canvas');
   });
 
+  /**
+   * The board's own styles, after the shared badge's (primitives.css), so its On canvas tab is measured at its real size
+   * (#5924). Only that rule: the rest of the shared styles want the app's tokens and reset, which the board does not.
+   */
+  const boardStyles = async () => {
+    const badge = /^ {2}\.badge \{[^}]*\}/m.exec(readFileSync(resolve('src/renderer/src/styles/primitives.css'), 'utf8'))?.[0];
+    expect(badge).toContain('height: 20px');
+    await page.addStyleTag({ content: `@layer primitives {${badge}}` });
+    await page.addStyleTag({ path: resolve('src/renderer/src/panels/StudioBoard.css') });
+  };
+
   it('pans a grid wider than the board under its names, which stay in view, and keeps the heading on one line (#5237)', async () => {
     await open();
-    await page.addStyleTag({ path: resolve('src/renderer/src/panels/StudioBoard.css') });
+    await boardStyles();
     await page.evaluate(`document.querySelector('#root > div').style.width = '600px'`);
     await page.getByRole('radio', { name: 'Grid' }).click();
     await expect.poll(async () => (await asked()).length).toBe(9);
@@ -326,7 +338,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
         return {
           corner: of('.studio-board-corner'), col: of('.studio-board-colhead'), colName: of('.studio-board-colhead .studio-board-name'),
           row: of('.studio-board-rowhead'), rowName: of('.studio-board-rowhead .studio-board-name'), card: of('.studio-board-card'),
-          badge: of('.studio-board-badge')
+          badge: of('.studio-board-badge'), current: of('.studio-board-card.current')
         };
       })()`);
     expect(
@@ -353,6 +365,11 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(panned.card.r).toBeGreaterThan(panned.row.r);
     expect(panned.colName.x).toBeGreaterThanOrEqual(panned.row.r);
     expect(panned.badge.x).toBeGreaterThanOrEqual(panned.row.r);
+    // The badge holds where it rested over its frame's start, a tab on the frame's top edge, still over the frame.
+    expect(before.badge.x).toBe(before.current.x + 8);
+    expect(before.badge.b).toBeLessThan(before.current.y);
+    expect([panned.badge.x, panned.badge.y]).toEqual([before.badge.x, before.badge.y - 120]);
+    expect(panned.badge.r).toBeLessThanOrEqual(panned.current.r);
     expect(panned.rowName.y).toBeGreaterThanOrEqual(panned.col.b);
     // Frames pass under the names and the gaps between them: what shows at the list's top and start is a name.
     const under = (x: number, y: number) =>
@@ -363,6 +380,8 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(await under(4, 4)).toContain('studio-board-corner');
     expect(await under(panned.card.r + 8, panned.col.b - 2)).toContain('studio-board-colhead');
     expect(await under(panned.row.r - 2, panned.col.b + 40)).toContain('studio-board-rowhead');
+    // Nothing covers the badge: it is what shows at its middle.
+    expect(await under((panned.badge.x + panned.badge.r) / 2, (panned.badge.y + panned.badge.b) / 2)).toContain('studio-board-badge');
     // A frame reached from the keyboard under the names scrolls clear of them, ring and all.
     await page.getByRole('button', { name: /^Show Soft, Large on the canvas/ }).focus();
     await page.keyboard.press('Shift+Tab');
@@ -385,19 +404,24 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(head.right - close.right).toBeLessThanOrEqual(12);
   });
 
-  /** Whether the cell the canvas shows is whole within the grid, past the rows' names and under the columns'. */
+  /**
+   * Whether the cell the canvas shows is whole within the grid, past the rows' names and under the columns'. Its start
+   * is its On canvas badge, a tab over the frame's top edge (#5924), which shows with it.
+   */
   const revealed = () =>
     page.evaluate<boolean>(`(() => {
       const list = document.querySelector('.studio-board-grid');
       const box = list.getBoundingClientRect();
       const card = list.querySelector('.studio-board-card.current').getBoundingClientRect();
+      const badge = list.querySelector('.studio-board-card.current .studio-board-badge').getBoundingClientRect();
       const row = list.querySelector('.studio-board-rowhead').getBoundingClientRect();
       const col = list.querySelector('.studio-board-colhead').getBoundingClientRect();
       const foot = box.top + list.clientHeight - parseFloat(getComputedStyle(list).scrollPaddingBottom);
+      const top = Math.min(card.top, badge.top);
       // A card taller than the room shows from its start.
       const tall = card.height > foot - box.top - parseFloat(getComputedStyle(list).scrollPaddingTop);
-      return card.left >= row.right && card.right <= box.left + list.clientWidth + 1
-        && card.top >= col.bottom - 1 && (tall ? card.top <= col.bottom + 16 : card.bottom <= foot + 1);
+      return card.left >= row.right && badge.left >= row.right && card.right <= box.left + list.clientWidth + 1
+        && top >= col.bottom - 1 && (tall ? top <= col.bottom + 16 : card.bottom <= foot + 1);
     })()`);
   /** How far the grid is scrolled, across and down. */
   const scrolled = () =>
@@ -416,7 +440,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
   /** The grid on a board with room for one column past the rows' names, opened on its last cell. */
   async function openGrid() {
     await open();
-    await page.addStyleTag({ path: resolve('src/renderer/src/panels/StudioBoard.css') });
+    await boardStyles();
     await page.evaluate(`document.querySelector('#root > div').style.width = '600px'`);
     await view({ variants: { tone: 'o2', size: 'lg' } });
     await page.getByRole('radio', { name: 'Grid' }).click();

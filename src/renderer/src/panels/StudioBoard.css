@@ -181,9 +181,9 @@
   }
   /* A grid's frame is named by its row and column, which stay in view (#5237), so it takes no line of its own for a
      name (#5924): its button lies over the whole card, the target for the keyboard as the frame is for the pointer, and
-     shows only the On canvas badge, set on the plum ring's top edge like a tab. It passes under the sticky names with
-     its card. */
-  /* Each card its own layer, so its badge passes under the sticky names, as the frame does, when the grid scrolls. */
+     shows only the On canvas badge, set on the plum ring's top edge like a tab. */
+  /* Each card its own layer, so what is left of it in view passes under the sticky names, as the frame does, when the
+     grid scrolls. */
   .studio-board-grid .studio-board-card {
     position: relative;
     isolation: isolate;
@@ -193,6 +193,7 @@
     position: absolute;
     inset: 0;
     z-index: auto;
+    align-items: flex-start;
     margin: 0;
     padding: 0;
     max-width: none;
@@ -202,13 +203,16 @@
     background: none;
   }
   /* Over the frame's top edge, its foot on the outside of the plum ring, so it covers nothing of the design: in the
-     gap between rows (StudioBoard's GRID_ROW_GAP), never the frame's own padding when spacing is what is compared. */
+     gap between rows (StudioBoard's GRID_ROW_GAP), never the frame's own padding when spacing is what is compared.
+     Panned sideways, it stays where it rests, clear of the rows' names (past the list's padding, ROW_HEAD, a GAP and
+     its own 8 px), for as long as any of its frame is in view (#5237); only with the last of the frame does it pass
+     under them. Raised by translate, not an offset, so its stickiness is across only. */
   .studio-board-grid .studio-board-badge {
-    position: absolute;
-    top: -4px;
-    inset-inline-start: 8px;
+    position: sticky;
+    inset-inline-start: calc(112px + 16px + 8px);
     z-index: 1;
-    translate: 0 -100%;
+    margin-inline-start: 8px;
+    translate: 0 calc(-100% - 4px);
     border-end-start-radius: 0;
     border-end-end-radius: 0;
   }
