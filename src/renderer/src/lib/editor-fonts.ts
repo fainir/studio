@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { FontCoverage } from '@shared/font-scripts';
 import { FAMILY_KEYWORDS, fontUnicodeRange, isValidFontAsset } from '@shared/fonts';
+import { installedFonts } from '@catalogue/fonts';
 import type { AssetRecord } from '@shared/types';
 import { api, useStore } from '../store';
 
@@ -206,33 +207,6 @@ const subscribe = (l: () => void) => {
 };
 
 /**
- * A font stack as the editor draws it: every family the project imports is swapped for its private name, so the
- * sample shows the imported files. Everything else (installed and system fonts, generic keywords) stays as it is.
- * `imported` holds the imported families as `familyKey` gives them.
- */
-export function previewStack(stack: string, imported: ReadonlySet<string>): string {
-  if (!imported.size) return stack;
-  return stack
-    .split(',')
-    .map((part) => {
-      const bare = !/^\s*['"]/.test(part);
-      const name = familyKey(part.trim().replace(/^['"]|['"]$/g, ''));
-      if ((bare && FAMILY_KEYWORDS.has(name)) || !imported.has(name)) return part;
-      return `${part.startsWith(' ') ? ' ' : ''}${familyAlias(name)}`;
-    })
-    .join(',');
-}
-
-/** previewStack for the open project's imported families. */
-export function usePreviewStack(): (stack: string) => string {
-  const assets = useStore((s) => s.snapshot?.state.assets.assets);
-  return useMemo(() => {
-    const imported = new Set(Object.values(assets ?? {}).flatMap((a) => (isValidFontAsset(a) ? [familyKey(a.font!.family)] : [])));
-    return (stack: string) => previewStack(stack, imported);
-  }, [assets]);
-}
-
-/**
  * Theme fonts drawn in the editor (#4528), by project, theme and family. The editor never declares them (the canvas has
  * the generated site's rules), so a sample asks for one face of the family once, from the theme's pack, and draws in
  * it under a private name. Dropped with the project's own fonts when another project opens.
@@ -292,4 +266,36 @@ export function useThemeFontAliases(families: readonly string[]): (family: strin
     const e = themeFaces.get(keyOfFamily(family));
     return e?.status === 'ready' ? e.alias : null;
   };
+}
+
+/**
+ * A font stack as the editor draws it: every family the project imports, and every theme font `themeAlias` has a face
+ * for, is swapped for its private name, so the sample shows those files whatever the machine has installed. An imported
+ * family wins over a theme font of the same name, as on the site. Everything else (installed and system fonts, generic
+ * keywords) stays as it is. `imported` holds the imported families as `familyKey` gives them.
+ */
+export function previewStack(stack: string, imported: ReadonlySet<string>, themeAlias: (family: string) => string | null = () => null): string {
+  return stack
+    .split(',')
+    .map((part) => {
+      const bare = !/^\s*['"]/.test(part);
+      const name = familyKey(part.trim().replace(/^['"]|['"]$/g, ''));
+      if (bare && FAMILY_KEYWORDS.has(name)) return part;
+      const alias = imported.has(name) ? familyAlias(name) : themeAlias(name);
+      return alias ? `${part.startsWith(' ') ? ' ' : ''}${alias}` : part;
+    })
+    .join(',');
+}
+
+/** previewStack for the open project's imported families and its theme's fonts (#5906). */
+export function usePreviewStack(): (stack: string) => string {
+  const assets = useStore((s) => s.snapshot?.state.assets.assets);
+  const site = useStore((s) => s.snapshot?.state.site);
+  const themeLock = useStore((s) => s.snapshot?.state.themeLock);
+  const imported = useMemo(
+    () => new Set(Object.values(assets ?? {}).flatMap((a) => (isValidFontAsset(a) ? [familyKey(a.font!.family)] : []))),
+    [assets]
+  );
+  const themeAlias = useThemeFontAliases(site ? installedFonts({ site, themeLock }).map((f) => f.family) : []);
+  return (stack: string) => previewStack(stack, imported, themeAlias);
 }

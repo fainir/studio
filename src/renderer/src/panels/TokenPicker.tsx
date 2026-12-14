@@ -8,6 +8,7 @@ import { isImeComposing } from '../lib/ime';
 import { openMenus } from '../components/ui';
 import { ColorChip } from '../components/ColorPick';
 import { placeTokenPicker, popoverRoom } from '../lib/popover-room';
+import { usePreviewStack } from '../lib/editor-fonts';
 
 /**
  * The searchable list of site styles a Style value can follow (#4530), opened from the field's connect button or from
@@ -88,7 +89,7 @@ export function tokenRows(tokens: TokenDef[], listed: TokenDef[], metric?: strin
 }
 
 /** A style's swatch or specimen, before its name. */
-function TokenSpecimen({ row, color }: { row: TokenRow; color?: string }) {
+function TokenSpecimen({ row, color, shownStack }: { row: TokenRow; color?: string; shownStack: (stack: string) => string }) {
   const p = row.preview;
   if (p?.kind === 'color') return <ColorChip className="token-specimen" color={color ?? p.value} />;
   const style: CSSProperties | undefined =
@@ -101,7 +102,7 @@ function TokenSpecimen({ row, color }: { row: TokenRow; color?: string }) {
           : undefined;
   if (p?.kind === 'font' || p?.kind === 'text')
     return (
-      <span className="token-specimen is-type" aria-hidden="true" style={{ fontFamily: p.kind === 'font' ? p.value : p.family }}>
+      <span className="token-specimen is-type" aria-hidden="true" style={{ fontFamily: shownStack(p.kind === 'font' ? p.value : (p.family ?? '')) || undefined }}>
         Aa
       </span>
     );
@@ -135,6 +136,8 @@ export function TokenPicker({
   /** `back`: focus returns to what opened it. `press`: what a press outside it, closing it, landed on. */
   onClose: (back: boolean, press?: EventTarget | null) => void;
 }) {
+  // Font specimens are drawn in the files themselves: one subscription for the whole list.
+  const shownStack = usePreviewStack();
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -284,7 +287,7 @@ export function TokenPicker({
                     onMouseMove={() => i !== at && setActive(i)}
                     onClick={() => onPick(r)}
                   >
-                    <TokenSpecimen row={r} color={r.preview?.kind === 'color' ? paint?.(r.id) : undefined} />
+                    <TokenSpecimen row={r} color={r.preview?.kind === 'color' ? paint?.(r.id) : undefined} shownStack={shownStack} />
                     <span className="grow ellipsis">{r.label}</span>
                     {r.detail && <span className="hint token-picker-value">{r.detail}</span>}
                     <span className="token-picker-check" aria-hidden="true">
