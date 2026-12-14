@@ -398,7 +398,7 @@ describe('the map and embed helpers', () => {
 
   it('frames embedded content sandboxed, on a press unless the placement says otherwise, and never in the editor', () => {
     const clean = embedFrameSvelte(false);
-    expect(clean).toMatch(/const loads = \$derived\(mounted && \(!clickToLoad \|\| \(!!shown && shown === showing\)\)\)/);
+    expect(clean).toMatch(/const loads = \$derived\(mounted && !waits && \(!clickToLoad \|\| \(!!shown && shown === showing\)\)\)/);
     expect(clean).toMatch(/\{#if loads && !source\.widget\}\s*<iframe/);
     expect(clean).toMatch(/src=\{source\.src\}\s*title=\{name\}\s*\{sandbox\}[\s\S]*loading="lazy"/);
     expect(clean).toMatch(/origin === window\.location\.origin \? EMBED_SANDBOX_OWN_SITE : EMBED_SANDBOX/);

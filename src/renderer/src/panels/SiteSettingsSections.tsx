@@ -15,7 +15,7 @@ import { ENDPOINT_VARIABLES_SECTION, siteSectionShown } from '../lib/site-settin
 import { hasStorefront } from '@engine/storefront-templates';
 import { asksConsent } from '@shared/integrations';
 import { showsTurnstile } from '@generator/turnstile';
-import { widgetHosts } from '@generator/privacy-consent';
+import { bookingHosts, widgetHosts } from '@generator/privacy-consent';
 import { StorefrontDelivery } from './Storefront';
 import { SiteVisibilityFields, siteVisibilityScope } from './SiteVisibility';
 import { SiteSearchFields } from './SiteSearchFields';
@@ -71,6 +71,8 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
   const turnstile = useMemo(() => group === 'code' && asksConsent(st.site) && showsTurnstile(st), [group, st]);
   // And its embedded widgets' scripts, which wait for consent too (#5511).
   const widgets = useMemo(() => (group === 'code' && asksConsent(st.site) ? widgetHosts(st) : NO_HOSTS), [group, st]);
+  // And its booking calendars (#5769).
+  const bookings = useMemo(() => (group === 'code' && asksConsent(st.site) ? bookingHosts(st) : NO_HOSTS), [group, st]);
   // What a group is for shows when it opens; what is looked at less, or is long, waits behind its title, which says what
   // it is set to. Under the bar's group title, each section's title is the next level down.
   const section = { level: 3 } as const;
@@ -147,7 +149,7 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
           id="site-integrations"
           {...section}
           keepMounted
-          scope={integrationsScope(site, turnstile, widgets) ?? 'None added'}
+          scope={integrationsScope(site, turnstile, widgets, bookings) ?? 'None added'}
         >
           {/* Keyed by the project's opening: a site ID typed in one project is never offered in the next. */}
           {/* Its saves report back, so an ID refused while the AI changes the site stays in its form. */}
@@ -156,6 +158,7 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
             site={site}
             turnstile={turnstile}
             widgets={widgets}
+            bookings={bookings}
             onChange={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')}
           />
         </Section>

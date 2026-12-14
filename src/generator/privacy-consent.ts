@@ -5,7 +5,7 @@ import { CONSENT_SLOT_ATTR, CONSENT_SLOT_NAME, headCodeByConsent, headCodeByPlac
 import { sha256Hex } from '@shared/sha256';
 import { CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTurnstile } from './turnstile';
 import { formEventsScript } from './form-events';
-import { placedWidgets } from './embed';
+import { placedWidgets, siteBookingHosts } from './embed';
 
 /**
  * Asking visitors before analytics and marketing load (#1946), for a site that asks (SiteDoc.privacyConsent). The
@@ -38,11 +38,15 @@ export const CONSENT_DAYS = 180;
 
 /**
  * Whether the published website shows the banner: the site asks, and something waits for the visitor's consent, in the
- * head, as a form's Turnstile check (./turnstile), or as an embedded widget (#5511, ./embed), which read the choice
- * themselves.
+ * head, as a form's Turnstile check (./turnstile), or as an embedded widget (#5511) or booking calendar (#5769, ./embed),
+ * which read the choice themselves.
  */
 export const showsConsent = (state: ProjectState): boolean =>
-  asksConsent(state.site) && (publishedHeadParts(state.site).waits !== '' || showsTurnstile(state) || widgetHosts(state).length > 0);
+  asksConsent(state.site) &&
+  (publishedHeadParts(state.site).waits !== '' || showsTurnstile(state) || widgetHosts(state).length > 0 || bookingHosts(state).length > 0);
+
+/** The sites the site's booking calendars load from (#5769), each once, in a fixed order (./embed bookingHosts). */
+export const bookingHosts = (state: ProjectState): string[] => siteBookingHosts(state);
 
 /** The sites the site's embedded widgets load their scripts from (#5511), each once, in a fixed order. */
 export const widgetHosts = (state: ProjectState): string[] =>
@@ -78,11 +82,18 @@ export function publishedHeadParts(site: SiteDoc): { now: string; waits: string;
 /**
  * A fingerprint of what waits, so a choice made for other services is asked again. Turnstile counts once, whatever the
  * forms' site keys: a new key is the same service. Embedded widgets count by the sites their scripts load from
- * (`widgets`, widgetHosts): a widget from a new site asks again, another from the same site does not.
+ * (`widgets`, widgetHosts): a widget from a new site asks again, another from the same site does not. Booking calendars
+ * count the same way, by the sites they load from (`bookings`, bookingHosts), apart from widgets': a calendar from a
+ * site a widget already loads from is still a new thing to ask about.
  */
-export const consentPolicy = (waits: string, turnstile = false, widgets: readonly string[] = []): string =>
+export const consentPolicy = (
+  waits: string,
+  turnstile = false,
+  widgets: readonly string[] = [],
+  bookings: readonly string[] = []
+): string =>
   sha256Hex(
-    `${waits}${turnstile ? '\n<!-- Cloudflare Turnstile -->' : ''}${widgets.length ? `\n<!-- Widgets: ${widgets.join(' ')} -->` : ''}`
+    `${waits}${turnstile ? '\n<!-- Cloudflare Turnstile -->' : ''}${widgets.length ? `\n<!-- Widgets: ${widgets.join(' ')} -->` : ''}${bookings.length ? `\n<!-- Booking calendars: ${bookings.join(' ')} -->` : ''}`
   ).slice(0, 16);
 
 /** A string literal that is safe inside an inline <script>, whatever it holds. */

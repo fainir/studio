@@ -65,7 +65,8 @@ import {
   consentStorageKey,
   publishedHeadParts,
   showsConsent,
-  widgetHosts
+  widgetHosts,
+  bookingHosts
 } from './privacy-consent';
 import { consentDenials, integrationCookies } from '@shared/integrations';
 import { verificationHead } from '@shared/site-verification';
@@ -945,7 +946,7 @@ export function globalCssFile(css: string): string {
 export function publishedHead(state: ProjectState): string {
   const { now, waits } = publishedHeadParts(state.site);
   const held = showsConsent(state)
-    ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits, showsTurnstile(state), widgetHosts(state)), integrationCookies(state.site), consentDenials(state.site))}`
+    ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits, showsTurnstile(state), widgetHosts(state), bookingHosts(state)), integrationCookies(state.site), consentDenials(state.site))}`
     : '';
   // Clicks on counted links, recorded only while the visitor accepts when the site asks (./link-events).
   return [verificationHead(state.site), now, held, linkEventsScript(state.site)].filter(Boolean).join('\n');

@@ -13,7 +13,7 @@
 import type { ProjectState } from '@shared/types';
 import { asksConsent, usableIntegrations } from '@shared/integrations';
 import { headCodeByConsent, headCodeLeftOut, siteHeadCode } from '@shared/site-code';
-import { publishedHeadParts, widgetHosts } from '@generator/privacy-consent';
+import { bookingHosts, publishedHeadParts, widgetHosts } from '@generator/privacy-consent';
 import { showsTurnstile } from '@generator/turnstile';
 import type { ConsentChange } from '@engine/consent-review';
 
@@ -25,6 +25,8 @@ export const CONSENT_HEAD_FALLBACKS = 'the head code’s fallbacks for visitors 
 export const CONSENT_TURNSTILE = 'Cloudflare Turnstile’s check on forms';
 /** What the site's embedded widgets are called in a review (#5511), with the sites their scripts load from. */
 export const consentWidgets = (hosts: readonly string[]): string => `the scripts of embedded widgets from ${hosts.join(', ')}`;
+/** What the site's booking calendars are called in a review (#5769), with the sites they load from. */
+export const consentBookings = (hosts: readonly string[]): string => `booking calendars from ${hosts.join(', ')}`;
 /**
  * The change a batch makes by switching off "Ask visitors for consent", or null when it leaves it on, it was off
  * already, or nothing in the site the batch leaves would have waited for consent: the site as it is after the batch,
@@ -38,13 +40,16 @@ export function consentChange(before: ProjectState, after: ProjectState): Consen
   const left = headCodeLeftOut(siteHeadCode(after.site));
   // Embedded widgets wait for the visitor's yes too (#5511), and run without it once the site stops asking.
   const widgets = widgetHosts(after);
-  if (!waits && !turnstile && !left && !widgets.length) return null;
+  // So do booking calendars (#5769), which load at once, or at a press of Show, once it stops.
+  const bookings = bookingHosts(after);
+  if (!waits && !turnstile && !left && !widgets.length && !bookings.length) return null;
   const loads = [
     ...usableIntegrations(after.site).map(({ integration }) => integration.name),
     ...(headCodeByConsent(siteHeadCode(after.site)).waits ? [CONSENT_HEAD_CODE] : []),
     ...(left ? [CONSENT_HEAD_FALLBACKS] : []),
     ...(turnstile ? [CONSENT_TURNSTILE] : []),
-    ...(widgets.length ? [consentWidgets(widgets)] : [])
+    ...(widgets.length ? [consentWidgets(widgets)] : []),
+    ...(bookings.length ? [consentBookings(bookings)] : [])
   ];
-  return { loads, key: `consent\u0000${JSON.stringify([waits, turnstile, left, widgets])}` };
+  return { loads, key: `consent\u0000${JSON.stringify([waits, turnstile, left, widgets, ...(bookings.length ? [bookings] : [])])}` };
 }

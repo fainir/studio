@@ -229,7 +229,7 @@ describe('the widgets a site runs', () => {
       writeFileSync(join(dir, 'reader.js'), helper);
       const site = (await import(pathToFileURL(join(dir, 'reader.js')).href)) as {
         parseEmbedUrl: (u: unknown) => unknown;
-        WIDGETS_ASK: boolean;
+        EMBEDS_ASK: boolean;
       };
       expect(site.parseEmbedUrl(CALENDLY)).toEqual(parseEmbedUrl(CALENDLY));
       expect(site.parseEmbedUrl(`  ${CALENDLY}\n`)).toEqual(parseEmbedUrl(CALENDLY));
@@ -237,7 +237,7 @@ describe('the widgets a site runs', () => {
       // A valid snippet the author never placed is nothing the site runs.
       expect(parseEmbedUrl(ELFSIGHT)).not.toBeNull();
       expect(site.parseEmbedUrl(ELFSIGHT)).toBeNull();
-      expect(site.WIDGETS_ASK).toBe(false);
+      expect(site.EMBEDS_ASK).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -248,7 +248,7 @@ describe('the widgets a site runs', () => {
     expect(showsConsent(asking)).toBe(false);
     const { state } = withEmbed(asking, CALENDLY);
     expect(showsConsent(state)).toBe(true);
-    expect(generateProject(state).get(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`)).toContain('export const WIDGETS_ASK = true;');
+    expect(generateProject(state).get(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`)).toContain('export const EMBEDS_ASK = true;');
     // A widget from a new site asks again; the same sites ask nothing new.
     expect(consentPolicy('', false, ['assets.calendly.com'])).not.toBe(consentPolicy('', false, []));
     expect(consentPolicy('', false, ['assets.calendly.com'])).toBe(consentPolicy('', false, ['assets.calendly.com']));

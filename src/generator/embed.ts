@@ -1,7 +1,18 @@
-import type { ComponentDefinition, ProjectState } from '@shared/types';
-import { EMBED_ALLOW, EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE, type EmbedSource } from '@shared/embed';
+import { isBinding, type ComponentDefinition, type ProjectState } from '@shared/types';
+import {
+  EMBED_ALLOW,
+  EMBED_SANDBOX,
+  EMBED_SANDBOX_OWN_SITE,
+  isEmbedContract,
+  parseEmbedUrl,
+  passesProps,
+  type EmbedSource
+} from '@shared/embed';
+import { BOOKING_PRESETS, type BookingPreset } from '@shared/booking-presets';
 import { CONSENT_CHOICE_ATTR, asksConsent } from '@shared/integrations';
 import { siteWidgets } from '@engine/widgets';
+import { allTrees } from '@engine/tree';
+import { defFile } from '@shared/component-paths';
 import { derived } from './cache';
 import { CONSENT_CHOICE_EVENT } from './turnstile';
 
@@ -16,6 +27,9 @@ import { CONSENT_CHOICE_EVENT } from './turnstile';
  * (engine/widgets.ts), each as the editor's reader checked it, and the frame builds the widget's markup and adds its
  * scripts itself, once the visitor lets it: on a site that asks for consent, after they accept, and unless the placement
  * loads it at once, after they press Show. The editor's variant never runs a widget: it says where its scripts load from.
+ *
+ * A booking calendar (#5769, shared/booking-presets.ts) is framed content like any other, read by both readers from the
+ * same list of services, and waits for the visitor's yes as a widget does on a site that asks for consent.
  */
 
 export const EMBED_HELPER_FILE = 'embed.js';
@@ -27,12 +41,73 @@ const widgetEntries = (state: ProjectState): Array<[string, EmbedSource]> => [..
 export const placedWidgets = (state: ProjectState): Map<string, EmbedSource> => new Map(derived(state, 'widgets', widgetEntries));
 
 /**
+ * The sites the site's booking calendars load from (#5769), each once, in a fixed order: what a site that asks for
+ * consent holds back until the visitor's yes (generator/privacy-consent.ts). Each embed's own address, and each embed
+ * design's default, that a booking service in `presets` recognises counts by its frame's site. An address only known
+ * where the page renders (one bound to data, one a design's own code hands its frame, or anything code written in the
+ * project shows) could be any service's, so it counts every service's sites: the site then asks for each of them, never
+ * shows one unasked.
+ */
+export function bookingHosts(state: ProjectState, presets: readonly BookingPreset[] = BOOKING_PRESETS): string[] {
+  if (!presets.length) return [];
+  const hosts = new Set<string>();
+  let unknown = false;
+  const add = (value: unknown) => {
+    if (isBinding(value)) {
+      unknown = true;
+      return;
+    }
+    const source = parseEmbedUrl(value, presets);
+    if (source?.booking) hosts.add(new URL(source.src).hostname.replace(/^www\./, ''));
+  };
+  const components = state.components ?? {};
+  // The theme's embed, or a copy that still hands its url to the frame, shows what its placements say.
+  const passesUrl = (def: ComponentDefinition) =>
+    isEmbedContract(def.componentId) || (isEmbedContract(def.provenance?.componentId) && passesProps(def.source, 'EmbedFrame', ['url']));
+  // The files of the designs that show the frame, by the name a code component imports one by.
+  const embedFiles = Object.values(components)
+    .filter((d) => d && (passesUrl(d) || showsEmbed(d)))
+    .map((d) => `/${defFile(d).split('/').pop()}`);
+  for (const def of Object.values(components)) {
+    if (!def) continue;
+    if (passesUrl(def)) add(def.properties?.url?.default);
+    // The theme's own embed shows what its placements say.
+    if (isEmbedContract(def.componentId) || def.kind !== 'code') continue;
+    const source = typeof def.source === 'string' ? def.source : '';
+    // Code written in the project (Developer mode) can reach the frame any way it likes, through a module of its own,
+    // say, so whatever it shows could be a calendar.
+    if (def.owner === 'project' && !def.provenance) unknown = true;
+    // A copy of a theme's design whose code shows the frame other than to hand it its own address, or places a design
+    // that shows it, hands it an address of its own.
+    else if ((!passesUrl(def) && showsEmbed(def)) || embedFiles.some((f) => source.includes(f))) unknown = true;
+  }
+  if (!unknown)
+    for (const { tree } of allTrees(state))
+      for (const n of Object.values(tree.nodes ?? {})) {
+        if (n.kind !== 'instance' || !n.props || !Object.hasOwn(n.props, 'url')) continue;
+        const def = Object.hasOwn(components, n.definitionId) ? components[n.definitionId] : undefined;
+        if (def && passesUrl(def)) add(n.props.url);
+      }
+  if (unknown) for (const p of presets) for (const h of p.hosts) hosts.add(h);
+  return [...hosts].sort();
+}
+
+/** The sites the site's booking calendars load from (bookingHosts), worked out once per state. */
+export const siteBookingHosts = (state: ProjectState): string[] => derived(state, 'bookingHosts', bookingHosts);
+
+/**
  * The address reader, as the site runs it. Mirrors parseEmbedUrl and embedFrameStyle in src/shared/embed.ts: for a
  * widget, it knows only the `widgets` given, as the editor's reader read them, and whether the site `asks` visitors for
- * consent before a widget's scripts run.
+ * consent before a widget's scripts run or a booking calendar loads. It knows the booking services in `presets`, as the
+ * editor's reader does.
  */
-export function embedJs(widgets: ReadonlyMap<string, EmbedSource> = new Map(), asks = false): string {
+export function embedJs(
+  widgets: ReadonlyMap<string, EmbedSource> = new Map(),
+  asks = false,
+  presets: readonly BookingPreset[] = BOOKING_PRESETS
+): string {
   const known = Object.fromEntries([...widgets].map(([code, source]) => [code, source]));
+  const bookings = presets.map((p) => ({ id: p.id, hosts: [...p.hosts] }));
   return String.raw`// Generated by SiteOrigin Studio. Do not edit: changes are overwritten.
 // Reads the address of embedded content, or the one <iframe> of pasted embed code, and nothing else of it; or a
 // widget the site's author placed, as SiteOrigin Studio checked it.
@@ -52,11 +127,14 @@ export const EMBED_SANDBOX = '${EMBED_SANDBOX}';
 /** The same for content from the page's own site, without the site's origin, so it cannot reach the page. */
 export const EMBED_SANDBOX_OWN_SITE = '${EMBED_SANDBOX_OWN_SITE}';
 export const EMBED_ALLOW = '${EMBED_ALLOW}';
-/** Whether a widget's scripts wait for the visitor to accept the site's optional services. */
-export const WIDGETS_ASK = ${asks};
+/** Whether a widget's scripts, and a booking calendar, wait for the visitor to accept the site's optional services. */
+export const EMBEDS_ASK = ${asks};
 
 /** The widgets the site's author placed, by their code: the markup the frame builds, and the scripts it adds. */
 const WIDGETS = ${JSON.stringify(known, null, '	')};
+
+/** The booking services the site recognises, each by the sites its pages are served from. */
+const BOOKINGS = ${JSON.stringify(bookings)};
 
 function decode(s) {
 	return s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]+);/gi, (whole, name) => {
@@ -102,7 +180,24 @@ export function parseEmbedUrl(raw) {
 	if (u.protocol !== 'https:') return null;
 	if (u.username || u.password || u.port || !HOSTNAME.test(u.hostname) || /^[\d.]+$/.test(u.hostname)) return null;
 	const src = spotifyEmbed(u);
-	return src === null ? null : { src, host: u.hostname.replace(/^www\./, '') };
+	if (src === null) return null;
+	const source = { src, host: u.hostname.replace(/^www\./, '') };
+	const booking = bookingPreset(src);
+	if (booking) source.booking = booking;
+	return source;
+}
+
+/** The booking service a frame's address is from, by its site without "www.", or undefined. */
+function bookingPreset(src) {
+	if (!BOOKINGS.length) return undefined;
+	let host;
+	try {
+		host = new URL(src).hostname.replace(/^www\./, '');
+	} catch {
+		return undefined;
+	}
+	const found = BOOKINGS.find((p) => p.hosts.includes(host));
+	return found ? found.id : undefined;
 }
 
 const SPOTIFY_PAGE = /^\/(?:intl-[a-z]+(?:-[a-z]+)?\/)?(track|album|playlist|episode|show)\/([A-Za-z0-9]+)\/?$/i;
@@ -129,7 +224,7 @@ export function embedFrameStyle(size, height) {
 }
 
 /** The reader as this site runs it: its widgets, and whether they wait for consent. */
-export const siteEmbedJs = (state: ProjectState): string => embedJs(placedWidgets(state), asksConsent(state.site));
+export const siteEmbedJs = (state: ProjectState): string => embedJs(placedWidgets(state), asksConsent(state.site), BOOKING_PRESETS);
 
 /**
  * The embed helper. With `clickToLoad` (the default) nothing loads from the content's site until the visitor presses
@@ -166,11 +261,11 @@ export function embedFrameSvelte(instrument = false): string {
 					loading="lazy"
 					referrerpolicy="strict-origin-when-cross-origin"
 				></iframe>
-			{:else if mounted && source.widget && !consented}
-				<!-- A widget on a site that asks waits for the visitor's yes, which the Privacy settings button asks for. -->
+			{:else if mounted && waits}
+				<!-- A widget or a booking calendar on a site that asks waits for the visitor's yes, which the Privacy settings button asks for. -->
 				<div class="so-embed__show so-embed__show--consent">
 					<span class="so-embed__title">{name}</span>
-					<span class="so-embed__note">{fill(text().embedConsent, { host: source.widget.hosts.join(', ') })}</span>
+					<span class="so-embed__note">{fill(text().embedConsent, { host: source.widget ? source.widget.hosts.join(', ') : source.host })}</span>
 					<button type="button" class="so-embed__consent" data-so-consent="open">{text().consentSettings}</button>
 				</div>
 			{:else if mounted}
@@ -201,13 +296,17 @@ export function embedFrameSvelte(instrument = false): string {
     : `
 	// The frame is added in the browser, where the page's own site is known: content from it gets no origin of its own.
 	let mounted = $state(false);
-	// Whether a widget's scripts may run: always on a site that doesn't ask, else once the visitor accepts.
-	let consented = $state(!WIDGETS_ASK);
+	// Whether a widget's scripts or a booking calendar may load: always on a site that doesn't ask, else once the visitor
+	// accepts. One listener for the frame's life, whatever it shows meanwhile.
+	let consented = $state(!EMBEDS_ASK);
 	onMount(() => {
 		mounted = true;
-		if (!WIDGETS_ASK) return;
+		if (!EMBEDS_ASK) return;
 		const heard = () => {
 			consented = document.documentElement.getAttribute('${CONSENT_CHOICE_ATTR}') === 'accept';
+			// A withdrawn yes forgets the press on what waits for it, so a later yes never loads it unasked. Other content the
+			// visitor opened stays open: it never waited for their yes.
+			if (!consented && source && (source.widget || source.booking)) shown = '';
 		};
 		heard();
 		document.addEventListener('${CONSENT_CHOICE_EVENT}', heard);
@@ -224,8 +323,14 @@ export function embedFrameSvelte(instrument = false): string {
 	$effect.pre(() => {
 		if (shown && shown !== showing) shown = '';
 	});
-	/** Whether the content loads now: once the page runs, at once or once the visitor pressed Show for it. */
-	const loads = $derived(mounted && (!clickToLoad || (!!shown && shown === showing)));
+	/** Whether what it shows waits for the visitor's yes: a widget's scripts or a booking calendar, until they accept. */
+	const waits = $derived(!!source && (!!source.widget || !!source.booking) && !consented);
+	/**
+	 * Whether the content loads now: once the page runs, and the visitor has said yes where it waits for that, at once or
+	 * once they pressed Show for it. The frame is added once and stays while that holds: a new title or size changes it
+	 * in place, and only a new address loads anew.
+	 */
+	const loads = $derived(mounted && !waits && (!clickToLoad || (!!shown && shown === showing)));
 	const WIDGET_TAGS = /^(?:div|span|p|a|img|blockquote|br|strong|em|b|i|small)$/;
 	/** One element of a widget's markup, or its text, as the reader checked it; anything else is nothing. */
 	function build(node) {
@@ -269,7 +374,7 @@ export function embedFrameSvelte(instrument = false): string {
 	 * content and the site, and pressing it adds the frame with keyboard focus inside it. A link to the content on its
 	 * own site shows either way. An empty or unusable address shows nothing.
 	 */
-	${instrument ? '' : "import { onMount, tick } from 'svelte';\n\t"}import { ${instrument ? '' : 'EMBED_ALLOW, EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE, WIDGETS_ASK, '}embedFrameStyle, parseEmbedUrl } from './${EMBED_HELPER_FILE}';
+	${instrument ? '' : "import { onMount, tick } from 'svelte';\n\t"}import { ${instrument ? '' : 'EMBED_ALLOW, EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE, EMBEDS_ASK, '}embedFrameStyle, parseEmbedUrl } from './${EMBED_HELPER_FILE}';
 	import { fill, visitorText } from './visitor-text.js';
 	let { url = '', title = '', size = '16:9', height = 480, clickToLoad = true, class: className = '', frameClass = '' } = $props();
 	// The frame's own words, in the language of the page.
@@ -285,7 +390,7 @@ export function embedFrameSvelte(instrument = false): string {
     instrument
       ? ''
       : `
-		{#if source.widget && consented && loads}
+		{#if source.widget && loads}
 			<!-- The widget, at its own height: its markup and scripts are added here once it may load. -->
 			<div class="so-embed__widget" tabindex="-1" aria-label={name} role="region" bind:this={box}></div>
 		{:else}`
