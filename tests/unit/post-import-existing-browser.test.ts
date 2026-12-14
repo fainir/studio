@@ -200,7 +200,20 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       ])
     );
     const row = page.locator('.import-summary-replaced', { hasText: 'published on the old site' });
-    expect(await row.textContent()).toBe(', 1 of them published on the old site');
+    expect(await row.textContent()).toBe('One of the drafts was published on the old site.');
+    expect(await page.locator('.import-summary').first().innerText()).toContain(
+      '1 published and 5 drafts. One of the drafts was published on the old site.'
+    );
+  });
+
+  it('issue 6005: says a post held on import in a sentence after the count', async () => {
+    await open(
+      preview([post('Open'), post('Hidden', { draft: true, draftReason: 'it has no page' })], { kind: 'markdown', source: 'posts' }),
+      'post-import-confirm'
+    );
+    expect(await page.locator('.import-summary').first().innerText()).toContain(
+      '1 published and 1 draft. SiteOrigin Studio kept one post as a draft.'
+    );
   });
 
   it('keeps the menu chosen for the header when updating lets the suggested one go there too (#3706)', async () => {
