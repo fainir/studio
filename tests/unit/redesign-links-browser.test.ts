@@ -11,6 +11,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { carryOver } from '@engine/redesign';
+import { pageIds } from '@generator/checks';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState, RichText } from '@shared/types';
 
@@ -109,7 +110,7 @@ function redesigned(): ProjectState {
     }) as EditOperation;
   old = run(old, post('en_buns', 'Cardamom buns are back', 'advance order'), post('en_ryes', 'Rye on Fridays', 'standing order'));
   const fresh = run(createStarterState('blank', 'Morning Crumb', false), { type: 'page.create', title: 'Orders', route: '/orders/' });
-  carryOver(fresh, old);
+  carryOver(fresh, old, pageIds);
   return fresh;
 }
 
@@ -199,7 +200,6 @@ describe.skipIf(!browserInstalled)('a link a redesign left with no page', { time
     );
     const a = page.locator('#w a');
     expect(await a.getAttribute('data-link-lost')).toBe('');
-    expect(await a.getAttribute('title')).toContain('“Catering and orders” at /catering/');
     expect(await page.evaluate(`getComputedStyle(w.querySelector('a')).color === getComputedStyle(w).color`)).toBe(true);
     const read = () => page.evaluate<RichText>('postDom.readArticle(w, window.__project)');
     expect(await read()).toEqual(body);
@@ -215,12 +215,16 @@ describe.skipIf(!browserInstalled)('a link a redesign left with no page', { time
     await page.waitForFunction('window.__copied !== undefined');
     expect(await page.evaluate<string>('window.__copied')).toContain(`${SITE}/`);
     expect(await page.evaluate<RichText>('postDom.pastedArticle(window.__copied, window.__project)')).toEqual(body);
+    // An ordinary address of the editor's own is left as it was read before.
+    const ordinary = `<p>x <a href="${SITE}/#team">a</a></p>`;
+    expect(await page.evaluate(`JSON.stringify(postDom.pastedArticle(${JSON.stringify(ordinary)}, window.__project))`)).not.toContain(
+      '"anchor"'
+    );
     // Pointed at a page in the writer, it is a link like any other.
     await page.evaluate(`w.querySelector('a').setAttribute('href', '/orders/')`);
     expect((await read())[0]).toMatchObject({
       spans: [{}, { link: { target: Object.values(s.pages).find((p) => p.route === '/orders/')!.id, type: 'page' } }, {}]
     });
     expect(await a.getAttribute('data-link-lost')).toBeNull();
-    expect(await a.getAttribute('title')).toBeNull();
   });
 });

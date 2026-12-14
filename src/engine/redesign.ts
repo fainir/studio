@@ -14,7 +14,6 @@
 import type { AssetRecord, CollectionDoc, FormerPage, ProjectState, SiteDoc, SiteRedirect } from '@shared/types';
 import { clone } from './install';
 import { routeOwners } from '@shared/collections';
-import { pageIds } from '@generator/checks';
 import { formerPage } from '@shared/former-pages';
 import { formerPageLinkUses } from './page-links';
 import { defaultLayout, installLayoutComponents } from './collection-layouts';
@@ -71,7 +70,12 @@ export function assetRecordFiles(a: AssetRecord): string[] {
  * theme. A collection of the kit with the same ID gives way to the old site's own. Collection layouts are the new
  * theme's defaults, since the old ones place the old theme's components.
  */
-export function carryOver(to: ProjectState, from: ProjectState): RedesignCarried {
+export function carryOver(
+  to: ProjectState,
+  from: ProjectState,
+  /** The sections a page has for a link to go to: the generator's pageIds, which the engine can't name. */
+  sectionsOf: (state: ProjectState, pageId: string) => ReadonlySet<string>
+): RedesignCarried {
   const site = to.site as unknown as Record<string, unknown>;
   const old = from.site as unknown as Record<string, unknown>;
   for (const key of CARRIED_SITE_FIELDS) {
@@ -102,7 +106,7 @@ export function carryOver(to: ProjectState, from: ProjectState): RedesignCarried
     entries += Object.keys(c.entries).length;
   }
   const pageAt = pagesByAddress(to);
-  carryPageLinks(to, from, pageAt);
+  carryPageLinks(to, from, pageAt, sectionsOf);
   site.redirects = carriedRedirects(to, from, pageAt);
   if (!(site.redirects as unknown[]).length) delete site.redirects;
   return { collections: collections.length, entries, assets, files: [...new Set(files)] };
@@ -117,20 +121,27 @@ const pagesByAddress = (to: ProjectState) => new Map(Object.values(to.pages).map
  * has, and the manifest keeps what that page was, so Project health can say where the link went and offer another page.
  * One carried through an earlier redesign is matched by the address it had.
  */
-function carryPageLinks(to: ProjectState, from: ProjectState, pageAt: ReadonlyMap<string, string>): void {
+function carryPageLinks(
+  to: ProjectState,
+  from: ProjectState,
+  pageAt: ReadonlyMap<string, string>,
+  sectionsOf: (state: ProjectState, pageId: string) => ReadonlySet<string>
+): void {
   const old = new Map<string, FormerPage>(Object.values(from.pages).map((p) => [p.id, { title: p.title, route: p.route }]));
   for (const id of Object.keys(from.manifest.formerPages ?? {})) {
     const page = formerPage(from, id);
     if (page) old.set(id, page);
   }
   const unmatched: Record<string, FormerPage> = {};
-  const sections = new Map<string, Set<string>>();
+  const sections = new Map<string, ReadonlySet<string>>();
   const has = (pageId: string, section: string) => {
     let ids = sections.get(pageId);
-    if (!ids) sections.set(pageId, (ids = pageIds(to, pageId)));
+    if (!ids) sections.set(pageId, (ids = sectionsOf(to, pageId)));
     return ids.has(section);
   };
-  for (const { link } of formerPageLinkUses(to, new Set(old.keys()))) {
+  // Links to a whole page first: what a page shows, its sections among it, can hang on where an entry's link goes.
+  const links = formerPageLinkUses(to, new Set(old.keys())).map((u) => u.link);
+  for (const link of [...links.filter((l) => !l.anchor), ...links.filter((l) => l.anchor)]) {
     const page = old.get(link.target)!;
     const match = pageAt.get(page.route.toLowerCase());
     if (match && (!link.anchor || has(match, link.anchor))) link.target = match;

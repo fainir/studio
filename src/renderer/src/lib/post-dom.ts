@@ -168,9 +168,7 @@ export function coveredText(range: Range, t: Node): string {
 
 /** Take off what marks a link as having nowhere to go since a redesign, once it goes somewhere. */
 export function clearLostLink(a: HTMLElement) {
-  if (a.dataset.linkLost === undefined) return;
   delete a.dataset.linkLost;
-  a.removeAttribute('title');
 }
 
 function keepLink(a: HTMLElement, link: LinkValue, href: string) {
@@ -188,11 +186,7 @@ function appendSpans(parent: HTMLElement, spans: RichSpan[], state: ProjectState
       a.setAttribute('href', href);
       keepLink(a, s.link, href);
       // A link a redesign left with nowhere to go (#5933), marked as the website's plain words are not.
-      const former = s.link.type === 'page' ? formerPage(state, s.link.target) : undefined;
-      if (former) {
-        a.dataset.linkLost = '';
-        a.title = `This went to “${former.title}” at ${former.route} before the redesign. The website shows these words without a link until you choose a page for it.`;
-      }
+      if (s.link.type === 'page' && formerPage(state, s.link.target)) a.dataset.linkLost = '';
       if (s.link.newTab) a.setAttribute('target', '_blank');
       const rels = linkRels(s.link);
       if (rels.length) a.setAttribute('rel', rels.join(' '));
@@ -726,7 +720,7 @@ function pastedNodes(n: Node, pre: boolean, preview: string | null, leftOut?: Pa
   if (slant) out.i = slant === 'italic' || slant === 'oblique';
   else if (tag === 'i' || tag === 'em') out.i = true;
   if (tag === 'a') {
-    const href = formerAddress(el.getAttribute('href'));
+    const href = el.getAttribute('href');
     // Only an address: the writer's own stored destinations are never taken from a copy.
     if (href !== null && !href.trim().startsWith(KEPT_LINK)) out.href = previewPath(href, preview);
     if (el.getAttribute('target') === '_blank') out.newTab = true;
@@ -744,16 +738,6 @@ function pastedNodes(n: Node, pre: boolean, preview: string | null, leftOut?: Pa
   return [out];
 }
 
-/**
- * A link the writer shows to a page of the site this was redesigned from has that page's ID for its address, which the
- * browser copies in full, under the editor's own: the ID again (#5933).
- */
-function formerAddress(href: string | null): string | null {
-  const editor = new URL('.', document.baseURI).href;
-  const id = href?.startsWith(editor) ? href.slice(editor.length) : '';
-  return id && !/[/?]/.test(id) ? id : href;
-}
-
 /** A link copied from the site's preview, as the address of its page on the site; any other address as it is. */
 function previewPath(href: string, preview: string | null): string {
   if (!preview || !/^https?:\/\//i.test(href.trim())) return href;
@@ -763,6 +747,16 @@ function previewPath(href: string, preview: string | null): string {
   } catch {
     return href;
   }
+}
+
+/**
+ * A link the writer shows to a page of the site this was redesigned from has that page's ID for its address, which the
+ * browser copies in full, under the editor's own: the ID again (#5933). Any other address is as it is.
+ */
+function formerAddress(href: string, state: ProjectState): string {
+  const at = href.lastIndexOf('/') + 1;
+  if (!at || !formerPage(state, href.slice(at).split('#')[0])) return href;
+  return URL.canParse('.', document.baseURI) && new URL('.', document.baseURI).href === href.slice(0, at) ? href.slice(at) : href;
 }
 
 /**
@@ -791,7 +785,7 @@ function pastedLinks(state: ProjectState): ArticleRead {
   };
   return {
     link: (href, newTab, rel) => {
-      const kept = links.link(href, newTab, rel);
+      const kept = links.link(formerAddress(href.trim(), state), newTab, rel);
       // An index or entry of the site's at a storefront address is the one its page shows.
       if (kept && kept.type !== 'storefront') return kept;
       const t = href.trim();

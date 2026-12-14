@@ -10,6 +10,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { carryOver } from '@engine/redesign';
+import { pageIds } from '@generator/checks';
 import { resolveRichText } from '@generator/resolve';
 import { linkShown } from '@shared/archives';
 import { formerPage, pageAtAddress } from '@shared/former-pages';
@@ -86,7 +87,7 @@ function old(): ProjectState {
 /** `s` redesigned: another project, with a Home and an About of its own (its address in other capitals). */
 function redesigned(s: ProjectState, more: EditOperation[] = []) {
   const fresh = run(site(), { type: 'page.create', title: 'Our story', route: '/about/' }, ...more);
-  carryOver(fresh, s);
+  carryOver(fresh, s, pageIds);
   return fresh;
 }
 
@@ -145,7 +146,7 @@ describe('links carried into a redesign', () => {
     expect(links(entry(s).body)).toEqual([to(about, { anchor: 'team' }), to(at(s, '/about/'))]);
     const found = lost(s).find((d) => d.formerPageId === about)!;
     expect(found.message).toContain(
-      'a link in its text (“Our team”) went to a section of “About” at /about/ that the page there no longer has, so it goes nowhere.'
+      'a link in its text (“Our team”) went to a section of “About” at /about/ before the redesign, and now goes nowhere. Choose a page for it.'
     );
     // The page now there can be chosen, for its top.
     const fixed = run(s, ...repointFormerLinks(s, about, at(s, '/about/'), found));

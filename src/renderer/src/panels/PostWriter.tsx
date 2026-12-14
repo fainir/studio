@@ -45,7 +45,7 @@ import {
   Unlink,
   Upload
 } from 'lucide-react';
-import type { Collection, EntryDoc, ImageValue, LinkCount, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
+import type { Collection, EntryDoc, FormerPage, ImageValue, LinkCount, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
 import {
@@ -922,6 +922,8 @@ type Dialog =
       page: string;
       /** The section of `page` an edited link went to, kept while it still goes to that page. */
       section: { page: string; id: string } | null;
+      /** Where the link went before a redesign that left it with nowhere to go (#5933). */
+      lost?: FormerPage;
       entry: string;
       /** The query an edited link had after `entry`'s address, kept while it still goes to that post. */
       query: { entry: string; text: string } | null;
@@ -1788,6 +1790,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                 : 'page',
       page:
         pageLink?.type === 'page' ? pageLink.target : lost ? (lostTo && !isDraftPage(state, state.pages[lostTo]) ? lostTo : '') : firstPage,
+      lost,
       section: pageLink?.type === 'page' && pageLink.anchor ? { page: pageLink.target, id: pageLink.anchor } : null,
       // An entry of the collection being written in first, as the list shows them.
       entry: entryLink || (posts.find((p) => p.collectionId === post.collectionId) ?? posts[0])?.id || '',
@@ -4826,7 +4829,13 @@ function LinkDialog({
             label="Page"
             controlId={`${uid}-page`}
             error={err('dest')}
-            hint={dialog.section?.page === dialog.page ? `Goes to its #${dialog.section.id} section.` : undefined}
+            hint={
+              dialog.section?.page === dialog.page
+                ? `Goes to its #${dialog.section.id} section.`
+                : dialog.lost
+                  ? `This link went to “${dialog.lost.title}” at ${dialog.lost.route} before the redesign. The website shows its words without a link until you choose a page.`
+                  : undefined
+            }
             extra={
               dialog.section?.page === dialog.page ? (
                 <button type="button" className="btn btn-sm btn-ghost post-link-top" onClick={() => set({ section: null })}>
