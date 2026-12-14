@@ -86,6 +86,11 @@ export interface OutlineHeading {
    * Absent when it shows at every size.
    */
   sizes?: ScreenSize[];
+  /**
+   * Its sizes are as far as the page can tell, not certain: a component inside a section, a list's item, or code may
+   * hide it at more sizes. Such a heading is never taken as a size's only remaining title when another is changed.
+   */
+  sizesUnsure?: boolean;
 }
 
 const levelOf = (tag: unknown) => (typeof tag === 'string' && HEADING.test(tag) ? Number(tag[1]) : 0);
@@ -168,25 +173,53 @@ const parentsOf = new WeakMap<ComponentDefinition, Map<string, string>>();
  */
 const enclosingPart = (def: ComponentDefinition, nodeId: string): string | undefined => partsAround(def, nodeId)[0];
 
-/** The declared parts (other than the root) a node of a design is or is inside, the nearest first. */
-function partsAround(def: ComponentDefinition, nodeId: string): string[] {
-  const nodes = def.tree?.nodes ?? {};
+/** A node of a design and the nodes around it, from it out to the design's root. */
+function pathOut(def: ComponentDefinition, nodeId: string): string[] {
   let parents = parentsOf.get(def);
   if (!parents) {
     parents = new Map();
-    for (const [id, n] of Object.entries(nodes))
+    for (const [id, n] of Object.entries(def.tree?.nodes ?? {}))
       for (const c of 'children' in n && Array.isArray(n.children) ? n.children : []) parents.set(c, id);
     parentsOf.set(def, parents);
   }
   const out: string[] = [];
   // A hand-edited design may list a node as its own ancestor: each is visited once.
-  const seen = new Set<string>();
-  for (let at: string | undefined = nodeId; at && !seen.has(at); at = parents.get(at)) {
-    seen.add(at);
+  for (let at: string | undefined = nodeId; at && !out.includes(at); at = parents.get(at)) out.push(at);
+  return out;
+}
+
+/** The declared parts (other than the root) a node of a design is or is inside, the nearest first. */
+function partsAround(def: ComponentDefinition, nodeId: string): string[] {
+  const out: string[] = [];
+  for (const at of pathOut(def, nodeId)) {
     const partId = Object.entries(def.parts ?? {}).find(([, part]) => part.nodeId === at)?.[0];
     if (partId && partId !== 'root') out.push(partId);
   }
   return out;
+}
+
+/** Whether styles hide an element at some size, or could: any visibility setting, or custom CSS that hides it. */
+const mayHide = (styles: unknown) =>
+  !!styles &&
+  typeof styles === 'object' &&
+  Object.values(styles).some(
+    (st) =>
+      !!st &&
+      typeof st === 'object' &&
+      ((st as Record<string, unknown>).hidden !== undefined ||
+        /display\s*:\s*none/i.test(String((st as Record<string, unknown>).customCss ?? '')))
+  );
+
+/**
+ * Whether nothing in a design between its root and a node (that node included) hides it at some sizes by itself or
+ * through an option: the sizes its placement's parts show at are then the node's own.
+ */
+function plainPath(def: ComponentDefinition, nodeId: string): boolean {
+  const nodes = def.tree?.nodes ?? {};
+  const options = Object.values(def.variantAxes ?? {}).flatMap((a) => Object.values(a.options ?? {}));
+  return pathOut(def, nodeId).every(
+    (id) => Object.hasOwn(nodes, id) && !mayHide(nodes[id].styles) && !options.some((o) => mayHide(o.styles?.[id]))
+  );
 }
 
 /** Whether anything inside a node could show a heading: heading text, rich text, or a placed component. */
@@ -244,7 +277,7 @@ function headingsIn(
   const bySlot = new Map<string, OutlineHeading[]>();
   let showing: ScreenSize[][] = [];
   let walking: NodeTree | undefined;
-  const add = (h: OutlineHeading, scope: Scope, sizeParts?: string[]) => {
+  const add = (h: OutlineHeading, scope: Scope, sizeParts?: string[], known = false) => {
     let sizes: readonly ScreenSize[] = showing[showing.length - 1] ?? SIZES;
     // The parts of a section placed on the page that the heading is or is inside, as the placement shows them: its
     // heading, or the container around it, hidden on phones, say. Not for a list's items, which each may show a part
@@ -265,6 +298,7 @@ function headingsIn(
       if (!sizes.length) return;
     }
     if (sizes.length < SIZES.length) h.sizes = [...sizes];
+    if (listed || !known) h.sizesUnsure = true;
     // Slot content a design shows inside a list renders once per item; a code component's is taken as shown once.
     if (scope.multiple && !scope.codeSlot) h.repeated = true;
     for (const slot of scope.slots ?? []) {
@@ -332,7 +366,8 @@ function headingsIn(
         add(
           { level, text: String(label).replace(/\s+/g, ' ').trim(), ...where, ...(where.direct ? { levelFromSection: true } : {}) },
           scope,
-          where.direct && def ? partsAround(def, n.id) : undefined
+          where.direct && def ? partsAround(def, n.id) : undefined,
+          !inDef || (!!where.direct && !!def && plainPath(def, n.id))
         );
       },
       text: (n, scope, reportId, inDef, def) => {
@@ -342,6 +377,8 @@ function headingsIn(
         if (outlined && headingInMarkdownOnly(n)) return;
         const where = located(owner, n, scope, reportId, inDef, def, outlined);
         const parts = where.direct && def ? partsAround(def, n.id) : undefined;
+        // The page's own heading, or one of a section placed on it with nothing in its design hiding it at some sizes.
+        const known = !inDef || (!!where.direct && !!def && plainPath(def, n.id));
         if (n.rich) {
           const v = evaluate(n.text, scope);
           if (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string') breaks.push(out.length);
@@ -365,7 +402,8 @@ function headingsIn(
                 ...source
               },
               scope,
-              parts
+              parts,
+              known
             );
           });
           return;
@@ -388,7 +426,7 @@ function headingsIn(
             schema?.type === 'enum' ? schema.options.map((o) => levelOf(o.value)).filter((l) => l && shown.levels?.includes(l)) : [];
           if (f && levels.length) Object.assign(heading, { levelSource: { kind: 'prop', ...f }, levels });
         }
-        add(heading, scope, parts);
+        add(heading, scope, parts, known);
       },
       code: (def, props, reportId, _placement, n, scope, inDef) => {
         if (hidden) return;

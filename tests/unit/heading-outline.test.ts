@@ -19,6 +19,7 @@ import { generateProject } from '@generator/index';
 import { headingLevelOps, headingTarget, levelField, pageOutline } from '@shared/outline';
 import { removeRendered, serverHtml } from './generated-site';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
+import { diagnosticHandoff } from '@shared/seoHandoff';
 
 const { managed } = FOUNDATION_AUTHOR;
 afterAll(removeRendered);
@@ -1238,6 +1239,38 @@ describe('headings as the generated site renders them', () => {
     s.pages[home].nodes[loopInst.id] = loopInst;
     s.pages[home].rootIds.push(loopInst.id);
     expect(own(s, home).map((h) => h.text)).toEqual(['Inner', 'P', 'Looped']);
+  });
+
+  it('never takes a heading whose sizes are not certain as the title left at a size (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // A component inside a section: its design could hide its Heading 1 at sizes the page cannot read.
+    const inner = projectDef(s, 'p_unsure_title', {}, [{ id: 'title', kind: 'text', tag: 'h1', text: 'Inner' }]);
+    const outer = projectDef(s, 'p_unsure', {}, [
+      { id: 'root', kind: 'element', tag: 'section', children: ['nested'] },
+      { ...makeInstance(inner, {}), id: 'nested' }
+    ]);
+    const placed = makeInstance(outer, {});
+    withHeadings(s, home, [{ id: 'n_p', tag: 'h1', text: 'P', styles: { base: { hidden: true }, phone: { hidden: false } } }]);
+    s.pages[home].nodes[placed.id] = placed;
+    s.pages[home].rootIds.unshift(placed.id);
+    const outline = pageOutline(s, home);
+    const rows = outline.rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(rows.map((r) => [r.heading.text, r.heading.sizesUnsure ?? false])).toEqual([
+      ['Inner', true],
+      ['P', false]
+    ]);
+    // P is another title on phones, but the only one surely shown there: kept, with no fix, and none for the AI either.
+    expect(rows[1]).toMatchObject({ extraTitle: true, onlyTitleAt: ['phone'] });
+    expect(rows[1].fix).toBeUndefined();
+    const [warning] = headingWarnings(s);
+    expect(warning.code).toBe('HEADING_MULTIPLE_H1');
+    expect(diagnosticHandoff(s, warning)).toBeNull();
+    // An all-size page title surely covers phones: P can then be made Heading 2, and the AI is asked to keep each size's title.
+    s.pages[home].nodes.n_top = { id: 'n_top', kind: 'text', tag: 'h1', text: 'Top' };
+    s.pages[home].rootIds.unshift('n_top');
+    const fixed = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(fixed.find((r) => r.heading.text === 'P')?.fix).toBe(2);
   });
 
   it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {

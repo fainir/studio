@@ -39,8 +39,8 @@ export interface OutlineRow {
   /** For such a heading, the sizes it is another title at, where that is not every size it shows at. */
   extraAt?: ScreenSize[];
   /**
-   * For such a heading, the sizes making it Heading 2 would leave without a Heading 1 (with any heading its setting
-   * also chooses the level of), so its level is not the fix.
+   * For such a heading, the sizes making it Heading 2 could leave without a Heading 1 (with any heading its setting
+   * also chooses the level of), counting only headings surely shown there, so its level is not the fix.
    */
   onlyTitleAt?: ScreenSize[];
   /** Set when that is so only once the other flagged Heading 1s are made Heading 2, not as the page stands. */
@@ -120,8 +120,11 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
   // title shown more than once is its own second title, which no other level settles while it stays the page's only
   // one. An index's pages have their Heading 1 from the website, above the layout: each one in the layout is another.
   const extra = new Set(review.extra);
+  // The titles each size surely shows: a heading whose sizes are only as far as the page can tell (inside a component
+  // within a section, say) might be hidden there, so it never stands in for one taken away.
+  const sure = (j: number) => (outline[j].sizesUnsure ? 0 : titleWeight(outline[j]));
   const titlesAt = new Map<ScreenSize, number>(SIZES.map((z) => [z, review.titled ? 1 : 0]));
-  for (const i of review.titles) for (const z of headingSizes(outline[i])) titlesAt.set(z, titlesAt.get(z)! + titleWeight(outline[i]));
+  for (const i of review.titles) for (const z of headingSizes(outline[i])) titlesAt.set(z, titlesAt.get(z)! + sure(i));
   const shown = new Map(titlesAt);
   const before = new Map<ScreenSize, number>(SIZES.map((z) => [z, review.titled ? 1 : 0]));
   for (const i of review.titles) {
@@ -143,8 +146,7 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
     const k = sourceKey(outline[i]);
     const out = new Map<ScreenSize, number>();
     for (const j of review.titles)
-      if (j === i || (k && sourceKey(outline[j]) === k))
-        for (const z of headingSizes(outline[j])) out.set(z, (out.get(z) ?? 0) + titleWeight(outline[j]));
+      if (j === i || (k && sourceKey(outline[j]) === k)) for (const z of headingSizes(outline[j])) out.set(z, (out.get(z) ?? 0) + sure(j));
     return out;
   };
   const changed = new Set<string>();

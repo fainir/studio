@@ -378,7 +378,13 @@ function forHeading(state: ProjectState, d: Diagnostic): SeoHandoff | null {
   if (d.code === 'HEADING_MULTIPLE_H1') {
     const extra = outline.rows.filter((r) => r.extraTitle);
     return extra.length && extra.every((r) => r.fix)
-      ? edit(`Keep one Heading 1 ${on} and make ${extra.map((r) => named(r.heading.text)).join(' and ')} Heading 2`, ...extra)
+      ? edit(
+          // Titles shown at different sizes: each size keeps its own, which the changes offered leave it.
+          outline.rows.some((r) => (r.title || r.extraTitle) && r.heading.sizes)
+            ? `Make ${extra.map((r) => named(r.heading.text)).join(' and ')} ${on} Heading 2, so each screen size has one Heading 1`
+            : `Keep one Heading 1 ${on} and make ${extra.map((r) => named(r.heading.text)).join(' and ')} Heading 2`,
+          ...extra
+        )
       : null;
   }
   if (d.code !== 'HEADING_LEVEL_SKIP') return null;

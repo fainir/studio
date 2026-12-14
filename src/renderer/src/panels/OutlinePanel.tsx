@@ -91,7 +91,7 @@ function keepHint(r: OutlineRow, only: Size[]): string {
   const lead = r.onlyOnceChanged ? 'Once the other flagged Heading 1s are changed, a lower level' : 'A lower level';
   // Where it is another title and stays one once the others change: there, one of the two can be hidden.
   const hide = (r.extraAt ?? r.heading.sizes ?? SIZES).filter((z) => !only.includes(z));
-  return `${lead} would leave no Heading 1 ${sizesText(only)}, so keep it Heading 1${hide.length ? `. Hide it or the other Heading 1 ${sizesText(hide)} instead` : ''}.`;
+  return `${lead} could leave no Heading 1 ${sizesText(only)}, so keep it Heading 1${hide.length ? `. Hide it or the other Heading 1 ${sizesText(hide)} instead` : ''}.`;
 }
 
 /** What else changes with a level chosen once for several headings, named where it can be. */
