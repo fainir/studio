@@ -406,9 +406,13 @@ bounds or steps, set in a state (hover, focus), or on a part that does not decla
 
 A value means something only on its own component: Paste style carries it only onto the same part of a placement of the
 same component (its `componentId`) whose part declares the same ID and takes the value, and a section swap carries it
-only the same way, listing each one it leaves behind in its preview. A theme update or a switch to another family keeps
-what was saved; a value the new declaration does not take (or an ID it no longer declares) is not written into the page,
-and Project health reports it so it can be cleared.
+only the same way, listing each one it leaves behind in its preview. A switch to another family keeps what was saved; a
+value the new declaration does not take (or an ID it no longer declares) is not written into the page, and Project health
+reports it so it can be cleared. A theme component update never drops one that way (#6328): a component whose newer
+version would stop writing a value a placement sets now, on a part or on one item of it (an ID it no longer declares, or
+bounds or steps that no longer take the value), stays on its version, and Project health names the page, the part, the
+size and the setting holding it. The value is kept as it was set, never moved into the new bounds. A new CSS name, a
+wider range, or a variable no placement sets holds nothing back.
 
 ## Handles
 

@@ -1,13 +1,13 @@
 /**
  * A theme component update is held back, on its own, where its new version would stop showing what a placement holds
- * in a code component (a filled slot, a styled part) or break what a placement reads from a collection, and the rest
- * of the batch still updates (#5357).
+ * in a code component (a filled slot, a styled part, a layout setting of a part) or break what a placement reads from a
+ * collection, and the rest of the batch still updates (#5357, #6328).
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, OwnerRef, PartVariable, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { ApplyContext } from '@engine/apply-types';
 import { definitionHash } from '@shared/definition-hash';
@@ -16,6 +16,7 @@ import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { themeUpdates } from '@engine/theme-updates';
+import { placementCss } from '@generator/style-rules';
 import { codeContractNamesNow } from '../../src/main/codecheck';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -312,5 +313,189 @@ describe('values bound to a collection (#5357)', () => {
     expect(state.components[HERO]).toEqual(s.components[HERO]);
     // Validation, which the save gate runs, finds nothing wrong.
     expect(validateState(state).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+});
+
+describe('layout settings a placement gives a code component’s parts (#6328)', () => {
+  /** How many columns of eight the Section's heading takes: 5 to 8, 7 by default. */
+  const SHARE: PartVariable = { css: '--section-share', kind: 'number', label: 'Heading share', min: 5, max: 8, step: 1, default: 7 };
+  const KEY = 'var:headingShare';
+  /** `d` with its `part` declaring `vars` (none: no variable at all). */
+  const declare = (d: ComponentDefinition, vars: Record<string, PartVariable> | undefined, part = 'container') => {
+    d.parts[part] = { ...d.parts[part], variables: vars };
+  };
+  /** The installed copy of `id` declaring `vars` on `part`, still the theme's own data. */
+  const installed = (s: ProjectState, id: string, vars: Record<string, PartVariable>, part = 'container') => {
+    declare(s.components[id], vars, part);
+    s.themeLock.components[id].hash = definitionHash(s.components[id]);
+  };
+  /** The theme's next Section declaring `vars` on its container. */
+  const next = (vars: Record<string, PartVariable> | undefined) => release(SECTION, (d) => declare(d, vars));
+
+  /** A blank site with a Section on Home whose installed version declares Heading share, and an older Hero. */
+  function project(vars: Record<string, PartVariable> = { headingShare: SHARE }) {
+    const s0 = createStarterState('blank', 'Sections', false);
+    const owner = home(s0);
+    const ins = applyOperations(s0, [
+      { type: 'node.insert', owner, componentId: 'layout.section' },
+      { type: 'node.insert', owner, componentId: 'hero.centered' }
+    ]);
+    const s = ins.state;
+    installed(s, SECTION, vars);
+    older(s, HERO);
+    return { s, section: ins.results[0].nodeId as string };
+  }
+  /** The Section's Heading share set to `value` for `scope`, as the Inspector sets it. */
+  const share = (s: ProjectState, section: string, value: number, scope: 'base' | 'desktop' | 'phone' = 'desktop') =>
+    run(s, { type: 'node.setStyle', owner: home(s), nodeId: section, partId: 'container', scope, property: KEY, value });
+  const css = (s: ProjectState, id: string) => placementCss(s, placed(s, home(s), id));
+
+  it('holds a version whose bounds no longer take the value a placement set, naming where, and updates the rest', () => {
+    const p = project();
+    const s = share(p.s, p.section, 5);
+    expect(css(s, p.section)).toContain('--section-share: 5');
+    next({ headingShare: { ...SHARE, min: 6 } });
+    const title = s.pages[s.site.homePageId].title;
+    expect(reasonFor(s, SECTION)).toBe(
+      `${title}: Section would stop using “Heading share”, set to 5 for Desktop on its "container" part: its new version takes 6 to 8.`
+    );
+    expect(offered(s)).toEqual([HERO]);
+    expect(() => applyOperations(s, [{ type: 'theme.refresh', definitionIds: [SECTION] }], { codeNames: reader })).toThrow(
+      /would stop using “Heading share”, set to 5 for Desktop/
+    );
+    const { state, updated } = updateAll(s);
+    expect(updated).toEqual([HERO]);
+    expect(state.components[SECTION]).toEqual(s.components[SECTION]);
+    // The owner's choice is kept as it was set, never clamped, and the site goes on writing it.
+    expect(placed(state, home(state), p.section).overrides).toEqual({ container: { desktop: { [KEY]: 5 } } });
+    expect(css(state, p.section)).toContain('--section-share: 5');
+  });
+
+  it('holds a version that no longer has the setting, or no longer takes the value on its steps or under its top', () => {
+    const p = project();
+    const s = share(p.s, p.section, 5, 'base');
+    const title = s.pages[s.site.homePageId].title;
+    next(undefined);
+    expect(reasonFor(s, SECTION)).toBe(
+      `${title}: Section would stop using “Heading share”, set to 5 for all sizes on its "container" part: its new version no longer has that setting.`
+    );
+    next({ headingShare: { ...SHARE, min: 4, step: 2, default: 6 } });
+    expect(reasonFor(s, SECTION)).toBe(
+      `${title}: Section would stop using “Heading share”, set to 5 for all sizes on its "container" part: its new version takes it in steps of 2 from 4.`
+    );
+    // A top lowered past a value set for a container's width, which all sizes' 5 is still within.
+    const wide = run(s, {
+      type: 'node.setStyle',
+      owner: home(s),
+      nodeId: p.section,
+      partId: 'container',
+      scope: 'cq-wide',
+      property: KEY,
+      value: 8
+    });
+    next({ headingShare: { ...SHARE, max: 7, default: 6 } });
+    expect(reasonFor(wide, SECTION)).toBe(
+      `${title}: Section would stop using “Heading share”, set to 8 for wide containers on its "container" part: its new version takes 5 to 7.`
+    );
+  });
+
+  it('offers a version that still writes the value: a wider range, another CSS name, or a setting nobody uses', () => {
+    const p = project({ headingShare: SHARE, gapShare: { ...SHARE, css: '--section-gap', label: 'Gap share' } });
+    const s = share(p.s, p.section, 5);
+    next({ headingShare: { ...SHARE, min: 4, max: 10, default: 6 } });
+    expect(offered(s)).toContain(SECTION);
+    // Gap share, which no placement sets, goes; the value set is written under its new CSS name.
+    next({ headingShare: { ...SHARE, css: '--section-heading' } });
+    expect(offered(s)).toContain(SECTION);
+    const { state, updated } = updateAll(s);
+    expect(updated).toEqual(expect.arrayContaining([SECTION, HERO]));
+    expect(css(state, p.section)).toContain('--section-heading: 5');
+    expect(placed(state, home(state), p.section).overrides).toEqual({ container: { desktop: { [KEY]: 5 } } });
+  });
+
+  it('offers a version that narrows past a value the site writes nothing for now', () => {
+    const p = project();
+    const s = p.s;
+    // Hand-edited values the installed version already ignores: set for a state, and outside its own bounds.
+    placed(s, home(s), p.section).overrides = { container: { 'desktop:hover': { [KEY]: 5 }, phone: { [KEY]: 3 } } };
+    expect(css(s, p.section)).not.toContain('--section-share');
+    next({ headingShare: { ...SHARE, min: 6 } });
+    expect(offered(s)).toContain(SECTION);
+  });
+
+  it('holds a version whose bounds no longer take a value set on a single item', () => {
+    const STEPS = 'foundation.content.steps-media';
+    const s0 = createStarterState('blank', 'Steps', false);
+    const ins = applyOperations(s0, [{ type: 'node.insert', owner: home(s0), componentId: 'content.steps-media' }]);
+    const steps = ins.results[0].nodeId as string;
+    installed(ins.state, STEPS, { headingShare: SHARE }, 'stepText');
+    const first = (placed(ins.state, home(ins.state), steps).props.steps as Array<{ id: string }>)[0].id;
+    const s = run(ins.state, {
+      type: 'node.setStyle',
+      owner: home(ins.state),
+      nodeId: steps,
+      partId: 'stepText',
+      itemId: first,
+      scope: 'phone',
+      property: KEY,
+      value: 5
+    });
+    expect(css(s, steps)).toContain('--section-share: 5');
+    release(STEPS, (d) => declare(d, { headingShare: { ...SHARE, min: 4, max: 6, default: 5 } }, 'stepText'));
+    expect(offered(s)).toContain(STEPS);
+    release(STEPS, (d) => declare(d, { headingShare: { ...SHARE, min: 6 } }, 'stepText'));
+    expect(reasonFor(s, STEPS)).toBe(
+      `${s.pages[s.site.homePageId].title}: Steps with pictures would stop using “Heading share”, set to 5 for Phone on a single item of its "stepText" part: its new version takes 6 to 8.`
+    );
+    const { state, updated } = updateAll(s);
+    expect(updated).not.toContain(STEPS);
+    expect(placed(state, home(state), steps).itemOverrides).toEqual({
+      stepText: { list: 'steps', items: { [first]: { phone: { [KEY]: 5 } } } }
+    });
+    expect(css(state, steps)).toContain('--section-share: 5');
+  });
+
+  it('holds a version that would drop a value set on a row of a list bound to an entry’s', () => {
+    const STEPS = 'foundation.content.steps-media';
+    const owner: OwnerRef = { kind: 'template', id: 'guides' };
+    const s0 = run(
+      createStarterState('blank', 'Guides', false),
+      {
+        type: 'collection.create',
+        collectionId: 'guides',
+        kind: 'structured',
+        singularName: 'Guide',
+        hasBody: false,
+        pages: { detail: true, archive: false },
+        fields: {
+          stages: { type: 'list', label: 'Stages', itemLabel: 'Stage', fields: { name: { type: 'string', label: 'Name', required: true } } }
+        }
+      } as unknown as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'guides',
+        entryId: 'en_one',
+        title: 'One',
+        draft: false,
+        values: { stages: [{ id: 'i_measure', name: 'Measure' }] }
+      } as unknown as EditOperation
+    );
+    const ins = applyOperations(s0, [{ type: 'node.insert', owner, parentId: null, componentId: 'content.steps-media' }]);
+    const steps = ins.results[0].nodeId as string;
+    const s = run(ins.state, {
+      type: 'node.setBinding',
+      owner,
+      nodeId: steps,
+      field: 'prop',
+      prop: 'steps',
+      binding: { $entry: 'field.stages', fields: { title: 'name' } }
+    } as EditOperation);
+    installed(s, STEPS, { headingShare: SHARE }, 'stepText');
+    // A value set on the entry's row, which only its page shows: none of the section's own steps has its ID.
+    placed(s, owner, steps).itemOverrides = { stepText: { list: 'steps', items: { i_measure: { phone: { [KEY]: 5 } } } } };
+    release(STEPS, (d) => declare(d, { headingShare: { ...SHARE, min: 6 } }, 'stepText'));
+    expect(reasonFor(s, STEPS)).toBe(
+      'Guides layout: Steps with pictures would stop using “Heading share”, set to 5 for Phone on a single item of its "stepText" part: its new version takes 6 to 8.'
+    );
   });
 });

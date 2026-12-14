@@ -10,17 +10,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, PartVariable, ProjectState } from '@shared/types';
 import { definitionHash } from '@shared/definition-hash';
 import { builtinFont, builtinFontStack } from '@catalogue/builtin-fonts';
 import { installedFonts } from '@catalogue/fonts';
-import { listThemes, registerPacks } from '@catalogue/index';
+import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import { effectiveMotion } from '@catalogue/motion';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { themeUpdates, type ThemeReleaseUpdate } from '@engine/theme-updates';
 import { themeCss } from '@generator/element-defaults';
+import { placementCss } from '@generator/style-rules';
 import { loadPackDir, type LoadedPack } from '../../src/main/packs/loader';
 import { clearPackFiles, registerPackFiles } from '../../src/main/packs/files';
 import { trustPackKeyForTests } from '../../src/main/packs/signing';
@@ -566,6 +567,93 @@ describe('moving a project onto a newer release of its theme (#5353)', () => {
       const diff = diffDesign(side(before), side(after));
       expect(diff.tokens.color.map((t) => t.id)).toContain('color.accent');
       expect(diffDesign(side(before), side(before)).tokens.color).toEqual([]);
+    });
+  });
+});
+
+describe('a layout setting a placement gives a section (#6328)', () => {
+  const MINE = 'studio.layout.section';
+  const MIXED = 'foundation.layout.section';
+  const KEY = 'var:headingShare';
+  /** How many columns of eight a Section's heading takes, from `min`: what its own stylesheet sets and reads. */
+  const share = (min: number): PartVariable => ({
+    css: '--section-share',
+    kind: 'number',
+    label: 'Heading share',
+    min,
+    max: 8,
+    step: 1,
+    default: 7
+  });
+  /** A Section as a release ships it with Heading share taking `min` to 8 on its container; any other component as it is. */
+  const withShare = (c: ComponentDefinition, min: number): ComponentDefinition =>
+    c.componentId !== 'layout.section'
+      ? c
+      : {
+          ...c,
+          source: c.source!.replace(
+            '</style>',
+            '\t.section__inner {\n\t\t--section-share: 7;\n\t\tcolumn-gap: calc(var(--section-share) * 1px);\n\t}\n</style>'
+          ),
+          parts: { ...c.parts, container: { ...c.parts.container, variables: { headingShare: share(min) } } }
+        };
+  /** A code section as a newer release ships it. */
+  const coded = (c: ComponentDefinition): ComponentDefinition =>
+    c.kind === 'code' && c.source ? { ...c, source: `${c.source}${NEWER_CODE}` } : c;
+
+  it('holds a section of the release, and one mixed in from another theme, whose new version would drop a value set on it', async () => {
+    const n = await load(writeSignedRelease(tmp(), 'studio', '1.0.0', (c) => withShare(c, 5)).dir);
+    const next = await load(writeSignedRelease(tmp(), 'studio', '1.1.0', (c) => withShare(coded(c), 6)).dir);
+    const { state, placements } = await withReleases(n, [], () => {
+      const s = site();
+      const owner = { kind: 'page' as const, id: s.site.homePageId };
+      const ins = applyOperations(s, [
+        { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' },
+        { type: 'node.insert', owner, parentId: null, componentId: 'layout.section', packId: 'foundation' } as EditOperation
+      ]);
+      // Foundation's Section, mixed in, as an earlier version of it declared Heading share from 5.
+      ins.state.components[MIXED] = withShare(ins.state.components[MIXED], 5);
+      ins.state.themeLock.components[MIXED].hash = definitionHash(ins.state.components[MIXED]);
+      const ids = ins.results.map((r) => r.nodeId as string);
+      const set = ids.map((nodeId): EditOperation => ({
+        type: 'node.setStyle',
+        owner,
+        nodeId,
+        partId: 'container',
+        scope: 'desktop',
+        property: KEY,
+        value: 5
+      }));
+      return { state: run(ins.state, ...set), placements: ids };
+    });
+    expect(state.components[MINE].parts.container.variables).toEqual({ headingShare: share(5) });
+    await withReleases(next, [n], () => {
+      // Foundation's newer Section takes Heading share from 6.
+      const foundation = findTheme('foundation')!;
+      const at = foundation.components.findIndex((c) => c.id === MIXED);
+      foundation.components[at] = withShare(foundation.components[at], 6);
+      const title = state.pages[state.site.homePageId].title;
+      const reason = `${title}: Section would stop using “Heading share”, set to 5 for Desktop on its "container" part: its new version takes 6 to 8.`;
+      const u = themeUpdates(state);
+      const offer = u.release!;
+      expect(offer.kept).toEqual([{ id: MINE, name: state.components[MINE].name, reason }]);
+      expect(offer.blocked).toEqual([]);
+      // The release's other sections still move with it.
+      expect(offer.available.length).toBeGreaterThan(0);
+      expect(u.kept.find((k) => k.id === MIXED)?.reason).toBe(reason);
+      expect(u.available.map((a) => a.id)).not.toContain(MIXED);
+
+      const after = run(state, take(offer), { type: 'theme.refresh' });
+      expect(after.themeLock.theme).toMatchObject({ version: '1.1.0', digest: next.pack.digest });
+      for (const a of offer.available) expect(after.components[a.id]).toEqual(next.pack.components.find((c) => c.id === a.id));
+      expect(after.components[MINE]).toEqual(state.components[MINE]);
+      expect(after.components[MIXED]).toEqual(state.components[MIXED]);
+      // Each placement keeps the value its owner chose, and the site goes on writing it.
+      for (const id of placements) {
+        const node = after.pages[after.site.homePageId].nodes[id] as InstanceNode;
+        expect(node.overrides).toEqual({ container: { desktop: { [KEY]: 5 } } });
+        expect(placementCss(after, node)).toContain('--section-share: 5');
+      }
     });
   });
 });
