@@ -31,6 +31,11 @@ export class BackupLocked extends Error {
 export interface SourceTerm {
   label: string;
   slug?: string;
+  /**
+   * A WordPress category the post is filed under only through one of its children (#6285): it takes a grouping's room
+   * after every term a post is filed under itself, and is left off, never stopping the import, when there is none.
+   */
+  inherited?: true;
 }
 
 /**

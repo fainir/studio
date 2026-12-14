@@ -1749,10 +1749,13 @@ export function planPostImport(
   const byLabel = new Map<TaxonomyId, Map<string, string>>();
   /** New terms past the most a grouping takes: counted for the reason the import stops, never added. */
   const over: Record<TaxonomyId, Set<string>> = {};
+  /** A category's parents filed only through its children (#6285) with no room: left off, never stopping the import. */
+  const parentsOver: Record<TaxonomyId, Set<string>> = {};
   for (const g of groupings) {
     newTerms[g.id] = [];
     newTermIds[g.id] = [];
     over[g.id] = new Set();
+    parentsOver[g.id] = new Set();
     byLabel.set(g.id, new Map(Object.entries(taxonomies[g.id]?.terms ?? {}).map(([id, v]) => [termNameKey(v.label), id])));
   }
   const termId = (tax: TaxonomyId, term: SourceTerm): string | null => {
@@ -1764,7 +1767,7 @@ export function planPostImport(
     const found = index.get(termNameKey(label));
     if (found) return found;
     if (index.size >= MAX_TERMS) {
-      over[tax].add(termNameKey(label));
+      (term.inherited ? parentsOver : over)[tax].add(termNameKey(label));
       return null;
     }
     // A device's name ("aux"), which no ID can be, is numbered, as a name the collection has already is.
@@ -2376,6 +2379,12 @@ export function planPostImport(
   const termsOf: Array<{ terms: PlannedPost['terms']; notes: string[] }> = [];
   const siteKeys = new Set(source.ownTaxonomyKeys ?? []);
   const overNew: Record<TaxonomyId, number> = Object.fromEntries(groupings.map((g) => [g.id, 0]));
+  // The terms each post is filed under itself take room first, the new posts' before the updated ones', so a category's
+  // parents filed through its children (#6285) only ever take what is left, and never stop an import or an update.
+  for (const i of order) {
+    for (const g of filing) for (const t of sourceTerms(source.posts[i], g.source)) if (!t.inherited) termId(g.id, t);
+    if (!already.has(source.posts[i].key)) for (const g of groupings) overNew[g.id] = over[g.id].size;
+  }
   for (const i of order) {
     const p = source.posts[i];
     const e = already.get(p.key);
@@ -2401,7 +2410,6 @@ export function planPostImport(
       for (const [id, t] of Object.entries(taxonomies))
         if (t.wordpressTaxonomy && siteKeys.has(t.wordpressTaxonomy) && !Object.hasOwn(terms, id) && e.terms?.[id]?.length) terms[id] = [];
     termsOf[i] = { terms, notes };
-    if (!e) for (const g of groupings) overNew[g.id] = over[g.id].size;
   }
   // The posts and pages already here, by their entry and page, as the import knows them.
   const keyOfEntry = new Map([...already].map(([key, e]) => [e.id, key]));
@@ -2850,6 +2858,11 @@ export function planPostImport(
       )
     : [];
   const updateProblems: string[] = [];
+  for (const { id: tax, noun } of groupings)
+    if (parentsOver[tax].size)
+      skipped.push(
+        `The posts’ ${noun}: a grouping can have at most ${MAX_TERMS} terms, so ${parentsOver[tax].size} parent ${parentsOver[tax].size === 1 ? 'category' : 'categories'} the posts are in only through their children ${parentsOver[tax].size === 1 ? 'is' : 'are'} left off them, and ${parentsOver[tax].size === 1 ? 'its old address isn’t' : 'their old addresses aren’t'} kept.`
+      );
   for (const { id: tax, noun, own } of groupings) {
     if (!over[tax].size) continue;
     const n = Object.keys(taxonomies[tax]?.terms ?? {}).length + over[tax].size;
@@ -3859,7 +3872,8 @@ export function planPostImport(
         },
         noRoom: (from, label) => {
           const tax = filing.find((g) => g.source === from)?.id;
-          return !!tax && over[tax].has(termNameKey(label.trim().normalize('NFC').slice(0, 80)));
+          const key = termNameKey(label.trim().normalize('NFC').slice(0, 80));
+          return !!tax && (over[tax].has(key) || parentsOver[tax].has(key));
         },
         postTypes: new Set((source.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type)),
         ...(source.siteKey ? { siteKey: source.siteKey } : {}),
