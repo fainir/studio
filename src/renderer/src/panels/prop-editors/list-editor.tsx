@@ -1,5 +1,5 @@
 import { type CSSProperties, type ReactNode, useState, useEffect, useId, useRef, Fragment } from 'react';
-import { Images, TriangleAlert, ArrowUp, ArrowDown, Plus, Trash2, Copy } from 'lucide-react';
+import { Images, TriangleAlert, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Plus, Trash2, Copy } from 'lucide-react';
 import type { ListItem, ListProp, ProjectState, ScalarPropSchema } from '@shared/types';
 import { refKey } from '@shared/types';
 import { isShopifyConnection } from '@shared/shopify/connection';
@@ -56,6 +56,7 @@ import { ContactMismatch } from './contact-mismatch';
 import { PagePicker } from './link-editor';
 import { isDraftPage } from '@engine/published-state';
 import { rowWords } from '../../lib/image-placement';
+import { GallerySequence } from './gallery-sequence';
 
 /** One field of one list item, from a list read as the project holds it now. */
 function readItemField(list: ReadValue | undefined, itemId: string, field: string): ReadValue | undefined {
@@ -125,6 +126,12 @@ function scrollRowIntoView(head: HTMLElement, body: HTMLElement) {
  * The limits are stated where they bite: the count shows the maximum, and Add and Remove stay focusable with the
  * reason once the list is full or at its minimum. While the order is set elsewhere the rows have no moves at all,
  * and the note above them says why.
+ *
+ * A list that takes several images at once (`pickImages`: a Gallery's, a Carousel's) is shown as its photographs
+ * instead (#5935): one numbered sequence of pictures (GallerySequence), the one chosen in it marked there, with its
+ * moves and its settings under the sequence, so the whole gallery stays in view while one photograph is worked on.
+ * Choosing more draws the chosen ones into the same sequence, after the others, and once they are added they say New
+ * until the gallery is next changed. Closing a photograph's settings leaves it chosen.
  */
 export function ListEditor({
   name,
@@ -196,6 +203,21 @@ export function ListEditor({
   useEffect(() => {
     if (openItem) setOpen(openItem.itemId);
   }, [openItem?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A list shown as its photographs (pickImages): the one chosen in the sequence stays chosen when its settings close.
+  const board = !!pickImages;
+  const [chosenRaw, setChosen] = useState<string | null>(open);
+  useEffect(() => {
+    if (open) setChosen(open);
+  }, [open]);
+  const chosenId = open && items.some((x) => x.id === open) ? open : chosenRaw && items.some((x) => x.id === chosenRaw) ? chosenRaw : null;
+  // Photographs just added from Choose images…, marked New until the gallery is next changed.
+  const [fresh, setFresh] = useState<string[]>([]);
+  // Where the sequence is drawn: Choose images… draws its own there while it is open, with the chosen ones in it.
+  const [seqSlot, setSeqSlot] = useState<HTMLDivElement | null>(null);
+  // Choose images… is open, and how many images the gallery will have once its choice is added (null with none chosen).
+  const [picking, setPicking] = useState(false);
+  const [projected, setProjected] = useState<number | null>(null);
+  const shownCount = picking && projected !== null ? projected : items.length;
   const labelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   // The row opened on is brought into view (#4045): the author clicked that item on the page, or one of its parts,
@@ -209,7 +231,8 @@ export function ListEditor({
       () =>
         (frame = requestAnimationFrame(() => {
           const root = rootRef.current;
-          const head = root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(id)}`);
+          // Shown as its photographs, the row's own head is its title button (its picture heads it in the sequence).
+          const head = root?.querySelector<HTMLElement>(`#${board ? 'list-open' : 'list-head'}-${CSS.escape(id)}`);
           const body = root?.querySelector<HTMLElement>(`#list-item-${CSS.escape(id)}`);
           if (head && body && !body.hidden) scrollRowIntoView(head, body);
         }))
@@ -234,6 +257,8 @@ export function ListEditor({
         pointer: boolean;
         /** Dropped where it was dragged to, from its head, rather than moved with its buttons. */
         dragged: boolean;
+        /** Moved from its picture in the sequence (a drag, or Alt and an arrow key): focus stays on the picture. */
+        tile?: boolean;
       }
     | null
   >(null);
@@ -249,7 +274,7 @@ export function ListEditor({
   // In a menu that groups links: whether the held link would land in a submenu, so the line shows at that level.
   const [dropNested, setDropNested] = useState(false);
   // Images added in one pass, named by the rows the change made: focus goes to the first once this list shows it.
-  const [landed, setLanded] = useState<{ ids: string[]; said: string; at: number } | null>(null);
+  const [landed, setLanded] = useState<{ ids: string[]; replaced: number; at: number } | null>(null);
   const [said, setSaid] = useState({ text: '', count: 0 });
   const addNoteId = useId();
   const removeNoteId = useId();
@@ -295,7 +320,7 @@ export function ListEditor({
       const land = (tries: number) =>
         requestAnimationFrame(() => {
           if (!fromAdd(document.activeElement)) return;
-          const head = root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(added.id)}`);
+          const head = root?.querySelector<HTMLElement>(`#${board ? 'list-open' : 'list-head'}-${CSS.escape(added.id)}`);
           const body = root?.querySelector<HTMLElement>(`#list-item-${CSS.escape(added.id)}`);
           if (body?.hidden && tries > 0) return void land(tries - 1);
           // Typing follows an Add, so focus goes to the new row's first control (its heading when it has none) and the
@@ -315,7 +340,7 @@ export function ListEditor({
       // Landed with the rows that went with it, as the move put them.
       if (at !== a.index || a.with.some((id, k) => items[at + 1 + k]?.id !== id)) return;
       after.current = null;
-      const target = moveFocusTarget(a.direction, moveStep(items, grouped, at, a.direction));
+      const target = a.tile ? 'head' : moveFocusTarget(a.direction, moveStep(items, grouped, at, a.direction));
       requestAnimationFrame(() => {
         const active = document.activeElement;
         const head = root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(a.id)}`);
@@ -330,7 +355,8 @@ export function ListEditor({
         }
         // Only put focus back where it was taken from: still on the button that moved the item, or on the page body
         // (that button was moved in the DOM or went disabled). Someone who has tabbed elsewhere keeps their place.
-        if (active && active !== document.body && active.id !== `list-${a.direction}-${a.id}`) return;
+        const from = a.tile ? `list-head-${a.id}` : `list-${a.direction}-${a.id}`;
+        if (active && active !== document.body && active.id !== from) return;
         const el =
           root?.querySelector<HTMLElement>(`#list-${target}-${CSS.escape(a.id)}`) ??
           root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(a.id)}`);
@@ -387,7 +413,16 @@ export function ListEditor({
     const first = landed.ids.find((id) => items.some((x) => x.id === id));
     if (!first) return;
     setLanded(null);
-    setSaid((p) => announcementText(landed.said, p.count) ?? p);
+    // Where they went, by the first one's place: the sequence shows them there, marked New.
+    const place = items.findIndex((x) => x.id === first) + 1;
+    setSaid((p) => announcementText(pickAnnouncement(landed.ids.length, landed.replaced, place), p.count) ?? p);
+    if (board) {
+      // The first one added is the one worked on next, its settings closed so the sequence shows where they all went;
+      // whatever was open before Choose images… closes.
+      setOpen(null);
+      setChosen(first);
+      requestAnimationFrame(() => seqSlot?.scrollIntoView?.({ block: 'nearest' }));
+    }
     // Each new row stays closed under its name. Focus moves only from where Add left it: the picker's Add button, or
     // the page once the picker has closed. An author who has moved on, even within this list, keeps their place.
     requestAnimationFrame(() => {
@@ -400,7 +435,8 @@ export function ListEditor({
   // The open row's head is held at the top of the Inspector over its own settings, so keyboard focus in them scrolls
   // clear of it as well (PropEditors.css): its height, however its title and notes wrap, is kept on the row (#5851).
   useEffect(() => {
-    const head = openId ? document.getElementById(`list-head-${openId}`)?.parentElement : null;
+    // Shown as its photographs, the list's open row is headed by its own title button (its picture heads it in the sequence).
+    const head = openId ? document.getElementById(`${board ? 'list-open' : 'list-head'}-${openId}`)?.parentElement : null;
     const row = head?.parentElement;
     if (!head || !row || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => row.style.setProperty('--list-head-h', `${Math.ceil(head.offsetHeight)}px`));
@@ -409,8 +445,33 @@ export function ListEditor({
       ro.disconnect();
       row.style.removeProperty('--list-head-h');
     };
-  }, [openId]);
+  }, [openId, picking]);
   const reveal = useRevealedItem(place, openId ? items.find((x) => x.id === openId) : undefined);
+  // While a photograph's settings are open, the sequence is a strip of small pictures held at the top of the Inspector,
+  // so the whole gallery and this photograph's place in it stay in view as its settings scroll under it. Its height is
+  // kept on the list, so the photograph's own held heading sits under it, and a focused field clears both.
+  const compact = board && !picking && !!openId && items.some((x) => x.id === openId);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!compact || !seqSlot || !root || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => root.style.setProperty('--seq-h', `${Math.ceil(seqSlot.offsetHeight)}px`));
+    ro.observe(seqSlot);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty('--seq-h');
+    };
+  }, [compact, seqSlot]);
+  // The photograph worked on stays in the held sequence's view as it opens and as it moves, a row of its neighbours
+  // around it where the sequence scrolls: within the sequence only, so the Inspector stays where the author is.
+  useEffect(() => {
+    if (!compact || !seqSlot || !openId) return;
+    const list = seqSlot.querySelector<HTMLElement>('.seq');
+    const tile = list?.querySelector<HTMLElement>(`#list-head-${CSS.escape(openId)}`)?.parentElement;
+    if (!list || !tile) return;
+    const top = tile.offsetTop - list.offsetTop;
+    const want = Math.max(0, top - (list.clientHeight - tile.offsetHeight) / 2);
+    if (top < list.scrollTop || top + tile.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = want;
+  }, [compact, seqSlot, openId, ids]);
   // A page list names each card by the title it shows: the page's own while the card has none. A row without a
   // title is named by the image it shows.
   const imageOf = (raw: ListItem) => listItemImage(schema, effectiveItem(state, schema, raw), state.assets.assets);
@@ -497,9 +558,11 @@ export function ListEditor({
   const runtime = useStore((st) => st.runtime);
   const snapshot = useStore((st) => st.snapshot);
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
-  const [picking, setPicking] = useState(false);
   const pickBtn = useRef<HTMLButtonElement>(null);
   const pickerId = useId();
+  /** Brings a photograph's picture in the sequence into view, clear of the Inspector's held header. */
+  const revealTile = (id: string) =>
+    requestAnimationFrame(() => document.getElementById(`list-head-${id}`)?.scrollIntoView?.({ block: 'nearest' }));
   const closePicker = (refocus: boolean) => {
     setPicking(false);
     if (refocus) requestAnimationFrame(() => pickBtn.current?.focus());
@@ -515,7 +578,8 @@ export function ListEditor({
       setSavingPicks(false);
     })) as { added: string[]; replaced: number } | null | undefined;
     if (!r) return false;
-    setLanded({ ids: r.added, said: pickAnnouncement(r.added.length, r.replaced), at: Date.now() });
+    setLanded({ ids: r.added, replaced: r.replaced, at: Date.now() });
+    setFresh(r.added);
     return true;
   };
   // A gallery with nothing of its own yet says how to fill it. Its samples make room for the images that replace them.
@@ -542,7 +606,13 @@ export function ListEditor({
   const steps = moveSteps(items, grouped);
   // Moved as planned on the rows shown now, of the project's revision now (one that groups links): a change that
   // lands first refuses it, rather than leaving a link behind in another submenu.
-  const moveTo = (it: ListItem, i: number, index: number, pointer = false, dragged = false) => {
+  const moveTo = (
+    it: ListItem,
+    i: number,
+    index: number,
+    how: { pointer?: boolean; dragged?: boolean; tile?: boolean } = {}
+  ) => {
+    const { pointer = false, dragged = false, tile = false } = how;
     // A second move planned on the same rows would be refused once the first lands: it waits for the first to show.
     const pending = after.current;
     if (grouped && pending?.kind === 'moved' && Date.now() - pending.at <= MOVE_PENDING_MS) return;
@@ -559,12 +629,19 @@ export function ListEditor({
       parents: new Map(parents.current),
       with: plan.with,
       pointer,
-      dragged
+      dragged,
+      tile
     };
     after.current = moved;
     // The rows are about to slide under a pointer that stays put: the result is shown, not a tooltip for whichever
     // button lands under it, until the pointer moves (#5926).
     if (pointer) holdTooltipsForPointer();
+    setFresh([]);
+    // A photograph moved from its picture is the one being worked on, its settings shown if another's were.
+    if (tile && board) {
+      setChosen(it.id);
+      if (open && open !== it.id) setOpen(it.id);
+    }
     const sent = L(
       grouped
         ? { kind: 'move', itemId: it.id, index, with: plan.with, top: plan.top, revision: snapshot?.revision }
@@ -578,7 +655,7 @@ export function ListEditor({
   };
   const move = (it: ListItem, i: number, direction: MoveDirection, pointer = false) => {
     const to = steps[i]?.[direction] ?? null;
-    if (to !== null) moveTo(it, i, to, pointer);
+    if (to !== null) moveTo(it, i, to, { pointer });
   };
   // Dragging a row: rows drag by their head, as layers do, and only within their own list. The line shows between
   // rows where it will land; the move buttons stay the way to do it without dragging.
@@ -636,7 +713,7 @@ export function ListEditor({
     const slot = slotAt(e);
     if (slot !== 'off') e.preventDefault();
     const from = items.findIndex((x) => x.id === drag.id);
-    if (from >= 0 && slot && slot !== 'off') moveTo(items[from], from, slot.index, true, true);
+    if (from >= 0 && slot && slot !== 'off') moveTo(items[from], from, slot.index, { pointer: true, dragged: true });
     setDrag(null);
     setDropTop(null);
   };
@@ -672,6 +749,51 @@ export function ListEditor({
       ? groupFields(ordered.filter(([key]) => !hidden.includes(key)).map(([key, s]) => ({ key, schema: s, data: null })))
       : fields;
   };
+  /** What a row says about its item: its name and picture, and what is wrong with it, in words. */
+  const rowState = (it: ListItem, i: number) => {
+    const notes = annotate?.(it, i);
+    const noteOf = (field: string) => notes?.fields.find((n) => n.field === field);
+    const thumb = imageOf(it);
+    const title = titleOf(it, i);
+    // A row with nothing to name it by says so, rather than passing its place in the list off as a title.
+    const untitled = !thumb && !ownTitle(effectiveItem(state, schema, it));
+    // Fields the component requires that this item leaves empty: the closed row says it is incomplete.
+    const empty = Object.entries(schema.fields).filter(
+      ([k, f]) => !hiddenFields?.(it).includes(k) && missingNote(f, Object.hasOwn(it, k) ? it[k] : f.default)
+    );
+    const required = empty.length
+      ? `${listWords(empty.map(([, f]) => f.label))} ${empty.length === 1 ? 'is' : 'are'} required.`
+      : undefined;
+    const incomplete = required && `Incomplete: ${required}`;
+    // An edit of one of its fields that was refused is said on the closed row too, until the row is opened.
+    const refusedHere = refused
+      ? Object.keys(schema.fields)
+          .map((k) => refused({ itemId: it.id, field: k }))
+          .find(Boolean)
+      : undefined;
+    // A contact link that opens something other than its text is a caution; the rest are problems to fix.
+    const mismatch = linkPairs?.map((p) => contactMismatch(it[p.text], it[p.link])).find(Boolean);
+    // Where the link goes, as the open row's note words it (ContactMismatch): the visible text is already the name.
+    const caution = mismatch
+      ? `${/^mailto:/i.test(mismatch.opens) ? 'Link emails' : /^tel:/i.test(mismatch.opens) ? 'Link calls' : 'Link opens'} ${mismatch.opens.replace(/^(mailto|tel):/i, '')}.`
+      : undefined;
+    const problem = refusedHere ?? notes?.fields.find((n) => n.error)?.error;
+    const flag = problem ?? caution ?? incomplete;
+    // What the closed row says under its name, in words: red as its field says it once open, amber for a caution.
+    const says = [
+      problem ? { text: problem, tone: 'error' } : caution ? { text: caution, tone: 'caution' } : null,
+      required && required !== problem ? { text: required, tone: 'error' } : null
+    ].filter((x): x is { text: string; tone: string } => !!x);
+    // An item with nothing to name it by is told from others like it by the opening words of what it does have.
+    const excerpt = untitled
+      ? openingWords(
+          Object.entries(it).find(
+            ([k, v]) => k !== 'id' && k !== schema.titleField && schema.fields[k] && typeof v === 'string' && v.trim()
+          )?.[1] as string | undefined
+        )
+      : undefined;
+    return { notes, noteOf, thumb, title, untitled, flag, says, excerpt };
+  };
   return (
     <div
       className="field"
@@ -698,11 +820,12 @@ export function ListEditor({
               ? schema.max !== undefined && items.length >= schema.max - 5
                 ? menuCountText(room.topLevel, room.maxTopLevel, items.length, schema.max)
                 : topLevelCountText(room.topLevel, room.maxTopLevel)
-              : countText(items.length, schema.max)}
+              : countText(shownCount, schema.max)}
           </span>
           <span className="sr-only">
             {room?.maxTopLevel !== undefined ? `${topLevelCountLabel(room.topLevel, room.maxTopLevel)}, ` : ''}
-            {countLabel(items.length, schema.itemLabel, schema.max)}
+            {countLabel(shownCount, schema.itemLabel, schema.max)}
+            {shownCount !== items.length ? ' once the chosen ones are added' : ''}
           </span>
         </span>
       </div>
@@ -722,81 +845,74 @@ export function ListEditor({
             )}
           </div>
         )}
-        {pickImages && (
-          <>
-            {!picking && (items.length === 0 || samplesOnly) && (
-              <p className="insp-note muted">
-                {items.length
-                  ? `These are sample ${schema.itemLabel.toLowerCase()}s. Choose images from Assets to replace them.`
-                  : emptyPickNote(schema)}
-              </p>
+        {/* The photographs, as one numbered sequence: Choose images… draws its own here while it is open. */}
+        {board && (
+          <div
+            ref={setSeqSlot}
+            className="list-editor-seq"
+            data-compact={compact || undefined}
+            // Held, the sequence keeps balanced rows: three to a row up to six (as the page's own grid), then wider.
+            style={
+              compact
+                ? ({ '--seq-cols': items.length <= 6 ? 3 : items.length <= 12 ? 4 : items.length <= 20 ? 5 : 6 } as CSSProperties)
+                : undefined
+            }
+          >
+            {!picking && items.length > 0 && (
+              <GallerySequence
+                label={`${typeof schema.label === 'string' ? schema.label : 'Images'}, in order`}
+                tiles={items.map((it, i) => {
+                  const st = rowState(it, i);
+                  const gone = st.thumb && snapshot?.missingAssets.find((m) => m.assetId === st.thumb!.id);
+                  return {
+                    id: it.id,
+                    asset: st.thumb ?? null,
+                    name: st.untitled ? `Untitled ${schema.itemLabel.toLowerCase()}` : nameOf(it, i),
+                    fresh: fresh.includes(it.id),
+                    missing: gone ? (gone.original ? 'original' : 'copies') : null,
+                    problem: st.says.map((x) => x.text).join(' ') || undefined
+                  };
+                })}
+                active={chosenId}
+                tileId={(id) => `list-head-${id}`}
+                controls={(id) => `list-item-${id}`}
+                expanded={(id) => openId === id}
+                onActivate={(id) => {
+                  // A second press on the open photograph closes its settings; it stays chosen.
+                  if (openId === id) {
+                    setOpen(null);
+                    return revealTile(id);
+                  }
+                  setChosen(id);
+                  setOpen(id);
+                  requestAnimationFrame(() => document.getElementById(`list-open-${id}`)?.scrollIntoView?.({ block: 'nearest' }));
+                }}
+                onMove={(id, at) => {
+                  const from = items.findIndex((x) => x.id === id);
+                  const slot = from < 0 ? null : dropSlot(items, grouped, from, at);
+                  if (slot) moveTo(items[from], from, slot.index, { tile: true });
+                }}
+                movable={() => !locked && items.length > 1}
+                devUrl={devUrl}
+              />
             )}
-            {/* Stays while the picker is open, as the disclosure that shows and hides it. */}
-            <button
-              ref={pickBtn}
-              className={`btn btn-sm insp-pick-open${!picking && (items.length === 0 || samplesOnly) ? ' btn-primary' : ''}`}
-              aria-expanded={picking}
-              aria-controls={picking ? pickerId : undefined}
-              aria-disabled={(pickFull && !picking) || savingPicks ? true : undefined}
-              aria-busy={savingPicks || undefined}
-              aria-describedby={pickFull && !picking && addNote ? addNoteId : undefined}
-              onClick={() => {
-                if (picking) return addingPicks.current ? undefined : closePicker(true);
-                if (pickFull) return;
-                setPicking(true);
-              }}
-            >
-              <Images /> Choose images…
-            </button>
-            {picking && (
-              <div id={pickerId}>
-                <ImagesPicker schema={schema} items={items} state={state} onAdd={addPicks} onClose={closePicker} />
-              </div>
-            )}
-          </>
+          </div>
         )}
         {items.map((it, i) => {
-          const notes = annotate?.(it, i);
-          const noteOf = (field: string) => notes?.fields.find((n) => n.field === field);
-          const thumb = imageOf(it);
-          const title = titleOf(it, i);
-          // A row with nothing to name it by says so, rather than passing its place in the list off as a title.
-          const untitled = !thumb && !ownTitle(effectiveItem(state, schema, it));
-          // Fields the component requires that this item leaves empty: the closed row says it is incomplete.
-          const empty = Object.entries(schema.fields).filter(
-            ([k, f]) => !hiddenFields?.(it).includes(k) && missingNote(f, Object.hasOwn(it, k) ? it[k] : f.default)
-          );
-          const required = empty.length
-            ? `${listWords(empty.map(([, f]) => f.label))} ${empty.length === 1 ? 'is' : 'are'} required.`
-            : undefined;
-          const incomplete = required && `Incomplete: ${required}`;
-          // An edit of one of its fields that was refused is said on the closed row too, until the row is opened.
-          const refusedHere = refused
-            ? Object.keys(schema.fields)
-                .map((k) => refused({ itemId: it.id, field: k }))
-                .find(Boolean)
-            : undefined;
-          // A contact link that opens something other than its text is a caution; the rest are problems to fix.
-          const mismatch = linkPairs?.map((p) => contactMismatch(it[p.text], it[p.link])).find(Boolean);
-          // Where the link goes, as the open row's note words it (ContactMismatch): the visible text is already the name.
-          const caution = mismatch
-            ? `${/^mailto:/i.test(mismatch.opens) ? 'Link emails' : /^tel:/i.test(mismatch.opens) ? 'Link calls' : 'Link opens'} ${mismatch.opens.replace(/^(mailto|tel):/i, '')}.`
-            : undefined;
-          const problem = refusedHere ?? notes?.fields.find((n) => n.error)?.error;
-          const flag = problem ?? caution ?? incomplete;
-          // What the closed row says under its name, in words: red as its field says it once open, amber for a caution.
-          const says = [
-            problem ? { text: problem, tone: 'error' } : caution ? { text: caution, tone: 'caution' } : null,
-            required && required !== problem ? { text: required, tone: 'error' } : null
-          ].filter((x): x is { text: string; tone: string } => !!x);
-          // An item with nothing to name it by is told from others like it by the opening words of what it does have.
-          const excerpt = untitled
-            ? openingWords(
-                Object.entries(it).find(
-                  ([k, v]) => k !== 'id' && k !== schema.titleField && schema.fields[k] && typeof v === 'string' && v.trim()
-                )?.[1] as string | undefined
-              )
-            : undefined;
+          // Shown as its photographs, the list draws one item's row: the photograph chosen in the sequence, with its moves
+          // and its settings. The others keep the region their picture controls, empty and hidden.
+          if (board && (it.id !== chosenId || picking))
+            return (
+              <div
+                key={it.id}
+                className="list-editor-body"
+                id={`list-item-${it.id}`}
+                role="group"
+                aria-labelledby={`list-head-${it.id}`}
+                hidden
+              />
+            );
+          const { notes, noteOf, thumb, title, untitled, flag, says, excerpt } = rowState(it, i);
           const isOpen = openId === it.id;
           // A closed row that says what it is takes the line under its name across the whole row, under its actions too
           // (#5851): how many there are sets the room its name leaves them.
@@ -805,7 +921,7 @@ export function ListEditor({
           return (
             <div
               key={it.id}
-              className={`list-editor-item${menuClass(i)}`}
+              className={`list-editor-item${menuClass(i)}${board ? ' list-editor-chosen' : ''}`}
               data-open={isOpen || undefined}
               data-dragging={drag?.id === it.id || undefined}
               data-moved={movedId === it.id || undefined}
@@ -815,9 +931,23 @@ export function ListEditor({
                 className="list-editor-head"
                 data-wide={wide || undefined}
                 style={wide ? ({ '--list-acts': actions } as CSSProperties) : undefined}
-                draggable={canDrag}
+                // Shown as its photographs, Alt with an arrow key moves the chosen one from its row as from its picture.
+                onKeyDown={
+                  board && canDrag
+                    ? (e) => {
+                        if (!e.altKey || e.metaKey || e.ctrlKey) return;
+                        const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
+                        const earlier = e.key === 'ArrowUp' || e.key === (rtl ? 'ArrowRight' : 'ArrowLeft');
+                        const later = e.key === 'ArrowDown' || e.key === (rtl ? 'ArrowLeft' : 'ArrowRight');
+                        if (!earlier && !later) return;
+                        e.preventDefault();
+                        move(it, i, earlier ? 'up' : 'down');
+                      }
+                    : undefined
+                }
+                draggable={canDrag && !board}
                 onDragStart={(e) => {
-                  if (!canDrag) return;
+                  if (!canDrag || board) return;
                   e.dataTransfer.setData(LIST_DRAG, it.id);
                   e.dataTransfer.effectAllowed = 'move';
                   // The head alone, so an open row's form doesn't cover the places it could go.
@@ -832,7 +962,8 @@ export function ListEditor({
                 {/* The chevron and title are one disclosure button, so the whole leading area opens the item. */}
                 <button
                   className="title"
-                  id={`list-head-${it.id}`}
+                  // Its picture in the sequence is its heading there; this shows and hides its settings too.
+                  id={board ? `list-open-${it.id}` : `list-head-${it.id}`}
                   aria-expanded={openId === it.id}
                   aria-controls={`list-item-${it.id}`}
                   aria-describedby={flag ? `list-flag-${it.id}` : undefined}
@@ -845,6 +976,8 @@ export function ListEditor({
                     // the view, it brings its first setting into sight with it.
                     requestAnimationFrame(() => {
                       if (!head.isConnected) return;
+                      // Shown as its photographs, closing goes back to the whole sequence with this one marked in it.
+                      if (board && !opening) return revealTile(it.id);
                       const body = opening ? document.getElementById(`list-item-${it.id}`) : null;
                       const first = body && !body.hidden ? firstControl(body) : null;
                       (first ?? head).scrollIntoView?.({ block: 'nearest' });
@@ -893,6 +1026,13 @@ export function ListEditor({
                       <span className="list-editor-meta list-editor-excerpt">
                         <span className="sr-only">, </span>
                         {excerpt}
+                      </span>
+                    )}
+                    {/* Its place in the gallery, as its picture's number in the sequence above says it. */}
+                    {board && (
+                      <span className="list-editor-meta">
+                        <span className="sr-only">, </span>
+                        {schema.itemLabel} {i + 1} of {items.length}
                       </span>
                     )}
                     {notes?.meta && (
@@ -966,30 +1106,35 @@ export function ListEditor({
                   <>
                     {/* A top-level link that takes a submenu along is last once its submenu ends the list. A move's tooltip
                       opens away from where it goes, so the row it passes stays in sight. */}
-                    <Tooltip label={steps[i].up === null ? 'Already first' : moveWords(i, 'up', steps[i].up).tip} side="bottom" align="end">
+                    <Tooltip
+                      label={steps[i].up === null ? 'Already first' : board ? 'Move earlier' : moveWords(i, 'up', steps[i].up).tip}
+                      side="bottom"
+                      align="end"
+                    >
                       <button
                         className="icon-btn sm"
-                        aria-label={`Move ${nameOf(it, i)} up${moveWords(i, 'up', steps[i].up).also}`}
+                        aria-label={`Move ${nameOf(it, i)} ${board ? 'earlier' : 'up'}${moveWords(i, 'up', steps[i].up).also}`}
                         id={`list-up-${it.id}`}
                         aria-disabled={steps[i].up === null || undefined}
                         onClick={(e) => move(it, i, 'up', e.detail > 0)}
                       >
-                        <ArrowUp />
+                        {/* In the sequence, earlier is the picture before it on the row. */}
+                        {board ? <ArrowLeft className="seq-arrow" /> : <ArrowUp />}
                       </button>
                     </Tooltip>
                     <Tooltip
-                      label={steps[i].down === null ? 'Already last' : moveWords(i, 'down', steps[i].down).tip}
+                      label={steps[i].down === null ? 'Already last' : board ? 'Move later' : moveWords(i, 'down', steps[i].down).tip}
                       side="top"
                       align="end"
                     >
                       <button
                         className="icon-btn sm"
-                        aria-label={`Move ${nameOf(it, i)} down${moveWords(i, 'down', steps[i].down).also}`}
+                        aria-label={`Move ${nameOf(it, i)} ${board ? 'later' : 'down'}${moveWords(i, 'down', steps[i].down).also}`}
                         id={`list-down-${it.id}`}
                         aria-disabled={steps[i].down === null || undefined}
                         onClick={(e) => move(it, i, 'down', e.detail > 0)}
                       >
-                        <ArrowDown />
+                        {board ? <ArrowRight className="seq-arrow" /> : <ArrowDown />}
                       </button>
                     </Tooltip>
                   </>
@@ -1012,11 +1157,18 @@ export function ListEditor({
                     onClick={() => {
                       if (removeNote) return;
                       const regroup = removeWords(i);
+                      const next = (items[i + 1] ?? items[i - 1])?.id ?? null;
                       after.current = {
                         kind: 'removed',
-                        focus: (items[i + 1] ?? items[i - 1])?.id ?? null,
+                        focus: next,
                         said: regroup ? `${regroup[0].toUpperCase()}${regroup.slice(1)}.` : undefined
                       };
+                      setFresh([]);
+                      // Shown as its photographs, the next one along is the one worked on, open if this one was.
+                      if (board) {
+                        setChosen(next);
+                        if (openId === it.id) setOpen(next);
+                      }
                       L({ kind: 'remove', itemId: it.id, title: nameOf(it, i) });
                     }}
                   >
@@ -1052,7 +1204,11 @@ export function ListEditor({
                                 schema={fs as ScalarPropSchema}
                                 label={(key === 'sub' && subWords(i).label) || label}
                                 value={Object.hasOwn(it, key) ? it[key] : (fs as { default?: unknown }).default}
-                                onChange={(v, edit) => L({ kind: 'field', itemId: it.id, field: key, value: v, edit })}
+                                onChange={(v, edit) => {
+                                  // Once the gallery is worked on, the photographs just added stop saying New.
+                                  if (fresh.length) setFresh([]);
+                                  L({ kind: 'field', itemId: it.id, field: key, value: v, edit });
+                                }}
                                 read={read && (() => readItemField(read(), it.id, key))}
                                 state={state}
                                 hint={
@@ -1121,6 +1277,51 @@ export function ListEditor({
             </div>
           );
         })}
+        {pickImages && (
+          <>
+            {!picking && (items.length === 0 || samplesOnly) && (
+              <p className="insp-note muted">
+                {items.length
+                  ? `These are sample ${schema.itemLabel.toLowerCase()}s. Choose images from Assets to replace them.`
+                  : emptyPickNote(schema)}
+              </p>
+            )}
+            {/* Gives way to the picker it opens, whose own Add and Cancel close it: nothing sits between the gallery's
+                sequence above and the pictures to choose from, and one way of adding is open at a time. */}
+            {!picking && (
+              <button
+                ref={pickBtn}
+                className={`btn btn-sm insp-pick-open${!picking && (items.length === 0 || samplesOnly) ? ' btn-primary' : ''}`}
+                aria-expanded={picking}
+                aria-controls={picking ? pickerId : undefined}
+                aria-disabled={(pickFull && !picking) || savingPicks ? true : undefined}
+                aria-busy={savingPicks || undefined}
+                aria-describedby={pickFull && !picking && addNote ? addNoteId : undefined}
+                onClick={() => {
+                  if (picking) return addingPicks.current ? undefined : closePicker(true);
+                  if (pickFull) return;
+                  setFresh([]);
+                  setPicking(true);
+                }}
+              >
+                <Images /> Choose images…
+              </button>
+            )}
+            {picking && (
+              <div id={pickerId}>
+                <ImagesPicker
+                  schema={schema}
+                  items={items}
+                  state={state}
+                  onAdd={addPicks}
+                  onClose={closePicker}
+                  seqSlot={seqSlot}
+                  onTotal={setProjected}
+                />
+              </div>
+            )}
+          </>
+        )}
         {dropTop !== null && (
           <div className="list-editor-drop" style={{ top: dropTop }} data-nested={dropNested || undefined} aria-hidden="true" />
         )}
@@ -1172,7 +1373,7 @@ export function ListEditor({
               {items.length ? 'Every other page of the site is in this list.' : 'Add another page to the site to list it here.'}
             </p>
           )
-        ) : pickOnly ? null : needsStore ? (
+        ) : pickOnly || picking ? null : needsStore ? (
           // A full list says, beside it, to remove one first: it is the rows it has that are waiting for products.
           <ConnectStoreNote then={`${addNote ? 'choose each' : 'add a'} ${schema.itemLabel.toLowerCase()}`} />
         ) : (
@@ -1183,6 +1384,7 @@ export function ListEditor({
             onClick={() => {
               if (addNote) return;
               after.current = { kind: 'added', before: items.map((x) => x.id) };
+              setFresh([]);
               L({ kind: 'insert' });
             }}
           >

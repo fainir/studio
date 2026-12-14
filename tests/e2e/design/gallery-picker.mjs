@@ -98,7 +98,7 @@ const waitThumbs = async () => {
         [...document.querySelectorAll('.insp-pick-many img')]
           .filter((i) => {
             const r = i.getBoundingClientRect();
-            const box = (i.closest('.insp-pick-grid, .insp-pick-order') ?? document.body).getBoundingClientRect();
+            const box = (i.closest('.insp-pick-grid, .seq') ?? document.body).getBoundingClientRect();
             return r.height > 0 && r.bottom > Math.max(0, box.top) && r.top < Math.min(innerHeight, box.bottom);
           })
           .every((i) => i.complete && i.naturalWidth > 0),
@@ -209,14 +209,9 @@ await shot('rest', '.insp-pick-grid');
 await choose([2, 0, 5, 9]);
 await toTop();
 await waitThumbs();
-await shot('chosen', '.insp-pick-order');
+await shot('chosen', '.insp-pick-seq');
 await toEnd();
-await shot('chosen-end', '.insp-pick-order', { themes: ['light'] });
-// The way past a long order to Add, shown only while it has keyboard focus.
-await win.keyboard.press('Shift');
-await picker.locator('.insp-pick-skip').focus();
-await toTop();
-await shot('skip', '.insp-pick-skip:focus-visible', { themes: ['light'], keep: true });
+await shot('chosen-end', '.insp-pick-seq', { themes: ['light'] });
 
 // Keyboard focus on a tile in the grid.
 await win.keyboard.press('Shift');
@@ -230,11 +225,11 @@ await shot('focus', '.insp-pick-tile:focus-visible', { themes: ['light'], keep: 
 await width('Home');
 await toTop();
 await waitThumbs();
-await shot('narrow', '.insp-pick-order', { themes: ['light'] });
+await shot('narrow', '.insp-pick-seq', { themes: ['light'] });
 await width('End');
 await toTop();
 await waitThumbs();
-await shot('wide', '.insp-pick-order', { themes: ['light'] });
+await shot('wide', '.insp-pick-seq', { themes: ['light'] });
 await win.locator('.resizer[aria-label="Resize right panel"]').dblclick();
 await pause(500);
 
@@ -280,7 +275,7 @@ await toTop();
 await waitThumbs();
 await shot('full', '.insp-pick-tile[aria-disabled="true"]', { themes: ['light'] });
 await toEnd();
-await shot('full-end', '.insp-pick-order', { themes: ['light'] });
+await shot('full-end', '.insp-pick-seq', { themes: ['light'] });
 await cancel();
 
 // Files gone from the project folder: every file of one image, the smaller copies of another. One is chosen first.
@@ -308,7 +303,7 @@ await toTop();
 await pause(800);
 await shot('missing', '.insp-pick-gone');
 await toEnd();
-await shot('missing-end', '.insp-pick-order-miss', { themes: ['light'] });
+await shot('missing-end', '.insp-pick-seq .seq-flag', { themes: ['light'] });
 // The ones not chosen: a picture whose smaller copies are gone, and one with no file left.
 await picker
   .locator('.insp-pick-tile[aria-label*="brand photo" i]')

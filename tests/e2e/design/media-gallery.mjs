@@ -381,7 +381,7 @@ await pause(300);
 await picks.first().evaluate((el) => el.closest('.insp-pick-grid').scrollTo(0, 0));
 await picker.evaluate((el) => el.scrollIntoView({ block: 'center' }));
 await pause(300);
-await shot('picker', '.insp-pick-order', { el: dock });
+await shot('picker', '.insp-pick-seq', { el: dock });
 await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
 await picker.waitFor({ state: 'detached', timeout: 5000 });
 await back();

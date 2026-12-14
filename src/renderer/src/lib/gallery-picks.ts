@@ -163,9 +163,24 @@ export function pickLabel(count: number, replaced: number): string {
   return replaced ? `Replace ${replaced === 1 ? 'sample image' : 'sample images'} with ${images(count)}` : `Add ${images(count)}`;
 }
 
-/** What a screen reader hears once the images are in. */
-export function pickAnnouncement(count: number, replaced: number): string {
-  return replaced ? `Added ${images(count)} in place of the samples.` : `Added ${images(count)}.`;
+/** What a screen reader hears once the images are in: where they went, when the first one's place (`at`, from 1) is known. */
+export function pickAnnouncement(count: number, replaced: number, at?: number): string {
+  if (replaced) return `Added ${images(count)} in place of the samples.`;
+  if (!at) return `Added ${images(count)}.`;
+  return count === 1 ? `Added 1 image at position ${at}.` : `Added ${images(count)} at positions ${at} to ${at + count - 1}.`;
+}
+
+/** Where the chosen image at `index` of the choice will be in the gallery, from 1: after the `kept` rows already there. */
+export function pickPosition(kept: number, index: number): number {
+  return kept + index + 1;
+}
+
+/** The choice with one image moved to `index` of it (a drag, or Alt with an arrow key, in the sequence). */
+export function placePick(chosen: readonly string[], id: string, index: number): string[] {
+  const rest = chosen.filter((x) => x !== id);
+  if (rest.length === chosen.length) return [...chosen];
+  const at = Math.max(0, Math.min(rest.length, index));
+  return [...rest.slice(0, at), id, ...rest.slice(at)];
 }
 
 export type PickStep = { kind: 'remove'; itemId: string } | { kind: 'insert'; item: Record<string, unknown> };
