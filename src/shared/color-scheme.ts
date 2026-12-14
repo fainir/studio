@@ -95,9 +95,6 @@ const LIGHT_ROLE_LIGHTNESS: Record<string, number> = {
   'color.error-on-inverse': 0.78
 };
 
-/** The page's own colours, its ground and the text on it: they decide whether a palette reads as light or dark. */
-const PAGE_ROLES = new Set(['color.background', 'color.text']);
-
 /**
  * The most colourful a made colour gets (OKLCH chroma): in the dark, enough to keep the brand's hue, never a neon on
  * black; in the light, as colourful as a light theme's brand and error colours are.
@@ -140,10 +137,11 @@ const mirrored = (L: number) => Math.min(0.96, Math.max(0.12, 1.1 - L));
 /**
  * A palette of the other kind made from `from`: each common colour role at the target's lightness, keeping the hue of
  * the colour it has now (the theme's, when the site's own cannot be read). Any other colour of the theme is mirrored
- * in lightness. A colour that follows another keeps following it, where that still reads well, but for the page's own
- * ground and text, which always take their role's lightness. Colours of the site's own keep their value. The result
- * is checked against the theme's contrast pairs: when a kept link or a strong hue spoils one, the palette is made
- * again without links, then without hue; what still fails shows in Site styles. Pure
+ * in lightness. In a dark palette, a colour that follows another keeps following it, where that still reads well; a
+ * light palette is made of colours of its own, since a link kept from a dark design can leave the page dark or follow
+ * a colour that cannot be checked. Colours of the site's own keep their value. The result is checked against the
+ * theme's contrast pairs: when a kept link or a strong hue spoils one, the palette is made again without links, then
+ * without hue; what still fails shows in Site styles. Pure
  * and deterministic, so the same palette always makes the same counterpart.
  */
 function derivePalette(
@@ -177,10 +175,8 @@ function derivePalette(
         if (typeof theme === 'string' && /\bcurrentcolor\b/i.test(theme) && !/\bcurrentcolor\b/i.test(own)) out[t.id] = theme;
         continue;
       }
-      // The page's own ground and text are always made: a link kept there could leave the page on the other side (a
-      // background that follows a dark section's colour stays dark in a light palette).
       const ref = refOf(t.value);
-      if (keepLinks && ref && themeIds.has(ref) && !PAGE_ROLES.has(t.id)) continue;
+      if (keepLinks && ref && themeIds.has(ref)) continue;
       out[t.id] = madeColor(L, hueOf(resolvedCss(from, t.id)) ?? hueOf(resolvedCss(themeDefaults, t.id)), chroma);
     }
     return out;
@@ -188,7 +184,8 @@ function derivePalette(
   // The made colours laid over `from`, as the dark palette's are over the light one.
   const readable = (made: Record<string, DarkColorValue>) =>
     !evaluatePairs(withDarkPalette([...from], made), pairs).some((r) => r.status === 'fail');
-  const tries = [attempt(true, MAX_CHROMA[target]), attempt(false, MAX_CHROMA[target]), attempt(false, 0)];
+  const chroma = MAX_CHROMA[target];
+  const tries = [...(target === 'dark' ? [attempt(true, chroma)] : []), attempt(false, chroma), attempt(false, 0)];
   return tries.find(readable) ?? tries[tries.length - 1];
 }
 

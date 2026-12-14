@@ -152,8 +152,10 @@ export function ColorSchemeControls({
       revision
     ).then((r) => {
       if (!r?.ok) return;
-      // The button goes with the offer: focus goes to the light colors, now shown, once they are there.
-      focusShown.current = true;
+      // The button goes with the offer: focus still on it, or lost with it, goes to the light colors, now shown, once
+      // they are there. Focus the author has moved elsewhere meanwhile stays where it is.
+      const active = document.activeElement;
+      focusShown.current = !active || active === document.body || active === pressed.current;
       onPalette('light');
       requestAnimationFrame(focusChecked);
       toast('Your colors are the dark ones now, beside light colors made from them.', 'info', undoAction(r));

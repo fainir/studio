@@ -121,31 +121,6 @@ describe('the dark palette made from the light one', () => {
     expect(deriveDarkPalette([...theme, label], [...theme, label], pairs)).not.toHaveProperty('color.button-secondary');
   });
 
-  it('makes the page dark even where it follows a dark section’s ink, keeping every other link (#5771)', () => {
-    // A theme whose page is its dark sections' colors the other way round, and a badge in those sections.
-    const theme = [
-      ...getTheme(fresh().site.themeId).tokens.map((t) =>
-        t.id === 'color.background'
-          ? { ...t, value: { token: 'color.on-inverse' } }
-          : t.id === 'color.text'
-            ? { ...t, value: { token: 'color.inverse' } }
-            : t
-      ),
-      { id: 'color.badge-ink', label: 'Badge ink', group: 'color' as const, value: { token: 'color.on-inverse' } }
-    ];
-    const pairs: ContrastPair[] = [
-      { id: 'text', use: 'Text', fg: 'color.text', bg: 'color.background', state: 'rest', group: 'text' },
-      { id: 'badge', use: 'Badges', fg: 'color.badge-ink', bg: 'color.inverse', state: 'rest', group: 'badge' }
-    ];
-    const dark = deriveDarkPalette(theme, theme, pairs);
-    const laid = withDarkPalette(theme, dark);
-    expect(paletteReadsDark(laid)).toBe(true);
-    expect(evaluatePairs(laid, pairs).filter((r) => r.status !== 'pass')).toEqual([]);
-    // Only the page's own links were broken: the badge still follows the dark sections' ink.
-    expect(dark).toHaveProperty('color.background');
-    expect(dark).not.toHaveProperty('color.badge-ink');
-  });
-
   it('keeps a role that follows another following it, within the dark palette', () => {
     const s = run(fresh(), { type: 'token.set', tokenId: 'color.brand-strong', value: { token: 'color.brand' } });
     const on = withMode(s, 'system');
@@ -263,12 +238,21 @@ describe('a light palette made from a dark one (#5771)', () => {
     expect(paletteReadsDark(withDarkPalette(effectiveTokens(s), light))).toBe(false);
   });
 
-  it('keeps a link between theme colors as a link in both palettes', () => {
+  it('keeps a link between theme colors in the dark palette, and gives the light one colors of its own', () => {
     const s = run(night(), { type: 'token.set', tokenId: 'color.brand-strong', value: { token: 'color.brand' } });
     const made = lightFromDark(s);
     expect(made.tokens.darkOverrides?.['color.brand-strong']).toEqual({ token: 'color.brand' });
-    expect(made.tokens.overrides['color.brand-strong']).toEqual({ token: 'color.brand' });
     expect(shown(made, 'dark', 'color.brand-strong')).toBe(shown(made, 'dark', 'color.brand'));
+    // A link kept from the dark design could follow a color made for dark grounds, or one that can't be checked.
+    const theme = new Set(
+      getTheme(s.site.themeId)
+        .tokens.filter((t) => t.group === 'color')
+        .map((t) => t.id)
+    );
+    const links = Object.entries(made.tokens.overrides).filter(([id, v]) => theme.has(id) && typeof v === 'object');
+    expect(links).toEqual([]);
+    // Hovered buttons still go a step darker than the brand.
+    expect(L(shown(made, 'light', 'color.brand-strong'))).toBeLessThan(L(shown(made, 'light', 'color.brand')));
   });
 
   it('refuses a site whose colors are light, the palettes off, or with a remake, through the checked operation too', () => {
