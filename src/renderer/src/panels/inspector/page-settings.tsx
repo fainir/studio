@@ -12,6 +12,7 @@ import { staticHtmlVerdict, staticPageModule, staticHtmlReason } from '@generato
 import { packsGeneration } from '@catalogue/index';
 import { useStore, applyOps, renamePage, setState } from '../../store';
 import { contentMode } from '../../lib/content-mode';
+import { pageContentLanguage } from '../../lib/content-language';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { useMenu, type MenuItem, Field, SwitchRow, DraftInput } from '../../components/ui';
 import { ltrText } from '../../lib/i18n';
@@ -214,6 +215,7 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
     <div className="panel-body insp">
       <Header
         title={page.title}
+        titleLanguage={pageContentLanguage(state.site, page)}
         kind={
           <>
             {isHome ? 'Home page' : draft ? 'Draft page' : 'Page'} at{' '}

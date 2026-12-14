@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Languages } from 'lucide-react';
-import { pageLanguage } from '@shared/languages';
+import { directionIn, pageDirection, pageLanguage, type TextDirection } from '@shared/languages';
+import type { ProjectState } from '@shared/types';
 import {
   languageName,
   liveOldAddresses,
@@ -17,12 +18,29 @@ import { BlockedNote, BlockedStatus } from '../components/BlockedNote';
 import { projectBlock } from '../lib/blocked';
 import { selectPage, setMode } from '../lib/actions';
 import { isImeComposing } from '../lib/ime';
+import { pageContentLanguage } from '../lib/content-language';
 import { languageCodeFor } from './site-details';
 import { LanguageSuggestions } from './LanguageSuggestions';
 import { Badge, SafeButton } from './Dialogs';
 
 /** The language as typed, by name ("Spanish") or code ("es"), as the code the page saves. */
 const codeOf = (typed: string) => languageCodeFor(typed) ?? typed.trim();
+
+/** A title as plain text among the editor's words, inside Unicode's isolate for the way it runs. */
+const isolate = (title: string, dir?: TextDirection) => `${dir === 'rtl' ? '\u2067' : dir === 'ltr' ? '\u2066' : '\u2068'}${title}\u2069`;
+
+/**
+ * A refusal, with each page title it quotes kept in its own order inside the sentence. A title that pages running
+ * different ways share is ordered by its own first letter, since the words don't say which page is meant.
+ */
+const isolateTitles = (reason: string, st: ProjectState) => {
+  const runs = new Map<string, TextDirection | undefined>();
+  for (const p of Object.values(st.pages)) {
+    const dir = pageDirection(st.site, p);
+    runs.set(p.title, !runs.has(p.title) || runs.get(p.title) === dir ? dir : undefined);
+  }
+  return [...runs].reduce((said, [title, dir]) => said.replaceAll(`“${title}”`, () => `“${isolate(title, dir)}”`), reason);
+};
 
 /**
  * Add translation (#4164): the page's version in another language, made in one step from the page's options in Pages
@@ -65,6 +83,15 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
   const have = setLanguageKeys(st, page);
   const name = languageProblem ? null : languageName(code);
   const own = languageName(pageLanguage(st.site, page));
+  const source = pageContentLanguage(st.site, page);
+  // The title is typed in the new version's language as soon as that is known, so it reads as it will once saved.
+  const written = languageProblem ? source : { lang: code, dir: directionIn(st.site, code) };
+  // The page's title inside the dialog's own words.
+  const quoted = (
+    <bdi lang={source.lang} dir={source.dir}>
+      {page.title}
+    </bdi>
+  );
   const add = async () => {
     setTried(true);
     if (busy || hold || languageProblem || routeProblem || titleProblem) return;
@@ -96,17 +123,18 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
     if (getState().mode !== 'edit') setMode('edit');
     const reveal = getState().pageReveal;
     if (reveal?.pageId === id) setState({ pageReveal: { ...reveal, find: true } });
-    toast(
-      draft
-        ? `Added the ${name} version of ${page.title} as a draft. Translate it, then publish it.`
-        : `Added the ${name} version of ${page.title}. Translate it on the page.`,
-      'info'
-    );
+    // A toast is plain text: its English sentence reads left to right, the title inside it in its own order.
+    const shown = isolate(page.title, source.dir);
+    const said = draft
+      ? `Added the ${name} version of ${shown} as a draft. Translate it, then publish it.`
+      : `Added the ${name} version of ${shown}. Translate it on the page.`;
+    toast(`\u2066${said}\u2069`, 'info');
   };
   const onEnter = (e: React.KeyboardEvent) => e.key === 'Enter' && !isImeComposing(e) && void add();
   return (
     <Modal
-      title={`Add a translation of “${page.title}”`}
+      // The dialog's English sentences read left to right in any editor, the title inside each in its own order.
+      title={<bdi dir="ltr">Add a translation of “{quoted}”</bdi>}
       describedBy={`add-translation-desc${hold ? ' add-translation-held' : ''}`}
       icon={<Badge icon={<Languages />} />}
       onClose={close}
@@ -133,9 +161,15 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
     >
       <div className="confirm page-dialog">
         <p id="add-translation-desc" className="confirm-lead">
-          A copy of “{page.title}” ({own}) in another language, linked to it as its translation, so search engines show each visitor theirs.
+          <bdi dir="ltr">
+            A copy of “{quoted}” ({own}) in another language, linked to it as its translation, so search engines show each visitor theirs.
+          </bdi>
         </p>
-        <Field label="Language" error={shownLanguageProblem} hint={!shownLanguageProblem && name ? name : undefined}>
+        <Field
+          label="Language"
+          error={shownLanguageProblem && <bdi dir="ltr">{isolateTitles(shownLanguageProblem, st)}</bdi>}
+          hint={!shownLanguageProblem && name ? name : undefined}
+        >
           <input
             className="input"
             autoFocus
@@ -157,6 +191,8 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
             readOnly={busy}
             aria-required="true"
             data-add-translation-title
+            lang={written.lang}
+            dir={written.dir}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onKeyDown={onEnter}
@@ -166,7 +202,7 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
           label="Address"
           // A reason is an English sentence that may start with an address or a page's title: it reads left to right, so an
           // address inside it never shows reordered, whichever way the editor or the title runs (#5925).
-          error={routeProblem && <bdi dir="ltr">{routeProblem}</bdi>}
+          error={routeProblem && <bdi dir="ltr">{isolateTitles(routeProblem, st)}</bdi>}
           hint={
             !routeProblem && address && normalizeRoute(address) !== address ? (
               <>

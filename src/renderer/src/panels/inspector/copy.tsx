@@ -21,6 +21,7 @@ import { copyEditablePropsOf, copyEditableTablesOf, copyEditableListsOf, copyEdi
 import { countsLinks } from '@shared/link-count';
 import { CountsLinks, PropField, ScalarField } from '../PropEditors';
 import { asCodeTakes } from '../../lib/richtext';
+import { pageContentLanguage } from '../../lib/content-language';
 import { resolveRef, refLabel } from '@shared/model';
 import { searchSummary } from '../../lib/sharing';
 import { pageUpdater } from '../../lib/page-settings';
@@ -64,7 +65,7 @@ export function CopyInspector({
   if (page)
     return (
       <div className="panel-body insp">
-        <Header title={page.title} kind="Page (copy editing)" icon={<FileText />} />
+        <Header title={page.title} titleLanguage={pageContentLanguage(state.site, page)} kind="Page (copy editing)" icon={<FileText />} />
         {note}
         <LockedFields value={grant.paused}>
           <Section title="Search & sharing" id="page-seo" level={LEVEL} scope={searchSummary(page)}>

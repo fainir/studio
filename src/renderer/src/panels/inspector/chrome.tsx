@@ -23,6 +23,7 @@ import { SiteDetailsNote } from '../../components/LinkedText';
 import { SITE_DETAILS_CONTROLS } from '../../lib/site-settings';
 import { Section as PanelSection } from '../../components/ui';
 import { contentMode } from '../../lib/content-mode';
+import type { ContentLanguage } from '../../lib/content-language';
 import { isHeadingLevel, isMotionProp } from '../../lib/component-contract';
 import { announce } from './reveal';
 import { holderName, type LockHolder } from '@shared/live/element-locks';
@@ -225,6 +226,7 @@ export function EditLockNotice({ holder }: { holder: LockHolder }) {
  */
 export function Header({
   title,
+  titleLanguage,
   kind,
   icon,
   tone = 'local',
@@ -232,6 +234,8 @@ export function Header({
   children
 }: {
   title: string;
+  /** The language of a title the author wrote (a page's), so it keeps its own order among the editor's words. */
+  titleLanguage?: ContentLanguage;
   kind: ReactNode;
   icon: ReactNode;
   tone?: Tone;
@@ -262,7 +266,15 @@ export function Header({
         </span>
         <div className="insp-name">
           <CutTip text={title}>
-            <h3 tabIndex={-1}>{title}</h3>
+            <h3 tabIndex={-1}>
+              {titleLanguage ? (
+                <bdi lang={titleLanguage.lang} dir={titleLanguage.dir}>
+                  {title}
+                </bdi>
+              ) : (
+                title
+              )}
+            </h3>
           </CutTip>
           <span className="insp-kind-label">{kind}</span>
         </div>
