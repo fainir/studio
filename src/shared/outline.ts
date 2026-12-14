@@ -113,6 +113,7 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
   const extra = new Set(review.extra);
   const titlesAt = new Map<ScreenSize, number>(SIZES.map((z) => [z, review.titled ? 1 : 0]));
   for (const i of review.titles) for (const z of headingSizes(outline[i])) titlesAt.set(z, titlesAt.get(z)! + titleWeight(outline[i]));
+  const shown = new Map(titlesAt);
   const before = new Map<ScreenSize, number>(SIZES.map((z) => [z, review.titled ? 1 : 0]));
   for (const i of review.titles) {
     const h = outline[i];
@@ -122,11 +123,12 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
       rows[i].extraTitle = true;
       const at = h.repeated ? [...sizes] : sizes.filter((z) => before.get(z)! > 0);
       if (at.length < sizes.length) rows[i].extraAt = at;
-      // Making it Heading 2 takes it from every size it shows at: offered only where each keeps another Heading 1,
-      // counting the ones already offered, so making them all Heading 2 together leaves no size without one.
-      const only = sizes.filter((z) => titlesAt.get(z)! - titleWeight(h) < 1);
+      // Making it Heading 2 takes it from every size it shows at: never where it is that size's only Heading 1.
+      const only = sizes.filter((z) => shown.get(z)! - titleWeight(h) < 1);
       if (only.length && !h.repeated) rows[i].onlyTitleAt = only;
-      if (!only.length && fixable(h, 2)) {
+      // Offered only where each size keeps another, counting the ones already offered, so making them all Heading 2
+      // together (as the AI is asked to) leaves no size without one.
+      if (sizes.every((z) => titlesAt.get(z)! - titleWeight(h) >= 1) && fixable(h, 2)) {
         rows[i].fix = 2;
         for (const z of sizes) titlesAt.set(z, titlesAt.get(z)! - titleWeight(h));
       }

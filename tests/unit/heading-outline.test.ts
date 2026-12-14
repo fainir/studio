@@ -973,6 +973,7 @@ describe('headings as the generated site renders them', () => {
   it('reads Heading 1s shown at complementary sizes as one title at each size, and offers no fix that leaves a size without one (#5711)', () => {
     const s = fresh();
     const home = s.site.homePageId;
+    const pageRows = (o: ReturnType<typeof pageOutline>) => o.rows.filter((r) => r.heading.owner.kind === 'page');
     // A desktop hero hidden on phones, and a phone hero hidden at All sizes and shown again on phones.
     withHeadings(s, home, [
       { id: 'n_desk', tag: 'h1', text: 'Desktop hero', styles: { phone: { hidden: true } } },
@@ -988,7 +989,11 @@ describe('headings as the generated site renders them', () => {
     let outline = pageOutline(s, home);
     expect(outline.review).toMatchObject({ extraTitles: false, missingTitle: false });
     // Each is its size's title: neither is a second one, and neither offers Heading 2, which would leave its size without a title.
-    expect(outline.rows.slice(0, 2).map((r) => [r.title ?? false, r.extraTitle ?? false, r.fix ?? null])).toEqual([
+    expect(
+      pageRows(outline)
+        .slice(0, 2)
+        .map((r) => [r.title ?? false, r.extraTitle ?? false, r.fix ?? null])
+    ).toEqual([
       [true, false, null],
       [true, false, null]
     ]);
@@ -1006,7 +1011,7 @@ describe('headings as the generated site renders them', () => {
     expect(own(s, home).map((h) => h.sizes)).toEqual([['tablet', 'desktop', 'wide'], ['phone']]);
     expect(headingWarnings(s)).toEqual([]);
     outline = pageOutline(s, home);
-    expect(outline.rows.map((r) => r.fix ?? null)).toEqual([null, null]);
+    expect(pageRows(outline).map((r) => r.fix ?? null)).toEqual([null, null]);
 
     // Overlapping on tablets, they are two titles there, and only the later one is flagged.
     (s.pages[home].nodes.s_mob as GraphNode & { styles: object }).styles = {
@@ -1017,16 +1022,63 @@ describe('headings as the generated site renders them', () => {
     expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MULTIPLE_H1']);
     outline = pageOutline(s, home);
     expect(outline.review.extraTitles).toBe(true);
-    expect(outline.rows.map((r) => [r.title ?? false, r.extraTitle ?? false])).toEqual([
+    expect(pageRows(outline).map((r) => [r.title ?? false, r.extraTitle ?? false])).toEqual([
       [true, false],
       [false, true]
     ]);
+
+    // Two placed sections, as the issue's heroes: each placement's own visibility, set on its root.
+    const { s: heroes, pageId, heroId } = contactWithHero();
+    const introId = heroes.pages[pageId].rootIds[0];
+    (heroes.pages[pageId].nodes[heroId] as InstanceNode).overrides = { root: { phone: { hidden: true } } };
+    (heroes.pages[pageId].nodes[introId] as InstanceNode).overrides = { root: { base: { hidden: true }, phone: { hidden: false } } };
+    expect(
+      own(heroes, pageId)
+        .filter((h) => h.level === 1)
+        .map((h) => [h.text, h.sizes])
+    ).toEqual([
+      ['Let’s talk', ['phone']],
+      [HERO_HEADING, ['tablet', 'desktop', 'wide']]
+    ]);
+    expect(headingWarnings(heroes).filter((d) => d.code === 'HEADING_MULTIPLE_H1')).toEqual([]);
 
     // A size with no Heading 1 at all, when the others have one, is a missing title there.
     (s.pages[home].nodes.s_mob as GraphNode & { styles: object }).styles = { base: { hidden: true } };
     outline = pageOutline(s, home);
     expect(outline.review).toMatchObject({ missingTitle: true, extraTitles: false });
     expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
+  });
+
+  it('offers Heading 2 for only as many overlapping titles as leave every size a Heading 1 together (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // A on phones and tablets; B and C on tablets and up. Either B or C can go, not both: desktops would have none.
+    withHeadings(s, home, [
+      { id: 'n_a', tag: 'h1', text: 'A', styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } } },
+      { id: 'n_b', tag: 'h1', text: 'B', styles: { phone: { hidden: true } } },
+      { id: 'n_c', tag: 'h1', text: 'C', styles: { phone: { hidden: true } } }
+    ]);
+    const outline = pageOutline(s, home);
+    expect(outline.review.overlaps).toEqual(['tablet', 'desktop', 'wide']);
+    const rows = outline.rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(rows.map((r) => [r.title ?? false, r.extraTitle ?? false, r.extraAt ?? null, r.onlyTitleAt ?? null, r.fix ?? null])).toEqual([
+      [true, false, null, null, null],
+      [false, true, ['tablet'], null, 2],
+      [false, true, null, null, null]
+    ]);
+    // The warning names the overlap's sizes, and leads to the first heading flagged.
+    const [warning] = headingWarnings(s);
+    expect(warning).toMatchObject({ code: 'HEADING_MULTIPLE_H1', nodeId: 'n_b' });
+    expect(warning.message).toContain('3 headings are Heading 1s on tablet, desktop and wide screens');
+    // With B made Heading 2, C is the only title on desktops: it is still another on tablets, where only hiding settles it.
+    const fixed = applyOperations(s, headingLevelOps(rows[1].heading, 2)!).state;
+    const after = pageOutline(fixed, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(after.map((r) => [r.extraTitle ?? false, r.extraAt ?? null, r.onlyTitleAt ?? null, r.fix ?? null])).toEqual([
+      [false, null, null, null],
+      [false, null, null, null],
+      [true, ['tablet'], ['desktop', 'wide'], null]
+    ]);
+    expect(pageOutline(fixed, home).review).toMatchObject({ overlaps: ['tablet'], titleGaps: [], missingTitle: false });
   });
 
   it('cannot say a page with custom code has no title, since the code’s headings are unknown', () => {
