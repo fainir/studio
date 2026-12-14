@@ -180,7 +180,7 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
 /** Full-schema, wide-window local models. The frontier profiles below start with fewer tools even
  * when they have a large window. Re-measure on the business starter in chat-headroom.test.ts. */
 export const FULL_OVERHEAD_TOKENS = 36_480;
-export const SITE_OVERHEAD_TOKENS = 91_456;
+export const SITE_OVERHEAD_TOKENS = 91_520;
 const PROGRESSIVE_OVERHEAD = { selection: 3584, page: 9728, site: 11_264 } as const;
 const HOSTED_OVERHEAD = { selection: 2048, page: 4608, site: 5120 } as const;
 // Measured with the flat selection forms and the initial page menu on the business starter.

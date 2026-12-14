@@ -194,7 +194,7 @@ describe("an author's archive", () => {
     const page = run(site, {
       type: 'page.update',
       pageId: site.site.homePageId,
-      seo: { title: 'Posts by Ana Ruiz · Riverside Bakery' }
+      seoTitle: 'Posts by Ana Ruiz · Riverside Bakery'
     } as EditOperation);
     expect(shared(page).map((f) => f.owner)).toEqual([
       { kind: 'page', id: page.site.homePageId },

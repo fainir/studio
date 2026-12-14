@@ -1046,9 +1046,7 @@ const COLLECTION_SETTINGS = {
   archivePreset: COLLECTION_ARCHIVE_PRESET,
   seoTitle: limited(TEXT_LIMITS.seoTitle)
     .optional()
-    .describe(
-      'The search title of the collection\'s index, used as written. "" restores the default.'
-    ),
+    .describe('The search title of the collection\'s index, used as written. "" restores the default.'),
   description: limited(TEXT_LIMITS.pageDescription)
     .optional()
     .describe(
