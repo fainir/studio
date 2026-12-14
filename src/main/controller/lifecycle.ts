@@ -2180,7 +2180,12 @@ export class ProjectLifecycle {
     };
     const run = unpackProject(file, project, parent, slug, {
       signal: abort.signal,
-      beforePublish: (dir) => untrust(canonicalDir(dir)),
+      beforePublish: async (dir) => {
+        const at = canonicalDir(dir);
+        await untrust(at);
+        // Nor do the backups recorded for a project once in a folder by that name: this copy has none yet (#6439).
+        await this.peers.backups.forgetFolder(at);
+      },
       onProgress: progress,
       handover: true
     });

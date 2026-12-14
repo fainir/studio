@@ -19,6 +19,7 @@ import { DEFAULT_BACKUP_INTERVAL, DEFAULT_BACKUP_KEEP, isBackupInterval, isBacku
 import {
   asWritten,
   backupKey,
+  backupKeyFolder,
   clearStaging,
   backupName,
   filesIn,
@@ -221,6 +222,18 @@ export class ProjectBackups {
       void this.deps.store.update(o.key, (r) => (r ? { ...r, pending: true } : r)).catch(() => undefined);
     }
     this.schedule(o);
+  }
+
+  /**
+   * A folder was just made at `dir` for a project unpacked from a ZIP file (#6439): a copy of its own, though it has the
+   * ID of a project that was in a folder by that path before (moved or deleted since). That project's record goes (its
+   * backup folder, schedule, owed backup and the list of backups it made), so this copy starts with no backups and
+   * never counts or removes those: they stay in their folder as they are. Throws when the records can't be written.
+   */
+  async forgetFolder(dir: string): Promise<void> {
+    // A write of the project that was there, landing late, never marks a record this copy sets up.
+    if (this.closed && backupKeyFolder(this.closed.key) === dir) this.closed = null;
+    await this.deps.store.forgetFolder(dir);
   }
 
   /** The website was published: as a save, a backup follows once it is due. */

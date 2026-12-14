@@ -4,9 +4,20 @@
  * file opened again as File › Open Project opens one.
  */
 import { EventEmitter } from 'node:events';
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 class FakeWorker extends EventEmitter {
@@ -291,5 +302,61 @@ describe('automatic backups of the open project', () => {
     if (again.kind !== 'project') throw new Error('not a project');
     const restored = await unpackProject(join(folder, newest), again, temp('restore'), 'storefront');
     expect(JSON.parse(readFileSync(join(restored, 'package.json'), 'utf8')).private).toBe(true);
+  });
+
+  it('never hand the backups of a project gone from its folder to a copy a ZIP file is unpacked into there (#6439)', async () => {
+    const project = await makeProject();
+    const first = controller();
+    expect((await first.trustAndOpen(project)).ok).toBe(true);
+    const opening = first.openingKey!;
+    await backupKnown(first);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await first.chooseBackupFolder(opening)).toEqual({ ok: true });
+    expect(await first.backUpNow(opening)).toEqual({ ok: true });
+    // An older copy of the project, kept apart from its backups.
+    const older = join(temp('older'), 'storefront.zip');
+    copyFileSync(join(folder, readdirSync(folder)[0]!), older);
+    // Hourly, keeping one: the backup of the later edit is the only one left.
+    expect(await first.setBackupSchedule(opening, 1, 1)).toEqual({ ok: true });
+    const brief = (notes: string) =>
+      first.apply({ operations: [{ type: 'brief.update', description: 'The shop', notes }] }, { label: 'Edit brief', opening });
+    expect((await brief('February 540')).ok).toBe(true);
+    expect(await first.flush()).toBe(true);
+    expect(await first.backUpNow(opening)).toEqual({ ok: true });
+    const newer = readdirSync(folder);
+    expect(newer).toHaveLength(1);
+    const bytes = readFileSync(join(folder, newer[0]!));
+    // Edited once more, so a backup is owed, and closed before it is made.
+    expect((await brief('March 719')).ok).toBe(true);
+    expect(await first.flush()).toBe(true);
+    await first.close();
+    controllers.splice(controllers.indexOf(first), 1);
+    expect(record().pending).toBe(true);
+
+    // The project set aside, and its next backup due.
+    renameSync(project, `${project}-aside`);
+    const file = join(env.userData, 'project-backups.json');
+    const kept = JSON.parse(readFileSync(file, 'utf8'));
+    for (const r of Object.values(kept.projects) as Array<{ lastAt: number }>) r.lastAt -= 2 * 3_600_000;
+    writeFileSync(file, JSON.stringify(kept));
+
+    // The older ZIP file opened in the folder the project was in: a copy of its own, with no backups yet.
+    const second = controller();
+    env.chosen = dirname(project);
+    expect((await second.open(older)).needsTrust?.dir).toBe(project);
+    expect((await second.trustAndOpen(project)).ok).toBe(true);
+    expect((await backupKnown(second)).automatic).toBeNull();
+    expect(JSON.parse(readFileSync(file, 'utf8')).projects).toEqual({});
+    expect(readdirSync(folder)).toEqual(newer);
+    expect(readFileSync(join(folder, newer[0]!)).equals(bytes)).toBe(true);
+
+    // Backed up to the same folder, keeping one: the copy's backups are its own, and the newer one is never removed.
+    env.chosen = folder;
+    expect(await second.chooseBackupFolder(second.openingKey!)).toEqual({ ok: true });
+    expect(await second.setBackupSchedule(second.openingKey!, 1, 1)).toEqual({ ok: true });
+    expect(await second.backUpNow(second.openingKey!)).toEqual({ ok: true });
+    expect(readdirSync(folder)).toHaveLength(2);
+    expect(readFileSync(join(folder, newer[0]!)).equals(bytes)).toBe(true);
   });
 });
