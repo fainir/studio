@@ -304,6 +304,8 @@ describe('reading a folder of Markdown posts', () => {
       'folded.md': '---\ntitle: Folded\ndate: 2024-03-01\nbuild:\n  render: >-\n    never\n---\nText.',
       'underscore.md': '---\ntitle: Underscore wins\ndate: 2024-03-01\nbuild:\n  render: always\n_build:\n  render: never\n---\nText.',
       'quoted-key.md': '+++\ntitle = "Quoted key"\ndate = 2024-03-01\n[build]\n"render" = "never"\n+++\nText.',
+      'merge.md': '---\ntitle: Merged\ndate: 2024-03-01\nopts: &o\n  render: never\nbuild:\n  <<: *o\n---\nText.',
+      'wide-int.md': '+++\ntitle = "Wide int"\ndate = 2024-03-01\nid = 9007199254740993\n[build]\nrender = "never"\n+++\nText.',
       'json.md': '{"title": "Json never", "date": "2024-03-01", "build": {"render": "never", "list": "never"}}\nText.'
     };
     const source = await readMarkdownFolder(mdFolder(posts), {});
@@ -325,6 +327,7 @@ describe('reading a folder of Markdown posts', () => {
       expect(by[t].draftReason).toBe('its build setting says Hugo never renders it (render: never)');
       expect(by[t].notes.join(' ')).not.toContain('Left out its frontmatter');
     }
+    expect(by['Wide int'].draft).toBe(true);
     for (const t of ['Regular', 'List only', 'List alone', 'Toml link', 'Nested', 'Note', 'Params'])
       expect([t, by[t].draft]).toEqual([t, false]);
   });

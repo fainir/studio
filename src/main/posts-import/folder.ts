@@ -804,7 +804,7 @@ export async function readMarkdownFolder(
     const badDate = date ? undefined : unreadDate(fm.data, fm.unreadable, fm.script);
     let { draft, reason }: { draft: boolean; reason?: string } = unread
       ? { draft: true, reason: 'its text could not be read' }
-      : draftOf(fm.data, fm.unreadable, fm.script, fm.buildRender);
+      : draftOf(fm.data, fm.unreadable, fm.script, fm.buildRender, fm.buildUnread);
     // A date its JavaScript works out may be any day, one still to come among them: no other date answers for it, and
     // it is what the review names. `published` is a draft setting first.
     const scriptDate = fm.script?.find((k) => k !== 'published' && (DATE_KEYS as readonly string[]).includes(k));
@@ -903,7 +903,8 @@ function draftOf(
   data: Record<string, FrontValue>,
   unreadable: string[],
   script?: string[],
-  buildRender?: string
+  buildRender?: string,
+  buildUnread?: boolean
 ): { draft: boolean; reason?: string } {
   const d = data.draft;
   const p = data.published;
@@ -919,6 +920,7 @@ function draftOf(
     return { draft: true, reason: `its published “${p.trim().slice(0, 40)}” is not a date, such as 2024-03-01` };
   if (p !== undefined && typeof p !== 'boolean' && !day(p)) return { draft: true, reason: 'its published setting is not true or false' };
   // Hugo's `build: { render: never }` keeps the page out of the site; hiding it from lists alone (`list: never`) does not.
+  if (buildUnread) return { draft: true, reason: 'its build setting could not be read' };
   if (buildRender === 'never') return { draft: true, reason: 'its build setting says Hugo never renders it (render: never)' };
   if (d === true) return { draft: true };
   if (p === false) return { draft: true };

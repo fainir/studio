@@ -10,7 +10,7 @@
  * (nested settings, anchors) is passed over; a value the import needs that it cannot read is reported.
  */
 
-import { JSON_SCHEMA, load as loadYaml } from 'js-yaml';
+import { YAML11_SCHEMA, load as loadYaml } from 'js-yaml';
 import { parse as parseToml } from 'smol-toml';
 import { acorn } from '../lazy-packages';
 
@@ -29,6 +29,8 @@ export interface Frontmatter {
   skipped?: string[];
   /** Hugo's build options (`build` or `_build`) when the settings give a `render` value: `never`, `always` or `link`. */
   buildRender?: string;
+  /** A build option's render is spoken of, but the settings can't be read whole to tell what it says. */
+  buildUnread?: true;
   body: string;
 }
 
@@ -697,13 +699,18 @@ function buildRenderOf(settings: unknown): string | undefined {
   return ['never', 'always', 'link'].includes(word) ? word : undefined;
 }
 
-/** `buildRenderOf` the YAML or TOML text of a post's settings; nothing when the text can't be parsed. */
-function buildRenderIn(lines: string[], toml: boolean): string | undefined {
+/**
+ * `buildRenderOf` the YAML or TOML text of a post's settings, with YAML's anchors and merges read as Hugo reads them.
+ * `unread` when the text can't be parsed whole yet speaks of a build option's render: it can't be told whether the page
+ * is rendered, so the post is never taken for published.
+ */
+function buildRenderIn(lines: string[], toml: boolean): { render?: string; unread?: true } {
+  const text = lines.join('\n');
   try {
-    const text = lines.join('\n');
-    return buildRenderOf(toml ? parseToml(text) : loadYaml(text, { schema: JSON_SCHEMA }));
+    const render = buildRenderOf(toml ? parseToml(text) : loadYaml(text, { schema: YAML11_SCHEMA }));
+    return render ? { render } : {};
   } catch {
-    return undefined;
+    return /\b_?build\b/i.test(text) && /\brender\b/i.test(text) ? { unread: true } : {};
   }
 }
 
@@ -738,11 +745,16 @@ export function readFrontmatter(text: string): Frontmatter {
   if (named || (mark === '---' && /^\s*\{[\s\S]*\}\s*$/.test(settings))) return readJson(settings, lines.slice(end + 1).join('\n'), !named);
   const read = mark === '---' ? readYaml : readToml;
   const got = read(lines.slice(0, end), 2);
-  const buildRender = buildRenderIn(lines.slice(0, end), mark !== '---');
+  const { render: buildRender, unread: buildUnread } = buildRenderIn(lines.slice(0, end), mark !== '---');
   // Read for what it says, so it is neither passed over nor left unread.
   if (buildRender) {
     got.unreadable = got.unreadable.filter((k) => k !== 'build' && k !== '_build');
     got.skipped = got.skipped?.filter((k) => k !== 'build' && k !== '_build');
   }
-  return { ...got, ...(buildRender ? { buildRender } : {}), body: lines.slice(end + 1).join('\n') };
+  return {
+    ...got,
+    ...(buildRender ? { buildRender } : {}),
+    ...(buildUnread ? { buildUnread } : {}),
+    body: lines.slice(end + 1).join('\n')
+  };
 }
