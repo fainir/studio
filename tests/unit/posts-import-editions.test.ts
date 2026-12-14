@@ -153,6 +153,11 @@ describe('a Polylang export’s posts in their own languages (#6313)', () => {
     const archived = (from: string) => (after.site.redirects ?? []).find((r) => r.from === from);
     expect(archived('/category/qisas/')).toMatchObject({ to: '/ar/blog/category/qisas/', archiveOf: 'posts-ar' });
     expect(archived('/category/stories/')).toMatchObject({ to: '/blog/category/stories/', archiveOf: 'posts' });
+    // The review says so too.
+    expect(plan.archiveRedirects.find((r) => r.from === '/category/qisas/')).toMatchObject({
+      to: '/ar/blog/category/qisas/',
+      archiveOf: 'posts-ar'
+    });
     // The review shows where each language's posts go.
     const preview = postImportPreview('r', plan);
     expect(preview.editions).toEqual({
@@ -178,7 +183,11 @@ describe('a Polylang export’s posts in their own languages (#6313)', () => {
     const again = planPostImport(after, await read(exportOf(ITEMS), after), '2026-11-24');
     expect(again.problems).toEqual([]);
     // Every post is here already: no collection is offered, and each is where it is.
-    expect(again.editions).toBeUndefined();
+    expect(postImportPreview('r', again).editions).toBeUndefined();
+    expect(again.editions!.editions.map((e) => [e.id, e.create, e.posts])).toEqual([
+      ['posts-fr', false, 0],
+      ['posts-ar', false, 0]
+    ]);
     expect(again.posts.map((p) => [p.title, p.collectionId, !!p.existing])).toEqual([
       ['Harbour voices', undefined, true],
       ['Voix du port', 'posts-fr', true],
@@ -193,14 +202,46 @@ describe('a Polylang export’s posts in their own languages (#6313)', () => {
     const updated = commit(after, again, 'update');
     expect(titles(updated)).toEqual(titles(after));
     expect(translationGroup(entry(updated, 'Voix du port'))).toBe(translationGroup(entry(after, 'Voix du port')));
-    // A translation the site adds later joins the story's versions in its language's collection.
-    const more = [...ITEMS, item('post', 24, 'Harbour voices, part two', '/2026/11/part-two/', 'en'), item('post', 25, 'Suite', '/fr/2026/11/suite/', 'fr')];
+    // The site's next export adds a story in two languages, and files the French oral history under a new category.
+    const more = [
+      ...ITEMS.filter((x) => !x.includes('<wp:post_id>21<')),
+      item('post', 21, 'Voix du port', '/fr/2026/11/voix-du-port/', 'fr', 'pll_story', 'memoire'),
+      item('post', 24, 'Harbour voices, part two', '/2026/11/part-two/', 'en', 'pll_two'),
+      item('post', 25, 'Suite', '/fr/2026/11/suite/', 'fr', 'pll_two')
+    ];
     const next = planPostImport(updated, await read(exportOf(more), updated), '2026-11-24');
     expect(next.problems).toEqual([]);
-    expect(next.editions).toMatchObject({ editions: [{ id: 'posts-fr', create: false, posts: 1 }] });
-    const last = commit(updated, next);
+    expect(next.editions!.editions.map((e) => [e.id, e.create, e.posts])).toEqual([
+      ['posts-fr', false, 1],
+      ['posts-ar', false, 0]
+    ]);
+    const last = commit(updated, next, 'update');
+    expect(validateState(last).filter((d) => d.severity === 'error')).toEqual([]);
     expect(titles(last)['posts-fr']).toEqual(['Voix du port', 'Suite']);
     expect(Object.keys(last.collections).sort()).toEqual(['posts', 'posts-ar', 'posts-fr']);
+    expect(translationGroup(entry(last, 'Suite'))).toBeTruthy();
+    expect(translationGroup(entry(last, 'Suite'))).toBe(translationGroup(entry(last, 'Harbour voices, part two')));
+    // The French collection has the new category its post already here is filed under once it is updated.
+    const terms = last.collections['posts-fr'].settings.taxonomies.categories.terms;
+    const memoire = Object.keys(terms).find((id) => terms[id].label === 'memoire');
+    expect(memoire).toBeTruthy();
+    expect(entry(last, 'Voix du port').terms.categories).toContain(memoire);
+  });
+
+  it('links a new post to its version an earlier import brought', async () => {
+    const s = createStarterState('business', 'Harbour', false);
+    const first = [item('post', 30, 'Journal de pêche', '/fr/2026/11/journal/', 'fr', 'pll_log')];
+    const before = commit(s, planPostImport(s, await read(exportOf(first), s), '2026-11-24', { settings: ['language'] }));
+    expect(titles(before)).toEqual({ posts: [], 'posts-fr': ['Journal de pêche'] });
+    // The English version comes later, in the collection's own language: it joins the French one.
+    const next = [...first, item('post', 31, 'Fishing log', '/2026/11/log/', 'en', 'pll_log')];
+    const plan = planPostImport(before, await read(exportOf(next), before), '2026-11-24');
+    expect(plan.problems).toEqual([]);
+    const log = plan.posts.find((p) => p.title === 'Fishing log')!;
+    expect(plan.editions!.links).toEqual([{ collectionId: 'posts', entryId: log.entryId, to: entry(before, 'Journal de pêche').id }]);
+    const after = commit(before, plan);
+    expect(translationGroup(entry(after, 'Fishing log'))).toBeTruthy();
+    expect(translationGroup(entry(after, 'Fishing log'))).toBe(translationGroup(entry(after, 'Journal de pêche')));
   });
 
   it('puts a language’s posts in the version of the collection already in that language', async () => {

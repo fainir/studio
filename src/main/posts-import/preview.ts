@@ -379,18 +379,19 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
           }
         }
       : {}),
-    ...(plan.editions
+    // Only those the new posts go to are offered: one holding posts already here alone is no choice.
+    ...(plan.editions?.editions.some((e) => e.posts > 0)
       ? {
           editions: {
-            collections: plan.editions.editions.map((e) => ({
+            collections: plan.editions!.editions.filter((e) => e.posts > 0).map((e) => ({
               name: e.name,
               route: e.route,
               language: e.language,
               create: e.create,
               posts: e.posts
             })),
-            chosen: plan.editions.chosen,
-            sets: plan.editions.sets
+            chosen: plan.editions!.chosen,
+            sets: plan.editions!.sets
           }
         }
       : {}),

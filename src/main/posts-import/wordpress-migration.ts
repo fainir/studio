@@ -128,7 +128,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
     return lost();
   };
 
-  const postTarget = (p: PlannedPost): MigrationItemTarget => ({ kind: 'entry', collectionId, entryId: p.entryId });
+  // A post in its language's collection (#6313) is that one's.
+  const postTarget = (p: PlannedPost): MigrationItemTarget => ({ kind: 'entry', collectionId: p.collectionId ?? collectionId, entryId: p.entryId });
   const pageTarget = (p: PlannedPage): MigrationItemTarget => ({ kind: 'page', pageId: p.pageId });
   const postPending = (at: string) => !!plan.postAddresses[lower(at)]?.pending;
 
@@ -180,16 +181,17 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   const archived = new Map(plan.archiveRedirects.map((r) => [lower(r.from), r]));
   for (const a of plan.archiveSeen ?? []) {
     if (a.unverified) continue;
+    // A language's collection's archive (#6313), when the import sends the address there.
+    const r = a.route === null ? undefined : archived.get(lower(a.route));
     const target = {
       kind: 'collection' as const,
-      collectionId,
+      collectionId: (a.status === 'redirect' && r?.archiveOf) || collectionId,
       ...(a.taxonomy && a.termId ? { taxonomy: a.taxonomy, termId: a.termId } : {}),
       ...(a.authorId ? { authorId: a.authorId } : {})
     };
     const { kind } = a;
     if (a.status === 'unmapped') url({ kind, from: a.address, status: 'unmapped', target, ...(a.reason ? { reason: a.reason } : {}) });
     else if (a.status === 'redirect') {
-      const r = a.route === null ? undefined : archived.get(lower(a.route));
       // One the import's choice leaves out is no redirect it makes.
       if (r) url({ kind, from: a.address, status: 'redirect', target, to: r.to, ...(r.pending ? { pending: true } : {}) });
     } else

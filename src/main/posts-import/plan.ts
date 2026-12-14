@@ -186,7 +186,7 @@ import {
   translationGroup
 } from '@shared/languages';
 import { planTranslations, type PlannedTranslations } from './plan-translations';
-import { editionRouteFree, planEditionLinks, planEditions, writtenIn, type PlannedEditions } from './plan-editions';
+import { editionRouteFree, planEditionLinks, planEditions, writtenIn, type PlannedEdition, type PlannedEditions } from './plan-editions';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import { languageName } from '@shared/translation-copy';
 import { keptLinkNotes, settleNotes, type DraftLinkNotes } from '@shared/kept-page-notes';
@@ -676,9 +676,10 @@ export interface PostImportPlan {
    * The old site's category, tag and author archive addresses (`/category/<slug>/`, `/tag/<slug>/`, `/author/<slug>/`, and
    * any other the posts link to), kept working by sending visitors to the new archive (an author's to their profile's
    * archive in the collection, #4339, or its index while it has no author archives): `pending` while no published post
-   * is filed under it, or credits the author, so its archive is not there yet.
+   * is filed under it, or credits the author, so its archive is not there yet. `archiveOf`: the collection whose archive
+   * it is, when it isn't the one imported into: a language's (#6313), whose posts alone bring it.
    */
-  archiveRedirects: Array<{ from: string; to: string; pending?: true }>;
+  archiveRedirects: Array<{ from: string; to: string; pending?: true; archiveOf?: string }>;
   /** The old site's category and tag archive addresses that can't keep working, each with the archive it would have gone to and why. */
   archiveRedirectsLost: Array<{ from: string; to: string; reason: string }>;
   /**
@@ -707,7 +708,7 @@ export interface PostImportPlan {
    * archive: lost, or the archive's own address already (#5961). planOperations sets aside those another folder would
    * change. `keys` are the posts and pages that bring each.
    */
-  archiveAsides?: Array<{ from: string; to: string; keys: string[] }>;
+  archiveAsides?: Array<{ from: string; to: string; keys: string[]; archiveOf?: string }>;
   /** A site in a folder imported before any Public URL says which folder the website is published in. */
   unplaced?: true;
   /**
@@ -1464,7 +1465,7 @@ export function selectPlan(
     if (!numbered) keptFirst.add(lower(r.from));
     const life = lifeOf(source?.life);
     const pending = life ? !archiveLive(life, isUpdated) : existing === 'update' ? !!source?.updatePending : !!r.pending;
-    return [{ from: r.from, to: r.to, ...(pending ? { pending: true as const } : {}) }];
+    return [{ from: r.from, to: r.to, ...(pending ? { pending: true as const } : {}), ...(r.archiveOf ? { archiveOf: r.archiveOf } : {}) }];
   });
   const archiveRedirectsLost = plan.archiveRedirectsLost.filter((r) => (plan.archiveLostSources[r.from] ?? []).some(bringing));
   const archiveAsides = plan.archiveAsides?.filter((r) => r.keys.some(bringing));
@@ -1748,7 +1749,7 @@ export function planPostImport(
           (r) => editionRouteFree(state, r, owners, route, folders)
         )
       : undefined;
-  const editionsChosen = !!offeredEditions && opts.editions !== false;
+  const editionsChosen = opts.editions !== false;
   /** The collection each post goes to, when it isn't this one: its language's (#6313), or the one a post already here is in. */
   const placeOf = new Map<string, { id: string; route: string }>();
   for (const p of source.posts) {
@@ -1760,14 +1761,14 @@ export function planPostImport(
         placeOf.set(p.key, { id: found.collection.settings.id, route: at });
       continue;
     }
-    const i = editionsChosen ? offeredEditions!.of.get(p.key) : undefined;
+    const i = editionsChosen ? offeredEditions?.of.get(p.key) : undefined;
     if (i !== undefined) placeOf.set(p.key, offeredEditions!.editions[i]);
   }
   /** The address a post's entry's address starts with. */
   const routeOf = (key: string) => placeOf.get(key)?.route ?? route;
   // A collection the import makes for a language holds its address as this one does, so no page or old address takes it.
   const placed = new Set(placeOf.values());
-  const newEditions = editionsChosen ? offeredEditions!.editions.filter((e) => e.create && placed.has(e)) : [];
+  const newEditions = (offeredEditions?.editions ?? []).filter((e) => e.create && placed.has(e));
   for (const e of newEditions)
     taken.set(lower(e.route), { kind: 'collection', route: e.route, collectionId: e.id, label: `the ${e.name} collection` });
   /** Whether `at` is in the archive folders of a collection the import makes for a language. */
@@ -4220,26 +4221,45 @@ export function planPostImport(
   // Each language's collection, and the links that make each of the plugin's sets of posts translations of each other
   // once every post has its entry (#6313), checked against the language the collection imported into is in once the
   // pages are in too: one that a language section the import makes puts in another language can't have them.
+  // A version already here that holds posts of an earlier import alone is among them, for the terms and fields updating
+  // those posts brings.
+  const held: PlannedEdition[] = [];
+  for (const at of placeOf.values()) {
+    if (offeredEditions?.editions.some((e) => e.id === at.id) || held.some((e) => e.id === at.id)) continue;
+    const c = state.collections[at.id];
+    held.push({
+      id: at.id,
+      name: c.settings.name,
+      route: at.route,
+      language: languageOfCollection(at.id),
+      create: false,
+      posts: 0,
+      own: {
+        taxonomies: structuredClone(c.settings.taxonomies ?? {}),
+        fields: structuredClone(c.settings.fields ?? {}) as Record<string, unknown>
+      }
+    });
+  }
   let editions: PlannedEditions | undefined;
-  if (offeredEditions) {
+  if (offeredEditions || held.length) {
     const linked = editionsChosen
       ? planEditionLinks(state, source.posts, posts, collectionId, languageOfCollection)
       : { links: [], sets: 0 };
     editions = {
-      editions: offeredEditions.editions,
+      editions: [...(offeredEditions?.editions ?? []), ...held],
       chosen: editionsChosen,
-      language: offeredEditions.language,
+      language: languageOfCollection(collectionId),
       taxonomies: structuredClone(taxonomies),
       ...linked
     };
-    const after = translations?.collection;
+  }
+  if (offeredEditions?.editions.some((e) => placed.has(e)) && translations) {
+    const after = translations.collection;
     const own = writtenIn(offeredEditions.language);
     const moved = (language: string) =>
       `Each language’s posts can’t have a collection of its own: ${name} would be in ${languageName(language)} once the pages are imported, the language of the section its address is under. Keep every post in ${name} instead.`;
-    if (editionsChosen && offeredEditions.editions.some((e) => placed.has(e)) && after) {
-      if (writtenIn(after.skip) !== own) problems.push(moved(after.skip));
-      else if (writtenIn(after.update) !== own) updateProblems.push(moved(after.update));
-    }
+    if (writtenIn(after.skip) !== own) problems.push(moved(after.skip));
+    else if (writtenIn(after.update) !== own) updateProblems.push(moved(after.update));
   }
   // The menus' links, to the posts, pages and terms as the import makes them (#3706). A menu's link to a term never adds one.
   let earlier: Record<string, string> | undefined;
@@ -4277,6 +4297,18 @@ export function planPostImport(
         }
       })
     : [];
+  // An old archive address only posts of one language's collection bring goes to that collection's archive (#6313):
+  // the collection imported into has none of its posts.
+  const homeOfPost = new Map(posts.map((p) => [p.key, p.collectionId ?? collectionId]));
+  const routeOfCollection = new Map([...placeOf.values()].map((at) => [at.id, at.route]));
+  const archiveHome = (to: string, keys: readonly string[] = []) => {
+    const homes = new Set(keys.flatMap((k) => (homeOfPost.has(k) ? [homeOfPost.get(k)!] : [])));
+    const [only] = homes;
+    const at = homes.size === 1 ? routeOfCollection.get(only) : undefined;
+    return at && lower(to).startsWith(lower(route)) ? { to: `${at}${to.slice(route.length)}`, archiveOf: only } : {};
+  };
+  for (const r of archiveRedirects) Object.assign(r, archiveHome(r.to, archiveSources[lower(r.from)]?.keys));
+  for (const r of archiveAsides) Object.assign(r, archiveHome(r.to, r.keys));
   const plan: PostImportPlan = {
     ...(front
       ? {
@@ -6899,7 +6931,7 @@ export function planOperations(
   // language, with this one's fields and its groupings holding the terms its posts are filed under; one already here
   // takes the terms and fields its posts bring that it hasn't.
   const allFields = { ...(plan.customFields?.existing ?? {}), ...('fields' in fields ? fields.fields : {}) };
-  for (const e of plan.editions?.chosen ? plan.editions.editions : []) {
+  for (const e of plan.editions?.editions ?? []) {
     const filed = plan.posts.filter((p) => p.collectionId === e.id);
     if (!filed.length) continue;
     const used = new Map<string, Set<string>>();
@@ -7124,7 +7156,7 @@ export function planOperations(
   }
   // The posts a translation plugin made versions of each other, each in its language's collection (#6313), linked once
   // every one is made: the review checked the sets against the posts here.
-  for (const l of plan.editions?.chosen ? plan.editions.links : [])
+  for (const l of plan.editions?.links ?? [])
     ops.push({ type: 'entry.update', collectionId: l.collectionId, entryId: l.entryId, linkTranslationTo: l.to } as EditOperation);
   // The pages' text once every entry it may link to exists, a new page's galleries between its text sections (#2230),
   // whose names count only them.
@@ -7266,27 +7298,13 @@ export function planOperations(
   for (const p of pagesHere)
     if (p.redirectFrom)
       ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId, ...oldUrl(p.redirectFrom, p.oldPath) } as EditOperation);
-  // An old archive address only posts of one language's collection bring (#6313) goes to that collection's archive: this
-  // one has none of its posts. Any other is this collection's.
-  const collectionOfPost = new Map(plan.posts.map((p) => [p.key, p.collectionId ?? c.id]));
-  const editionRoutes = new Map((plan.editions?.chosen ? plan.editions.editions : []).map((e) => [e.id, e.route]));
-  const archiveOf = (to: string, keys: readonly string[] = []): { to: string; archiveOf: string } => {
-    const homes = new Set(keys.flatMap((k) => (collectionOfPost.has(k) ? [collectionOfPost.get(k)!] : [])));
-    const [only] = homes;
-    const at = homes.size === 1 ? editionRoutes.get(only) : undefined;
-    return at && lower(to).startsWith(lower(c.route)) ? { to: `${at}${to.slice(c.route.length)}`, archiveOf: only } : { to, archiveOf: c.id };
-  };
-  // Each the collection's own, so it follows the collection's moves, even before its archive is there.
+  // Each the collection's own, so it follows the collection's moves, even before its archive is there: a language's
+  // (#6313) when its posts alone bring it.
   for (const r of plan.archiveRedirects)
-    ops.push({
-      type: 'redirect.add',
-      from: r.from,
-      ...archiveOf(r.to, plan.archiveSources[lower(r.from)]?.keys),
-      ...oldUrl(r.from)
-    } as EditOperation);
+    ops.push({ type: 'redirect.add', from: r.from, to: r.to, archiveOf: r.archiveOf ?? c.id, ...oldUrl(r.from) } as EditOperation);
   for (const p of [...pages, ...pagesHere]) if (p.lostAddress) aside(p.oldPath, { pageId: p.pageId });
   for (const p of plan.posts) if (p.lostAddress || (!p.existing && !p.redirectFrom)) aside(p.oldPath, { entryId: p.entryId });
-  for (const r of plan.archiveAsides ?? []) aside(r.from, archiveOf(r.to, r.keys));
+  for (const r of plan.archiveAsides ?? []) aside(r.from, { to: r.to, archiveOf: r.archiveOf ?? c.id });
   if (plan.feedRedirect?.lost) aside(plan.feedRedirect.from, { to: RSS_HREF });
   ops.push(...asides);
   // The old site's feed, to the website's: left out of the website until it has its feed (see resolveRedirects).

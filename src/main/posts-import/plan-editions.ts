@@ -47,9 +47,16 @@ export interface PlannedEdition {
 
 /** What the review offers of the posts' languages, and what Import makes of it. */
 export interface PlannedEditions {
-  /** Each language's collection, in the order its first post is met. */
+  /**
+   * Each language's collection the new posts can go to, in the order its first post is met; then each version of the
+   * collection already here that holds posts of an earlier import alone (`posts` 0), which updating them may bring
+   * terms and fields to.
+   */
   editions: PlannedEdition[];
-  /** Whether the posts go to them: the author may keep every post in the collection imported into. */
+  /**
+   * Whether the new posts go to them, and each set of posts is linked as translations: the author may keep every new
+   * post in the collection imported into.
+   */
   chosen: boolean;
   /** The language the collection imported into is in, as the editions were worked out against. */
   language: string;
