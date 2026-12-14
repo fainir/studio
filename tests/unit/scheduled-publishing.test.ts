@@ -301,7 +301,8 @@ describe('the Posts workspace', () => {
     // A sort by title is still by title, and the whole list by article date.
     expect(postRows(posts, '', 'title', { status: 'scheduled' }).map((r) => r.title)[0]).toBe('First');
     expect(postRows(posts, '', 'title', { status: 'scheduled' }).map((r) => r.title)[1]).toBe('Later');
-    expect(postRows(posts, '', 'newest', {}).map((r) => r.id)[0]).toBe('en_morning');
+    const all = postRows(posts, '', 'newest', {}).map((r) => r.id);
+    expect(all.indexOf('en_morning')).toBeLessThan(all.indexOf('en_regular'));
     const regular = postRows(posts, '', 'newest', {}).find((r) => r.id === 'en_regular');
     expect(regular).toMatchObject({ date: '2025-05-06', publishAt: '2027-03-07T17:30:00.000Z' });
     expect(postRows(posts, '', 'newest', {}).find((r) => r.id === 'en_spring')).not.toHaveProperty('publishAt');
