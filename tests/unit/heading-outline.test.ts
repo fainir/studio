@@ -3,7 +3,7 @@
  * chosen, and Project health's review of them (one page title, no missing title, no skipped level).
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import type { ComponentDefinition, GraphNode, InstanceNode, ProjectState, TextNode } from '@shared/types';
+import type { ComponentDefinition, GraphNode, InstanceNode, OutlineElement, OutlineNode, ProjectState, TextNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme, listThemes, registerPacks, type ThemePack } from '@catalogue/index';
 import { P } from '@catalogue/dsl';
@@ -2532,14 +2532,14 @@ describe('another first-party theme’s sections in the heading outline (#6331)'
   });
 
   /** Broadsheet's Split hero with `add` appended to its outline's root, and a rich-text `note` field its code takes as `codeForm`. */
-  const extended = (add: Record<string, unknown>, codeForm?: 'blocks') =>
+  const extended = (add: OutlineNode, codeForm?: 'blocks') =>
     broadsheet('committed', (d) => {
-      const root = d.outline!.root as { children?: unknown[] };
+      const root = d.outline!.root as OutlineElement;
       return {
         ...d,
         properties: { ...d.properties, note: { type: 'richtext', label: 'Note', default: [], ...(codeForm ? { codeForm } : {}) } },
-        outline: { ...d.outline!, root: { ...root, children: [...(root.children ?? []), add] } }
-      } as ComponentDefinition;
+        outline: { ...d.outline!, root: { ...root, children: [...root.children, add] } }
+      };
     });
 
   it('says a level its release’s outline reads in a condition decides more than the level, where nothing shows it now', async () => {
@@ -2556,7 +2556,7 @@ describe('another first-party theme’s sections in the heading outline (#6331)'
       { type: 'p', spans: [{ text: 'Open late.' }] },
       { type: 'h3', spans: [{ text: 'Fridays' }] }
     ];
-    const rich = { kind: 'rich', id: 'md-note', text: { $prop: 'note' } };
+    const rich: OutlineNode = { kind: 'rich', id: 'md-note', text: { $prop: 'note' } };
     for (const [codeForm, expected] of [
       [undefined, []],
       ['blocks', [[3, 'Fridays']]]
