@@ -1568,7 +1568,8 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
 function hasLayout(panels: string | undefined, elementor: string | undefined): boolean {
   const p = panels?.trim() ?? '';
   const e = elementor?.trim() ?? '';
-  return /"widgets"\s*:\s*\[\s*\{|s:7:"widgets";a:[1-9]/.test(p) || /^\[\s*\{/.test(e);
+  // Its widgets are a list, or an object keyed by their numbers, in JSON; or a serialized array with something in it.
+  return /"widgets"\s*:\s*(?:\[\s*\{|\{\s*"[^"]{1,40}"\s*:\s*\{)|s:7:"widgets";a:[1-9]/.test(p) || /^\[\s*\{/.test(e);
 }
 
 /**

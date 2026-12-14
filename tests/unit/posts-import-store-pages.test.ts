@@ -197,6 +197,12 @@ describe('the pages of a WooCommerce shop in a WordPress export (#6177)', () => 
       `<wp:post_id>40</wp:post_id><wp:postmeta><wp:meta_key>${cdata('panels_data')}</wp:meta_key><wp:meta_value>${cdata(JSON.stringify({ widgets: [{ panels_info: { class: 'Some_Plugin_Widget', grid: 0, cell: 0 } }], grids: [{ cells: 1 }], grid_cells: [{ grid: 0, weight: 1 }] }))}</wp:meta_value></wp:postmeta>`
     );
     expect(byTitle(await source(fresh(), readWxr(unsupported, 'export.xml')), 'Shop').store).toBeUndefined();
+    // Page Builder may keep its widgets as an object keyed by their numbers.
+    const keyed = shopExport().replace(
+      `<wp:post_id>40</wp:post_id>`,
+      `<wp:post_id>40</wp:post_id><wp:postmeta><wp:meta_key>${cdata('panels_data')}</wp:meta_key><wp:meta_value>${cdata(JSON.stringify({ widgets: { 2: { panels_info: { class: 'Some_Plugin_Widget', grid: 0, cell: 0 } } }, grids: [{ cells: 1 }], grid_cells: [{ grid: 0, weight: 1 }] }))}</wp:meta_value></wp:postmeta>`
+    );
+    expect(byTitle(await source(fresh(), readWxr(keyed, 'export.xml')), 'Shop').store).toBeUndefined();
     const lone = shopExport().replace(
       `${cdata('')}</content:encoded><wp:post_id>40</wp:post_id>`,
       `${cdata('<!-- wp:woocommerce/product-collection {"queryId":0} /-->')}</content:encoded><wp:post_id>40</wp:post_id>`
