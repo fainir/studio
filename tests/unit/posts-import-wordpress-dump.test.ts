@@ -1909,7 +1909,9 @@ describe('Elementor content hidden on every device, from a compressed database d
               id: 'b1',
               elType: 'container',
               settings: {},
-              elements: [{ id: 'b2', elType: 'widget', widgetType: 'heading', settings: { title: 'May offer' }, elements: [] }]
+              elements: [
+                { id: 'b2', elType: 'widget', widgetType: 'heading', settings: { title: 'Layout-only May heading' }, elements: [] }
+              ]
             },
             {
               id: 'b3',
@@ -1933,7 +1935,9 @@ describe('Elementor content hidden on every device, from a compressed database d
     writeFileSync(join(dir, 'site.sql.gz'), gzipSync(dumpOf(SITES[0], 'wp_', undefined, [offers])));
     const source = await readSite(join(dir, 'site.sql.gz'), pages, undefined, knownPosts(state), true, ['post']);
     const page = source.pages!.find((p) => p.title === 'Offers')!;
-    expect(JSON.stringify(page.body) + JSON.stringify(page.widgets ?? [])).toContain('May offer');
+    const shown = JSON.stringify([page.body, page.widgets ?? []]);
+    expect(shown).toContain('Layout-only May heading');
+    expect(shown).not.toContain('May offer.');
     expect(JSON.stringify(page)).not.toMatch(/SUNNY21|Winter/);
     expect(page.notes).toContain('Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.');
   });

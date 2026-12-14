@@ -13,7 +13,7 @@ import { validateOperation, type EditOperation } from '@shared/ops';
 import { validateState } from '@pipeline/validate';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
-import { elementorParts, elementorWidget } from '../../src/main/posts-import/elementor';
+import { elementorDevices, elementorParts, elementorWidget } from '../../src/main/posts-import/elementor';
 import type { SoWidget } from '../../src/main/posts-import/siteorigin';
 import type { ParsedSource } from '../../src/main/posts-import/source';
 
@@ -891,6 +891,30 @@ describe('Elementor content hidden on every device (#6166)', () => {
   const SOME_SIZES =
     'Some of its Elementor layout was shown only on some screen sizes, and is brought for every size: check which of it to keep before publishing.';
   const HIDDEN = { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet', hide_mobile: 'hidden-mobile' };
+  const count = (notes: string[], note: string) => notes.filter((n) => n === note).length;
+  const texts = (parts: ReturnType<typeof elementorParts>) =>
+    Array.isArray(parts)
+      ? parts.flatMap((p) => ('widgets' in p ? p.widgets.map((w) => (w.kind === 'text' ? w.html : w.kind)) : []))
+      : parts;
+  const flags = (parts: ReturnType<typeof elementorParts>) =>
+    Array.isArray(parts) && 'widgets' in parts[0] ? { hidden: !!parts[0].hidden, someDevices: !!parts[0].someDevices } : null;
+  const layout = (...elements: unknown[]) => elementorParts('builder', JSON.stringify(elements));
+  /** A kit as Elementor saves it: its template type, and its settings in PHP's serialized form. */
+  const kit = (postId: number, sizes?: string[]) =>
+    entry(
+      'elementor_library',
+      postId,
+      'Default Kit',
+      `default-kit-${postId}`,
+      '',
+      meta('_elementor_template_type', 'kit') +
+        meta(
+          '_elementor_page_settings',
+          sizes
+            ? `a:1:{s:18:"active_breakpoints";a:${sizes.length}:{${sizes.map((x, i) => `i:${i};s:${`viewport_${x}`.length}:"viewport_${x}";`).join('')}}}`
+            : 'a:0:{}'
+        )
+    );
   const offers = () => [
     container({}, widget('heading', { title: 'May offer' }), widget('text-editor', { editor: '<p>65% off in May.</p>' })),
     container(
@@ -910,83 +934,194 @@ describe('Elementor content hidden on every device (#6166)', () => {
     const source = await read(wxr([entry('post', 1, 'Offers', 'offers', COPY, elementor(offers()))]), s);
     const post = source.posts[0];
     expect(text(post.body)).toEqual(['h2:May offer', 'p:65% off in May.', 'p:Book soon.']);
-    expect(JSON.stringify(post.body)).not.toMatch(/Winter|SUNNY21|free nights/);
-    expect(post.notes.filter((n) => /Elementor/.test(n))).toEqual([LEFT_OUT]);
+    expect(JSON.stringify(post.body)).not.toMatch(/Winter 2023|SUNNY21|free nights/);
+    expect([count(post.notes, LEFT_OUT), count(post.notes, SOME_SIZES)]).toEqual([1, 0]);
   });
 
-  it('leaves out what is hidden on some sizes by the element it is in and on the rest by its own settings', () => {
-    const parts = elementorParts(
-      'builder',
-      JSON.stringify([
-        container(
-          { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet' },
-          widget('text-editor', { editor: '<p>Retired.</p>', hide_mobile: 'hidden-mobile' })
-        ),
-        container({}, widget('text-editor', { editor: '<p>Shown.</p>' }))
-      ])
+  it('leaves out what the elements it is in hide on some sizes and it hides on the rest, however deep', () => {
+    const parts = layout(
+      section(
+        { hide_desktop: 'hidden-desktop' },
+        column({
+          ...widget('nested-tabs', { hide_tablet: 'hidden-tablet' }),
+          elements: [widget('text-editor', { editor: '<p>Retired.</p>', hide_mobile: 'hidden-mobile' })]
+        })
+      ),
+      container({}, widget('text-editor', { editor: '<p>Shown.</p>' }))
     );
-    expect(parts).toEqual([{ widgets: [{ kind: 'text', title: '', html: '<p>Shown.</p>', autop: true }], hidden: true }]);
-    // A switch saved off, or with a value that isn't Elementor's, hides nothing.
-    expect(
-      elementorParts(
-        'builder',
-        JSON.stringify([
-          container({ hide_desktop: '', hide_tablet: 'hidden-tablet', hide_mobile: 'yes' }, widget('heading', { title: 'Kept' }))
-        ])
-      )
-    ).toMatchObject([{ widgets: [{ kind: 'text' }], someDevices: true }]);
+    // The tabs themselves, shown on phones, are named as a widget the import can't bring.
+    expect(texts(parts)).toEqual(['unsupported', '<p>Shown.</p>']);
+    expect(flags(parts)).toEqual({ hidden: true, someDevices: false });
   });
 
-  it('keeps for a size a site turned on what is hidden on desktop, tablet and mobile alone', () => {
-    const parts = elementorParts(
-      'builder',
-      JSON.stringify([
+  it('hides nothing by a switch saved off, or with a value Elementor never saves for it', () => {
+    for (const settings of [{ hide_desktop: '' }, { hide_mobile: 'yes' }, { hide_tablet: 'hidden-mobile' }, { hide_desktop: true }]) {
+      const parts = layout(container({ ...HIDDEN, ...settings }, widget('heading', { title: 'Kept' })));
+      expect(texts(parts)).toEqual(['<h2>Kept</h2>']);
+      expect(flags(parts)).toEqual({ hidden: false, someDevices: true });
+    }
+    const shown = layout(container({ hide_desktop: '', hide_mobile: 'yes' }, widget('heading', { title: 'Kept' })));
+    expect(flags(shown)).toEqual({ hidden: false, someDevices: false });
+  });
+
+  it('says both when it leaves out one element and brings another shown on some sizes, never for a widget it can’t bring', () => {
+    const parts = layout(
+      container({}, widget('text-editor', { editor: '<p>Mobile only.</p>', hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet' })),
+      container(HIDDEN, widget('heading', { title: 'Gone' }))
+    );
+    expect(flags(parts)).toEqual({ hidden: true, someDevices: true });
+    const unbrought = layout(
+      container({ hide_mobile: 'hidden-mobile' }, widget('form', {})),
+      container({}, widget('heading', { title: 'Hi' }))
+    );
+    expect(texts(unbrought)).toEqual(['unsupported', '<h2>Hi</h2>']);
+    expect(flags(unbrought)).toEqual({ hidden: false, someDevices: false });
+  });
+
+  it('without a kit, keeps for a size the layout uses what is hidden on desktop, tablet and mobile alone', () => {
+    const pretty = JSON.stringify(
+      [
         container(HIDDEN, widget('heading', { title: 'On laptops' })),
-        container({ hide_laptop: '' }, widget('heading', { title: 'Everywhere' }))
-      ])
+        container({}, container({ hide_laptop: '', hide_widescreen: '' }, widget('heading', { title: 'Everywhere' }))),
+        container({ ...HIDDEN, hide_laptop: 'hidden-laptop' }, widget('heading', { title: 'On wide screens' })),
+        container({ ...HIDDEN, hide_laptop: 'hidden-laptop', hide_widescreen: 'hidden-widescreen' }, widget('heading', { title: 'Gone' }))
+      ],
+      null,
+      2
     );
-    expect(parts).toMatchObject([{ widgets: [{ kind: 'text' }, { kind: 'text' }], someDevices: true }]);
-    expect(parts).not.toMatchObject([{ hidden: true }]);
-    expect(
-      elementorParts(
-        'builder',
-        JSON.stringify([container({ ...HIDDEN, hide_laptop: 'hidden-laptop' }, widget('heading', { title: 'Gone' }))])
-      )
-    ).toEqual([{ widgets: [], hidden: true }]);
+    const parts = elementorParts('builder', pretty);
+    expect(texts(parts)).toEqual(['<h2>On laptops</h2>', '<h2>Everywhere</h2>', '<h2>On wide screens</h2>']);
+    expect(flags(parts)).toEqual({ hidden: true, someDevices: true });
+    for (const size of ['tablet_extra', 'mobile_extra']) {
+      const extra = layout(container(HIDDEN, widget('heading', { title: 'Kept' })), container({ [`hide_${size}`]: '' }));
+      expect(texts(extra)).toEqual(['<h2>Kept</h2>']);
+    }
   });
 
-  it('brings a page all of whose layout is hidden as a page that shows nothing, never its copy or teaser', async () => {
+  it('reads the sizes a site shows from its Elementor kit, the one it names active first', () => {
+    const settings = (sizes: string[]) =>
+      `a:1:{s:18:"active_breakpoints";a:${sizes.length}:{${sizes.map((x, i) => `i:${i};s:${x.length}:"${x}";`).join('')}}}`;
+    expect(elementorDevices([])).toBeUndefined();
+    expect(
+      elementorDevices([
+        { id: '1', settings: undefined },
+        { id: '2', settings: undefined }
+      ])
+    ).toBeUndefined();
+    expect(elementorDevices([{ id: '1', settings: 'a:0:{}' }])).toBe(0b111);
+    expect(elementorDevices([{ id: '1', settings: settings(['viewport_mobile', 'viewport_laptop']) }])).toBe(0b10101);
+    expect(
+      elementorDevices(
+        [
+          { id: '1', settings: settings(['viewport_mobile']) },
+          { id: '2', settings: settings(['viewport_tablet', 'viewport_widescreen']) }
+        ],
+        '2'
+      )
+    ).toBe(0b1011);
+    // Hidden on desktop, tablet and mobile: on a site whose kit shows laptops too, still shown there.
+    const three = JSON.stringify([container(HIDDEN, widget('heading', { title: 'On laptops' }))]);
+    expect(texts(elementorParts('builder', three, 0b10111))).toEqual(['<h2>On laptops</h2>']);
+    // A switch for a size the kit doesn't show changes nothing.
+    const stray = JSON.stringify([container(HIDDEN, widget('heading', { title: 'Gone' })), container({ hide_laptop: '' })]);
+    expect(elementorParts('builder', stray, 0b111)).toEqual([{ widgets: [], hidden: true }]);
+  });
+
+  it('takes the sizes from the export’s kit', async () => {
     const s = site();
-    const retired = '<p>Winter 2023 clearance.</p><!--more--><p>Code SUNNY21.</p>';
+    const page = (id: number) =>
+      entry(
+        'page',
+        id,
+        `Offers ${id}`,
+        `offers-${id}`,
+        COPY,
+        elementor([container(HIDDEN, widget('heading', { title: `Shown on laptops ${id}` }))])
+      );
+    const withLaptop = await read(wxr([kit(90, ['mobile', 'tablet', 'laptop']), page(20)]), s);
+    expect(JSON.stringify(withLaptop.pages![0].body)).toContain('Shown on laptops 20');
+    expect(count(withLaptop.pages![0].notes, SOME_SIZES)).toBe(1);
+    const defaults = await read(wxr([kit(90), page(21)]), s);
+    expect(JSON.stringify(defaults.pages![0].body)).not.toContain('Shown on laptops');
+    expect(count(defaults.pages![0].notes, LEFT_OUT)).toBe(1);
+  });
+
+  it('brings a page all of whose layout is hidden as a page that shows nothing, never its copy, and a post without its copy’s teaser', async () => {
+    const s = site();
+    const retired = '<p>Retired teaser words.</p><!--more--><p>Code SUNNY21.</p>';
     const source = await read(
       wxr([
-        entry(
-          'page',
-          20,
-          'Retired',
-          'retired',
-          retired,
-          elementor([container(HIDDEN, widget('heading', { title: 'Winter 2023 clearance' }))])
-        ),
+        entry('page', 20, 'Retired', 'retired', retired, elementor([container(HIDDEN, widget('heading', { title: 'Retired heading' }))])),
         entry(
           'post',
           1,
           'Old deal',
           'old-deal',
           retired,
-          elementor([section(HIDDEN, column(widget('heading', { title: 'Winter 2023 clearance' })))])
+          elementor([section(HIDDEN, column(widget('heading', { title: 'Retired heading' })))])
+        ),
+        entry(
+          'post',
+          2,
+          'Part retired',
+          'part-retired',
+          retired,
+          elementor([
+            container({}, widget('heading', { title: 'Still on' })),
+            container(HIDDEN, widget('heading', { title: 'Retired heading' }))
+          ])
+        ),
+        entry(
+          'post',
+          3,
+          'Phones only',
+          'phones-only',
+          '<p>Shown teaser.</p><!--more--><p>More.</p>',
+          elementor([container({ hide_desktop: 'hidden-desktop' }, widget('heading', { title: 'Small' }))])
+        ),
+        entry(
+          'post',
+          4,
+          'Own excerpt',
+          'own-excerpt',
+          retired,
+          elementor([container(HIDDEN, widget('heading', { title: 'Retired heading' }))]) +
+            '<excerpt:encoded><![CDATA[Written by hand.]]></excerpt:encoded>'
         )
       ]),
       s
     );
     const page = source.pages!.find((p) => p.title === 'Retired')!;
     expect(page).toMatchObject({ body: [], draft: false });
-    expect(page.notes).toContain(LEFT_OUT);
-    const post = source.posts[0];
-    expect(post.body).toEqual([]);
-    expect(post.excerpt).toBeUndefined();
-    expect(post.notes).toContain(LEFT_OUT);
-    expect(JSON.stringify(source)).not.toMatch(/SUNNY21|Winter/);
+    expect(count(page.notes, LEFT_OUT)).toBe(1);
+    const post = (title: string) => source.posts.find((p) => p.title === title)!;
+    expect(post('Old deal').body).toEqual([]);
+    expect(post('Old deal').excerpt).toBeUndefined();
+    expect(count(post('Old deal').notes, LEFT_OUT)).toBe(1);
+    expect(text(post('Part retired').body)).toEqual(['h2:Still on']);
+    expect(post('Part retired').excerpt).toBeUndefined();
+    expect(post('Phones only').excerpt).toBe('Shown teaser.');
+    expect(post('Own excerpt').excerpt).toBe('Written by hand.');
+    expect(JSON.stringify(source)).not.toMatch(/SUNNY21|Retired heading|Retired teaser/);
+  });
+
+  it('never reads the teaser of a layout with something hidden past the most widgets it reads', async () => {
+    const s = site();
+    const many = Array.from({ length: 1700 }, () => widget('divider'));
+    const source = await read(
+      wxr([
+        entry(
+          'post',
+          1,
+          'Long',
+          'long',
+          '<p>Retired teaser words.</p><!--more-->',
+          elementor([container({}, ...many), container(HIDDEN, widget('heading', { title: 'Late' }))])
+        )
+      ]),
+      s
+    );
+    expect(source.posts[0].excerpt).toBeUndefined();
   });
 
   it('brings a button shown on phones and one shown on bigger screens both, and says so once', async () => {
@@ -1011,7 +1146,10 @@ describe('Elementor content hidden on every device (#6166)', () => {
       s
     );
     const home = source.pages![0];
-    expect(JSON.stringify(home)).toMatch(/Call us[\s\S]*Email us/);
-    expect(home.notes.filter((n) => /Elementor/.test(n))).toEqual([SOME_SIZES]);
+    expect(home.body).toEqual([
+      { type: 'p', spans: [{ text: 'Call us', link: { type: 'tel', target: '+15550100' } }] },
+      { type: 'p', spans: [{ text: 'Email us', link: { type: 'email', target: 'stay@old.example' } }] }
+    ]);
+    expect([count(home.notes, SOME_SIZES), count(home.notes, LEFT_OUT)]).toEqual([1, 0]);
   });
 });

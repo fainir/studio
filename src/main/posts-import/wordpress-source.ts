@@ -29,7 +29,7 @@ import {
   type SoPart,
   type SoPicture
 } from './siteorigin';
-import { ELEMENTOR, elementorParts, elementorWidgetName } from './elementor';
+import { ELEMENTOR, elementorDevices, elementorParts, elementorWidgetName } from './elementor';
 import { BLOCK_EDITOR, gutenbergParts, gutenbergSections } from './gutenberg';
 import { MediaTable } from './media';
 import type { PictureLookup } from './pictures';
@@ -372,6 +372,13 @@ export async function wordpressSource(
   // tagline and language its channel gives (#5966), offered with the whole site and never for one collection.
   const options = site.options;
   const option = (name: string) => options?.get(name)?.trim() ?? '';
+  // The screen sizes the site's Elementor kit shows (#6166), read before any item is let go of.
+  const elementorSizes = elementorDevices(
+    site.items
+      .filter((i) => i.type === 'elementor_library' && i.meta.get('_elementor_template_type')?.trim() === 'kit')
+      .map((i) => ({ id: i.id, settings: i.meta.get('_elementor_page_settings') })),
+    option('elementor_active_kit')
+  );
   const tagline = decodeEntities((options ? option('blogdescription') : (site.description ?? '')).slice(0, FIELD_CHARS), true)
     .replace(/\s+/g, ' ')
     .trim();
@@ -831,7 +838,7 @@ export async function wordpressSource(
     let hides = false;
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
-    const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'));
+    const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes);
     let builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
     try {
       const pageBuilder = elementor === null ? pageBuilderParts(content, meta('panels_data')) : null;

@@ -12,6 +12,7 @@
 import { LONE_SHORTCODES } from '@shared/html-reader';
 import {
   MAX_ITEMS,
+  phpUnserialize,
   MAX_LAYOUT_WIDGETS,
   attachment,
   esc,
@@ -48,7 +49,24 @@ const DEFAULT_DEVICES = 0b111;
 /** The screen sizes an element's own settings hide it on. */
 const hiddenOn = (s: Obj) => DEVICES.reduce((m, d, i) => (s[`hide_${d}`] === `hidden-${d}` ? m | (1 << i) : m), 0);
 
-/** The screen sizes a layout shows: the three every site has, and each other one any of its elements has a switch for. */
+/**
+ * The screen sizes a site shows, from its Elementor kit (#6166): the one the site's `elementor_active_kit` option names,
+ * else its only one. Its `_elementor_page_settings` list them as `viewport_<size>`; a kit that lists none shows the three
+ * every site has. Undefined when the source holds no kit to tell by.
+ */
+export function elementorDevices(kits: Array<{ id: string; settings: string | undefined }>, active = ''): number | undefined {
+  const kit = kits.find((k) => k.id === active) ?? (kits.length === 1 ? kits[0] : undefined);
+  if (!kit) return undefined;
+  const listed = obj(phpUnserialize(kit.settings ?? '')).active_breakpoints;
+  const named = Array.isArray(listed) ? listed : listed && typeof listed === 'object' ? Object.values(listed) : null;
+  if (!named) return DEFAULT_DEVICES;
+  return DEVICES.reduce((m, d, i) => (named.includes(`viewport_${d}`) ? m | (1 << i) : m), 1);
+}
+
+/**
+ * The screen sizes a layout shows when the site's kit doesn't say: the three every site has, and each other one any of
+ * its elements has a switch for.
+ */
 const devicesOf = (raw: string) =>
   DEVICES.reduce((m, d, i) => (i < 3 || new RegExp(`"hide_${d}"\\s*:`).test(raw) ? m | (1 << i) : m), DEFAULT_DEVICES);
 
@@ -369,7 +387,11 @@ function merged(widgets: SoWidget[]): SoWidget[] {
  * (#6166): WordPress never shows it, and the import never brings it back. One hidden on only some is brought for every
  * size, as a section can't keep the sizes it was for: the part says so (`hidden`, `someDevices`) for the import's notes.
  */
-export function elementorParts(editMode: string | undefined, data: string | undefined): SoPart[] | 'damaged' | 'empty' | null {
+export function elementorParts(
+  editMode: string | undefined,
+  data: string | undefined,
+  siteDevices?: number
+): SoPart[] | 'damaged' | 'empty' | null {
   if (editMode?.trim() !== 'builder') return null;
   const raw = data?.trim() ?? '';
   if (!raw || raw.length > MAX_DATA_CHARS) return 'damaged';
@@ -386,7 +408,7 @@ export function elementorParts(editMode: string | undefined, data: string | unde
   let known = 0;
   let produced = 0;
   let cut = false;
-  const devices = devicesOf(raw);
+  const devices = siteDevices ?? devicesOf(raw);
   let hidden = false;
   let someDevices = false;
   /**
@@ -411,7 +433,7 @@ export function elementorParts(editMode: string | undefined, data: string | unde
         const type = plain(el.widgetType, 100);
         if (type) {
           const widgets = elementorWidget(type, obj(el.settings));
-          if (mask && widgets.length) someDevices = true;
+          if (mask && widgets.some((w) => w.kind !== 'unsupported')) someDevices = true;
           produced += widgets.length;
           if (produced > MAX_READ_WIDGETS) {
             cut = true;
@@ -455,6 +477,8 @@ export function elementorParts(editMode: string | undefined, data: string | unde
   if (!produced && !cut && !hidden) return 'empty';
   // Said in the import's notes, never left out without a word.
   if (cut) widgets.push({ kind: 'more' });
+  // Past the most it reads, a switch hiding something is taken to: its copy's teaser is never read either.
+  if (cut && /"hide_[a-z_]+"\s*:\s*"hidden-/.test(raw)) hidden = true;
   return [{ widgets, ...(hidden ? { hidden: true as const } : {}), ...(someDevices ? { someDevices: true as const } : {}) }];
 }
 

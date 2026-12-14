@@ -107,6 +107,9 @@ export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set([
   'panels_data',
   '_elementor_data',
   '_elementor_edit_mode',
+  // An Elementor kit's: the screen sizes the site shows (#6166).
+  '_elementor_template_type',
+  '_elementor_page_settings',
   'footnotes',
   ...SEO_META_KEYS,
   ...PRIMARY_CATEGORY_PLUGINS.map(([, key]) => key),
@@ -131,6 +134,8 @@ export const WORDPRESS_OPTIONS: ReadonlySet<string> = new Set([
   'tag_base',
   'show_on_front',
   'page_on_front',
+  // The Elementor kit that says which screen sizes the site shows (#6166).
+  'elementor_active_kit',
   'page_for_posts',
   'site_icon',
   'upload_path',
