@@ -34,7 +34,10 @@ export function checkExample(state: ProjectState, ex: PageExample, focused = fal
  * never spans two ("Floor. Plan the rooms"). Every other character separates words, so "case-study" is two.
  */
 const wordSeq = (text: string) =>
-  text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*|[.;:!?,()\u3001\u3002\uFF01\uFF0C\uFF1A\uFF1B\uFF1F]/gu) ?? [];
+  text
+    .normalize('NFKC')
+    .toLowerCase()
+    .match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*|[.;:!?,()\u3001\u3002\uFF01\uFF0C\uFF1A\uFF1B\uFF1F]/gu) ?? [];
 const isWord = (w: string) => /^[\p{L}\p{N}]/u.test(w);
 
 /**
