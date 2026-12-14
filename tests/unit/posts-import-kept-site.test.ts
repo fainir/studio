@@ -258,7 +258,7 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
       }).meta.size
     ).toBe(0);
     // A post's custom field and its ACF field's reference are kept as read (#3879), never of a page; a repeater's count
-    // and rows, which no field is read of, are left out.
+    // and rows, which no field is read of, are kept only as stand-ins that hold none of their values (#6307).
     const acfFields = new Map([
       ['field_60a1', { type: 'text', label: 'Oven', nested: false }],
       ['field_60a2', { type: 'repeater', label: 'Team', nested: false }]
@@ -270,7 +270,12 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
       ['_venue', 'field_60a1'],
       ['_team', 'field_60a2']
     ]);
-    expect([...keptItem({ ...post('post'), meta: custom }, acfFields).meta.keys()]).toEqual(['venue', '_venue']);
+    expect([...keptItem({ ...post('post'), meta: custom }, acfFields).meta]).toEqual([
+      ['venue', 'Hall'],
+      ['_venue', 'field_60a1'],
+      ['team', '{}'],
+      ['team_0_name', '{}']
+    ]);
     expect(keptItem({ ...post('page'), meta: custom }, acfFields).meta.size).toBe(0);
     // An ACF field keeps what it says of the fields, its type alone of its settings, nothing else of its item.
     const acf: WordPressItem = {
