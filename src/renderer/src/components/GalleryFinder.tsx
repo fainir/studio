@@ -158,6 +158,7 @@ export function GalleryFacet<T extends string>({
   shownLabel,
   counted,
   steady,
+  align,
   className
 }: {
   label: string;
@@ -173,6 +174,8 @@ export function GalleryFacet<T extends string>({
   /** As wide as its widest name, and any other name it can come to show (`steady` as a list: Sort's Best match while
    *  searching), so neither a change of choice nor a search ever moves what is beside it. */
   steady?: boolean | readonly string[];
+  /** The edge of the select its list lines up with (OptionSelect `align`): the end for one at the end of its line. */
+  align?: 'start' | 'end';
   className?: string;
 }): ReactNode {
   const id = useId();
@@ -183,6 +186,7 @@ export function GalleryFacet<T extends string>({
       onChange={onChange}
       labelledBy={`${id}-label`}
       search={search}
+      align={align}
       listClassName={counted ? 'np-facet-list np-facet-counts' : 'np-facet-list'}
     />
   );

@@ -31,10 +31,12 @@
     min-width: 0;
   }
   /* Never narrower than its example words: a cut-off example teaches nothing. A line too narrow for that moves the
-     scope and order group down instead. */
+     scope and order group down instead. The floor is a length, not a share of the line: a percentage counts for
+     nothing in the finding group's own width, which would then shrink under its selects and lay them over On this
+     computer rather than move that group down. Only the narrowest tools (below) let it give way to the pane. */
   .np-finder-find > .np-search {
     flex: 1 1 14.5rem;
-    min-width: min(14.5rem, 100%);
+    min-width: 14.5rem;
     max-width: 440px;
     margin: 0;
     /* Its words and clear button never size it: typing leaves the controls beside it where they were. */
@@ -171,8 +173,9 @@
     padding-inline: 10px 8px;
     gap: 6px;
   }
-  /* The finder's choices carry no mark: the empty slot for one would push the words off the button's start. */
-  :is(.np-facet, .np-facet-list) .option-select-mark:empty {
+  /* The finder's choices carry no mark: the empty slot for one would push the button's words off its start. (Their
+     lists lead with the check's column instead, OptionSelect.) */
+  .np-facet .option-select-mark:empty {
     display: none;
   }
   .np-facet .option-select-button > .option-select-name {
@@ -228,8 +231,14 @@
     --option-select-max: 380px;
     min-width: 260px;
   }
+  /* The orders: wide enough that each one's line, the search's longer ones included, stays one line beside the check's
+     column, so the four rows are one height. */
+  .np-facet-list:not(.np-facet-counts) {
+    min-width: 312px;
+  }
+  /* The counted lists, with room for the check's column: a long kind or theme and an unavailable one's reason fit. */
   .np-facet-list.np-facet-counts {
-    min-width: 330px;
+    min-width: 354px;
   }
   .np-facet-counts .option-select-option {
     min-height: 32px;
@@ -345,6 +354,9 @@
     .np-finder-facets,
     .np-finder-rest {
       flex-wrap: wrap;
+    }
+    .np-finder-find > .np-search {
+      min-width: min(14.5rem, 100%);
     }
   }
   .np-gallery-tools:empty {

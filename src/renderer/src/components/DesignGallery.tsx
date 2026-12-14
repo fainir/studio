@@ -594,10 +594,8 @@ const SORT_ABOUT: Record<DesignSort, string> = {
   name: 'A to Z by design name'
 };
 function sortOption(sort: DesignSort, searching: boolean) {
-  if (searching && sort === 'hot')
-    return { value: sort, label: 'Best match', detail: 'The closest matches first, then the hottest themes' };
-  if (searching && sort === 'top')
-    return { value: sort, label: SORT_NAMES.top, detail: 'The closest matches first, then our editors’ picks' };
+  if (searching && sort === 'hot') return { value: sort, label: 'Best match', detail: 'Closest matches, then the hottest themes' };
+  if (searching && sort === 'top') return { value: sort, label: SORT_NAMES.top, detail: 'Closest matches, then our editors’ picks' };
   return { value: sort, label: SORT_NAMES[sort], detail: SORT_ABOUT[sort] };
 }
 
@@ -767,7 +765,7 @@ export function DesignGallery({
     ...types.map((id) => {
       const n = counts.kinds.get(id) ?? 0;
       return !n && type !== id
-        ? { value: id as string, label: t(`siteType.${id}`), detail: 'None with these filters', disabled: true }
+        ? { value: id as string, label: t(`siteType.${id}`), detail: 'No matches', disabled: true }
         : { value: id as string, label: t(`siteType.${id}`), status: designCount(n) };
     })
   ];
@@ -778,7 +776,7 @@ export function DesignGallery({
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((th) => {
         const n = counts.themes.get(th.id) ?? 0;
-        if (!n && theme !== th.id) return { value: th.id, label: th.name, detail: 'None with these filters', disabled: true };
+        if (!n && theme !== th.id) return { value: th.id, label: th.name, detail: 'No matches', disabled: true };
         return { value: th.id, label: th.name, status: designInstalled(th) ? `Installed, ${designCount(n)}` : designCount(n) };
       })
   ];
@@ -875,6 +873,8 @@ export function DesignGallery({
                         label="Sort"
                         shownLabel
                         steady={sort.options.map((o) => sortOption(o, true).label)}
+                        // At the line's end: its list opens back over the designs it orders, not past them.
+                        align="end"
                         value={sort.value}
                         options={sort.options.map((o) => sortOption(o, !!matches))}
                         onChange={sort.onChange}
