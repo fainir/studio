@@ -1,6 +1,6 @@
 /**
  * Colour and gradient layers over a picture in the panel's Background layers control, in a real browser with the
- * app's own stylesheet (#2330, #4602): each layer's thumbnail sits clear of its kind picker's text, the presets name
+ * app's own stylesheet (#2330, #4602): each layer's thumbnail sits clear of its line's text, the presets name
  * what a layer holds (None, a preset, Custom), the fade that follows the page background is painted with the site's
  * colour, and a colour layer has a swatch whose picker saves a colour the layer takes, staying open through a save
  * still on its way. The stylesheet is bundled with a panel's rules ahead of the app's own, as a build may order them,
@@ -164,20 +164,41 @@ describe.skipIf(!browserInstalled)('colour and gradient layers over a picture in
       `getComputedStyle(document.querySelectorAll('.style-layer')[${n}].querySelector('.style-layer-thumb')).backgroundImage`
     );
 
-  /** Where a layer's thumbnail ends and where its kind picker's text starts, in CSS pixels. */
+  /** Where a layer's thumbnail ends and where the text of its line (its kind and what it holds) starts, in CSS pixels. */
   const clearance = (page: Page, n: number) =>
     page.evaluate<number>(`(() => {
       const layer = document.querySelectorAll('.style-layer')[${n}];
-      const select = layer.querySelector('select[data-type]');
-      const cs = getComputedStyle(select);
-      return select.getBoundingClientRect().left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft) - layer.querySelector('.style-layer-thumb').getBoundingClientRect().right;
+      return layer.querySelector('.style-layer-text').getBoundingClientRect().left - layer.querySelector('.style-layer-thumb').getBoundingClientRect().right;
     })()`);
+  /** The checkerboard the app paints under a see-through colour, as the browser computes it. */
+  const checker = (page: Page) =>
+    page.evaluate<string>(`(() => {
+      const probe = document.body.appendChild(document.createElement('div'));
+      probe.style.backgroundImage = 'var(--checker)';
+      const out = getComputedStyle(probe).backgroundImage;
+      probe.remove();
+      return out;
+    })()`);
+  /**
+   * Open the `n`th layer's settings from its line, top first: a stack of more than one shows as its lines until one is
+   * opened (#5952).
+   */
+  const openLayer = async (page: Page, n: number) => {
+    const line = page.locator('.style-layer').nth(n).locator('[data-layer-open]');
+    expect(await line.getAttribute('aria-expanded')).toBe('false');
+    await line.click();
+    expect(await line.getAttribute('aria-expanded')).toBe('true');
+  };
 
-  it('keeps each thumbnail clear of its kind picker’s text, names a preset or Custom, and shows no overlay fields without one', async () => {
+  it('keeps each thumbnail clear of its line’s text, names a preset or Custom, and shows no overlay fields without one', async () => {
     for (const paint of [DARKEN, 'linear-gradient(105deg, rgba(16, 15, 19, 0.92) 0%, rgba(16, 15, 19, 0.52) 100%)']) {
       const { page, errors } = await open({ layers: [paintLayer(paint), HERO] });
+      // Two layers show as their lines until one is opened: no layer's fields yet.
+      expect(await page.getByLabel(/: start from$/).count(), paint).toBe(0);
+      await openLayer(page, 0);
       expect(await presetText(page), paint).toBe(paint === DARKEN ? 'Darken' : 'Custom');
-      // The overlay's thumbnail paints it over a mid tone; only a colour layer has a swatch to pick with.
+      // The overlay's thumbnail paints it over the checkerboard; only a colour layer has a swatch to pick with (a
+      // gradient is edited in the panel).
       expect(await thumb(page, 0), paint).toContain('linear-gradient(');
       expect(await swatch(page).count(), paint).toBe(paint === DARKEN ? 1 : 0);
       expect(await clearance(page, 0), paint).toBeGreaterThanOrEqual(4);
@@ -191,6 +212,21 @@ describe.skipIf(!browserInstalled)('colour and gradient layers over a picture in
     // The picture alone, from where the preview serves it: nothing painted over it.
     expect(await thumb(page, 0)).toBe(HERO_THUMB);
     expect(await clearance(page, 0)).toBeGreaterThanOrEqual(4);
+    await page.context().close();
+  });
+
+  it('names each layer’s line by its kind and what it holds, two of a kind told apart by their place', async () => {
+    const { page, errors } = await open({ layers: [paintLayer(DARKEN), paintLayer('rgba(0, 0, 0, 0.65)'), HERO] });
+    const lines = page.locator('[data-layer-open]');
+    expect(await Promise.all((await lines.all()).map((line) => line.getAttribute('aria-label')))).toEqual([
+      `Color 1, ${DARKEN}`,
+      'Color 2, rgba(0, 0, 0, 0.65)',
+      'Picture, hero'
+    ]);
+    // Each opens its own settings, named the same way.
+    await page.getByRole('button', { name: 'Color 2, rgba(0, 0, 0, 0.65)', exact: true }).click();
+    await page.getByRole('group', { name: 'Background layers: Color 2', exact: true }).waitFor();
+    expect(errors).toEqual([]);
     await page.context().close();
   });
 
@@ -210,7 +246,10 @@ describe.skipIf(!browserInstalled)('colour and gradient layers over a picture in
     // The editor has no site variables: the layer's thumbnail, and the picture's under it, paint the site's background
     // colour written out, as does the swatch.
     const fade = 'linear-gradient(color(srgb 0.2 0.4 0.6 / 0.75), color(srgb 0.2 0.4 0.6 / 0.75))';
-    await expect.poll(() => thumb(page, 0)).toBe(`${fade}, linear-gradient(rgb(128, 128, 128), rgb(128, 128, 128))`);
+    // Over the checkerboard, so how much of it is see-through shows (#5952).
+    const under = await checker(page);
+    expect(under).toMatch(/^conic-gradient\(/);
+    await expect.poll(() => thumb(page, 0)).toBe(`${fade}, ${under}`);
     expect(await thumb(page, 1)).toBe(`${fade}, ${HERO_THUMB}`);
     expect(await swatch(page).getAttribute('aria-label')).toMatch(
       /^Background layers: Color, color-mix\(in srgb, #336699 75%, transparent\)/
@@ -223,8 +262,9 @@ describe.skipIf(!browserInstalled)('colour and gradient layers over a picture in
   it('gives a colour layer a swatch whose picker saves what the layer takes, and refuses the rest', async () => {
     const picture: BackgroundImageLayer = { ...HERO, position: '30% 20%' };
     const { page, errors } = await open({ layers: [paintLayer('linear-gradient(#000, #fff)'), picture] });
-    // A gradient layer's swatch opens the Gradient editor, and is named for it, not as a Color swatch.
-    const gradient = page.getByRole('textbox', { name: 'Background layers: Gradient: gradient' });
+    await openLayer(page, 0);
+    // A gradient layer is edited in the panel, its CSS in a field of its own: it has no Color swatch.
+    const gradient = page.getByRole('textbox', { name: 'Background layers: Gradient: gradient CSS' });
     expect(await gradient.inputValue()).toBe('linear-gradient(#000, #fff)');
     expect(await swatch(page).count()).toBe(0);
     // Made a colour, it starts as Darken, and the picture under it stays as it was.
@@ -286,6 +326,7 @@ describe.skipIf(!browserInstalled)('colour and gradient layers over a picture in
 
   it('keeps the picker open through a pick whose save is still on its way, the preset following what lands', async () => {
     const { page, errors } = await open({ layers: [paintLayer(DARKEN), HERO] });
+    await openLayer(page, 0);
     await page.evaluate('window.__delay = 400');
     expect(await presetText(page)).toBe('Darken');
     await swatch(page).click();

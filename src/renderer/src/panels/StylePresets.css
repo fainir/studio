@@ -8,6 +8,8 @@
     gap: 6px;
     margin-bottom: 12px;
   }
+  /* Named apart from the Insert gallery's section pictures (SectionPicture.css), whose .sp-head is a clipped absolute
+     band: a shared name laid that over the Inspector's title once both stylesheets had loaded. */
   .sp-element-head {
     display: flex;
     align-items: center;

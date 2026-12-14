@@ -131,6 +131,13 @@ const STYLE_VALUE_MAX = {
   '--so-btn-bg': 1000,
   '--so-btn-bg-hover': 1000
 };
+/**
+ * A background layer's step as it is dragged (#5952): one colour or gradient layer's paint, or where each layer lies (a
+ * picture's focus). Only these of the stylesheet's own variables: never the list of pictures, which names files.
+ */
+const STYLE_LAYER_VARIABLE = /^--so-bg-(paint-\d{1,3}|position)$/;
+/** The longest a layer's step may be: a gradient of many stops, or the place of every layer in a tall stack. */
+const STYLE_LAYER_MAX = 1000;
 /** A function that would fetch something: no value a pick shows needs one, and a variable takes any text. */
 const STYLE_FETCHES = /\b(url|image|image-set|cross-fade|element)\s*\(/i;
 /** A value as the stylesheet writes one: words, numbers, units, var(), calc(), clamp(), color-mix() and colours. */
@@ -167,7 +174,9 @@ function validStyleDecls(decls, props, max) {
       out.push([prop, value]);
       continue;
     }
-    if (!props.has(prop) || typeof value !== 'string' || value.length > (STYLE_VALUE_MAX[prop] ?? 300)) return null;
+    const layer = props === STYLE_PREVIEW_PROPS && typeof prop === 'string' && STYLE_LAYER_VARIABLE.test(prop);
+    if (!(layer || props.has(prop)) || typeof value !== 'string') return null;
+    if (value.length > (layer ? STYLE_LAYER_MAX : (STYLE_VALUE_MAX[prop] ?? 300))) return null;
     if (!(FONT_SETTINGS_PROPS.has(prop) ? FONT_SETTINGS_VALUE : STYLE_PREVIEW_VALUE).test(value)) return null;
     // A comment would carry on past the value, over the rest of the rule.
     if (value.includes('/*') || value.includes('*/') || STYLE_FETCHES.test(value)) return null;

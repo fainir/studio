@@ -1690,6 +1690,7 @@ export function StyleControls({
                 (scope === preview || !!range || (scope === 'base' && !exceptions.includes(preview))) && !lines.some((l) => l.previewed)
               }
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
+              onPreview={onPreview && !state ? (v) => onPreview(p.id, v as StyleValue | null) : undefined}
             />
           ) : p.kind === 'areas' ? (
             // Each size and state has its own list, as the other layered editors do.
@@ -3259,7 +3260,9 @@ function Control({
           )}
           {def.kind === 'color' && (
             <ColorPick
-              key={`${scope}:${styleState ?? ''}`}
+              // Its own key: the value field beside it is keyed by scope and state too, and two siblings sharing one leave
+              // copies of the swatch behind on every render.
+              key={`pick:${scope}:${styleState ?? ''}`}
               className="md"
               value={literal ? String(value) : colorText}
               onPick={onSet}

@@ -1016,18 +1016,27 @@ export function Track({
   );
 }
 
-/** The site's colours to copy, named: one tab stop, Up and Down move between them, Enter or a click copies one. */
+/**
+ * The site's colours to copy, named: one tab stop, Up and Down move between them, Enter or a click copies one.
+ * `compact` lays them out as a row of chips that wraps (#5952), named in their tooltips, for a panel with no room for a
+ * list: Left and Right move between them too, and the one in use (`chosen`) is marked.
+ */
 export function Presets({
   presets,
   onChoose,
   onPoint,
-  heading = 'Copy a site color'
+  heading = 'Copy a site color',
+  compact = false,
+  chosen
 }: {
   presets: ColorPreset[];
   onChoose: (value: string, preset: ColorPreset) => void;
   /** The colour pointed at, or moved to with the keys, before it is copied; null when none is. */
   onPoint?: (value: string | null) => void;
   heading?: string;
+  compact?: boolean;
+  /** The id of the preset in use, marked as pressed (null: none is); undefined where no preset is ever in use. */
+  chosen?: string | null;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const headId = useId();
@@ -1050,7 +1059,7 @@ export function Presets({
     list.current?.querySelectorAll<HTMLElement>('button')[n]?.focus();
   };
   return (
-    <div className="color-pop-presets">
+    <div className={`color-pop-presets${compact ? ' is-compact' : ''}`}>
       <div className="color-pop-label" id={headId}>
         {heading}
       </div>
@@ -1058,10 +1067,14 @@ export function Presets({
         ref={list}
         className="color-pop-swatches"
         role="toolbar"
-        aria-orientation="vertical"
+        aria-orientation={compact ? 'horizontal' : 'vertical'}
         aria-labelledby={headId}
         onKeyDown={(e) => {
-          const to = { ArrowDown: focus + 1, ArrowUp: focus - 1, Home: 0, End: presets.length - 1 }[e.key];
+          const to = (
+            (compact
+              ? { ArrowRight: focus + 1, ArrowLeft: focus - 1, ArrowDown: focus + 1, ArrowUp: focus - 1, Home: 0, End: presets.length - 1 }
+              : { ArrowDown: focus + 1, ArrowUp: focus - 1, Home: 0, End: presets.length - 1 }) as Record<string, number>
+          )[e.key];
           if (to === undefined) return;
           e.preventDefault();
           go(to);
@@ -1073,6 +1086,7 @@ export function Presets({
               type="button"
               className="color-pop-preset"
               tabIndex={i === focus ? 0 : -1}
+              aria-pressed={chosen === undefined ? undefined : p.id === chosen}
               onFocus={(e) => {
                 setFocus(i);
                 if (e.currentTarget.matches(':focus-visible')) point('keys', p.value);
@@ -1083,7 +1097,7 @@ export function Presets({
               onClick={() => onChoose(p.value, p)}
             >
               <ColorChip color={p.value} className="wide" />
-              <span className="color-pop-preset-name">{p.label}</span>
+              <span className={compact ? 'sr-only' : 'color-pop-preset-name'}>{p.label}</span>
               <span className="sr-only">, {p.value}</span>
             </button>
           </Tooltip>
