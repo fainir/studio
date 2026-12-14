@@ -6,7 +6,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { ProjectState, RichText } from '@shared/types';
+import type { ListProp, ProjectState, RichText } from '@shared/types';
+import { catalogueComponent } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
@@ -83,11 +84,11 @@ function commit(state: ProjectState, source: ParsedSource, existing: 'skip' | 'u
     .map((m) => ({
       id: `a_so${pictures}`,
       name: m.key,
-      file: `static/assets/so${pictures}-1a2b3c4d.jpg`,
-      mime: 'image/jpeg',
+      file: `static/assets/so${pictures}-1a2b3c4d.${m.file ? 'pdf' : 'jpg'}`,
+      mime: m.file ? 'application/pdf' : 'image/jpeg',
       bytes: 10,
       hash: `so${pictures++}`,
-      kind: 'image' as const,
+      kind: m.file ? ('document' as const) : ('image' as const),
       createdAt: '2026-01-01T00:00:00.000Z'
     }));
   const ids = new Map(plan.media.filter((m) => m.path).map((m, i) => [m.key, assets[i].id]));
@@ -1326,5 +1327,167 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
       site()
     );
     expect(text(source.posts[0].body)).toEqual(['p:Line one', 'p:Line two', 'h2:Hours', 'p:Seven to two']);
+  });
+});
+
+describe('importing a SiteOrigin Image Grid (#6255)', () => {
+  const grid = (images: Array<Record<string, unknown>>, titles = true): [string, Record<string, unknown>] => [
+    'SiteOrigin_Widgets_ImageGrid_Widget',
+    { images, display: { title_display: titles, title_position: 'below' } }
+  ];
+  const dates = [
+    { image: 50, title: '5 February, Winter strings', alt: 'A string quartet', url: 'post: 21' },
+    { image: 51, title: '12 February, Songs over supper', alt: 'A singer', url: 'https://tickets.example/supper', new_window: true },
+    { image: 52, title: '19 February, <em>Piano</em> &amp; wind', alt: '', url: 'https://tickets.example/piano' }
+  ];
+  const items = (widget: [string, Record<string, unknown>], type: 'page' | 'post' = 'page') => [
+    entry(type, 20, 'Concerts', 'concerts', '', meta('panels_data', ser(layout(widget)))),
+    entry('page', 21, 'Strings', 'strings', '<p>Programme.</p>'),
+    attachment(50, '2020/01/strings.jpg', ''),
+    attachment(51, '2020/01/supper.jpg', ''),
+    attachment(52, '2020/01/piano.jpg', 'A piano')
+  ];
+  const files = ['2020/01/strings.jpg', '2020/01/supper.jpg', '2020/01/piano.jpg'];
+  const galleryImages = (s: ProjectState) =>
+    sections(s, '/concerts/')
+      .filter((x) => x.componentId === 'media.gallery')
+      .flatMap((x) => x.props.images as Array<Record<string, unknown>>);
+
+  it('brings a page’s grid as a gallery, each photo with its title, alt text and destination, in order', async () => {
+    const s = site();
+    const source = await read(wxr(items(grid(dates)), files), s);
+    const { plan, after } = commit(s, source);
+    const strings = pageAt(after, '/strings/');
+    expect(galleryImages(after)).toMatchObject([
+      {
+        image: { alt: 'A string quartet' },
+        caption: '5 February, Winter strings',
+        action: 'link',
+        link: { type: 'page', target: strings.id }
+      },
+      {
+        image: { alt: 'A singer' },
+        caption: '12 February, Songs over supper',
+        action: 'link',
+        link: { type: 'url', target: 'https://tickets.example/supper', newTab: true }
+      },
+      {
+        image: { alt: 'A piano' },
+        caption: '19 February, Piano & wind',
+        action: 'link',
+        link: { type: 'url', target: 'https://tickets.example/piano' }
+      }
+    ]);
+    expect(plan.pages[0].notes.join(' ')).not.toContain('ImageGrid');
+    expect(new Set(galleryImages(after).map((i) => (i.image as { assetId: string }).assetId)).size).toBe(3);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('brings the titles of a grid that showed none, and describes a photo with no alt text by its title', async () => {
+    const s = site();
+    const source = await read(wxr(items(grid([{ image: 50, title: 'Winter strings', url: 'post: 21' }], false)), files), s);
+    const { after } = commit(s, source);
+    expect(galleryImages(after)).toMatchObject([{ image: { alt: 'Winter strings' }, caption: 'Winter strings', action: 'link' }]);
+    // With alt text too, the title is still its caption.
+    const other = site();
+    const described = commit(other, await read(wxr(items(grid([dates[0]], false)), files), other)).after;
+    expect(galleryImages(described)).toMatchObject([{ image: { alt: 'A string quartet' }, caption: '5 February, Winter strings' }]);
+  });
+
+  it('leaves a text link after the gallery for a photo whose file or library entry is missing', async () => {
+    const s = site();
+    const images = [dates[0], dates[1], { image: 99, title: '26 February, Brass', url: 'https://tickets.example/brass' }, dates[2]];
+    // The second photo is listed in the export, its file not in the folder; the third is not listed at all.
+    const source = await read(wxr(items(grid(images)), [files[0], files[2]]), s);
+    const { plan, after } = commit(s, source);
+    const shown = sections(after, '/concerts/').slice(1);
+    expect(shown.map((x) => x.componentId)).toEqual(['media.gallery', 'content.text']);
+    expect(galleryImages(after).map((i) => i.caption)).toEqual(['5 February, Winter strings', '19 February, Piano & wind']);
+    const body = shown[1].props.body as RichText;
+    expect(body).toMatchObject([
+      { spans: [{ text: '12 February, Songs over supper', link: { target: 'https://tickets.example/supper', newTab: true } }] },
+      { spans: [{ text: '26 February, Brass', link: { target: 'https://tickets.example/brass' } }] }
+    ]);
+    expect(plan.pages[0].notes).toContain('A picture it shows was not found in the chosen folder, so it was left out.');
+    expect(plan.pages[0].notes.join(' ')).not.toContain('was dropped from its picture');
+  });
+
+  it('puts the same words between the same galleries when a page is updated', async () => {
+    const s = site();
+    const images = [dates[0], dates[1], dates[2]];
+    const file = () => wxr(items(grid(images)), [files[0], files[2]]);
+    const { after } = commit(s, await read(file(), s));
+    const { after: again } = commit(after, await read(file(), after), 'update');
+    const shown = (state: ProjectState) =>
+      sections(state, '/concerts/').map((x) => [x.componentId, x.componentId === 'content.text' ? x.props.body : null]);
+    expect(shown(again)).toEqual(shown(after));
+  });
+
+  it('keeps later text whole however many missing photos are among a gallery’s', async () => {
+    const s = site();
+    const images = Array.from({ length: 15 }, (_, i) => ({ image: i % 2 ? 51 : 50, title: `Evening ${i}`, url: 'post: 21' }));
+    const source = await read(wxr(items(grid(images)), [files[0]]), s);
+    const { plan, after } = commit(s, source);
+    expect(sections(after, '/concerts/').map((x) => x.componentId)).toEqual(['intro.page', 'media.gallery', 'content.text']);
+    expect(galleryImages(after)).toHaveLength(8);
+    expect(plan.pages[0].draft).toBeFalsy();
+  });
+
+  it('parts no gallery at a dividing line the page drops, and moves no links below a later grid', async () => {
+    const s = site();
+    const def = catalogueComponent(s, 'media.gallery')!;
+    const list = def.properties.images as ListProp;
+    s.components[def.id] = { ...def, properties: { ...def.properties, images: { ...list, min: 2 } } };
+    const page = (...widgets: Array<[string, Record<string, unknown>]>) =>
+      wxr(
+        [entry('page', 20, 'Concerts', 'concerts', '', meta('panels_data', ser(layout(...widgets)))), ...items(grid([])).slice(1)],
+        [files[0], files[2]]
+      );
+    const rule: [string, Record<string, unknown>] = ['SiteOrigin_Widget_Editor_Widget', { text: '<hr>' }];
+    const divided = commit(s, await read(page(grid([dates[0], dates[1]]), rule, grid([dates[2]])), s)).after;
+    expect(galleryImages(divided)).toHaveLength(2);
+    const other = site();
+    const later = commit(other, await read(page(grid([dates[1]]), grid([dates[0], dates[2]])), other)).after;
+    expect(sections(later, '/concerts/').map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery']);
+  });
+
+  it('keeps the pictures either side of a missing one in a gallery that shows two or more', async () => {
+    const s = site();
+    const def = catalogueComponent(s, 'media.gallery')!;
+    const list = def.properties.images as ListProp;
+    s.components[def.id] = { ...def, properties: { ...def.properties, images: { ...list, min: 2 } } };
+    const source = await read(wxr(items(grid(dates)), [files[0], files[2]]), s);
+    const { after } = commit(s, source);
+    expect(galleryImages(after).map((i) => i.caption)).toEqual(['5 February, Winter strings', '19 February, Piano & wind']);
+    expect(sections(after, '/concerts/').map((x) => x.componentId)).toEqual(['intro.page', 'media.gallery', 'content.text']);
+  });
+
+  it('links a missing photo’s words to the file it went to, which comes in', async () => {
+    const s = site();
+    const sheet = 'https://old.example/wp-content/uploads/2020/01/programme.pdf';
+    const images = [{ image: 51, title: 'Programme', url: sheet }];
+    const source = await read(wxr(items(grid(images)), ['2020/01/programme.pdf']), s);
+    const { after } = commit(s, source);
+    const body = sections(after, '/concerts/')[1].props.body as RichText;
+    expect(body).toMatchObject([{ spans: [{ text: 'Programme', link: { type: 'document', target: expect.stringMatching(/^a_so/) } }] }]);
+  });
+
+  it('gives a post’s grid a text link under each photo, a post’s pictures holding none', async () => {
+    const s = site();
+    const source = await read(wxr(items(grid(dates.slice(0, 2)), 'post'), [files[0]]), s);
+    const { plan, after } = commit(s, source);
+    const story = Object.values(after.collections.posts.entries).find((e) => e.title === 'Concerts')!;
+    const body = story.body as RichText;
+    expect(body.map((b) => ('spans' in b ? b.spans.map((x) => x.text).join('') : b.type))).toEqual([
+      'image',
+      '5 February, Winter strings',
+      '12 February, Songs over supper'
+    ]);
+    const links = body.flatMap((b) => ('spans' in b ? b.spans.flatMap((x) => (x.link ? [x.link] : [])) : []));
+    expect(links).toMatchObject([
+      { type: 'page', target: pageAt(after, '/strings/').id },
+      { type: 'url', target: 'https://tickets.example/supper', newTab: true }
+    ]);
+    expect(plan.posts[0].notes.join(' ')).not.toContain('pictures hold no links');
   });
 });

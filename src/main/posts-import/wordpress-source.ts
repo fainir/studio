@@ -1204,7 +1204,7 @@ export async function wordpressSource(
         const notes = alone ? [] : footnotes.map((f) => ({ ...f, content: wordpressHtml(f.content, report, undefined, false) }));
         const written = { ...opts, autop: false, shortcodes: false, wordpress: { footnotes: notes } };
         const asHtml = (w: Parameters<typeof widgetHtml>[0], into = report) =>
-          wordpressHtml(widgetHtml(w, picture, autop), into, gallery, false, into === report ? budget : undefined);
+          wordpressHtml(widgetHtml(w, picture, autop, asPage), into, gallery, false, into === report ? budget : undefined);
         if (!asPage && alone)
           body = parts.flatMap((p) => ('html' in p ? [] : p.widgets.flatMap((w) => htmlToRichText(asHtml(w), written, report))));
         else if (!asPage)

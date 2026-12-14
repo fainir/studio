@@ -5259,6 +5259,12 @@ function planPageText(
   const filesGone = new Map<string, string>();
   /** Where the pictures not shown at all went. */
   const unshown: LinkValue[] = [];
+  /**
+   * The words standing in for linked pictures that could not be brought (#6255), and where each went, as read. They follow
+   * the pictures around them, never parting them: a gallery holds the same pictures with or without them.
+   */
+  const waiting: RichBlock[] = [];
+  const worded: LinkValue[] = [];
   /** The heading over the pictures being taken, until the first of them kept starts a run of its own under it. */
   let held: RichBlock | null = null;
   const take = (b: RichBlock) => {
@@ -5268,7 +5274,13 @@ function planPageText(
       const kept = pictures?.keep(b);
       const link = pictureLink(b);
       if (!kept) {
-        if (link && !updating) unshown.push(link);
+        if (!link) return;
+        // Its link stays, in words (#6255): its caption, else its description. Updating too, as the page was made.
+        const text = b.caption || b.alt;
+        if (text) {
+          waiting.push({ type: 'p', spans: [{ text, link }] });
+          worded.push(link);
+        } else if (!updating) unshown.push(link);
         return;
       }
       if (link !== undefined && !updating) {
@@ -5279,6 +5291,8 @@ function planPageText(
         kept.link = link && !gone ? (relinkPicture([relinkPost({ text: ' ', link }, entryIds)])[0].link ?? null) : null;
         if (link && kept.link) asRead.set(kept.link, link);
       }
+      // With no pictures open there are none to part: words waiting stay where they are, before these.
+      if (!held && !(last && 'pictures' in last)) stand();
       if (held) {
         runs.push({ pictures: [kept], heading: held });
         held = null;
@@ -5299,6 +5313,17 @@ function planPageText(
     if (last && 'text' in last) last.text.push(b);
     else runs.push({ text: [b] });
   };
+  /** The words waiting, put after the pictures they were among, under the heading still waiting for those. */
+  const stand = () => {
+    if (!waiting.length) return;
+    release();
+    waiting.splice(0).forEach(take);
+  };
+  /** `b` taken where it comes: a block the text keeps, other than a picture, ends the pictures, the words waiting first. */
+  const flow = (b: RichBlock) => {
+    if (!isImageBlock(b) && !isRuleBlock(b)) stand();
+    take(b);
+  };
   // Each widget where it is among the text: in the sections it fills, or as text when the design can't hold it there.
   // Updating a page already here, the sections the import made are left as they are, and its text alone is put over.
   const widgets = [...(p.widgets ?? [])].sort((a, b) => a.at - b.at);
@@ -5306,6 +5331,7 @@ function planPageText(
   const widgetsBefore = (at: number) => {
     for (; next < widgets.length && widgets[next].at <= at; next++) {
       const w = widgets[next];
+      stand();
       if (updating) {
         // A section the import made that the page still has is left as it is, and still parts the text, as it did
         // when the page was made, so each text section takes its own text. One it doesn't have (the widget went into
@@ -5317,21 +5343,21 @@ function planPageText(
         } else if (kept === 'over') overAgain += w.sections.length;
         else {
           if (w.posts) unlistedHere++;
-          w.fallback.forEach(take);
+          w.fallback.forEach(flow);
         }
         continue;
       }
       // A block-editor layout comes as text when its sections would cut the page's text short (see blocksAsText).
       if (blocksAsText && w.blocks) {
         if (w.posts) unlisted++;
-        w.fallback.forEach(take);
+        w.fallback.forEach(flow);
         continue;
       }
       const filled = place ? place.place(w, true) : null;
       if (!filled) {
         if (w.posts) unlisted++;
         else asText++;
-        w.fallback.forEach(take);
+        w.fallback.forEach(flow);
       } else {
         if (w.posts) listsOf.set(filled, w.posts);
         runs.push({ widgets: filled });
@@ -5352,15 +5378,17 @@ function planPageText(
     if (under && !isImageBlock(b)) release();
     const count = headsGallery.get(i);
     if (count && !isImageBlock(b) && pictures) {
+      stand();
       held = b;
       under = count;
       return;
     }
-    take(b);
+    flow(b);
     if (under && !--under) release();
   });
   release();
   widgetsBefore(Infinity);
+  stand();
   place?.noted(notes);
   if (leftAsIs)
     notes.push(
@@ -5636,7 +5664,7 @@ function planPageText(
   const headed =
     headingMax === null ? { sections, gaps, widgets: filled } : headedSections(sections, gaps, filled, texts, headingMax, notes);
   const sectionsCut = unfilled > 0 || spareLeft.length > 0;
-  return { ...headed, pictureLinks: goesTo, cut: cut || sectionsCut, textCut: cut, sectionsCut };
+  return { ...headed, pictureLinks: [...goesTo, ...worded], cut: cut || sectionsCut, textCut: cut, sectionsCut };
 }
 
 /**
