@@ -16,7 +16,7 @@ import {
   resolveRedirects,
   splitRedirectTarget
 } from '@shared/redirects';
-import { normalizeOldAddress } from '@shared/routes';
+import { normalizeOldAddress, normalizeRoute } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
 import { buildFollowsRedirect, createSectionCheck, sectionNamer } from '@generator/redirect-sections';
 import { redirectIndex } from './apply-helpers';
@@ -78,7 +78,7 @@ function canAdd(state: ProjectState, l: NamedLine): boolean {
  * order, but a line that goes on through an old address no page could have ("/été/") waits for those that ask for that
  * one, in any capitals, since its address is only kept as it is once it is there (destinationPath). Of the lines for one
  * address, the first that can be added has it. Where lines wait for each other in a ring, one goes in without waiting:
- * one that can't be added anyway, else one that names the next's address in other capitals, which is another address.
+ * one that can't be added anyway, else one that doesn't lead to the next, whose address it names in other capitals.
  * With neither, they go round in a loop, and the line that closes it is given as one (`loops`).
  */
 function* importOrder(working: ProjectState, lines: readonly ImportLine[]): Generator<{ l: ImportLine; loops: boolean }, void, void> {
@@ -101,6 +101,8 @@ function* importOrder(working: ProjectState, lines: readonly ImportLine[]): Gene
     if (can === undefined) fits.set(i, (can = canAdd(working, lines[i] as NamedLine)));
     return can;
   };
+  // As the address it names, or as that is spelled as a page's ("/ANCIEN/" is "/ancien/").
+  const leadsTo = (name: string, from: string) => name === from || normalizeRoute(name) === from;
   const placed = new Set<number>();
   for (const i of lines.keys()) {
     if (placed.has(i)) continue;
@@ -123,7 +125,7 @@ function* importOrder(working: ProjectState, lines: readonly ImportLine[]): Gene
         const start = path.indexOf(next);
         const ring = path.slice(start);
         let out = ring.findIndex((j) => !fit(j));
-        if (out < 0) out = ring.findIndex((j, n) => named[j] !== fromOf[ring[(n + 1) % ring.length]]);
+        if (out < 0) out = ring.findIndex((j, n) => !leadsTo(named[j]!, fromOf[ring[(n + 1) % ring.length]]!));
         if (out < 0) loops = true;
         else at = start + out;
       }

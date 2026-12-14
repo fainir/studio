@@ -458,6 +458,9 @@ describe('an import of old addresses', () => {
     ]);
     // One through an address a page could have, which capitals do not tell apart.
     expect(imported('/été/ /ANCIEN/\n/ancien/ /été/').rows).toEqual(['/été/', expect.stringMatching(loop)]);
+    const other = imported('/été/ /ANCIEN/\n/ancien/ /été/\n/ANCIEN/ /au-port/');
+    expect(other.rows).toEqual(['/été/', expect.stringMatching(loop), '/ANCIEN/']);
+    expect(other.redirects![1]).toEqual({ from: '/été/', custom: true, to: '/ANCIEN/' });
     expect(imported('/été/ /été/').rows).toEqual([expect.stringMatching(/cannot send visitors to itself/)]);
     // No loop: the line that would close it can't be added, as the address is kept already, or is a page's.
     const kept = run(site(), { type: 'redirect.add', from: '/été/', pageId: 'pg_port00001' });
@@ -481,7 +484,7 @@ describe('an import of old addresses', () => {
 
   it('sends every line where it says, for any three lines of a few addresses', () => {
     const s = site();
-    const lines = ['/été/', '/île/', '/Île/', '/ancien/'].flatMap((from) =>
+    const lines = ['/été/', '/île/', '/Île/', '/ancien/', '/ANCIEN/'].flatMap((from) =>
       ['/été/', '/île/', '/ANCIEN/', '/île/#'].map((to) => ({ from, to, text: `${from} ${to}` }))
     );
     const wrong: string[] = [];
@@ -494,20 +497,21 @@ describe('an import of old addresses', () => {
           const added = paste.filter((_, i) => plan.rows[i].from !== undefined);
           // Exactly the old address it names when that is kept, else the page those words spell here.
           const ends = (to: string) => (kept.has(to) ? to : normalizeRoute(to));
+          // Another line has its address: the one before it, as the first that can be added does.
+          const taken = (i: number) =>
+            paste.some((l, j) => j < i && plan.rows[j].from !== undefined && l.from.toLowerCase() === paste[i].from.toLowerCase());
           const right = paste.every(({ from, to }, i) => {
             const { problem } = plan.rows[i];
             if (problem === undefined) return kept.get(from) === ends(to);
-            if (!problem.includes('would make a loop'))
-              return (
-                to.endsWith('#') ||
-                from === to ||
-                from === normalizeRoute(to) ||
-                added.some((l) => l.from.toLowerCase() === from.toLowerCase())
-              );
-            // A loop it says is one: the lines that were added lead from where this one goes back to it.
+            if (to.endsWith('#')) return true;
+            if (from === to || from === normalizeRoute(to)) return problem.includes('to itself') || taken(i);
+            if (!problem.includes('would make a loop')) return taken(i);
+            // A loop it says is one: the lines added lead from where this one goes back to it.
             let on: string | undefined = to;
-            for (let n = 0; n < 3 && on !== undefined && on !== from && normalizeRoute(on) !== from; n++)
-              on = added.find((l) => l.from === on || l.from === normalizeRoute(on!))?.to;
+            for (let n = 0; n < 3 && on !== undefined && on !== from && normalizeRoute(on) !== from; n++) {
+              const at = ends(on);
+              on = added.find((l) => l.from === at)?.to;
+            }
             return on !== undefined && (on === from || normalizeRoute(on) === from);
           });
           if (!right) wrong.push(paste.map((l) => l.text).join(', '));
