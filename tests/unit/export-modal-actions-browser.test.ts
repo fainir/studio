@@ -1291,7 +1291,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
   it('says once that the shop has no store connected, leading to its settings, without stopping the export (#5881)', async () => {
     const state = createStarterState('showcase', 'Shop', false, 'foundation');
     await open(1480, 920, { quiet: true, state });
-    expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toContain('the shop has no store connected');
+    expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toContain('The shop has no store connected');
     await openChecks(page);
     const box = page.getByTestId('export-shop-review');
     expect(await box.locator('.export-review-head').innerText()).toBe('The shop has no store connected');
