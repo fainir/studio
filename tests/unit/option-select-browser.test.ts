@@ -91,6 +91,10 @@ const box = (sel: string) =>
     `(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, height: r.height }; })()`
   );
 
+/** What a row is asked for in the page; the unit tsconfig has no DOM types. */
+type Box = { getBoundingClientRect(): { height: number; left: number } };
+type Row = Box & { querySelector(sel: string): Box | null };
+
 describe.skipIf(!browserInstalled)('the shared select, as Sort uses it', () => {
   beforeAll(async () => {
     const [{ script, styles }] = await Promise.all([bundle(), chromium.launch().then((b) => (browser = b))]);
@@ -127,7 +131,7 @@ describe.skipIf(!browserInstalled)('the shared select, as Sort uses it', () => {
       const rows = await list()
         .locator('[role="option"]')
         .evaluateAll((els: unknown[]) =>
-          (els as HTMLElement[]).map((el) => ({
+          (els as Row[]).map((el) => ({
             height: Math.round(el.getBoundingClientRect().height),
             nameLeft: Math.round(el.querySelector('.option-select-name')!.getBoundingClientRect().left),
             leadCheck: !!el.querySelector(':scope > .option-select-lead > .option-select-check'),
