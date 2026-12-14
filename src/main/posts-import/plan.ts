@@ -3562,7 +3562,9 @@ function sharedHeadingIds(blocks: RichText): Set<string> {
   const out = new Set<string>();
   for (const b of blocks) {
     const id = headingId(b);
-    if (id !== undefined) (seen.has(id) ? out : seen).add(id);
+    if (id === undefined) continue;
+    if (seen.has(id) || (b as AnchoredHeading).shared) out.add(id);
+    seen.add(id);
   }
   return out;
 }
@@ -3585,34 +3587,30 @@ function plannedSections(
   const out = new Map<string, Set<string>>();
   const def = catalogueComponent(state, PAGE_TEXT_SECTION);
   const anchored = headed && !!def && anchorCapable(state, state.components[def.id] ?? def);
-  let fresh: Set<string> | undefined;
   const anchorsOf = (t: { nodes: Record<string, { anchor?: string }> } | undefined) =>
     Object.values(t?.nodes ?? {}).flatMap((n) => (n.anchor ? [n.anchor] : []));
-  /**
-   * What a new page has already: its layout's IDs, the shared header's and footer's in every language, and those of
-   * the introduction the theme gives it.
-   */
-  const newPage = () =>
-    (fresh ??= new Set([
-      ...RESERVED_ANCHORS,
-      ...newPageIds(state),
-      ...anchorsOf(state.site.shell.header),
-      ...anchorsOf(state.site.shell.footer),
-      ...anchorsOf(siteTheme(state).pageLayouts?.find((l) => l.id === 'intro')?.tree)
-    ]));
+  /** The anchors the shared header and footer have in every language, and those the site keeps for itself. */
+  const shell = [...RESERVED_ANCHORS, ...anchorsOf(state.site.shell.header), ...anchorsOf(state.site.shell.footer)];
+  // A new page is made with the theme's introduction: one whose anchors are written as the page makes them can't be known.
+  const intro = anchorsOf(siteTheme(state).pageLayouts?.find((l) => l.id === 'intro')?.tree);
+  const fresh = intro.some((a) => a.includes('{')) ? null : new Set([...shell, ...newPageIds(state), ...intro]);
   pages.forEach((p, i) => {
     const t = texts[i];
     const pageId = ids.get(p.key);
     const kept = new Set<string>();
     if (anchored && pageId && !here.has(p.key)) {
-      // Home, below the sections it keeps, has their IDs too.
-      const taken =
-        Object.hasOwn(state.pages, pageId) && !cleared.has(p.key)
-          ? new Set([...pageIds(state, pageId, undefined, true), ...anchorsInUse(state, { kind: 'page', id: pageId })])
-          : newPage();
-      for (const section of t.sections) {
+      const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+      // Home below the sections it keeps has their IDs too; Home or a starter's page whose sections all go, those of the
+      // header and footer it shows.
+      const bare = page && cleared.has(p.key) ? { ...state, pages: { ...state.pages, [pageId]: { ...page, rootIds: [] } } } : null;
+      const taken = !page
+        ? fresh
+        : bare
+          ? new Set([...shell, ...pageIds(bare, pageId, undefined, true)])
+          : new Set([...pageIds(state, pageId, undefined, true), ...anchorsInUse(state, { kind: 'page', id: pageId })]);
+      for (const section of taken ? t.sections : []) {
         const id = !isGallerySection(section) && section[0] ? headingId(section[0]) : undefined;
-        if (id && SECTION_ANCHOR_RE.test(id) && !t.twice.has(id) && !taken.has(id)) kept.add(id);
+        if (id && SECTION_ANCHOR_RE.test(id) && !t.twice.has(id) && !taken!.has(id)) kept.add(id);
       }
     }
     if (kept.size && pageId) out.set(pageId, kept);

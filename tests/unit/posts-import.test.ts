@@ -5860,7 +5860,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       page(
         10,
         live('Accueil', 'accueil', 'https://old.example/'),
-        '<p><a href="/inscriptions/#places">Réserver deux places</a>, <a href="https://old.example/inscriptions/#fees">the fees</a>, ' +
+        '<p><a href="/inscriptions/#places">Réserver deux places</a>, <a href="https://old.example/inscriptions/#fees" target="_blank">the fees</a>, ' +
           '<a href="/?page_id=11#places">again</a>, <a href="/inscriptions/#gone">gone</a>, <a href="/inscriptions/#small">small</a>, ' +
           '<a href="/inscriptions/#twice">twice</a> and <a href="/inscriptions/#main">main</a>.</p>'
       ),
@@ -5909,7 +5909,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // Absolute, root-relative and page-ID links keep the section; the others open the page at the top, as they said.
     expect(linksOf(pageBody('/'))).toEqual([
       { type: 'page', target: target.id, anchor: 'places' },
-      { type: 'page', target: target.id, anchor: 'fees' },
+      { type: 'page', target: target.id, newTab: true, anchor: 'fees' },
       { type: 'page', target: target.id, anchor: 'places' },
       { type: 'page', target: target.id },
       { type: 'page', target: target.id },
@@ -5980,6 +5980,33 @@ describe('importing a WordPress export’s pages (#1847)', () => {
         .sections.flatMap((b) => b.flatMap((x) => ('spans' in x ? x.spans : [])));
       expect(link[0].link).toEqual({ type: 'page', target: home.id, ...(anchor ? { anchor } : {}) });
     }
+  });
+
+  it('gives a heading’s ID to the section of a starter’s page the import takes the place of (#5967)', async () => {
+    const s = site();
+    const about = at(s, '/about/')!;
+    const file = wxr([
+      page(11, live('About us', 'about', 'https://old.example/about/'), '<h2 id="team">Our team</h2><p>Bakers.</p>'),
+      page(12, live('Visit', 'visit', 'https://old.example/visit/'), '<p><a href="/about/#team">Meet us</a>.</p>')
+    ]);
+    const plan = selectPlan(
+      planPostImport(s, await read(file, s), '2026-11-24', {
+        replaceStarter: [`${importedPageId('https://old.example', '11')}>${about.id}`]
+      }),
+      'skip'
+    );
+    expect(plan.problems).toEqual([]);
+    expect(plan.pages[0].pageId).toBe(about.id);
+    const after = applyOperations(s, planOperations(plan, new Map())).state;
+    const taken = after.pages[about.id];
+    expect(taken.rootIds.flatMap((id) => (taken.nodes[id].anchor ? [taken.nodes[id].anchor] : []))).toEqual(['team']);
+    const visit = plan.pages.find((p) => p.title === 'Visit')!;
+    expect(
+      visit.sections
+        .flat()
+        .flatMap((b) => ('spans' in b ? b.spans : []))
+        .flatMap((x) => (x.link ? [x.link] : []))
+    ).toEqual([{ type: 'page', target: about.id, anchor: 'team' }]);
   });
 
   it('links pages and posts each way: a page’s link to a post goes to the post’s entry, wherever the website is (#2278)', async () => {

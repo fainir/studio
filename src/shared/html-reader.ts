@@ -116,6 +116,8 @@ export const pictureLink = (b: RichBlock): LinkValue | null | undefined => (isIm
 export interface AnchoredHeading extends RichTextBlock {
   type: 'h2';
   id?: string;
+  /** Another element of the same text has the ID too, so it names neither. */
+  shared?: true;
 }
 
 /** The ID an import read on a section heading (see AnchoredHeading), or undefined for any other block. */
@@ -674,7 +676,8 @@ const SIBLING_ENDS: Record<string, { ends: string[]; within: string[] }> = {
 interface PostScan {
   nodes: number;
   ids: Set<string>;
-  /** The IDs two or more of its elements (and old `<a name>` anchors) have, which name none of them (#5967). */
+  /** Its elements' own IDs (never an old `<a name>`), and those two or more of them have, which name none of them (#5967). */
+  own: Set<string>;
   twice: Set<string>;
   numbered: Set<string>;
   block: boolean;
@@ -854,12 +857,12 @@ function parseHtml(
     }
     i = j < n ? j + 1 : n;
     if (scan && !closing) {
-      for (const id of [attrs.id, tag === 'a' ? attrs.name : undefined]) {
-        if (!id) continue;
-        if (scan.ids.has(id) || scan.ids.has(id.trim())) scan.twice.add(id.trim());
-        scan.ids.add(id);
-        scan.ids.add(id.trim());
+      if (attrs.id) {
+        // As a browser matches a section: the ID exactly as written.
+        (scan.own.has(attrs.id) ? scan.twice : scan.own).add(attrs.id);
+        scan.ids.add(attrs.id);
       }
+      if (tag === 'a' && attrs.name) scan.ids.add(attrs.name);
       if (post && attrs['data-fn']) scan.numbered.add(attrs['data-fn']);
     }
 
@@ -1815,7 +1818,7 @@ function convert(
         pushAll(out, below);
       }
     } else if (KEEP.has(tag)) {
-      const id = opts.headingIds && (tag === 'h1' || tag === 'h2') ? node.attrs.id?.trim() : undefined;
+      const id = opts.headingIds && (tag === 'h1' || tag === 'h2') ? node.attrs.id : undefined;
       out.push({ tag, children: kids(), ...(id ? { id } : {}) });
     } else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
     else out.push({ tag: 'span', children: kids() });
@@ -1959,7 +1962,7 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   if (opts.shortcodes) text = outsideCode(text, (t) => readShortcodes(t, report, opts.gallery));
   if (opts.autop) text = autop(text);
   const scan: PostScan | undefined = opts.wordpress
-    ? { nodes: 0, ids: new Set(), twice: new Set(), numbered: new Set(), block: false }
+    ? { nodes: 0, ids: new Set(), own: new Set(), twice: new Set(), numbered: new Set(), block: false }
     : undefined;
   const parsed = parseHtml(text, report, scan, true, !!opts.wordpress, opts.published);
   const places = opts.wordpress && scan ? postPlaces(parsed, opts.wordpress.footnotes, report, scan, opts) : undefined;
@@ -1996,15 +1999,20 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
     }
     for (const t of tops) if (t.length) opts.topHeadings.push(t);
   }
-  // A heading a picture parts keeps its ID on its first block, and one another element of the text has too keeps none.
+  // A heading a picture parts keeps its ID on its first block. One another element of the text has too is said to be
+  // shared, so it names neither, wherever else the page's text has it.
   const given = new Set<number>();
   if (ids.length)
     for (const [i, b] of clean.entries()) {
       if (!b.type.startsWith(SECTION_ID) || !('spans' in b)) continue;
       const at = Number(b.type.slice(SECTION_ID.length));
-      const id = given.has(at) || scan?.twice.has(ids[at]) ? undefined : ids[at];
+      const id = given.has(at) ? undefined : ids[at];
       given.add(at);
-      const heading: AnchoredHeading = { type: 'h2', spans: b.spans, ...(id ? { id } : {}) };
+      const heading: AnchoredHeading = {
+        type: 'h2',
+        spans: b.spans,
+        ...(id ? { id, ...(scan?.twice.has(id) ? { shared: true as const } : {}) } : {})
+      };
       clean[i] = heading;
     }
   if (!linked.pictures.length) return clean;
