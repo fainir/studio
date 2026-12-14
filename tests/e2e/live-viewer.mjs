@@ -314,9 +314,14 @@ try {
   await hostNote.waitFor();
   assert.match(await hostNote.innerText(), /Ann Lee/, 'the host sees who left it');
   assert.equal(
-    (await hostNote.locator('.notes-jump .notes-place').innerText()).trim(),
+    (
+      await hostNote
+        .locator('xpath=preceding-sibling::li[contains(concat(" ", @class, " "), " notes-group-head ")][1]')
+        .locator('.notes-group-place')
+        .innerText()
+    ).trim(),
     'About',
-    'the row names the page the viewer was on'
+    'the note sits under the page the viewer was on'
   );
   const savedNote = await win.evaluate(async (text) => {
     const { workspaceKey } = await window.builder.project.snapshot();
@@ -324,7 +329,7 @@ try {
   }, noteText);
   assert.equal(savedNote?.viewportWidth, notedWidth, 'the host kept the viewer’s exact preview width');
   assert.match(
-    await hostNote.locator('.notes-meta').innerText(),
+    await hostNote.locator('.notes-jump').textContent(),
     new RegExp(`\\b${notedWidth} px\\b`),
     'the note shows the width it was written at'
   );

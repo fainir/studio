@@ -22,9 +22,8 @@ import {
 } from 'lucide-react';
 import { NOTE_TEXT_MAX, normalizeNoteText, type LiveNote } from '@shared/live/notes';
 import { VIEWPORT_PRESETS } from '@shared/styles';
-import { MAX_TASKS, newTaskId, projectTasks, taskFromNote } from '@shared/tasks';
+import { MAX_TASKS, newTaskId, noteTaskParts, projectTasks, taskFromNote } from '@shared/tasks';
 import { projectDisplayName } from '@shared/project-name';
-import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOps, getState, projectHistory, setState, toast, useStore } from '../store';
 import { quietFocus, Tooltip } from '../components/Tooltip';
 import { Facts, openDialogs, openMenus, Segmented, TOOLBAR_MOVED, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
@@ -338,7 +337,6 @@ function NotesPopover({
   const openTasks = useStore((s) =>
     guestEditorShown(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).filter((t) => !t.done).length
   );
-  const allTasks = useStore((s) => (guestEditorShown(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).length));
   const projectName = useStore((s) => (s.snapshot ? projectDisplayName(s.snapshot.state) : ''));
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
   const leaving = useStore((s) => s.leaving);
@@ -347,6 +345,7 @@ function NotesPopover({
   const remote = useStore(guestEditorShown);
   const inSession = useStore(isRemoteShell);
   const notes = useStore((s) => s.notes);
+  const state = useStore((s) => s.snapshot?.state);
   const focusRequest = useStore((s) => s.notesFocusRequest);
   // Each read as a value of its own: a selector that made a new object every time would never settle.
   const canAdd = useStore((s) => noteRights(s).add);
@@ -430,7 +429,20 @@ function NotesPopover({
       if (req && getState().notesFocusRequest !== req) return false;
       const tab = el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
       let next: HTMLElement | null = null;
-      if (target === 'new-task') next = el.querySelector<HTMLElement>('[data-task-composer]') ?? tab;
+      // One piece of work followed from the other view: its row, brought into view and washed as an arrival is, and
+      // its box (or the note's place) focused.
+      if (req?.reveal && (target === 'tasks' || target === 'notes')) {
+        const row = el.querySelector<HTMLElement>(
+          target === 'tasks' ? `[data-task="${CSS.escape(req.reveal)}"]` : `[data-note="${CSS.escape(req.reveal)}"]`
+        );
+        if (!row) return false;
+        next = row.querySelector<HTMLElement>(target === 'tasks' ? '.task-check' : '.note-resolve, .notes-jump');
+        row.scrollIntoView({ block: 'nearest' });
+        row.classList.remove('revealed');
+        void row.offsetWidth;
+        row.classList.add('revealed');
+        window.setTimeout(() => row.classList.remove('revealed'), 900);
+      } else if (target === 'new-task') next = el.querySelector<HTMLElement>('[data-task-composer]') ?? tab;
       else if (target === 'tasks') next = tab ?? el.querySelector<HTMLElement>('[data-tasks]');
       else {
         const scope = el.querySelector<HTMLElement>('[data-notes-part]') ?? el;
@@ -526,6 +538,37 @@ function NotesPopover({
   const where = useNoteWhere(noteDraft.wholePage);
   // Who wrote what is worth a face only once more than one person has written.
   const authors = new Set(list.map((n) => n.authorName)).size > 1;
+  /**
+   * A list's rows, each run of notes left at one place and width (a review of one page at one size) under one quiet
+   * head that says where they are, so that is said once rather than on every note (#5781). The heads hold to the top of
+   * the list while their notes scroll under them, each giving way to the next, so a note always has its place in view.
+   */
+  const noteRows = (items: LiveNote[]) => {
+    const where = items.map((n) => {
+      const place = state ? notePlaceLabel(state, n) : '';
+      const width = n.viewportWidth !== undefined && n.viewportWidth !== VIEWPORT_PRESETS.desktop ? noteWidthLabel(n.viewportWidth) : '';
+      return { place, width, key: `${place}\n${width}` };
+    });
+    return items.flatMap((n, i) => {
+      const w = where[i];
+      const row = (
+        <NoteRow key={n.id} note={n} manage={canManage} showAuthor={authors} portalOwner={id} onJump={() => dismiss('destination')} />
+      );
+      if (i > 0 && where[i - 1].key === w.key) return [row];
+      return [
+        <li key={`at-${n.id}`} className="notes-group-head" aria-hidden="true">
+          <span className="notes-group-bar">
+            <MapPin />
+            <Facts>
+              <span className="notes-group-place">{w.place}</span>
+              {w.width}
+            </Facts>
+          </span>
+        </li>,
+        row
+      ];
+    });
+  };
   const notesView = (
     <div className="notes-view" data-notes-part {...(remote ? {} : { role: 'tabpanel', id: panel, 'aria-labelledby': `${panel}-tab` })}>
       {remote && !canAdd && (
@@ -557,22 +600,11 @@ function NotesPopover({
         ) : (
           <>
             {open.length > 0 ? (
-              <section className="lane-card notes-card" aria-labelledby={`${id}-open`}>
-                <div className="notes-lane-head">
-                  <h3 id={`${id}-open`}>Open</h3>
-                  <span className="notes-lane-count">{open.length}</span>
-                </div>
+              // The Notes tab already counts what is open, so the card has no head of its own: its rows start at once,
+              // under the place they were left at.
+              <section className="lane-card notes-card">
                 <ul className="notes-list" aria-label="Open notes">
-                  {open.map((n) => (
-                    <NoteRow
-                      key={n.id}
-                      note={n}
-                      manage={canManage}
-                      showAuthor={authors}
-                      portalOwner={id}
-                      onJump={() => dismiss('destination')}
-                    />
-                  ))}
+                  {noteRows(open)}
                 </ul>
               </section>
             ) : (
@@ -590,16 +622,7 @@ function NotesPopover({
                   Resolved <span className="notes-lane-count">{done.length}</span>
                 </summary>
                 <ul className="notes-list lane-card" aria-label="Resolved notes">
-                  {done.map((n) => (
-                    <NoteRow
-                      key={n.id}
-                      note={n}
-                      manage={canManage}
-                      showAuthor={authors}
-                      portalOwner={id}
-                      onJump={() => dismiss('destination')}
-                    />
-                  ))}
+                  {noteRows(done)}
                 </ul>
               </details>
             )}
@@ -682,8 +705,8 @@ function NotesPopover({
         }
       }}
     >
-      {/* The app's identity: its tile, its name over the project's and where the list stands, its two views (the host's),
-          and Close; in Tasks, how much of the list is done along its foot. */}
+      {/* The app's identity: its tile, its name over the project's, its two views (the host's), and Close. How much of
+          the list is done is said in words in the Tasks view's status line. */}
       <div className="notes-head">
         <span className="notes-app-tile" aria-hidden="true">
           {remote ? <StickyNote /> : <ListChecks />}
@@ -723,16 +746,6 @@ function NotesPopover({
             <X />
           </button>
         </Tooltip>
-        {!remote && view === 'tasks' && allTasks > 0 && (
-          <span className="notes-progress" aria-hidden="true">
-            <span style={{ width: `${((allTasks - openTasks) / allTasks) * 100}%` }} />
-          </span>
-        )}
-        {!remote && view === 'tasks' && allTasks > 0 && (
-          <span className="sr-only">
-            {allTasks - openTasks} of {allTasks} tasks done
-          </span>
-        )}
       </div>
       {remote || view === 'notes' ? (
         notesView
@@ -891,6 +904,11 @@ function NoteForm({
             if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
               e.preventDefault();
               void send();
+            } else if (e.key === 'Escape' && !isImeComposing(e) && text && !sending && !locked) {
+              // As the task composer's: the first Escape takes back what was typed; the next puts the window away.
+              e.preventDefault();
+              e.stopPropagation();
+              onDraftChange({ text: '', wholePage: null });
             }
           }}
         />
@@ -985,7 +1003,11 @@ function NoteEditor({
   useEffect(() => {
     let second = 0;
     const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => field.current?.focus());
+      second = requestAnimationFrame(() => {
+        field.current?.focus({ preventScroll: true });
+        // The whole editor in view, its Save and Cancel too, not only the line the caret is on (#5781).
+        field.current?.closest('form')?.scrollIntoView({ block: 'nearest' });
+      });
     });
     return () => {
       cancelAnimationFrame(first);
@@ -1051,15 +1073,6 @@ function NoteEditor({
   );
 }
 
-/** The title a task made from a note takes: the note itself, or its start when it runs past a task's limit. */
-function noteTaskTitle(text: string): string {
-  const max = TEXT_LIMITS.taskTitle;
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max - 1);
-  const at = cut.lastIndexOf(' ');
-  return `${(at > max * 0.6 ? cut.slice(0, at) : cut).trimEnd()}…`;
-}
-
 function NoteRow({
   note,
   manage,
@@ -1078,6 +1091,13 @@ function NoteRow({
   const tasksOpen = useStore((s) => !guestEditorShown(s) && !!s.snapshot && !s.snapshot.readOnly);
   // Made a task once (#4040): its task, done or not, is where the work on it goes on.
   const tasked = useStore((s) => !!s.snapshot && !!taskFromNote(s.snapshot.state, note.id));
+  // The open task made from it, which the row names and leads to, so one piece of work is followed across the views
+  // (#5781). Only the host's own list, and not in a remote shell, where Tasks is not shown.
+  const openTask = useStore((s) => {
+    if (guestEditorShown(s) || !s.snapshot) return null;
+    const t = taskFromNote(s.snapshot.state, note.id);
+    return t && !t.done ? t.id : null;
+  });
   const taskable = tasksOpen && !note.resolved && !tasked;
   const aiOn = useStore(aiHandoffOffered);
   const aiBusy = useStore((s) => !!s.runStatus || !!guestAiWaits(s));
@@ -1135,7 +1155,7 @@ function NoteRow({
     if (taskFromNote(s.snapshot.state, now.id)) return void toast('That note is already a task in Tasks.', 'info');
     if (projectTasks(s.snapshot.state).length >= MAX_TASKS)
       return void toast(`The to-do list holds at most ${MAX_TASKS} tasks. Clear done ones or remove some first.`, 'info');
-    const title = noteTaskTitle(now.text);
+    const { title, note: rest } = noteTaskParts(now.text);
     // Where the note is pinned, as closely as a task can say it: its section of the page, else the page or the entry.
     const pinned =
       now.pageId !== undefined && now.target?.owner.kind === 'page' && now.target.owner.id === now.pageId
@@ -1155,7 +1175,7 @@ function NoteRow({
           type: 'task.add',
           taskId: newTaskId(),
           title,
-          ...(title !== now.text ? { note: now.text } : {}),
+          ...(rest ? { note: rest } : {}),
           ...(target ? { target } : {}),
           ...(forAi ? { queued: true } : {}),
           sourceNoteId: now.id,
@@ -1213,73 +1233,18 @@ function NoteRow({
   };
   const offersMore = manage || taskable || (aiOn && !note.resolved && (note.pageId !== undefined || entryAsk));
   const initial = [...note.authorName.trim()][0]?.toUpperCase() ?? '?';
+  const width =
+    note.viewportWidth !== undefined && note.viewportWidth !== VIEWPORT_PRESETS.desktop ? noteWidthLabel(note.viewportWidth) : '';
+  const age = byline ? `${noteAge(note.createdAt)} by ${byline}` : noteAge(note.createdAt);
   return (
     <li
       ref={rowRef}
       className={`notes-row list-row${note.resolved ? ' resolved' : ''}${showAuthor ? ' authored' : ''}`}
       data-note={note.id}
     >
-      {/* Who left it, as a face, once more than one person has: the author's initial, the host's own in the accent. Said
-          in words in the meta line. */}
-      {showAuthor && (
-        <span className={`note-author${note.authorRole === 'host' ? ' host' : ''}`} aria-hidden="true">
-          {initial}
-        </span>
-      )}
-      {editing !== null ? (
-        <NoteEditor
-          note={note}
-          edit={editing}
-          onChange={(text) => setEditing({ ...editing, text })}
-          onDone={() => {
-            setEditing(null);
-            requestAnimationFrame(() => {
-              const row = rowRef.current;
-              (row?.querySelector<HTMLElement>('.note-more') ?? row?.querySelector<HTMLElement>('.notes-jump'))?.focus();
-            });
-          }}
-        />
-      ) : (
-        /* No tooltip: the row already prints where it goes, and one would only cover the next row. */
-        <button
-          type="button"
-          className="notes-jump"
-          onClick={() => {
-            onJump();
-            const now = getState().notes?.notes.find((n) => n.id === note.id) ?? note;
-            if (now.pageId === undefined) void jumpToCollectionNote(now);
-            else jumpToNote(now);
-          }}
-        >
-          <span className="notes-body">{note.text}</span>
-          {/* Where it leads first, as a task's link does; then when and by whom (if not you), and a width other than the
-              desktop's. */}
-          <Facts className="notes-meta">
-            <span className="notes-place">
-              <MapPin aria-hidden="true" />
-              {place}
-            </span>
-            {byline ? `${noteAge(note.createdAt)} by ${byline}` : noteAge(note.createdAt)}
-            {note.viewportWidth !== undefined && note.viewportWidth !== VIEWPORT_PRESETS.desktop && noteWidthLabel(note.viewportWidth)}
-          </Facts>
-        </button>
-      )}
-      <div className="row-actions">
-        {offersMore && editing === null && (
-          <Tooltip label="More">
-            <button
-              type="button"
-              className="icon-btn sm note-more"
-              aria-label={`Note actions: ${note.text}`}
-              disabled={busy}
-              {...menu.triggerProps(`note:${note.id}`)}
-              onClick={(e) => moreMenu(e.currentTarget)}
-            >
-              <Ellipsis />
-            </button>
-          </Tooltip>
-        )}
-        {/* Resolving is the row's own action, as ticking is a task's: always there, never behind a hover. */}
+      {/* Resolving is the row's own action, as ticking is a task's, and in the same place: the row's leading column, so
+          the eye finds a note's circle where it finds a task's in Tasks (#5781). Always there, never behind a hover. */}
+      <span className="note-lead">
         {manage && (
           <Tooltip label={note.resolved ? 'Open again' : 'Resolve'}>
             <button
@@ -1299,6 +1264,83 @@ function NoteRow({
                   <CircleCheck className="resolve-hover" />
                 </>
               )}
+            </button>
+          </Tooltip>
+        )}
+      </span>
+      {/* Who left it, as a face, once more than one person has: the author's initial, the host's own in the accent. Said
+          in words in the meta line. */}
+      {showAuthor && (
+        <span className={`note-author${note.authorRole === 'host' ? ' host' : ''}`} aria-hidden="true">
+          {initial}
+        </span>
+      )}
+      <div className="notes-main">
+        {editing !== null ? (
+          <NoteEditor
+            note={note}
+            edit={editing}
+            onChange={(text) => setEditing({ ...editing, text })}
+            onDone={() => {
+              setEditing(null);
+              requestAnimationFrame(() => {
+                const row = rowRef.current;
+                (row?.querySelector<HTMLElement>('.note-more') ?? row?.querySelector<HTMLElement>('.notes-jump'))?.focus();
+              });
+            }}
+          />
+        ) : (
+          /* No tooltip: the row already prints where it goes, and one would only cover the next row. */
+          <button
+            type="button"
+            className="notes-jump"
+            onClick={() => {
+              onJump();
+              const now = getState().notes?.notes.find((n) => n.id === note.id) ?? note;
+              if (now.pageId === undefined) void jumpToCollectionNote(now);
+              else jumpToNote(now);
+            }}
+          >
+            <span className="notes-body">{note.text}</span>
+            {/* Under a head that says where it is: said here to a screen reader, for which the head is not there. */}
+            <span className="sr-only">{`, on ${place}${width ? `, ${width}` : ''}`}</span>
+          </button>
+        )}
+        {editing === null && (
+          <div className="notes-meta-line">
+            {/* When, and by whom when not you: where is its head's to say. */}
+            <span className="notes-meta">{age}</span>
+            {openTask && (
+              <Tooltip label="Show its task in Tasks">
+                <button
+                  type="button"
+                  className="row-tag"
+                  aria-label="In Tasks, show its task"
+                  onClick={() => {
+                    const opening = getState().snapshot?.workspaceKey;
+                    if (opening) setState({ notesFocusRequest: { opening, target: 'tasks', reveal: openTask } });
+                  }}
+                >
+                  <ListChecks aria-hidden="true" />
+                  In Tasks
+                </button>
+              </Tooltip>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="row-actions">
+        {offersMore && editing === null && (
+          <Tooltip label="More">
+            <button
+              type="button"
+              className="icon-btn sm note-more"
+              aria-label={`Note actions: ${note.text}`}
+              disabled={busy}
+              {...menu.triggerProps(`note:${note.id}`)}
+              onClick={(e) => moreMenu(e.currentTarget)}
+            >
+              <Ellipsis />
             </button>
           </Tooltip>
         )}

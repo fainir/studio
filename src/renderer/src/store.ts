@@ -248,6 +248,9 @@ export interface NotesFocusRequest {
   target: NotesFocusTarget;
   /** The note being written goes to the selected element, whatever was chosen for it before (#4034). */
   element?: true;
+  /** A task (target `tasks`) or note (target `notes`) to bring into view and focus: one piece of work followed from
+   *  the other view, a note to the task made from it or back (#5781). */
+  reveal?: string;
 }
 export type Modal =
   | null

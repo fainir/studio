@@ -108,6 +108,32 @@ export function tasksDocProblem(doc: unknown): string | null {
   return null;
 }
 
+/**
+ * The title and note a task made from a note takes (#5781): the note itself as the title, or, when it runs past a task
+ * title's limit, its first sentences as the title and the rest as the task's note, so the two read on from each other
+ * and nothing is said twice. A first sentence too long for a title is cut between words, and the note picks up where
+ * the title stops.
+ */
+export function noteTaskParts(text: string): { title: string; note?: string } {
+  const max = TEXT_LIMITS.taskTitle;
+  if (text.length <= max) return { title: text };
+  // The first sentence end that makes a title of a useful length: what is asked, said short, with the detail after.
+  let end = -1;
+  for (const m of text.matchAll(/[.!?…]["'”’)]*\s+/gu)) {
+    const at = m.index + m[0].trimEnd().length;
+    if (at > max) break;
+    if (at >= 24) {
+      end = at;
+      break;
+    }
+  }
+  if (end > 0) return { title: text.slice(0, end).trim(), note: text.slice(end).trim() };
+  const cut = text.slice(0, max - 1);
+  const at = cut.lastIndexOf(' ');
+  const head = (at > max * 0.6 ? cut.slice(0, at) : cut).trimEnd();
+  return { title: `${head}…`, note: `…${text.slice(head.length).trimStart()}` };
+}
+
 /** The task made from the pinned note `noteId` (#4040), done or not, if the list has one. */
 export const taskFromNote = (state: Pick<ProjectState, 'tasks'>, noteId: string): ProjectTask | undefined =>
   projectTasks(state).find((t) => t.sourceNoteId === noteId);

@@ -252,11 +252,15 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.getByRole('tab', { name: 'Tasks', exact: true }).getAttribute('aria-selected')).toBe('true');
     await page.getByRole('tab', { name: 'Notes, 1 open', exact: true }).click();
     expect(await page.getByRole('tab', { name: 'Notes, 1 open', exact: true }).getAttribute('aria-selected')).toBe('true');
-    expect(await page.getByRole('heading', { name: 'Open', level: 3 }).count()).toBe(1);
+    // The Notes tab counts what is open, so the open notes have no head of their own repeating it (#5781).
+    expect(await page.getByRole('heading', { name: 'Open', level: 3 }).count()).toBe(0);
     expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row').count()).toBe(1);
     expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-body')).toBe('Swap this hero photo');
-    expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-meta')).toMatch(
-      /^.+ on .+, 5 min ago by Ann, Phone, 390 px$/
+    // Where it is heads its run of notes, said once; the row says when and by whom, and tells a screen reader where.
+    expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-group-head')).toMatch(/^.+ on .+, Phone, 390 px$/);
+    expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-meta')).toBe('5 min ago by Ann');
+    expect(await page.textContent('.notes-list[aria-label="Open notes"] .notes-jump')).toMatch(
+      /^Swap this hero photo, on .+ on .+, Phone, 390 px$/
     );
     expect(await page.textContent('.notes-view .notes-fold > summary')).toBe('Resolved 2');
     // Pinned to the page shown, since nothing on it is selected.
@@ -331,7 +335,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
       ['notes.edit', 'w1', 'h1'],
       ['notes.edit', 'w1', 'h1']
     ]);
-    expect(await page.locator('.notes-row:has-text("Typo here") .notes-meta').textContent()).toContain('390');
+    expect(await page.locator('.notes-row:has-text("Typo here") .notes-jump').textContent()).toContain('390');
     // Escape from a button too puts it away, and the popover stays; Enter without a change sends nothing.
     await page.locator('.notes-row[data-note="h1"] .note-more').click();
     await page.getByRole('menuitem', { name: 'Edit note' }).click();
@@ -376,7 +380,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     // A width the canvas cannot show is said, and the canvas stays as it is. The window comes back at Notes.
     await page.click('.notes-btn');
     await page.click('.notes-fold summary');
-    expect(await page.textContent('.notes-fold .notes-row:has-text("Fixed the price") .notes-meta')).toContain(', 4000 px');
+    expect(await page.textContent('.notes-fold .notes-row:has-text("Fixed the price") .notes-jump')).toContain(', 4000 px');
     await page.click('.notes-fold .notes-jump >> text=Fixed the price');
     expect(await page.evaluate('window.__store.getState().viewport')).toBe(390);
   });
@@ -400,13 +404,13 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     ];
     await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify(both)}, guestNotes: true, opening: 'w1' } })`);
     await openNotes();
-    expect(await page.textContent('.notes-row:has-text("Brighter photo") .notes-meta')).toContain(`New kiln in ${name}`);
-    expect(await page.textContent('.notes-row:has-text("Fewer posts per page") .notes-meta')).toContain(`${name} index`);
+    expect(await page.textContent('.notes-row:has-text("Brighter photo") .notes-jump')).toContain(`New kiln in ${name}`);
+    expect(await page.textContent('.notes-row:has-text("Fewer posts per page") .notes-jump')).toContain(`${name} index`);
     // One whose entry has gone says so.
     await page.evaluate(
       `window.__store.setState({ notes: { notes: ${JSON.stringify([...both, guestNote('n9', 'Old post', { collectionId: 'posts', entryId: 'en_gone' })])}, guestNotes: true, opening: 'w1' } })`
     );
-    expect(await page.textContent('.notes-row:has-text("Old post") .notes-meta')).toContain(`An entry since deleted from ${name}`);
+    expect(await page.textContent('.notes-row:has-text("Old post") .notes-jump')).toContain(`An entry since deleted from ${name}`);
     expect(await noteMenu('Old post')).not.toContain('Fix with AI');
     // Fix with AI asks about the post; no request is about an index.
     expect(await noteMenu('Brighter photo')).toContain('Fix with AI');
@@ -456,7 +460,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([
       ['notes.add', 'w1', { text: 'Tighten the intro', ...kiln, target: null, viewportWidth: 1280 }]
     ]);
-    expect(await row.locator('.notes-meta').textContent()).toContain(`New kiln in ${name}`);
+    expect(await row.locator('.notes-jump').textContent()).toContain(`New kiln in ${name}`);
     // It asks the AI about the post, and makes a task linked to it.
     await page.evaluate(`window.__store.setState({ conversation: { id: 'c1', title: '', messages: [] } })`);
     expect(await noteMenu('Tighten the intro')).toEqual(['Fix with AI', 'Make a task', 'Make a task for AI', 'Edit note', 'Delete note']);
@@ -534,7 +538,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await open();
     await openNotes();
     await page.click('.notes-fold summary');
-    expect(await page.textContent('.notes-fold .notes-row >> nth=0 >> .notes-meta')).toContain('(element since removed)');
+    expect(await page.textContent('.notes-fold .notes-row >> nth=0 >> .notes-jump')).toContain('(element since removed)');
     await page.click('.notes-fold .notes-jump >> text=Fix the menu');
     const at = await page.evaluate<{ pageId: string; selection: unknown; toasts: string[] }>(
       '(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection, toasts: s.toasts.map((t) => t.text) }; })()'

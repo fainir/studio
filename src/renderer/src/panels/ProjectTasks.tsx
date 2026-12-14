@@ -14,8 +14,10 @@ import './ProjectTasks.css';
  * which wait while the project is read-only or the AI is changing it, as every gesture does.
  */
 import {
+  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -48,7 +50,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectTask, ProjectTaskTarget } from '@shared/types';
 import { MAX_TASKS, newTaskId, projectTasks, rewrittenSourceNote, sameTaskTarget } from '@shared/tasks';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { api, applyOps, getState, toast, useStore } from '../store';
+import { api, applyOps, getState, setState, toast, useStore } from '../store';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 import { DraftInput, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
@@ -138,6 +140,16 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
   const filtering = pageOnly && !!pageId;
   const onPage = (t: ProjectTask) => !!t.target && (t.target.kind === 'page' || t.target.kind === 'section') && t.target.pageId === pageId;
   const lanes = filtering ? { next: all.next, todo: all.todo.filter(onPage), done: all.done.filter(onPage) } : all;
+  // A task followed here from its note is shown, even when "This page only" would hide it (#5781): the filter is let go.
+  const revealing = useStore((s) => {
+    const r = s.notesFocusRequest;
+    return r?.target === 'tasks' && r.reveal ? r.reveal : null;
+  });
+  useEffect(() => {
+    if (!revealing || !filtering) return;
+    const shown = [...lanes.next, ...lanes.todo, ...lanes.done].some((t) => t.id === revealing);
+    if (!shown && items.some((t) => t.id === revealing)) setPageOnly(false);
+  });
   const openCount = all.next.length + all.todo.length;
   // Rows that just arrived (added, or moved to another lane) wash in, so the eye can follow them.
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
@@ -197,6 +209,42 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
     },
     []
   );
+  // A long title or note is held to a few lines at rest and shown whole while it is edited (#5781). One held short is
+  // marked, and its words are copied to its frame, which draws them over the field (ProjectTasks.css) cut at the last
+  // line with an ellipsis, as a field cannot draw its own. Measured after every change, and as fields take and lose
+  // focus.
+  const markClamped = useCallback(() => {
+    const root = sectionRef.current;
+    if (!root) return;
+    for (const el of root.querySelectorAll<HTMLTextAreaElement>('.task-title, .task-note textarea')) {
+      const clamped = el !== document.activeElement && el.scrollHeight > el.clientHeight + 1;
+      el.toggleAttribute('data-clamped', clamped);
+      if (clamped) el.parentElement?.setAttribute('data-clamp-text', el.value);
+      else el.parentElement?.removeAttribute('data-clamp-text');
+    }
+  }, []);
+  useLayoutEffect(markClamped);
+  useEffect(() => {
+    const root = sectionRef.current;
+    if (!root) return;
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(markClamped);
+    };
+    root.addEventListener('focusin', later);
+    root.addEventListener('focusout', later);
+    root.addEventListener('input', later);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later);
+    ro?.observe(root);
+    return () => {
+      cancelAnimationFrame(frame);
+      root.removeEventListener('focusin', later);
+      root.removeEventListener('focusout', later);
+      root.removeEventListener('input', later);
+      ro?.disconnect();
+    };
+  }, [markClamped]);
   // A task that leaves the list takes its title's refusal with it: undoing its removal brings back the saved title.
   useEffect(() => {
     const ids = new Set(present.split(' '));
@@ -582,6 +630,11 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
     const queued = ai && !!task.queued && !task.done;
     // The note it was made from, rewritten since: its new request, which ticking this task off leaves open (#5749).
     const rewritten = rewrittenSourceNote(task, notes);
+    // The note it was made from, while that is open and this is not done: led back to from the row.
+    const fromNote =
+      !task.done && task.sourceNoteId !== undefined && notes?.some((n) => n.id === task.sourceNoteId && !n.resolved)
+        ? task.sourceNoteId
+        : null;
     const onKeyDown = (e: KeyboardEvent<HTMLLIElement>) => {
       if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
       e.preventDefault();
@@ -680,6 +733,8 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
             value={task.title}
             limit={TEXT_LIMITS.taskTitle}
             quietCount
+            // Counted only near the limit: a routine edit neither shows a count nor moves the list under it (#5781).
+            metered
             keep={`task:${task.id}:title`}
             keepWhile={() => projectTasks(useStore.getState().snapshot?.state ?? {}).some((t) => t.id === task.id)}
             readOnly={locked}
@@ -713,6 +768,7 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
                 value={task.note ?? ''}
                 limit={TEXT_LIMITS.taskNote}
                 quietCount
+                metered
                 keep={`task:${task.id}:note`}
                 keepWhile={() => projectTasks(useStore.getState().snapshot?.state ?? {}).some((t) => t.id === task.id)}
                 readOnly={locked}
@@ -734,24 +790,45 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
               </span>
             </p>
           )}
-          {link && task.target && (
-            <Tooltip label={link.text} clipped="span" silent={link.gone}>
-              <button
-                type="button"
-                className={`task-link${link.gone ? ' gone' : ''}`}
-                onClick={() => {
-                  const startOpening = useStore.getState().snapshot?.workspaceKey;
-                  const still = () =>
-                    alive.current && useStore.getState().snapshot?.workspaceKey === startOpening && !useStore.getState().modal;
-                  void openTaskTarget(task.target!, still).then((ok) => {
-                    if (ok && still()) onNavigate?.();
-                  });
-                }}
-              >
-                {link.gone ? <Unlink aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
-                <span>{link.text}</span>
-              </button>
-            </Tooltip>
+          {((link && task.target) || fromNote) && (
+            <div className="task-meta">
+              {link && task.target && (
+                <Tooltip label={link.text} clipped="span" silent={link.gone}>
+                  <button
+                    type="button"
+                    className={`task-link${link.gone ? ' gone' : ''}`}
+                    onClick={() => {
+                      const startOpening = useStore.getState().snapshot?.workspaceKey;
+                      const still = () =>
+                        alive.current && useStore.getState().snapshot?.workspaceKey === startOpening && !useStore.getState().modal;
+                      void openTaskTarget(task.target!, still).then((ok) => {
+                        if (ok && still()) onNavigate?.();
+                      });
+                    }}
+                  >
+                    {link.gone ? <Unlink aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
+                    <span>{link.text}</span>
+                  </button>
+                </Tooltip>
+              )}
+              {/* Made from a note still open in Notes: the same piece of work, followed back to it (#5781). */}
+              {fromNote && (
+                <Tooltip label="Show its note in Notes">
+                  <button
+                    type="button"
+                    className="row-tag"
+                    aria-label="From a note, show it in Notes"
+                    onClick={() => {
+                      const opening = useStore.getState().snapshot?.workspaceKey;
+                      if (opening) setState({ notesFocusRequest: { opening, target: 'notes', reveal: fromNote } });
+                    }}
+                  >
+                    <StickyNote aria-hidden="true" />
+                    From a note
+                  </button>
+                </Tooltip>
+              )}
+            </div>
           )}
         </div>
         {!locked && (
@@ -884,7 +961,8 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
                   <div className="notes-lane-head">
                     <Sparkles aria-hidden="true" />
                     <h3 id={`${titleId}-next`}>Up next for AI</h3>
-                    <span className="notes-lane-count">{all.next.length}</span>
+                    {/* Counted by its hand-off, which says how many go; counted here only when that is not all of them. */}
+                    {all.next.length > AI_BATCH_MAX && <span className="notes-lane-count">{all.next.length}</span>}
                     <AiHandoffButton
                       label={all.next.length > AI_BATCH_MAX ? `Work on first ${batch} with AI` : `Work on ${batch} with AI`}
                       className="btn btn-sm tasks-handoff"
@@ -977,6 +1055,12 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
           <span className="notes-foot-note">
             <Lock aria-hidden="true" />
             Only you see tasks
+          </span>
+        )}
+        {/* How far along the list is, in words (#5781), where a hairline under the window's head once said it. */}
+        {items.length > 0 && !filtering && (
+          <span className="notes-foot-progress">
+            {all.done.length} of {items.length} done
           </span>
         )}
         {items.length > 0 && (

@@ -45,7 +45,7 @@
     padding: 0;
     overflow: hidden;
     background: var(--panel);
-    border-radius: var(--r-lg);
+    border-radius: var(--r-md);
     box-shadow: var(--shadow-md);
     transform-origin: top right;
   }
@@ -54,15 +54,15 @@
     --nt-ai-edge: color-mix(in srgb, var(--accent-fill) 30%, transparent);
   }
 
-  /* Identity: the app's tile, its name over the project's and where the list stands, the views, Close; in Tasks a
-     hairline along the foot fills as the list is done. */
+  /* Identity: the app's tile, its name over the project's, the views, Close. The tile is the editor's neutral ink, not
+     the accent, which the window keeps for what is acted on (#5781). */
   .notes-popover .notes-head {
     flex: none;
     position: relative;
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 56px;
+    height: 50px;
     padding-block: 0;
     padding-inline: 12px 8px;
   }
@@ -70,18 +70,15 @@
     flex: none;
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-    background: var(--accent-fill);
-    color: var(--on-accent);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.22),
-      var(--shadow-sm);
+    width: 28px;
+    height: 28px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    color: var(--text);
   }
   .notes-popover .notes-app-tile > svg {
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
   }
   .notes-popover .notes-title {
     flex: 1 1 auto;
@@ -123,28 +120,6 @@
   .notes-popover .notes-head [aria-selected='true'] .notes-tab-count {
     color: var(--text);
   }
-  .notes-popover .notes-progress {
-    position: absolute;
-    left: 12px;
-    right: 12px;
-    bottom: 0;
-    height: 2px;
-    border-radius: 1px;
-    background: var(--border);
-    overflow: hidden;
-  }
-  .notes-popover .notes-progress > span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--accent-fill);
-    transition: width 240ms ease;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .notes-popover .notes-progress > span {
-      transition: none;
-    }
-  }
 
   .notes-popover :is(.tasks-view, .notes-view) {
     flex: 1 1 auto;
@@ -167,7 +142,8 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 12px 12px 12px;
+    padding-block: 4px 8px;
+    padding-inline: 12px;
   }
   .notes-popover .notes-composer-box {
     display: flex;
@@ -185,9 +161,9 @@
   .notes-popover .notes-composer-box > .textarea {
     display: block;
     width: 100%;
-    min-height: 38px;
+    min-height: 34px;
     max-height: 128px;
-    padding: 10px 12px 2px;
+    padding: 8px 12px 1px;
     border: 0;
     border-radius: inherit;
     background: transparent;
@@ -221,7 +197,7 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    height: 36px;
+    height: 32px;
     padding-block: 0;
     padding-inline: 7px 6px;
     font-size: 12px;
@@ -409,13 +385,17 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
     overflow-y: auto;
     padding-block: 0 14px;
     padding-inline: 12px 2px;
     scrollbar-gutter: stable;
     scroll-padding-block: 12px;
     overscroll-behavior: contain;
+  }
+  /* In Notes, whatever is scrolled to (a row, its editor, a control taking focus) clears the sticky place head. */
+  .notes-popover .notes-scroll {
+    scroll-padding-block-start: 40px;
   }
   /* A slim bar in a gutter that is always kept, so a card's edge stays on the composer's whether the list scrolls or not. */
   .notes-popover :is(.notes-scroll, .tasks-scroll)::-webkit-scrollbar {
@@ -452,9 +432,9 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 32px;
+    height: 28px;
     padding-block: 0;
-    padding-inline: 24px 8px;
+    padding-inline: 26px 8px;
   }
   .notes-popover .notes-lane-head h3 {
     margin: 0;
@@ -492,7 +472,7 @@
     width: fit-content;
     height: 30px;
     padding-block: 0;
-    padding-inline: 29px 8px;
+    padding-inline: 31px 8px;
     list-style: none;
     cursor: pointer;
     border-radius: var(--r-sm);
@@ -517,17 +497,9 @@
   .notes-popover .notes-fold[open] > summary > .notes-fold-mark {
     transform: rotate(90deg);
   }
-  .notes-popover .notes-view:not(:has(.authored)) .notes-fold > summary {
-    padding-inline-start: 19px;
-  }
-  .notes-popover .notes-view:not(:has(.authored)) .notes-fold-mark {
-    inset-inline-start: 1px;
-  }
+  /* With authors' faces the fold's words still start where the notes' do. */
   .notes-popover .notes-view:has(.authored) .notes-fold > summary {
-    padding-inline-start: 41px;
-  }
-  .notes-popover .notes-view:has(.authored) .notes-fold-mark {
-    inset-inline-start: 23px;
+    padding-inline-start: 57px;
   }
   .notes-popover .notes-fold > .lane-card {
     margin-top: 4px;
@@ -643,7 +615,7 @@
     min-height: 32px;
     padding-block: 3px;
     padding-inline: 0 4px;
-    border-radius: 7px;
+    border-radius: var(--r-sm);
   }
   .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) {
     background: var(--hover);
@@ -667,29 +639,100 @@
     }
   }
 
-  /* A note: its author's initial in a disc (the host's own in the accent), the note, where it is and when; Resolve
-     always at the row's end, as a task's box is always there. */
-  /* A note's words start where the card's head does; a face hangs in that gutter once there is more than one author. */
+  /* A note: its resolve circle leading, in the column where a task's box is, so the eye finds both in one place across
+     the views (#5781); its author's face beside it once there is more than one author; the note, and under it a quiet
+     line with when (and where, when no head above says so); More at the end. */
+  /* The columns are a task row's: the 18px where a task's number goes, then the circle where its box is, so the eye
+     and the words do not move when the tab changes. */
   .notes-popover .notes-row.list-row {
-    grid-template-columns: 8px minmax(0, 1fr) auto;
-    padding-block: 5px;
-    padding-inline: 0 4px;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    padding-block: 4px;
+    padding-inline: 18px 4px;
   }
   .notes-popover .notes-row.authored.list-row {
-    grid-template-columns: 30px minmax(0, 1fr) auto;
+    grid-template-columns: 24px 26px minmax(0, 1fr) auto;
   }
-  .notes-popover .notes-card .notes-lane-head {
-    padding-inline-start: 14px;
+  .notes-popover .note-lead {
+    display: flex;
+    justify-content: center;
   }
-  .notes-popover .notes-card:has(.authored) .notes-lane-head {
-    padding-inline-start: 36px;
-  }
-  .notes-popover .notes-row > .notes-jump {
-    grid-column: 2;
+  /* A note's words start where a task title's do. */
+  .notes-popover .notes-main {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding-inline-start: 4px;
   }
   .notes-popover .notes-row > .row-actions {
-    grid-column: 3;
     min-width: 24px;
+  }
+  /* The rows of a card start at once: the Notes tab already counts what is open. */
+  .notes-popover .notes-card {
+    padding-top: 4px;
+  }
+  /* Notes left one after another at one place and width sit under one head that says it, so the comments carry the
+     eye rather than their place repeated (#5781): the pin hangs over the circles, the words start where the notes do. */
+  .notes-popover .notes-group-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 26px;
+    container-type: scroll-state;
+  }
+  .notes-popover .notes-group-head:not(:first-child) {
+    margin-top: 6px;
+  }
+  /* Its bar runs the card's width, over the card's own padding, so rows passing under it are covered edge to edge. */
+  .notes-popover .notes-group-bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    height: 26px;
+    margin-inline: -4px;
+    padding-inline: 54px 12px;
+    background: var(--raised);
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .notes-popover .notes-list:has(.authored) > .notes-group-head > .notes-group-bar {
+    padding-inline-start: 80px;
+  }
+  .notes-popover .notes-group-bar > svg {
+    position: absolute;
+    inset-inline-start: 28px;
+    top: 7px;
+    width: 12px;
+    height: 12px;
+    color: var(--text-2);
+  }
+  /* Stuck over scrolled notes, the head reaches a few pixels further down, opaque, and ends in a hairline, so a note
+     passing under it is cut cleanly at a drawn edge rather than leaving a sliver that reads as a line of its own. */
+  .notes-popover .notes-group-bar::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 6px;
+    background: var(--raised);
+    box-shadow: 0 1px 0 var(--border);
+    opacity: 0;
+    pointer-events: none;
+  }
+  @container scroll-state(stuck: top) {
+    .notes-popover .notes-group-bar::after {
+      opacity: 1;
+    }
+  }
+  .notes-popover .notes-group-bar .facts {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .notes-popover .notes-group-place {
+    font-weight: 600;
+    color: var(--text-2);
   }
   /* Long notes are told apart by a hairline from the words' edge, gone beside a row that is lit. */
   .notes-popover .notes-row + .notes-row {
@@ -699,12 +742,12 @@
     content: '';
     position: absolute;
     top: 0;
-    inset-inline-start: 14px;
+    inset-inline-start: 48px;
     inset-inline-end: 6px;
     border-top: 1px solid var(--border);
   }
   .notes-popover .notes-row.authored + .notes-row::before {
-    inset-inline-start: 36px;
+    inset-inline-start: 74px;
   }
   .notes-popover .notes-row:is(:hover, :has(:focus-visible, [aria-expanded='true']))::before,
   .notes-popover .notes-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) + .notes-row::before {
@@ -733,7 +776,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding-block: 2px;
+    padding-block: 2px 0;
     padding-inline: 2px 4px;
     border: 0;
     background: none;
@@ -743,9 +786,8 @@
     cursor: pointer;
     border-radius: var(--r-xs);
   }
-  .notes-popover .notes-row > .notes-edit {
-    grid-column: 2;
-  }
+  /* Editing, a note keeps its words where they were: the box's text sits on the note's own 13px lines, and it takes
+     the row's action column, which has nothing to show while it is open. */
   .notes-popover .notes-edit {
     min-width: 0;
     display: flex;
@@ -753,11 +795,28 @@
     gap: 6px;
     padding: 2px 0;
   }
+  .notes-popover .notes-row:has(.notes-edit) {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+  .notes-popover .notes-row.authored:has(.notes-edit) {
+    grid-template-columns: 24px 26px minmax(0, 1fr);
+  }
+  .notes-popover .notes-row:has(.notes-edit) > .row-actions {
+    display: none;
+  }
+  /* Its words sit where the note's were; its frame keeps clear of the circle, and runs out to Save's edge. */
+  .notes-popover .notes-edit .textarea {
+    width: calc(100% + 1px);
+    margin-inline-start: -1px;
+    padding-inline: 2px 6px;
+    font-size: 13px;
+    line-height: 20px;
+  }
   .notes-popover .notes-edit-foot {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 6px;
+    gap: 8px;
   }
   .notes-popover .notes-edit-foot > .notes-composer-count {
     margin-inline-end: auto;
@@ -773,54 +832,91 @@
     line-height: 20px;
     overflow-wrap: anywhere;
   }
+  /* The quiet line under a note: when, in the quietest readable ink and a step smaller than the note, so a run of
+     notes reads as its comments (#5781); and its task, when it has one. */
+  .notes-popover .notes-meta-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    min-height: 20px;
+    padding-inline: 2px 4px;
+  }
   .notes-popover .notes-meta {
-    font-size: 12px;
-    line-height: 17px;
-    color: var(--text-2);
+    font-size: 11.5px;
+    line-height: 16px;
+    color: var(--text-3);
     overflow-wrap: anywhere;
   }
-  .notes-popover .notes-place {
+  /* One piece of work in both views: a note's task, a task's note, named in a chip that leads to it, drawn as a task's
+     page link is, so both read as places to go. */
+  .notes-popover .row-tag {
+    position: relative;
+    flex: none;
     display: inline-flex;
-    align-items: baseline;
-    gap: 3px;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding-block: 0;
+    padding-inline: 5px 7px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--hover);
     color: var(--text-2);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
   }
-  .notes-popover .notes-place > svg {
+  .notes-popover .row-tag::after {
+    content: '';
+    position: absolute;
+    inset: -2px 0;
+  }
+  .notes-popover .row-tag > svg {
     flex: none;
     width: 12px;
     height: 12px;
-    align-self: center;
   }
-  .notes-popover .notes-jump:is(:hover, :focus-visible) .notes-place {
+  .notes-popover .list-row:is(:hover, :has(:focus-visible)) .row-tag {
+    background: var(--active);
+  }
+  .notes-popover .row-tag:is(:hover, :focus-visible) {
     color: var(--accent-text);
-    text-decoration: underline;
-    text-underline-offset: 2px;
   }
-  .notes-popover .list-row .row-actions > .note-resolve,
-  .notes-popover .list-row .row-actions > span:has(> .note-resolve) {
-    opacity: 1;
-  }
+  /* The circle is a task's box in size, weight and ink (17px across, a 1.5px line), and resolving is ink, not a hue:
+     the editor's green says shared header and footer, nothing else. */
   .notes-popover .note-resolve {
-    color: var(--text-3);
+    color: var(--border-control);
   }
   .notes-popover .note-resolve > svg {
-    width: 16px;
-    height: 16px;
+    width: 19px;
+    height: 19px;
+    stroke-width: 1.9;
+  }
+  .notes-popover .notes-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) .note-resolve:not(:disabled, [aria-disabled='true']) {
+    color: var(--text-2);
+  }
+  /* While its note is edited the circle can't be pressed (its tooltip leaves it focusable, aria-disabled), and says so
+     in the disabled ink, its hover tick not offered. */
+  .notes-popover .note-resolve:is(:disabled, [aria-disabled='true']) {
+    color: var(--disabled-ink);
   }
   .notes-popover .note-resolve .resolve-hover {
     display: none;
   }
-  .notes-popover .note-resolve:is(:hover, :focus-visible) .resolve-rest {
+  .notes-popover .note-resolve:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) .resolve-rest {
     display: none;
   }
-  .notes-popover .note-resolve:is(:hover, :focus-visible) .resolve-hover {
+  .notes-popover .note-resolve:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) .resolve-hover {
     display: block;
-    color: var(--green);
+    color: var(--text);
   }
   .notes-popover .note-resolve[aria-pressed='true'] {
     background: transparent;
     box-shadow: none;
-    color: var(--green);
+    color: var(--text-2);
   }
   .notes-popover .note-resolve[aria-pressed='true']:hover {
     background: var(--hover);
@@ -866,6 +962,13 @@
   }
   .notes-popover .notes-foot:has(.notes-foot-menu) {
     padding-inline-end: 6px;
+  }
+  .notes-popover .notes-foot-progress {
+    flex: none;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+    white-space: nowrap;
   }
   .notes-popover .notes-foot-note.filtering {
     color: var(--text);
@@ -919,7 +1022,7 @@
   .notes-popover :is(.notes-view, .tasks-view) {
     animation: fade-in 120ms ease-out;
   }
-  .notes-popover .list-row.fresh {
+  .notes-popover .list-row:is(.fresh, .revealed) {
     animation: notes-arrive 900ms ease-out;
   }
   @keyframes notes-arrive {
@@ -931,7 +1034,7 @@
     .share-popover.notes-popover {
       animation: fade-in 100ms ease-out;
     }
-    .notes-popover .list-row.fresh {
+    .notes-popover .list-row:is(.fresh, .revealed) {
       animation: none;
     }
   }
