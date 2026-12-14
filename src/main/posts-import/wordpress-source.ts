@@ -1070,8 +1070,9 @@ export async function wordpressSource(
               // Its headings' IDs stay behind: a section's own words never carry one (#5967).
               const { headingIds: _ids, ...plain } = written;
               const text = htmlToRichText(wordpressHtml(h, aside, undefined, true), { ...plain, wordpress: { footnotes: [] } }, aside);
-              // A player, a frame or a form it can't bring goes there too, which says so; a shortcode removed is named here.
-              if (aside.embeds.length || aside.forms || text.some((b) => 'assetId' in b)) return null;
+              // A player, a frame or a form it can't bring goes there too, which says so, as an accordion's panels do; a
+              // shortcode removed is named here.
+              if (aside.embeds.length || aside.forms || aside.panels || text.some((b) => 'assetId' in b)) return null;
               for (const n of aside.shortcodes)
                 if (!report.shortcodes.includes(n) && report.shortcodes.length < 20) report.shortcodes.push(n);
               return text;

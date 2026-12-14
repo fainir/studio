@@ -28,6 +28,8 @@ export interface HtmlReport {
   embedLinks: number;
   /** Form controls removed: fields, buttons and menus (a form's own words stay). */
   forms: number;
+  /** An accordion's titles kept as headings above the text each one opened, which now always shows (#6218). */
+  panels: number;
   /** Drawings removed: inline SVG and MathML, and canvases, that a large screen shows. */
   drawings: number;
   /** Tables larger than an article's table holds, kept as plain paragraphs, one a row. */
@@ -63,6 +65,7 @@ export const emptyReport = (): HtmlReport => ({
   embeds: [],
   embedLinks: 0,
   forms: 0,
+  panels: 0,
   drawings: 0,
   tables: 0,
   tablePictures: 0,
@@ -968,7 +971,13 @@ function parseHtml(
       }
       continue;
     }
-    if ((DROP.has(tag) || (markup && MARKUP_DROP.has(tag))) && !markup?.keep.has(tag)) {
+    // A button ends at the next one, as a browser ends it: an accordion title left open never takes one with it.
+    if (tag === 'button' && !markup) {
+      const at = indexOfOpen(['button']);
+      if (at > 0) popTo(at);
+    }
+    const title = tag === 'button' && !markup && isPanelTitle(attrs, indexOfOpen(HEADINGS) > 0);
+    if ((DROP.has(tag) || (markup && MARKUP_DROP.has(tag))) && !markup?.keep.has(tag) && !title) {
       if (markup) markup.dropped.set(tag, (markup.dropped.get(tag) ?? 0) + 1);
       if (players && (tag === 'audio' || tag === 'video')) {
         const el: HElement = { tag: 'span', attrs: {}, children: [] };
@@ -1039,6 +1048,23 @@ function parseHtml(
   endPlayer();
   return root.children;
 }
+
+const HEADINGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+/** The classes of the button an accordion's title is written as: Kadence Blocks' and the block editor's own. */
+const PANEL_TITLE = new Set(['kt-blocks-accordion-header', 'wp-block-accordion-heading__toggle']);
+
+/**
+ * Whether a button is the title of a panel it opens and closes (#6218): an accordion's by its class, or, written by
+ * hand, one in a heading that says whether it is open. Its words label the text after it, so they are the post's own.
+ */
+const isPanelTitle = (attrs: Record<string, string>, inHeading: boolean) =>
+  (attrs.class ?? '').split(/\s+/).some((c) => PANEL_TITLE.has(c)) || (inHeading && Object.hasOwn(attrs, 'aria-expanded'));
+
+/** `nodes` without what is hidden from screen readers, as a panel title's open and close mark is. */
+const spoken = (nodes: HNode[]): HNode[] =>
+  nodes.flatMap((n): HNode[] =>
+    typeof n === 'string' ? [n] : n.attrs['aria-hidden'] === 'true' ? [] : [{ ...n, children: spoken(n.children) }]
+  );
 
 /**
  * Whether the start tag of `tag` ends the dropped element open, as a browser ends one left open (#5561): a drawing at a
@@ -1688,6 +1714,7 @@ function convert(
     const list: { tablePictures: boolean } | null = !within.list && (tag === 'ul' || tag === 'ol') ? { tablePictures: false } : null;
     const inside: Within = {
       table: within.table || tag === 'table',
+      heading: within.heading || HEADINGS.includes(tag),
       list: within.list ?? list ?? undefined,
       link: isLink(node) ? node : within.link,
       linked: within.linked
@@ -1705,6 +1732,13 @@ function convert(
       });
       out.push({ tag: 'ol', children: items });
       places.notes = null;
+    } else if (tag === 'button') {
+      // Only a panel's title is still a button here (see isPanelTitle): a heading above the panel's text, which shows.
+      const words = convertKids(spoken(node.children));
+      if (!words.some((w) => textOfDom(w).trim())) continue;
+      report.panels++;
+      if (within.heading) out.push(...words);
+      else out.push({ tag: 'h3', children: words });
     } else if (tag === 'img') {
       const img = imageOf(node);
       const key = opts.image(img);
@@ -1888,6 +1922,7 @@ interface Within {
   list?: { tablePictures: boolean };
   link?: HElement;
   linked?: LinkedPictures;
+  heading?: boolean;
 }
 
 /** `node` with every picture within it taken out, each put in `pictures` in the order it was read, and nothing else changed. */
