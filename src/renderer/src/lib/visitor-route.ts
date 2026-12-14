@@ -55,9 +55,14 @@ export function updateVisitor(patch: Partial<VisitorActionRecord>) {
   const visitor = { ...now.visitor, ...patch };
   for (const k of Object.keys(visitor) as Array<keyof VisitorActionRecord>) if (visitor[k] === undefined) delete visitor[k];
   const next = { ...now, visitor };
-  setState({ firstSteps: next });
   saveLocal({ firstSteps: next });
+  setState({ firstSteps: next });
 }
+
+const without = (map: Record<string, string> | undefined, key: string) => {
+  const { [key]: _, ...rest } = map ?? {};
+  return Object.keys(rest).length ? rest : undefined;
+};
 
 let lastLive: { state: ProjectState; provider: string; prints: Partial<Record<string, string>> } | null = null;
 
@@ -103,14 +108,14 @@ export function noteFormPractised(opening: string | undefined, at: PreviewAt | n
 /**
  * The owner's word that a real one reached them (an inbox, or their list) through the destination `print`, one of the
  * goal's now, while the live site sends where the forms do: a change of where it sends asks for a fresh test. Returns
- * what it replaced (`was`), for an Undo, or null when nothing was recorded.
+ * its Undo, or null when nothing was recorded.
  */
-export function confirmVisitorAction(opening: string | undefined, print: string): { was: VisitorActionRecord['confirmed'] } | null {
+export function confirmVisitorAction(opening: string | undefined, print: string): { undo: () => void } | null {
   const s = getState();
   if (!opening || s.snapshot?.workspaceKey !== opening || !s.firstSteps) return null;
   const route = currentRoute();
   if (!route?.goal || !visitorConfirmable(route.stage) || !route.places.some((p) => p.print === print)) return null;
-  const was = s.firstSteps.visitor?.confirmed;
-  updateVisitor({ confirmed: { ...was, [print]: new Date().toISOString() } });
-  return { was };
+  updateVisitor({ confirmed: { ...s.firstSteps.visitor?.confirmed, [print]: new Date().toISOString() } });
+  // Undo takes back this one alone, whatever was confirmed since.
+  return { undo: () => updateVisitor({ confirmed: without(getState().firstSteps?.visitor?.confirmed, print) }) };
 }

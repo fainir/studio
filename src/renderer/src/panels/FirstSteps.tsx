@@ -84,7 +84,7 @@ const offersRoute = (route: VisitorRoute | null, record: FirstStepsRecord | null
 
 /** The site's forms as the shown steps take them (shownFirstSteps): a route offered, one put away, or no form. */
 const formsStep = (route: VisitorRoute | null, record: FirstStepsRecord | null) =>
-  offersRoute(route, record) ? 'offer' : route?.goals.length ? 'dismissed' : null;
+  !route?.goals.length ? null : record?.visitor?.dismissed ? 'dismissed' : 'offer';
 
 /** A live test the owner still has to send and confirm: the list stays open for it rather than folding itself. */
 const awaitsTest = (route: VisitorRoute | null) => !!route && ['unpublished', 'live', 'unverified', 'changed'].includes(route.stage);
@@ -97,8 +97,8 @@ function update(patch: Partial<FirstStepsRecord>) {
   const now = getState().firstSteps;
   if (!now) return;
   const next = { ...now, ...patch };
-  setState({ firstSteps: next });
   saveLocal({ firstSteps: next });
+  setState({ firstSteps: next });
 }
 
 /** Edit again, for a step taken in Preview: what Edit selects again leaves the list showing. */

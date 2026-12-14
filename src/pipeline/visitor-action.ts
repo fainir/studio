@@ -212,9 +212,9 @@ export function visitorPlaces(state: ProjectState, goal: VisitorGoal, provider: 
   return [...byPlace.values()];
 }
 
-/** The goal's destinations as one fingerprint, the same whichever place or order they are in. */
+/** Where each of the goal's places sends, as one fingerprint, the same in any order. */
 export function visitorPrint(goal: VisitorGoal, places: readonly VisitorPlace[]): string {
-  return JSON.stringify([goal, ...[...new Set(places.map((p) => p.print))].sort()]);
+  return JSON.stringify([goal, ...[...new Set(places.map((p) => `${p.owner.kind}:${p.owner.id}:${p.nodeId}:${p.print}`))].sort()]);
 }
 
 /** Each goal's destinations as the website has them now (visitorPrint): what the live site has, once it is up to date. */

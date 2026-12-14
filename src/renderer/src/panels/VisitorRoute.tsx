@@ -167,7 +167,7 @@ export function VisitorRoutePanel({
     toast('Recorded. A change of where it sends will ask for a fresh test.', 'info', {
       label: 'Undo',
       opening,
-      run: () => updateVisitor({ confirmed: done.was })
+      run: done.undo
     });
   };
   const dismiss = () => {
@@ -240,6 +240,9 @@ export function VisitorRoutePanel({
       <p ref={stageRef} tabIndex={-1} className="gs-route-stage" data-testid="gs-route-stage" data-stage={stage}>
         {stageText(stage, route, nextPage, left.length, prints.length, lastConfirmed)}
       </p>
+      {testing && next && prints.length > 1 && (
+        <p className="gs-route-note">Test the form that sends to {places.find((p) => p.print === next.print)?.destination}.</p>
+      )}
       <div className="gs-route-actions">
         {(stage === 'ready' || stage === 'rehearsed') && (
           <button type="button" className="btn btn-sm" onClick={() => practise(places)}>

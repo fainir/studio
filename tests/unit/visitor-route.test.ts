@@ -50,7 +50,7 @@ const lib = (await load('../../src/renderer/src/lib/visitor-route')) as {
   updateVisitor: (patch: Partial<VisitorActionRecord>) => void;
   noteFormPractised: (opening: string | undefined, at: PreviewAt | null) => void;
   noteLiveDestinations: () => void;
-  confirmVisitorAction: (opening: string | undefined, print: string) => { was: VisitorActionRecord['confirmed'] } | null;
+  confirmVisitorAction: (opening: string | undefined, print: string) => { undo: () => void } | null;
 };
 
 const OPENING = 'opening#1';
@@ -127,7 +127,7 @@ describe('the editor’s record of the form’s route (#5878)', () => {
     // A destination none of the forms has is not confirmed.
     expect(lib.confirmVisitorAction(OPENING, '["contact","endpoint","https://elsewhere.example.com/"]')).toBeNull();
     const done = lib.confirmVisitorAction(OPENING, dest);
-    expect(done).toEqual({ was: undefined });
+    expect(done).toEqual({ undo: expect.any(Function) });
     expect(Object.keys(visitor()?.confirmed ?? {})).toEqual([dest]);
     expect(lib.currentRoute()!.stage).toBe('confirmed');
 
@@ -144,8 +144,11 @@ describe('the editor’s record of the form’s route (#5878)', () => {
     lib.noteLiveDestinations();
     expect(lib.currentRoute()!.stage).toBe('changed');
 
-    // Undo puts back what was there: nothing.
-    lib.updateVisitor({ confirmed: done!.was });
+    // Undo takes back that confirmation alone, keeping one made since; then nothing is left.
+    lib.updateVisitor({ confirmed: { ...visitor()?.confirmed, '["contact","web3forms","k"]': '2026-12-14T09:05:00.000Z' } });
+    done!.undo();
+    expect(Object.keys(visitor()?.confirmed ?? {})).toEqual(['["contact","web3forms","k"]']);
+    lib.updateVisitor({ confirmed: undefined });
     expect('confirmed' in visitor()!).toBe(false);
   });
 

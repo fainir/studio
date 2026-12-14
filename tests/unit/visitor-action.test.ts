@@ -354,13 +354,20 @@ describe('the newsletter writer’s signup forms (#5878)', () => {
     expect(practiceAt(s, [])).toBeNull();
   });
 
-  it('keeps the same fingerprint for the same destinations whatever place or order they are in', () => {
+  it('fingerprints where each place sends, in any order, so two places swapping lists is a change to publish', () => {
     const { s, home, subscribe, layout } = newsletter();
-    for (const n of [home, subscribe, layout]) n.props = { ...n.props, ...list('usefulonfridays') };
+    for (const n of [home, layout]) n.props = { ...n.props, ...list('usefulonfridays') };
+    subscribe.props = { ...subscribe.props, ...list('fridayeditions') };
     const places = visitorPlaces(s, 'signup');
     expect(visitorPrint('signup', places)).toBe(visitorPrint('signup', [...places].reverse()));
-    expect(visitorPrint('signup', places)).toBe(visitorPrint('signup', places.slice(0, 1)));
+    expect(visitorPrint('signup', places)).not.toBe(visitorPrint('signup', places.slice(0, 1)));
     expect(visitorPrint('signup', places)).not.toBe(visitorPrint('contact', places));
+    // Home and Subscribe swap lists: the same two lists, but the live site's pages send to the other one until published.
+    const live = upToDate(s, { goal: 'signup' });
+    home.props = { ...home.props, buttondownUsername: 'fridayeditions' };
+    subscribe.props = { ...subscribe.props, buttondownUsername: 'usefulonfridays' };
+    expect(new Set(visitorPlaces(s, 'signup').map((p) => p.print))).toEqual(new Set(places.map((p) => p.print)));
+    expect(visitorRoute(s, live, 'live', HOST).stage).toBe('unpublished');
   });
 });
 

@@ -19,7 +19,7 @@ import {
   type Ref
 } from 'react';
 import { formTestLine } from '../lib/form-tests';
-import { confirmVisitorAction, routeFor, updateVisitor } from '../lib/visitor-route';
+import { confirmVisitorAction, routeFor } from '../lib/visitor-route';
 import { visitorConfirmable, visitorLivePage } from '@pipeline/visitor-action';
 import { VISITOR_WORDS } from './VisitorRoute';
 import { PublishLinks } from './PublishLinks';
@@ -1172,7 +1172,9 @@ function FirstPublishSteps({
   );
   const goal = route?.goal ?? null;
   const goalPage =
-    route && goal && state && route.stage !== 'setup' ? visitorLivePage(goal, route.places, url, state.site, record?.visitor) : null;
+    route && goal && state && visitorConfirmable(route.stage)
+      ? visitorLivePage(goal, route.places, url, state.site, record?.visitor)
+      : null;
   const page = goal ? goalPage : formPage;
   const confirmable = !!goalPage && !!route && visitorConfirmable(route.stage);
   const tested = !!goalPage && Object.hasOwn(record?.visitor?.confirmed ?? {}, goalPage.print);
@@ -1187,7 +1189,7 @@ function FirstPublishSteps({
     toast('Recorded. A change of where it sends will ask for a fresh test.', 'info', {
       label: 'Undo',
       opening,
-      run: () => updateVisitor({ confirmed: done.was })
+      run: done.undo
     });
   };
   const test = page?.form === 'signup' ? 'Sign up and check that it reaches you.' : 'Send one and check that it reaches you.';
