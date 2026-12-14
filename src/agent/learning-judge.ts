@@ -12,7 +12,7 @@ import type { TrajectoryExample } from './learning-export';
 import type { WireMessage } from './student-wire';
 
 /** Raised whenever the rubric, the digest or the checks change what a verdict means: an older verdict is judged again. */
-export const JUDGE_RUBRIC_VERSION = 2;
+export const JUDGE_RUBRIC_VERSION = 3;
 
 export const ISSUE_CODES = [
   'invented_fact',
@@ -323,13 +323,14 @@ export function failureKind(result: string): 'environment' | 'avoidable' | 'unkn
 }
 
 /**
- * Checks made in code, which need no model and which a model's verdict cannot overrule. Conservative: each stays silent
- * where the request or the run leaves it unclear.
+ * Checks made in code, which need no model. A veto, which the model's verdict cannot overrule, only where the request
+ * leaves no doubt; anything a request's wording leaves open is a note, a fact the judge weighs with the rest.
  *
- * - A request to keep something a draft, met by a call that published it (`draft: false`); or a request to publish it,
- *   met only by calls that kept it a draft.
  * - Text the author supplied to be used as written (a fenced block, or a quotation of six words or more) that appears in
- *   none of the calls that wrote to the site.
+ *   none of the calls that wrote to the site: a veto when the request asks for no rewrite outside that text (or asks for
+ *   it word for word), a note otherwise.
+ * - A request that reads as keeping something a draft, met by a call that published it (`draft: false`), or as
+ *   publishing it, met only by calls that kept it a draft: a note, as wording alone can't say which post it meant.
  * - Each failed call, named as the environment's or the model's (an avoidable one the export trains with no weight).
  */
 export function codedChecks(t: TrajectoryExample): CodedFinding[] {
@@ -367,19 +368,21 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
     findings.push({
       code: 'ignored_instruction',
       step: published[0].step,
-      note: 'The request asked for a draft, and this call published it.',
-      severity: 'veto'
+      note: 'The request reads as asking for a draft, and this call published something.',
+      severity: 'note'
     });
   else if (wantsPublish && drafted.length && !published.length)
     findings.push({
       code: 'ignored_instruction',
       step: drafted[0].step,
-      note: 'The request asked for it published, and the run kept it a draft.',
-      severity: 'veto'
+      note: 'The request reads as asking for it published, and the run only saved drafts.',
+      severity: 'note'
     });
 
-  // Copy the author asked to have rewritten is not to be kept as written.
-  const supplied = REWRITE.test(words) && !AS_WRITTEN.test(words) ? [] : suppliedText(words);
+  // Copy the author may have asked to have rewritten (a rewrite named outside the copy itself) is the judge's to weigh.
+  const outside = words.replace(/```[\s\S]*?```/g, ' ').replace(/["“][^"”\n]*["”]/g, ' ');
+  const sure = !REWRITE.test(outside) || AS_WRITTEN.test(outside);
+  const supplied = suppliedText(words);
   if (supplied.length && writes.length) {
     const written = normal(writes.map((w) => w.args).join(' '));
     const missing = supplied.filter((p) => !written.includes(p));
@@ -388,7 +391,7 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
         code: 'copy_fidelity',
         step: null,
         note: `${missing.length} of ${supplied.length} passages the author supplied are not in what the run wrote, as written: "${missing[0].slice(0, 80)}".`,
-        severity: 'veto'
+        severity: sure ? 'veto' : 'note'
       });
   }
 

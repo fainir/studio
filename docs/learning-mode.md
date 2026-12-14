@@ -287,9 +287,9 @@ the run it undid, so a recording can show a run as kept that a later chat took b
 
 An export without verdicts holds candidates. `npm run learning:judge` reads its `trajectories.jsonl` and asks an open
 model to judge each run in hindsight, with the whole run in view: the request, its scope and editor context, each step's
-tool calls and results (clipped), and the final reply, against a fixed rubric. Checks made in code go with it: a run
-that left a page draft or published other than the request asked, or changed copy the author supplied, is vetoed
-whatever the model says, and its failed calls are noted. Each verdict is `keep`, `rerun` (with a hint for the next
+tool calls and results (clipped), and the final reply, against a fixed rubric. Checks made in code go with it: a run that changed copy the author supplied, when the request asked for no rewrite of
+it, is vetoed whatever the model says; a draft published or a post left a draft against the request's wording, copy
+changed where a rewrite was asked for, and each failed call are noted for the judge to weigh. Each verdict is `keep`, `rerun` (with a hint for the next
 attempt) or `drop`, with any steps that were wasted, and is written to a verdicts file as it comes back:
 
 ```sh

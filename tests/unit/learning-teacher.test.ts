@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Recipient } from '@shared/turn-model';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -966,7 +967,7 @@ describe("teacher mode's destination (#4919)", () => {
       selectionLabel: null,
       viewport: 1280
     };
-    const send = async (text: string, intended?: { provider: 'openai'; model: string }) => {
+    const send = async (text: string, intended?: Recipient) => {
       const r = await orch.send(text, ctx, orch.conversation?.id, intended);
       while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
       return r;
@@ -979,6 +980,14 @@ describe("teacher mode's destination (#4919)", () => {
     expect((await send('Say hello', { provider: 'openai', model: 'gpt-6.2-sol' })).ok).toBe(true);
     expect((await send('And again')).ok).toBe(true);
     expect(wanted).toEqual([TEACHER_RECIPIENT, TEACHER_RECIPIENT]);
+  });
+
+  it('sends nothing the composer said would stay on this computer, as the teacher is a hosted model', async () => {
+    const { wanted, send } = await setup(() => TEACHER_RECIPIENT);
+    const r = await send('Say hello', { provider: 'local', model: 'siteorigin-qwen3.5-2b', onDevice: 'local-2b' });
+    expect(r.ok).toBe(false);
+    expect(r).toHaveProperty('message', expect.stringContaining('never to a model on this computer'));
+    expect(wanted).toEqual([]);
   });
 
   it('sends nothing when teacher mode could not start', async () => {

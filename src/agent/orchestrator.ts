@@ -1295,6 +1295,8 @@ export class Orchestrator extends ConversationStore {
       if (earlier.some(other)) return { ok: false, message: TEACHER_OWN_CONVERSATION };
       // A conversation the request names is told to the model in digest, with its answers: whoever gave them.
       if (conversationMentions(mentions).length) return { ok: false, message: TEACHER_NO_CONVERSATIONS };
+      // The composer promised this computer alone: the teacher is a hosted model, so nothing is sent.
+      if (intended?.onDevice) return { ok: false, message: TEACHER_NOT_ON_DEVICE };
     }
     const routed = !teaching && !!intended?.routed && !delegation && !!this.deps.routes;
     const named = teaching ?? (!intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended);
@@ -8109,6 +8111,9 @@ const OFFLINE_UNROUTED =
   'This computer is offline, and no AI model on it can take this request, so it was not sent. Send it again once you are back online.';
 /** Teacher mode (#4919): a collaborator's request, which is never taught. */
 const TEACHER_ONLY_AUTHOR = 'This launch records teaching chats, so it takes requests only from the author, not from collaborators.';
+/** Teacher mode (#4919): a request the composer said stays on this computer, which the hosted teacher would take. */
+const TEACHER_NOT_ON_DEVICE =
+  'This launch records teaching chats, and sends every chat to its teacher, an open model on a hosted service, never to a model on this computer. Choose another model in the composer to send it there.';
 /** Teacher mode (#4919): a request that names another conversation. */
 const TEACHER_NO_CONVERSATIONS =
   'This launch records teaching chats, and a conversation named with @ would bring another model’s answers into this one. Send the request without naming a conversation.';

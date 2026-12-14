@@ -158,22 +158,22 @@ describe('the judge’s view of a run', () => {
 });
 
 describe('checks made in code', () => {
-  it('vetoes publishing what the author asked to keep a draft', () => {
+  it('notes, for the judge, publishing what the author asked to keep a draft', () => {
     const t = trajectory('Write a post about our new oven and keep it as a draft.', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ type: 'entry.create', draft: false }] }, result: ok }] }
     ]);
-    expect(codedChecks(t)).toEqual([expect.objectContaining({ code: 'ignored_instruction', step: 1, severity: 'veto' })]);
+    expect(codedChecks(t)).toEqual([expect.objectContaining({ code: 'ignored_instruction', step: 1, severity: 'note' })]);
     const drafted = trajectory('Write a post about our new oven and keep it as a draft.', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ type: 'entry.create', draft: true }] }, result: ok }] }
     ]);
     expect(codedChecks(drafted)).toEqual([]);
   });
 
-  it('vetoes keeping a draft the author asked to publish, and says nothing when the request is unclear', () => {
+  it('notes keeping a draft the author asked to publish, and says nothing when the request is unclear', () => {
     const kept = trajectory('Write a post about the oven and publish it.', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ type: 'entry.create', draft: true }] }, result: ok }] }
     ]);
-    expect(codedChecks(kept)[0]).toMatchObject({ code: 'ignored_instruction', severity: 'veto' });
+    expect(codedChecks(kept)[0]).toMatchObject({ code: 'ignored_instruction', severity: 'note' });
     const unclear = trajectory('Write a post about the oven.', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ type: 'entry.create', draft: false }] }, result: ok }] }
     ]);
@@ -205,7 +205,7 @@ describe('checks made in code', () => {
     const refused = trajectory('Do not publish it. Save it as a draft.', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ draft: false }] }, result: ok }] }
     ]);
-    expect(codedChecks(refused)[0]).toMatchObject({ code: 'ignored_instruction', severity: 'veto' });
+    expect(codedChecks(refused)[0]).toMatchObject({ code: 'ignored_instruction', severity: 'note' });
     const live = trajectory('Save the oven post as a draft, and make the hours post live.', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ draft: true }, { draft: false }] }, result: ok }] }
     ]);
@@ -218,7 +218,7 @@ describe('checks made in code', () => {
     const winter = trajectory('Make the winter hours post live.', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ draft: true }] }, result: ok }] }
     ]);
-    expect(codedChecks(winter)[0]).toMatchObject({ code: 'ignored_instruction', severity: 'veto' });
+    expect(codedChecks(winter)[0]).toMatchObject({ code: 'ignored_instruction', severity: 'note' });
   });
 
   it('reads each call’s result from its own step, even where a later step reuses its ID', () => {
@@ -282,7 +282,10 @@ describe('checks made in code', () => {
     const shorten = trajectory(`Shorten this for the intro:\n${request.split('\n').slice(1).join('\n')}`, [
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Hand-made before dawn.' }] }, result: ok }] }
     ]);
-    expect(codedChecks(shorten)).toEqual([]);
+    // Weighed by the judge rather than vetoed: the request asks for a rewrite.
+    const vetoes = (t: TrajectoryExample) => codedChecks(t).filter((f) => f.severity === 'veto');
+    expect(vetoes(shorten)).toEqual([]);
+    expect(codedChecks(shorten)).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'note' })]);
     // Curly quotes are read as typed.
     const curly = trajectory('Make the intro “We bake every loaf by hand before dawn” word for word.', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake every loaf by hand before dawn' }] }, result: ok }] }
@@ -291,18 +294,23 @@ describe('checks made in code', () => {
     const revise = trajectory(`Revise this for children:\n${request.split('\n').slice(1).join('\n')}`, [
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We make bread early.' }] }, result: ok }] }
     ]);
-    expect(codedChecks(revise)).toEqual([]);
+    expect(vetoes(revise)).toEqual([]);
     // A rewrite elsewhere in the request does not free copy the author asked for word for word.
     const verbatim = trajectory('Polish the hero, and use "We bake every loaf by hand before dawn" verbatim in the intro.', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Every loaf is hand-made.' }] }, result: ok }] }
     ]);
-    expect(codedChecks(verbatim)).toEqual([expect.objectContaining({ code: 'copy_fidelity' })]);
+    expect(codedChecks(verbatim)).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'veto' })]);
+    // A rewrite word inside the copy itself is the author's copy, not an instruction.
+    const caption = trajectory('Use this caption: "You can edit this order online before noon."', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Order online before noon.' }] }, result: ok }] }
+    ]);
+    expect(codedChecks(caption)).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'veto' })]);
     // "Unchanged" about another part, and "edit" for clarity, ask for a rewrite of the copy given.
     for (const ask of ['Keep the headline unchanged and shorten this for the intro:', 'Edit this paragraph for clarity:']) {
       const t = trajectory(`${ask}\n${request.split('\n').slice(1).join('\n')}`, [
         { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake by hand.' }] }, result: ok }] }
       ]);
-      expect(codedChecks(t), ask).toEqual([]);
+      expect(vetoes(t), ask).toEqual([]);
     }
   });
 

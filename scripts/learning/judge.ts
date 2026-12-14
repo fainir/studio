@@ -183,7 +183,9 @@ export async function judgeRuns(
   const queue = trajectories.filter((t) => {
     // The verdict the export would take (the latest on this very trajectory, by this rubric) is this judge's.
     const digest = trajectoryDigest(t);
-    const latest = (had.get(runKey(t.meta)) ?? []).findLast((v) => v.v === JUDGE_RUBRIC_VERSION && v.digest === digest);
+    const latest = (had.get(runKey(t.meta)) ?? []).findLast(
+      (v) => v.v === JUDGE_RUBRIC_VERSION && v.digest === digest && !('error' in readModelVerdict(v.model, t.turns.length))
+    );
     const skip = current(latest, t, digest, opts.endpoint);
     if (skip) summary.skipped++;
     return !skip;

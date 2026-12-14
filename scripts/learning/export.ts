@@ -173,8 +173,8 @@ export async function readVerdicts(file: string): Promise<VerdictRecord[]> {
       throw new Error(`Line ${i + 1} of ${file} is not JSON: judge the export again, or remove the line.`);
     }
     const r = v as Partial<VerdictRecord>;
-    const m = r.model as Partial<VerdictRecord['model']> | undefined;
-    const steps = (x: unknown) => Array.isArray(x) && x.every((n) => Number.isInteger(n) && (n as number) >= 1);
+    // Which verdict counts, and whether its answer reads as one, is the export's to decide (applyVerdicts): a row only
+    // has to say which run of which trajectory it is about.
     if (
       !v ||
       typeof v !== 'object' ||
@@ -182,11 +182,8 @@ export async function readVerdicts(file: string): Promise<VerdictRecord[]> {
       typeof r.conversationId !== 'string' ||
       typeof r.digest !== 'string' ||
       typeof r.v !== 'number' ||
-      !m ||
-      !['keep', 'rerun', 'drop'].includes(m.verdict as string) ||
-      !Array.isArray(m.issues) ||
-      !steps(m.wastedSteps) ||
-      typeof m.hint !== 'string'
+      !r.model ||
+      typeof r.model !== 'object'
     )
       throw new Error(`Line ${i + 1} of ${file} is not a verdict.`);
     out.push(v as VerdictRecord);
