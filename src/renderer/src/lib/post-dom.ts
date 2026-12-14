@@ -917,8 +917,9 @@ export function pasteClipboard(
   if (leftOut.nothingElse && !inCode) return tell();
   if (!pasted.length && !plain) return;
   // A table pasted into a table: cell by cell into the cells it covers, or nothing changed and the author told why. A
-  // copy with words in a table that reads as nothing was more than a post can hold.
-  const cells = tablePaste(root, pasted, state, !pasted.length && /<table[\s>]/i.test(html) && /\S/.test(plain));
+  // copied table that reads as nothing is empty, or with words, more than a post can hold.
+  const unread = pasted.length || !/<table[\s>]/i.test(html) ? null : /\S/.test(plain) ? 'more than a post can hold' : 'empty';
+  const cells = tablePaste(root, pasted, state, unread);
   if (cells === 'words' && isTableBlock(pasted[0])) pasted = [{ type: 'p', spans: pasted[0].rows[0][0] }];
   else if (typeof cells === 'string') return void (root.isContentEditable && say(cells));
   else if (cells) return command(() => (cells(), tell()));
@@ -937,13 +938,17 @@ const tableShape = (rows: number, cells: number) => `${rows} ${rows === 1 ? 'row
  * cell the selection starts in, right and down: over cells of the same shape as the copy's table, or from a caret, when
  * the table has room for it. 'words' for a table of one cell put in one cell: its words go in as words. Otherwise, what
  * to tell the author, nothing changed: a table can't go inside a cell, only over whole cells (never words left out of
- * the selection), and only into cells it fits. `tooLarge` when the copy held more than a post can keep (it read as
- * nothing).
+ * the selection), and only into cells it fits. `unread` says why a copied table read as nothing.
  */
-function tablePaste(root: HTMLElement, pasted: RichText, state: ProjectState, tooLarge: boolean): (() => void) | 'words' | string | null {
+function tablePaste(
+  root: HTMLElement,
+  pasted: RichText,
+  state: ProjectState,
+  unread: string | null
+): (() => void) | 'words' | string | null {
   const doc = root.ownerDocument;
   const sel = doc.getSelection();
-  if (!sel?.rangeCount || (!tooLarge && !pasted.some(isTableBlock))) return null;
+  if (!sel?.rangeCount || (!unread && !pasted.some(isTableBlock))) return null;
   const range = sel.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer)) return null;
   const tableOf = (n: Node) => {
@@ -954,7 +959,7 @@ function tablePaste(root: HTMLElement, pasted: RichText, state: ProjectState, to
   const endTable = tableOf(range.endContainer);
   if (!table && !endTable) return null;
   if (!table || table !== endTable) return 'To paste a table over a table’s cells, select only cells of that table.';
-  if (tooLarge) return 'The copied table is more than a post can hold, so it wasn’t pasted.';
+  if (unread) return `The copied table is ${unread}, so it wasn’t pasted.`;
   const only = pasted.length === 1 && isTableBlock(pasted[0]) ? pasted[0] : null;
   if (!only) return 'This copy holds more than a table, so it can’t go in a table’s cells. Paste it outside the table.';
   const rows = [...table.querySelectorAll<HTMLTableRowElement>(':scope > * > tr')].map((tr) => [
@@ -984,7 +989,9 @@ function tablePaste(root: HTMLElement, pasted: RichText, state: ProjectState, to
   };
   const from = cellAt(range.startContainer, range.startOffset, false);
   const to = range.collapsed ? from : cellAt(range.endContainer, range.endOffset, true);
-  if (!from || !to) return 'To paste a table here, click a cell of the table or select some of its cells.';
+  // A selection only between two cells (from the end of one's words to the start of the next's) holds none of them.
+  if (!from || !to || to[0] < from[0] || (to[0] === from[0] && to[1] < from[1]))
+    return 'To paste a table here, click a cell of the table or select some of its cells.';
   const height = only.rows.length;
   const width = Math.max(...only.rows.map((r) => r.length));
   const cellOf = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest('td, th') ?? null;

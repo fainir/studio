@@ -343,7 +343,7 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
     ];
     const after = [
       ['Bay 1', 'North Cove', '08:45'],
-      ['Bay 2', 'Fish Hoek', '13:30']
+      ['Bay 2', 'Fish Hoek', '13:30 and 17:00']
     ];
 
     it('puts every pasted cell in the cell it replaces, words with spaces included', async () => {
@@ -361,7 +361,7 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
         const out = await pasteOver(timetable(before), after, a, b);
         expect(out.body).toEqual([{ type: 'table', rows: [row(...after[0]), row(...after[1])] }]);
         // The caret ends after the last pasted cell's words.
-        expect(out).toMatchObject({ said: [], commands: 1, caret: '13:30', offset: 5 });
+        expect(out).toMatchObject({ said: [], commands: 1, caret: '13:30 and 17:00', offset: 15 });
       }
     });
 
@@ -386,6 +386,9 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
       // A table of one cell is words, put in place of those selected.
       const words = await pasteOver(timetable(before), [['Hout Bay']], [1, 0], [1, 7]);
       expect(words.body).toEqual([{ type: 'table', rows: [row('Bay 1', 'Hout Bay Town', '07:15'), row(...before[1])] }]);
+      // One whole cell, the selection starting where the cell before it ends, takes a table of one cell whole.
+      const whole = await pasteOver(timetable(before), [['Hout Bay']], [0, 5], [1, 12]);
+      expect(whole.body).toEqual([{ type: 'table', rows: [row('Bay 1', 'Hout Bay', '07:15'), row(...before[1])] }]);
     });
 
     it('says why, and changes nothing, when the paste doesn’t match the selected cells', async () => {
@@ -411,6 +414,14 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
         [
           [0, 2],
           [1, 3]
+        ],
+        [
+          [0, 0],
+          [1, 3]
+        ],
+        [
+          [0, 2],
+          [1, 12]
         ]
       ] as [number, number][][]) {
         // A table of one cell within one cell is words (above), so it is tried only across cells.
@@ -420,6 +431,14 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
           expect(part.said).toEqual([expect.stringContaining('select them whole')]);
         }
       }
+      // Only between two cells: none of them selected.
+      const between = await pasteOver(timetable(before), [['A', 'B']], [0, 5], [1, 0]);
+      expect(between).toMatchObject({ body: original, commands: 0 });
+      expect(between.said).toEqual([expect.stringContaining('click a cell')]);
+      // A copied table with no words.
+      const empty = await pasteOver(timetable(before), [['', '']], [1, 0], [1, 12]);
+      expect(empty).toMatchObject({ body: original, commands: 0 });
+      expect(empty.said).toEqual([expect.stringContaining('is empty')]);
       // More than a table holds.
       const huge = Array.from({ length: 900 }, () => ['a', 'b', 'c', 'd', 'e', 'f']);
       const large = await pasteOver(timetable(before), huge, [0, 0], [5, 5]);
