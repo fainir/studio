@@ -1092,6 +1092,8 @@ describe('pictures that are links (#5976)', () => {
     const kiln = plan.pages.find((p) => p.title === 'Kiln')!;
     expect(kiln.notes).toContain('A picture in its text was a link, and no longer is: the pictures of the site’s gallery can’t be links.');
     expect(JSON.stringify(kiln.sections)).not.toContain('"link"');
+    // And where each went is named (#6167).
+    expect(kiln.notes.filter((n) => /^The link “.+” was dropped from its picture\.$/.test(n))).toHaveLength(1);
   });
 
   it('says a published page’s picture goes to a page that arrives as a draft, as its words would', async () => {

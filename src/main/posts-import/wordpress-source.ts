@@ -935,7 +935,7 @@ export async function wordpressSource(
     let hides = false;
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
-    const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes);
+    const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes, asPage);
     let builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
     try {
       const pageBuilder = elementor === null ? pageBuilderParts(content, meta('panels_data')) : null;
@@ -1065,6 +1065,8 @@ export async function wordpressSource(
         }
         if (parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more')))
           layoutNotes.push(`Its ${builder} layout has more widgets than an import brings (${MAX_LAYOUT_WIDGETS}): the rest were left out.`);
+        for (const href of parts.flatMap((p) => ('widgets' in p ? (p.unkeptLinks ?? []) : [])))
+          links.add(href, 'was dropped with its Elementor container: nothing in it can hold the link.');
         // What an Elementor layout hides on every screen size stays out; what it shows on some is brought for all (#6166).
         const hidden = parts.some((p) => 'widgets' in p && p.hidden);
         if (hidden)

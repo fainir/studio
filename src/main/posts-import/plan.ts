@@ -1502,7 +1502,18 @@ export function planPostImport(
 
   // The pages' IDs (#1847), before any address is planned.
   const textSection = pagesIn.length ? pageTextProps(state) : null;
-  const gallerySection = textSection ? pageGalleryProps(state) : null;
+  const found = textSection ? pageGalleryProps(state) : null;
+  /** Where a picture's link went, as the review names it: an imported page or post by its title. */
+  const linkName = (l: LinkValue): string => {
+    if (l.type === 'page' && l.target.startsWith(PAGE_LINK_PREFIX))
+      return pagesIn.find((p) => p.key === l.target.slice(PAGE_LINK_PREFIX.length))?.title ?? l.target;
+    if (l.type === 'entry' && l.target.startsWith(POST_LINK_PREFIX))
+      return source.posts.find((p) => p.key === l.target.slice(POST_LINK_PREFIX.length))?.title ?? l.target;
+    if (l.type === 'page') return state.pages[l.target]?.route ?? l.target;
+    if (l.type === 'entry') return findEntry(state, l.target)?.entry.title ?? l.target;
+    return l.type === 'document' ? (media.get(l.target)?.ref ?? l.target) : l.target;
+  };
+  const gallerySection = found ? { ...found, linkName } : null;
   const headingMax = textSection ? pageTextHeadingMax(state) : null;
   if (pagesIn.length && !textSection)
     skipped.push(
@@ -4623,6 +4634,7 @@ function planPageText(
     headingMax: number;
     links: boolean;
     opens: boolean;
+    linkName: (l: LinkValue) => string;
   } | null,
   updating = false,
   place: WidgetPlacer | null = null,
@@ -4974,6 +4986,11 @@ function planPageText(
   const lost = gallery?.links ? wereLinks.filter((b) => !pictureLink(b)).length : wereLinks.length;
   for (const b of wereLinks) if (!gallery?.links) delete (b as ImageBlock).link;
   const goesTo = pictureLinks(sections.flat()).flatMap((l) => asRead.get(l) ?? []);
+  // Each destination a picture can't take there is named, whatever else on the page still goes to it (#6167).
+  const staying = new Set(pictureLinks(sections.flat()));
+  const gone = linkNotes();
+  for (const [now, read] of asRead) if (!staying.has(now)) gone.add(gallery!.linkName(read), 'was dropped from its picture.');
+  notes.push(...gone.list());
   if (gallery?.links && lost)
     for (const [ref, problem] of [...filesGone].slice(0, MAX_REASONS_NOTED))
       notes.push(`A file a picture linked to (${ref.length > 80 ? `${ref.slice(0, 80)}…` : ref}) was not brought: ${problem}.`);
