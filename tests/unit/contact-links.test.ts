@@ -254,9 +254,13 @@ describe('numbers among a button’s words (#6075)', () => {
       'Dial 911',
       'Booking ref A1234567',
       'Open from 2026-12-14',
-      'Since 14.12.2026'
+      'Since 14.12.2026',
+      'Since 14/12/2026',
+      'Opens 2026-12-14 09:00'
     ])
       expect(shown(t), t).toEqual([]);
+    // A run of digits no calendar has is a number.
+    expect(shown('Call 12-34-5678')).toEqual([['12-34-5678', '12345678']]);
     // A shorter number is found when it is looked for.
     expect(numbersInText('Call 116117', 6).map((n) => n.text)).toEqual(['116117']);
   });
@@ -272,9 +276,12 @@ describe('numbers among a button’s words (#6075)', () => {
     // A run too long to be one number is numbers the link doesn't dial, and none of them can be chosen.
     expect(contactMismatch('Call 021 555 0142 082 555 0199', tel('+27215550150'))).toMatchObject({ repair: null });
     expect(contactMismatch('Call 021 555 0142 082 555 0199 or 021 555 0100', tel('+27215550150'))).toMatchObject({ repair: null });
+    expect(contactMismatch('Call 021 555 0100 or 021 555 0142 082 555 0199', tel('+27215550150'))).toMatchObject({ repair: null });
+    expect(contactMismatch('Call reception on 2026-12-14 09:00', tel('+27215550150'))).toBeNull();
     for (const [text, link] of [
       ['Call +27 21 555 0150', tel('+27215550150')],
       ['Call +49 30/1234567 or +49 30/12345678', tel('+49301234567')],
+      ['Call +49 30/12345678 or +49 30/1234567', tel('+493012345678')],
       ['Call reception after 2026-12-14', tel('+27215550150')],
       ['Call 021 555 0150 today', tel('+27215550150')],
       ['Call +49 30/12345678 or +49 30/1234567', tel('+49301234567')],
@@ -397,16 +404,33 @@ describe('contact details keep their link with the visible address or number', (
     );
     expect(propLinkPairs(twice)).toEqual([]);
     expect(propLinkPairs(twice, { every: true })).toHaveLength(2);
+    // Words shown with two destinations belong to neither.
+    const both = { ...shipped, properties: { ...shipped.properties, otherLink: shipped.properties.actionLink } } as ComponentDefinition;
+    const shared = managedDesign(both, (b) =>
+      b.el('root', 'section', { name: 'Section' }, [
+        b.link('one', prop('actionLink'), prop('actionLabel'), 'primary', { name: 'One' }),
+        b.link('two', prop('otherLink'), prop('actionLabel'), 'primary', { name: 'Two' })
+      ])
+    );
+    expect(propLinkPairs(shared)).toEqual([]);
+    expect(propLinkPairs(shared, { every: true })).toHaveLength(2);
     expect(propLinkPairs(fresh().components[details(s).definitionId])).toEqual([]);
     const code = (source: string) => ({ ...shipped, source }) as ComponentDefinition;
     const marked = `<SoLink link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`;
     expect(propLinkPairs(code(marked))).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
+    // A block elsewhere that names the same property means its own value only inside it.
+    for (const source of [
+      `{#snippet caption(actionLabel)}<p>{actionLabel}</p>{/snippet}${marked}`,
+      `{#each rows as actionLink}x{/each}${marked}`
+    ])
+      expect(propLinkPairs(code(source)), source).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     // A marker naming another field, a value the markup makes itself, or an href of its own pairs nothing.
     for (const source of [
       `<SoLink link={actionLink} data-so-text={so_text?.('heading')}>{actionLabel}</SoLink>`,
       `{@const actionLabel = 'Call'}${marked}`,
       `{@const actionLink = { type: 'tel', target: '1' }}${marked}`,
       `{#snippet button(actionLabel)}${marked}{/snippet}`,
+      `{#each rows as actionLink}${marked}{/each}`,
       `<SoLink href="/x" link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`
     ])
       expect(propLinkPairs(code(source)), source).toEqual([]);

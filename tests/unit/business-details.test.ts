@@ -139,17 +139,27 @@ describe('the site’s business details on its pages', () => {
 
   it('keeps a call button’s brackets and words through each change, and follows a short number (#6075)', () => {
     let s = apply(business(), identity({ telephone: '+49 30/1234567' }));
-    s = apply(s, ...callAction(s, 'Phone (+49 30/1234567) for bookings', '+49301234567'));
+    s = apply(s, ...callAction(s, 'Phone (+49 30/1234567), for bookings', '+49301234567'));
     s = apply(s, identity({ telephone: '+27 21 555 0150' }));
-    expect(action(s)).toEqual(['Phone (+27 21 555 0150) for bookings', { type: 'tel', target: '+27215550150' }]);
+    expect(action(s)).toEqual(['Phone (+27 21 555 0150), for bookings', { type: 'tel', target: '+27215550150' }]);
     s = apply(s, identity({ telephone: '021 555 0142' }));
-    expect(action(s)).toEqual(['Phone (021 555 0142) for bookings', { type: 'tel', target: '0215550142' }]);
+    expect(action(s)).toEqual(['Phone (021 555 0142), for bookings', { type: 'tel', target: '0215550142' }]);
     let short = business();
     short = apply(short, ...callAction(short, 'Call +1 555 0134', '+15550134'));
     short = apply(short, identity({ telephone: '116117' }));
     expect(action(short)).toEqual(['Call 116117', { type: 'tel', target: '116117' }]);
     short = apply(short, identity({ telephone: '+27 21 555 0150' }));
     expect(action(short)).toEqual(['Call +27 21 555 0150', { type: 'tel', target: '+27215550150' }]);
+    // A short number beside another one is ambiguous: only the link follows.
+    let codes = apply(business(), identity({ telephone: '116117' }));
+    codes = apply(codes, ...callAction(codes, 'Call 116117 or 911', '116117'));
+    codes = apply(codes, identity({ telephone: '+27 21 555 0150' }));
+    expect(action(codes)).toEqual(['Call 116117 or 911', { type: 'tel', target: '+27215550150' }]);
+    // A number with dashes no calendar can read stays a number, and follows.
+    let dashed = apply(business(), identity({ telephone: '12-34-5678' }));
+    dashed = apply(dashed, ...callAction(dashed, 'Call 12-34-5678', '12345678'));
+    dashed = apply(dashed, identity({ telephone: '+27 21 555 0150' }));
+    expect(action(dashed)).toEqual(['Call +27 21 555 0150', { type: 'tel', target: '+27215550150' }]);
   });
 
   it('keeps a call button’s words with a link of the author’s own (#6075)', () => {

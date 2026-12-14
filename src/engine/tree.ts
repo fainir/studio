@@ -313,10 +313,12 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     const prop = marker && PROP_TEXT_HOOK.exec(marker);
     const dest = to && PROP_NAME.exec(to);
     if (word && prop && dest && prop[2] === word[1]) {
-      const made = (name: string) =>
-        new RegExp(
-          `\\{(?:@const\\s+|#each\\b[^}]*\\bas\\s+[^}]*\\b|#snippet\\s+[\\w$]+\\s*\\([^)]*\\b)${name.replace(/\$/g, '\\$')}\\b`
-        ).test(source);
+      const open = openBlocks(source, at);
+      const made = (name: string) => {
+        const named = new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
+        // A block around the link that names it (`{#each … as name}`, `{#snippet s(name)}`), or a value the markup makes.
+        return open.some((h) => named.test(h)) || new RegExp(`\\{@const\\s+${name.replace(/\$/g, '\\$')}\\b`).test(source);
+      };
       if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
       continue;
     }
@@ -327,6 +329,22 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     if (hook[4] === item && link[1] === item && hook[3] === text) out.push({ list: hook[2], text, link: link[2] });
   }
   return out;
+}
+
+/**
+ * The heads of the `{#each}` and `{#snippet}` blocks still open at `at` in a source (`each items as item`), whose names
+ * the markup inside them means instead of the design's properties.
+ */
+function openBlocks(source: string, at: number): string[] {
+  const open: Array<{ kind: string; head: string }> = [];
+  for (const m of source.slice(0, at).matchAll(/\{([#/])(each|snippet)\b([^}]*)\}/g)) {
+    if (m[1] === '#') open.push({ kind: m[2], head: m[3] });
+    else {
+      const last = open.map((b) => b.kind).lastIndexOf(m[2]);
+      if (last >= 0) open.splice(last, 1);
+    }
+  }
+  return open.map((b) => b.head.replace(/^[^(]*?\bas\b/, '').replace(/^\s*[\w$]+\s*\(/, ''));
 }
 
 /**

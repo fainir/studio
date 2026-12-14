@@ -81,8 +81,16 @@ export interface NumberSpan {
   contact: Contact | null;
 }
 
-/** A date written with digits ("2026-12-14", "14.12.2026", "14/12/26"), which reads as a run of digits but is no number. */
-const DATE = /^(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./](?:\d{4}|\d{2}))$/;
+/**
+ * A date written with digits ("2026-12-14", "14.12.2026", "14/12/26"), perhaps with the hour after it ("2026-12-14 09"
+ * of "09:00"), which reads as a run of digits but is no number. Its month and day are ones a calendar has, so
+ * "12-34-5678" is a number.
+ */
+const DAY = '(?:0?[1-9]|[12]\\d|3[01])';
+const MONTH = '(?:0?[1-9]|1[0-2])';
+const DATE = new RegExp(
+  `^(?:\\d{4}[-./]${MONTH}[-./]${DAY}|${DAY}[-./]${MONTH}[-./](?:\\d{4}|\\d{2})|${MONTH}[-./]${DAY}[-./](?:\\d{4}|\\d{2}))(?:\\s+\\d{1,2})?$`
+);
 
 /**
  * The numbers words show among other words ("Call +49 30/1234567 today"): each run of at least `minDigits` digits (seven,

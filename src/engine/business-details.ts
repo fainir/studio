@@ -143,9 +143,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  */
 function numberIn(text: unknown, link: unknown, value: string): { start: number; end: number } | null {
   if (typeof text !== 'string' || !isLink(link) || !opens('telephone', link, value)) return null;
-  // A short number the site may have (116117) is looked for at its own length; shorter runs than three digits are words.
-  const numbers = numbersInText(text, Math.max(3, Math.min(7, dials(value).replace(/\D/g, '').length)));
-  return numbers.length === 1 && dials(numbers[0].text) === dials(value) ? numbers[0] : null;
+  // A short number the site may have (116117) is looked for among every run of three digits or more, so another short
+  // one beside it ("or 911") still makes the words ambiguous; a run too long to be one number is never replaced.
+  const short = dials(value).replace(/\D/g, '').length < 7;
+  const numbers = numbersInText(text, short ? 3 : 7);
+  return numbers.length === 1 && (short || numbers[0].contact) && dials(numbers[0].text) === dials(value) ? numbers[0] : null;
 }
 
 /** Whether `value`, a text or a link, shows `detail` as `as`; a text with a link beside it may show a number among its words. */
@@ -461,9 +463,9 @@ function visitNode(
   const map = isMap(def);
   // A button's words and its destination, each a property of the design's own or two fields of a list's item.
   const linkOf = new Map(propLinkPairs(def).map((p) => [p.text, p.link]));
-  /** The pairs' text to link, leaving out a text shown with two links, which belongs to neither. */
+  /** The pairs' text to link, from every pair: a text shown with two links, or a link two texts share, belongs to none. */
   const linksOf = (pairs: Array<{ text: string; link: string }>) =>
-    new Map(pairs.filter((p) => pairs.filter((q) => q.text === p.text).length === 1).map((p) => [p.text, p.link]));
+    new Map(pairs.filter((p) => pairs.filter((q) => q.text === p.text || q.link === p.link).length === 1).map((p) => [p.text, p.link]));
   const shownAt = (prop: string) => {
     const schema = def.properties[prop];
     return Object.hasOwn(node.props, prop) && node.props[prop] !== undefined ? node.props[prop] : schema?.default;
@@ -489,7 +491,7 @@ function visitNode(
       // An object handed in from the design around it is that design's to change.
       if (!isRecord(value) || isBinding(value)) continue;
       const base = isRecord(schema.default) ? schema.default : {};
-      const fieldLinkOf = linksOf(propLinkPairs(def, { object: prop }));
+      const fieldLinkOf = linksOf(propLinkPairs(def, { object: prop, every: true }));
       const shownField = (field: string) =>
         Object.hasOwn(value, field) ? value[field] : Object.hasOwn(base, field) ? base[field] : schema.fields[field]?.default;
       let copy: Record<string, unknown> | null = null;
@@ -518,7 +520,7 @@ function visitNode(
           ? (schema.default as ListItem[])
           : null;
       if (!items) continue;
-      const itemLinkOf = linksOf(itemLinkPairs(def, prop));
+      const itemLinkOf = linksOf(itemLinkPairs(def, prop, true));
       let copy: ListItem[] | null = null;
       items.forEach((item, i) => {
         if (!isRecord(item)) return;

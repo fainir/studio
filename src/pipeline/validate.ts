@@ -2741,7 +2741,12 @@ export function contactLinkDiagnostics(state: ProjectState, live: ProjectState =
           const value = shown(prop);
           if (!value || typeof value !== 'object' || isBinding(value)) continue;
           const base = schema.default && typeof schema.default === 'object' ? (schema.default as Record<string, unknown>) : {};
-          const field = (f: string) => given((value as Record<string, unknown>)[f], given(base[f], schema.fields[f]?.default));
+          // As the generator reads a field: the placement's own (null its field's default), else the object's default.
+          const field = (f: string) =>
+            given(
+              Object.hasOwn(value, f) ? (value as Record<string, unknown>)[f] : Object.hasOwn(base, f) ? base[f] : undefined,
+              schema.fields[f]?.default
+            );
           for (const { text, link } of found) flag(field(text), field(link), { prop, field: text }, link);
           continue;
         }
