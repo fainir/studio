@@ -96,6 +96,7 @@ import {
   openComponentStudio,
   openPost,
   openSiteStyles,
+  showArchiveLayout,
   placeAsset,
   selectPage,
   openLayout
@@ -108,6 +109,8 @@ import { FreeSpaceDialog, StorageSummary, useProjectStorage } from './AssetStora
 import { assetArrived, reviewImport } from '../lib/import-review';
 import { perfMark } from '../lib/perf';
 import { isReadOnlyCollection } from '@shared/content';
+import { hasArchivePages } from '@shared/collections';
+import { audioAssetId } from '@shared/audio';
 import { documentFacts, documentFileName, documentLabels, documentName, libraryDocuments } from '../lib/documents';
 import { libraryVideos, videoFacts, videoName, type VideoSize } from '../lib/videos';
 import { audioFacts, audioName, libraryAudio } from '../lib/audio';
@@ -998,6 +1001,8 @@ const revealUse =
   () => {
     if (owner.kind === 'page') selectPage(owner.id);
     else if (owner.kind === 'template') openLayout(owner.id);
+    // A role that can't open the layout has been told why.
+    else if (owner.kind === 'archive' && !showArchiveLayout(owner.id)) return;
     else if (owner.kind === 'component' && !openComponentStudio(owner.id)) return toast(GONE, 'info');
     else if (owner.kind === 'shell' && !goToShellPart(owner.id, nodeId)) return toast(`No page shows the shared ${owner.id}.`, 'info');
     const opening = getState().snapshot?.workspaceKey;
@@ -1101,10 +1106,15 @@ const showLabel = (state: ProjectState, u: Pick<PlaceLabel, 'at' | 'definitionId
 /** Every place a document is linked from, or a video plays, by the same rules as the engine's usage count. */
 export function placesOf(state: ProjectState, assetId: string): Place[] {
   const kind = state.assets.assets[assetId]?.kind;
+  // A video or a recording is played by an ID alone, the value a replacement moves: with other keys it is no player.
+  const holds =
+    kind === 'video' || kind === 'audio'
+      ? (v: object) => audioAssetId(v) === assetId
+      : (v: object) => (v as { assetId?: unknown }).assetId === assetId;
   const count = (v: unknown): number => {
     if (Array.isArray(v)) return v.reduce<number>((n, x) => n + count(x), 0);
     if (!v || typeof v !== 'object') return 0;
-    let n = (v as { assetId?: unknown }).assetId === assetId || (isDocumentLink(v) && v.target === assetId) ? 1 : 0;
+    let n = holds(v) || (isDocumentLink(v) && v.target === assetId) ? 1 : 0;
     for (const x of Object.values(v)) n += count(x);
     return n;
   };
@@ -1126,6 +1136,17 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
       if (t.owner.kind === 'page') out.push({ key, icon: 'page', where: t.label, what, count: c, links, go: revealUse(t.owner, n.id) });
       else if (t.owner.kind === 'shell')
         out.push({ key, icon: 'shell', where: `Shared ${t.label.toLowerCase()}`, what, count: c, links, go: revealUse(t.owner, n.id) });
+      else if (t.owner.kind === 'archive')
+        out.push({
+          key,
+          icon: 'page',
+          where: t.label,
+          what,
+          count: c,
+          links,
+          // With its archive pages turned off, the layout has nowhere to be shown.
+          ...(hasArchivePages(state.collections[t.owner.id].settings) ? { go: revealUse(t.owner, n.id) } : {})
+        });
       else if (t.owner.kind === 'template')
         out.push({ key, icon: 'page', where: t.label, what, count: c, links, go: revealUse(t.owner, n.id) });
       else

@@ -12,9 +12,25 @@ vi.stubGlobal('window', {
   removeEventListener: () => undefined
 });
 
-type Words = typeof import('../../src/renderer/src/panels/AssetsPanel').FILE_WORDS;
-let FILE_WORDS: Words;
-let placesOf: typeof import('../../src/renderer/src/panels/AssetsPanel').placesOf;
+interface Place {
+  where: string;
+  count: number;
+  links: number;
+  go?: () => void;
+}
+interface Words {
+  places(u: MediaUses): string;
+  howOften(u: MediaUses): string;
+  restore(u: MediaUses): string;
+  replaced(u: MediaUses): string;
+  moveTo(u: MediaUses): string;
+  moved(u: MediaUses, from: string, to: string): string;
+  noMove(name: string, u: MediaUses): string;
+  keep(u: MediaUses, others: boolean, editable: boolean): string;
+  inPlace(u: MediaUses, file: MediaUses): string;
+}
+let FILE_WORDS: { audio: Words; video: Words };
+let placesOf: (state: ProjectState, assetId: string) => Place[];
 beforeAll(async () => {
   const load = (path: string) => import(/* @vite-ignore */ path);
   ({ FILE_WORDS, placesOf } = await load('../../src/renderer/src/panels/AssetsPanel'));
@@ -52,8 +68,9 @@ function site(kind: 'audio' | 'video', players: number, links: number): ProjectS
     ...rest
   });
   const entries: Record<string, EntryDoc> = {
-    links: entry('links', { body: Array.from({ length: links }, () => ({ type: 'paragraph', content: [link()] })) })
+    links: entry('links', { body: Array.from({ length: links }, () => ({ type: 'p' as const, spans: [link()] })) })
   };
+  // A recording's value and a video's have one shape, so the walk reads either from the same field.
   for (let i = 0; i < players; i++) entries[`play${i}`] = entry(`play${i}`, { values: { clip: { assetId: 'a_kiln' } } });
   state.collections = {
     journal: {
@@ -64,7 +81,7 @@ function site(kind: 'audio' | 'video', players: number, links: number): ProjectS
         singular: 'Entry',
         route: '/journal',
         perPage: 9,
-        fields: { clip: { type: 'audio', label: 'Clip' } }
+        fields: { clip: { type: 'audio', label: 'Clip', default: { url: '' } } }
       },
       taxonomies: {},
       entries
@@ -80,13 +97,30 @@ describe('the uses of a recording or a video', () => {
       expect(mediaUses(s, 'a_kiln')).toEqual({ players: 1, links: 1 });
       expect(assetUsages(s).a_kiln).toBe(2);
       const places = placesOf(s, 'a_kiln');
-      expect(places.map((p) => [p.count, p.links]).sort()).toEqual([
-        [1, 0],
-        [1, 1]
+      expect(places.map((p) => [p.where, p.count, p.links]).sort()).toEqual([
+        ['links', 1, 1],
+        ['play0', 1, 0]
       ]);
     }
     expect(mediaUsesPhrase({ players: 1, links: 1 })).toBe('1 player and 1 download link');
     expect(mediaUsesPhrase({ players: 0, links: 2 })).toBe('2 download links');
+  });
+
+  it('are not found in a value that only happens to hold the file’s ID among other keys', () => {
+    const s = site('audio', 0, 1);
+    s.collections.journal.entries.links.values.clip = { assetId: 'a_kiln', alt: 'A recording' } as never;
+    expect(placesOf(s, 'a_kiln').map((p) => [p.count, p.links])).toEqual([[1, 1]]);
+  });
+
+  it('open from a collection’s archive layout', () => {
+    const s = applyOperations(site('audio', 0, 0), [
+      { type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' }
+    ]).state;
+    const tree = s.collections.journal.settings.archiveTemplate!;
+    Object.assign(Object.values(tree.nodes)[0], { note: { type: 'document', target: 'a_kiln' } });
+    const [place] = placesOf(s, 'a_kiln');
+    expect(place).toMatchObject({ where: 'Journal archive layout', count: 1, links: 1 });
+    expect(place.go).toBeTypeOf('function');
   });
 
   it('name no player where only a link downloads the file', () => {
