@@ -2044,6 +2044,18 @@ const meta = (key: string, value: string) =>
 const published = { title: 'Nitrate', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' };
 const sectionLinks = (state: ProjectState) => validateState(state).filter((d) => d.code === 'LINK_SECTION_MISSING');
 
+describe('numbered lists a post parts with a picture (#5978)', () => {
+  it('keep the numbers they have when the picture cannot come', async () => {
+    const body = '<ol start="3"><li>Build</li></ol><img src="http://127.0.0.1/gone.png"><ol><li>Glaze</li></ol>';
+    const source = await readWordPress(wxr([item(1, published, body)]), pages(site()), undefined, undefined, true);
+    const { plan } = commit(site(), source);
+    expect(plan.posts[0].body).toEqual([
+      { type: 'ol', items: [[{ text: 'Build' }]], start: 3 },
+      { type: 'ol', items: [[{ text: 'Glaze' }]], start: 1 }
+    ]);
+  });
+});
+
 describe('missing pictures on a local staging site (#2783)', () => {
   const entry = (id: number, type: string, title: string, img: string) =>
     `<item><title>${title}</title><link>http://127.0.0.1:49512/${title.toLowerCase()}/</link><content:encoded><![CDATA[<p>${title}.</p><img src="${img}" alt="${title}">]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:status>publish</wp:status><wp:post_date>2020-01-02 00:00:00</wp:post_date><wp:post_type>${type}</wp:post_type></item>`;
