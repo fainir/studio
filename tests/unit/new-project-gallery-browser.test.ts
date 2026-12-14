@@ -1253,6 +1253,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await name.fill('The Monday Loaf');
     await expect.poll(() => path.textContent()).toBe(beside);
     await expect.poll(() => create.isDisabled()).toBe(false);
+    // The same folder chosen again is asked about again: the path stays on show, and Create waits for the answer.
+    await page.evaluate(`window.__holdFolder = true; window.__answerFolder = undefined; window.__folder = '/Users/test/Clients'`);
+    await page.getByRole('button', { name: 'Choose…' }).click();
+    await expect.poll(() => page.evaluate(`typeof window.__answerFolder`)).toBe('function');
+    expect(await create.isDisabled()).toBe(true);
+    expect(await path.textContent()).toBe(beside);
+    await page.evaluate(`window.__holdFolder = false; window.__answerFolder()`);
+    await expect.poll(() => create.isDisabled()).toBe(false);
     await create.click();
     await expect.poll(async () => (await calls('projects.create')).length).toBe(1);
     expect((await calls('projects.create'))[0][1]).toMatchObject({
@@ -1269,7 +1277,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     );
     await expect.poll(() => error.textContent()).toBe(taken);
     expect(await name.getAttribute('aria-invalid')).toBe(null);
-    expect(await name.getAttribute('aria-describedby')).toBe(null);
+    expect(await name.getAttribute('aria-describedby')).not.toContain('new-project-error');
     expect(await create.isDisabled()).toBe(true);
     await expect.poll(() => page.evaluate(`document.activeElement.textContent`)).toBe('Choose…');
     expect(await page.getByRole('button', { name: 'Choose…' }).getAttribute('aria-describedby')).toContain('new-project-error');

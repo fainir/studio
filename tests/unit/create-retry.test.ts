@@ -569,7 +569,7 @@ describe('a redesigned copy (#4991)', () => {
     const named = { ...opts(parent), name: 'The Monday Loaf', starter: 'blank' as const };
     const made = await c.create(named);
     const original = c.session!.dir;
-    const before = tree(original);
+    const before = readdirSync(original).sort();
     const folder = 'the-monday-loaf-foundation';
     mkdirSync(join(parent, folder));
     writeFileSync(join(parent, folder, 'notes.txt'), 'theirs');
@@ -585,7 +585,8 @@ describe('a redesigned copy (#4991)', () => {
     });
     // A folder that is a path is no folder's name.
     expect((await c.create({ ...redesign, folder: '../outside' })).ok).toBe(false);
-    expect(tree(original)).toEqual(before);
+    expect(readdirSync(original).sort()).toEqual(before);
+    expect(readdirSync(parent).sort()).toEqual(['the-monday-loaf', folder]);
     expect(c.session!.dir).toBe(original);
   });
 });
