@@ -850,10 +850,10 @@ export const productAround = () => getContext(PRODUCT) ?? (samples?.alone ? prod
 export const cartAround = () => getContext(Symbol.for('siteorigin.shopify-cart'));
 
 /**
- * Adds a variant to `cart` (from cartAround) and opens the cart's drawer once it is in. Gives `added`, `failed`, or
- * `no-cart` when the site has no cart.
+ * Adds a variant to `cart` (from cartAround) and opens the cart's drawer once it is in, which gives focus back to `from`
+ * (the button pressed) as it closes. Gives `added`, `failed`, or `no-cart` when the site has no cart.
  */
-export async function addToCart(cart, merchandiseId, quantity) {
+export async function addToCart(cart, merchandiseId, quantity, from = null) {
   if (!cart) return 'no-cart';
   let outcome;
   try {
@@ -862,7 +862,7 @@ export async function addToCart(cart, merchandiseId, quantity) {
     return 'failed';
   }
   if (!outcome?.ok) return 'failed';
-  cart.show();
+  cart.show(from);
   return 'added';
 }
 

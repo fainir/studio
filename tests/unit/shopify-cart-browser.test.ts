@@ -52,19 +52,27 @@ const COLLECTION = `<script>
 <button id="add-ash" onclick={() => cart.add(${JSON.stringify(ASH)}, 2)}>Add two Ash</button>
 `;
 
-/** The product page: a variant chosen, added, and the drawer opened once it is in. */
+/**
+ * The product page: a variant chosen, added, and the drawer opened once it is in. As the store's Add to cart is, its
+ * button is disabled while the add is on its way, so focus has left it, and it tells the cart it opened the drawer.
+ */
 const PRODUCT = `<script>
 	import { getShopifyCart } from './src/lib/siteorigin/runtime/shopify-cart.svelte.js';
 	const cart = getShopifyCart();
 	let variant = $state(${JSON.stringify(SAND)});
-	async function add() {
+	let busy = $state(false);
+	async function add(event) {
+		const button = event.currentTarget;
+		busy = true;
 		const outcome = await cart.add(variant);
-		if (outcome.ok) cart.show();
+		if (outcome.ok) cart.show(button);
+		busy = false;
 	}
 </script>
 <h1>Candle</h1>
 <label>Colour <select id="variant" bind:value={variant}><option value=${JSON.stringify(SAND)}>Sand</option><option value=${JSON.stringify(COAL)}>Coal</option></select></label>
-<button id="add" onclick={add}>Add to cart</button>
+<button id="add" disabled={busy} onclick={add}>Add to cart</button>
+<a id="after" href="#after">Next</a>
 `;
 
 /** The layout, with the page the visitor is on under it, as SvelteKit's client swaps pages under a kept layout. */
@@ -423,6 +431,47 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       await expect.poll(() => page.locator('.so-cart-button').count()).toBe(1);
       await expect.poll(() => page.locator('dialog.so-cart-drawer').count()).toBe(1);
       await settled(page, 7);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('gives focus back to the Add to cart button that opened the drawer, by Escape or Close cart, and to the Cart button once that has gone (#6111)', async () => {
+    const store = memoryStorefront();
+    const { page, problems } = await open(store);
+    const focused = () => page.evaluate('document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName');
+    try {
+      await settled(page, 0);
+      await page.evaluate('window.go("product")');
+      const drawer = page.locator('dialog.so-cart-drawer');
+      // Enter on Add to cart, then Escape: the next Tab goes on from the button, not back to the top of the page.
+      await page.focus('#add');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
+      await settled(page, 1);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(0);
+      await expect.poll(focused).toBe('add');
+      await page.keyboard.press('Tab');
+      await expect.poll(focused).toBe('after');
+      // Again, closing with Enter on Close cart.
+      await page.focus('#add');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
+      await settled(page, 2);
+      await drawer.locator('.so-cart-drawer__close').focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(0);
+      await expect.poll(focused).toBe('add');
+      // A button gone from the page while the drawer was open: focus goes to the Cart button, never the page itself.
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
+      await settled(page, 3);
+      await page.evaluate('window.go("collection")');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(0);
+      await expect.poll(focused).toBe('so-cart-button');
       expect(problems).toEqual([]);
     } finally {
       await page.context().close();

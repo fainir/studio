@@ -72,7 +72,9 @@ async function bundle(state: ProjectState, instrument: boolean, alone = false): 
     ? `import { provideShopifyCart } from ${JSON.stringify(posix.relative('src/lib/harness', CART_FILE))};
 	// In the buyer's market, as the layout's cart is (cartConfigJs).
 	const cart = window.cartConfig ? provideShopifyCart({ ...window.cartConfig, market: () => window.market?.active }) : null;
-	window.cartOpen = () => !!cart?.isOpen;`
+	window.cartOpen = () => !!cart?.isOpen;
+	// The control the cart was told opened its drawer, for the drawer to give focus back to (#6111).
+	window.cartOpener = () => cart?.takeOpener()?.className ?? null;`
     : '';
   // The buyer's market beside it, as the layout makes it after the cart, when the page asks for one.
   const market = files.has(MARKET_FILE)
@@ -431,6 +433,8 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
         const made = asked.filter((a) => a.op === 'CreateCart').map((a) => (a.v.input as { lines: unknown }).lines);
         expect(made).toEqual(said.startsWith('Added') ? [[{ merchandiseId: PRODUCT.variants.nodes[0].id, quantity: 2 }]] : []);
         expect(await page.evaluate('!!window.cartOpen?.()')).toBe(said.startsWith('Added'));
+        // The button pressed, disabled while the add was on its way, is what the drawer gives focus back to (#6111).
+        if (said.startsWith('Added')) expect(await page.evaluate('window.cartOpener()')).toContain('shop-buy__button');
       } finally {
         await page.close();
       }
@@ -766,6 +770,7 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       await page.locator('.shop-card__add').nth(0).click();
       await expect.poll(added).toEqual(['gid://shopify/ProductVariant/1']);
       await expect.poll(() => page.evaluate('window.cartOpen()')).toBe(true);
+      expect(await page.evaluate('window.cartOpener()')).toContain('shop-card__add');
       await page.locator('.shop-card__add').nth(1).click();
       await expect.poll(() => page.evaluate('window.went')).toBe('/products/candle-2');
       expect(added()).toHaveLength(1);

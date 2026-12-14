@@ -469,6 +469,8 @@ function endpointRunner(endpoint) {
 export function provideShopifyCart(config) {
 	let state = $state.raw(START);
 	let open = $state(false);
+	/** The control that asked for the drawer, to give focus back to once it closes (see show). */
+	let opener = null;
 	let controller = null;
 	const call = (f) => (controller ? f(controller) : Promise.resolve(NOT_YET));
 	const cart = {
@@ -500,11 +502,22 @@ export function provideShopifyCart(config) {
 		changeCountry: (countryCode, moved, still) => call((c) => c.changeCountry(countryCode, moved, still)),
 		refresh: () => call((c) => c.refresh()),
 		checkout: () => call((c) => c.checkout()),
-		show() {
+		/**
+		 * Opens the drawer. \`from\` is the control that asked for it, when that may no longer have focus by then: an Add to cart
+		 * button is disabled while its add is on its way, which drops focus to the page.
+		 */
+		show(from = null) {
+			if (!open) opener = from;
 			open = true;
 		},
 		hide() {
 			open = false;
+		},
+		/** The control that asked for the drawer as it opened, if one said so (show), taken once. */
+		takeOpener() {
+			const from = opener;
+			opener = null;
+			return from;
 		}
 	};
 	setContext(KEY, cart);
@@ -688,21 +701,26 @@ export function cartDrawerSvelte(): string {
 	let { cart } = $props();
 	const text = visitorText();
 	let dialog = $state();
-	/** What had focus when the drawer opened, to give it back. */
+	/** What opened the drawer, to give focus back to: the control the cart was told of, or else what had focus. */
 	let opener = null;
 	// The drawer follows the cart's isOpen; the dialog's own close (Escape) tells the cart in turn.
 	$effect(() => {
 		if (!dialog) return;
 		if (cart.isOpen && !dialog.open) {
-			opener = document.activeElement;
+			opener = cart.takeOpener() ?? document.activeElement;
 			dialog.showModal();
 		} else if (!cart.isOpen && dialog.open) dialog.close();
 	});
+	/** Whether focus can go back to \`el\`: still on the page, shown, and neither disabled nor out of reach. */
+	const usable = (el) =>
+		!!el && el !== document.body && el !== document.documentElement && el.isConnected && !el.matches?.(':disabled') && !el.closest?.('[inert]') && el.getClientRects?.().length > 0;
 	function closed() {
 		// The close of a drawer opened again meanwhile (an add that opens it) is not the buyer's: it stays open.
 		if (dialog.open) return;
 		cart.hide();
-		const back = opener && opener.isConnected ? opener : document.querySelector('.so-cart-button');
+		cart.takeOpener();
+		// Back to what opened it, so a buyer carries on from there; the Cart button where that has gone.
+		const back = usable(opener) ? opener : document.querySelector('.so-cart-button');
 		opener = null;
 		back?.focus?.();
 	}

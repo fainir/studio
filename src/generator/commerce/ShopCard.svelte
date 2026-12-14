@@ -81,7 +81,7 @@
 			button.closest('.shop-card')?.querySelector('.shop-card__link')?.click();
 			return;
 		}
-		const result = found.state === 'add' ? await addToCart(cart, found.id, 1) : found.state;
+		const result = found.state === 'add' ? await addToCart(cart, found.id, 1, button) : found.state;
 		if (control.signal.aborted) return;
 		state = '';
 		message = { added: text().shopAdded, failed: text().shopAddFailed, 'no-cart': text().shopNoCart, 'sold-out': text().shopSoldOut }[result];
