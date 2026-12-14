@@ -10,8 +10,18 @@
  * - neither version places another component: nested theme components only make sense as a matched set;
  * - the new version keeps the public contract its placements rely on, and accepts the content they hold.
  */
-import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
-import { conditionRef, repeatProp, isBinding, isBindingRef, sameValueType, slotChildren, slotFallback } from '@shared/types';
+import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, StyleScope } from '@shared/types';
+import {
+  conditionRef,
+  repeatProp,
+  isBinding,
+  isBindingRef,
+  isContainerScope,
+  parseStyleScopeKey,
+  sameValueType,
+  slotChildren,
+  slotFallback
+} from '@shared/types';
 import type { Op } from '@shared/ops';
 import type { ApplyContext } from './apply-types';
 import { adoptedRelease, findTheme, themeLockEntry, themePinProblem, findSiteTheme } from '@catalogue/index';
@@ -35,6 +45,9 @@ import { bindingSlots } from './schema';
 import { familiesUsedBy, projectFontFamilies, siteChoosesFamily } from '@shared/fonts';
 import { cssVarTexts, forEachTokenRef, literalTokenUses } from './tokens';
 import { siteMotion } from '@shared/motion';
+import { isVariableStyleKey, partVariable, variableStep, variableValueProblem } from '@shared/part-variables';
+import { SCOPE_LABELS } from '@shared/responsive-scopes';
+import { CONTAINER_SCOPE_LABEL } from '@shared/styles';
 
 /** How the code check reads a code component's source (ApplyContext['codeNames']). */
 type CodeReader = ApplyContext['codeNames'];
@@ -390,6 +403,59 @@ function codeStylesLost(
   ];
 }
 
+/** Where a scope's styles apply, as a sentence about a setting names it: all sizes, a screen size, a container's width. */
+function sizeName(scope: StyleScope): string {
+  if (scope === 'base') return 'all sizes';
+  return isContainerScope(scope) ? `${CONTAINER_SCOPE_LABEL[scope].toLowerCase()}s` : SCOPE_LABELS[scope];
+}
+
+/**
+ * The values a placement sets for the variables of a code component's parts (shared/part-variables.ts) that the site
+ * writes now and `next` would no longer write (#6328): one whose part `next` no longer declares it on, or whose bounds
+ * or steps no longer take the value. The site drops such a value without a word (liveVariables), so the layout the owner
+ * chose would fall back to the component's default: the update is held, naming the page, the part, the size and the
+ * setting, and the value is kept as it was set, never clamped. A value `next` writes under another CSS name still
+ * reaches the page, and one the site writes nothing for now (outside what the installed version takes, or set for a
+ * state) has nothing to lose. An item's own values count for the items shown now. A part `next` no longer declares, or
+ * no longer repeats over the same list, is contractConflicts' and itemStyleConflicts' to report.
+ */
+function variablesLost(was: ComponentDefinition, next: ComponentDefinition, node: InstanceNode, label: string): string[] {
+  if (was.kind !== 'code' || (!node.overrides && !node.itemOverrides)) return [];
+  const out: string[] = [];
+  const check = (partId: string, rs: unknown, single: boolean) => {
+    if (!rs || typeof rs !== 'object' || Array.isArray(rs)) return;
+    for (const [key, scope] of Object.entries(rs)) {
+      const at = parseStyleScopeKey(key);
+      if (!at || at.state || !scope || typeof scope !== 'object' || Array.isArray(scope)) continue;
+      for (const [k, value] of Object.entries(scope as Record<string, unknown>)) {
+        const v = isVariableStyleKey(k) ? partVariable(was, partId, k) : undefined;
+        // Only what the site writes now: a value the installed version already ignores changes nothing.
+        if (!v || variableValueProblem(v, value) !== null) continue;
+        const w = partVariable(next, partId, k);
+        if (w && variableValueProblem(w, value) === null) continue;
+        const n = value as number;
+        const why = !w
+          ? 'no longer has that setting'
+          : n < w.min || n > w.max
+            ? `takes ${w.min} to ${w.max}`
+            : `takes it in steps of ${variableStep(w)} from ${w.min}`;
+        out.push(
+          `${label}: ${was.name} would stop using “${v.label}”, set to ${n} for ${sizeName(at.scope)} on ${single ? 'a single item of ' : ''}its "${partId}" part: its new version ${why}.`
+        );
+      }
+    }
+  };
+  for (const partId of Object.keys(node.overrides ?? {})) if (own(next.parts, partId)) check(partId, node.overrides![partId], false);
+  for (const partId of Object.keys(node.itemOverrides ?? {})) {
+    const live = own(next.parts, partId) ? liveItemStyles(was, node, partId) : undefined;
+    // A code component's list connected to a collection shows its entries, which the site gives no item's styles.
+    if (!live || Object.hasOwn(node.listSources ?? {}, live.list) || repeatedPartList(next, partId) !== live.list) continue;
+    const shown = new Set(placementItems(was, node, live.list).map((i) => i.id));
+    for (const [id, rs] of Object.entries(live.items)) if (shown.has(id)) check(partId, rs, true);
+  }
+  return [...new Set(out)];
+}
+
 /** Whether a placement reads anything from a collection: a connected list, a question's choices, or a bound value. */
 function readsCollection(n: GraphNode): boolean {
   if (n.kind === 'instance' && (n.listSources || n.choiceSources)) return true;
@@ -495,6 +561,7 @@ function placementConflicts(
     // Content in a slot the new version would not show: a managed tree's as it walks, a code version's as its code reads.
     for (const m of hiddenSlotContent(def, next, node, label, codeNames)) out.add(m);
     for (const m of codeStylesLost(def, next, node, label, codeNames)) out.add(m);
+    for (const m of variablesLost(def, next, node, label)) out.add(m);
     if (next.kind !== 'managed' || !next.tree) continue;
     for (const partId of Object.keys(node.overrides ?? {})) {
       const target = own(next.parts, partId)?.nodeId;

@@ -174,7 +174,7 @@ export function partVariable(def: Declaring | undefined, partId: string, key: st
 
 /**
  * `rs`, a placement's styles for part `partId` (or one item's), as the site writes them: each variable the part
- * declares, at rest and with a value it takes, under its CSS name, and no other. One a pattern, a swap or a theme update
+ * declares, at rest and with a value it takes, under its CSS name, and no other. One a pattern, a swap or a theme switch
  * leaves behind (which Project health reports, so it can be cleared) changes nothing on the page. `rs` itself when it
  * sets no variable; nothing for a hand-edited part's styles that are not a record.
  */
