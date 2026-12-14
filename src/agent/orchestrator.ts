@@ -1286,12 +1286,10 @@ export class Orchestrator extends ConversationStore {
     if (teaching) {
       if ('error' in teaching) return { ok: false, message: teaching.error };
       if (delegation) return { ok: false, message: TEACHER_ONLY_AUTHOR };
-      // The same model on the same host: another teacher of a later launch is another model.
+      // The same model on the same host: another teacher of a later launch is another model. A turn left unanswered,
+      // or with no model named, counts too: its request is still in the history the teacher would be sent.
       const other = (m: (typeof earlier)[number]) =>
-        m.role === 'assistant' &&
-        m.model &&
-        !m.model.unanswered &&
-        (m.model.localServer !== teaching.localServer || m.model.id !== teaching.model);
+        m.role === 'assistant' && (!m.model || m.model.localServer !== teaching.localServer || m.model.id !== teaching.model);
       if (earlier.some(other)) return { ok: false, message: TEACHER_OWN_CONVERSATION };
       // A conversation the request names is told to the model in digest, with its answers: whoever gave them.
       if (conversationMentions(mentions).length) return { ok: false, message: TEACHER_NO_CONVERSATIONS };

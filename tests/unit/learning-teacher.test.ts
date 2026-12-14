@@ -1002,8 +1002,11 @@ describe("teacher mode's destination (#4919)", () => {
 
   it('sends nothing the composer said would stay on this computer, as the teacher is a hosted model', async () => {
     const { wanted, send } = await setup(() => TEACHER_RECIPIENT);
-    for (const device of ['local-2b', 'local-0.8b'] as const) {
-      const r = await send('Say hello', { provider: 'local', model: 'siteorigin-qwen3.5-2b', onDevice: device });
+    for (const [device, model] of [
+      ['local-2b', 'siteorigin-qwen3.5-2b'],
+      ['local-0.8b', 'siteorigin-qwen3.5-0.8b']
+    ] as const) {
+      const r = await send('Say hello', { provider: 'local', model, onDevice: device });
       expect(r.ok).toBe(false);
       expect(r).toHaveProperty('message', expect.stringContaining('never to a model on this computer'));
     }
@@ -1028,5 +1031,20 @@ describe("teacher mode's destination (#4919)", () => {
     expect(refused.ok).toBe(false);
     expect(refused).toHaveProperty('message', expect.stringContaining('Start a new conversation'));
     expect(wanted).toEqual([{ provider: 'openai', model: 'gpt-6.2-sol' }]);
+  });
+
+  it('counts a turn another model left unanswered, or one with no model named, as that model’s', async () => {
+    for (const mark of [
+      (m: { model?: { unanswered?: boolean } }) => void (m.model && (m.model.unanswered = true)),
+      (m: { model?: unknown }) => void delete m.model
+    ]) {
+      let teaching = false;
+      const { orch, wanted, send } = await setup(() => (teaching ? TEACHER_RECIPIENT : null));
+      expect((await send('Private text for another model')).ok).toBe(true);
+      for (const m of orch.conversation?.messages ?? []) if (m.role === 'assistant') mark(m as never);
+      teaching = true;
+      expect((await send('Now add a page')).ok).toBe(false);
+      expect(wanted).toEqual([{ provider: 'openai', model: 'gpt-6.2-sol' }]);
+    }
   });
 });

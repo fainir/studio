@@ -298,16 +298,17 @@ describe('checks made in code', () => {
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We make bread early.' }] }, result: ok }] }
     ]);
     expect(vetoes(revise)).toEqual([]);
-    // A rewrite elsewhere in the request does not free copy the author asked for word for word.
+    // With a rewrite word anywhere in the request, its copy included, a change is the judge's to weigh: a note it reads.
     const verbatim = trajectory('Polish the hero, and use "We bake every loaf by hand before dawn" verbatim in the intro.', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Every loaf is hand-made.' }] }, result: ok }] }
     ]);
-    expect(codedChecks(verbatim)).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'veto' })]);
-    // A rewrite word inside the copy itself is the author's copy, not an instruction.
+    expect(codedChecks(verbatim)).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'note' })]);
     const caption = trajectory('Use this caption: "You can edit this order online before noon."', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Order online before noon.' }] }, result: ok }] }
     ]);
-    expect(codedChecks(caption)).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'veto' })]);
+    expect(codedChecks(caption)).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'note' })]);
+    // The note is in what the judge reads.
+    expect(judgeDigest(caption, codedChecks(caption))).toContain('copy_fidelity');
     // A short quote is the author's instruction, not copy: a rewrite it names is still asked for.
     const pass = trajectory('Give this paragraph a "shorten and simplify" pass: "We bake every loaf by hand before dawn."', [
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake at dawn.' }] }, result: ok }] }
@@ -330,6 +331,21 @@ describe('checks made in code', () => {
       ]);
       expect(vetoes(t), ask).toEqual([]);
     }
+  });
+
+  it('shows the judge every change whole, however long, and clips only what was read', () => {
+    const filler = 'x'.repeat(7000);
+    const t = trajectory('Add a pricing page.', [
+      {
+        calls: [
+          { name: 'read_page', args: { note: filler }, result: ok },
+          { name: 'apply_operations', args: { operations: [{ value: filler }, { value: '$149/month' }] }, result: ok }
+        ]
+      }
+    ]);
+    const digest = judgeDigest(t, []);
+    expect(digest).toContain('$149/month');
+    expect(digest).toMatch(/call read_page .*more characters\)/);
   });
 
   it('weighs only text set off as the author’s own, and never a run that wrote nothing', () => {

@@ -12,7 +12,7 @@ import type { TrajectoryExample } from './learning-export';
 import type { WireMessage } from './student-wire';
 
 /** Raised whenever the rubric, the digest or the checks change what a verdict means: an older verdict is judged again. */
-export const JUDGE_RUBRIC_VERSION = 3;
+export const JUDGE_RUBRIC_VERSION = 4;
 
 export const ISSUE_CODES = [
   'invented_fact',
@@ -82,6 +82,8 @@ export function trajectoryDigest(t: TrajectoryExample): string {
   return `sha256:${sha256Hex(JSON.stringify({ messages: t.messages, systems: t.systems, toolSets: t.toolSets, turns: t.turns, meta }))}`;
 }
 
+/** A tool that only reads: the rest change the site, and a judge is shown them whole. */
+const READS = /^(?:read|search|inspect|list|validate|request_tools|describe|check|get)_?/;
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max)}… (${text.length - max} more characters)`);
 const contentText = (m: WireMessage): string => {
   const c = (m as { content?: unknown }).content;
@@ -175,7 +177,9 @@ export function judgeDigest(t: TrajectoryExample, coded: readonly CodedFinding[]
       out.push(`[${step ?? '?'}] assistant${contentText(m).trim() ? ` says: ${clip(contentText(m).trim(), 1500)}` : ''}`);
       for (const c of callsOf(m)) {
         if (c.id) names.set(c.id, c.function?.name ?? '');
-        out.push(`    call ${c.function?.name ?? '?'} ${clip(argsText(c), 6000)}`);
+        // A change is shown whole: a judge that can't see an edit can't vouch for it. Reads are clipped.
+        const name = c.function?.name ?? '';
+        out.push(`    call ${name || '?'} ${READS.test(name) ? clip(argsText(c), 6000) : argsText(c)}`);
       }
     } else if (m.role === 'tool') {
       const id = (m as { tool_call_id?: string }).tool_call_id ?? '';
@@ -280,8 +284,6 @@ const WANTS_DRAFT =
   /\b(?:as an? draft|as drafts|(?:save|keep|leave|make)\s+(?:it|them|this|the \w+)?\s*(?:as\s+)?(?:an?\s+)?drafts?|don['’]?t publish|do not publish|not (?:be )?published|unpublished)\b/i;
 const REWRITE =
   /\b(?:shorten|rewrite|re-?word|rephrase|paraphrase|revise|adapt|edit|tighten|polish|improve|proofread|translate|summari[sz]e|condense|expand|simplify|punch up|make (?:it|this|that|them) (?:shorter|longer|clearer|punchier|friendlier|simpler))\b/i;
-/** Copy the author asked for word for word, whatever else the request asks. */
-const AS_WRITTEN = /\b(?:verbatim|word for word|word-for-word|exactly as (?:written|given|is)|as written)\b/i;
 const WANTS_PUBLISH =
   /\b(?:publish (?:it|them|this|the \w+|now)|and publish|make (?:it|them|this|the \w+(?: \w+){0,3}) live|go live|goes live)\b/i;
 /** A refusal to publish, in any of the words a request to publish takes, which is no request to publish. */
@@ -354,10 +356,7 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
   const succeeded = (at: number, id: string | undefined) => (resultOf(at, id) ?? '').slice(0, 80).includes('"ok":true');
   const writes = steps.flatMap(({ step, at, message }) =>
     callsOf(message)
-      .filter(
-        (c) =>
-          succeeded(at, c.id) && !/^(?:read|search|inspect|list|validate|request_tools|describe|check|get)_?/.test(c.function?.name ?? '')
-      )
+      .filter((c) => succeeded(at, c.id) && !READS.test(c.function?.name ?? ''))
       .map((c) => ({ step, args: argsText(c) }))
   );
 
@@ -383,13 +382,9 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
       severity: 'note'
     });
 
-  // Changed copy is vetoed only when the request is plain about it; any doubt is a note the judge weighs. A rewrite
-  // is looked for outside the copy itself (the spans suppliedText takes, so a short quoted instruction still counts);
-  // "as written" outside every quotation, so a quoted name never reads as one.
-  const unfenced = words.replace(/```[\s\S]*?```/g, ' ');
-  const outsideCopy = unfenced.replace(QUOTED, (all, inner: string) => (isCopy(inner) ? ' ' : all));
-  const unquoted = unfenced.replace(QUOTED, ' ');
-  const sure = !REWRITE.test(outsideCopy) || AS_WRITTEN.test(unquoted);
+  // Changed copy is vetoed only when the request names no rewrite anywhere, its copy included; otherwise, however it
+  // reads ("verbatim" beside "shorten", a rewrite word inside the copy), it is a note the judge weighs.
+  const sure = !REWRITE.test(words);
   const supplied = suppliedText(words);
   if (supplied.length && writes.length) {
     const written = normal(writes.map((w) => w.args).join(' '));
