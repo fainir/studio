@@ -22,7 +22,7 @@ import { postWorkspace } from '../../lib/posts';
 import { entryNounLower } from '@shared/content';
 import { activeWorkspace } from '../../lib/workspace';
 import { seoDocument } from '../../lib/seo-view';
-import { compactSidePanels } from '../../lib/layout';
+import { panelsCompact } from '../../lib/size-compare';
 import { attachedCopyFor, withAttachedCopy } from '../../lib/chatCopiedComponent';
 import { sizeToFit } from './layout';
 import { openRebuild, rebuildChangeOf } from '../../lib/theme-rebuild';
@@ -153,7 +153,7 @@ export async function putBackRequest(
     // window with room for one panel keeps Chat, where the request goes back, with the view's list hidden (#2886).
     const seoSubjectBack = view?.seo?.subject && st && seoDocument(st, view.seo.subject) ? view.seo.subject : null;
     const seoGone = !!view?.seo?.subject && !seoSubjectBack ? `The ${seoViewName(ctx?.seo)} archive` : null;
-    const onePanel = compactSidePanels(window.innerWidth) && !getState().leftTab;
+    const onePanel = panelsCompact(getState()) && !getState().leftTab;
     const backToSeo = view?.seo
       ? {
           ...(onePanel ? { workspace: 'seo' as const } : { leftTab: 'seo' as const }),

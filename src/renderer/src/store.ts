@@ -86,6 +86,7 @@ import {
 import { renameLabels, type RenameLabel } from './lib/page-navigation';
 import { assetsExpandedShown } from './lib/asset-view';
 import { familyOf, sameCanvasView } from './lib/design-variations';
+import { panelsCompact } from './lib/size-compare';
 import { earlyPending } from './lib/early-selection';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
@@ -115,7 +116,7 @@ import { keptWithQueue, pauseQueuesAfter, type ChatQueue } from './lib/chatQueue
 import type { ScreenshotRect } from '@shared/chat-screenshots';
 import { carryPick, type ChatModel } from './lib/chatModel';
 import { moveAttachedCopy } from './lib/chatCopiedComponent';
-import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
+import { PANEL_DEFAULTS, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import {
   assetWritesUnderWay,
   draftCount,
@@ -2222,18 +2223,20 @@ export const setState = (p: Partial<State>) => {
   // Settled before the dock is, so a page or mode change that puts Assets back gives the dock back with it (#5228).
   p = assetsLetGo(before, p);
   const win = typeof window !== 'undefined';
-  p = dockStepsAside(before, p, { fresh: 'screen' in p, layout: layoutDriven, compact: win && compactSidePanels(window.innerWidth) });
+  // Compare sizes counts as a panel in a window without room for both side panels, it and the canvas (#5875).
+  const compact = () => win && panelsCompact({ ...before, ...p });
+  p = dockStepsAside(before, p, { fresh: 'screen' in p, layout: layoutDriven, compact: compact() });
   p = previewPutsPanelsAway(before, p, {
     fresh: 'screen' in p,
     layout: layoutDriven,
-    compact: win && compactSidePanels(window.innerWidth),
+    compact: compact(),
     named
   });
   const one = oneRightPanel(before, p);
   // The AI column put away for the dock is the author's choice too (#3008): the project opens on the dock next time.
   if (one.aiOpen === false && !('aiOpen' in p) && !('screen' in p)) aiAsked = true;
   p = one;
-  if (!p.screen && (p.leftTab || p.dockOpen || p.aiOpen) && typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) {
+  if (!p.screen && (p.leftTab || p.dockOpen || p.aiOpen) && compact()) {
     // The dock and the AI column are both on the right: whichever shows is the one panel there.
     const right = (p.dockOpen ?? before.dockOpen) || (p.aiOpen ?? before.aiOpen);
     if ((p.leftTab === undefined ? before.leftTab : p.leftTab) && right) {

@@ -54,7 +54,15 @@ import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
 import { Canvas, showEditedPage, stepVisitor, visitAddress } from './panels/Canvas';
 import { SizeCompare } from './panels/SizeCompare';
-import { comparePaneRoom, comparePaneWidth, sizeCompareShown } from './lib/size-compare';
+import {
+  canvasNeed,
+  comparePaneRoom,
+  comparePaneWidth,
+  panelsCompact,
+  panelsWindow,
+  sizeCompareShown,
+  sizeOnCanvas
+} from './lib/size-compare';
 import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
 import { activeWorkspace, canvasCovered, entryTableTakesSidebar, viewChoice, workspaceFor } from './lib/workspace';
@@ -1030,7 +1038,10 @@ export function Editor() {
   // The right panel's view on screen, or null while it is hidden: what the right rail presses (lib/right-rail).
   const dockView = useStore(shownDockView);
   const windowWidth = useWindowWidth();
-  const onePanel = compactSidePanels(windowWidth);
+  // Compare sizes (#5380) counts as a panel here: a window without room for both side panels, it and the canvas shows
+  // one panel at a time (#5875), and the sidebar comes back when it closes.
+  const sizeCompare = useStore(sizeCompareShown);
+  const onePanel = compactSidePanels(panelsWindow(windowWidth, sizeCompare));
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   useMovedContributorsNotice(opening);
   useDueEntriesNotice(opening);
@@ -1066,7 +1077,7 @@ export function Editor() {
         // Site Preview ended in a one-panel window with the right side's panel back (#4051): the sidebar's list it put
         // away comes back as the window widens, as one given way for the room would.
         const owed = prev.previewPanels && !s.previewPanels && !s.leftTab ? chosenLeftTab(prev) : null;
-        if (owed && compactSidePanels(window.innerWidth))
+        if (owed && panelsCompact(s))
           beforeZoom.current = { opening: s.snapshot?.workspaceKey, leftTab: owed as LeftTab, workspace: s.workspace };
       }),
     []
@@ -1083,8 +1094,12 @@ export function Editor() {
   const prefs: PanelPrefs = { left: sidebarShown ? leftWidth : null, right: dockOpen || aiShown ? rightWidth : null };
   // Compare sizes (#5380) takes its room beside the canvas first: the side panels give way to it as to a narrower
   // window, so the canvas keeps its minimum wherever the panels can make room.
-  const sizeCompare = useStore(sizeCompareShown);
   const panelRoom = panelWindow(windowWidth, sizeCompare);
+  // The width the canvas needs to show its page whole: what it leaves over goes to Compare sizes (#5875).
+  const compareNeed = useStore((s) => canvasNeed(s.viewport, s.zoom));
+  const compareOnCanvas = useStore((s) => sizeOnCanvas(s.viewport));
+  // The widest the pane is worth for its grid at its height (SizeCompare reports it): any more goes to the canvas.
+  const [compareGridCap, setCompareGridCap] = useState<number | null>(null);
   const compareWant = windowWidth - panelRoom;
   const shown = fitPanels(panelRoom, prefs);
   // The Posts panel's writer takes the canvas's place, except while its post is previewed there, and so does the SEO
@@ -1990,7 +2005,13 @@ export function Editor() {
           {/* Compare sizes (#5380): the canvas's page at the other sizes, beside it, taking its room from the canvas. */}
           {sizeCompare && (
             <PanelFailure name="Compare sizes" resetKey={opening}>
-              <SizeCompare width={comparePaneRoom(compareWant, windowWidth - 2 * RAIL_WIDTH - shown.left - shown.right)} />
+              <SizeCompare
+                width={Math.min(
+                  compareGridCap ?? Infinity,
+                  comparePaneRoom(compareWant, windowWidth - 2 * RAIL_WIDTH - shown.left - shown.right, compareNeed, compareOnCanvas)
+                )}
+                onGridCap={setCompareGridCap}
+              />
             </PanelFailure>
           )}
         </div>
