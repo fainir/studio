@@ -1939,7 +1939,9 @@ describe('Elementor content hidden on every device, from a compressed database d
     expect(shown).toContain('Layout-only May heading');
     expect(shown).not.toContain('May offer.');
     expect(JSON.stringify(page)).not.toMatch(/SUNNY21|Winter/);
-    expect(page.notes).toContain('Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.');
+    expect(page.notes.some((n) => n.startsWith('Content its Elementor layout hides on desktop, tablet and mobile was left out.'))).toBe(
+      true
+    );
   });
 
   it('takes the sizes from the active kit, keeping only those of its settings and only on the kit', async () => {
@@ -1991,7 +1993,13 @@ describe('Elementor content hidden on every device, from a compressed database d
     expect(site.items.find((i) => i.id === '902')!.meta.get('_elementor_page_settings')).toBeUndefined();
     expect(JSON.stringify(serialize(site).toString('latin1'))).not.toContain('secret');
     const dir = uploadsFolder();
-    const source = await wordpressSource(site, { label: 'site', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true });
+    const source = await wordpressSource(site, {
+      label: 'site',
+      pictures: folderLookup(dir, realpathSync(dir)),
+      pages,
+      withPages: true,
+      readFrom: 'dump'
+    });
     expect(JSON.stringify(source.pages!.find((p) => p.title === 'Laptops')!.body)).toContain('Shown on laptops');
   });
 });

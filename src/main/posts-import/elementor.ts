@@ -71,7 +71,7 @@ export function elementorSettingsKept(settings: string): string {
  * The screen sizes a site shows (#6166), as Elementor finds them: desktop, tablet and mobile always, and the extra sizes
  * its active kit's settings list, unless the site turned extra sizes off. The active kit is the one the
  * `elementor_active_kit` option names (none there: the three), else, in an export that has no options, its only
- * published kit. Undefined when the source has no kit to tell by.
+ * published kit. Undefined when the source has no kit to tell by: a layout's own switches are then all it goes by.
  */
 export function elementorDevices(
   kits: Array<{ id: string; status: string; settings: string | undefined }>,
@@ -80,7 +80,8 @@ export function elementorDevices(
   if (options?.get('elementor_experiment-additional_custom_breakpoints')?.trim() === 'inactive') return DEFAULT_DEVICES;
   const active = options?.get('elementor_active_kit')?.trim();
   const published = kits.filter((k) => k.status === 'publish');
-  const kit = active ? kits.find((k) => k.id === active) : published.length === 1 ? published[0] : undefined;
+  // A database that names no active kit says nothing of it: only an export, which has no options, goes by its kits.
+  const kit = active ? kits.find((k) => k.id === active) : !options && published.length === 1 ? published[0] : undefined;
   if (!kit) return active ? DEFAULT_DEVICES : undefined;
   const sizes = kitSizes(kit.settings ?? '') ?? [];
   return sizes.reduce((m, d) => m | (1 << DEVICES.indexOf(d as (typeof DEVICES)[number])), DEFAULT_DEVICES);
@@ -408,7 +409,8 @@ function merged(widgets: SoWidget[]): SoWidget[] {
  *
  * An element hidden on every screen size the site shows, itself or by an element it is in, is left out with all it holds
  * (#6166): WordPress never shows it, and the import never brings it back. One hidden on only some is brought for every
- * size, as a section can't keep the sizes it was for: the part says so (`hidden`, `someDevices`) for the import's notes.
+ * size, as a section can't keep the sizes it was for: the part says so (`hidden`, `someDevices`) for the import's notes,
+ * and whether the sizes were guessed from the layout, the site not saying (`sizesGuessed`).
  */
 export function elementorParts(
   editMode: string | undefined,
@@ -500,20 +502,13 @@ export function elementorParts(
   if (!produced && !cut && !hidden) return 'empty';
   // Said in the import's notes, never left out without a word.
   if (cut) widgets.push({ kind: 'more' });
-  // Past the most it reads, its elements are still looked through, as far as it reads, for one hidden on every size,
-  // whose words its copy's teaser may hold.
-  if (cut && !hidden) {
-    let seen = 0;
-    const anyHidden = (items: unknown, depth: number, masked: number): boolean =>
-      list(items).some((item) => {
-        if (++seen > MAX_ELEMENTS || depth > MAX_DEPTH) return false;
-        const el = obj(item);
-        const mask = (masked | hiddenOn(obj(el.settings))) & devices;
-        return mask === devices || anyHidden(el.elements, depth + 1, mask);
-      });
-    hidden = anyHidden(tree, 0, 0);
-  }
-  return [{ widgets, ...(hidden ? { hidden: true as const } : {}), ...(someDevices ? { someDevices: true as const } : {}) }];
+  return [
+    {
+      widgets,
+      ...(hidden ? { hidden: true as const, ...(siteDevices === undefined ? { sizesGuessed: true as const } : {}) } : {}),
+      ...(someDevices ? { someDevices: true as const } : {})
+    }
+  ];
 }
 
 /** What the import notes call an Elementor widget it can't bring: its type, as words. */

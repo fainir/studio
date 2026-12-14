@@ -890,6 +890,8 @@ describe('a heading above a section of its own in an Elementor container (#3654)
 
 describe('Elementor content hidden on every device (#6166)', () => {
   const LEFT_OUT = 'Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.';
+  const GUESSED =
+    'Content its Elementor layout hides on desktop, tablet and mobile was left out. The export doesn’t say which screen sizes the site shows: if it added one (a laptop or widescreen size), check none of it shows there.';
   const SOME_SIZES =
     'Some of its Elementor layout was shown only on some screen sizes, and is brought for every size: check which of it to keep before publishing.';
   const HIDDEN = { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet', hide_mobile: 'hidden-mobile' };
@@ -937,7 +939,7 @@ describe('Elementor content hidden on every device (#6166)', () => {
     const post = source.posts[0];
     expect(text(post.body)).toEqual(['h2:May offer', 'p:65% off in May.', 'p:Book soon.']);
     expect(JSON.stringify(post.body)).not.toMatch(/Winter 2023|SUNNY21|free nights/);
-    expect([count(post.notes, LEFT_OUT), count(post.notes, SOME_SIZES)]).toEqual([1, 0]);
+    expect([count(post.notes, GUESSED), count(post.notes, LEFT_OUT), count(post.notes, SOME_SIZES)]).toEqual([1, 0, 0]);
   });
 
   it('leaves out what the elements it is in hide on some sizes and it hides on the rest, however deep', () => {
@@ -1010,6 +1012,8 @@ describe('Elementor content hidden on every device (#6166)', () => {
     expect(elementorDevices([kit('1'), kit('2')])).toBeUndefined();
     expect(elementorDevices([kit('1', ['viewport_laptop'], 'draft'), kit('2')])).toBe(0b111);
     expect(elementorDevices([kit('1')])).toBe(0b111);
+    // A database that names no active kit: its kits say nothing.
+    expect(elementorDevices([kit('1', ['viewport_laptop'])], opts({}))).toBeUndefined();
     // Desktop, tablet and mobile always, whatever the list leaves out.
     expect(elementorDevices([kit('1', ['viewport_mobile', 'viewport_laptop'])])).toBe(0b10111);
     // Sparse, as PHP keeps a list a key was taken out of.
@@ -1066,7 +1070,8 @@ describe('Elementor content hidden on every device (#6166)', () => {
         pictures: folderLookup(dirname(file), realpathSync(dirname(file))),
         pages: pagesOf(s),
         known: knownPosts(s),
-        withPages: true
+        withPages: true,
+        readFrom: 'export'
       }
     );
     expect(JSON.stringify(again.pages![0].body)).toContain('Shown on laptops 22');
@@ -1122,11 +1127,11 @@ describe('Elementor content hidden on every device (#6166)', () => {
     );
     const page = source.pages!.find((p) => p.title === 'Retired')!;
     expect(page).toMatchObject({ body: [], draft: false });
-    expect(count(page.notes, LEFT_OUT)).toBe(1);
+    expect(count(page.notes, GUESSED)).toBe(1);
     const post = (title: string) => source.posts.find((p) => p.title === title)!;
     expect(post('Old deal').body).toEqual([]);
     expect(post('Old deal').excerpt).toBeUndefined();
-    expect(count(post('Old deal').notes, LEFT_OUT)).toBe(1);
+    expect(count(post('Old deal').notes, GUESSED)).toBe(1);
     expect(text(post('Part retired').body)).toEqual(['h2:Still on']);
     expect(post('Part retired').excerpt).toBeUndefined();
     expect(post('Phones only').excerpt).toBe('Shown teaser.');
@@ -1151,6 +1156,7 @@ describe('Elementor content hidden on every device (#6166)', () => {
       s
     );
     expect(source.posts[0].excerpt).toBeUndefined();
+    expect(source.posts[0].notes.filter((n) => n === GUESSED || n === LEFT_OUT)).toEqual([]);
   });
 
   it('brings a button shown on phones and one shown on bigger screens both, and says so once', async () => {

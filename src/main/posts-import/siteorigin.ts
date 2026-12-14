@@ -522,10 +522,10 @@ const LAYOUT_BLOCK_END = '<!-- /wp:siteorigin-panels/layout-block -->';
 
 /** A piece of a post's text: its own HTML, or a Page Builder layout found in it, in the order the text has them. */
 /**
- * `hidden`: an Elementor layout left out what it hides on every screen size; `someDevices`: it brings for every size what
- * it shows on only some (#6166).
+ * `hidden`: an Elementor layout left out what it hides on every screen size, `sizesGuessed` when the site didn't say which
+ * sizes it shows; `someDevices`: it brings for every size what it shows on only some (#6166).
  */
-export type SoPart = { html: string } | { widgets: SoWidget[]; damaged?: true; hidden?: true; someDevices?: true };
+export type SoPart = { html: string } | { widgets: SoWidget[]; damaged?: true; hidden?: true; sizesGuessed?: true; someDevices?: true };
 
 /**
  * A block-editor post's text with each Page Builder layout block in it read: the HTML between them as it is. A block

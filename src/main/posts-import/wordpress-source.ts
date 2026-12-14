@@ -962,8 +962,15 @@ export async function wordpressSource(
         if (parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more')))
           layoutNotes.push(`Its ${builder} layout has more widgets than an import brings (${MAX_LAYOUT_WIDGETS}): the rest were left out.`);
         // What an Elementor layout hides on every screen size stays out; what it shows on some is brought for all (#6166).
-        hides = parts.some((p) => 'widgets' in p && p.hidden);
-        if (hides) layoutNotes.push('Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.');
+        const hidden = parts.some((p) => 'widgets' in p && p.hidden);
+        if (hidden)
+          layoutNotes.push(
+            parts.some((p) => 'widgets' in p && p.sizesGuessed)
+              ? 'Content its Elementor layout hides on desktop, tablet and mobile was left out. The export doesn’t say which screen sizes the site shows: if it added one (a laptop or widescreen size), check none of it shows there.'
+              : 'Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.'
+          );
+        // Its copy's teaser may hold what it hides, or, past the most it reads, what it hides further on.
+        hides = hidden || (builder === ELEMENTOR && parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more')));
         if (parts.some((p) => 'widgets' in p && p.someDevices))
           layoutNotes.push(
             'Some of its Elementor layout was shown only on some screen sizes, and is brought for every size: check which of it to keep before publishing.'
