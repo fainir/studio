@@ -742,7 +742,9 @@ function openingModalsClosed(): { modal?: null } {
     kind === 'contributors' ||
     kind === 'review' ||
     // Studio Help (#5809), so a project that arrives while it is read shows with nothing over it.
-    kind === 'help'
+    kind === 'help' ||
+    // Client review, whose rounds and capture are one opening's (#5931).
+    kind === 'client-review'
     ? { modal: null }
     : {};
 }

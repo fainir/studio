@@ -19,22 +19,20 @@ export const REVIEW_MANIFEST = 'manifest.json';
 
 /**
  * A page of the review build that can be captured: its address and the title it had in the build, and whether it is a
- * draft the author chose to show the client (#1848), which the edition and its offline sheet say.
+ * draft the author chose to show the client (#1848), which the edition and its offline sheet say. A draft carries its
+ * page's ID or its collection entry's (#2327): by it a capture asks for the draft, and a round used again for a new
+ * one (#5931) chooses that same draft, never another that has since taken its address and title.
  */
 export interface ReviewPage {
   route: string;
   title: string;
   draft?: true;
-}
-
-/**
- * A page the author can choose to capture; a draft carries its page's ID (#1848) or its collection entry's (#2327), by
- * which the capture asks for it.
- */
-export interface ReviewChoice extends ReviewPage {
   pageId?: string;
   entryId?: string;
 }
+
+/** A page the author can choose to capture. */
+export type ReviewChoice = ReviewPage;
 
 /** Drafts of each kind, by ID (#1848, #2327): kept apart, as nothing says a page and an entry cannot share one. */
 export interface ReviewDrafts {
@@ -61,7 +59,7 @@ const titleText = (t: unknown): string => (typeof t === 'string' ? t : '');
 const entryPage = (e: SiteEntry, drafts?: ReviewShown): ReviewPage => ({
   route: e.route,
   title: titleText(e.entry.title),
-  ...(drafts?.entries.has(e.entry.id) ? { draft: true as const } : {})
+  ...(drafts?.entries.has(e.entry.id) ? { draft: true as const, entryId: e.entry.id } : {})
 });
 
 /**
@@ -77,7 +75,7 @@ export function reviewPages(live: ProjectState, drafts?: ReviewShown): ReviewPag
       .map((id) => ({
         route: live.pages[id].route,
         title: titleText(live.pages[id].title),
-        ...(drafts?.pages.has(id) ? { draft: true as const } : {})
+        ...(drafts?.pages.has(id) ? { draft: true as const, pageId: id } : {})
       })),
     ...siteEntries(live).map((e) => entryPage(e, drafts)),
     ...archivePages(live).map((a) => ({ route: a.route, title: archiveWords(live, a).name }))
@@ -360,15 +358,16 @@ export type ReviewEditionResult =
 
 /**
  * Where the edition being captured has got to (#1413), sent as `review:progress` while it is captured: the website
- * being built, a picture about to be taken (`done` of `total` tried so far, taken or not), or every picture taken and
- * the edition being kept. `id` is the one its capture was asked with: an event can arrive after its capture's answer
+ * being built, a picture about to be taken (`done` of `total` tried so far, taken or not), or every picture tried and
+ * the edition being kept. `missed` holds the places (in capture order, a page's widths together) of the pictures tried
+ * and not taken, so the editor never shows a picture as taken that a page could not give (#5931). `id` is the one its capture was asked with: an event can arrive after its capture's answer
  * (it travels apart from it), so the editor shows only those of the capture it is waiting for.
  */
 export type ReviewCaptureProgress = { id: string } & ReviewCaptureStep;
 export type ReviewCaptureStep =
   | { phase: 'build' }
-  | { phase: 'capture'; done: number; total: number; route: string; title: string; label: string }
-  | { phase: 'saving'; done: number; total: number };
+  | { phase: 'capture'; done: number; total: number; missed: number[]; route: string; title: string; label: string }
+  | { phase: 'saving'; done: number; total: number; missed: number[] };
 
 /** What saving an edition's offline sheet (#1134) came to: the file written, or why there is none (no message: the chooser was closed). */
 export type ReviewSheetResult = { ok: true; path: string; message: string } | { ok: false; message?: string };
@@ -456,7 +455,13 @@ export function pickReviewPages(available: readonly ReviewPage[], routes: readon
   for (const route of routes) {
     const page = available.find((p) => p.route === route);
     if (!page) return { error: `The website has no page at ${route} to capture.` };
-    out.push({ route: page.route, title: page.title, ...(page.draft ? { draft: true as const } : {}) });
+    out.push({
+      route: page.route,
+      title: page.title,
+      ...(page.draft
+        ? { draft: true as const, ...(page.pageId ? { pageId: page.pageId } : {}), ...(page.entryId ? { entryId: page.entryId } : {}) }
+        : {})
+    });
   }
   return out;
 }

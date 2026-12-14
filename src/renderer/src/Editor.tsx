@@ -102,6 +102,7 @@ import { ChatGuide } from './panels/chat/ChatGuide';
 import { SettingsModal } from './components/AppSettings';
 import { HelpReader } from './components/StudioHelp';
 import { ContributorsDialog, useMovedContributorsNotice } from './panels/ContributorsDialog';
+import { ClientReviewDialog } from './panels/ClientReview';
 import { ReviewInboxDialog } from './panels/ReviewInbox';
 // Dialogs whose code loads the first time they show (panels/Deferred.tsx). Each one's stylesheet is imported here, where
 // the dialog itself was, so it keeps its place in the editor's stylesheet: the cascade is the same before and after
@@ -2195,6 +2196,7 @@ export function Editor() {
       {modal?.kind === 'settings' && <SettingsModal />}
       {modal?.kind === 'help' && <HelpReader start={modal.ref} />}
       {modal?.kind === 'export' && <ExportModal />}
+      {modal?.kind === 'client-review' && modal.opening === opening && <ClientReviewDialog opening={modal.opening} opener={modal.opener} />}
       {modal?.kind === 'contributors' && modal.opening === opening && (
         <ContributorsDialog opening={modal.opening} collectionId={modal.collectionId} />
       )}

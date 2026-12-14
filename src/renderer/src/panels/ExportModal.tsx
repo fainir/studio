@@ -7,6 +7,7 @@ import {
   CircleAlert,
   CircleCheck,
   Copy,
+  FileImage,
   FolderCode,
   GitBranch,
   Globe,
@@ -51,7 +52,18 @@ import {
 } from '../store';
 import { useOffline } from '../lib/connection';
 import { contentMode } from '../lib/content-mode';
-import { Facts, Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, ignoreHeldKey, openSection } from '../components/ui';
+import {
+  Facts,
+  Modal,
+  Segmented,
+  Spinner,
+  SwitchRow,
+  Tabs,
+  claimDialogFocus,
+  dialogOpener,
+  ignoreHeldKey,
+  openSection
+} from '../components/ui';
 import { Disclosure, DisclosureMark } from '../components/Disclosure';
 import { ExportPath } from './ExportPath';
 import {
@@ -122,7 +134,6 @@ import { seoReports, useSeoReport, type SeoReportShown } from '../lib/seo-report
 import { applyHealthRules, healthRulesOf } from '@shared/health-rules';
 import { holdHeight } from '../lib/hold-height';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
-import { ClientReview, type ReviewBusy } from './ClientReview';
 import { GitPublish, type GitBusy } from './GitPublish';
 import { ContentModeSetting } from './ContentModeSetting';
 import { BuildDetails } from './BuildDetails';
@@ -1439,10 +1450,9 @@ export function ExportModal() {
     []
   );
   // Client review pages (#1134) work on their own, in their own section; nothing else starts while they do.
-  const [reviewBusy, setReviewBusy] = useState<ReviewBusy | null>(null);
   // Publishing to a Git repository (#2289) works in its own section too, and likewise holds everything else back.
   const [gitBusy, setGitBusy] = useState<GitBusy | null>(null);
-  const sideBusy = !!reviewBusy || !!gitBusy;
+  const sideBusy = !!gitBusy;
   // What fields keep refused, followed so an export it stopped leads back to it only while it is still there.
   useStore((s) => s.checkRefusal);
   useStore((s) => s.checkRefusalShown);
@@ -1647,26 +1657,22 @@ export function ExportModal() {
   const firstControl = () =>
     [
       ...[...(rootRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled):not([aria-disabled="true"])') ?? [])].filter(
-        (b) => !b.closest('.export-history, .client-review, .git-publish, .publish-panel, .publish-checks, [role="tablist"]')
+        (b) => !b.closest('.export-history, .export-client-review, .git-publish, .publish-panel, .publish-checks, [role="tablist"]')
       ),
       ...(choiceRef.current?.querySelectorAll<HTMLElement>('[role="radio"][aria-checked="true"]:not(:disabled)') ?? []),
       ...(rootRef.current?.querySelectorAll<HTMLElement>('[role="tab"][aria-selected="true"]') ?? []),
       ...(closeButtonRef.current && !closeButtonRef.current.disabled ? [closeButtonRef.current] : [])
     ].find((b) => b.offsetParent !== null);
   // The dialog opens on its first control in the body, which can be a recent export below everything the body says.
-  // Opened at Client review pages (from the command menu), it stays there, unfolded with its toggle focused.
-  // Asked once: Client review mounted again later (after an export's result, say) keeps the fold the author left it in.
   const asked = useStore.getState().modal;
-  const reviewFirst = useRef(asked?.kind === 'export' && asked.section === 'review');
   // Opened by Publish changes at what stopped it, or at what its publish came to (#2650): focus goes there once it shows.
   const focusAsked = useRef<PublishFocus | null>(asked?.kind === 'export' ? (asked.focus ?? null) : null);
-  // The tab it opens on (#2497): the one asked for (Client review pages are among the files), else Publish to web, for a
-  // static site and a full site alike (#2525). It stays for this opening.
+  // The tab it opens on (#2497): the one asked for, else Publish to web, for a static site and a full site alike (#2525).
+  // It stays for this opening.
   // Handed over from another dialog (Settings › Hosting, #5249): focus goes back to what opened that one.
-  const [opener] = useState(() => (asked?.kind === 'export' ? (asked.opener ?? undefined) : undefined));
-  const [tab, setTab] = useState<PublishTab>(() =>
-    asked?.kind === 'export' && asked.section === 'review' ? 'files' : asked?.kind === 'export' && asked.tab ? asked.tab : 'publish'
-  );
+  // What opened Publish, read before the dialog takes focus: Client review, handed over to from here, returns there too.
+  const [opener] = useState(() => (asked?.kind === 'export' && asked.opener ? asked.opener : dialogOpener()));
+  const [tab, setTab] = useState<PublishTab>(() => (asked?.kind === 'export' && asked.tab ? asked.tab : 'publish'));
   // A forked conversation's design on the canvas (#5406): what is published or exported is that branch, said first.
   const branch = useCanvasBranch();
   // Main names a conversation whose lineage isn't known here yet: it may be a branch, and is said to be unknown.
@@ -1738,11 +1744,8 @@ export function ExportModal() {
     if (IN_CHECKS.has(askedNow)) setChecksOpen(true);
   }, [askedNow]);
   useEffect(() => {
-    const review = reviewFirst.current;
-    reviewFirst.current = false;
     // The tab shown is where the dialog lands only when nothing above it or in it is a better start (firstControl).
-    if (review || !document.activeElement?.closest('.export-history, .client-review, .git-publish, .publish-checks, [role="tablist"]'))
-      return;
+    if (!document.activeElement?.closest('.export-history, .export-client-review, .git-publish, .publish-checks, [role="tablist"]')) return;
     firstControl()?.focus();
     rootRef.current?.parentElement?.scrollTo({ top: 0 });
   }, []);
@@ -2995,18 +2998,23 @@ export function ExportModal() {
               the tabs: the tab strip stays where it is on both tabs. */}
           {tab === 'files' && !targetFirst && !succeeded && <div className="publish-readiness export-files-after">{afterTarget}</div>}
           {history}
-          {state && (
-            <ClientReview
-              key={workspaceKey}
-              state={state}
-              startOpen={reviewFirst.current}
-              workspaceKey={workspaceKey}
-              blocked={blocked || toolsSettingUp}
-              readOnly={readOnly}
-              otherBusy={!!busy || !!gitBusy || hosting.busy}
-              busy={reviewBusy}
-              onBusy={setReviewBusy}
-            />
+          {/* Client review has a dialog of its own (#5931): pointed to here, among the ways to hand the site over. */}
+          {workspaceKey && (
+            <div className="export-client-review">
+              <FileImage aria-hidden="true" />
+              <span className="grow">
+                <strong>Client review</strong>
+                <span>Pictures of chosen pages, saved as one file a client opens without SiteOrigin Studio.</span>
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-disabled={locked || undefined}
+                onClick={() => !locked && setState({ modal: { kind: 'client-review', opening: workspaceKey, opener } })}
+              >
+                Open Client review
+              </button>
+            </div>
           )}
         </>
       )}
@@ -3609,7 +3617,7 @@ export function ExportModal() {
                               workspaceKey={workspaceKey}
                               readOnly={readOnly}
                               blocked={blocked}
-                              otherBusy={!!busy || !!reviewBusy || hosting.busy || !!env.saving}
+                              otherBusy={!!busy || hosting.busy || !!env.saving}
                               busy={gitBusy}
                               onBusy={setGitBusy}
                               stopper={gitStop}

@@ -1635,8 +1635,16 @@ export class ExportCoordinator {
             onProgress: (p) =>
               progress(
                 p.step === 'shot'
-                  ? { phase: 'capture', done: p.done, total: p.total, route: p.page.route, title: p.page.title, label: p.width.label }
-                  : { phase: 'saving', done: p.done, total: p.total }
+                  ? {
+                      phase: 'capture',
+                      done: p.done,
+                      total: p.total,
+                      missed: p.missed,
+                      route: p.page.route,
+                      title: p.page.title,
+                      label: p.width.label
+                    }
+                  : { phase: 'saving', done: p.done, total: p.total, missed: p.missed }
               ),
             // Written as every write into the project is (writeFence): in its queue, only while it is the open project,
             // not closing, and owned by this app, holding its claim throughout; and looked at again just before the move.

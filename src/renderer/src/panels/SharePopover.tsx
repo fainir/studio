@@ -424,8 +424,9 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
           className="btn btn-primary share-start"
           data-autofocus
           onClick={() => {
+            const opening = getState().snapshot?.workspaceKey;
             handOff();
-            setState({ modal: { kind: 'export', section: 'review' } });
+            if (opening) setState({ modal: { kind: 'client-review', opening } });
           }}
         >
           <FileImage aria-hidden="true" /> Choose review pages…

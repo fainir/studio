@@ -1392,319 +1392,33 @@
   .export-review-toggle[aria-expanded='true'] > svg {
     transform: rotate(90deg);
   }
-  /* Client review pages (#1134): folded under the exports' setup, opened to capture pages and save an edition as one file. */
-  .client-review {
+  /* Client review (#5931) is a dialog of its own: the Export files tab points to it in one row, under the recent exports. */
+  .export-client-review {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: 4px;
-    padding-top: 12px;
-    border-top: 1px solid var(--border);
-  }
-  /* A whole-row fold (primitives' .disclosure-row): the section's title, led by the house mark. */
-  .client-review-title {
-    margin: 0 -4px;
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .client-review-title > .client-review-toggle {
-    min-height: 28px;
-    padding: 4px;
-    font-weight: inherit;
-  }
-  .client-review-title > .client-review-toggle:focus-visible {
-    outline-offset: 2px;
-  }
-  /* Held open while it works: drawn as unavailable, with no hover to suggest otherwise. */
-  .client-review-title > .client-review-toggle[aria-disabled='true'] {
-    color: var(--disabled-ink);
-    background: none;
-  }
-  .client-review-title > .client-review-toggle[aria-disabled='true'] > .disclosure-mark {
-    color: var(--disabled-ink);
-  }
-  .client-review-body {
-    display: flex;
-    flex-direction: column;
+    align-items: center;
     gap: 10px;
-    font-size: 12px;
-  }
-  .client-review-body[hidden] {
-    display: none;
-  }
-  .client-review-intro {
-    margin: 0;
-    color: var(--text-2);
-    text-wrap: pretty;
-  }
-  .client-review-pages {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
-  /* The form's group names, as its fields' labels are. */
-  :is(.client-review-pages, .client-review-widths) legend {
-    padding: 0;
-    margin-bottom: 4px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-2);
-  }
-  /* Room for seven rows, so a short site lists every page without a scroll bar. */
-  .client-review-pages ul {
-    list-style: none;
-    margin: 0;
-    padding: 2px 0;
-    max-height: 212px;
-    overflow-y: auto;
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
-    box-shadow: inset 0 0 0 1px var(--border);
-  }
-  .client-review-pages label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 10px;
-    min-width: 0;
-    border-radius: var(--r-sm);
-  }
-  .client-review-pages:not(:disabled) label:hover {
-    background: var(--hover);
-  }
-  .client-review-pages:disabled label,
-  .client-review-widths:disabled > label {
-    cursor: default;
-  }
-  .client-review-pages:disabled label,
-  .client-review-widths:disabled > label:not(.client-review-custom-field),
-  :is(.client-review-pages, .client-review-widths):disabled :is(.client-review-route, .client-review-px) {
-    color: var(--disabled-ink);
-  }
-  .client-review-pages label > .grow {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .client-review-draft {
-    flex: none;
-  }
-  .client-review-route {
-    flex: none;
-    max-width: 45%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-family: var(--mono);
-    font-size: 12px;
-    color: var(--text-2);
-  }
-  /* The ghost buttons' labels on the legend's edge. */
-  .client-review-bulk {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px;
-    margin-block: 0 4px;
-    margin-inline: -9px 0;
-  }
-  .client-review-bulk > .btn:not(:disabled, [aria-disabled='true']) {
-    color: var(--text-2);
-  }
-  .client-review-bulk > .btn:not(:disabled, [aria-disabled='true']):hover {
-    color: var(--text);
-  }
-  .client-review-count {
-    margin-inline-start: auto;
-    color: var(--text-2);
-  }
-  /* The widths in one row of like hit areas, each a checkbox, a name and its pixels; Custom width ends the row. */
-  .client-review-widths {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 2px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
-  .client-review-widths > label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 28px;
-    padding-block: 0;
-    padding-inline: 6px 8px;
-    border-radius: var(--r-sm);
-  }
-  .client-review-widths > label:first-of-type {
-    margin-inline-start: -6px;
-  }
-  .client-review-widths:not(:disabled) > label:not(.client-review-custom-field):hover {
-    background: var(--hover);
-  }
-  .client-review-px {
-    color: var(--text-2);
-    font-variant-numeric: tabular-nums;
-  }
-  /* A line of its own under the presets, its label on their checkboxes' edge. */
-  .client-review-widths > .client-review-custom-field {
-    flex-basis: 100%;
-    gap: 8px;
-    padding-inline-start: 0;
-    cursor: default;
-  }
-  /* Named as the form's other fields are. */
-  .client-review-custom-field > .client-review-custom-label {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-2);
-  }
-  .client-review-custom-input {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .client-review-custom {
-    width: 84px;
-  }
-  .client-review-error {
-    flex-basis: 100%;
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    margin: 2px 0 0;
-    color: var(--red-ink);
-  }
-  .client-review-error > svg {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    margin-top: 1px;
-  }
-  .client-review-round {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
-  .client-review-note {
-    margin: 2px 0 0;
-    color: var(--text);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 96px;
-    overflow-y: auto;
-  }
-  .client-review-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-top: 2px;
-  }
-  .client-review-hint {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--text-2);
-  }
-  .client-review-reveal {
-    display: flex;
-    margin-top: 4px;
-  }
-  .client-review-editions {
     margin-top: 4px;
     padding-top: 12px;
     border-top: 1px solid var(--border);
   }
-  .client-review-editions h4 {
-    margin: 0 0 6px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-2);
-  }
-  /* Rows on hairlines, newest first, as Recent exports are: the name, when and what in one line, the note; the actions
-     at the name's line. */
-  .client-review-editions > ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .client-review-editions > ul > li {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    padding: 10px 0;
-  }
-  .client-review-editions > ul > li:first-child {
-    padding-top: 4px;
-  }
-  .client-review-editions > ul > li + li {
-    border-top: 1px solid var(--border);
-  }
-  .client-review-editions > ul > li > .grow {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-    margin-inline-end: 6px;
-    overflow-wrap: anywhere;
-  }
-  .client-review-editions > ul > li > .grow > strong {
-    padding-top: 4px;
-    font-size: 13px;
-    line-height: 1.4;
-    color: var(--text);
-  }
-  .client-review-editions > ul > li > .btn:not(.btn-ghost, .icon-btn, :disabled, [aria-disabled='true']) {
-    background: transparent;
-    border-color: var(--border-control);
-    box-shadow: none;
-  }
-  .client-review-editions > ul > li > .btn:not(.btn-ghost, .icon-btn):hover:not(:disabled, [aria-disabled='true']) {
-    background: var(--hover);
-  }
-  .client-review-meta {
-    color: var(--text-2);
-    font-variant-numeric: tabular-nums;
-  }
-  .client-review-empty {
-    margin: 0;
-    color: var(--text-2);
-  }
-  .client-review-missing {
-    list-style: none;
-    margin: 2px 0 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-weight: 400;
-  }
-  .client-review-missing li {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    min-width: 0;
-    color: var(--text);
-    overflow-wrap: anywhere;
-    text-wrap: pretty;
-  }
-  .client-review-missing li > svg,
-  .scope-note .client-review-missing li > svg {
+  .export-client-review > svg {
     flex: none;
-    width: 12px;
-    height: 12px;
-    margin-top: 2px;
-    align-self: flex-start;
-    color: var(--amber);
+    width: 16px;
+    height: 16px;
+    color: var(--text-2);
+  }
+  .export-client-review > .grow {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .export-client-review strong {
+    font-size: 13px;
+    color: var(--text);
   }
 
   /* The Publish dialog's tabs (#2497): what stops the website, and one folded line of what to check before it goes out,
