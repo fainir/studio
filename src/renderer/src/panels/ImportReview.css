@@ -431,8 +431,9 @@
     vertical-align: -1px;
     border: 1px solid var(--text);
   }
-  /* The old posts page (#6127): as wide as its longest page's title needs, never wider than the review. */
-  .post-import-posts-page {
+  /* The old posts page (#6127), and where the post types go (#6142): as wide as the longest choice needs, never wider than the review. */
+  .post-import-posts-page,
+  .post-import-into {
     align-self: flex-start;
     max-width: 100%;
   }
@@ -557,6 +558,13 @@
     font-size: 12px;
     line-height: 1.45;
     color: var(--text-2);
+  }
+  /* The fields a collection of records shows on its pages (#6142): said, then each ticked. */
+  .post-import-field-shown {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
   }
   /* The fields whose kind an export and the project disagree on (#6144), each said and then chosen. */
   .post-import-field-kinds {

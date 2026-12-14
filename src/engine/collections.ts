@@ -1341,6 +1341,21 @@ function setStructuredData(settings: CollectionDoc, input: unknown) {
 }
 
 /**
+ * A records layout that shows only the custom fields `names` of all `settings` has (#6142): the one it would start with
+ * if those were all its fields, so the rest are kept for the editor alone. Checked against the fields and kind the
+ * collection has once the rest of the change is made.
+ */
+function layoutShowing(state: ProjectState, settings: CollectionDoc, names: readonly string[]): NodeTree {
+  if (collectionKind(settings) !== 'structured')
+    fail(`${settings.name}: only a collection of records chooses the fields its layout shows.`);
+  const fields = settings.fields ?? {};
+  const unknown = names.find((n) => !Object.hasOwn(fields, n));
+  if (unknown !== undefined) fail(`${settings.name} has no field "${unknown.slice(0, 80)}" for its layout to show.`);
+  const shown = new Set(names);
+  return defaultLayout(state, { ...settings, fields: Object.fromEntries(Object.entries(fields).filter(([n]) => shown.has(n))) });
+}
+
+/**
  * The facts a collection's record cards show (#2165), as given, checked against the fields and kind the collection has
  * once the rest of the change is made, and put in the order of those fields.
  */
@@ -1419,8 +1434,9 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   };
   applyIdentity(settings, op);
   if (op.hasBody !== undefined) settings.hasBody = op.hasBody;
-  // Articles start with the theme's article layout, records with a page of their own fields (see collection-layouts).
-  settings.template = defaultLayout(state, settings);
+  // Articles start with the theme's article layout, records with a page of their own fields (see collection-layouts),
+  // or of those it is asked to show (#6142).
+  settings.template = op.layoutFields ? layoutShowing(state, settings, op.layoutFields) : defaultLayout(state, settings);
   installLayoutComponents(state, settings.template);
   if (pages) settings.pages = pages;
   if (op.pageSize !== undefined) settings.pageSize = pageSizeOf(op.pageSize);
@@ -1709,7 +1725,13 @@ export function collectionUpdate(
   // Whole, or null for none: turning comments off is `enabled: false`, which keeps the provider's settings.
   if (op.comments === null) delete c.settings.comments;
   else if (op.comments !== undefined) c.settings.comments = commentsOf(c.settings, op.comments);
-  if (follows && !isDefaultLayout(state, c.settings)) {
+  if (op.layoutFields !== undefined) {
+    // Made again showing only those fields (#6142), as nobody has edited it: an edited layout shows what was placed in it.
+    if (!follows)
+      fail(`${c.settings.name}: its layout has been edited, so it shows the fields placed in it. Edit its layout to show or hide a field.`);
+    c.settings.template = layoutShowing(state, c.settings, op.layoutFields);
+    installLayoutComponents(state, c.settings.template);
+  } else if (follows && !isDefaultLayout(state, c.settings)) {
     c.settings.template = defaultLayout(state, c.settings);
     installLayoutComponents(state, c.settings.template);
   }

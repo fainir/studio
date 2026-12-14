@@ -46,6 +46,21 @@ const ordered = (p: PostImportPreview, types: string[]) => (p.postTypes ?? []).m
 /** The custom fields a review brings, by meta key, in the order it lists them (#3879). */
 const chosenFields = (p: PostImportPreview) => (p.customFields ?? []).filter((f) => f.chosen).map((f) => f.key);
 /**
+ * The custom fields review `p` adds to a collection of records whose layout is still its own starting one (#6142): those
+ * the author may show on its pages, which otherwise stay in the editor alone.
+ */
+const showable = (p: PostImportPreview) =>
+  p.collection.records && !p.collection.records.edited ? (p.customFields ?? []).filter((f) => f.chosen && !f.existing) : [];
+/** `set` with `key` in it or not, as `on` says. */
+const toggled = (set: ReadonlySet<string>, key: string, on: boolean): ReadonlySet<string> => {
+  const next = new Set(set);
+  if (on) next.add(key);
+  else next.delete(key);
+  return next;
+};
+/** Of `shown`, the fields review `p` shows on its records' pages (#6142), by meta key, in the order it lists them. */
+const shownFields = (p: PostImportPreview, shown: ReadonlySet<string>) => showable(p).flatMap((f) => (shown.has(f.key) ? [f.key] : []));
+/**
  * The bases offered for the custom post types whose old addresses the site gave no evidence of (#6154), by type: as
  * the review has each, confirmed (`on`) or not.
  */
@@ -850,6 +865,9 @@ export function PostImportReviewModal({
   const [fields, setFields] = useState(() => chosenFields(first));
   // The bases ticked for the custom post types a dump gave none for (#6154), which the review keeps once read again with them.
   const [bases, setBases] = useState(() => typeBasesOf(first));
+  // Into a collection of records, the fields the import adds that its pages show (#6142), by meta key: none until ticked,
+  // as importing a field is no consent to publish it. Sent when importing; a field the review doesn't add is left out.
+  const [showFields, setShowFields] = useState<ReadonlySet<string>>(() => new Set());
   const [reading, setReading] = useState(false);
   // Read again for the ticked post types, rather than for a page choice or a download: only then does Post types say so.
   const [readingTypes, setReadingTypes] = useState(false);
@@ -900,6 +918,7 @@ export function PostImportReviewModal({
   // it. A starter page's choice is named by its page's key (#3097).
   const refocus = useRef<
     | 'types'
+    | 'into'
     | 'front'
     | 'postsPage'
     | 'translations'
@@ -912,6 +931,8 @@ export function PostImportReviewModal({
     | null
   >(null);
   const postsPageRef = useRef<HTMLSelectElement>(null);
+  // Where the ticked post types go (#6142): the collection the review was opened for, or one made for a custom type.
+  const intoRef = useRef<HTMLSelectElement>(null);
   const translationsRef = useRef<HTMLInputElement>(null);
   const editionsRef = useRef<HTMLInputElement>(null);
   // The fields whose kind the export and the project disagree on (#6144), each with its choice.
@@ -948,10 +969,12 @@ export function PostImportReviewModal({
         ? frontRef.current
         : was === 'postsPage'
           ? postsPageRef.current
-          : was === 'translations'
-            ? translationsRef.current
-            : was === 'editions'
-              ? editionsRef.current
+          : was === 'into'
+            ? intoRef.current
+            : was === 'translations'
+              ? translationsRef.current
+              : was === 'editions'
+                ? editionsRef.current
               : was.startsWith('starter:')
                 ? startersRef.current
                 : was.startsWith('settings:')
@@ -974,6 +997,7 @@ export function PostImportReviewModal({
       return;
     if (was === 'front') return frontRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
     if (was === 'postsPage') return postsPageRef.current?.focus();
+    if (was === 'into') return intoRef.current?.focus();
     if (was === 'translations') return translationsRef.current?.focus();
     if (was === 'editions') return editionsRef.current?.focus();
     // Not read again: focus goes back to the button pressed, which stays.
@@ -1450,6 +1474,8 @@ export function PostImportReviewModal({
     linkFields,
     translations,
     editions,
+    into,
+    types: choosing,
     from = 'types'
   }: {
     download?: PostImportExisting;
@@ -1467,8 +1493,13 @@ export function PostImportReviewModal({
     translations?: boolean;
     /** Whether each other language's posts go to a collection of their own (#6313): left out, the review's choice stays. */
     editions?: boolean;
+    /** The custom post type whose posts go into a collection made for it, or null for the review's own (#6142). */
+    into?: string | null;
+    /** The post types it brings, in place of those ticked: the type a collection is made for, say (#6142). */
+    types?: string[];
     from?:
       | 'types'
+      | 'into'
       | 'front'
       | 'postsPage'
       | 'translations'
@@ -1483,8 +1514,9 @@ export function PostImportReviewModal({
     setReadingTypes(!download && from === 'types');
     if (download) setDownloading(true);
     // Only Update review applies the ticked post types: any other read again keeps this review's, and the ticks wait.
-    const asked = !download && from === 'types' ? types : chosenTypes(preview);
-    const pending = !download && from !== 'types' && typesChanged ? types : null;
+    // Choosing where they go (#6142) says which it brings, and the ticks waiting go.
+    const asked = choosing ?? (!download && from === 'types' ? types : chosenTypes(preview));
+    const pending = !download && from !== 'types' && !choosing && typesChanged ? types : null;
     // The ticked custom fields go with Update review alone, sent only when they changed; any other read keeps the
     // review's (#3879), and the ticks wait.
     const sendFields = !download && from === 'types' && fieldsChanged;
@@ -1501,7 +1533,13 @@ export function PostImportReviewModal({
       // (#6127), the fields to change (#6144), the linked translations (#6173) and the languages' collections (#6313) are
       // said only when they are the choice made: any other read again keeps the ones named.
       r =
-        postsPage !== undefined || convertFields || linkFields || sendBases || translations !== undefined || editions !== undefined
+        postsPage !== undefined ||
+        convertFields ||
+        linkFields ||
+        sendBases ||
+        translations !== undefined ||
+        editions !== undefined ||
+        into !== undefined
           ? await api.project.refreshPostImport(
               preview.id,
               opening,
@@ -1517,7 +1555,8 @@ export function PostImportReviewModal({
                 ...(linkFields ? { linkFields } : {}),
                 ...(sendBases ? { typeBases: confirmedBases(sending) } : {}),
                 ...(translations !== undefined ? { translations } : {}),
-                ...(editions !== undefined ? { editions } : {})
+                ...(editions !== undefined ? { editions } : {}),
+                ...(into !== undefined ? { into } : {})
               }
             )
           : preview.settings
@@ -1621,7 +1660,12 @@ export function PostImportReviewModal({
       const keepChoice = keeping
         ? { ...(kept.size ? { keepPosts: [...kept] } : {}), ...(keptPages.size ? { keepPages: [...keptPages] } : {}) }
         : {};
-      const choices = [...(withMenus.length || keeping ? [{ ...(withMenus[0] ?? {}), ...keepChoice }] : [])];
+      // Into a collection of records, the fields the import adds that its pages show (#6142).
+      const showing = shownFields(preview, showFields);
+      const showChoice = showing.length ? { shownFields: showing } : {};
+      const choices = [
+        ...(withMenus.length || keeping || showing.length ? [{ ...(withMenus[0] ?? {}), ...keepChoice, ...showChoice }] : [])
+      ];
       r = await api.project.commitPostImport(preview.id, opening, offersMenu && toMenu, existing, ...choices);
     } catch {
       r = { ok: false, message: `The ${withPosts || !preview.pages.length ? 'posts' : 'pages'} could not be imported. Try again.` };
@@ -2269,6 +2313,20 @@ export function PostImportReviewModal({
   const offersTypes = preview.kind === 'wordpress' && !!preview.postTypes?.some((t) => t.type !== 'post');
   // The ticked custom types whose base the review offers to confirm (#6154).
   const unsureTypes = (preview.postTypes ?? []).filter((t) => t.address && bases[t.type] && types.includes(t.type));
+  // The custom types that can go into a collection of records of their own (#6142), and where the review was opened for.
+  const intoOffers = offersTypes ? preview.postTypes!.filter((t) => t.type !== 'post' && t.count > 0) : [];
+  const forType = preview.collection.forType;
+  const home = forType?.from ?? preview.collection.name;
+  /**
+   * Bring the posts of custom type `type` into a new collection of records made for it, or with null, the ticked types
+   * into the collection the review was opened for (#6142): its posts, when the export has any, else those ticked.
+   */
+  const chooseInto = (type: string | null) => {
+    const back = (preview.postTypes ?? []).some((t) => t.type === 'post' && t.count > 0) ? ['post'] : chosenTypes(preview);
+    void reread({ into: type, types: type ? [type] : back, from: 'into' });
+  };
+  // What one of its records is called, in a sentence.
+  const recordNoun = forType ? typeLabel(forType.type).toLowerCase() : 'record';
   const where = preview.collection.create
     ? `${preview.collection.name}, a new collection at ${preview.collection.route}`
     : `${preview.collection.name} at ${preview.collection.route}`;
@@ -2892,7 +2950,7 @@ export function PostImportReviewModal({
             </label>
           ))}
         </span>
-        <span className="post-import-types-where">{`The ticked types come in as posts, in ${where}.`}</span>
+        <span className="post-import-types-where">{`The ticked types come in as ${preview.collection.records ? 'records' : 'posts'}, in ${where}.`}</span>
         {unsureTypes.length > 0 && (
           // The custom types a dump gave no base for (#6154): their old addresses wait for the author to confirm one.
           <span className="post-import-type-bases" data-testid="post-import-type-bases">
@@ -2944,6 +3002,36 @@ export function PostImportReviewModal({
         )}
       </div>
     ),
+    intoOffers.length > 0 && (
+      // Where the ticked types go (#6142): the collection the review was opened for, or a collection of records made for
+      // one custom type, named for it, with fields of its own and at the addresses its posts had.
+      <div key="into" className="post-import-choice" data-testid="post-import-into">
+        <h4 className="post-import-choice-title" id={`post-import-into-title-${preview.id}`}>
+          Where they go
+        </h4>
+        <select
+          ref={intoRef}
+          className="select post-import-into"
+          value={forType?.type ?? ''}
+          disabled={busy || reading}
+          onChange={(e) => chooseInto(e.target.value || null)}
+          aria-labelledby={`post-import-into-title-${preview.id}`}
+          aria-describedby={`post-import-into-note-${preview.id}`}
+        >
+          <option value="">{home}</option>
+          {intoOffers.map((t) => (
+            <option key={t.type} value={t.type}>
+              {`A new collection for the ${typeLabel(t.type)} posts`}
+            </option>
+          ))}
+        </select>
+        <p className="post-import-choice-note" id={`post-import-into-note-${preview.id}`}>
+          {forType
+            ? `The ${typeLabel(forType.type)} posts come in alone, as records of ${preview.collection.name}, at the addresses they had and with fields of their own. The site’s pages, menus and settings, and the other types, come with an import into ${home}: import the export again for them.`
+            : 'A custom type can go into a collection of records of its own instead, with fields of its own and at the addresses its posts had.'}
+        </p>
+      </div>
+    ),
     !!preview.customFields?.length && (
       // The posts' own custom fields (#3879): none comes in until ticked.
       <div key="fields" className="post-import-choice">
@@ -2981,6 +3069,37 @@ export function PostImportReviewModal({
           ))}
         </span>
         <span className="post-import-types-where">{`Each ticked field becomes a field of ${preview.collection.name}, filled in from each post that has it.`}</span>
+        {preview.collection.records?.edited &&
+          showable(preview).length === 0 &&
+          preview.customFields.some((f) => f.chosen && !f.existing) && (
+            // A collection of records whose layout is the author's (#6142): a field added shows once placed in it.
+            <p className="post-import-choice-note" data-testid="post-import-field-shown">
+              {`The ${preview.collection.name} layout has been edited, so the fields this import adds show on its pages once placed there in Edit layout, and stay off its cards.`}
+            </p>
+          )}
+        {showable(preview).length > 0 && (
+          // Into a collection of records (#6142): importing a field is no consent to publish it, so each the import adds
+          // stays in the editor until ticked to show on the records' pages and their cards.
+          <div className="post-import-field-shown" data-testid="post-import-field-shown">
+            <p className="post-import-choice-note" id={`post-import-shown-${preview.id}`}>
+              {`Importing a field doesn’t publish it. Tick those visitors may see on each ${recordNoun}’s page and card: the rest stay in the editor.`}
+            </p>
+            <span className="post-import-types" role="group" aria-labelledby={`post-import-shown-${preview.id}`}>
+              {showable(preview).map((f) => (
+                <label key={f.key} data-field-key={f.key}>
+                  <input
+                    type="checkbox"
+                    checked={showFields.has(f.key)}
+                    disabled={busy || reading}
+                    onChange={(e) => setShowFields(toggled(showFields, f.key, e.target.checked))}
+                    onKeyDown={(e) => enterToggles(e, () => setShowFields(toggled(showFields, f.key, !showFields.has(f.key))))}
+                  />{' '}
+                  {`Show ${f.label}`}
+                </label>
+              ))}
+            </span>
+          </div>
+        )}
         {preview.customFields.map(
           (f) =>
             f.firstOnly && (

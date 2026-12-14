@@ -48,6 +48,7 @@ import {
   groupingFolder,
   pagesPrefix,
   archiveRouteOwner,
+  collectionKind,
   postImportTargetProblem,
   findEntry,
   hasArchivePages,
@@ -66,7 +67,7 @@ import {
 import { archivePathTail, archiveRoute, authorArchiveRoute, authorArchiveTail, collectionIndexRoutes } from '@shared/archives';
 import { archiveDatesOf, archiveSortOf } from '@shared/archive-sort';
 import { isScheduledEntry } from '@shared/generation-day';
-import { hasTerm, publishedEntries } from '@shared/entry-feed';
+import { RECORD_CARD_FACTS, chosenCardFields, hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isCalendarDate, todayDate } from '@shared/dates';
 import {
   addressSlug,
@@ -191,6 +192,8 @@ import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import { languageName } from '@shared/translation-copy';
 import { keptLinkNotes, settleNotes, type DraftLinkNotes } from '@shared/kept-page-notes';
 import { clipAtWord } from '@shared/clip-text';
+import { pluralNoun } from '@shared/content';
+import { isDefaultLayout } from '@engine/collection-layouts';
 import type { PostImportComparison, PostImportDifference, PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
 import {
   BRIEF_COMPARE_LIMIT,
@@ -546,7 +549,24 @@ export interface PostImportPlan {
     postsPageOffer?: ParsedSource['postsPageOffer'];
     readNote?: string;
   };
-  collection: { id: string; name: string; route: string; create: boolean };
+  collection: {
+    id: string;
+    name: string;
+    route: string;
+    create: boolean;
+    /**
+     * It holds records rather than articles (#6142): a WordPress site's posts of custom types come in as its entries.
+     * `follows`: its layout is still the one it started with, which shows each of its fields; `cardFields`: the facts its
+     * index cards show, when it chooses them. A field the import adds stays off both unless it is chosen to be shown
+     * (planOperations' `shownFields`).
+     */
+    records?: { follows: boolean; cardFields?: string[] };
+    /**
+     * Made by the import for the posts of custom post type `type` (#6142), in place of `from`, the collection the review
+     * was opened for, which the author can go back to; `singularName` names one of its entries.
+     */
+    forType?: { type: string; from: string; singularName?: string };
+  };
   /** The collection's whole set of groupings after the import, when the import changes it. */
   taxonomies: Record<string, CollectionTaxonomy> | null;
   /**
@@ -888,6 +908,64 @@ function homeOf(siteKey: string): string | null {
     decoded.push(d);
   }
   return decoded.join('/');
+}
+
+/** A custom post type's key as words, the first a capital (`hv_property` is `Hv property`), as the review names the type. */
+export function postTypeWords(type: string): string {
+  const words = type.replace(/[-_]+/g, ' ').trim();
+  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : type;
+}
+
+/** The collection of records an import makes for a custom post type (#6142): see newCollectionFor. */
+export interface NewCollection {
+  id: string;
+  name: string;
+  /** What one of its entries is called, when its name is the type's plural. */
+  singularName?: string;
+  route: string;
+}
+
+/**
+ * The collection of records an import makes for custom post type `type` (#6142): named for the type, as its plural
+ * (`Properties` for `property`; a key that reads as a plural already is its name as it is), with an ID of that name no
+ * collection of `state` has. Its address is the folder `posts` had on the old site (`/property/`), so each keeps its
+ * very address, when they all had the same one and nothing here holds it; otherwise its ID's own.
+ */
+export function newCollectionFor(state: ProjectState, type: string, posts: readonly Pick<SourcePost, 'oldPath'>[] = []): NewCollection {
+  const words = postTypeWords(type).slice(0, 60).trim() || 'Records';
+  const plural = /[^s]s$/i.test(words) ? words : pluralNoun(words);
+  const name = plural.slice(0, 80).trim();
+  const stem =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^[^a-z]+/, '')
+      .slice(0, 50)
+      .replace(/-+$/, '') || 'records';
+  let id = stem;
+  for (let n = 2; id === POSTS_COLLECTION_ID || Object.hasOwn(state.collections, id); n++) id = `${stem}-${n}`;
+  const mount = siteMount(state.site);
+  const at = new Set(
+    posts.flatMap((p) => {
+      const from = p.oldPath ? onWebsite(mount, p.oldPath) : null;
+      const parts = from?.split('/').filter(Boolean) ?? [];
+      return parts.length > 1 ? [`/${parts.slice(0, -1).join('/')}/`] : from ? [''] : [];
+    })
+  );
+  const [folder] = at;
+  const owners = routeOwners(state);
+  const free = (route: string) =>
+    !owners.some((o) => lower(o.route) === lower(route) || underArchiveFolder(route, o.route, archiveFolders(undefined))) &&
+    !archiveRouteOwner(state, route);
+  const fits =
+    at.size === 1 &&
+    !!folder &&
+    // As a collection's address is: lowercase, and a level left for its entries under the four an address may have.
+    /^(\/[a-z0-9]+(?:-[a-z0-9]+)*)+\/$/.test(folder) &&
+    !validateRoute(folder) &&
+    folder.split('/').filter(Boolean).length <= 3 &&
+    free(folder);
+  return { id, name, ...(plural !== words ? { singularName: words } : {}), route: fits ? folder : `/${id}/` };
 }
 
 /**
@@ -1673,9 +1751,18 @@ export function planPostImport(
      * language a collection of their own (#6313).
      */
     editions?: boolean;
+    /**
+     * A custom post type of a WordPress source whose posts go into a new collection of records made for it (#6142,
+     * newCollectionFor), in place of `collectionId`: its posts come alone, without the site's pages, menus or settings.
+     */
+    into?: string;
   } = {}
 ): PostImportPlan {
   const problems: string[] = [];
+  // Into a collection made for one custom post type (#6142), the posts come alone: the site's pages, menus and settings
+  // are the blog's import's to bring.
+  const made = opts.into !== undefined && source.kind === 'wordpress' ? newCollectionFor(state, opts.into, source.posts) : undefined;
+  if (made) source = postsAlone(source);
   // A source that knows its site's settings can bring them alone (#3705): its posts and pages are then left out.
   const content = !source.settings || opts.content !== false;
   // The pages of the old site's WooCommerce shop (#6177), whose menu links are left out or kept going to the shop: of
@@ -1687,10 +1774,12 @@ export function planPostImport(
   const settingsAlone = !!source.settings && (!source.settings.offered || !content);
   // The language the site is in once the import is done (#6173): the pages a translation plugin files under it follow it.
   const siteAfter = languageAfter(state, source.settings, opts.settings, opts.starting);
-  const collectionId = opts.collectionId ?? POSTS_COLLECTION_ID;
-  const existing = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
-  const route = existing?.settings.route ?? PRESET_ROUTE;
-  const name = existing?.settings.name ?? 'Posts';
+  const collectionId = made?.id ?? opts.collectionId ?? POSTS_COLLECTION_ID;
+  const existing = !made && Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
+  const route = existing?.settings.route ?? made?.route ?? PRESET_ROUTE;
+  const name = existing?.settings.name ?? made?.name ?? 'Posts';
+  // Its entries are records (#6142): a WordPress site's custom post types may come into a collection of them.
+  const records = !!made || (!!existing && collectionKind(existing.settings) === 'structured');
   const owners = routeOwners(state);
   const taken = new Map(owners.map((o) => [lower(o.route), o]));
   // Old addresses are the old site's, from its host's root; the website's are under the folder it is published in.
@@ -1713,7 +1802,7 @@ export function planPostImport(
   // The folders its archive pages are in: the built-in ones, and its own groupings' (see archiveFolders): those the
   // import adds too, once they are known.
   let folders = archiveFolders(existing?.settings);
-  const target = postImportTargetProblem(state, opts.collectionId ?? null);
+  const target = made ? null : postImportTargetProblem(state, opts.collectionId ?? null, source.kind === 'wordpress');
   // An export of pages alone makes no collection, and needs none (#1847): only posts need one they can go into.
   const withPosts = source.posts.length > 0;
   // Whether the collection has an index page on the website, which an old posts page's place is taken by (#6127).
@@ -1733,7 +1822,11 @@ export function planPostImport(
       archiveRouteOwner(state, route)?.label;
     if (holder) problems.push(`The posts would go to ${route}, which is the address of ${holder}. Move that first, then import again.`);
     if (Object.keys(state.collections).length >= 20)
-      problems.push('The project already has as many collections as it can, and it has no Posts collection to import into.');
+      problems.push(
+        made
+          ? `The project already has as many collections as it can, so none can be made for ${name}. Import them into a collection it has.`
+          : 'The project already has as many collections as it can, and it has no Posts collection to import into.'
+      );
   }
 
   // Categories and tags, and a grouping for each of a WordPress site's own taxonomies (#6153): the collection's own,
@@ -2169,6 +2262,7 @@ export function planPostImport(
   // the collection is there, unless it shows them already.
   const postsHome =
     !front &&
+    !records &&
     source.settings?.front === 'posts' &&
     homePage &&
     !target &&
@@ -4128,7 +4222,8 @@ export function planPostImport(
     archiveTermsLive.update = [...live.update];
     // The old site's feed goes to the website's (#3660): readers and email services keep its address. Its comments' and
     // categories' feeds have nothing to go to, since the website has none.
-    if (withPosts && !target) {
+    // A collection of records is in no feed (#6142): the blog's import keeps the feed's address.
+    if (withPosts && !target && !records) {
       const address = `${home}/feed/`;
       const from = keptAddress(mount, address);
       const k = from === null ? '' : lower(from);
@@ -4354,7 +4449,32 @@ export function planPostImport(
       ...(source.postsPageOffer && (source.postsPageOffer.chosen || postsIndexed) ? { postsPageOffer: source.postsPageOffer } : {}),
       ...(source.readNote ? { readNote: source.readNote } : {})
     },
-    collection: { id: collectionId, name, route, create: !existing && withPosts },
+    collection: {
+      id: collectionId,
+      name,
+      route,
+      create: !existing && withPosts,
+      ...(records
+        ? {
+            records: {
+              follows: !existing || isDefaultLayout(state, existing.settings),
+              ...(existing?.settings.cardFields ? { cardFields: [...existing.settings.cardFields] } : {})
+            }
+          }
+        : {}),
+      ...(made
+        ? {
+            forType: {
+              type: opts.into!,
+              from:
+                opts.collectionId && Object.hasOwn(state.collections, opts.collectionId)
+                  ? state.collections[opts.collectionId].settings.name
+                  : 'Posts',
+              ...(made.singularName ? { singularName: made.singularName } : {})
+            }
+          }
+        : {})
+    },
     taxonomies: taxChanged ? taxonomies : null,
     ...(fieldOffers.length
       ? {
@@ -5240,6 +5360,24 @@ type ImageBlock = LinkedImageBlock;
 
 /** The row for the picture `id` that post or page `item` goes without, `m` what was read of it. */
 /** Source `source` with its posts and pages left out, said in what it skips: only its site's settings come (#3705). */
+/**
+ * `source` with its posts alone (#6142), for an import into a collection made for one of its custom post types: the
+ * site's pages, menus, settings, posts page, stylesheets and colors are left to the import that brings the site.
+ */
+function postsAlone(source: ParsedSource): ParsedSource {
+  const {
+    pages: _pages,
+    menus: _menus,
+    settings: _settings,
+    postsPage: _page,
+    postsPageOffer: _offer,
+    siteFiles: _files,
+    brandTokens: _tokens,
+    ...rest
+  } = source;
+  return rest;
+}
+
 function withoutContent(source: ParsedSource): ParsedSource {
   const posts = source.posts.length;
   const pages = source.pages?.length ?? 0;
@@ -6819,7 +6957,20 @@ export function planOperations(
   plan: PostImportPlan,
   assetIds: Map<string, string>,
   assets: AssetRecord[] = [],
-  { addToNavigation = false, site: now }: { addToNavigation?: boolean; site?: ProjectState['site'] } = {}
+  {
+    addToNavigation = false,
+    site: now,
+    shownFields = []
+  }: {
+    addToNavigation?: boolean;
+    site?: ProjectState['site'];
+    /**
+     * Into a collection of records (#6142), the ticked custom fields the import adds that its entries' pages and index
+     * cards show, by meta key: every other it adds is kept for the editor alone. Importing a field is no consent to
+     * publish it.
+     */
+    shownFields?: readonly string[];
+  } = {}
 ): EditOperation[] {
   const ops: EditOperation[] = assets.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
   // Each old address of a site installed in a folder goes with the whole address it had there (#5961): what it is on the
@@ -6915,12 +7066,30 @@ export function planOperations(
           }
         }
       : {};
+  // Into records (#6142), a field the import adds is on the entries' pages and index cards only when chosen to be: the
+  // rest stay in the editor. The collection's own fields stay as its layout shows them.
+  const shown = new Set(shownFields);
+  const hidden = new Set(c.records ? added.filter((o) => !shown.has(o.key)).map((o) => o.name) : []);
+  const after = (fields.fields ?? existingFields) as Record<string, CollectionFieldSchema>;
+  const visible = Object.keys(after).filter((n) => !hidden.has(n));
+  const kept =
+    c.records && hidden.size
+      ? {
+          ...(c.records.follows ? { layoutFields: visible } : {}),
+          ...(c.records.cardFields ? {} : { cardFields: chosenCardFields(after, visible).slice(0, RECORD_CARD_FACTS) })
+        }
+      : {};
   if (c.create)
     ops.push({
       type: 'collection.create',
       collectionId: c.id,
+      // One made for a custom post type (#6142) is a collection of records named for it, where its posts were.
+      ...(c.forType
+        ? { name: c.name, kind: 'structured', route: c.route, ...(c.forType.singularName ? { singularName: c.forType.singularName } : {}) }
+        : {}),
       ...(plan.taxonomies ? { taxonomies: plan.taxonomies } : {}),
       ...fields,
+      ...kept,
       ...(addToNavigation ? { addToNavigation } : {})
     } as EditOperation);
   else if (plan.taxonomies || added.length || changes.length || noted.length) {
@@ -6929,7 +7098,8 @@ export function planOperations(
       type: 'collection.update',
       collectionId: c.id,
       ...(plan.taxonomies ? { taxonomies: plan.taxonomies } : {}),
-      ...fields
+      ...fields,
+      ...kept
     } as EditOperation);
     ops.push(...changedValues((ch, entryId) => ch.values[entryId]));
   }

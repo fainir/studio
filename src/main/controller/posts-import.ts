@@ -59,6 +59,7 @@ import {
   keptPagesOf,
   keptPostsOf,
   knownPosts,
+  newCollectionFor,
   onWebsite,
   pageFileLinks,
   planOperations,
@@ -237,6 +238,12 @@ interface PostReviewRead {
    * its own (#6313): kept by every read of the review after that doesn't choose them again.
    */
   editions?: false;
+  /**
+   * The custom post type whose posts go into a new collection of records made for it (#6142, PostImportChoices.into),
+   * in place of `collectionId`: kept by every read of the review after that doesn't choose again. Its read brings the
+   * posts alone, without the site's pages.
+   */
+  into?: string;
 }
 
 /** The project's own name, tagline and language, which an old site's may take the place of (#3705, #5966). */
@@ -668,7 +675,7 @@ export class PostsImport {
     if (kind.kind === 'other')
       return {
         ok: false,
-        message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : target.pages ? 'Import takes a WordPress export, database dump or backup, a folder of Markdown posts, or a website’s folder or ZIP file, here.' : 'Import takes a WordPress export, database dump or backup, or a folder of Markdown posts, here.')}`
+        message: `${kind.looks} ${kind.instead ?? (records ? (offer.formats.includes('wordpress') ? 'Import takes a spreadsheet (.csv) or JSON file of records, or a WordPress export, database dump or backup, here.' : 'Import takes a spreadsheet (.csv) or JSON file of records here.') : target.pages ? 'Import takes a WordPress export, database dump or backup, a folder of Markdown posts, or a website’s folder or ZIP file, here.' : 'Import takes a WordPress export, database dump or backup, or a folder of Markdown posts, here.')}`
       };
     // A plain website's pages (#4562) are the site's: they come in for the whole site, never into a collection, and the
     // dialog offers to read it there (#5458).
@@ -821,7 +828,7 @@ export class PostsImport {
     // Where it goes is checked again, as the project is now.
     const { read } = choice;
     const { kind, file, collectionId } = read;
-    const target = postImportTargetProblem(s.state, read.collectionId);
+    const target = postImportTargetProblem(s.state, read.collectionId, kind === 'wordpress');
     if (target && !pagesMayCome(s.state, read)) return { ok: false, message: target };
     const readId = requestId ?? choice.id;
     choice.reading = readId;
@@ -915,7 +922,8 @@ export class PostsImport {
     // A collection posts can't go into says so before anything is read. An import into the blog brings a WordPress
     // export's pages too (#1847, #4200), which need nothing of it: one of pages alone still comes in, and the review says
     // why the posts of any other can't.
-    const target = postImportTargetProblem(s.state, collectionId);
+    // A WordPress site's posts may go into a collection of records (#6142): its custom post types are often records.
+    const target = postImportTargetProblem(s.state, collectionId, kind === 'wordpress');
     if (
       target &&
       !(kind === 'static-site' || kind === 'web-page' || (kind === 'wordpress' && pagesMayCome(s.state, { collectionId, pages })))
@@ -1032,7 +1040,13 @@ export class PostsImport {
     // Only the addresses this review showed the author, for the way of importing they chose (#2131).
     const urls = download ? pending.offer[download] : undefined;
     if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
-    const target = postImportTargetProblem(s.state, pending.read.collectionId);
+    // A custom post type of this export going into a collection of records made for it (#6142), or none; left out, as
+    // this review has it.
+    const into = choices.into === undefined ? pending.read.into : (choices.into ?? undefined);
+    if (into !== undefined && (pending.read.kind !== 'wordpress' || into === 'post' || !offered.has(into)))
+      return { ok: false, message: 'Those posts can’t be imported into a collection of their own.' };
+    // Into a collection made for one custom post type (#6142), the one the review was opened for takes nothing.
+    const target = into ? null : postImportTargetProblem(s.state, pending.read.collectionId, pending.read.kind === 'wordpress');
     if (target && !(pending.read.kind === 'static-site' || pending.read.kind === 'web-page' || pagesMayCome(s.state, pending.read)))
       return { ok: false, message: target };
     // A setting ticked over a value the project no longer has (#5966) is not brought over the new one, which the author
@@ -1062,7 +1076,16 @@ export class PostsImport {
       replaceStarter,
       id,
       fields,
-      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null, typeBases, translations, editions, linkFields },
+      {
+        ...choices,
+        ...(settings ? { settings } : {}),
+        postsPage: postsPage ?? null,
+        typeBases,
+        translations,
+        editions,
+        linkFields,
+        into: into ?? null
+      },
       pending.password
     );
     pending.reading = planned;
@@ -1231,6 +1254,10 @@ export class PostsImport {
       }
       // The pages the reader links to and the project the plan is made against are the same revision of it.
       const revision = s.revision;
+      // Into a collection made for one custom post type (#6142): its posts alone are read, with what the project has
+      // imported known as it is for that collection, which holds none yet.
+      const into = kind === 'wordpress' && choices.into ? choices.into : undefined;
+      const readInto = into ? newCollectionFor(s.state, into).id : collectionId;
       // A WordPress export's links to a page that moved here go to it where it is now (#6136).
       const pages = readerPages(s.state, kind === 'wordpress');
       let source: ParsedSource;
@@ -1251,8 +1278,8 @@ export class PostsImport {
           kind,
           extracted?.dir ?? file,
           pages,
-          knownPosts(s.state, collectionId),
-          kind === 'wordpress' && withPages,
+          knownPosts(s.state, readInto),
+          kind === 'wordpress' && withPages && !into,
           postTypes,
           {
             signal,
@@ -1423,7 +1450,8 @@ export class PostsImport {
         starting: this.peers.lifecycle.starterSettings(file),
         ...(choices.content === false ? { content: false } : {}),
         ...(choices.translations === false ? { translations: false } : {}),
-        ...(choices.editions === false ? { editions: false } : {})
+        ...(choices.editions === false ? { editions: false } : {}),
+        ...(into ? { into } : {})
       });
       const id = randomUUID();
       let stored: StoredPlan | null = null;
@@ -1519,13 +1547,19 @@ export class PostsImport {
           ...(webPage ? { page: webPage } : {}),
           ...(siteZip ? { siteZip } : {}),
           postTypes: (source.postTypes ?? []).map((t) => t.type),
-          // The pages the review offers as the old posts page (#6127), and the one named.
+          // The pages the review offers as the old posts page (#6127), and the one named: those of the review before,
+          // while its posts go into a collection of their own (#6142), which reads none of the pages.
           ...(plan.source.postsPageOffer
             ? {
                 postsPages: plan.source.postsPageOffer.pages.map((p) => p.id),
                 ...(plan.source.postsPageOffer.chosen ? { postsPage: plan.source.postsPageOffer.chosen } : {})
               }
-            : {}),
+            : into && again?.from.read.postsPages
+              ? {
+                  postsPages: again.from.read.postsPages,
+                  ...(again.from.read.postsPage ? { postsPage: again.from.read.postsPage } : {})
+                }
+              : {}),
           customFields: (preview.customFields ?? []).map((f) => f.key),
           chosenFields: customFields,
           ...(choices.translations === false ? { translations: false as const } : {}),
@@ -1547,7 +1581,8 @@ export class PostsImport {
           idFields: (preview.customFields ?? []).flatMap((f) => (f.ids && !f.ids.fixed ? [f.key] : [])),
           linkFields: choices.linkFields ?? [],
           unsureTypes: (source.postTypes ?? []).flatMap((t) => (t.address ? [t.type] : [])),
-          typeBases: choices.typeBases ?? {}
+          typeBases: choices.typeBases ?? {},
+          ...(into ? { into } : {})
         },
         own,
         site,
@@ -1642,7 +1677,8 @@ export class PostsImport {
           brandTokens: choices.brandTokens === true,
           keepPosts: existing === 'update' ? (choices.keepPosts ?? []) : [],
           keepPages: existing === 'update' ? (choices.keepPages ?? []) : [],
-          removeStarterContent: choices.removeStarterContent === true
+          removeStarterContent: choices.removeStarterContent === true,
+          shownFields: choices.shownFields ?? []
         }),
       (r) => ({ ok: !!r?.ok, imported: r?.imported ?? 0, updated: r?.updated ?? 0, kept: r?.kept ?? 0, keptPages: r?.keptPages ?? 0 })
     )();
@@ -1847,7 +1883,7 @@ export class PostsImport {
     addToNavigation: boolean,
     existing: PostImportExisting,
     menus: MenuChoice,
-    also: { brandTokens: boolean; keepPosts: string[]; keepPages: string[]; removeStarterContent: boolean }
+    also: { brandTokens: boolean; keepPosts: string[]; keepPages: string[]; removeStarterContent: boolean; shownFields: string[] }
   ): Promise<PostImportResult> {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
@@ -1882,8 +1918,15 @@ export class PostsImport {
       brandTokens,
       keepPosts,
       keepPages,
-      removeStarterContent
-    }: { brandTokens: boolean; keepPosts: readonly string[]; keepPages: readonly string[]; removeStarterContent: boolean },
+      removeStarterContent,
+      shownFields
+    }: {
+      brandTokens: boolean;
+      keepPosts: readonly string[];
+      keepPages: readonly string[];
+      removeStarterContent: boolean;
+      shownFields: readonly string[];
+    },
     password?: string
   ): Promise<PostImportResult> {
     const s = this.context.session;
@@ -1929,6 +1972,11 @@ export class PostsImport {
     // None of those asked to be kept is one the review offers to update: it is updating them all after all.
     const allProblem = keeping && !keep.size && !pagesKept.size ? pending.problems[existing] : null;
     if (allProblem) return { ok: false, message: allProblem };
+    // The fields shown on the pages of a collection of records (#6142): only ticked ones the import adds to it.
+    const adds = new Set(
+      plan.collection.records ? (plan.customFields?.offers ?? []).flatMap((o) => (o.chosen && !o.existing ? [o.key] : [])) : []
+    );
+    if (shownFields.some((k) => !adds.has(k))) return { ok: false, message: 'Those custom fields can’t be shown on its pages.' };
     if (!open()) return closed;
     if (s.revision !== pending.revision) return stale;
     // The menus as this way of importing leaves their links (#3706): the review's for skipping or updating them all, or
@@ -2223,7 +2271,7 @@ export class PostsImport {
         // The chosen menus go in last, in place of each part's links: a Blog link added to a part one replaces is
         // superseded by it.
         const operations = [
-          ...planOperations(plan, assetIds, added, { addToNavigation, site: s.state.site }),
+          ...planOperations(plan, assetIds, added, { addToNavigation, site: s.state.site, shownFields }),
           ...menuOperations(s.state, chosen),
           ...(withTokens ? [{ type: 'token.applyPreset', styles: plan.brandTokens!.styles } as EditOperation] : [])
         ];

@@ -276,7 +276,15 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
           ...(plan.customFields.sample ? { customFieldSample: structuredClone(plan.customFields.sample) } : {})
         }
       : {}),
-    collection: { id: plan.collection.id, name: plan.collection.name, route: plan.collection.route, create: plan.collection.create },
+    collection: {
+      id: plan.collection.id,
+      name: plan.collection.name,
+      route: plan.collection.route,
+      create: plan.collection.create,
+      // Of records (#6142), and made for one custom post type in place of the collection the review was opened for.
+      ...(plan.collection.records ? { records: plan.collection.records.follows ? {} : { edited: true as const } } : {}),
+      ...(plan.collection.forType ? { forType: { type: plan.collection.forType.type, from: plan.collection.forType.from } } : {})
+    },
     posts: plan.posts.map((p) => ({
       title: p.title,
       from: p.from,
