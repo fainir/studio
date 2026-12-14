@@ -34,6 +34,18 @@ export function repeatedMeta(pairs: Iterable<readonly [string, string]>): MetaRo
 }
 
 /**
+ * The meta keys a plugin's item names the post it belongs to by (#6223), beside WordPress's own parent: WP Recipe
+ * Maker's recipe card, which the old site gives its post's address.
+ */
+export const PARENT_META_KEYS: readonly string[] = ['wprm_parent_post_id'];
+
+/** The IDs of the posts an item belongs to: WordPress's parent, and any a plugin's meta names. */
+export function parentIdsOf(item: { parent: string; meta: PostMeta }): string[] {
+  const ids = [item.parent, ...PARENT_META_KEYS.map((k) => item.meta.get(k) ?? '')].map((id) => id.trim());
+  return ids.filter((id) => /^[1-9]\d*$/.test(id));
+}
+
+/**
  * A block-editor post's footnotes (WordPress 6.3 and later), which it keeps in its `footnotes` meta rather than its
  * HTML: each note's ID and text, in order. Empty when it has none, or they can't be read.
  */
