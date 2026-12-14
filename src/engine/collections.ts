@@ -2147,6 +2147,7 @@ type EntryFields = Partial<
     | 'socialImage'
     | 'canonical'
     | 'noindex'
+    | 'nofollow'
     | 'searchHidden'
     | 'structuredType'
   >
@@ -2332,6 +2333,7 @@ function applyEntrySeo(state: ProjectState, entry: EntryDoc, op: EntryFields, la
     op.socialImage === undefined &&
     op.canonical === undefined &&
     op.noindex === undefined &&
+    op.nofollow === undefined &&
     op.searchHidden === undefined &&
     op.structuredType === undefined
   )
@@ -2359,7 +2361,7 @@ function applyEntrySeo(state: ProjectState, entry: EntryDoc, op: EntryFields, la
     else if (canonical.url) seo.canonical = canonical.url;
     else delete seo.canonical;
   }
-  for (const k of ['noindex', 'searchHidden'] as const) {
+  for (const k of ['noindex', 'nofollow', 'searchHidden'] as const) {
     if (op[k] === true) seo[k] = true;
     else if (op[k] === false) delete seo[k];
   }

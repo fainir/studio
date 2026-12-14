@@ -106,6 +106,8 @@ export interface EffectiveSeo {
   tags: string[];
   draft: boolean;
   noindex: boolean;
+  /** Search engines are asked not to follow its links (a page's or entry's own setting); listing it is noindex's. */
+  nofollow?: boolean;
   searchHidden: boolean;
   visibility: SeoVisibility;
 }

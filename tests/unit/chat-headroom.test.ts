@@ -192,13 +192,13 @@ describe('composer headroom for a local model', () => {
     expect(messageRoom(1024, 'native', false)).toBe(0);
     // This page in a small native window: its page tool's compact form leaves a draft room (#3862), where a request
     // that may reach the whole site still has the small set's reserve.
-    expect(messageRoom(12_288, 'native', true, true)).toBe(12_288 - 9216 - 1024);
+    expect(messageRoom(12_288, 'native', true, true)).toBe(12_288 - LOCAL_OVERHEAD_TOKENS.compactPage - 1024);
     expect(messageRoom(COMPACT_PAGE_TOOL_WINDOW_TOKENS, 'native', true, true)).toBe(
-      Math.min(COMPACT_PAGE_TOOL_WINDOW_TOKENS / 2, COMPACT_PAGE_TOOL_WINDOW_TOKENS - 9216 - 1024)
+      Math.min(COMPACT_PAGE_TOOL_WINDOW_TOKENS / 2, COMPACT_PAGE_TOOL_WINDOW_TOKENS - LOCAL_OVERHEAD_TOKENS.compactPage - 1024)
     );
-    expect(messageRoom(16_384, 'native', true, true)).toBe(16_384 - 9216 - 1024);
-    expect(messageRoom(16_385, 'native', true, true)).toBe(16_385 - 9216 - 1024);
-    expect(messageRoom(20_000, 'native', true, true)).toBe(20_000 - 9216 - 1024);
+    expect(messageRoom(16_384, 'native', true, true)).toBe(16_384 - LOCAL_OVERHEAD_TOKENS.compactPage - 1024);
+    expect(messageRoom(16_385, 'native', true, true)).toBe(16_385 - LOCAL_OVERHEAD_TOKENS.compactPage - 1024);
+    expect(messageRoom(20_000, 'native', true, true)).toBe(20_000 - LOCAL_OVERHEAD_TOKENS.compactPage - 1024);
     expect(messageRoom(20_481, 'native', true, true)).toBe(messageRoom(20_481, 'native'));
     expect(messageRoom(12_288, 'constrained-json', true, true)).toBe(messageRoom(12_288, 'constrained-json'));
     expect(warn('Change the hero heading to Welcome', { contextWindow: 12_288, toolMode: 'native', pageOnly: true })).toBeNull();

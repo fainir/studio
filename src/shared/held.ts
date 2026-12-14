@@ -76,6 +76,7 @@ const ENTRY_FIELDS: Record<string, string[]> = {
   socialImage: ['seo', 'socialImage'],
   canonical: ['seo', 'canonical'],
   noindex: ['seo', 'noindex'],
+  nofollow: ['seo', 'nofollow'],
   searchHidden: ['seo', 'searchHidden']
 };
 
@@ -89,6 +90,7 @@ const PAGE_FIELDS: Record<string, string[]> = {
   socialTitle: ['seo', 'socialTitle'],
   socialDescription: ['seo', 'socialDescription'],
   noindex: ['seo', 'noindex'],
+  nofollow: ['seo', 'nofollow'],
   searchHidden: ['seo', 'searchHidden'],
   draft: ['draft'],
   showHeader: ['showHeader'],

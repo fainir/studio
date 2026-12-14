@@ -97,6 +97,17 @@ describe('WordPress post meta as plain keys and values (#3690)', () => {
     expect(meta.get('panels_data')).toBeUndefined();
     expect(footnotesOf(postMeta([['footnotes', '[{"id":']]))).toEqual([]);
     expect(wordpressSeo(postMeta([]), about, '', undefined)).toEqual({ notes: [] });
+    // A database dump can keep a NUL byte after a serialized value, which PHP reads past, and so does the import (#6158).
+    expect(wordpressSeo(postMeta([['rank_math_robots', 'a:1:{i:0;s:7:"noindex";}\0\0']]), about, '', undefined).seo).toEqual({
+      noindex: true,
+      nofollow: false
+    });
+    // Read as PHP reads it: its words whatever else it holds or whatever their keys, and nothing from one PHP can't read.
+    const rank = (value: string) => wordpressSeo(postMeta([['rank_math_robots', value]]), about, '', undefined).seo;
+    expect(rank('a:3:{i:0;s:7:"noindex";i:1;b:0;i:2;s:8:"nofollow";}')).toEqual({ noindex: true, nofollow: true });
+    expect(rank('a:1:{s:7:"primary";s:7:"noindex";}')).toEqual({ noindex: true, nofollow: false });
+    expect(rank('a:1:{i:0;s:1:"nofollow";}')).toBeUndefined();
+    expect(rank('a:2:{i:0;s:8:"nofollow";}')).toBeUndefined();
   });
 });
 

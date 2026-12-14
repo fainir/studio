@@ -17,7 +17,7 @@ export type PostSeoChange =
   | { kind: 'title' | 'description' | 'socialTitle' | 'socialDescription'; text: string }
   | { kind: 'socialImage'; assetId: string | null }
   | { kind: 'canonical'; url: string }
-  | { kind: 'noindex' | 'searchHidden'; on: boolean }
+  | { kind: 'noindex' | 'nofollow' | 'searchHidden'; on: boolean }
   /** What its page is about for search engines, or null for its collection's type. */
   | { kind: 'structuredType'; type: EntryStructuredType | null };
 
@@ -61,6 +61,11 @@ export function postSeoEdit(entry: EntryDoc, change: PostSeoChange): PostSeoEdit
       return { fields: { canonical: change.url }, label: change.url ? 'Change post canonical URL' : 'Clear post canonical URL' };
     case 'noindex':
       return { fields: { noindex: change.on }, label: change.on ? 'Hide post from search engines' : 'Show post to search engines' };
+    case 'nofollow':
+      return {
+        fields: { nofollow: change.on },
+        label: change.on ? 'Ask search engines not to follow post links' : 'Let search engines follow post links'
+      };
     case 'searchHidden':
       return { fields: { searchHidden: change.on }, label: change.on ? 'Hide post from site search' : 'Show post in site search' };
     case 'structuredType':

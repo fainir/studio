@@ -130,6 +130,7 @@ const PAGE_FIELDS = {
   socialTitle: 'sharing title',
   socialDescription: 'sharing description',
   noindex: 'search visibility',
+  nofollow: 'link following',
   searchHidden: 'site search visibility',
   draft: 'draft status',
   showHeader: 'shared header',
@@ -164,6 +165,8 @@ function pageFieldValue(state: ProjectState, page: PageDoc, field: PageField): u
       return seo?.socialDescription || undefined;
     case 'noindex':
       return Boolean(seo?.noindex);
+    case 'nofollow':
+      return Boolean(seo?.nofollow);
     case 'searchHidden':
       return Boolean(seo?.searchHidden);
     case 'draft':
@@ -204,6 +207,7 @@ function applyPageUpdateSnapshot(page: PageDoc, op: Extract<EditOperation, { typ
   if (op.socialTitle !== undefined) page.seo.socialTitle = op.socialTitle.trim() || undefined;
   if (op.socialDescription !== undefined) page.seo.socialDescription = op.socialDescription.trim() || undefined;
   if (op.noindex !== undefined) page.seo.noindex = op.noindex || undefined;
+  if (op.nofollow !== undefined) page.seo.nofollow = op.nofollow || undefined;
   if (op.searchHidden !== undefined) page.seo.searchHidden = op.searchHidden || undefined;
   if (op.showHeader !== undefined) page.showHeader = op.showHeader;
   if (op.showFooter !== undefined) page.showFooter = op.showFooter;

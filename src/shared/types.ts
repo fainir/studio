@@ -1875,6 +1875,11 @@ export interface PageSeo {
   socialDescription?: string;
   socialImage?: string | null;
   noindex?: boolean;
+  /**
+   * Search engines are asked not to follow the page's links (`<meta name="robots" content="nofollow">`), whether or not
+   * they may list it: a booking confirmation or a sold listing. Each link's own rel is set apart from this.
+   */
+  nofollow?: boolean;
   /** Left out of the site's own search (the Site search section), whatever search engines are told. */
   searchHidden?: boolean;
   /**
@@ -1936,6 +1941,8 @@ export interface EntrySeo {
   socialImage?: string;
   /** Search engines are asked not to list it, and it is left out of the sitemap, as a page's switch does. */
   noindex?: boolean;
+  /** Search engines are asked not to follow its page's links, as a page's switch does. */
+  nofollow?: boolean;
   /** Left out of the site's own search, whatever search engines are told, as a page's switch does. */
   searchHidden?: boolean;
   /** The address search engines are told is its own, as a page's canonical override is. */
@@ -3071,6 +3078,8 @@ export interface SourceMapping {
   description?: string;
   canonical?: string;
   noindex?: string;
+  /** Whether search engines may follow its links (#6158). */
+  nofollow?: string;
   /** Custom fields, by field name: a path, or for a list field where its rows are read (SourceListMapping). */
   values?: Record<string, string | SourceListMapping>;
   /** The terms an entry is filed under, by grouping ID: the terms' IDs or names, as a list or one alone. */

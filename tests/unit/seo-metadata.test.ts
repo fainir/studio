@@ -94,6 +94,27 @@ describe('createSeoResolver', () => {
     expect(buildSearchIndex(hidden).map((e) => e.route)).not.toContain('/services/');
   });
 
+  it('asks search engines not to follow a page’s or entry’s links apart from listing it, and keeps it in the sitemap (#6158)', () => {
+    const { state, services } = seoSite();
+    const s = run(state, { type: 'page.update', pageId: services, nofollow: true });
+    expect(page(s, services)).toMatchObject({ noindex: false, nofollow: true });
+    expect(page(s, services).visibility).toMatchObject({ indexable: true, sitemap: true });
+    expect(sitemapUrls(s)).toContain('https://example.com/studio/services/');
+    expect(generateProject(s).get(pageFile(s.pages[services]))).toContain('<meta name="robots" content="nofollow" />');
+    const both = run(s, { type: 'page.update', pageId: services, noindex: true });
+    expect(generateProject(both).get(pageFile(both.pages[services]))).toContain('<meta name="robots" content="noindex, nofollow" />');
+    // Turned off, the page says nothing of following, and the noindex stands alone.
+    const off = run(both, { type: 'page.update', pageId: services, nofollow: false });
+    expect(off.pages[services].seo.nofollow).toBeUndefined();
+    expect(generateProject(off).get(pageFile(off.pages[services]))).toContain('<meta name="robots" content="noindex" />');
+    const entry = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', nofollow: true });
+    expect(entry.collections.posts.entries.en_spring.seo).toEqual({ nofollow: true });
+    const route = createSeoResolver(entry).resolve({ kind: 'entry', collectionId: 'posts', entryId: 'en_spring' })!.route;
+    expect(generateProject(entry).get(entryFile(route))).toContain('<meta name="robots" content="nofollow" />');
+    const cleared = run(entry, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', nofollow: false });
+    expect(cleared.collections.posts.entries.en_spring.seo).toBeUndefined();
+  });
+
   it('publishes a searchHidden entry to search engines and leaves it out of site search', () => {
     const { state } = seoSite();
     const s = copy(state);

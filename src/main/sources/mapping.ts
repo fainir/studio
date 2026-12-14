@@ -96,7 +96,8 @@ const DETAIL_WORDS: Record<keyof Omit<SourceMapping, 'values' | 'terms' | 'bodyF
   seoTitle: 'search title',
   description: 'search description',
   canonical: 'canonical address',
-  noindex: 'noindex'
+  noindex: 'noindex',
+  nofollow: 'nofollow'
 };
 
 /** A day, alone or followed by its time (`2026-11-18`, `2026-11-18T13:30:00Z`, `2026-11-18 13:30`). */
@@ -384,6 +385,9 @@ const TEXT_WORDS = 'text, HTML, Markdown, Contentful Rich Text, Portable Text, S
 /** Words a source says yes or no with, for whether search engines may list a page. */
 const NOINDEX_YES = /^(true|1|yes|noindex)$/i;
 const NOINDEX_NO = /^(false|0|no|index)?$/i;
+/** And for whether they may follow its links. */
+const NOFOLLOW_YES = /^(true|1|yes|nofollow)$/i;
+const NOFOLLOW_NO = /^(false|0|no|follow)?$/i;
 
 /** What a value names among a grouping's terms, or why it cannot be read: as termReader reads it. */
 type TermsRead = string[] | { unknown: string[] } | 'ambiguous' | 'unread';
@@ -813,6 +817,13 @@ export function mapRecord(
     else if (t === undefined || !NOINDEX_NO.test(t))
       throw new MappingError(`${where}’s noindex at ${mapping.noindex!.slice(0, 60)} is not true or false`);
   }
+  const nofollow = at('nofollow');
+  if (nofollow !== undefined && nofollow !== null) {
+    const t = text(nofollow)?.trim();
+    if (t !== undefined && NOFOLLOW_YES.test(t)) seo.nofollow = true;
+    else if (t === undefined || !NOFOLLOW_NO.test(t))
+      throw new MappingError(`${where}’s nofollow at ${mapping.nofollow!.slice(0, 60)} is not true or false`);
+  }
   if (Object.keys(seo).length) r.seo = seo;
   const terms: Record<string, string[]> = {};
   for (const [tax, path] of Object.entries(mapping.terms ?? {})) {
@@ -914,7 +925,7 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
     }
     o.values = values;
   }
-  // Search settings as a mapping gives them: what says nothing (blank, or noindex false) is left out, as the entry's
+  // Search settings as a mapping gives them: what says nothing (blank, or noindex or nofollow false) is left out, as the entry's
   // page then says, so a record hashes the same whichever way its converter says it.
   if (o.seo && typeof o.seo === 'object' && !Array.isArray(o.seo)) {
     const seo = { ...(o.seo as Record<string, unknown>) };
@@ -925,6 +936,7 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
       if (checked.ok) seo.canonical = checked.url;
     }
     if (seo.noindex === false) seo.noindex = undefined;
+    if (seo.nofollow === false) seo.nofollow = undefined;
     for (const k of Object.keys(seo)) if (seo[k] === undefined) delete seo[k];
     o.seo = Object.keys(seo).length ? seo : undefined;
   }

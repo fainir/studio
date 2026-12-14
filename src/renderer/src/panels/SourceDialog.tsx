@@ -729,6 +729,8 @@ function shown(v: unknown, rows = false): string {
 }
 const imageOf = (v: unknown) =>
   v && typeof v === 'object' && '$image' in v ? ((v as { $image?: { url?: unknown; alt?: unknown } }).$image ?? {}) : {};
+/** The details that are a yes or no, whose no is an answer and never an empty detail. */
+const SWITCHES: ReadonlySet<string> = new Set(['noindex', 'nofollow']);
 /** Each detail an entry has, in the form's order and words: how to read it from an entry, and the mapping key it is read by. */
 const ENTRY_DETAILS: ReadonlyArray<{ key: string; label: string; from: string; get: (e: Record<string, unknown>) => unknown }> = [
   ...(['externalId', 'title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt'] as const).map((k) => ({
@@ -745,16 +747,17 @@ const ENTRY_DETAILS: ReadonlyArray<{ key: string; label: string; from: string; g
       ['seoTitle', 'title'],
       ['description', 'description'],
       ['canonical', 'canonical'],
-      ['noindex', 'noindex']
+      ['noindex', 'noindex'],
+      ['nofollow', 'nofollow']
     ] as const
   ).map(([k, own]) => ({
     key: k,
     label: MAPPED_DETAILS.find((d) => d.key === k)!.label,
     from: k,
-    // Hidden from search engines only when it says so: a shown row says "No" otherwise (see EntryTable).
+    // Hidden from search engines, or its links not followed, only when it says so: a shown row says "No" otherwise (see EntryTable).
     get: (e: Record<string, unknown>) => {
       const v = e.seo && typeof e.seo === 'object' ? (e.seo as Record<string, unknown>)[own] : undefined;
-      return own === 'noindex' ? (v === true ? true : undefined) : v;
+      return SWITCHES.has(own) ? (v === true ? true : undefined) : v;
     }
   }))
 ];
@@ -782,7 +785,7 @@ function emptiesIn(
   const values = (e.values && typeof e.values === 'object' ? e.values : {}) as Record<string, unknown>;
   // Not being hidden from search engines is an answer, never an empty detail.
   const details = detailsOf(routed).filter(
-    (d) => d.key !== 'noindex' && !named.has(`detail:${d.key}`) && (paths?.[d.from] || given.has(d.key)) && isEmpty(d.get(e))
+    (d) => !SWITCHES.has(d.key) && !named.has(`detail:${d.key}`) && (paths?.[d.from] || given.has(d.key)) && isEmpty(d.get(e))
   ).length;
   return details + fields.filter(([name, f]) => !named.has(name) && !unsynced(f) && isEmpty(values[name])).length;
 }
@@ -864,7 +867,7 @@ function EntryTable({
         mapKey: d.from,
         label: d.label,
         from: paths?.[d.from],
-        value: d.key === 'noindex' ? (d.get(e) ?? false) : d.get(e),
+        value: SWITCHES.has(d.key) ? (d.get(e) ?? false) : d.get(e),
         all: named.has(`detail:${d.key}`)
       })),
     ...fields.map(([name, f]) => ({
@@ -1957,7 +1960,7 @@ export function SourceDialog({
     view?.result.ok && view.result.records.length && view.shape === 'mapping'
       ? detailsOf(routed).filter(
           (d) =>
-            d.key !== 'noindex' &&
+            !SWITCHES.has(d.key) &&
             !!view.paths?.[d.from] &&
             view.result.ok &&
             view.result.records.every((r) => isEmpty(d.get((r && typeof r === 'object' ? r : {}) as Record<string, unknown>)))

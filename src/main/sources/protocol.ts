@@ -69,6 +69,8 @@ export interface RecordSeo {
   description?: string;
   canonical?: string;
   noindex?: boolean;
+  /** Search engines are asked not to follow its links (#6158). */
+  nofollow?: boolean;
 }
 
 /**
@@ -965,12 +967,14 @@ function seoProblem(seo: unknown): string | null {
   if (!seo || typeof seo !== 'object' || Array.isArray(seo)) return 'a record has search settings that are damaged';
   const o = seo as Record<string, unknown>;
   for (const k of Object.keys(o))
-    if (!['title', 'description', 'canonical', 'noindex'].includes(k)) return 'a record has a search setting no entry has';
+    if (!['title', 'description', 'canonical', 'noindex', 'nofollow'].includes(k)) return 'a record has a search setting no entry has';
   if (!text(o.title, TEXT_LIMITS.seoTitle) || !text(o.description, TEXT_LIMITS.pageDescription))
     return 'a record has a search title or description too long';
   if (o.canonical !== undefined && (typeof o.canonical !== 'string' || !checkCanonicalUrl(o.canonical).ok))
     return 'a record has a canonical address that is not a whole web address';
   if (o.noindex !== undefined && typeof o.noindex !== 'boolean')
     return 'a record says whether search engines may list it in a way that is not true or false';
+  if (o.nofollow !== undefined && typeof o.nofollow !== 'boolean')
+    return 'a record says whether search engines may follow its links in a way that is not true or false';
   return null;
 }

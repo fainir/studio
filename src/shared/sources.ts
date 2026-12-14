@@ -463,6 +463,7 @@ const MAPPING_KEYS = new Set([
   'description',
   'canonical',
   'noindex',
+  'nofollow',
   'values',
   'terms'
 ]);

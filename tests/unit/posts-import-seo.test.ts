@@ -8,7 +8,8 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation } from '@shared/ops';
 import { findEntry } from '@shared/collections';
-import { entryMetadata } from '@generator/seo-metadata';
+import { createSeoResolver, entryMetadata, pageMetadata } from '@generator/seo-metadata';
+import { entryFile, generateProject, pageFile } from '@generator/index';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
@@ -78,7 +79,13 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
         canonical: 'https://journal.example/grazing/',
         noindex: true
       },
-      { title: 'Fences that last', description: 'How to build fences.', canonical: 'https://journal.example/fences/', noindex: true },
+      {
+        title: 'Fences that last',
+        description: 'How to build fences.',
+        canonical: 'https://journal.example/fences/',
+        noindex: true,
+        nofollow: true
+      },
       { title: 'Hedges, trimmed', description: 'All about hedges.', noindex: true },
       undefined
     ]);
@@ -396,11 +403,124 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
       post(3, 'Default', meta('_yoast_wpseo_meta-robots-noindex', '0'))
     );
     // Listing it said outright, so updating a post already here clears a noindex it has (#2276).
-    expect(source.posts.map((p) => p.seo)).toEqual([undefined, undefined, { noindex: false }, undefined]);
+    // Rank Math's own list follows the links unless it says not to (#6158).
+    expect(source.posts.map((p) => p.seo)).toEqual([{ nofollow: false }, { nofollow: false }, { noindex: false }, undefined]);
     expect(source.posts[1].notes).toEqual(source.posts[0].notes);
     expect(source.posts[0].notes).toEqual([
       'Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.'
     ]);
+  });
+
+  it('keeps a post’s or page’s own nofollow apart from its noindex, and names each robots setting it can’t keep (#6158)', async () => {
+    const asPage = (item: string) => item.replace('<wp:post_type>post</wp:post_type>', '<wp:post_type>page</wp:post_type>');
+    const yoast = (...extra: string[]) => [meta('_yoast_wpseo_meta-robots-noindex', '1'), ...extra];
+    const source = await readWordPress(
+      wxr([
+        asPage(post(1, 'Booking confirmed', ...yoast(meta('_yoast_wpseo_meta-robots-nofollow', '1')))),
+        // The control: noindex alone stays followable.
+        post(2, 'Separate post', ...yoast(meta('_yoast_wpseo_meta-robots-nofollow', '0'))),
+        post(3, 'Sold', meta('rank_math_robots', 'a:2:{i:0;s:8:"nofollow";i:1;s:7:"noindex";}')),
+        post(4, 'Let agreed', meta('rank_math_robots', 'a:3:{i:0;s:8:"nofollow";i:1;s:7:"noindex";i:2;s:9:"nosnippet";}')),
+        post(5, 'SEOPress', meta('_seopress_robots_follow', 'yes'), meta('_seopress_robots_archive', 'yes')),
+        post(
+          6,
+          'Advanced',
+          meta('_yoast_wpseo_meta-robots-adv', ' nosnippet, noimageindex,noarchive '),
+          meta('_yoast_wpseo_meta-robots-noindex', '0')
+        ),
+        post(9, 'Rank archive', meta('rank_math_robots', 'a:1:{i:0;s:9:"noarchive";}')),
+        // Cut short, Rank Math can't read it as a list, and nor can the import.
+        post(10, 'Cut short', meta('rank_math_robots', 'a:1:{i:0;s:8:"nofollow"')),
+        post(12, 'Short a word', meta('rank_math_robots', 'a:2:{i:0;s:8:"nofollow";}')),
+        // Yoast's nofollow, and a Rank Math list that follows by saying nothing of it.
+        post(11, 'Rank default', meta('_yoast_wpseo_meta-robots-nofollow', '1'), meta('rank_math_robots', 'a:1:{i:0;s:7:"noindex";}')),
+        post(7, 'Follow only', meta('rank_math_robots', 'a:1:{i:0;s:6:"follow";}')),
+        post(
+          8,
+          'Disagree',
+          meta('_yoast_wpseo_meta-robots-nofollow', '1'),
+          meta('rank_math_robots', 'a:2:{i:0;s:5:"index";i:1;s:6:"follow";}')
+        )
+      ]),
+      {},
+      undefined,
+      undefined,
+      true
+    );
+    const seo = (title: string) => [...source.posts, ...(source.pages ?? [])].find((p) => p.title === title)!.seo;
+    const notes = (title: string) => [...source.posts, ...(source.pages ?? [])].find((p) => p.title === title)!.notes;
+    expect(seo('Booking confirmed')).toEqual({ noindex: true, nofollow: true });
+    expect(seo('Separate post')).toEqual({ noindex: true, nofollow: false });
+    expect(seo('Sold')).toEqual({ noindex: true, nofollow: true });
+    expect(seo('Let agreed')).toEqual({ noindex: true, nofollow: true });
+    expect(seo('SEOPress')).toEqual({ nofollow: true });
+    expect(seo('Advanced')).toBeUndefined();
+    expect(seo('Rank archive')).toEqual({ nofollow: false });
+    expect(seo('Cut short')).toBeUndefined();
+    expect(seo('Short a word')).toBeUndefined();
+    expect(seo('Rank default')).toEqual({ noindex: true });
+    expect(notes('Rank archive')).toEqual(['Its SEO plugin’s “noarchive” robots setting was left out: pages here have no setting for it.']);
+    expect(notes('Cut short')).toEqual([]);
+    expect(notes('Rank default')).toEqual(notes('Disagree'));
+    expect(seo('Follow only')).toEqual({ nofollow: false });
+    // Index said outright by Rank Math; following, the plugins disagree on, so it is left to the site.
+    expect(seo('Disagree')).toEqual({ noindex: false });
+    expect(['Booking confirmed', 'Separate post', 'Sold', 'Follow only'].map(notes)).toEqual([[], [], [], []]);
+    expect(notes('Let agreed')).toEqual(['Its SEO plugin’s “nosnippet” robots setting was left out: pages here have no setting for it.']);
+    expect(notes('SEOPress')).toEqual(['Its SEO plugin’s “noarchive” robots setting was left out: pages here have no setting for it.']);
+    expect(notes('Advanced')).toEqual([
+      'Its SEO plugin’s “noimageindex”, “noarchive” and “nosnippet” robots settings were left out: pages here have no setting for them.'
+    ]);
+    expect(notes('Disagree')).toEqual([
+      'Its SEO plugins disagree on whether search engines may follow its links, so they are followed as the site’s other posts’ are: check Search & sharing.'
+    ]);
+
+    // The website's pages say both, each alone, or neither, as WordPress did.
+    const plan = selectPlan(planPostImport(site(), source, '2026-11-24'), 'skip');
+    const ops = planOperations(plan, new Map());
+    for (const op of ops) expect(validateOperation(op)).toMatchObject({ ok: true });
+    const { state: after } = applyOperations(site(), ops);
+    const files = generateProject(after);
+    const robots = (file: string | undefined) => files.get(file!)?.match(/<meta name="robots" content="([^"]*)" \/>/)?.[1] ?? null;
+    const page = plan.pages.find((p) => p.title === 'Booking confirmed')!;
+    expect(after.pages[page.pageId].seo).toMatchObject({ noindex: true, nofollow: true });
+    expect(robots(pageFile(after.pages[page.pageId]))).toBe('noindex, nofollow');
+    const entryRobots = (title: string) => {
+      const p = plan.posts.find((x) => x.title === title)!;
+      return robots(entryFile(entryMetadata(after, plan.collection.id, p.entryId)!.route));
+    };
+    expect(['Separate post', 'Sold', 'Let agreed', 'SEOPress', 'Follow only'].map(entryRobots)).toEqual([
+      'noindex',
+      'noindex, nofollow',
+      'noindex, nofollow',
+      'nofollow',
+      null
+    ]);
+    // Not following its links leaves it listed: the SEOPress post is still in the sitemap.
+    const seopress = plan.posts.find((x) => x.title === 'SEOPress')!;
+    expect(
+      createSeoResolver(after).resolve({ kind: 'entry', collectionId: plan.collection.id, entryId: seopress.entryId })!.visibility.indexable
+    ).toBe(true);
+    expect(pageMetadata(after, page.pageId)!.nofollow).toBe(true);
+  });
+
+  it('puts the export’s following over a post already here when updating it, and leaves it when the export says nothing (#6158)', async () => {
+    const { after, entry } = commit(site(), await read(post(1, 'Oats', meta('_yoast_wpseo_meta-robots-nofollow', '1'))));
+    const id = entry(0).id;
+    expect(entry(0).seo).toEqual({ nofollow: true });
+    // Saying nothing keeps it, skipped or updated.
+    expect(findEntry(commit(after, await read(post(1, 'Oats')), 'update').after, id)!.entry.seo).toEqual({ nofollow: true });
+    const follow = await read(post(1, 'Oats', meta('_yoast_wpseo_meta-robots-nofollow', '0')));
+    expect(findEntry(commit(after, follow, 'skip').after, id)!.entry.seo).toEqual({ nofollow: true });
+    // Following said outright clears it, whatever else comes with it.
+    expect(findEntry(commit(after, follow, 'update').after, id)!.entry.seo).toBeUndefined();
+    const listedNot = await read(
+      post(1, 'Oats', meta('_yoast_wpseo_meta-robots-noindex', '1'), meta('_yoast_wpseo_meta-robots-nofollow', '0'))
+    );
+    expect(findEntry(commit(after, listedNot, 'update').after, id)!.entry.seo).toEqual({ noindex: true });
+    // Rank Math's list without nofollow follows, as Rank Math does once its box is cleared.
+    const rankIndex = await read(post(1, 'Oats', meta('rank_math_robots', 'a:1:{i:0;s:5:"index";}')));
+    expect(findEntry(commit(after, rankIndex, 'update').after, id)!.entry.seo).toBeUndefined();
   });
 
   it('shortens a search title and description over the project’s limits, and says so', async () => {

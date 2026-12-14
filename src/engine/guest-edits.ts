@@ -189,7 +189,7 @@ const own = <T>(record: Record<string, T> | undefined, key: string): T | undefin
 /** What only the host decides of an entry: its address, its dates, whether it is published, where it came from. */
 const HOST_ENTRY_FIELDS = ['slug', 'publishedAt', 'updatedAt', 'publishAt', 'draft', 'source', 'imported'] as const;
 /** And how search engines and the site's own search treat it. */
-const HOST_ENTRY_SEO = ['noindex', 'searchHidden', 'canonical', 'structuredType'] as const;
+const HOST_ENTRY_SEO = ['noindex', 'nofollow', 'searchHidden', 'canonical', 'structuredType'] as const;
 
 /**
  * Why a guest is refused any change to a published entry (#4323): what visitors read is the host's to change. A guest

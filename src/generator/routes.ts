@@ -164,8 +164,10 @@ export function seoHead(
     head.push(`\t<meta name="twitter:image" content={${js(meta.imageUrl)}} />`);
     if (meta.imageAlt) head.push(`\t<meta name="twitter:image:alt" content={${js(meta.imageAlt)}} />`);
   }
-  // The document's own setting, or the whole site hidden from search engines (shared/seo.ts siteNoindex).
-  if (meta.noindex || siteNoindex(state.site)) head.push(`\t<meta name="robots" content="noindex" />`);
+  // The document's own settings, or the whole site hidden from search engines (shared/seo.ts siteNoindex). Not following
+  // its links is a setting of its own (#6158), said beside noindex or alone.
+  const robots = [meta.noindex || siteNoindex(state.site) ? 'noindex' : '', meta.nofollow ? 'nofollow' : ''].filter(Boolean);
+  if (robots.length) head.push(`\t<meta name="robots" content="${robots.join(', ')}" />`);
   // Left out of site search: search services that index the built site leave the page out too.
   if (meta.searchHidden) head.push(`\t${SEARCH_NOINDEX_META}`);
   return head;
