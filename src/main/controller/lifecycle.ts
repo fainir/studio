@@ -2183,8 +2183,9 @@ export class ProjectLifecycle {
       beforePublish: async (dir) => {
         const at = canonicalDir(dir);
         await untrust(at);
-        // Nor do the backups recorded for a project once in a folder by that name: this copy has none yet (#6439).
-        await this.peers.backups.forgetFolder(at);
+        // Nor do the backups recorded for a project once in a folder by that name: this copy has none yet (#6439). They
+        // go back should the copy not land there (a full disk, a cancel): that project may return to the folder (#6472).
+        return this.peers.backups.forgetFolder(at);
       },
       onProgress: progress,
       handover: true

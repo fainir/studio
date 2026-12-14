@@ -245,12 +245,15 @@ export class ProjectBackups {
    * ID of a project that was in a folder by that path before (moved or deleted since). That project's record goes (its
    * backup folder, schedule, owed backup and the list of backups it made), so this copy starts with no backups and
    * never counts or removes those: they stay in their folder as they are. Throws when the records can't be written.
+   * Returns what puts them back, for an unpacking that leaves no copy in the folder after all (#6472): the project
+   * they belong to may come back to it.
    */
-  async forgetFolder(dir: string): Promise<void> {
+  async forgetFolder(dir: string): Promise<() => Promise<void>> {
     // Said as the app's own record, never as the folder chosen (an error's code would be read as that folder's).
-    await this.deps.store.forgetFolder(dir).catch((e: unknown) => {
+    const removed = await this.deps.store.forgetFolder(dir).catch((e: unknown) => {
       throw new Error(`SiteOrigin Studio couldn’t update its record of automatic backups. ${e instanceof Error ? e.message : String(e)}`);
     });
+    return () => this.deps.store.restore(removed).catch(() => undefined);
   }
 
   /** The website was published: as a save, a backup follows once it is due. */
