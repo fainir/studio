@@ -33,6 +33,7 @@ import { resolveLink } from '../../src/generator/index';
 import { runSeoAudit } from '@pipeline/seo-audit';
 import { redirectRecords, resolveRedirects } from '@shared/redirects';
 import { findEntry } from '@shared/collections';
+import { updateLinkNotes } from '@shared/kept-page-notes';
 import { readWordPress, wordpressDay } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
 import { entryMarkdown } from '@generator/entry-markdown';
@@ -1391,6 +1392,52 @@ describe('planning an import', () => {
     again.posts[0].date = null;
     const ops = planOperations(selectPlan(planPostImport(damaged, again, '2026-11-24'), 'update'), new Map());
     expect(ops.find((o) => o.type === 'entry.update' && o.entryId === winter.id)).not.toHaveProperty('publishedAt');
+  });
+
+  it('names the post updating makes a draft by its entry, so keeping that post settles the note of a text the same as the export’s (#6316)', async () => {
+    const dir = wordpressFolder();
+    const { after: first } = commit(site(), await readWordPress(join(dir, 'export.xml'), {}));
+    const [winter, spring] = Object.values(first.collections.posts.entries);
+    const source = await readWordPress(join(dir, 'export.xml'), {});
+    // Only Spring menu changes: a draft at the source now. Winter, which links to it, is as the export has it.
+    Object.assign(source.posts[1], { draft: true, draftReason: 'its position was filled' });
+    const plan = planPostImport(first, source, '2026-11-24');
+    const updates =
+      'It links to “Spring menu”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.';
+    expect(plan.posts[0].notes).toContain(updates);
+    expect(plan.draftPostLinkNotes).toEqual({
+      [spring.id]: {
+        updates,
+        isDraft: 'It links to “Spring menu”, which is a draft: publish that post, or change the link, before the website is exported.'
+      }
+    });
+    // The preview carries them, for the review to name Winter before the update and settle it as posts are kept.
+    expect(updateLinkNotes(plan.draftPostLinkNotes)).toEqual(new Set([updates]));
+    // Updated, Winter says so; with Spring menu kept as it is, it stays published, and the note goes.
+    const winterIn = (x: ReturnType<typeof selectPlan>) => x.posts.find((p) => p.entryId === winter.id)!;
+    expect(winterIn(selectPlan(plan, 'update')).notes).toContain(updates);
+    expect(winterIn(selectPlan(plan, 'update', new Set([spring.id]))).notes).not.toContain(updates);
+    // Keeping Winter itself leaves Spring menu updated: Winter is left out of the update, its link still to a draft.
+    expect(selectPlan(plan, 'update', new Set([winter.id])).posts.some((p) => p.entryId === winter.id)).toBe(false);
+  });
+
+  it('says a post that is a draft here stays one when the update that would publish it keeps it (#6316)', async () => {
+    const dir = wordpressFolder();
+    const { after: first } = commit(site(), await readWordPress(join(dir, 'export.xml'), {}));
+    const [winter, spring] = Object.values(first.collections.posts.entries);
+    const s = structuredClone(first);
+    s.collections.posts.entries[spring.id].draft = true;
+    const plan = planPostImport(s, await readWordPress(join(dir, 'export.xml'), {}), '2026-11-24');
+    const unless =
+      'It links to “Spring menu”, which is a draft unless the posts already here are updated: publish that post, or change the link, before the website is exported.';
+    const isDraft = 'It links to “Spring menu”, which is a draft: publish that post, or change the link, before the website is exported.';
+    expect(plan.draftPostLinkNotes).toEqual({ [spring.id]: { unless, isDraft } });
+    const winterIn = (x: ReturnType<typeof selectPlan>) => x.posts.find((p) => p.entryId === winter.id)!;
+    expect(winterIn(selectPlan(plan, 'update')).notes).toContain(unless);
+    const kept = winterIn(selectPlan(plan, 'update', new Set([spring.id]))).notes;
+    expect([kept.includes(unless), kept.includes(isDraft)]).toEqual([false, true]);
+    // Only a note updating brings lifts a text the same as the export's into the review's list to check.
+    expect(updateLinkNotes(plan.draftPostLinkNotes).size).toBe(0);
   });
 
   it('gives a new post’s grouping the room a post already here would have taken', async () => {

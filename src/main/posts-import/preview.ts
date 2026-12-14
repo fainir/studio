@@ -313,6 +313,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     })),
     ...(plan.frontPage ? { frontPage: plan.frontPage } : {}),
     ...(plan.draftLinkNotes ? { draftLinkNotes: plan.draftLinkNotes } : {}),
+    ...(plan.draftPostLinkNotes ? { draftPostLinkNotes: plan.draftPostLinkNotes } : {}),
     ...(plan.starterPages ? { starterPages: plan.starterPages } : {}),
     // The old site's settings (#3705), without the keys their pictures have here.
     ...(plan.settings
