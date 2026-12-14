@@ -1030,17 +1030,19 @@ function importedFrom(source: ParsedSource, p: SourcePost, address?: string): { 
 
 /**
  * The project's pages as the reader links to them, by ID. A WordPress page that filled Home (#2155) is there by the ID
- * the reader knows it by too, so a later export's link to it goes to Home. So is each address a page moved from that
- * the site keeps sending to it (#6136), after every page's own: a later export's link to the old address goes to the
- * page where it is now.
+ * the reader knows it by too, so a later export's link to it goes to Home. For a WordPress export (`moved`, #6136), so
+ * is each address the site sends on to a page for good, after every page's own: the export's link to a page that moved
+ * here goes to it where it is now, as a link to a post the project has already does wherever that post is. A folder's
+ * own posts come before any page's address, so its reader never takes one.
  */
-export function readerPages(state: ProjectState): RichPages {
+export function readerPages(state: ProjectState, moved = false): RichPages {
   const out: RichPages = Object.fromEntries(Object.values(state.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
   for (const p of Object.values(state.pages))
     if (p.importedFrom && !Object.hasOwn(out, p.importedFrom)) out[p.importedFrom] = { id: p.id, route: p.route };
-  for (const r of state.site.redirects ?? [])
-    if (r.pageId && Object.hasOwn(state.pages, r.pageId) && !Object.hasOwn(out, `moved:${r.from}`))
-      out[`moved:${r.from}`] = { id: r.pageId, route: r.from };
+  if (moved)
+    for (const r of state.site.redirects ?? [])
+      if (r.pageId && !r.temporary && Object.hasOwn(state.pages, r.pageId) && !Object.hasOwn(out, `moved:${r.from}`))
+        out[`moved:${r.from}`] = { id: r.pageId, route: r.from };
   return out;
 }
 

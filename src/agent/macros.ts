@@ -474,7 +474,10 @@ function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pe
         ? String((v as LinkValue).target ?? '')
         : null;
   if (raw === null || !raw || Object.hasOwn(state.pages, raw) || raw === '/') {
-    if (raw === '/') return { value: { type: 'page', target: state.site.homePageId } };
+    if (raw === '/') {
+      const query = v && typeof v === 'object' ? (v as LinkValue).query : undefined;
+      return { value: { type: 'page', target: state.site.homePageId, ...(query ? { query } : {}) } };
+    }
     return { value: v };
   }
   if (!ROUTE_LIKE.test(raw)) return { value: v };

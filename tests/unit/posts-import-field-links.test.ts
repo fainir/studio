@@ -51,7 +51,7 @@ const SITE = [
 
 /** The export as the app reads it into project `s`: its pages and posts known, with the site's pages or without. */
 const read = (s: ProjectState, withPages = true, items = SITE) =>
-  readWordPress(wxr(items), readerPages(s), undefined, knownPosts(s), withPages, ['property']);
+  readWordPress(wxr(items), readerPages(s, true), undefined, knownPosts(s), withPages, ['property']);
 
 describe('a custom field’s link to the old site (#6136)', () => {
   it('goes to the page or post the import brings, keeps its query, and lists one it can’t carry', async () => {
@@ -85,7 +85,9 @@ describe('a custom field’s link to the old site (#6136)', () => {
       customFields: ['viewing_url']
     });
     expect(plan.problems).toEqual([]);
-    expect(plan.posts[0].values?.viewingUrl).toMatchObject({ type: 'collection', term: { taxonomy: 'categories' } });
+    const coast = plan.newTermIds.categories[plan.newTerms.categories.indexOf('Coast')];
+    expect(coast).toBeTruthy();
+    expect(plan.posts[0].values?.viewingUrl).toEqual({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: coast } });
     expect(plan.oldSiteLinks.map((l) => l.url)).not.toContain('https://old.example/category/coast/');
   });
 
@@ -130,8 +132,14 @@ describe('a custom field’s link to the old site (#6136)', () => {
 
     // Posts alone, the page left out of the export: the page that moved from that address still takes the link, as
     // the page the project has at it would.
-    const postsOnly = planPostImport(updated, await read(updated, false), '2026-12-14', { customFields: ['viewing_url'] });
-    const after = applyOperations(updated, planOperations(selectPlan(postsOnly, 'update'), new Map())).state;
+    // Only a WordPress export's reader is given the page's old address: a folder's posts come before any page's.
+    expect(Object.keys(readerPages(updated)).some((k) => k.startsWith('moved:'))).toBe(false);
+    // (The link is set aside first, so only this update can put it back.)
+    const cleared = applyOperations(updated, [
+      { type: 'entry.update', collectionId: 'posts', entryId: flat.id, values: { viewingUrl: { type: 'none', target: '' } } }
+    ]).state;
+    const postsOnly = planPostImport(cleared, await read(cleared, false), '2026-12-14', { customFields: ['viewing_url'] });
+    const after = applyOperations(cleared, planOperations(selectPlan(postsOnly, 'update'), new Map())).state;
     expect(entry(after, 'Harbour flat').values.viewingUrl).toEqual({ type: 'page', target: viewings.id, query: '?ref=007140' });
     const back = applyOperations(after, [{ type: 'page.update', pageId: viewings.id, route: '/viewings/' }]).state;
     const again2 = planPostImport(back, await read(back, false), '2026-12-14', { customFields: ['viewing_url'] });
@@ -172,6 +180,8 @@ describe('a link field’s link to a page with a query (#6136)', () => {
     expect(() => normalizeLink({ type: 'page', target: about.id, query: `?${'a'.repeat(MAX_LINK_QUERY)}` }, state, 'Link')).toThrow(
       /a page link's query is at most/
     );
+    const longest = `?${'a'.repeat(MAX_LINK_QUERY - 1)}`;
+    expect(normalizeLink({ type: 'page', target: about.id, query: longest }, state, 'Link')).toMatchObject({ query: longest });
     expect(() => normalizeLink({ type: 'page', target: about.id, query: 'ref=1' }, state, 'Link')).toThrow(/a page link's query/);
     expect(() => normalizeLink({ type: 'page', target: about.id, query: '?a#b' }, state, 'Link')).toThrow(/a page link's query/);
     expect(() => normalizeLink('/no-such-page/?ref=1', state, 'Link')).toThrow(/is not a page ID/);
