@@ -67,8 +67,10 @@
     gap: 12px;
     margin-inline-start: auto;
   }
+  /* It gives way only when the line has no room for it beside the rest, as with a long theme name in a button. */
   .np-finder-rest > .np-other-starts {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     padding-inline-start: 0;
   }
   /* On this computer, a peer of the selects beside it: their height, face and type, and the accent's tint, edge and

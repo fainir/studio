@@ -460,6 +460,9 @@ describe('New project gallery', () => {
     expect(showcaseTheme(two, 'harbor')?.id).toBe('foundation');
     expect(showcaseTheme(designThemes([available]), 'harbor')).toBeNull();
     expect(showcaseTheme(refused, 'foundation')).toBeNull();
+    // Refused the showcase alone, a theme still makes a blank site.
+    const bare = designThemes([installed], { refused: new Map([['foundation', new Set(['showcase'])]]) });
+    expect([blankTheme(bare)?.id, showcaseTheme(bare)]).toEqual(['foundation', null]);
   });
 
   it('finds a design chosen before New project opened in the release that was shown, or says it is gone (#5141)', () => {

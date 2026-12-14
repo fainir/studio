@@ -1743,6 +1743,15 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
         })()`)
       ).toBe(true);
     }
+    // Nor does its group take the finder line past the dialog, beside the controls that share the line.
+    expect(
+      await page.evaluate<boolean>(`(() => {
+        const g = document.querySelector('.np-gallery').getBoundingClientRect();
+        return [...document.querySelectorAll('.np-finder, .np-finder-rest, .np-other-starts')].every(
+          (el) => el.getBoundingClientRect().right <= g.right + 1
+        );
+      })()`)
+    ).toBe(true);
   });
 
   describe('with a catalogue of 150 site kits (#5143)', () => {
