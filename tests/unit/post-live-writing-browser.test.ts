@@ -261,8 +261,9 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
       name,
       args
     ] as const);
-  /** Live writing's toggle in the post's bar: pressed, the post is written on its page; not, in Write. */
-  const toggle = () => page.getByRole('button', { name: 'Live writing', exact: true });
+  /** Live writing in the post's writing modes (#5916): checked, the post is written on its page; Write, in the writer. */
+  const toggle = () => page.getByRole('radio', { name: 'Live writing', exact: true });
+  const writeChoice = () => page.getByRole('radio', { name: 'Write', exact: true });
   const frameGot = () => live().evaluate(() => (globalThis as unknown as { got: string[] }).got);
   const opened = () => live().evaluate(() => (globalThis as unknown as { editing: unknown }).editing);
   /** The body texts sent to be saved, in order. */
@@ -322,15 +323,15 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     expect(errors).toEqual([]);
   });
 
-  it('offers Live beside Preview in site, shows the post’s own page there, and Write again when pressed again', async () => {
-    await expect.poll(() => toggle().getAttribute('aria-pressed')).toBe('false');
+  it('offers Live beside Preview in site, shows the post’s own page there, and Write again when Write is chosen', async () => {
+    await expect.poll(() => toggle().getAttribute('aria-checked')).toBe('false');
     expect(await page.getByRole('button', { name: /Preview in site/ }).count()).toBe(1);
     await goLive();
     expect(new URL(live().url()).pathname).toBe(route);
     // Write's page is put away, the formatting toolbar with it.
     expect(await page.locator('#writer .post-scroll').isHidden()).toBe(true);
-    expect(await toggle().getAttribute('aria-pressed')).toBe('true');
-    await toggle().click();
+    expect(await toggle().getAttribute('aria-checked')).toBe('true');
+    await writeChoice().click();
     await expect.poll(() => page.locator('#writer .post-scroll').isVisible()).toBe(true);
     expect(await page.locator('[data-testid="post-live-frame"]').count()).toBe(0);
   });
@@ -354,7 +355,7 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await pressText();
     await fake('type', para('Typed live.'));
     await expect.poll(() => so<boolean>('drafted')).toBe(true);
-    await toggle().click();
+    await writeChoice().click();
     await expect.poll(() => page.locator('#writer .post-body').innerText()).toBe('Typed live.');
     await expect.poll(() => so('body')).toBe('Typed live.');
     expect(await page.locator('#writer .post-scroll').isVisible()).toBe(true);
@@ -398,7 +399,7 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await expect.poll(() => so<boolean>('drafted')).toBe(true);
     await fake('escape');
     await expect.poll(() => so<boolean>('drafted')).toBe(false);
-    await toggle().click();
+    await writeChoice().click();
     await expect.poll(() => page.locator('#writer .post-body').innerText()).toBe('The first post.');
     expect(await bodiesSent()).toEqual([]);
   });
@@ -545,13 +546,13 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
   it('shows a Find and Replace match in Write, handing Live’s page back first', async () => {
     await goLive();
     await so('reveal', 'first');
-    await expect.poll(() => toggle().getAttribute('aria-pressed')).toBe('false');
+    await expect.poll(() => toggle().getAttribute('aria-checked')).toBe('false');
     await expect.poll(() => page.evaluate<string | undefined>(`document.getSelection()?.toString()`)).toBe('first');
     // Live again, and another match asked for (numbered as the first was, since showing it cleared it): Write again.
     await toggle().click();
-    await expect.poll(() => toggle().getAttribute('aria-pressed')).toBe('true');
+    await expect.poll(() => toggle().getAttribute('aria-checked')).toBe('true');
     await so('reveal', 'post');
-    await expect.poll(() => toggle().getAttribute('aria-pressed')).toBe('false');
+    await expect.poll(() => toggle().getAttribute('aria-checked')).toBe('false');
     await expect.poll(() => page.evaluate<string | undefined>(`document.getSelection()?.toString()`)).toBe('post');
   });
 
@@ -563,8 +564,8 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await fake('checkpoint', 'Reported before it went');
     // A live session the host ends meanwhile offers it back.
     expect(await so<{ label: string; text: string }[]>('unsent')).toContainEqual({ label: 'Rename post', text: 'Reported before it went' });
-    await toggle().click();
-    await expect.poll(() => toggle().getAttribute('aria-pressed'), { timeout: 6000 }).toBe('false');
+    await writeChoice().click();
+    await expect.poll(() => toggle().getAttribute('aria-checked'), { timeout: 6000 }).toBe('false');
     expect((await so<{ title: string }>('entry')).title).toBe('Reported before it went');
   });
 
@@ -608,11 +609,11 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
   it('shows a picture asked for from Assets in Write once, and stays in Live when it is chosen again', async () => {
     await goLive();
     await so('revealPicture');
-    await expect.poll(() => toggle().getAttribute('aria-pressed')).toBe('false');
+    await expect.poll(() => toggle().getAttribute('aria-checked')).toBe('false');
     await toggle().click();
-    await expect.poll(() => toggle().getAttribute('aria-pressed')).toBe('true');
+    await expect.poll(() => toggle().getAttribute('aria-checked')).toBe('true');
     await page.waitForTimeout(300);
-    expect(await toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(await toggle().getAttribute('aria-checked')).toBe('true');
   });
 
   it('offers a title or excerpt the writer can’t keep to copy, as the page puts the saved one back', async () => {
@@ -670,7 +671,7 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     expect(await frameGot()).not.toContain('beginTextEdit');
   });
 
-  it('Show Details on the live note opens the details group and focuses the first missing field', async () => {
+  it('the live strip’s Post details link opens the details group and focuses the first missing field', async () => {
     await page.evaluate(() => (globalThis as unknown as { mountInspector(): void }).mountInspector());
     await goLive();
     await page.getByTestId('post-live-note').waitFor();
@@ -678,7 +679,7 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
     await head.waitFor({ state: 'attached' });
     for (const dock of [true, false]) {
       await page.evaluate(`window.so.set({ dockOpen: ${dock}, rightTab: 'inspect' })`);
-      await page.getByRole('button', { name: 'Show Details' }).click();
+      await page.getByTestId('post-live-note').getByRole('button', { name: 'Post details', exact: true }).click();
       await expect.poll(() => head.getAttribute('aria-expanded')).toBe('true');
       await expect
         .poll(() => page.evaluate(`document.activeElement?.closest('[data-entry-field]')?.getAttribute('data-entry-field')`))
