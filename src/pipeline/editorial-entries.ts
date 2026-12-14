@@ -192,7 +192,12 @@ function richOut(blocks: unknown): Out<EditorialRichText> {
         if (!Array.isArray(b.items)) return LOST;
         const items = b.items.map(runOut);
         if (items.includes(LOST)) return LOST;
-        out.push({ type: b.type, items, ...(b.depth !== undefined ? { depth: b.depth } : {}) });
+        out.push({
+          type: b.type,
+          items,
+          ...(b.depth !== undefined ? { depth: b.depth } : {}),
+          ...(b.start !== undefined ? { start: b.start } : {})
+        });
         break;
       }
       case 'table': {
@@ -240,7 +245,12 @@ function richIn(blocks: EditorialRichText, assetOf: AssetOf): RichText {
       case 'ul':
       case 'ol':
       case 'check':
-        return { type: b.type, items: b.items.map((r) => runIn(r)), ...(b.depth !== undefined ? { depth: b.depth } : {}) };
+        return {
+          type: b.type,
+          items: b.items.map((r) => runIn(r)),
+          ...(b.depth !== undefined ? { depth: b.depth } : {}),
+          ...(b.start !== undefined ? { start: b.start } : {})
+        };
       case 'table':
         return { type: 'table', rows: b.rows.map((r) => r.map((c) => runIn(c))), ...(b.head ? { head: true as const } : {}) };
       case 'hr':

@@ -104,7 +104,12 @@ export function toEditorialRichText(blocks: RichText): EditorialRichText {
       case 'ul':
       case 'ol':
       case 'check':
-        return { type: b.type, items: b.items.map(toEditorialRun), ...(b.depth ? { depth: b.depth } : {}) };
+        return {
+          type: b.type,
+          items: b.items.map(toEditorialRun),
+          ...(b.depth ? { depth: b.depth } : {}),
+          ...(b.start !== undefined ? { start: b.start } : {})
+        };
       default:
         return { type: b.type, spans: toEditorialRun(b.spans), ...(b.lang !== undefined ? { lang: b.lang } : {}) };
     }
@@ -132,7 +137,12 @@ export function fromEditorialRichText(blocks: EditorialRichText, resolve: Resolv
       case 'ul':
       case 'ol':
       case 'check':
-        return { type: b.type, items: b.items.map(fromEditorialRun), ...(b.depth ? { depth: b.depth } : {}) };
+        return {
+          type: b.type,
+          items: b.items.map(fromEditorialRun),
+          ...(b.depth ? { depth: b.depth } : {}),
+          ...(b.start !== undefined ? { start: b.start } : {})
+        };
       default:
         return { type: b.type, spans: fromEditorialRun(b.spans), ...(b.lang !== undefined ? { lang: b.lang } : {}) };
     }

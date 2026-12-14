@@ -40,6 +40,7 @@ import { linkRels, relsFromAttribute } from '@shared/link-rel';
 import { LINK_EVENT_ATTR, eventText, linkCount, linkEventProblem } from '@shared/link-count';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { CODE_LINES } from '@shared/richtext-tree';
+import { listStart, settleListStarts } from '@shared/list-starts';
 import { collectionIndexRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
 import { formerPage } from '@shared/former-pages';
@@ -282,7 +283,7 @@ function blockElement(b: RichBlock, state: ProjectState, devUrl: string | null):
   if (isTableBlock(b)) return tableElement(b.rows, !!b.head, state);
   if (b.type === 'pre') return preElement(b.spans.map((s) => s.text).join(''), b.lang);
   if (isListBlock(b)) {
-    const list = newList(document, b.type);
+    const list = newList(document, b.type, b.start);
     for (const item of b.items) appendSpans(list.appendChild(document.createElement('li')), item, state);
     return list;
   }
@@ -302,13 +303,16 @@ class ListNest {
   reset(): void {
     this.stack = [];
   }
-  /** A new item of a list of `kind` at `depth`; a list that starts at the top is given to `top` to place. */
-  item(kind: ArticleListKind, depth: number, top: (list: HTMLElement) => void): HTMLElement {
+  /**
+   * A new item of a list of `kind` at `depth`, of a list of its own when it has the number one begins at (`start`); a
+   * list that starts at the top is given to `top` to place.
+   */
+  item(kind: ArticleListKind, depth: number, top: (list: HTMLElement) => void, start?: number): HTMLElement {
     const d = Math.max(0, Math.min(depth, this.stack.length));
     this.stack = this.stack.slice(0, d + 1);
     let list = this.stack[d];
-    if (!list || listKind(list) !== kind) {
-      list = newList(this.doc, kind);
+    if (!list || listKind(list) !== kind || start !== undefined) {
+      list = newList(this.doc, kind, start);
       if (d === 0) top(list);
       else {
         const above = this.stack[d - 1];
@@ -328,12 +332,13 @@ export function renderArticle(root: HTMLElement, body: RichText, state: ProjectS
   const lists = new ListNest(root.ownerDocument);
   for (const b of body) {
     if (isListBlock(b)) {
-      for (const item of b.items)
+      b.items.forEach((item, i) =>
         appendSpans(
-          lists.item(b.type, b.depth ?? 0, (l) => els.push(l)),
+          lists.item(b.type, b.depth ?? 0, (l) => els.push(l), i ? undefined : b.start),
           item,
           state
-        );
+        )
+      );
       continue;
     }
     lists.reset();
@@ -347,7 +352,10 @@ export function renderArticle(root: HTMLElement, body: RichText, state: ProjectS
     els.push(p);
   }
   root.replaceChildren(...els);
+  settleListStarts(root);
 }
+
+export { settleListStarts };
 
 /** The writer's DOM as the small copy blocksFromDom reads. */
 export function articleDom(root: Node): RichDomNode[] {
@@ -396,6 +404,8 @@ function toDom(n: Node): RichDomNode | null {
     if (el.hasAttribute(LINK_EVENT_ATTR)) out.event = anchorCount(el).event ?? '';
   }
   if (tag === 'ul' && el.classList.contains(CHECK_CLASS)) out.check = true;
+  const start = tag === 'ol' ? listStart(el) : undefined;
+  if (start !== undefined) out.start = start;
   if (tag === 'pre' && el.dataset.lang) out.lang = el.dataset.lang;
   return out;
 }
@@ -728,6 +738,8 @@ function pastedNodes(n: Node, pre: boolean, preview: string | null, leftOut?: Pa
     if (rel.length) out.rel = rel;
   }
   if (tag === 'ul' && el.classList.contains(CHECK_CLASS)) out.check = true;
+  const start = tag === 'ol' ? listStart(el) : undefined;
+  if (start !== undefined) out.start = start;
   // A block of code's language: the writer's own (copied from it), or the class a highlighter reads (`language-js`).
   if (tag === 'pre' || tag === 'code') {
     const lang =
@@ -1111,16 +1123,23 @@ function tablePaste(
 }
 
 /**
- * A block of text, or one item of a list (with its depth), as a paste splits and joins them; a picture, a block of code,
- * a table and a rule are carried as they are.
+ * A block of text, or one item of a list (with its depth, and the number its list begins at on the first), as a paste
+ * splits and joins them; a picture, a block of code, a table and a rule are carried as they are.
  */
-type TextLine = { kind: RichTextBlock['type'] | 'li'; list?: RichListBlock['type']; depth?: number; spans: RichSpan[] };
+type TextLine = { kind: RichTextBlock['type'] | 'li'; list?: RichListBlock['type']; depth?: number; start?: number; spans: RichSpan[] };
 type PasteLine = TextLine | { kind: 'image'; block: RichImageBlock } | { kind: 'block'; block: RichBlock };
 
 const linesOf = (blocks: RichText): PasteLine[] =>
   blocks.flatMap((b): PasteLine[] => {
     if (isImageBlock(b)) return [{ kind: 'image', block: b }];
-    if (isListBlock(b)) return b.items.map((spans) => ({ kind: 'li', list: b.type, depth: b.depth ?? 0, spans }));
+    if (isListBlock(b))
+      return b.items.map((spans, i) => ({
+        kind: 'li',
+        list: b.type,
+        depth: b.depth ?? 0,
+        ...(!i && b.start !== undefined ? { start: b.start } : {}),
+        spans
+      }));
     return isTextBlock(b) && b.type !== 'pre' ? [{ kind: b.type, spans: b.spans }] : [{ kind: 'block', block: b }];
   });
 const spansWords = (spans: RichSpan[]) => /\S/.test(spans.map((s) => s.text).join(''));
@@ -1226,6 +1245,9 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   while (host.parentNode && host.parentNode !== root) host = host.parentNode;
   const lines =
     host instanceof HTMLElement && host.parentNode === root && SPLITS.has(host.tagName) ? linesOf(readArticleNodes(host, state)) : [];
+  // Read alone, a list says nothing of beginning again at 1, as it may right after another.
+  const begins = host instanceof HTMLElement && host.tagName === 'OL' ? listStart(host) : undefined;
+  if (begins !== undefined && lines[0]?.kind === 'li') lines[0].start = begins;
   const at = lines.findIndex((l) => 'spans' in l && splitAt(l.spans, markText));
   if (at < 0) {
     const parent = mark.parentNode;
@@ -1254,6 +1276,14 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
     tail.spans = [...last.spans, ...tail.spans];
     caret = { line: tail, offset: spansLength(last.spans) };
   } else caret = { line: last, offset: 'spans' in last ? spansLength(last.spans) : 0 };
+  // The list the paste goes in keeps the number it begins at: its items, and a list pasted among them, count on from it.
+  if (line.kind === 'li') {
+    const first = middle[0];
+    const joins = first?.kind === 'li' && first.list === line.list && first.depth === line.depth;
+    const kept = spansWords(head.spans);
+    if (joins) first.start = kept ? undefined : line.start;
+    if (kept || joins) tail.start = undefined;
+  }
   const out: PasteLine[] = [
     ...lines.slice(0, at),
     ...(spansWords(head.spans) ? [head] : []),
@@ -1275,7 +1305,7 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
       lists.reset();
       el = drawn.appendChild(blockElement(l.block, state, devUrl));
     } else if (l.kind === 'li') {
-      el = lists.item(l.list!, l.depth ?? 0, (list) => drawn.appendChild(list));
+      el = lists.item(l.list!, l.depth ?? 0, (list) => drawn.appendChild(list), l.start);
       appendSpans(el, l.spans, state);
     } else {
       lists.reset();
@@ -1290,6 +1320,7 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   // A list drawn right beside a list of the same kind is one list with it, as the text stores them.
   const join = (a: Node | null | undefined, b: Node | null | undefined) => {
     if (!(a instanceof Element) || !(b instanceof Element) || !listKind(a) || listKind(a) !== listKind(b)) return;
+    if (b.hasAttribute('start')) return;
     a.append(...b.childNodes);
     b.remove();
   };
@@ -1614,8 +1645,9 @@ export type ArticleListKind = 'ul' | 'ol' | 'check';
 const listKind = (el: Element): ArticleListKind | null =>
   el.tagName === 'OL' ? 'ol' : el.tagName === 'UL' ? (el.classList.contains(CHECK_CLASS) ? 'check' : 'ul') : null;
 
-function newList(doc: Document, kind: ArticleListKind): HTMLElement {
+function newList(doc: Document, kind: ArticleListKind, start?: number): HTMLElement {
   const list = doc.createElement(kind === 'ol' ? 'ol' : 'ul');
+  if (kind === 'ol' && start !== undefined) list.setAttribute('start', String(start));
   if (kind === 'check') list.className = CHECK_CLASS;
   return list;
 }
@@ -1717,7 +1749,8 @@ export function outdentItem(root: HTMLElement): boolean {
     // The lists its item holds after this one come along too, so the text reads in the same order.
     const later = [...parent.children].slice([...parent.children].indexOf(item.list) + 1).filter((c) => listKind(c));
     if (after.length) {
-      const rest = item.list.cloneNode(false) as HTMLElement;
+      // They count from 1 in there, beside a numbered list the item holds already too.
+      const rest = newList(root.ownerDocument, listKind(item.list)!, item.li.querySelector(':scope > ol') ? 1 : undefined);
       rest.append(...after);
       item.li.appendChild(rest);
     }
@@ -1777,7 +1810,7 @@ function moveInto(from: Element, to: HTMLElement): HTMLElement {
 function liftItem(list: HTMLElement, li: HTMLElement, el: HTMLElement): void {
   const after = [...list.children].slice([...list.children].indexOf(li) + 1);
   if (after.length) {
-    const rest = list.cloneNode(false) as HTMLElement;
+    const rest = newList(list.ownerDocument, listKind(list)!);
     rest.append(...after);
     list.after(rest);
   }

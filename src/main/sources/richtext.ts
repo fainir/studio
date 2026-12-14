@@ -5,7 +5,7 @@
  * whose address cannot be kept keeps its words, and is counted so the author is told (LinkRead).
  */
 import type { LinkValue, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText } from '@shared/types';
-import { cleanBlocks, cleanSpans, isTelephone, MAX_LIST_DEPTH } from '@shared/richtext';
+import { cleanBlocks, cleanSpans, isListStart, isTelephone, MAX_LIST_DEPTH } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
 import { derivedImageId, TEXT_IMAGE, textImageAsset, unavailableTextImage, unreadableImageId, unsignedText } from './protocol';
@@ -196,7 +196,12 @@ export function contentfulRichText(doc: unknown, read: LinkRead = { dropped: 0 }
       else if (Object.hasOwn(HEADINGS, type)) blocks.push({ type: HEADINGS[type], spans: cleanSpans(cfSpans(n, read, depth)) });
       else if (type === 'blockquote') blocks.push({ type: 'blockquote', spans: cleanSpans(cfSpans(n, read, depth)) });
       else if (type === 'unordered-list' || type === 'ordered-list')
-        blocks.push({ type: type === 'ordered-list' ? 'ol' : 'ul', items: cfListItems(n, depth, read) });
+        // A list of its own, though another comes right before it.
+        blocks.push(
+          type === 'ordered-list'
+            ? { type: 'ol', items: cfListItems(n, depth, read), start: 1 }
+            : { type: 'ul', items: cfListItems(n, depth, read) }
+        );
       else if (type === 'table') {
         // Each row a line, its cells one after another.
         for (const row of Array.isArray(n.content) ? (n.content as CfNode[]) : []) {
@@ -658,8 +663,14 @@ function sbInline(lines: SbNode[][], type: 'p' | 'blockquote', read: LinkRead, d
 function sbList(list: SbNode, depth: number, read: LinkRead, out: RichBlock[]) {
   const type = sbType(list) === 'ordered_list' ? 'ol' : 'ul';
   let items: RichSpan[][] = [];
+  /** The number a numbered list begins at, until its first items say it. */
+  const order = sbAttrs(list).order;
+  let start = type === 'ol' ? (isListStart(order) ? order : 1) : undefined;
   const flush = () => {
-    if (items.length) out.push({ type, items, ...(depth ? { depth } : {}) });
+    if (items.length) {
+      out.push({ type, items, ...(depth ? { depth } : {}), ...(start !== undefined ? { start } : {}) });
+      start = undefined;
+    }
     items = [];
   };
   for (const item of sbKids(list)) {

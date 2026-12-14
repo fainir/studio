@@ -20,12 +20,13 @@ type Block = {
   spans?: Span[];
   items?: Span[][];
   depth?: number;
+  start?: number;
   rows?: Span[][][];
   head?: boolean;
   image?: Image;
   caption?: string;
 };
-type ListNode = { type: string; items: Array<{ spans: Span[]; children: ListNode[] }> };
+type ListNode = { type: string; start?: number; items: Array<{ spans: Span[]; children: ListNode[] }> };
 
 /** Text as HTML shows it as written. */
 const text = (s: unknown) =>
@@ -75,8 +76,8 @@ function nest(blocks: Block[]): Array<Block | { type: 'list'; list: ListNode }> 
     const depth = Math.max(0, Math.min(Number(b.depth) || 0, stack.length));
     stack = stack.slice(0, depth + 1);
     let node = stack[depth];
-    if (!node || node.type !== b.type) {
-      node = { type: b.type, items: [] };
+    if (!node || node.type !== b.type || b.start !== undefined) {
+      node = { type: b.type, items: [], ...(Number.isInteger(b.start) && b.start !== 1 ? { start: b.start } : {}) };
       if (depth === 0) out.push({ type: 'list', list: node });
       else {
         const above = stack[depth - 1];
@@ -95,7 +96,7 @@ function listHtml(node: ListNode, base: string, page: string): string {
   const items = node.items
     .map((it) => `<li>${inline(it.spans, base, page)}${it.children.map((c) => listHtml(c, base, page)).join('')}</li>`)
     .join('');
-  return `<${tag}>${items}</${tag}>`;
+  return `<${tag}${tag === 'ol' && node.start !== undefined ? ` start="${node.start}"` : ''}>${items}</${tag}>`;
 }
 
 function figureHtml(image: Image, caption: string | undefined, base: string, page: string): string {

@@ -23,6 +23,7 @@ import type { LinkValue, ListProp, ProjectState, RichText } from '@shared/types'
 import { catalogueComponent } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { generateProject } from '@generator/index';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { redirectRecords } from '@shared/redirects';
 import { readStaticSite, decodePage, firstHeading, pageFiles, pageParts, stylesheetRefs } from '../../src/main/posts-import/static-site';
@@ -118,6 +119,32 @@ function commit(state: ProjectState, plan: ReturnType<typeof planPostImport>) {
 }
 
 describe('reading a plain static website (#4562)', () => {
+  it('brings a numbered list continued after a picture with its numbers, into the page and the website (#5978)', async () => {
+    const root = mkdtempSync(join(scratch, 'pottery-'));
+    write(
+      root,
+      'index.html',
+      `<html><body><main><h1>Pinch pot</h1><ol><li>Wedge</li><li>Throw</li></ol><img src="kiln.jpg" alt="The kiln">
+<ol start="3"><li>Build</li><li>Fire</li><li>Paint</li></ol><h2>Glaze</h2><ol type="a"><li>Dip</li></ol></main></body></html>`
+    );
+    write(root, 'kiln.jpg', JPEG);
+    const state = createStarterState('blank', 'Pottery', false);
+    const plan = selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-14'), 'skip');
+    const [page] = plan.pages;
+    expect(page.notes.filter((n) => /number/.test(n))).toEqual([
+      'A numbered list lost its own numbers: text holds none that count down, are letters or Roman numerals, start below 0, or are beside a picture alone or in a table. Check any words that refer to them.'
+    ]);
+    const after = commit(state, plan);
+    const lists = JSON.stringify(after.pages).match(/\{"type":"ol".*?\]\](?:,"start":\d+)?\}/g);
+    expect(lists).toEqual([
+      '{"type":"ol","items":[[{"text":"Wedge"}],[{"text":"Throw"}]]}',
+      '{"type":"ol","items":[[{"text":"Build"}],[{"text":"Fire"}],[{"text":"Paint"}]],"start":3}',
+      '{"type":"ol","items":[[{"text":"Dip"}]]}'
+    ]);
+    // The exported page holds the same start, which its rich text component writes on the list.
+    expect([...generateProject(after)].some(([f, text]) => f.startsWith('src/') && /"?start"?:\s*3\b/.test(text))).toBe(true);
+  });
+
   it('reads its pages, home page first, with their titles, text, links and old addresses', async () => {
     const root = bakery();
     const source = await readStaticSite(root, {});

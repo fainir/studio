@@ -114,7 +114,7 @@ describe('Markdown footnotes', () => {
 
   it('leaves a note outdented from a numbered item’s words out of its list', () => {
     const html = markdownToHtml('10. Item[^a].\n\n  [^a]: First paragraph.\n\n    Second paragraph.');
-    expect(html).toContain('<ol><li>Item[1].</li></ol>');
+    expect(html).toContain('<ol start="10"><li>Item[1].</li></ol>');
     expect(items(html)).toEqual(['First paragraph.<br>Second paragraph.']);
   });
 

@@ -61,6 +61,8 @@ import {
   cleanBlocks,
   isImageBlock,
   isListBlock,
+  isListStart,
+  withListStarts,
   isRuleBlock,
   isTableBlock,
   mapRuns,
@@ -3551,7 +3553,7 @@ function planBody(
   const out: RichBlock[] = [];
   /** Whether each picture kept was a link. */
   const wereLinks: boolean[] = [];
-  for (const b of p.body) {
+  for (const b of withListStarts(p.body)) {
     if (isImageBlock(b)) {
       const kept = pictures.keep(b);
       if (kept) {
@@ -4041,6 +4043,9 @@ function planPageText(
   let tables = 0;
   let code = 0;
   let nested = 0;
+  /** The list at the top being read is numbered, and whether one that took in others' items, or gave its own up, was. */
+  let numbered = false;
+  let numberedOver = false;
   let rules = 0;
   // Page Builder widgets left as they are on a page already here, and those that went into its text instead (#2154).
   let leftAsIs = 0;
@@ -4088,7 +4093,10 @@ function planPageText(
     }
     if (isTableBlock(b)) tables++;
     else if (b.type === 'pre') code++;
-    else if (isListBlock(b) && b.depth) nested++;
+    else if (isListBlock(b) && b.depth) {
+      nested++;
+      numberedOver ||= numbered || b.type === 'ol';
+    } else if (isListBlock(b)) numbered = b.type === 'ol';
     if (last && 'text' in last) last.text.push(b);
     else runs.push({ text: [b] });
   };
@@ -4132,7 +4140,7 @@ function planPageText(
     under = 0;
     if (h) take(h);
   };
-  p.body.forEach((b, i) => {
+  withListStarts(p.body).forEach((b, i) => {
     widgetsBefore(i);
     if (under && !isImageBlock(b)) release();
     const count = headsGallery.get(i);
@@ -4157,7 +4165,6 @@ function planPageText(
     );
   // A list or paragraph longer than a section holds is parted where it can be, so the rest of the text still fits.
   let parted = 0;
-  let renumbered = 0;
   // A gallery's heading as the text would have it, for the text again when its pictures make no gallery.
   const textOf = (blocks: RichBlock[]) =>
     withoutArticleForms(
@@ -4173,8 +4180,7 @@ function planPageText(
           : {
               text: textOf(r.text).flatMap((b) => {
                 const split = fitBlock(b);
-                if (split.length > 1 && b.type === 'ol') renumbered++;
-                else if (split.length > 1) parted++;
+                if (split.length > 1) parted++;
                 return split;
               })
             }
@@ -4192,16 +4198,15 @@ function planPageText(
   if (tables)
     notes.push(`${tables === 1 ? 'Its table' : `Its ${tables} tables`} became lines of text, one a row: a page’s text holds no tables.`);
   if (code) notes.push(`${code === 1 ? 'Its block of code' : `Its ${code} blocks of code`} became ordinary text.`);
-  if (nested) notes.push('Lists inside its lists became items of the lists around them.');
+  if (nested)
+    notes.push(
+      `Lists inside its lists became items of the lists around them${numberedOver ? ', so their numbers changed: check any words that refer to them' : ''}.`
+    );
   if (rules)
     notes.push(`${rules === 1 ? 'Its dividing line was' : `Its ${rules} dividing lines were`} left out: a page’s text holds none.`);
   if (parted)
     notes.push(
       `${parted === 1 ? 'A paragraph or list' : `${parted} paragraphs or lists`} longer than a text section holds ${parted === 1 ? 'was' : 'were'} parted in two or more: check where.`
-    );
-  if (renumbered)
-    notes.push(
-      `${renumbered === 1 ? 'A numbered list' : `${renumbered} numbered lists`} longer than a text section holds ${renumbered === 1 ? 'was' : 'were'} parted, so ${renumbered === 1 ? 'its' : 'their'} numbers start again in the next section.`
     );
   const total = parts.reduce((n, r) => n + ('text' in r ? r.text.length : 0), 0);
   // Each run of pictures in as few galleries as hold it, shared out evenly; one with fewer than the gallery shows is left out.
@@ -4474,8 +4479,8 @@ const blockChars = (b: RichBlock) =>
 
 /**
  * A block of a page's text as text sections can hold it: a list longer than one holds parted between its items (a
- * numbered one counts on from where it was parted only on the page it goes on, so it may start again), and a paragraph
- * between its words. A single item longer than a section holds is kept whole, and is what cuts the text.
+ * numbered one counts on from where it was parted), and a paragraph between its words. A single item longer than a
+ * section holds is kept whole, and is what cuts the text.
  */
 function fitBlock(b: RichBlock): RichBlock[] {
   if (blockChars(b) <= MAX_RICH_CHARS) return [b];
@@ -4483,17 +4488,24 @@ function fitBlock(b: RichBlock): RichBlock[] {
     const out: RichBlock[] = [];
     let items: RichSpan[][] = [];
     let chars = 0;
+    const first = b.start ?? 1;
+    let parted = 0;
+    const part = () => {
+      const start = first + parted;
+      out.push({ ...b, items, ...(b.type === 'ol' && parted && isListStart(start) ? { start } : {}) });
+      parted += items.length;
+    };
     for (const item of b.items) {
       const n = item.reduce((m, s) => m + s.text.length, 0);
       if (items.length && chars + n > MAX_RICH_CHARS) {
-        out.push({ ...b, items });
+        part();
         items = [];
         chars = 0;
       }
       items.push(item);
       chars += n;
     }
-    if (items.length) out.push({ ...b, items });
+    if (items.length) part();
     return out;
   }
   if (b.type === 'h2' || b.type === 'h3' || b.type === 'h4' || !('spans' in b)) return [b];
@@ -4661,11 +4673,13 @@ export function planOperations(
       } as EditOperation);
   }
   const body = (p: PlannedPost): RichText =>
-    files(p.body).flatMap((b): RichBlock[] => {
-      if (!isImageBlock(b)) return [b];
-      const id = assetIds.get(b.assetId);
-      return id ? [{ ...b, assetId: id }] : [];
-    });
+    cleanBlocks(
+      withListStarts(files(p.body)).flatMap((b): RichBlock[] => {
+        if (!isImageBlock(b)) return [b];
+        const id = assetIds.get(b.assetId);
+        return id ? [{ ...b, assetId: id }] : [];
+      })
+    );
   for (const p of plan.posts) {
     if (p.existing) continue;
     const featured = p.featured ? assetIds.get(p.featured) : undefined;

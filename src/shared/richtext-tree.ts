@@ -4,12 +4,23 @@
  * main process reads imports with the same rules the editor applies to what is typed.
  */
 import type { LinkValue, RichBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from './types';
-import { cleanBlocks, codeLang, linkFromTarget, mergeLists, spanRuns, type RichIndexes, type RichPages, type RichRoutes } from './richtext';
+import {
+  cleanBlocks,
+  codeLang,
+  isListStart,
+  linkFromTarget,
+  mergeLists,
+  spanRuns,
+  type RichIndexes,
+  type RichPages,
+  type RichRoutes
+} from './richtext';
 import { withCount } from './link-count';
 
 /** A text node, or an element by tag name with its children. `b` and `i` carry an inline style's bold or
  *  italic (true) or its explicit removal (false), as the browser's own commands can leave them. `check` marks a
- *  check list, `href`, `newTab`, `rel` (its authored relationships, see LINK_RELS) and `event` (how its clicks are
+ *  check list, `start` the number a numbered list says it begins at, `href`, `newTab`, `rel` (its authored
+ *  relationships, see LINK_RELS) and `event` (how its clicks are
  *  counted, as LINK_EVENT_ATTR says it: a name, or empty for its words) a link, `lang` a block of code's language (on
  *  its `pre`, or the `code` directly inside it). */
 export type RichDomNode =
@@ -19,6 +30,7 @@ export type RichDomNode =
       b?: boolean;
       i?: boolean;
       check?: boolean;
+      start?: number;
       href?: string;
       newTab?: boolean;
       rel?: string[];
@@ -92,6 +104,30 @@ const TEXT_BLOCKS_ON_PAGE: Record<string, RichTextBlock['type']> = {
 const ARTICLE_BLOCK: Record<string, RichTextBlock['type']> = { ...TEXT_BLOCKS_ON_PAGE, h1: 'h2', h2: 'h2' };
 
 /**
+ * A picture inside an item's list comes after that list, and parts the numbered list around it: its items after the
+ * picture say the number they go on from, where nothing before them does any more.
+ */
+function countOn(blocks: RichBlock[], lists: Iterable<RichListBlock[]>): void {
+  let parted = 0;
+  const partsBefore = new Map<RichBlock, number>();
+  for (const b of blocks) partsBefore.set(b, 'items' in b ? parted : ++parted);
+  for (const all of lists) {
+    if (all[0].type !== 'ol') continue;
+    let next = all[0].start ?? 1;
+    let picture = false;
+    all.forEach((b, k) => {
+      picture ||= k > 0 && partsBefore.get(b) !== partsBefore.get(all[k - 1]);
+      // A block with no items goes, and the next one has the number.
+      if (picture && b.items.length) {
+        if (isListStart(next)) b.start = next;
+        picture = false;
+      }
+      next += b.items.length;
+    });
+  }
+}
+
+/**
  * The blocks the edited element now holds. `droppedLinks` counts links whose destination cannot be stored; their
  * words stay as plain text.
  */
@@ -108,8 +144,13 @@ export function blocksFromDom(
   let list: RichListBlock | null = null;
   /** Whether the list item being read has put an item in its list yet. */
   let itemPut = false;
+  /** The words the list item being read has so far: its further paragraphs, and words after a picture in it, go on in them. */
+  let own: RichSpan[] | null = null;
+  let inItem = false;
   /** Words of a list item after a list inside it: they go on in that item's own words, after a line break. */
   let after: RichSpan[] | null = null;
+  /** The blocks each list at a level is in, in order, where lists inside its items part it. */
+  const parts = new Map<RichListBlock, RichListBlock[]>();
   let type: RichTextBlock['type'] = 'p';
   let droppedLinks = 0;
   /** The breaks read from <br>: the last one in a block shows no line (see flush). */
@@ -125,12 +166,14 @@ export function blocksFromDom(
     if (last >= 0 && brs.has(run[last])) run.splice(last, 1);
     if (run.some((s) => s.text.trim())) {
       // One span at a time: a run can hold more spans than one call takes as arguments.
-      if (list && after) {
-        after.push({ text: '\n' });
-        for (const s of run) after.push(s);
+      const words = after ?? own;
+      if (list && words) {
+        if (words.length) words.push({ text: '\n' });
+        for (const s of run) words.push(s);
       } else if (list) {
         list.items.push(run);
         itemPut = true;
+        if (inItem) own = run;
       } else blocks.push({ type, spans: run });
     }
     run = [];
@@ -227,20 +270,32 @@ export function blocksFromDom(
       // In an article it is a list of its own one level down, belonging to the item it is in: an item with no words
       // before it holds it all the same.
       if (outer && !itemPut) outer.items.push([]);
-      const holder = outer ? outer.items[outer.items.length - 1] : null;
+      // A second list in the same item is that item's too, though the items after the first have a block of their own.
+      const holder = outer ? (after ?? outer.items[outer.items.length - 1]) : null;
       const depth = outer ? (outer.depth ?? 0) + 1 : 0;
-      const own: RichListBlock = { type: tag === 'ol' ? 'ol' : n.check ? 'check' : 'ul', items: [], ...(depth ? { depth } : {}) };
-      list = own;
-      blocks.push(own);
+      const inner: RichListBlock = {
+        type: tag === 'ol' ? 'ol' : n.check ? 'check' : 'ul',
+        items: [],
+        ...(depth ? { depth } : {}),
+        ...(tag === 'ol' && isListStart(n.start) ? { start: n.start } : {})
+      };
+      list = inner;
+      blocks.push(inner);
       const was = itemPut;
       const wasAfter = after;
-      after = null;
+      const item = { own, inItem };
+      after = own = null;
+      inItem = false;
       children();
       flush();
+      ({ own, inItem } = item);
       if (outer) {
         // The outer list's items after this one go on in a block of their own.
         list = { type: outer.type, items: [], ...(outer.depth ? { depth: outer.depth } : {}) };
         blocks.push(list);
+        const all = parts.get(outer) ?? [outer];
+        all.push(list);
+        parts.set(list, all);
         itemPut = true;
         after = holder;
       } else {
@@ -252,10 +307,13 @@ export function blocksFromDom(
       flush();
       const was = itemPut;
       const wasAfter = after;
+      const item = { own, inItem };
       itemPut = false;
-      after = null;
+      after = own = null;
+      inItem = true;
       children();
       flush();
+      ({ own, inItem } = item);
       itemPut = was;
       after = wasAfter;
     } else if ((tag === 'td' || tag === 'th') && list) {
@@ -277,5 +335,6 @@ export function blocksFromDom(
   };
   for (const n of nodes) walk(n, {});
   flush();
+  countOn(blocks, new Set(parts.values()));
   return { blocks: mergeLists(cleanBlocks(blocks)), droppedLinks };
 }

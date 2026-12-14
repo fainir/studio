@@ -219,6 +219,7 @@ import {
   placeCaret,
   readArticle,
   renderArticle,
+  settleListStarts,
   revealWords,
   scrollToSelection,
   setBlock,
@@ -1655,6 +1656,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       run();
     } finally {
       commanding.current = false;
+      settleListStarts(el);
       draft.checkpoint(true);
     }
   };
@@ -1664,8 +1666,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * formats it, as a step of its own after the typing, so one Undo brings the characters back.
    */
   const onTyped = (e: InputEvent) => {
-    draft.input();
     const el = root.current;
+    if (el) settleListStarts(el);
+    draft.input();
     if (!el || commanding.current || draft.isComposing) return;
     const shortcut = inlineShortcut(el, e, getState().snapshot?.state ?? state);
     if (shortcut) command(() => void shortcut());

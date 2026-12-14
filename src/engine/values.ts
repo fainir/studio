@@ -560,7 +560,7 @@ export function normalizeRichText(
     if (!out && /^tel:/i.test(t)) fail(`${label}: "${t.slice(4, 44)}" is not a valid telephone number.`);
     return out;
   };
-  const fromText = (s: string) => parseRichText(s, { markdown: true, link, plainAs, articles: isArticle });
+  const fromText = (s: string | string[]) => parseRichText(s, { markdown: true, link, plainAs, articles: isArticle });
   const span = (raw: unknown): RichSpan => {
     if (typeof raw === 'string') return { text: raw };
     if (!raw || typeof raw !== 'object' || typeof (raw as RichSpan).text !== 'string')
@@ -614,7 +614,13 @@ export function normalizeRichText(
     if (raw.type === 'table') {
       return { type: 'table', rows: raw.rows.map((r) => r.map(run)), ...(raw.head ? { head: true as const } : {}) };
     }
-    if (isListBlock(raw)) return { type: raw.type, items: raw.items.map(run), ...(raw.depth ? { depth: raw.depth } : {}) };
+    if (isListBlock(raw))
+      return {
+        type: raw.type,
+        items: raw.items.map(run),
+        ...(raw.depth ? { depth: raw.depth } : {}),
+        ...(raw.start !== undefined ? { start: raw.start } : {})
+      };
     if (raw.type === 'h2') article('h2');
     if (raw.type === 'pre') {
       // A block of code is its text alone: no marks and no links.
@@ -642,8 +648,13 @@ export function normalizeRichText(
       // Only the lines just added are read: a long text is read once.
       at = isArticle && text !== null ? articleLines(text, at ?? undefined) : null;
     }
-    blocks = parts.flatMap((x) => {
-      if (typeof x === 'string') return fromText(x);
+    blocks = parts.flatMap((x, i) => {
+      // Lines side by side are read as one text, so a numbered list that begins again after another is seen to.
+      if (typeof x === 'string') {
+        if (typeof parts[i - 1] === 'string') return [];
+        const end = parts.findIndex((y, j) => j > i && typeof y !== 'string');
+        return fromText(parts.slice(i, end < 0 ? parts.length : end) as string[]);
+      }
       if (isRichBlock(x)) return [block(x)];
       return fail(`${label}: expected text or blocks such as { type: "p", spans: [{ text }] } or { type: "ul", items: [[{ text }]] }.`);
     });

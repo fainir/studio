@@ -10,6 +10,7 @@ import {
   isTextType,
   joinRuns,
   linkRange,
+  listNumbers,
   normalizeBlocks,
   plainRun,
   runText,
@@ -81,6 +82,11 @@ const PROSE = new Set<string>(['p', 'ul', 'ol']);
 
 /** A run's place: its block, and its item, or its row and cell. */
 type Path = [number] | [number, number] | [number, number, number];
+
+/** The items after a place a list is split at: they count on from what is before them, or from 1, never from where the whole list began. */
+function itemsAfter({ start: _start, ...list }: Extract<Block, { items: unknown }>, items: EditorialRun[]): Block {
+  return { ...list, items };
+}
 
 export class RichTextEditor {
   readonly element: HTMLElement;
@@ -243,7 +249,8 @@ export class RichTextEditor {
 
   private draw(): void {
     this.active = null;
-    this.body.replaceChildren(...this.blocks.map((block, b) => this.drawBlock(block, b)));
+    const numbers = listNumbers(this.blocks);
+    this.body.replaceChildren(...this.blocks.map((block, b) => this.drawBlock(block, b, numbers.get(block))));
   }
 
   private editable(
@@ -265,7 +272,7 @@ export class RichTextEditor {
     return el;
   }
 
-  private drawBlock(block: Block, b: number): HTMLElement {
+  private drawBlock(block: Block, b: number, number?: number): HTMLElement {
     switch (block.type) {
       case 'p':
       case 'h2':
@@ -311,7 +318,11 @@ export class RichTextEditor {
       case 'ul':
       case 'ol':
       case 'check': {
-        const list = h(block.type === 'ol' ? 'ol' : 'ul', { class: `rt-list rt-${block.type}`, 'data-depth': block.depth ?? 1 });
+        const list = h(block.type === 'ol' ? 'ol' : 'ul', {
+          class: `rt-list rt-${block.type}`,
+          'data-depth': block.depth ?? 1,
+          start: number
+        });
         block.items.forEach((item, i) => list.append(this.editable('li', [b, i], item, `${BLOCK_LABEL[block.type]} item ${i + 1}`)));
         return h('div', { class: 'rt-block' }, list);
       }
@@ -651,7 +662,7 @@ export class RichTextEditor {
         // Enter on an empty item ends the list there with a paragraph.
         const after = block.items.slice(i + 1);
         block.items = block.items.slice(0, i);
-        const rest: Block[] = [{ type: 'p', spans: [] }, ...(after.length ? [{ ...block, items: after }] : [])];
+        const rest: Block[] = [{ type: 'p', spans: [] }, ...(after.length ? [itemsAfter(block, after)] : [])];
         this.blocks.splice(b + 1, 0, ...rest);
         const focus = this.ordinal(b) + block.items.length;
         if (!block.items.length) this.blocks.splice(b, 1);
@@ -688,7 +699,7 @@ export class RichTextEditor {
       } else {
         // At the first item: it leaves the list as a paragraph.
         const [first, ...rest] = block.items;
-        this.blocks.splice(b, 1, { type: 'p', spans: first }, ...(rest.length ? [{ ...block, items: rest }] : []));
+        this.blocks.splice(b, 1, { type: 'p', spans: first }, ...(rest.length ? [itemsAfter(block, rest)] : []));
         this.changed(this.ordinal(b));
       }
       return;
@@ -747,7 +758,7 @@ export class RichTextEditor {
     const parts: Block[] = [
       ...(before.length ? [{ ...block, items: before }] : []),
       moved,
-      ...(after.length ? [{ ...block, items: after }] : [])
+      ...(after.length ? [before.length ? itemsAfter(block, after) : { ...block, items: after }] : [])
     ];
     const focus = this.ordinal(b, i!);
     this.blocks.splice(b, 1, ...parts);

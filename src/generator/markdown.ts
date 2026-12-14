@@ -34,6 +34,8 @@ import {
   isImageBlock,
   isListBlock,
   isTableBlock,
+  NumberMarks,
+  withListStarts,
   toRichText,
   type RichBlock,
   type RichImageBlock,
@@ -211,20 +213,30 @@ function richTableMarkdown(ctx: MarkdownContext, rows: RichSpan[][][], head: boo
  * Where a list's items start, by depth: a list inside a list item is indented to its item's words. Kept across the
  * blocks of one text, since a list inside an item is a block of its own (see RichListBlock).
  */
-type ListColumns = number[];
+interface ListColumns {
+  at: number[];
+  /** The numbers of its numbered items. */
+  marks: NumberMarks;
+}
+const listColumns = (): ListColumns => ({ at: [], marks: new NumberMarks() });
 
 /** One block of rich text: a heading, a paragraph, a list, a quote, code, a table, a rule, or a picture's caption. */
-function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock, columns: ListColumns = []): { heading?: number; text: string } | null {
-  // Anything but a list ends the lists before it.
+function richBlockMarkdown(
+  ctx: MarkdownContext,
+  b: RichBlock,
+  lists: ListColumns = listColumns()
+): { heading?: number; text: string } | null {
+  const columns = lists.at;
+  // Anything but a list ends the lists before it. A list right after one in what is written has another mark after its
+  // numbers: a picture that writes nothing parts none.
   if (!isListBlock(b)) columns.length = 0;
   if (isImageBlock(b)) {
-    if (ctx.image) {
-      const words = ctx.image(b);
-      return words ? { text: `*${inline(words)}*` } : null;
-    }
-    const caption = typeof b.caption === 'string' ? b.caption.trim() : '';
-    return caption ? { text: `*${inline(caption)}*` } : null;
+    const words = ctx.image ? ctx.image(b) : typeof b.caption === 'string' ? b.caption.trim() : '';
+    if (!words) return null;
+    lists.marks.of(b);
+    return { text: `*${inline(words)}*` };
   }
+  const number = lists.marks.of(b);
   if (b.type === 'hr') return { text: '---' };
   if (b.type === 'pre') return { text: fenceToMarkdown(b.spans.map((s) => s.text).join(''), b.lang) };
   if (isTableBlock(b)) return { text: richTableMarkdown(ctx, b.rows, !!b.head) };
@@ -237,7 +249,7 @@ function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock, columns: ListColu
     let last = indent.length;
     const text = items
       .map((lines, i) => {
-        const marker = b.type === 'ol' ? `${i + 1}. ` : b.type === 'check' ? '- [x] ' : '- ';
+        const marker = b.type === 'ol' ? `${number(i)} ` : b.type === 'check' ? '- [x] ' : '- ';
         const width = b.type === 'check' ? 2 : marker.length;
         last = indent.length + width;
         return indent + marker + brokenLines(lines, ' '.repeat(last));
@@ -257,8 +269,8 @@ function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock, columns: ListColu
 
 /** Rich text as Markdown blocks, its headings `shift` levels below their own. */
 export function richTextMarkdown(ctx: MarkdownContext, blocks: RichText, shift = 0): string {
-  const columns: ListColumns = [];
-  return blocks
+  const columns = listColumns();
+  return withListStarts(blocks)
     .map((b) => richBlockMarkdown(ctx, b, columns))
     .filter((b): b is { heading?: number; text: string } => !!b)
     .map((b) => (b.heading ? `${headingMark(b.heading, shift)} ${b.text}` : b.text))
@@ -368,8 +380,8 @@ export function pageMarkdown(
     to.blocks.push(level ? `${headingMark(level, SHIFT)} ${text}` : text);
   };
   const addRich = (value: unknown, plainAs?: RichListType) => {
-    const blocks = toRichText(value, plainAs);
-    const columns: ListColumns = [];
+    const blocks = withListStarts(toRichText(value, plainAs));
+    const columns = listColumns();
     for (const b of blocks) {
       const md = richBlockMarkdown(ctx, b, columns);
       if (!md) continue;

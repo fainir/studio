@@ -224,10 +224,25 @@ export type ItemDiff =
   | { op: 'same' | 'add' | 'del'; run: EditorialRun }
   | { op: 'change'; before: EditorialRun; after: EditorialRun; text: TextOp[]; formatting: boolean };
 
+/**
+ * The number each of a compared list's items shows: one taken out as it was in the list before, which began at `before`,
+ * and every other as it is now, in the list that begins at `after`.
+ */
+export function itemNumbers(items: readonly ItemDiff[], before: number, after: number): number[] {
+  return items.map((item) => {
+    const number = item.op === 'del' ? before : after;
+    if (item.op !== 'add') before++;
+    if (item.op !== 'del') after++;
+    return number;
+  });
+}
+
 /** What changed about a block besides its words, in the Editor's words. */
 export type BlockNote =
   | { kind: 'type'; was: Block['type'] }
   | { kind: 'depth'; was: number; now: number }
+  /** `now` is null where the list goes on from the one before it, or begins at 1. */
+  | { kind: 'start'; now: number | null }
   | { kind: 'header'; now: boolean }
   | { kind: 'language'; was: string; now: string };
 
@@ -248,7 +263,7 @@ export type BlockDiff =
       cells?: CellDiff[][];
       /** It is another kind of block now (a paragraph made a heading, a list numbered). */
       retyped: boolean;
-      /** What else about the block changed: its kind, a list's indent, a table's header row, code's language. */
+      /** What else about the block changed: its kind, a list's indent or first number, a table's header row, code's language. */
       notes: BlockNote[];
       /** Its formatting or links changed, whether its words did or not. */
       formatting: boolean;
@@ -381,6 +396,8 @@ function blockNotes(before: Block, after: Block): BlockNote[] {
   const depth = (b: Block) => ('items' in b ? (b.depth ?? 1) : 1);
   if ('items' in before && 'items' in after && depth(before) !== depth(after))
     notes.push({ kind: 'depth', was: depth(before), now: depth(after) });
+  if ('items' in before && 'items' in after && after.type === 'ol' && before.type === 'ol' && before.start !== after.start)
+    notes.push({ kind: 'start', now: after.start ?? null });
   if (before.type === 'table' && after.type === 'table' && !!before.head !== !!after.head)
     notes.push({ kind: 'header', now: !!after.head });
   if ('spans' in before && 'spans' in after && (before.lang ?? '') !== (after.lang ?? ''))

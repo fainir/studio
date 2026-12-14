@@ -33,6 +33,10 @@ export function reportNotes(r: HtmlReport): string[] {
   if (r.struck)
     out.push(`Kept ${count(r.struck, 'struck-through passage', 'struck-through passages')} as ordinary text, no longer struck through.`);
   if (r.ticked) out.push(`Left out the tick of ${count(r.ticked, 'done task', 'done tasks')}: a check list shows every item alike.`);
+  if (r.renumbered)
+    out.push(
+      `${r.renumbered === 1 ? 'A numbered list' : `${r.renumbered} numbered lists`} lost ${r.renumbered === 1 ? 'its' : 'their'} own numbers: text holds none that count down, are letters or Roman numerals, start below 0, or are beside a picture alone or in a table. Check any words that refer to them.`
+    );
   const empty = r.galleries.filter((g) => !g.pictures).length;
   if (empty)
     out.push(

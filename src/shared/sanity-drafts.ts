@@ -15,7 +15,7 @@
 import type { CollectionDoc, LinkValue, RichBlock, RichSpan, RichText, SourceDoc } from './types';
 import { effectiveMapping } from './sources';
 import { isCalendarDate } from './dates';
-import { cleanSpans, isRichBlock, linkFromTarget, MAX_LIST_DEPTH, parseRichText, richTextToMarkdown } from './richtext';
+import { cleanSpans, isRichBlock, linkFromTarget, MAX_LIST_DEPTH, mergeLists, parseRichText, richTextToMarkdown } from './richtext';
 import { isSanityAssetRef } from './sanity-assets';
 
 // ---------------------------------------------------------------------------
@@ -640,12 +640,15 @@ export function draftTextOf(text: string): RichText {
   // kept here; words then linked alike are one span. The blocks are as the parser left them.
   const bare = (spans: RichSpan[]) =>
     cleanSpans(spans.map((s) => (s.link ? { ...s, link: { type: s.link.type, target: s.link.target } } : s)));
-  return rich.map((b) =>
-    b.type === 'ul' || b.type === 'ol' || b.type === 'check'
-      ? { ...b, items: b.items.map(bare) }
-      : b.type !== 'pre' && 'spans' in b && Array.isArray(b.spans)
-        ? { ...b, spans: bare(b.spans) }
-        : b
+  // Nor is a number a list begins at: Portable Text numbers every list from 1.
+  return mergeLists(
+    rich.map((b) =>
+      b.type === 'ul' || b.type === 'ol' || b.type === 'check'
+        ? { type: b.type, items: b.items.map(bare), ...(b.depth ? { depth: b.depth } : {}) }
+        : b.type !== 'pre' && 'spans' in b && Array.isArray(b.spans)
+          ? { ...b, spans: bare(b.spans) }
+          : b
+    )
   );
 }
 

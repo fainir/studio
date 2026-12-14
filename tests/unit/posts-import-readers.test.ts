@@ -716,7 +716,7 @@ describe('formatting post text has no form for (#1506)', () => {
       { type: 'pre', spans: [{ text: '\tif (a)\n```js\n[example]: /target' }] }
     ]);
     expect(md('9. A\n10. B\n\n       - C').blocks).toEqual([
-      { type: 'ol', items: [[{ text: 'A' }], [{ text: 'B' }]] },
+      { type: 'ol', items: [[{ text: 'A' }], [{ text: 'B' }]], start: 9 },
       { type: 'ul', depth: 1, items: [[{ text: 'C' }]] }
     ]);
     // A table larger than a post's table can be keeps its words, a row a paragraph, and the review says so.

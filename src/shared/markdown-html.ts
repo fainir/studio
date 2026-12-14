@@ -521,10 +521,13 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
         const sibling = listItem(l);
         // A marker indented past this list's is an item of a list inside the item before it.
         const item = sibling && sibling[1].length <= indent ? sibling : null;
-        if (item && /\d/.test(item[2]) === ordered) {
+        // A numbered list ends where the mark after its numbers changes ("1. 2. 5) 6)"), as CommonMark reads one.
+        if (item && /\d/.test(item[2]) === ordered && (!ordered || item[2].slice(-1) === first[2].slice(-1))) {
           items.push({ ordered, lines: [item[4]] });
           item0Width = wordsAt(item);
           blank = false;
+        } else if (item && ordered && /\d/.test(item[2])) {
+          break;
         } else if (!l.trim()) {
           blank = true;
           items[items.length - 1].lines.push('');
@@ -553,8 +556,11 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
         return blocksHtml(inner, depth + 1, refs, budget, true, notes).replace(/^<p>([\s\S]*?)<\/p>(?=\n|$)/, '$1');
       };
       const tag = ordered ? 'ol' : 'ul';
+      const start = ordered ? parseInt(first[2], 10) : 1;
+      // Beside another numbered list, 1 says that this one begins again.
+      const begins = ordered && (start !== 1 || out.at(-1)?.endsWith('</ol>'));
       out.push(
-        `<${tag}${tasks ? ' class="so-task-list"' : ''}>${items.map((it, k) => `<li${done[k] ? ' class="so-task-done"' : ''}>${li(it)}</li>`).join('')}</${tag}>`
+        `<${tag}${tasks ? ' class="so-task-list"' : ''}${begins ? ` start="${start}"` : ''}>${items.map((it, k) => `<li${done[k] ? ' class="so-task-done"' : ''}>${li(it)}</li>`).join('')}</${tag}>`
       );
       continue;
     }

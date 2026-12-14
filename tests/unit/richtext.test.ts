@@ -849,6 +849,17 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
     { type: 'ul', items: [[{ text: 'Two' }]] }
   ];
 
+  it('renders a numbered list from the number it begins at (#5978)', () => {
+    const ol = (text: string, more = {}) => ({ type: 'ol' as const, items: [[{ text }]], ...more });
+    const out = html([ol('a'), ol('b', { start: 5 }), ol('x', { depth: 1, start: 0 }), ol('c'), ol('d', { start: 1 })]).replace(
+      /<!--[\s\S]*?-->/g,
+      ''
+    );
+    expect(out).toContain(
+      '<ol class="so-rich--number"><li>a</li></ol><ol class="so-rich--number" start="5"><li>b<ol class="so-rich--number" start="0"><li>x</li></ol></li><li>c</li></ol><ol class="so-rich--number" start="1"><li>d</li></ol>'
+    );
+  });
+
   it("renders an article's code, blocks of code, tables, rules and lists inside list items (#1880)", () => {
     const out = html(articleExtras()).replace(/<!--[\s\S]*?-->/g, '');
     expect(out).toContain('<code>npm ci</code>');
