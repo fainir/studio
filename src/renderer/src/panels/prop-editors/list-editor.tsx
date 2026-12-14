@@ -1,4 +1,4 @@
-import { type ReactNode, useState, useEffect, useId, useRef, Fragment } from 'react';
+import { type CSSProperties, type ReactNode, useState, useEffect, useId, useRef, Fragment } from 'react';
 import { Images, CornerDownRight, TriangleAlert, ArrowUp, ArrowDown, Plus, Trash2, Copy } from 'lucide-react';
 import type { ListItem, ListProp, ProjectState, ScalarPropSchema } from '@shared/types';
 import { refKey } from '@shared/types';
@@ -132,6 +132,7 @@ export function ListEditor({
   openItem,
   annotate,
   hiddenFields,
+  lastFields,
   itemField,
   linkPairs,
   place,
@@ -155,6 +156,11 @@ export function ListEditor({
   openItem?: ListReveal;
   annotate?: (item: ListItem, index: number) => ListItemNotes | undefined;
   hiddenFields?: (item: ListItem) => readonly string[];
+  /**
+   * Fields of an item shown after its others, under a rule: details the item is delivered with rather than what a
+   * reader sees, such as the name a form question's answer is sent under (#5851).
+   */
+  lastFields?: readonly string[];
   itemField?: (item: ListItem, field: string, editor: ReactNode) => ReactNode;
   linkPairs?: LinkPairs;
   place?: ListPlace;
@@ -344,6 +350,19 @@ export function ListEditor({
     });
   }, [ids, landed]); // eslint-disable-line react-hooks/exhaustive-deps
   const openId = open;
+  // The open row's head is held at the top of the Inspector over its own settings, so keyboard focus in them scrolls
+  // clear of it as well (PropEditors.css): its height, however its title and notes wrap, is kept on the row (#5851).
+  useEffect(() => {
+    const head = openId ? document.getElementById(`list-head-${openId}`)?.parentElement : null;
+    const row = head?.parentElement;
+    if (!head || !row || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => row.style.setProperty('--list-head-h', `${Math.ceil(head.offsetHeight)}px`));
+    ro.observe(head);
+    return () => {
+      ro.disconnect();
+      row.style.removeProperty('--list-head-h');
+    };
+  }, [openId]);
   const reveal = useRevealedItem(place, openId ? items.find((x) => x.id === openId) : undefined);
   // A page list names each card by the title it shows: the page's own while the card has none. A row without a
   // title is named by the image it shows.
@@ -525,16 +544,17 @@ export function ListEditor({
   const rowFields = Object.values(schema.fields);
   const needsStore =
     !everywhere && rowFields.length > 0 && rowFields.every((f) => f.type === 'shopify') && !isShopifyConnection(state.site.shopify);
-  const fields = groupFields(Object.entries(schema.fields).map(([key, s]) => ({ key, schema: s, data: null })));
+  const last = lastFields ?? [];
+  const ordered = [
+    ...Object.entries(schema.fields).filter(([key]) => !last.includes(key)),
+    ...Object.entries(schema.fields).filter(([key]) => last.includes(key))
+  ];
+  const fields = groupFields(ordered.map(([key, s]) => ({ key, schema: s, data: null })));
   // Settings that do nothing for an item are left out of its editor; what they hold stays for a switch back.
   const fieldsOf = (it: ListItem) => {
     const hidden = hiddenFields?.(it);
     return hidden?.length
-      ? groupFields(
-          Object.entries(schema.fields)
-            .filter(([key]) => !hidden.includes(key))
-            .map(([key, s]) => ({ key, schema: s, data: null }))
-        )
+      ? groupFields(ordered.filter(([key]) => !hidden.includes(key)).map(([key, s]) => ({ key, schema: s, data: null })))
       : fields;
   };
   return (
@@ -660,6 +680,10 @@ export function ListEditor({
               )
             : undefined;
           const isOpen = openId === it.id;
+          // A closed row that says what it is takes the line under its name across the whole row, under its actions too
+          // (#5851): how many there are sets the room its name leaves them.
+          const actions = (canDrag ? 2 : 0) + (addUnder && underId[i] === null ? 1 : 0) + 1;
+          const wide = !isOpen && !!notes?.summary;
           return (
             <div
               key={it.id}
@@ -669,6 +693,8 @@ export function ListEditor({
             >
               <div
                 className="list-editor-head"
+                data-wide={wide || undefined}
+                style={wide ? ({ '--list-acts': actions } as CSSProperties) : undefined}
                 draggable={canDrag}
                 onDragStart={(e) => {
                   if (!canDrag) return;
@@ -690,7 +716,20 @@ export function ListEditor({
                   aria-expanded={openId === it.id}
                   aria-controls={`list-item-${it.id}`}
                   aria-describedby={flag ? `list-flag-${it.id}` : undefined}
-                  onClick={() => setOpen(openId === it.id ? null : it.id)}
+                  onClick={(e) => {
+                    const head = e.currentTarget;
+                    const opening = openId !== it.id;
+                    setOpen(opening ? it.id : null);
+                    // The row stays where the author can see it (#5851). Closed, a head that was held at the top over
+                    // its own settings goes back to its place in the list, which may be above the view; opened low in
+                    // the view, it brings its first setting into sight with it.
+                    requestAnimationFrame(() => {
+                      if (!head.isConnected) return;
+                      const body = opening ? document.getElementById(`list-item-${it.id}`) : null;
+                      const first = body && !body.hidden ? firstControl(body) : null;
+                      (first ?? head).scrollIntoView?.({ block: 'nearest' });
+                    });
+                  }}
                 >
                   <DisclosureMark />
                   {thumb && devUrl && (
@@ -728,6 +767,13 @@ export function ListEditor({
                         {notes.meta}
                       </span>
                     )}
+                    {/* What the item is, while its own settings are out of sight; open, they say it. */}
+                    {!isOpen && notes?.summary && (
+                      <span className="list-editor-meta">
+                        <span className="sr-only">, </span>
+                        {notes.summary}
+                      </span>
+                    )}
                     {/* Read once, as the row's description (below); seen here while the row is closed. */}
                     {!isOpen &&
                       says.map((x) =>
@@ -756,8 +802,13 @@ export function ListEditor({
                   reaches an end keeps the focus and says why the move is off. */}
                 {canDrag && (
                   <>
-                    {/* A top-level link that takes a submenu along is last once its submenu ends the list. */}
-                    <Tooltip label={steps[i].up === null ? 'Already first' : 'Move up'}>
+                    {/* A top-level link that takes a submenu along is last once its submenu ends the list. A move's tooltip
+                      opens away from where it goes, so the row it passes stays in sight. */}
+                    <Tooltip
+                      label={steps[i].up === null ? 'Already first' : `Move ${schema.itemLabel.toLowerCase()} up`}
+                      side="bottom"
+                      align="end"
+                    >
                       <button
                         className="icon-btn sm"
                         aria-label={`Move ${nameOf(it, i)} up`}
@@ -768,7 +819,11 @@ export function ListEditor({
                         <ArrowUp />
                       </button>
                     </Tooltip>
-                    <Tooltip label={steps[i].down === null ? 'Already last' : 'Move down'}>
+                    <Tooltip
+                      label={steps[i].down === null ? 'Already last' : `Move ${schema.itemLabel.toLowerCase()} down`}
+                      side="top"
+                      align="end"
+                    >
                       <button
                         className="icon-btn sm"
                         aria-label={`Move ${nameOf(it, i)} down`}
@@ -808,7 +863,7 @@ export function ListEditor({
                     </button>
                   </Tooltip>
                 )}
-                <Tooltip label="Remove">
+                <Tooltip label={removeNote ?? `Remove ${schema.itemLabel.toLowerCase()}`} side="top" align="end">
                   <button
                     className="icon-btn sm list-editor-remove"
                     aria-label={`Remove ${nameOf(it, i)}`}
@@ -823,6 +878,8 @@ export function ListEditor({
                     <Trash2 />
                   </button>
                 </Tooltip>
+                {/* The hairline an open row's head draws while it is held at the top of the Inspector over its own settings. */}
+                {isOpen && <span className="list-editor-stuck" aria-hidden="true" />}
               </div>
               {/* The controlled region always exists, so aria-controls resolves while the item is closed. */}
               {/* Named by its row, so a field inside is heard as this item's. */}
@@ -877,7 +934,14 @@ export function ListEditor({
                             </ImagePlaceItem.Provider>
                           </FieldHome>
                         );
-                        return itemField ? <Fragment key={key}>{itemField(it, key, editor)}</Fragment> : editor;
+                        const shown = itemField ? <Fragment key={key}>{itemField(it, key, editor)}</Fragment> : editor;
+                        return last.includes(key) ? (
+                          <div key={key} className="list-editor-last">
+                            {shown}
+                          </div>
+                        ) : (
+                          shown
+                        );
                       }}
                     />
                     {linkPairs?.map((p) => (
