@@ -729,12 +729,15 @@ describe('the records of every project’s backups', () => {
     });
     const was = backupKey('p1', '/clients/mill-road');
     const now = backupKey('p1', '/delivered/mill-road');
+    const unrelated = backupKey('p2', '/clients/storefront');
+    await store.update(unrelated, () => record('/Volumes/Shop'));
     await store.update(was, () => record('/Volumes/Backup'));
     expect(await store.move(was, now)).toBe(true);
-    // Written: the next app run reads it at the new folder alone.
+    // Written: the next app run reads it at the new folder alone, and every other project's record as it was.
     const read = new BackupStore(() => file);
     expect(await read.get(now)).toEqual(record('/Volumes/Backup'));
     expect(await read.get(was)).toBeNull();
+    expect(await read.get(unrelated)).toEqual(record('/Volumes/Shop'));
     // Nothing kept for the folder it came from: nothing moves.
     expect(await store.move(was, backupKey('p1', '/elsewhere'))).toBe(false);
     expect(await store.get(backupKey('p1', '/elsewhere'))).toBeNull();
