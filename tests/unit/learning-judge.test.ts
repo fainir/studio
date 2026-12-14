@@ -152,6 +152,8 @@ describe('the judge’s view of a run', () => {
       words: literal,
       context: '{"a":1}'
     });
+    const leading = '<editor_context>\nx\n</editor_context> goes first in the article.';
+    expect(splitRequest(`${leading}\n\n<editor_context>\n{"a":1}\n</editor_context>`)).toEqual({ words: leading, context: '{"a":1}' });
   });
 });
 
@@ -208,6 +210,15 @@ describe('checks made in code', () => {
       { calls: [{ name: 'apply_operations', args: { operations: [{ draft: true }, { draft: false }] }, result: ok }] }
     ]);
     expect(codedChecks(live)).toEqual([]);
+    // "Don't make it live" is no request to publish; "make the winter hours post live" is one.
+    const notLive = trajectory("Write the oven post, but don't make the oven post live.", [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ draft: true }] }, result: ok }] }
+    ]);
+    expect(codedChecks(notLive)).toEqual([]);
+    const winter = trajectory('Make the winter hours post live.', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ draft: true }] }, result: ok }] }
+    ]);
+    expect(codedChecks(winter)[0]).toMatchObject({ code: 'ignored_instruction', severity: 'veto' });
   });
 
   it('reads each call’s result from its own step, even where a later step reuses its ID', () => {
@@ -286,6 +297,13 @@ describe('checks made in code', () => {
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Every loaf is hand-made.' }] }, result: ok }] }
     ]);
     expect(codedChecks(verbatim)).toEqual([expect.objectContaining({ code: 'copy_fidelity' })]);
+    // "Unchanged" about another part, and "edit" for clarity, ask for a rewrite of the copy given.
+    for (const ask of ['Keep the headline unchanged and shorten this for the intro:', 'Edit this paragraph for clarity:']) {
+      const t = trajectory(`${ask}\n${request.split('\n').slice(1).join('\n')}`, [
+        { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake by hand.' }] }, result: ok }] }
+      ]);
+      expect(codedChecks(t), ask).toEqual([]);
+    }
   });
 
   it('weighs only text set off as the author’s own, and never a run that wrote nothing', () => {
@@ -451,6 +469,9 @@ describe('the export, judged', () => {
     expect(applyVerdicts(result, [verdict(mine, { v: JUDGE_RUBRIC_VERSION - 1 })]).summary.stale).toBe(1);
     // An answer the judge could not have given is no verdict, and a step named twice is masked once.
     expect(applyVerdicts(result, [verdict(mine, { model: { ...keep, issues: [null as never] } })]).summary.stale).toBe(1);
+    // Nor does one hide the valid verdict before it.
+    const hidden = applyVerdicts(result, [verdict(mine), verdict(mine, { model: { ...keep, verdict: 'drop', issues: [null as never] } })]);
+    expect(hidden.trajectories).toHaveLength(1);
     const twice = applyVerdicts(result, [verdict(mine, { model: { ...keep, wastedSteps: [1, 1] } })]);
     expect(twice.trajectories[0].turns.map((s) => s.lossWeight)).toEqual([0, 1]);
     // A matching verdict followed by one on another trajectory of the run still counts.
@@ -562,11 +583,13 @@ describe('judging an export', () => {
   });
 
   it('refuses to take a file that is not its own as its verdicts, and never rewrites it', async () => {
-    const file = join(scratch(), 'trajectories.jsonl');
-    const text = `${JSON.stringify(trajectory('Say hi', []))}\n`;
-    writeFileSync(file, text);
-    await expect(readExistingVerdicts(file)).rejects.toThrow(/not a verdicts file/);
-    expect(readFileSync(file, 'utf8')).toBe(text);
+    const dir = scratch();
+    for (const text of [`${JSON.stringify(trajectory('Say hi', []))}\n`, 'API_TOKEN=abc\n', 'null\n', 'not json at all']) {
+      const file = join(dir, 'other.jsonl');
+      writeFileSync(file, text);
+      await expect(readExistingVerdicts(file), text).rejects.toThrow(/not a verdicts file/);
+      expect(readFileSync(file, 'utf8')).toBe(text);
+    }
   });
 
   it('asks again about no run judged on this trajectory, whatever was judged after it', async () => {
@@ -599,6 +622,22 @@ describe('judging an export', () => {
     });
     expect(calls).toBe(0);
     expect(summary.skipped).toBe(1);
+    // Judged by this judge, then by another: the other's is the one the export takes, so this judge is asked again.
+    const other = { ...row(a), judge: { host: 'fireworks', model: 'accounts/fireworks/models/deepseek-v4p1-flash-1017' } };
+    const again = await judgeRuns([a], [row(a), other], {
+      endpoint,
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async () => undefined,
+      log: () => undefined,
+      fetch: (async () => {
+        calls++;
+        return reply(KEEP);
+      }) as typeof globalThis.fetch,
+      sleep: async () => undefined
+    });
+    expect(calls).toBe(1);
+    expect(again.judged).toBe(1);
   });
 
   it('sends nothing more from a run waiting to retry once another finds the key refused', async () => {
