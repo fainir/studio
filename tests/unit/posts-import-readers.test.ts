@@ -412,6 +412,22 @@ describe('the HTML reader', () => {
     expect(report.shortcodes).toEqual(['gallery']);
   });
 
+  it('removes and names a plugin shortcode known by its attributes or closing slash, keeping bracketed prose (#6128)', () => {
+    const report = emptyReport();
+    const html = [
+      '<h2>Shelf prices</h2>',
+      '<!-- wp:tablepress/table {"id":"1"} -->\n[table id=1 /]\n<!-- /wp:tablepress/table -->',
+      '[listing post_type="property" status="current" limit="8"]',
+      '[listing_search]',
+      '[sic] stays, as do [1], [citation needed], [a = b] and [x]'
+    ].join('\n\n');
+    expect(htmlToRichText(html, opts({ autop: true, shortcodes: true }), report)).toEqual([
+      { type: 'h2', spans: [{ text: 'Shelf prices' }] },
+      { type: 'p', spans: [{ text: '[sic] stays, as do [1], [citation needed], [a = b] and [x]' }] }
+    ]);
+    expect(report.shortcodes).toEqual(['table', 'listing', 'listing_search']);
+  });
+
   it('keeps tables, code, blocks of code, rules and lists inside lists (#1880)', () => {
     const report = emptyReport();
     const html =

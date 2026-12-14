@@ -253,9 +253,20 @@ export const LONE_SHORTCODES = new Set([
 ]);
 
 /**
+ * Whether a bracketed tag is a shortcode (#6128): its name closes somewhere in the text (`closing`), is one of the
+ * usual lone ones or a plugin's (with _ or -), or its form says so: attributes written as WordPress reads them
+ * (`[table id=1]`, `[listing post_type="property"]`) or a closing slash (`[table /]`). A word in square brackets with
+ * neither (`[sic]`, `[citation needed]`) is prose.
+ */
+export function isShortcode(name: string, attrs: string, closing: ReadonlySet<string>): boolean {
+  const n = name.toLowerCase();
+  return closing.has(n) || LONE_SHORTCODES.has(n) || /[_-]/.test(n) || /^\s+[a-z_][a-z0-9_-]*\s*=|(?:^|\s)\/\s*$/i.test(attrs);
+}
+
+/**
  * WordPress shortcodes: [caption] around a picture becomes a figure with its caption, [embed] becomes its address, and
  * every other shortcode is removed (the text it wraps stays) and named in the report. A word in square brackets that
- * is no shortcode ("[sic]") stays as written.
+ * is no shortcode ("[sic]") stays as written (see isShortcode).
  */
 export function readShortcodes(
   html: string,
@@ -264,9 +275,8 @@ export function readShortcodes(
   budget = { left: MAX_POST_GALLERY_PICTURES }
 ): string {
   if (!html.includes('[')) return html;
-  // Names that close somewhere are shortcodes, as are the usual lone ones and plugin names (with _ or -).
+  // Names that close somewhere are shortcodes (see isShortcode).
   const closing = new Set([...html.matchAll(/\[\/([a-z][a-z0-9_-]{0,40})\]/gi)].map((m) => m[1].toLowerCase()));
-  const isShortcode = (n: string) => closing.has(n) || LONE_SHORTCODES.has(n) || /[_-]/.test(n);
   const note = (n: string) => {
     if (!report.shortcodes.includes(n) && report.shortcodes.length < 20) report.shortcodes.push(n);
   };
@@ -308,7 +318,7 @@ export function readShortcodes(
           return `<p>${files.map((f) => `<a href="${escapeAttr(f)}">${escapeHtml(fileLabel(f))}</a>`).join(' ')}</p>`;
         }
       }
-      if (!isShortcode(n)) return whole;
+      if (!isShortcode(n, slash ? '' : attrs, closing)) return whole;
       note(n);
       return '';
     }

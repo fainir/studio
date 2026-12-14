@@ -216,6 +216,47 @@ describe('the WordPress site model (#3696)', () => {
     expect(await notes('backup')).toEqual(['Its featured picture was left out: the backup’s database does not hold it.']);
   });
 
+  it('names a plugin’s shortcode left out of a page in its notes and its migration record, never its brackets (#6128)', async () => {
+    const dir = wordpressFolder();
+    const site = riverside();
+    const home = site.url;
+    site.items = [
+      item({
+        id: '20',
+        type: 'page',
+        status: 'publish',
+        title: 'Kilns',
+        link: `${home}/kilns/`,
+        content: [
+          '<!-- wp:heading -->',
+          '<h2>Shelf prices</h2>',
+          '<!-- /wp:heading -->',
+          '',
+          '<!-- wp:tablepress/table {"id":"1"} -->',
+          '[table id=1 /]',
+          '<!-- /wp:tablepress/table -->'
+        ].join('\n')
+      }),
+      item({
+        id: '21',
+        type: 'page',
+        status: 'publish',
+        title: 'Listings',
+        link: `${home}/listings/`,
+        content: 'Homes for sale [sic].\n\n[listing_search]\n\n[listing post_type="property" status="current" limit="8"]'
+      })
+    ];
+    const source = await wordpressSource(site, { label: 'export.xml', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, readFrom: 'export' });
+    const [kilns, listings] = source.pages!;
+    expect(JSON.stringify(kilns.body)).not.toContain('[table');
+    expect(JSON.stringify(listings.body)).not.toContain('[listing');
+    expect(JSON.stringify(listings.body)).toContain('Homes for sale [sic].');
+    expect(kilns.notes).toContain('Removed the shortcode [table].');
+    expect(listings.notes).toContain('Removed the shortcodes [listing_search], [listing].');
+    expect(kilns.migration?.shortcodes).toEqual(['table']);
+    expect(listings.migration?.shortcodes).toEqual(['listing_search', 'listing']);
+  });
+
   it('leaves the site as it was to be converted again, unless it is to be consumed', async () => {
     const dir = wordpressFolder();
     const at = { label: 'export.xml', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, readFrom: 'export' as const };
