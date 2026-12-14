@@ -439,6 +439,19 @@ export function healthNotes({
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/**
+ * The forms visitors can't send, by kind when there are one or two kinds ("3 signup and 3 contact forms", "a signup
+ * form"), else counted ("7 forms").
+ */
+function formsSaid(forms: number, kinds: PublishChecks['formKinds']): string {
+  if (!kinds?.length || kinds.length > 2 || kinds.reduce((n, k) => n + k.count, 0) !== forms) return count(forms, 'form');
+  if (kinds.length === 1) return kinds[0].count === 1 ? `a ${kinds[0].subject}` : count(kinds[0].count, kinds[0].subject);
+  // Two kinds of form share the noun: "3 signup and 3 contact forms".
+  const bare = kinds.map((k) => k.subject.match(/^(.+) form$/)?.[1]);
+  if (bare.every(Boolean)) return `${kinds[0].count} ${bare[0]} and ${kinds[1].count} ${bare[1]} form${kinds[1].count === 1 ? '' : 's'}`;
+  return joinAnd(kinds.map((k) => (k.count === 1 ? `a ${k.subject}` : count(k.count, k.subject))));
+}
+
 /** A search and AI audit that failed, said as Project health says it. */
 export const SEO_UNCHECKED = 'Search and AI readiness couldn’t be checked.';
 
@@ -722,6 +735,8 @@ export function editableExtrasText(state: ProjectState, assetUsage: Readonly<Rec
 export interface PublishChecks {
   /** Forms on the website visitors cannot send. */
   forms: number;
+  /** The same forms by kind ("signup form"), when the summary may name them (#5946). */
+  formKinds?: Array<{ subject: string; count: number }>;
   /** The starter's sample contact details still on the website, not kept on purpose. */
   sampleContacts: number;
   /** A Site search visitors can't use. */
@@ -769,7 +784,10 @@ export interface PublishChecks {
 export function publishChecksText(c: PublishChecks): {
   kinds: number;
   lead: string;
+  /** The lead's sentences, one for each kind of thing visitors would meet, for a reader that sets each on its line. */
+  leads: string[];
   sample: string;
+  optional: string;
   also: string[];
   unchecked: string;
   text: string;
@@ -777,8 +795,10 @@ export function publishChecksText(c: PublishChecks): {
 } {
   const due = [c.problems ? count(c.problems, 'problem') : '', c.warnings ? count(c.warnings, 'warning') : ''].filter(Boolean);
   const reach = [
-    c.forms ? `${count(c.forms, 'form')} visitors can’t send yet` : '',
-    c.sampleContacts ? `visitors using ${count(c.sampleContacts, 'starter contact detail')} won’t reach you` : '',
+    c.forms ? `visitors can’t send ${formsSaid(c.forms, c.formKinds)}` : '',
+    c.sampleContacts
+      ? `${c.sampleContacts === 1 ? '1 sample contact detail reaches' : `${c.sampleContacts} sample contact details reach`} no one`
+      : '',
     c.search ? 'site search doesn’t work yet' : '',
     c.shop ? 'the shop has no store connected' : '',
     c.localUrls
@@ -790,36 +810,50 @@ export function publishChecksText(c: PublishChecks): {
     c.paymentLinks ? `${c.paymentLinks === 1 ? '1 payment link has' : `${c.paymentLinks} payment links have`} no real checkout yet` : '',
     c.protectedPages ? `${count(c.protectedPages, 'note')} about password protected pages` : ''
   ].filter(Boolean);
+  // In the order the fold lists them under Optional (#5946).
   const rest = [
-    c.sourceSyncs ? count(c.sourceSyncs, 'failed source sync') : '',
+    c.publicUrl ? 'no Public URL' : '',
     c.notices ? count(c.notices, 'expired header notice') : '',
-    c.publicUrl ? 'no usable Public URL' : '',
+    c.sourceSyncs ? count(c.sourceSyncs, 'failed source sync') : '',
     c.tasks ? count(c.tasks, 'open task') : '',
     c.openNotes ? count(c.openNotes, 'open pinned note') : '',
-    c.seo ? count(c.seo, 'search suggestion') : '',
+    c.seo ? `${c.seo} search and sharing suggestion${c.seo === 1 ? '' : 's'}` : '',
     c.other ? count(c.other, 'note') : ''
   ].filter(Boolean);
-  // The sample content is a sentence of its own, never joined to what keeps visitors from reaching the author: the two
-  // are different kinds of thing to do, and one sentence joining them reads as one list. It leads only when nothing
-  // else visitors would meet does.
-  const sample = c.samples ? `${count(c.samples, 'sample item')} to replace or keep` : '';
+  // The sample content is counted with the rest of what is optional, last, as the fold lists it.
+  const sample = c.samples ? count(c.samples, 'sample item') : '';
   const named = [...due, ...reach];
   const sentence = (t: string) => `${t[0].toUpperCase()}${t.slice(1)}.`;
-  const heads = named.length ? [joinAnd(named)] : sample ? [sample] : rest.slice(0, 1);
-  const also = named.length || sample ? rest : rest.slice(1);
+  // What visitors would meet leads, a sentence for each kind, then the project's own problems and warnings, said as
+  // where they are listed (#5946): the dialog lists the first itself, and Project health the second.
+  const heads = [...reach, ...(due.length ? [`${joinAnd(due)} in Project health`] : [])];
+  const also = rest;
+  // What is optional, in the order the fold lists it, every kind counted while the line stays short.
+  const optionals = [...also, sample].filter(Boolean);
+  const optionalList =
+    optionals.length > 4 ? `${optionals.slice(0, 3).join(', ')} and ${optionals.length - 3} more kinds of check` : joinAnd(optionals);
   // A search and AI audit that failed leads only when nothing else does: the line then says so rather than giving the
   // all-clear. Behind anything else it is still said, as `unchecked`, a sentence of its own after the lead: it was not a
   // choice, so it is never folded into the optional count.
-  const lead = heads.length ? heads.map(sentence).join(' ') : c.seoUnchecked ? SEO_UNCHECKED : '';
-  const unchecked = heads.length && c.seoUnchecked ? SEO_UNCHECKED : '';
-  const quiet = named.length && sample ? sentence(sample) : '';
+  const lead = heads.length
+    ? heads.map(sentence).join(' ')
+    : optionals.length
+      ? `Only optional checks remain: ${optionalList}.`
+      : c.seoUnchecked
+        ? SEO_UNCHECKED
+        : '';
+  const unchecked = (heads.length || optionals.length) && c.seoUnchecked ? SEO_UNCHECKED : '';
+  const quiet = heads.length && sample ? sentence(sample) : '';
+  const optional = heads.length && optionals.length ? `Optional: ${optionalList}.` : '';
   return {
     kinds: named.length + (sample ? 1 : 0) + rest.length + (c.seoUnchecked ? 1 : 0),
     lead,
+    leads: heads.length ? heads.map(sentence) : lead ? [lead] : [],
     sample: quiet,
+    optional,
     also,
     unchecked,
-    text: [lead, unchecked, quiet, also.length ? `Also ${joinAnd(also)}.` : ''].filter(Boolean).join(' '),
+    text: [lead, unchecked, optional].filter(Boolean).join(' '),
     advisory: due.length + reach.length > 0
   };
 }
