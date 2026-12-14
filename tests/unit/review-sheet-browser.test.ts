@@ -100,7 +100,7 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
       page.on('pageerror', (e) => problems.push(e.message));
       const res = await page.goto(pathToFileURL(file).href);
       expect(res?.ok()).toBe(true);
-      expect(await page.title()).toBe(`Bookshop – review ${manifest.editionId}`);
+      expect(await page.title()).toBe(`Review of Bookshop (${manifest.editionId})`);
       const text = await page.locator('body').innerText();
       for (const words of [
         manifest.editionId,
@@ -108,8 +108,8 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
         'About us',
         'Desktop',
         'Phone',
-        '1440 px',
-        '390 px',
+        '1440\u00a0px wide',
+        '390\u00a0px wide',
         REVIEW_SHEET_NOTE,
         'Not pictured. A font did not load.'
       ])
@@ -134,18 +134,18 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
       // Each page's words as real text a reader can select, search and hear (#1863): its heading a heading, its
       // directions a paragraph, in a region named for the page.
       const home = page.getByRole('region', { name: 'Text of Home' });
-      await expect.poll(() => home.getByRole('heading', { level: 3, name: 'Follow the covered route' }).count()).toBe(1);
+      await expect.poll(() => home.getByRole('heading', { level: 4, name: 'Follow the covered route' }).count()).toBe(1);
       expect(await home.locator('p', { hasText: 'Enter by the north gate and keep left under the canopy.' }).count()).toBe(1);
       expect(text).toContain('Follow the covered route');
       expect(text).toContain('Words of /about/ 1440');
       const tree = await page.locator('main').ariaSnapshot();
-      expect(tree).toContain('heading "Follow the covered route" [level=3]');
+      expect(tree).toContain('heading "Follow the covered route" [level=4]');
       expect(tree).toContain('Enter by the north gate and keep left under the canopy.');
       expect(await home.getByRole('list').getByRole('listitem').allInnerTexts()).toEqual(['Through the gate']);
       // Text a reader can select, as any page's.
       expect(await home.evaluate('(el) => getComputedStyle(el).userSelect')).not.toBe('none');
       // The list of pages leads to each one on the sheet itself.
-      await page.getByRole('link', { name: 'About us' }).click();
+      await page.getByRole('navigation', { name: 'Pages in this review' }).getByRole('link', { name: 'About us' }).click();
       expect(page.url()).toBe(`${pathToFileURL(file).href}#page-2`);
       // Nothing was asked for but the file itself.
       expect(requests).toEqual([pathToFileURL(file).href]);
