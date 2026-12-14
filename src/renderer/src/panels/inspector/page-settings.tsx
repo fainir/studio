@@ -216,7 +216,7 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
   useEffect(() => {
     if (!compare?.arriving || page?.id !== compare.source) return;
     back.current?.focus({ preventScroll: true });
-    setState({ translationCompare: { from: compare.from, source: compare.source } });
+    setState({ translationCompare: { from: compare.from, source: compare.source, list: compare.list } });
   }, [compare, page?.id]);
   const compareId = useId();
   if (!page) return null;
@@ -261,7 +261,10 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
                   data-back-to-review={comparing.id}
                   onClick={() => {
                     setState({ translationCompare: null });
-                    openEditorDestination({ kind: 'pageSeo', pageId: comparing.id, field: 'translationReview' });
+                    openEditorDestination({ kind: 'pageSeo', pageId: comparing.id, field: 'translationReview' }, undefined, {
+                      version: page.id,
+                      list: compare!.list
+                    });
                   }}
                 >
                   <ArrowLeft aria-hidden="true" /> Back to review

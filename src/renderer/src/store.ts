@@ -755,9 +755,10 @@ export interface State {
   /**
    * A version of a page opened from another's Translation review to compare (#5927): `from` is the page under review,
    * `source` the version opened. While the source is open, Page settings offers the way back to the review; choosing
-   * any other page ends it. `arriving` until Page settings has handed the way back focus, once.
+   * any other page ends it. `arriving` until Page settings has handed the way back focus, once. `list` is where its row
+   * was, on the page under review, for focus to return to (#6091).
    */
-  translationCompare: { from: string; source: string; arriving?: true } | null;
+  translationCompare: { from: string; source: string; list: ComparisonList; arriving?: true } | null;
   /** Bring these index settings into view in Pages, even when a find or a fold hid them. */
   indexReveal: { opening: string; collectionId: string } | null;
   /** The listing just chosen, while its route is getting ready. The old page is still where Edit returns. */
@@ -1877,6 +1878,9 @@ export function setAssetSort(sort: AssetSort) {
     // Not remembered: the order still holds until the editor closes.
   }
 }
+
+/** The list a version's row is in: Translation review's changed or waiting versions, or Language's Versions. */
+export type ComparisonList = 'changed' | 'waiting' | 'versions';
 
 /**
  * One request to focus a content field, taken by the Inspector of the component named. `opening` is the
