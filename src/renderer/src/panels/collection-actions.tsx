@@ -41,9 +41,9 @@ export interface CollectionCommands {
 
 /**
  * `collection`'s commands and the dialogs they open (`dialogs`, drawn by whoever uses this). With no collection, only
- * Import is offered, which makes Posts.
+ * Import is offered, which makes Posts. `onImport` hears that Import opened from here.
  */
-export function useCollectionActions(collection: Collection | undefined) {
+export function useCollectionActions(collection: Collection | undefined, onImport?: () => void) {
   const snap = useStore((s) => s.snapshot);
   const state = snap?.state;
   // A live session's guest (#2187): imports, groupings and sources are the host's.
@@ -54,7 +54,7 @@ export function useCollectionActions(collection: Collection | undefined) {
   const syncing = sourceSyncing && sourceSyncing.opening === snap?.workspaceKey ? sourceSyncing.collectionId : null;
   const { group } = useContentScope();
   const [managing, setManaging] = useState(false);
-  const [schema, setSchema] = useState<{ collectionId: string; at?: 'fields' } | null>(null);
+  const [schema, setSchema] = useState<{ collectionId: string; at?: 'fields'; opener: HTMLElement } | null>(null);
   /** Held from the moment Import is asked for until it opens, while the entry being written is saved: it opens once. */
   const importing = useRef(false);
 
@@ -92,7 +92,7 @@ export function useCollectionActions(collection: Collection | undefined) {
     if (importing.current) return;
     importing.current = true;
     try {
-      if (await openSaved()) openImport(target, opening, opener);
+      if ((await openSaved()) && openImport(target, opening, opener)) onImport?.();
     } finally {
       importing.current = false;
     }
@@ -222,7 +222,11 @@ export function useCollectionActions(collection: Collection | undefined) {
   };
 
   /** Collection settings, at its Fields when asked, once the entry being written is saved. */
-  const openSchema = (collectionId: string, at?: 'fields') => void openSaved().then((ok) => ok && setSchema({ collectionId, at }));
+  const openSchema = (collectionId: string, at?: 'fields') => {
+    // What focus goes back to, before saving lets a menu it was chosen in go.
+    const opener = dialogOpener();
+    void openSaved().then((ok) => ok && setSchema({ collectionId, at, opener }));
+  };
   const manageTerms = () => setManaging(true);
 
   const commands = (): CollectionCommands => {
@@ -340,7 +344,9 @@ export function useCollectionActions(collection: Collection | undefined) {
 
   const dialogs = (
     <>
-      {schema && <CollectionSchemaDialog collectionId={schema.collectionId} at={schema.at} onClose={() => setSchema(null)} />}
+      {schema && (
+        <CollectionSchemaDialog collectionId={schema.collectionId} at={schema.at} opener={schema.opener} onClose={() => setSchema(null)} />
+      )}
       {managing && collection && (
         <TermsManager
           collectionId={collection.settings.id}

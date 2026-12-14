@@ -209,7 +209,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const setStatus = setScopeStatus;
   const [schema, setSchema] = useState(false);
   /** The collection's commands, offered here while the Table view has the sidebar, and their menu, away (#6273). */
-  const collectionActions = useCollectionActions(collection);
+  // Import begun from there, as from the empty state's button, leaves focus to be placed if that button went meanwhile.
+  const collectionActions = useCollectionActions(collection, () => (importedFrom.current = true));
   const options = useMenu();
   /** The sidebar shows the working set's scopes beside this list: status and category are chosen there. */
   const scopesHere = useStore(scopesInSidebar);

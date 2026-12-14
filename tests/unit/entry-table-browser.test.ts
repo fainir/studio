@@ -795,7 +795,12 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await grid().count()).toBe(1);
     await so('panels', { modal: null });
     await choose(/^Collection settings…/);
-    await page.getByRole('dialog', { name: /Team/ }).waitFor();
+    const settings = page.getByRole('dialog', { name: /Team/ });
+    await settings.waitFor();
+    // Closed, focus is back on the options it was opened from.
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'detached' });
+    await expect.poll(() => button.evaluate((b) => b === b.ownerDocument.activeElement)).toBe(true);
   });
 
   it('offers a synced collection’s table its export and source, and no import (#6273)', async () => {

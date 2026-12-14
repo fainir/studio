@@ -1475,8 +1475,8 @@ export const INTERACTIONS: Interaction[] = [
       'item:Pages:Manage entries',
       'item:Pages:Index settings',
       'item:Pages:Edit index design',
-      'item:Posts:View collection page',
-      'item:Posts:Edit index'
+      'item:collection-actions:View collection page',
+      'item:collection-actions:Edit index'
     ],
     outcome:
       'The page list, Collections, toolbar, Layers and command menu open the selected index in Edit without creating a layout. View page opens Preview. Back to editing returns to the previous editing context. Content saves an entry before either action, and a protected project still offers the visitor view.',
@@ -6754,6 +6754,7 @@ export const INTERACTIONS: Interaction[] = [
     routes: [
       'panel:Posts › Categories and tags',
       'item:Posts:*…',
+      'item:collection-actions:*…',
       'panel:Posts › writer › Category',
       'panel:Posts › Filter',
       'panel:Posts › options › Sort',
@@ -6864,7 +6865,7 @@ export const INTERACTIONS: Interaction[] = [
     routes: [
       'panel:Posts › Import…',
       'panel:Pages › Pages options',
-      'item:Posts:Import…',
+      'item:collection-actions:Import…',
       'item:Pages:Import…',
       'dialog:Import › Choose a file…',
       'dialog:Import › Choose a folder…',
@@ -6938,7 +6939,11 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Fill a collection of records (team members, products) from a spreadsheet, and take its entries out to one',
     start: 'A collection of records, a .csv or .json file of rows',
-    routes: ['item:Posts:Import…', 'dialog:Import › Choose a file…', 'item:Posts:Export as a spreadsheet (.csv)…'],
+    routes: [
+      'item:collection-actions:Import…',
+      'dialog:Import › Choose a file…',
+      'item:collection-actions:Export as a spreadsheet (.csv)…'
+    ],
     outcome:
       'The review reads the file column by column, groupings, status, dates and author included, and imports it as one change of new entries (drafts, or published as their status or the author chooses), new terms and updates; a synced collection exports its entries but imports nothing; the export holds every entry, drafts too, with its terms and publishing details, and reads back as the same records',
     scenario: 'unit fixtures · none',
@@ -6982,7 +6987,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Change the layout every post uses, once',
     start: 'Business site with published posts',
-    routes: ['panel:Pages › Collections › Posts › Entry layout', 'item:Posts:Edit entry layout'],
+    routes: ['panel:Pages › Collections › Posts › Entry layout', 'item:collection-actions:Edit entry layout'],
     outcome: 'The posts layout opens on the canvas, shows any post, and an edit to it reaches every post',
     scenario: 'Business starter · none',
     proof: [
@@ -7022,7 +7027,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Keep a collection of my own (team members, projects, products) with its own fields',
     start: 'A project open',
-    routes: ['tab:posts', 'item:Posts:<data>', 'item:Posts:Collection settings…', 'item:CollectionSchemaDialog:<data>'],
+    routes: ['tab:posts', 'item:Posts:<data>', 'item:collection-actions:Collection settings…', 'item:CollectionSchemaDialog:<data>'],
     outcome:
       'The engine creates a custom collection beside the blog with readable settings, refuses clashing IDs and addresses, and keeps pages off entry addresses',
     scenario: 'unit fixtures · none',
@@ -7056,12 +7061,12 @@ export const INTERACTIONS: Interaction[] = [
       'An empty collection and an external content source (Contentful, Sanity, Strapi, WordPress REST, Ghost, GraphQL or a REST/JSON API)',
     routes: [
       'panel:Posts › External source',
-      'item:Posts:Connect external source…',
-      'item:Posts:Connect to *…',
-      'item:Posts:Source settings…',
-      'item:Posts:Sync now',
-      'item:Posts:Syncing…',
-      'item:Posts:Detach to local collection',
+      'item:collection-actions:Connect external source…',
+      'item:collection-actions:Connect to *…',
+      'item:collection-actions:Source settings…',
+      'item:collection-actions:Sync now',
+      'item:collection-actions:Syncing…',
+      'item:collection-actions:Detach to local collection',
       'dialog:Connect external source › Test & Fetch Sample'
     ],
     outcome:
@@ -7104,7 +7109,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Edit a Sanity source’s drafts, then publish, discard or unpublish them, without leaving the editor',
     start: 'A collection synced from a Sanity source saved to edit its drafts, with an editing token of its own',
-    routes: ['item:Posts:Sanity drafts…', 'item:Posts:Edit Sanity draft…'],
+    routes: ['item:collection-actions:Sanity drafts…', 'item:Posts:Edit Sanity draft…'],
     outcome:
       'The dialog lists the source’s documents and edits the details traced to each document as its Sanity draft, guarded by revisions, its Portable Text included, written back with every picture, code block, custom block and annotation it does not edit kept; a picture or recording detail uploads a local file to Sanity’s assets (checked for its kind, size and secrets) and a Save replaces the asset, keeping a picture’s description and caption and clearing its crop and hotspot; Publish, Discard and Unpublish are confirmed, a document changed in Sanity meanwhile is read again with the author’s edits set aside, History restores an earlier version into the draft, and the collection syncs after Publish and Unpublish',
     scenario: 'unit fixtures · a stand-in Sanity API · a scripted sync worker',
@@ -7188,7 +7193,11 @@ export const INTERACTIONS: Interaction[] = [
     area: 'posts',
     intent: 'Give a writer a link to draft posts or pages, and copy, reissue, trust or revoke it (#4344)',
     start: 'Business site with a Stories collection, its contributor links turned on',
-    routes: ['item:Posts:Contributor links…', 'dialog:Share › Contributors › Contributor links…', 'dialog:Contributor links › New link'],
+    routes: [
+      'item:collection-actions:Contributor links…',
+      'dialog:Share › Contributors › Contributor links…',
+      'dialog:Contributor links › New link'
+    ],
     outcome:
       'A link is made from what the owner chose and copied by the main process; each link shows whether the relay has it and whether a browser opened it, offers only the controls it allows, and takes Auto-accept and Auto-deploy only as its role and the project’s host allow',
     scenario: 'unit fixtures · none',
