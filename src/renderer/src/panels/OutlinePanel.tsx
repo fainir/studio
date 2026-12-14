@@ -3,7 +3,7 @@ import { CircleCheck, FileText, Info, PanelBottom, PanelTop, Plus, TriangleAlert
 import { sameRef, type ElementRef, type ProjectState } from '@shared/types';
 import { SIZES, sizesText, type Size } from '@shared/layers';
 import type { OutlineHeading } from '@generator/checks';
-import { applyOps, getState, setState, useStore } from '../store';
+import { applyOps, getState, previewSize, setState, useStore } from '../store';
 import { openInsertSearch } from '../lib/insert-focus';
 import {
   headingLevelOps,
@@ -13,6 +13,7 @@ import {
   levelField,
   pageOutline,
   selectionPlace,
+  warningPreset,
   type OutlineOwner,
   type OutlinePlace,
   type OutlineRow
@@ -213,8 +214,20 @@ export function OutlinePanel({
   const held = !!snap.readOnly || !!snap.aiBusy;
   const revision = snap.revision;
 
+  /**
+   * Show a flagged heading where its warning holds (#6079): a canvas at a size where it is hidden, or where it is no
+   * second title, moves to the nearest size's preset first, so the selection that follows is revealed there. Only the
+   * preview's width changes: no visibility rule and nothing in the project's history.
+   */
+  const showWarning = (r: OutlineRow) => {
+    const preset = warningPreset(r, getState().viewport);
+    if (preset) previewSize(preset, { revealSelection: false });
+  };
   // Several headings can select one element (subheadings in one text): the row chosen here is the one marked current.
-  const select = (r: OutlineRow) => {
+  // Chosen on purpose (a click, Go to warning), a flagged heading is shown where its warning holds; moving through the
+  // rows by key leaves the width alone.
+  const select = (r: OutlineRow, reveal = false) => {
+    if (reveal) showWarning(r);
     const target = headingTarget(state, r.heading);
     setPicked({ key: r.key, selection: target });
     // Scrolled to on the page as Layers shows a layer, also when it is selected already and has scrolled away. Its
@@ -229,6 +242,7 @@ export function OutlinePanel({
   const editLevel = (r: OutlineRow) => {
     const field = levelField(state, r.heading);
     if (!field) return;
+    showWarning(r);
     // The placement whose field it is: the Inspector opens a field only on the placement selected.
     const target: ElementRef = { owner: field.owner, instancePath: [], nodeId: field.nodeId };
     setPicked({ key: r.key, selection: target });
@@ -266,7 +280,7 @@ export function OutlinePanel({
   const goToFirst = () => {
     const first = flaggedRows[0];
     if (!first) return;
-    select(first);
+    select(first, true);
     requestAnimationFrame(() => {
       const row = document.querySelector<HTMLElement>(rowSelector(first.key));
       row?.focus();
@@ -510,7 +524,7 @@ export function OutlinePanel({
                       aria-label={`Heading ${h.level}, ${words}${flag ? `. ${flag}` : mainNote ? `. ${mainNote}` : ''}${h.repeated && !r.extraTitle ? '. Shown more than once' : ''}${shellName ? `. ${shellName}` : ''}${here ? `. ${here.name}` : ''}`}
                       aria-describedby={hintId}
                       onFocus={() => setFocused(r.key)}
-                      onClick={() => select(r)}
+                      onClick={() => select(r, true)}
                     >
                       <span className="outline-level" aria-hidden="true">
                         H{h.level}

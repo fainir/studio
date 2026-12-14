@@ -16,7 +16,7 @@ import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
 import { headingOutline, pageHeadings } from '@generator/checks';
 import { generateProject } from '@generator/index';
-import { headingLevelOps, headingTarget, levelField, pageOutline } from '@shared/outline';
+import { headingLevelOps, headingTarget, levelField, pageOutline, warningPreset } from '@shared/outline';
 import { removeRendered, serverHtml } from './generated-site';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 import { diagnosticHandoff } from '@shared/seoHandoff';
@@ -1109,6 +1109,76 @@ describe('headings as the generated site renders them', () => {
     const [all] = headingWarnings(s);
     expect(all.message).toContain('more than one Heading 1 shows at every size');
     expect(all.message).toContain('make the others Heading 2 where that leaves every size a title');
+  });
+
+  it('goes to a flagged heading at a preview size where its warning holds, keeping a width that shows it (#6079)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // The issue's heroes: one hidden on phones, its copy shown on phones and tablets only, so it is a second title on
+    // tablets alone; and a heading below them that skips a level, shown on desktops and up.
+    withHeadings(s, home, [
+      { id: 'n_a', tag: 'h1', text: 'First hero', styles: { phone: { hidden: true } } },
+      {
+        id: 'n_b',
+        tag: 'h1',
+        text: 'Second hero',
+        styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } }
+      },
+      { id: 'n_c', tag: 'h3', text: 'Then, at full size', styles: { base: { hidden: true }, desktop: { hidden: false } } }
+    ]);
+    const rows = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    const [first, second, deep] = rows;
+    expect(second).toMatchObject({ extraTitle: true, extraAt: ['tablet'] });
+    expect(deep.skip).toBeTruthy();
+    // At Desktop the second hero is hidden, and on phones it is the only title: Tablet is where the conflict shows.
+    expect(warningPreset(second, 1280)).toBe('tablet');
+    expect(warningPreset(second, 390)).toBe('tablet');
+    expect(warningPreset(second, 1920)).toBe('tablet');
+    // A width already showing it stays, a preset's or not.
+    expect(warningPreset(second, 834)).toBeNull();
+    expect(warningPreset(second, 900)).toBeNull();
+    // A skipped level holds wherever its heading shows: the nearest of those sizes, or none at a width that shows it.
+    expect(warningPreset(deep, 834)).toBe('desktop');
+    expect(warningPreset(deep, 390)).toBe('desktop');
+    expect(warningPreset(deep, 1600)).toBeNull();
+    // A second title on desktops only, from a Wide preview (1920 is a Wide screen): Desktop's preset, the nearest.
+    expect(warningPreset({ ...second, extraAt: ['desktop'] }, 1920)).toBe('desktop');
+    // Of several sizes, the nearest to the width shown.
+    expect(warningPreset({ ...second, extraAt: ['phone', 'desktop'] }, 900)).toBe('desktop');
+    expect(warningPreset({ ...second, extraAt: ['phone', 'desktop'] }, 700)).toBeNull();
+    // A heading that is not flagged never moves the preview.
+    expect(first.extraTitle || first.skip).toBeFalsy();
+    expect(warningPreset(first, 390)).toBeNull();
+
+    // A skip read from the list may not show at every size its heading does: a Heading 3 on phones and desktops follows
+    // a desktop Heading 1 in the list, but on phones the heading before it is a Heading 2, so it skips on desktops only.
+    withHeadings(s, home, [
+      {
+        id: 'n_a',
+        tag: 'h1',
+        text: 'Phone title',
+        styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } }
+      },
+      { id: 'n_b', tag: 'h2', text: 'Phone section', styles: { base: { hidden: true }, phone: { hidden: false } } },
+      { id: 'n_c', tag: 'h1', text: 'Desktop title', styles: { base: { hidden: true }, desktop: { hidden: false } } },
+      { id: 'n_d', tag: 'h3', text: 'Both', styles: { tablet: { hidden: true }, desktop: { hidden: false } } }
+    ]);
+    const [, , , both] = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(both.skip).toEqual({ after: 1, suggest: 2, at: ['desktop', 'wide'] });
+    expect(warningPreset(both, 800)).toBe('desktop');
+    expect(warningPreset(both, 390)).toBe('desktop');
+    expect(warningPreset(both, 1280)).toBeNull();
+    // A phone Heading 3 straight after the desktop title skips nowhere it shows (on phones the Heading 2 comes before
+    // it): it is still shown where it is, rather than left hidden.
+    withHeadings(s, home, [
+      { id: 'n_a', tag: 'h1', text: 'Phone title', styles: { base: { hidden: true }, phone: { hidden: false } } },
+      { id: 'n_b', tag: 'h2', text: 'Phone section', styles: { base: { hidden: true }, phone: { hidden: false } } },
+      { id: 'n_c', tag: 'h1', text: 'Desktop title', styles: { phone: { hidden: true } } },
+      { id: 'n_e', tag: 'h3', text: 'Phone only', styles: { base: { hidden: true }, phone: { hidden: false } } }
+    ]);
+    const phoneOnly = pageOutline(s, home).rows.find((r) => r.heading.nodeId === 'n_e')!;
+    expect(phoneOnly.skip).toEqual({ after: 1, suggest: 2 });
+    expect(warningPreset(phoneOnly, 1280)).toBe('phone');
   });
 
   it('weighs a level several headings share, and a level only a design changes, against every size (#5711)', () => {
