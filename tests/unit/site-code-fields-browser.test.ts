@@ -168,6 +168,19 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await patches()).toEqual([{ integrations: { ahrefs: { dataKey: '1Dzcrz0P33jiAmdWB+YnVg' } } }]);
   });
 
+  it('adds Betterloop only after entering a public project write key', async () => {
+    await mount('integrations', site({ privacyConsent: true }));
+    await page.getByRole('button', { name: 'Add Betterloop' }).click();
+    const key = page.getByRole('textbox', { name: 'Write key', exact: true });
+    await key.fill('blk_private_api_key');
+    await page.keyboard.press('Enter');
+    expect(await page.getByRole('alert').textContent()).toMatch(/write key starts with bl_/);
+    expect(await patches()).toEqual([]);
+    await key.fill('  bl_0123456789abcdefghijklmn  ');
+    await page.keyboard.press('Enter');
+    expect(await patches()).toEqual([{ integrations: { betterloop: { writeKey: 'bl_0123456789abcdefghijklmn' } } }]);
+  });
+
   it('changes an added integration’s ID as it is left, and removes it with Remove', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
     // Its summary says it is set up, with what, and whether it sets cookies; where the code goes is said once, over the list.
@@ -647,6 +660,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'GoatCounter',
     'Ahrefs Web Analytics',
     'DataFast',
+    'Betterloop',
     'Microsoft Clarity',
     'PostHog',
     'Google Analytics',
@@ -654,7 +668,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'Pinterest Tag',
     'TikTok Pixel'
   ];
-  const COOKIELESS = ALL.slice(0, 11);
+  const COOKIELESS = ALL.slice(0, 12);
 
   it('says which purpose each service waits for once an advertising one is added, and how to ask where it loads at once (#5774)', async () => {
     const integrations = { googleAnalytics: { measurementId: 'G-AB12CD34EF' }, googleAds: { conversionId: 'AW-123456789' } };
@@ -708,7 +722,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       'Pinterest Tag',
       'TikTok Pixel'
     ]);
-    expect(await regions()).toEqual(['Added 2', 'Available to add 15']);
+    expect(await regions()).toEqual(['Added 2', 'Available to add 16']);
     expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
@@ -719,6 +733,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       expect(await listed(), query).toEqual(names);
     };
     await finds('GA', ['Google Analytics']);
+    await finds('Betterloop', ['Betterloop']);
     await finds('google', ['Google Analytics', 'Google Ads']);
     await finds('adwords', ['Google Ads']);
     await finds('self-hosted', ['Plausible Analytics', 'Umami', 'Matomo', 'Rybbit', 'GoatCounter']);
@@ -731,7 +746,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await listed()).toEqual(['Google Analytics', 'Google Ads', 'Pinterest Tag', 'TikTok Pixel']);
     expect(await headings()).toEqual(['Advertising and Google']);
     // Nothing added, so only what is on offer is counted: what matches of all there is.
-    expect(await regions()).toEqual(['Available to add 4 of 17']);
+    expect(await regions()).toEqual(['Available to add 4 of 18']);
     await finds('umami', []);
     expect(await page.getByText('No services match “umami” in this category.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all services' }).click();

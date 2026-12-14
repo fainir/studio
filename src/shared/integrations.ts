@@ -71,6 +71,9 @@
  *   page changes made without a reload itself, when the path changes: not for a query alone, and it counts one address
  *   once a minute at most when that is also the last one it counted. It also records clicks on links off the site by
  *   itself, apart from its goals (as exit clicks), so a counted link's goal is sent for those too.
+ * - Betterloop: its browser script with the project's public write key (data-key), as
+ *   https://betterloopai.com/docs/install#sveltekit describes. It tracks pathname changes itself. On withdrawal
+ *   discard its queued events and clear the key from any script that has not finished loading.
  * - Pinterest Tag (#5791): Pinterest's tag (pintrk) with the tag ID, loading https://s.pinimg.com/ct/core.js, as
  *   https://help.pinterest.com/en/business/article/install-the-pinterest-tag describes, without its <noscript> image,
  *   which would report a visit before any consent. It is advertising. It does not follow page changes made without a
@@ -120,6 +123,7 @@ export const INTEGRATION_IDS = [
   'matomo',
   'ahrefs',
   'datafast',
+  'betterloop',
   'pinterestTag',
   'tiktokPixel'
 ] as const;
@@ -606,6 +610,12 @@ function datafastValue(v: unknown, key: 'websiteId' | 'domain'): string {
   const alone = new RegExp(`^data-${attribute}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'<>]+))$`, 'i').exec(t);
   return datafastSnippet(t)?.[key] ?? alone?.slice(1).find(Boolean)?.trim() ?? t;
 }
+/** Betterloop serves the browser SDK and receives events on the same origin. */
+export const BETTERLOOP_SCRIPT = 'https://betterloopai.com/sdk.js';
+const BETTERLOOP_ID = 'so-betterloop-sdk';
+// Betterloop's ingest accepts bl_ and legacy fp_ write keys up to 64 characters.
+const BETTERLOOP_WRITE_KEY = /^(?:bl_|fp_)[A-Za-z0-9_-]{1,61}$/;
+
 /** Where the Pinterest Tag's script is served from: a loader for the tag's own code (/ct/lib/main.<hash>.js) beside it. */
 export const PINTEREST_SCRIPT = 'https://s.pinimg.com/ct/core.js';
 /** Where the Pinterest Tag reports its events, and where its code asks after the visitor's address (a6). */
@@ -1949,6 +1959,38 @@ export const INTEGRATIONS: readonly Integration[] = [
     }),
     // Through the queue until its script has loaded, under a name DataFast takes (datafastGoalName).
     event: () => '(name, url) => window.datafast?.(datafastGoalName(name), { url })'
+  },
+  {
+    id: 'betterloop',
+    name: 'Betterloop',
+    category: 'cookieless',
+    rank: 12,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'site monitoring'],
+    summary: 'Pageviews, counted links, successful forms and site performance.',
+    links: { service: 'https://betterloopai.com/', setting: 'https://betterloopai.com/docs/install#sveltekit' },
+    setup: 'Add the published site’s origin in your Betterloop project’s settings, then check for a pageview in Setup.',
+    fields: [
+      {
+        key: 'writeKey',
+        label: 'Write key',
+        info: 'Copy the public write key from Setup in your Betterloop project.',
+        placeholder: 'bl_…',
+        max: 64,
+        missing: 'Enter the public write key from your Betterloop project’s Setup.',
+        text: trimmed,
+        problem: (v) => (BETTERLOOP_WRITE_KEY.test(v) ? null : 'A Betterloop write key starts with bl_ or the older fp_ prefix.')
+      }
+    ],
+    tags: (s) => `<script defer id="${BETTERLOOP_ID}" src="${BETTERLOOP_SCRIPT}" data-key="${s.writeKey}"></script>`,
+    consent: () => ({
+      denied: `document.getElementById('${BETTERLOOP_ID}')?.removeAttribute('data-key'); window.Betterloop?.shutdown({ discard: true });`
+    }),
+    origins: [new URL(BETTERLOOP_SCRIPT).origin],
+    formEvent: () => ({
+      ready: 'window.Betterloop?.track',
+      send: `() => window.Betterloop.track(${JSON.stringify(FORM_EVENT_NAME)})`
+    }),
+    event: () => '(name) => window.Betterloop?.track?.(name)'
   },
   {
     id: 'pinterestTag',

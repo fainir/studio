@@ -19,7 +19,7 @@
 // - a link to the same page with another query (`/about/?q=oak` from `/about/`): a new entry in the tab's history,
 //   showing what the query asks for (search results, a filtered list), so it counts, except for Plausible, whose pages
 //   are their paths alone: its script counts a change of path, and nothing it can be told makes it count a query;
-//   and for DataFast, whose script also counts a change of path alone;
+//   and for DataFast and Betterloop, whose scripts also count a change of path alone;
 // - never a jump to a place on the same page (an in-page anchor, the skip link), nor Back from one, nor an address
 //   changed in place with no new history entry (a collection's list putting the filter, order or page a visitor chose
 //   in its address, through SvelteKit's replaceState): the page stays the one the visitor opened, and Back leaves it.
@@ -62,6 +62,7 @@ import { generateProject, packFileCopies } from '@generator/index';
 import { staticPageJs, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import {
   AHREFS_SCRIPT,
+  BETTERLOOP_SCRIPT,
   DATAFAST_SCRIPT,
   CLOUDFLARE_BEACON,
   FATHOM_SCRIPT,
@@ -101,6 +102,7 @@ const SOURCES = {
   cloudflare: CLOUDFLARE_BEACON,
   ahrefs: AHREFS_SCRIPT,
   datafast: DATAFAST_SCRIPT,
+  betterloop: BETTERLOOP_SCRIPT,
   gtag: `${GTAG_SCRIPT}?id=${GA_ID}`,
   'gtag-history': `${GTAG_SCRIPT}?id=${HISTORY_STREAM}`
 } as const;
@@ -110,7 +112,10 @@ type Source = keyof typeof SOURCES;
  * The services this walk covers: these seven. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
  * not walked yet; each needs its real script served here, a reader for its reports and the answers its script waits for.
  */
-type CoveredId = Extract<IntegrationId, 'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast'>;
+type CoveredId = Extract<
+  IntegrationId,
+  'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast' | 'betterloop'
+>;
 
 /** Each service's settings on the site. */
 const SETTINGS: Record<CoveredId, Record<string, string>> = {
@@ -120,7 +125,8 @@ const SETTINGS: Record<CoveredId, Record<string, string>> = {
   cloudflare: { token: '0123456789abcdef0123456789abcdef' },
   googleAnalytics: { measurementId: GA_ID },
   ahrefs: { dataKey: 'AbCdEf0123456789+GhIjK' },
-  datafast: { websiteId: 'dfid_RiversideStudio', domain: HOST }
+  datafast: { websiteId: 'dfid_RiversideStudio', domain: HOST },
+  betterloop: { writeKey: 'bl_0123456789abcdefghijklmn' }
 };
 /** Every service, or the one `--service=<id>` names. */
 const ONLY = process.argv.find((a) => a.startsWith('--service='))?.slice('--service='.length);
@@ -146,7 +152,10 @@ async function serviceScripts(): Promise<Record<Source, Buffer>> {
     ? JSON.parse(readFileSync(record, 'utf8'))
     : {};
   const out = {} as Record<Source, Buffer>;
-  for (const [name, url] of Object.entries(SOURCES) as Array<[Source, string]>) {
+  const needed = new Set(SERVICES.map((service) => SERVICE[service].source));
+  if (SERVICES.includes('googleAnalytics')) needed.add('gtag');
+  for (const name of needed) {
+    const url = SOURCES[name];
     const file = join(SCRIPTS, `${name}.js`);
     if (REFRESH || !existsSync(file) || kept[name]?.url !== url) {
       const response = await fetch(url, {
@@ -164,6 +173,7 @@ async function serviceScripts(): Promise<Record<Source, Buffer>> {
       throw new Error(`${file} is not the copy fetched from ${url} on ${kept[name].fetched}: run with --refresh to fetch it again.`);
     step(`${name} script from ${url}, fetched ${kept[name].fetched}, sha256 ${sha256.slice(0, 12)}`);
   }
+  if (!SERVICES.includes('googleAnalytics')) return out;
   // The stream's tag answers for the site's ID: every mention of the stream's ID becomes the site's.
   const history = out['gtag-history'].toString('utf8');
   if (!/"function":"__ccd_em_page_view","priority":\d+,"vtp_historyEvents":true/.test(history))
@@ -200,7 +210,7 @@ function site(service: CoveredId, consent: boolean): ProjectState {
 }
 
 /** The services whose events are walked, with the site's form and counted links. */
-const EVENTS = ['ahrefs', 'datafast'] as const;
+const EVENTS = ['ahrefs', 'datafast', 'betterloop'] as const;
 type EventsId = (typeof EVENTS)[number];
 
 /** Where the form on the site with events sends its messages. */
@@ -496,6 +506,25 @@ const SERVICE: Record<CoveredId, Service> = {
     titled: false,
     reloads: false,
     quiet: 2_000
+  },
+  betterloop: {
+    hosts: [new URL(BETTERLOOP_SCRIPT).host],
+    script: SOURCES.betterloop,
+    pageviews: (request, url) => {
+      if (request.method() !== 'POST' || url.pathname !== '/api/ingest') return [];
+      const report = json(request);
+      if (!Array.isArray(report.events)) return [];
+      return report.events
+        .filter((event) => event.t === 'pageview')
+        .map((event) => ({ ...address(new URL(event.path, String(report.url)).href), id: String(report.key) }));
+    },
+    source: 'betterloop',
+    query: false,
+    anchors: false,
+    replaces: false,
+    titled: false,
+    reloads: true,
+    quiet: 5_500
   }
 };
 
@@ -507,7 +536,8 @@ const SITE_ID: Record<CoveredId, string> = {
   cloudflare: SETTINGS.cloudflare.token,
   googleAnalytics: GA_ID,
   ahrefs: SETTINGS.ahrefs.dataKey,
-  datafast: SETTINGS.datafast.websiteId
+  datafast: SETTINGS.datafast.websiteId,
+  betterloop: SETTINGS.betterloop.writeKey
 };
 
 /** What a service records as a tab goes through a walk: every page it counts, in order. */
@@ -574,12 +604,15 @@ async function openSite(
       if (url.href === own.script) return route.fulfill({ contentType: 'text/javascript', body: scripts[source] });
       ledger.pageviews.push(...own.pageviews(request, url));
       if (url.href === `${new URL(AHREFS_SCRIPT).origin}/api/error`) errors.push(`Ahrefs' script failed: ${request.postData()}`);
-      else if (service === 'ahrefs' || service === 'datafast') ledger.reports.push(json(request));
+      else if (service === 'ahrefs' || service === 'datafast' || (service === 'betterloop' && request.method() === 'POST'))
+        ledger.reports.push(json(request));
       return route.fulfill({
         status: url.host.includes('umami') ? 200 : 204,
         contentType: 'application/json',
-        // DataFast reports to another origin with XHR, which reads the answer.
-        headers: { 'access-control-allow-origin': '*' },
+        headers: {
+          'access-control-allow-origin': '*',
+          ...(service === 'betterloop' ? { 'access-control-allow-headers': 'Content-Type' } : {})
+        },
         body: url.host.includes('umami') ? '{}' : ''
       });
     }
@@ -676,7 +709,7 @@ async function follow(tab: Page, route: Route): Promise<Shown> {
   return shown(tab, 'page', TITLES[route]);
 }
 
-/** The pageviews `service` should record for what the tab showed. Cloudflare's beacon keeps no query. */
+/** The pageviews the service should record. Cloudflare and Betterloop keep no query. */
 function expected(service: CoveredId, steps: readonly Shown[]): Pageview[] {
   const own = SERVICE[service];
   return steps
@@ -690,7 +723,7 @@ function expected(service: CoveredId, steps: readonly Shown[]): Pageview[] {
     )
     .map((s) => ({
       host: HOST,
-      at: service === 'cloudflare' ? new URL(s.at, ORIGIN).pathname : s.at,
+      at: service === 'cloudflare' || service === 'betterloop' ? new URL(s.at, ORIGIN).pathname : s.at,
       ...(own.titled ? { title: s.title } : {}),
       id: SITE_ID[service]
     }));
@@ -909,6 +942,106 @@ async function openEvents(browser: Browser, root: string, service: EventsId, scr
       for (const field of await tab.locator(`form[data-keep-draft] ${type}:visible`).all()) await field.fill(value);
   };
   return { ...site, start, form, link, fill, send, answered };
+}
+
+/** Counts the visitor's chosen link and a received form without capturing the form contents. */
+async function betterloopEventsWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>): Promise<void> {
+  const { context, tab, ledger, errors, start, form, link, fill, send, answered } =
+    await openEvents(browser, root, 'betterloop', scripts);
+  const namedEvents = () =>
+    ledger.reports
+      .flatMap((report) => (Array.isArray(report.events) ? report.events : []))
+      .filter((event) => event.t === 'custom' && !String(event.attrs?.name).startsWith('$'))
+      .map((event) => event.attrs);
+  try {
+    ledger.closed = true;
+    start();
+    await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+    await countedLinks(tab);
+    await link('Book a table');
+    assert.deepEqual(ledger.requests, [], 'no analytics requests before consent');
+
+    ledger.closed = false;
+    await tab.locator('[data-so-consent="accept"]').click();
+    await counted(tab, ledger, 1);
+    assert.deepEqual(namedEvents(), [], 'no link from before consent');
+    await link('Book a table');
+    await fill();
+    form.status = 500;
+    await send();
+    await answered(1);
+    await settled(tab, ledger, 1);
+    assert.deepEqual(namedEvents(), [{ name: 'Book' }], 'a rejected form is not counted');
+
+    form.status = 200;
+    await send();
+    await answered(2);
+    await settled(tab, ledger, 1);
+    assert.deepEqual(namedEvents(), [{ name: 'Book' }, { name: 'Form submitted' }], 'one accepted form and one chosen link');
+    assert.ok(!JSON.stringify(ledger.reports).includes('ada@example.com'), 'no recipient data in analytics');
+
+    tab.on('dialog', (dialog) => void dialog.dismiss());
+    await tab.evaluate("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; })");
+    await mark(tab);
+    const before = ledger.requests.length;
+    await tab.locator('[data-so-consent="settings"]').first().click();
+    const reject = tab.locator('[data-so-consent="reject"]:visible');
+    // Buffer a fresh event on the button's pointer-down, before the consent handler sees its click.
+    await reject.evaluate(`(button) => button.addEventListener('pointerdown', () => {
+      window.Betterloop.track('Buffered before withdrawal');
+      window.betterloopBuffered = true;
+    }, { once: true })`);
+    await reject.click();
+    assert.equal(await tab.evaluate('window.betterloopBuffered === true'), true, 'the SDK queued the control immediately before withdrawal');
+    await link('Book a table');
+    await click(tab, '/about/');
+    assert.equal(await marked(tab), true, 'withdrawal stops analytics even when the visitor cancels the reload');
+    await settled(tab, ledger, 1);
+    assert.deepEqual(ledger.requests.slice(before), [], 'nothing is sent after withdrawal');
+    assert.deepEqual(errors, []);
+    step('betterloop: the chosen link and received form each counted once after consent');
+  } finally {
+    await context.close();
+  }
+}
+
+/** An SDK download already in flight must not start collecting when its response arrives after withdrawal. */
+async function betterloopPendingSdkWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>): Promise<void> {
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  const { context, tab, ledger, errors } = await openSite(browser, root, 'betterloop', scripts, undefined, async (route, url) => {
+    if (url.href !== BETTERLOOP_SCRIPT) return false;
+    await held;
+    await route.fulfill({ contentType: 'text/javascript', body: scripts.betterloop });
+    return true;
+  });
+  try {
+    await tab.setViewportSize({ width: 375, height: 812 });
+    await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+    assert.equal(await tab.locator('#so-betterloop-sdk').count(), 0, 'the SDK is not in the live document before consent');
+    tab.on('dialog', (dialog) => void dialog.dismiss());
+    await tab.evaluate("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; })");
+    await mark(tab);
+    await Promise.all([
+      tab.waitForRequest((request) => request.url() === BETTERLOOP_SCRIPT),
+      tab.locator('[data-so-consent="accept"]').click()
+    ]);
+    await tab.locator('[data-so-consent="settings"]').first().click();
+    await tab.locator('[data-so-consent="reject"]:visible').click();
+    assert.equal(await marked(tab), true, 'the SDK was held while the visitor withdrew consent in the same document');
+    assert.equal(await tab.locator('#so-betterloop-sdk').getAttribute('data-key'), null, 'withdrawal clears the pending script’s key');
+
+    release();
+    await tab.waitForFunction("typeof window.Betterloop?.track === 'function'");
+    await click(tab, '/about/');
+    await settled(tab, ledger, 0);
+    assert.deepEqual(ledger.requests, [], 'the delayed SDK starts no analytics after withdrawal');
+    assert.deepEqual(errors, []);
+    step('betterloop: delayed SDK stays silent after withdrawal on a phone-sized page');
+  } finally {
+    release();
+    await context.close();
+  }
 }
 
 /** Two links the author chose to count, as the site's Link writes one: to another site, and to a file of the site's own. */
@@ -1136,6 +1269,14 @@ try {
   if (SERVICES.includes('ahrefs')) {
     await attempt('ahrefs, events', () => ahrefsEventsWalk(browser, sites['ahrefs-events-open'], scripts, false));
     await attempt('ahrefs, events, asking for consent', () => ahrefsEventsWalk(browser, sites['ahrefs-events-consent'], scripts, true));
+  }
+  if (SERVICES.includes('betterloop')) {
+    await attempt('betterloop, events and consent withdrawal', () =>
+      betterloopEventsWalk(browser, sites['betterloop-events-consent'], scripts)
+    );
+    await attempt('betterloop, SDK response after consent withdrawal', () =>
+      betterloopPendingSdkWalk(browser, sites['betterloop-consent'], scripts)
+    );
   }
   if (SERVICES.includes('googleAnalytics'))
     await attempt('googleAnalytics, a stream without the history setting', () =>

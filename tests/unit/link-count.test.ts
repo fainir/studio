@@ -793,7 +793,8 @@ describe('a counted link on the published site', () => {
       'PostHog',
       'Matomo',
       'Ahrefs Web Analytics',
-      'DataFast'
+      'DataFast',
+      'Betterloop'
     ]);
     const fathom = run(none, {
       type: 'site.update',

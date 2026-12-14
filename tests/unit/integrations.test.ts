@@ -24,6 +24,7 @@ import {
 } from '@generator/privacy-consent';
 import {
   addedIntegrations,
+  BETTERLOOP_SCRIPT,
   forgetOwnIntegrations,
   googleTag,
   integration,
@@ -353,10 +354,41 @@ describe('the analytics services', () => {
       'matomo',
       'ahrefs',
       'datafast',
+      'betterloop',
       'pinterestTag',
       'tiktokPixel'
     ]);
     expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
+  });
+
+  it('sets up Betterloop from a public write key and only loads it where site analytics can run', () => {
+    const writeKey = 'bl_0123456789abcdefghijklmn';
+    const tag = `<script defer id="so-betterloop-sdk" src="${BETTERLOOP_SCRIPT}" data-key="${writeKey}"></script>`;
+    const s = run(fresh(), integrations({ betterloop: { writeKey: ` ${writeKey} ` } }));
+    expect(s.site.integrations).toEqual({ betterloop: { writeKey } });
+    expect(integration('betterloop').category).toBe('cookieless');
+    expect(quietRequest(BETTERLOOP_SCRIPT, 'script')).toBe(true);
+    expect(quietRequest('https://betterloopai.com/api/ingest', 'fetch')).toBe(true);
+    expect(integrationHead(s.site)).toContain(tag);
+    expect(generateProject(s, { instrument: true }).get(LAYOUT)).not.toContain(BETTERLOOP_SCRIPT);
+
+    const withConsent = run(s, { type: 'site.update', privacyConsent: true });
+    const { now, waits } = publishedHeadParts(withConsent.site);
+    expect(now).not.toContain(BETTERLOOP_SCRIPT);
+    expect(waits.analytics).toContain(tag);
+    expect(waits.marketing).not.toContain(BETTERLOOP_SCRIPT);
+    expect(publishedHead(withConsent)).toContain("window.Betterloop?.shutdown({ discard: true });");
+    expect(integrationHead(run(s, integrations({ betterloop: null })).site)).toBe('');
+  });
+
+  it('keeps legacy Betterloop write keys and refuses API keys or pasted HTML', () => {
+    const oldKey = 'fp_0123456789abcdefghijklmn';
+    expect(run(fresh(), integrations({ betterloop: { writeKey: oldKey } })).site.integrations).toEqual({
+      betterloop: { writeKey: oldKey }
+    });
+    for (const writeKey of ['bl_', 'blk_0123456789abcdefghijklmn', 'bl_abc"><script>', 'bl_' + 'a'.repeat(62)]) {
+      expect(() => run(fresh(), integrations({ betterloop: { writeKey } })), writeKey).toThrow();
+    }
   });
 
   it('refuses settings a service cannot use, saying which and why, and changes nothing in the batch', () => {
@@ -668,6 +700,7 @@ describe('what Site settings says of an added service (#3616)', () => {
         setting: 'https://help.ahrefs.com/en/articles/10247870-about-ahrefs-web-analytics'
       },
       datafast: { service: 'https://datafa.st/dashboard', setting: 'https://datafa.st/docs/script-configuration' },
+      betterloop: { service: 'https://betterloopai.com/', setting: 'https://betterloopai.com/docs/install#sveltekit' },
       pinterestTag: {
         service: 'https://ads.pinterest.com/',
         setting: 'https://help.pinterest.com/en/business/article/install-the-pinterest-tag'
