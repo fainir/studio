@@ -71,7 +71,7 @@ import type { FieldKindChoice } from '../posts-import/custom-fields';
 import { menuOperations, type MenuOffer } from '../posts-import/menus';
 import { starterContent, starterContentAfter, type StarterContent, type StarterContentOptions } from '../posts-import/starter-content';
 import { offeredDownloads, postImportPreview, updateSummary } from '../posts-import/preview';
-import { choiceDependent, compareChosen, comparePost, groupingName, WHOLE_COMPARE_LIMIT } from '../posts-import/compare';
+import { choiceDependent, compareChosen, comparePost, fieldWords, groupingName, WHOLE_COMPARE_LIMIT } from '../posts-import/compare';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from '../posts-import/download';
 import { leaveOutHeic } from '../posts-import/media';
 import { readContainedHead } from '../posts-import/files';
@@ -1719,7 +1719,8 @@ export class PostsImport {
           media: (k) => media.get(k),
           assets: s!.state.assets.assets,
           termLabel: (tax, t) => terms[tax]?.[t] ?? t,
-          groupingLabel: groupingName(plan, s!.state)
+          groupingLabel: groupingName(plan, s!.state),
+          ...fieldWords(s!.state, plan)
         },
         WHOLE_COMPARE_LIMIT
       ).compare ?? { fields: [], runs: [] }

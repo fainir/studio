@@ -362,6 +362,41 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 post and update 1');
   });
 
+  it('issue 6226: shows each custom field that differs with both values, nothing told apart from zero, no and empty text', async () => {
+    const p = preview([
+      post('Lantern House', {
+        existing: true,
+        key: 'e_lantern',
+        differs: ['fields'],
+        compare: {
+          fields: [
+            { label: 'Price in rand', here: '4250000', incoming: '0' },
+            { label: 'Pets allowed', here: 'Yes', incoming: 'No' },
+            { label: 'Agent note', here: '', incoming: '', blank: { incoming: true } },
+            { label: 'Suburb', here: '', incoming: 'Oranjezicht', blank: { here: true } }
+          ],
+          runs: [],
+          customFields: { same: 14, left: 2, more: 3 }
+        }
+      })
+    ]);
+    await open(p);
+    await page.getByLabel('Compare the versions of “Lantern House”').click();
+    const compared = page.getByTestId('post-import-compare');
+    expect(await compared.locator('tbody tr').allInnerTexts()).toEqual([
+      'Price in rand\t4250000\t0',
+      'Pets allowed\tYes\tNo',
+      'Agent note\tNone\tEmpty text',
+      'Suburb\tEmpty text\tOranjezicht'
+    ]);
+    expect(await compared.locator('.post-import-compare-more').innerText()).toContain('3 more custom fields differ.');
+    // The rest are there to see, though no paragraph is left out or cut short.
+    expect(await compared.getByRole('button', { name: 'Show all of it' }).count()).toBe(1);
+    expect(await page.getByTestId('post-import-compare-fields-rest').innerText()).toBe(
+      '14 other custom fields are the same. 2 custom fields aren’t part of this update, so they keep their values.'
+    );
+  });
+
   it('issue 5708: lists the posts that differ, compares them from the keyboard, and keeps the one chosen while updating the rest', async () => {
     const p = preview(
       [

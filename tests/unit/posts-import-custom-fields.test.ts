@@ -16,6 +16,7 @@ import type { ProjectState } from '@shared/types';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
+import { comparePost, fieldWords } from '../../src/main/posts-import/compare';
 import { customFieldValue, offerCustomFields, sourceNote } from '../../src/main/posts-import/custom-fields';
 
 const scratch = mkdtempSync(join(tmpdir(), 'posts-import-fields-'));
@@ -947,5 +948,103 @@ describe('one meta key imported again with more or less of what ACF says of it (
     expect(postImportPreview('r', plan).customFields!.some((f) => f.conflict)).toBe(false);
     expect(fieldsOf(after)).toEqual({ moveIn: 'date', petsAllowed: 'boolean', onShow: 'boolean' });
     expect(valuesOf(after)).toEqual({ moveIn: '2027-03-31', petsAllowed: false, onShow: false });
+  });
+});
+
+/**
+ * A property imported again with its price and status changed at the source (#6226): the review names each custom field
+ * that differs, with its value here and in the export, a zero, a no and empty text each told apart from none, and only
+ * counts those that are the same and those this update leaves out.
+ */
+describe('the custom fields a post already here differs in (#6226)', () => {
+  const house = (price: string, status: string, pets: string, floors: string, note: string) =>
+    wxr([
+      entry(
+        12,
+        'property',
+        'Lantern House',
+        'lantern-house',
+        meta('price', price) +
+          meta('listing_status', status) +
+          acf('pets', 'field_pets', pets) +
+          meta('floors', floors) +
+          meta('agent_note', note) +
+          meta('suburb', 'Oranjezicht') +
+          meta('bedrooms', '3')
+      ),
+      acfField(961, 'field_pets', 'Pets allowed', 'pets', 'true_false')
+    ]);
+  const read = (file: string) => readWordPress(file, {}, undefined, undefined, false, ['property']);
+  const ALL = ['price', 'listing_status', 'pets', 'floors', 'agent_note', 'suburb', 'bedrooms'];
+
+  it('shows each changed field by its label beside both values, and counts the rest', async () => {
+    let state: ProjectState = createStarterState('business', 'Haven', false);
+    const first = planPostImport(state, await read(house('4250000', 'sale', '1', '2', 'Call Thandi')), '2026-12-14', {
+      customFields: ALL
+    });
+    expect(first.problems).toEqual([]);
+    state = applyOperations(state, planOperations(selectPlan(first, 'update'), new Map())).state;
+    const id = Object.keys(state.collections.posts.entries)[0];
+    const fields = state.collections.posts.settings.fields ?? {};
+    const name = (key: string) => first.customFields!.offers.find((o) => o.key === key)!.name;
+    // Renamed here, so the review names it as the project does; the suburb emptied here.
+    state = applyOperations(state, [
+      { type: 'entry.update', collectionId: 'posts', entryId: id, values: { [name('suburb')]: '' } } as EditOperation,
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        fields: { ...fields, [name('price')]: { ...fields[name('price')], label: 'Price in rand' } }
+      } as EditOperation
+    ]).state;
+
+    // Price, status and pets changed at the source; floors the same; the note left out of this update.
+    const plan = planPostImport(state, await read(house('0', 'pending', '0', '2', 'Call Thandi')), '2026-12-14', {
+      customFields: ['price', 'listing_status', 'pets', 'floors', 'suburb', 'bedrooms']
+    });
+    expect(plan.problems).toEqual([]);
+    const p = plan.posts.find((x) => x.entryId === id)!;
+    expect(p.existing?.differs).toEqual(['fields']);
+    expect(p.existing?.compare?.fields).toEqual([
+      { label: 'Price in rand', here: '4250000', incoming: '0' },
+      { label: first.customFields!.offers.find((o) => o.key === 'listing_status')!.label, here: 'sale', incoming: 'pending' },
+      { label: 'Pets allowed', here: 'Yes', incoming: 'No' },
+      { label: first.customFields!.offers.find((o) => o.key === 'suburb')!.label, here: '', incoming: 'Oranjezicht', blank: { here: true } }
+    ]);
+    expect(p.existing?.compare?.customFields).toEqual({ same: 2, left: 1 });
+    expect(postImportPreview('r', plan).posts.find((x) => x.title === 'Lantern House')?.compare?.customFields).toEqual({
+      same: 2,
+      left: 1
+    });
+    // Past a comparison's room, the rest are counted for the whole comparison to show.
+    const as = selectPlan(plan, 'update').posts.find((x) => x.entryId === id)!;
+    const brief = comparePost(
+      state.collections.posts.entries[id],
+      as,
+      { media: () => undefined, assets: {}, termLabel: (_t, x) => x, groupingLabel: (t) => t, ...fieldWords(state, plan) },
+      { chars: 1, paragraph: 300 }
+    );
+    expect(brief.compare?.fields.map((f) => f.label)).toEqual(['Price in rand']);
+    expect(brief.compare?.customFields).toEqual({ same: 2, left: 1, more: 3 });
+  });
+
+  it('says what follows a link’s address and whether it opens in a new tab, so two links that differ never read the same', () => {
+    const state: ProjectState = createStarterState('business', 'Haven', false);
+    const page = Object.values(state.pages)[0];
+    const { linkSaid } = fieldWords(state, {
+      collection: { id: 'posts', name: 'Posts', route: '/blog', create: true },
+      posts: [],
+      pages: [{ pageId: 'p_new', title: 'Viewings', route: '/viewings' }]
+    } as unknown as Parameters<typeof fieldWords>[1]);
+    const a = linkSaid({ type: 'page', target: page.id, query: '?ref=1' });
+    const b = linkSaid({ type: 'page', target: page.id, query: '?ref=2' });
+    expect(a).not.toBe(b);
+    expect(a).toContain('?ref=1');
+    expect(linkSaid({ type: 'page', target: page.id, newTab: true })).toMatch(/, in a new tab$/);
+    // A page the same import makes, not yet in the project, by its title.
+    expect(linkSaid({ type: 'page', target: 'p_new' })).toBe('Viewings (/viewings)');
+    // An entry's by its title, with what follows its address; an author's archive never reads as the index.
+    expect(linkSaid({ type: 'entry', target: 'e_none', query: '?ref=2' })).toBe('e_none ?ref=2');
+    const index = linkSaid({ type: 'collection', target: 'posts' });
+    expect(linkSaid({ type: 'collection', target: 'posts', authorId: 'a_1' })).not.toBe(index);
   });
 });

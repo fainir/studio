@@ -6,7 +6,7 @@
  * which of them changed: an edit made here and a change made at the source look the same.
  */
 import type { PostImportComparison, PostImportDifference } from '@shared/api';
-import type { AssetRecord, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
+import type { AssetRecord, CollectionFieldSchema, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
 import {
   cleanBlocks,
   cleanSpans,
@@ -20,6 +20,7 @@ import {
   withListStarts
 } from '@shared/richtext';
 import { findEntry } from '@shared/collections';
+import { describeLink } from '@shared/find-content';
 import { clipAtWord } from '@shared/clip-text';
 import type { SourceMedia } from './source';
 import type { PlannedPost, PostImportPlan } from './plan';
@@ -32,6 +33,71 @@ export interface CompareContext {
   termLabel: (taxonomy: string, id: string) => string;
   /** A grouping's name, for one a WordPress site's own taxonomy fills (#6153). */
   groupingLabel: (taxonomy: string) => string;
+  /** A custom field by name, as the collection or the review names it, for the values a comparison shows (#6226). */
+  field: (name: string) => { label: string; schema?: CollectionFieldSchema };
+  /** A link a custom field holds, in words. */
+  linkSaid: (link: LinkValue) => string;
+}
+
+/**
+ * How a comparison names the custom fields of plan `plan`'s collection and the links they hold (#6226): by the field's
+ * label in the collection, else the review's; a link to an entry or a page by its title, the project's or the one the
+ * import gives it, with what follows its address and whether it opens in a new tab, so two links that differ never read
+ * the same.
+ */
+export function fieldWords(
+  state: ProjectState,
+  plan: Pick<PostImportPlan, 'collection' | 'customFields' | 'posts' | 'pages'>
+): Pick<CompareContext, 'field' | 'linkSaid'> {
+  const own = state.collections?.[plan.collection.id]?.settings.fields ?? {};
+  const offers = new Map((plan.customFields?.offers ?? []).map((o) => [o.name, o.label]));
+  const titles = new Map(plan.posts.map((p) => [p.entryId, p.title]));
+  const pages = new Map((plan.pages ?? []).map((p) => [p.pageId, p]));
+  return {
+    field: (name) => {
+      const schema = Object.hasOwn(own, name) ? own[name] : undefined;
+      return { label: schema?.label || offers.get(name) || name, ...(schema ? { schema } : {}) };
+    },
+    linkSaid: (l) => {
+      const made = l.type === 'page' && !Object.hasOwn(state.pages ?? {}, l.target) ? pages.get(l.target) : undefined;
+      const to =
+        l.type === 'entry'
+          ? `${findEntry(state, l.target)?.entry.title ?? titles.get(l.target) ?? l.target}${l.anchor ? ` #${l.anchor}` : ''}`
+          : made
+            ? `${made.title} (${made.route}${l.anchor ? `#${l.anchor}` : ''})`
+            : l.type === 'collection' && l.authorId
+              ? `An author’s archive in ${describeLink(state, l)}`
+              : describeLink(state, l);
+      const query = (l.type === 'entry' || l.type === 'page') && l.query ? ` ${l.query}` : '';
+      return `${to}${query}${l.newTab ? ', in a new tab' : ''}`;
+    }
+  };
+}
+
+/** What kind of value a field holds, said where two values of different kinds would otherwise read the same. */
+const kindSaid = (v: unknown) =>
+  typeof v === 'string' ? 'text' : typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'yes or no' : 'link';
+
+/**
+ * A custom field's value as a comparison shows it (#6226), each kind of nothing told apart: none at all is '' (the
+ * review's "None"), and empty text `blank`; a number as it is, zero included, and a yes-or-no field as Yes or No.
+ */
+function valueShown(v: unknown, f: { schema?: CollectionFieldSchema }, linkSaid: (l: LinkValue) => string): { text: string; blank?: true } {
+  if (v === undefined || v === null) return { text: '' };
+  if (typeof v === 'string') {
+    if (!v.trim()) return { text: '', blank: true };
+    const options = f.schema && 'options' in f.schema && Array.isArray(f.schema.options) ? f.schema.options : [];
+    return {
+      text:
+        ((options as Array<{ value: unknown; label?: unknown }>).find((o) => o.value === v && typeof o.label === 'string')
+          ?.label as string) ?? v
+    };
+  }
+  if (typeof v === 'number') return { text: String(v) };
+  if (typeof v === 'boolean') return { text: v ? 'Yes' : 'No' };
+  if (typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string')
+    return { text: linkSaid(v as LinkValue) };
+  return { text: JSON.stringify(v) };
 }
 
 /**
@@ -359,7 +425,46 @@ export function comparePost(
   if (p.socialImage && pic.incoming(p.socialImage) !== (was.seo?.socialImage ? pic.here(was.seo.socialImage) : null))
     differs.add('pictures');
   if (!p.existing?.keepCredits && JSON.stringify(p.credits ?? []) !== JSON.stringify(was.authors ?? [])) differs.add('byline');
-  for (const [k, v] of Object.entries(p.values ?? {})) if (JSON.stringify(v) !== JSON.stringify(was.values?.[k])) differs.add('fields');
+  // Each custom field the update writes that differs, by its label, with its value on each side (#6226); those that
+  // match, and those of the entry's own the update leaves as they are, only counted.
+  // Past the comparison's room, the rest are only counted (`more`), for the whole comparison to show.
+  let fieldsSame = 0;
+  let fieldsMore = 0;
+  let fieldRoom = limit.chars;
+  for (const [k, v] of Object.entries(p.values ?? {})) {
+    const before = was.values && Object.hasOwn(was.values, k) ? was.values[k] : undefined;
+    if (JSON.stringify(v) === JSON.stringify(before)) {
+      fieldsSame++;
+      continue;
+    }
+    differs.add('fields');
+    if (fieldRoom <= 0) {
+      fieldsMore++;
+      continue;
+    }
+    const f = ctx.field(k);
+    const h = valueShown(before, f, ctx.linkSaid);
+    const n = valueShown(v, f, ctx.linkSaid);
+    let here = clip(h.text);
+    let incoming = clip(n.text);
+    // A value changed to another kind that reads the same as shown (a field converted, #6144) says which kind each is.
+    if (here && here === incoming && typeof before !== typeof v) {
+      here = `${here} (${kindSaid(before)})`;
+      incoming = `${incoming} (${kindSaid(v)})`;
+    }
+    fieldRoom -= f.label.length + here.length + incoming.length;
+    fields.push({
+      label: f.label,
+      here,
+      incoming,
+      ...(h.blank || n.blank
+        ? { blank: { ...(h.blank ? { here: true as const } : {}), ...(n.blank ? { incoming: true as const } : {}) } }
+        : {})
+    });
+  }
+  const fieldsLeft = differs.has('fields')
+    ? Object.entries(was.values ?? {}).filter(([k, v]) => v !== undefined && v !== null && !Object.hasOwn(p.values ?? {}, k)).length
+    : 0;
   // The search settings the source gives, as seoFields puts them over the entry's own.
   const seo = p.seo;
   if (
@@ -373,8 +478,18 @@ export function comparePost(
   const out = ORDER.filter((d) => differs.has(d));
   return {
     differs: out,
-    ...(fields.length || runs.length || more
-      ? { compare: { fields, runs, ...(more ? { more } : {}), ...(cut ? { cut: true as const } : {}) } }
+    ...(fields.length || runs.length || more || fieldsMore
+      ? {
+          compare: {
+            fields,
+            runs,
+            ...(more ? { more } : {}),
+            ...(cut ? { cut: true as const } : {}),
+            ...(differs.has('fields')
+              ? { customFields: { same: fieldsSame, left: fieldsLeft, ...(fieldsMore ? { more: fieldsMore } : {}) } }
+              : {})
+          }
+        }
       : {})
   };
 }
@@ -384,19 +499,18 @@ export const addressDifference = (p: PlannedPost): PostImportDifference[] =>
   p.existing && !p.existing.unread && (!!p.redirectFrom || !!p.addressRedirects?.length) ? ['addresses'] : [];
 
 /** The archives here a post's text links to, as archiveLife names them: a term's, or an author's (#4339). */
-const linkedArchives = (p: PlannedPost): string[] =>
-  p.body.flatMap((b) =>
-    spanRuns(b).flatMap((run) =>
-      run.flatMap((sp) => {
-        const l = sp.link;
-        if (l?.type !== 'collection') return [];
-        return l.term ? [`${l.term.taxonomy}\n${l.term.id}`] : l.authorId ? [`@author\n${l.authorId}`] : [];
-      })
-    )
-  );
+const linkedArchives = (p: PlannedPost): string[] => {
+  const archive = (l: LinkValue | undefined) =>
+    l?.type !== 'collection' ? [] : l.term ? [`${l.term.taxonomy}\n${l.term.id}`] : l.authorId ? [`@author\n${l.authorId}`] : [];
+  return [
+    ...p.body.flatMap((b) => spanRuns(b).flatMap((run) => run.flatMap((sp) => archive(sp.link)))),
+    // A link field's too, which the choice sends to the index the same way (#6136, #6226).
+    ...Object.values(p.values ?? {}).flatMap((v) => (v && typeof v === 'object' ? archive(v as LinkValue) : []))
+  ];
+};
 
 /**
- * The posts already here whose text, as read, links to an archive here that is there or not by which posts already here
+ * The posts already here whose text or link fields, as read, link to an archive here that is there or not by which posts already here
  * are kept (#5708): the only ones any choice of posts to keep writes otherwise than updating them all. An archive a new
  * post or an entry no update touches has there, or that one post's update has there however it goes, is there whatever
  * is kept; one nothing would have there never is.
@@ -424,7 +538,7 @@ export function choiceDependent(plan: PostImportPlan): Set<string> {
  * `updateAll` (selectPlan's choice to update them all) does (#5708), each with what updating it changes under this
  * choice: keeping a post can leave an archive here with no published post, so another post's link to it goes to the
  * collection's index instead. Only the posts of `only` are looked at (choiceDependent's, as the caller has them), and
- * only those whose text the choice writes otherwise are compared again, with the review's pictures (`reviewed`) and
+ * only those whose text or fields the choice writes otherwise are compared again, with the review's pictures (`reviewed`) and
  * the project as it is.
  */
 export function compareChosen(
@@ -439,7 +553,8 @@ export function compareChosen(
     media: (k) => media.get(k),
     assets: state.assets.assets,
     termLabel: (tax, id) => reviewed.termLabels[tax]?.[id] ?? id,
-    groupingLabel: groupingName(reviewed, state)
+    groupingLabel: groupingName(reviewed, state),
+    ...fieldWords(state, reviewed)
   };
   const read = new Map(reviewed.posts.map((p) => [p.entryId, p]));
   const all = new Map(updateAll.posts.map((p) => [p.entryId, p]));
@@ -449,7 +564,12 @@ export function compareChosen(
     const was = read.get(p.entryId);
     if (!only.has(p.entryId) || !p.existing || p.existing.unread || !was) continue;
     // Written the same as when they are all updated: the review says what that changes already.
-    if (p.body === all.get(p.entryId)?.body || JSON.stringify(p.body) === JSON.stringify(all.get(p.entryId)?.body)) continue;
+    const whole = all.get(p.entryId);
+    if (
+      (p.body === whole?.body || JSON.stringify(p.body) === JSON.stringify(whole?.body)) &&
+      (p.values === whole?.values || JSON.stringify(p.values) === JSON.stringify(whole?.values))
+    )
+      continue;
     const entry = findEntry(state, p.entryId)?.entry;
     if (!entry) continue;
     const next = comparePost(entry, p, ctx, carried < REVIEW_COMPARE_BUDGET ? REVIEW_COMPARE_LIMIT : BRIEF_COMPARE_LIMIT);

@@ -3506,10 +3506,17 @@ export type PostImportDifference =
  * paragraphs differ than those shown, left out to keep the review short; `cut`: some shown are cut short.
  */
 export interface PostImportComparison {
-  fields: Array<{ label: string; here: string; incoming: string }>;
+  /** A side that is '' has no value, unless `blank` says it is empty text (#6226). */
+  fields: Array<{ label: string; here: string; incoming: string; blank?: { here?: true; incoming?: true } }>;
   runs: Array<{ here: string[]; incoming: string[]; same?: true }>;
   more?: number;
   cut?: true;
+  /**
+   * Where custom fields differ (#6226): how many others the update writes are the same (`same`), and how many the entry
+   * has that the update leaves as they are (`left`), which the review counts instead of listing; and how many more
+   * differ than the rows shown (`more`), left for the whole comparison.
+   */
+  customFields?: { same: number; left: number; more?: number };
 }
 
 /** Terms of one grouping a WordPress site's own taxonomy fills (#6153), by name, under the grouping's name. */
