@@ -997,7 +997,8 @@ export function useMenu() {
  * panels as well as the tabs, every one of them, so each tab's aria-controls always names an element on the
  * page. A panel's content is rendered only while it is shown, unless `keepMounted` keeps it (and its state)
  * while hidden. `bar` sets the tabs in a band of their own (the band carries the divider and the inset, the tabs share
- * the space inside it), as Site styles' strip is.
+ * the space inside it), as Site styles' strip is. `orientation="vertical"` stacks them as a list of sections beside the
+ * panels (App settings' sidebar): Up and Down move then, as the list is drawn, and the list says so to assistive technology.
  */
 export function Tabs<T extends string>({
   value,
@@ -1012,7 +1013,9 @@ export function Tabs<T extends string>({
   panelClassName,
   panelStyle,
   panelsStyle,
-  disabled = false
+  disabled = false,
+  orientation = 'horizontal',
+  tabClassName
 }: {
   value: T;
   /** `hint`: a short state worth saying about a tab (files missing), its tooltip and description; the name stays the label. */
@@ -1035,12 +1038,15 @@ export function Tabs<T extends string>({
   panelsStyle?: React.CSSProperties;
   /** No other tab can be chosen, by pointer or key, while the shown one is busy: its tab keeps its place in the tab order. */
   disabled?: boolean;
+  orientation?: 'horizontal' | 'vertical';
+  /** Each tab's class, for a list styled as something other than the dialog tab strip or a dock. */
+  tabClassName?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const move = (e: React.KeyboardEvent) => {
     if (disabled) return;
     const i = options.findIndex((o) => o.value === value);
-    const step = rowStep(e.key, e.currentTarget);
+    const step = orientation === 'vertical' ? (e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0) : rowStep(e.key, e.currentTarget);
     const n = step ? i + step : e.key === 'Home' ? 0 : e.key === 'End' ? options.length - 1 : null;
     if (n === null) return;
     e.preventDefault();
@@ -1063,14 +1069,21 @@ export function Tabs<T extends string>({
     </div>
   ));
   const list = (
-    <div ref={ref} className={className} role="tablist" aria-label={label} onKeyDown={move}>
+    <div
+      ref={ref}
+      className={className}
+      role="tablist"
+      aria-label={label}
+      aria-orientation={orientation === 'vertical' ? 'vertical' : undefined}
+      onKeyDown={move}
+    >
       {options.map((o) => {
         const tab = (
           <button
             key={o.value}
             id={`${idBase}-tab-${o.value}`}
             role="tab"
-            className={className === 'tabs' ? 'tab' : 'dock-tab'}
+            className={tabClassName ?? (className === 'tabs' ? 'tab' : 'dock-tab')}
             aria-selected={value === o.value}
             aria-controls={`${idBase}-panel-${o.value}`}
             aria-disabled={(disabled && value !== o.value) || undefined}

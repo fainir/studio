@@ -96,6 +96,7 @@ import { sendChoice, startupReadiness, startupTarget, startupTargetPhrase } from
 import { localServerKey } from '@shared/local';
 import { isImeComposing } from './lib/ime';
 import { STARTUP_CHAT_TEXT_MAX } from '@shared/startup-chat';
+import { useMediaMatch } from './lib/use-media-match';
 
 /** The design finder (#5339) loads when it is first shown: the editor chat's look it shares is not Welcome's to load at launch. */
 const StartupFinder = lazy(() => import('./components/StartupFinder').then((m) => ({ default: m.StartupFinder })));
@@ -2011,19 +2012,6 @@ function initials(name: string) {
     .slice(0, 2)
     .map((w) => [...w][0].toUpperCase())
     .join('');
-}
-
-/** Whether the window matches a media query now, and again whenever that changes. */
-function useMediaMatch(query: string): boolean {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const list = window.matchMedia(query);
-    const update = () => setMatches(list.matches);
-    update();
-    list.addEventListener('change', update);
-    return () => list.removeEventListener('change', update);
-  }, [query]);
-  return matches;
 }
 
 /**

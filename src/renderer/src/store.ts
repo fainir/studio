@@ -386,7 +386,7 @@ export type Modal =
   | { kind: 'alt-run'; opening: string };
 
 /** Settings → General, on the keyboard shortcuts reference (#2267): Cmd/Ctrl+/ and the command menu's Keyboard shortcuts. */
-export const KEYBOARD_SHORTCUTS: Modal = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };
+export const KEYBOARD_SHORTCUTS: Modal = { kind: 'settings', tab: 'shortcuts', focus: 'keyboard-shortcuts' };
 
 export interface Rect {
   x: number;

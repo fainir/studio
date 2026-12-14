@@ -6,7 +6,7 @@
  * here too. The Themes view and Downloads both offer new themes from the catalog.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Download, LayoutTemplate, RefreshCw, Wrench } from 'lucide-react';
+import { Download, Info, LayoutTemplate, RefreshCw, Wrench } from 'lucide-react';
 import { adoptedRelease, keptReleases, listThemes, themePinProblem } from '@catalogue/index';
 import { comparePackVersions, type ThemePack } from '@catalogue/pack';
 import { api, confirmDialog, toast, useStore } from '../store';
@@ -259,7 +259,7 @@ function DevThemes({ dirs }: { dirs: string[] }) {
   };
   return (
     <section className="my-dev-themes">
-      <h3 className="settings-group-title">Development themes</h3>
+      <h4 className="settings-group-title">Development themes</h4>
       <div className="scope-note site" role="note">
         <Wrench />
         <span>
@@ -444,9 +444,9 @@ export function MyThemes({ onBrowse }: { onBrowse: () => void }) {
   return (
     <div className="my-themes">
       <section aria-labelledby="my-themes-installed">
-        <h3 className="settings-group-title" id="my-themes-installed">
+        <h4 className="settings-group-title" id="my-themes-installed">
           Installed themes
-        </h3>
+        </h4>
         {themes.length > 0 && <UpdatesNotice view={view} checking={checking} retry={retry} />}
         <div className="settings-group">
           <ul className="my-theme-list">
@@ -504,9 +504,12 @@ export function MyThemes({ onBrowse }: { onBrowse: () => void }) {
             </button>
           </div>
         </div>
-        <p className="note">
-          Use any installed theme’s patterns and layouts in any project. To move a site to a different theme, use Redesign in the project.
-        </p>
+        <div className="settings-aside">
+          <Info aria-hidden="true" />
+          <span>
+            Use any installed theme’s patterns and layouts in any project. To move a site to a different theme, use Redesign in the project.
+          </span>
+        </div>
       </section>
       {devDirs.length > 0 && <DevThemes dirs={devDirs} />}
     </div>

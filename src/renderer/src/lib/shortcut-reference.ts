@@ -83,12 +83,16 @@ interface RowSource {
  * With AI features off (`ai` false, #3385) the AI column's keys are not listed: they do nothing then.
  */
 export function shortcutReference(platform: string, askAi: string, ai = true): ShortcutGroup[] {
-  return referenceSource(platform, askAi)
-    .map((g) => ({ title: g.title, rows: g.rows.filter((r) => ai || !r.ai) }))
-    .map((g) => ({
-      title: g.title,
-      rows: g.rows.map((r) => ({ action: r.action, keys: r.hints.map((k) => shortcutLabel(k, platform)), join: r.join }))
-    }));
+  return (
+    referenceSource(platform, askAi)
+      .map((g) => ({ title: g.title, rows: g.rows.filter((r) => ai || !r.ai) }))
+      // A group whose every key is an AI one goes with them, rather than stay as a heading over nothing.
+      .filter((g) => g.rows.length)
+      .map((g) => ({
+        title: g.title,
+        rows: g.rows.map((r) => ({ action: r.action, keys: r.hints.map((k) => shortcutLabel(k, platform)), join: r.join }))
+      }))
+  );
 }
 
 function referenceSource(platform: string, askAi: string): { title: string; rows: RowSource[] }[] {
@@ -281,4 +285,125 @@ export function ariaKeys(hint: string, mac: boolean): string {
   }
   const rest = hint.slice(i);
   return [...ARIA_ORDER.filter((m) => held.has(m)), ARIA_KEYS[rest] ?? rest].join('+');
+}
+
+/**
+ * Words a key is searched by, beside how it is written (#5911): "arrow" finds ↑, "option" finds ⌥, "enter" finds ↵.
+ * Keyed by the key as either platform writes it (the Mac's glyph, or the name Windows and Linux use), lower case.
+ */
+const KEY_WORDS: Record<string, string> = {
+  '↑': 'up arrow',
+  '↓': 'down arrow',
+  '←': 'left arrow',
+  '→': 'right arrow',
+  '⌘': 'command cmd',
+  ctrl: 'control ctrl',
+  '⌃': 'control ctrl',
+  '⌥': 'option alt',
+  alt: 'option alt',
+  '⇧': 'shift',
+  shift: 'shift',
+  '↵': 'enter return',
+  '↩': 'enter return',
+  enter: 'enter return',
+  '⌫': 'delete backspace',
+  '⌦': 'delete backspace',
+  del: 'delete backspace',
+  '⇥': 'tab',
+  tab: 'tab',
+  esc: 'escape esc',
+  '⎋': 'escape esc',
+  '\\': 'backslash',
+  '/': 'slash',
+  ',': 'comma',
+  '[': 'bracket',
+  ']': 'bracket',
+  '+': 'plus',
+  '-': 'minus'
+};
+const MAC_MODIFIERS = ['⌘', '⌃', '⌥', '⇧'];
+
+/** One key as written (`⇧⌘↑`, `Ctrl+Shift+↑`, `F2`, `Esc`) as the keys it is made of, each in lower case. */
+function keyParts(label: string): string[] {
+  const parts: string[] = [];
+  let rest = label;
+  for (let mod = MAC_MODIFIERS.find((g) => rest.startsWith(g)); mod; mod = MAC_MODIFIERS.find((g) => rest.startsWith(g))) {
+    parts.push(mod);
+    rest = rest.slice(mod.length);
+  }
+  // Ctrl+Shift+K, keeping a key that is itself a plus (Ctrl++).
+  const named =
+    rest.length > 1 && rest.includes('+')
+      ? rest
+          .replace(/\+$/, '+plus')
+          .split('+')
+          .map((k) => (k === 'plus' ? '+' : k))
+      : [rest];
+  return [...parts, ...named.filter(Boolean)].map((k) => k.toLocaleLowerCase());
+}
+
+/** A search's words, with chords written either way taken apart: "cmd+k", "⌘k" and "cmd k" all search for ⌘ and K, and a
+ *  plus that is the key itself stays one ("+", "⌘+", "ctrl++"). */
+function searchWords(search: string): string[] {
+  return search
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .flatMap((w) => {
+      const parts: string[] = [];
+      let rest = w;
+      for (let mod = MAC_MODIFIERS.find((g) => rest.startsWith(g)); mod; mod = MAC_MODIFIERS.find((g) => rest.startsWith(g))) {
+        parts.push(mod);
+        rest = rest.slice(mod.length);
+      }
+      if (rest === '+') return [...parts, '+'];
+      const plus = rest.endsWith('++');
+      return [...parts, ...rest.slice(0, plus ? -2 : undefined).split('+'), ...(plus ? ['+'] : [])];
+    })
+    .filter(Boolean);
+}
+
+/** The words that name a modifier, so a search that has one is read as a chord. */
+const MODIFIER_WORDS = new Set([...MAC_MODIFIERS, 'cmd', 'command', 'ctrl', 'control', 'alt', 'option', 'opt', 'shift']);
+
+/** Something a search can find: an action, where it works, its keys as written, and any other words it answers to. */
+export interface Searchable {
+  action: string;
+  group: string;
+  keys: string[];
+  also?: string;
+}
+
+/**
+ * Whether a search finds an entry (#5911). Every word of the search must be found: the start of a word of the action, of
+ * its group's title, or of a key's name ("arrow" finds ↑, "opt" finds ⌥, "arrows" finds them too), or a key as written
+ * (F2, Esc, +). A search that names a modifier is a chord, and its single characters are keys only, so "cmd k" finds ⌘K
+ * and not every shortcut with a word starting k; otherwise a single character starts a word too, so "add a project task"
+ * finds its action and "image a" narrows as it is typed.
+ */
+export function matchesSearch(entry: Searchable, search: string): boolean {
+  const words = searchWords(search);
+  if (!words.length) return true;
+  const chord = words.some((w) => MODIFIER_WORDS.has(w));
+  const keys = new Set(entry.keys.flatMap(keyParts));
+  const named = [...keys].flatMap((k) => (KEY_WORDS[k] ?? '').split(' ')).filter(Boolean);
+  const said = [entry.action, entry.group, entry.also ?? '']
+    .join(' ')
+    .toLocaleLowerCase()
+    .split(/[^\p{L}\p{N}%]+/u)
+    .filter(Boolean);
+  const all = [...said, ...named, ...keys];
+  const finds = (w: string) => keys.has(w) || ((w.length > 1 || !chord) && all.some((x) => x.startsWith(w)));
+  return words.every((w) => finds(w) || (w.length > 3 && w.endsWith('s') && finds(w.slice(0, -1))));
+}
+
+/**
+ * The reference narrowed to a search (#5911): the rows `matchesSearch` finds, under the groups that say where each
+ * works, so "arrow" brings every arrow key's use together and "image arrow" only the image ones. Groups left with no row
+ * are dropped; an empty search keeps everything.
+ */
+export function searchShortcuts(groups: ShortcutGroup[], search: string): ShortcutGroup[] {
+  if (!searchWords(search).length) return groups;
+  return groups
+    .map((g) => ({ title: g.title, rows: g.rows.filter((r) => matchesSearch({ action: r.action, group: g.title, keys: r.keys }, search)) }))
+    .filter((g) => g.rows.length);
 }
