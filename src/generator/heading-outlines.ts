@@ -166,7 +166,10 @@ const parentsOf = new WeakMap<ComponentDefinition, Map<string, string>>();
  * The declared part (other than the root) a node of a shipped section's design is, or is the nearest one inside: the
  * part a click on it in the canvas selects, as a team member's name heading inside its `name` part.
  */
-function enclosingPart(def: ComponentDefinition, nodeId: string): string | undefined {
+const enclosingPart = (def: ComponentDefinition, nodeId: string): string | undefined => partsAround(def, nodeId)[0];
+
+/** The declared parts (other than the root) a node of a design is or is inside, the nearest first. */
+function partsAround(def: ComponentDefinition, nodeId: string): string[] {
   const nodes = def.tree?.nodes ?? {};
   let parents = parentsOf.get(def);
   if (!parents) {
@@ -175,11 +178,12 @@ function enclosingPart(def: ComponentDefinition, nodeId: string): string | undef
       for (const c of 'children' in n && Array.isArray(n.children) ? n.children : []) parents.set(c, id);
     parentsOf.set(def, parents);
   }
+  const out: string[] = [];
   for (let at: string | undefined = nodeId; at; at = parents.get(at)) {
-    const partId = Object.entries(def.parts).find(([, part]) => part.nodeId === at)?.[0];
-    if (partId && partId !== 'root') return partId;
+    const partId = Object.entries(def.parts ?? {}).find(([, part]) => part.nodeId === at)?.[0];
+    if (partId && partId !== 'root') out.push(partId);
   }
-  return undefined;
+  return out;
 }
 
 /** Whether anything inside a node could show a heading: heading text, rich text, or a placed component. */
@@ -237,14 +241,17 @@ function headingsIn(
   const bySlot = new Map<string, OutlineHeading[]>();
   let showing: ScreenSize[][] = [];
   let walking: NodeTree | undefined;
-  const add = (h: OutlineHeading, scope: Scope, sizePart?: string) => {
+  const add = (h: OutlineHeading, scope: Scope, sizeParts?: string[]) => {
     let sizes: readonly ScreenSize[] = showing[showing.length - 1] ?? SIZES;
-    // A part of a section placed on the page, as its placement shows it: its heading hidden on phones, say.
-    const part = sizePart ?? (h.direct ? h.partId : undefined);
-    const inst = part && walking && Object.hasOwn(walking.nodes, h.nodeId) ? walking.nodes[h.nodeId] : undefined;
-    if (part && inst?.kind === 'instance') {
-      const off = ownVisibility(state, inst, part).hiddenAt;
-      sizes = sizes.filter((z) => !off.includes(z));
+    // The parts of a section placed on the page that the heading is or is inside, as the placement shows them: its
+    // heading, or the container around it, hidden on phones, say.
+    const parts = sizeParts ?? (h.direct && h.partId ? [h.partId] : []);
+    const inst = parts.length && walking && Object.hasOwn(walking.nodes, h.nodeId) ? walking.nodes[h.nodeId] : undefined;
+    if (inst?.kind === 'instance') {
+      for (const part of parts) {
+        const off = ownVisibility(state, inst, part).hiddenAt;
+        sizes = sizes.filter((z) => !off.includes(z));
+      }
       if (!sizes.length) return;
     }
     if (sizes.length < SIZES.length) h.sizes = [...sizes];
@@ -314,7 +321,8 @@ function headingsIn(
         const where = located(owner, n, scope, reportId, inDef, def, true);
         add(
           { level, text: String(label).replace(/\s+/g, ' ').trim(), ...where, ...(where.direct ? { levelFromSection: true } : {}) },
-          scope
+          scope,
+          where.direct && def ? partsAround(def, n.id) : undefined
         );
       },
       text: (n, scope, reportId, inDef, def) => {
@@ -323,6 +331,7 @@ function headingsIn(
         const outlined = !!def && state.components[def.id] !== def;
         if (outlined && headingInMarkdownOnly(n)) return;
         const where = located(owner, n, scope, reportId, inDef, def, outlined);
+        const parts = where.direct && def ? partsAround(def, n.id) : undefined;
         if (n.rich) {
           const v = evaluate(n.text, scope);
           if (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string') breaks.push(out.length);
@@ -345,7 +354,8 @@ function headingsIn(
                 rich: true,
                 ...source
               },
-              scope
+              scope,
+              parts
             );
           });
           return;
@@ -368,7 +378,7 @@ function headingsIn(
             schema?.type === 'enum' ? schema.options.map((o) => levelOf(o.value)).filter((l) => l && shown.levels?.includes(l)) : [];
           if (f && levels.length) Object.assign(heading, { levelSource: { kind: 'prop', ...f }, levels });
         }
-        add(heading, scope);
+        add(heading, scope, parts);
       },
       code: (def, props, reportId, _placement, n, scope, inDef) => {
         if (hidden) return;
@@ -398,7 +408,7 @@ function headingsIn(
           add(
             { level, text: text.replace(/\s+/g, ' ').trim(), owner, nodeId: reportId, ...(inDef ? { direct: false } : {}), ...extra },
             scope,
-            inDef ? undefined : part
+            inDef || !part ? undefined : [part]
           );
         };
         // The footer's column headings: each column of links that has some, then the contact details', each shown with

@@ -360,7 +360,9 @@ export function OutlinePanel({
         {!titleFix &&
           !held &&
           rows.length > 0 &&
-          ` In the Inspector, choose Heading 1 for the heading that titles this page${gapsAt}, or add a section that starts with a title.`}
+          (gapsAt
+            ? ` In the Inspector, choose Heading 1 for a heading shown only${gapsAt}, or add a section shown there that starts with a title.`
+            : ' In the Inspector, choose Heading 1 for the heading that titles this page, or add a section that starts with a title.')}
         {flagged > 0 && ` The page also has ${diagnosis(rows, review.overlaps).replace(/^A/, 'a')}.`}
         {titleFix && !held ? (
           <button className="btn btn-sm outline-summary-action" onClick={() => setLevel(titleFix, 1)}>

@@ -1167,6 +1167,38 @@ describe('headings as the generated site renders them', () => {
     ]);
   });
 
+  it('reads a heading inside a part of a placed section that the placement hides at some sizes (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // A section whose title sits in a container part, the container hidden on phones; then a phone-only title.
+    const hero = projectDef(
+      s,
+      'p_hero',
+      {},
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['wrap'] },
+        { id: 'wrap', kind: 'element', tag: 'div', children: ['title'] },
+        { id: 'title', kind: 'text', tag: 'h1', text: 'Hero' }
+      ],
+      { parts: { root: { nodeId: 'root', label: 'Section' }, wrap: { nodeId: 'wrap', label: 'Container' } } }
+    );
+    const inst: InstanceNode = { ...makeInstance(hero, {}), overrides: { wrap: { phone: { hidden: true } } } };
+    withHeadings(s, home, [{ id: 'n_p', tag: 'h1', text: 'P', styles: { base: { hidden: true }, phone: { hidden: false } } }]);
+    s.pages[home].nodes[inst.id] = inst;
+    s.pages[home].rootIds.unshift(inst.id);
+    expect(own(s, home).map((h) => [h.text, h.sizes])).toEqual([
+      ['Hero', ['tablet', 'desktop', 'wide']],
+      ['P', ['phone']]
+    ]);
+    // The phone title is the only one there: not flagged, and not offered Heading 2.
+    const rows = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(rows.map((r) => [r.extraTitle ?? false, r.fix ?? null])).toEqual([
+      [false, null],
+      [false, null]
+    ]);
+    expect(headingWarnings(s)).toEqual([]);
+  });
+
   it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {
     const s = fresh();
     const home = s.site.homePageId;
@@ -1181,6 +1213,7 @@ describe('headings as the generated site renders them', () => {
     const [warning] = headingWarnings(s);
     expect(warning).toMatchObject({ code: 'HEADING_MISSING_H1' });
     expect(warning.message).toContain('no heading shown on phone is a Heading 1');
+    expect(warning.message).toContain('Make a heading shown only on phone Heading 1, or add one.');
     // A heading shown at every size would be a second title elsewhere: not offered.
     (s.pages[home].nodes.n_intro as TextNode).styles = {};
     outline = pageOutline(s, home);
