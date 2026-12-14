@@ -552,23 +552,16 @@ async function readSiteItems(open: () => DumpFiles, options: DumpSiteOptions): P
 async function readSiteRows(open: () => DumpFiles, { kept, any, summary }: SiteItems, options: DumpSiteOptions): Promise<WordPressSite> {
   const { addresses, active, network } = options;
   // A network's site shares the network's users, under its base prefix (#3710); of the network's own tables, only which
-  // plugins each network activates for all its sites, and which network each site is in, are read (#6172). Tables the
-  // first read found are read where it found them, so a plugin's table the dump writes before WordPress's own
-  // (`wp_aioseo_posts`) is known for the site's (#6156); a prefix given reads as it was given, its database known for the
-  // plugin's table alone.
-  const found =
-    options.prefix === undefined
-      ? summary.prefix !== null
-        ? { prefix: summary.prefix, schema: summary.schema }
-        : {}
-      : options.schema === undefined
-        ? { optionalSchema: summary.schema }
-        : {};
+  // plugins each network activates for all its sites, and which network each site is in, are read (#6172). The prefix
+  // the first read found is read again, so a plugin's table the dump writes before WordPress's own (`wp_aioseo_posts`) is
+  // known for the site's (#6156); the database it found, for the plugin's table alone: the site's own tables still say
+  // which is theirs, and a second database of them is still told as more than one.
+  const found = options.prefix === undefined && summary.prefix !== null ? { prefix: summary.prefix } : {};
   const { unread } = await readFiles(open(), {
     tables: network ? { ...TABLES, ...NETWORK_TABLES } : TABLES,
     optional: OPTIONAL_TABLES,
     ...siteAt({ ...options, ...found }),
-    ...('optionalSchema' in found ? { optionalSchema: found.optionalSchema } : {}),
+    ...(options.schema === undefined ? { optionalSchema: summary.schema } : {}),
     ...(network ? { named: { users: `${network.base}users`, sitemeta: `${network.base}sitemeta`, blogs: `${network.base}blogs` } } : {}),
     onRow: (row) => kept.row(row)
   });
@@ -831,8 +824,15 @@ function assemble(
   // run one the network activates for all its sites, which its own list never names. Yoast SEO Premium without Yoast
   // SEO ran on its own before Premium's version 16, and runs nothing since. A list that can't be read whole, or a record
   // that names other SEO plugins than the list, leaves which runs unknown.
+  // By plugin, not folder: All in One SEO's Lite and Pro editions in one list are the one plugin the other names.
   const seoOf = (list: readonly string[]) =>
-    [...SEO_PLUGIN_FOLDERS.map(([folder]) => folder), 'wordpress-seo-premium/'].filter((f) => list.some((a) => a.startsWith(f))).join();
+    [
+      ...new Set(
+        [...SEO_PLUGIN_FOLDERS, ['wordpress-seo-premium/', 'yoast-premium'] as const]
+          .filter(([f]) => list.some((a) => a.startsWith(f)))
+          .map(([, id]) => id)
+      )
+    ].join();
   const activeSeo = [...new Set(SEO_PLUGIN_FOLDERS.filter(([folder]) => runs(folder)).map(([, id]) => id))];
   const seoUnsure =
     networked ||

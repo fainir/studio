@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -473,6 +473,20 @@ describe('All in One SEO’s search settings (#6156)', () => {
     // The site's defaults, whatever the columns say: nothing of its own.
     const site = await fromDump([[4, '', '', '', 1, 0, '', '', undefined, undefined, [1, 1, 1]]]);
     expect(site.pages!.find((p) => p.title === 'Plain')!.notes).toEqual([]);
+  });
+
+  it('takes All in One SEO’s Lite and Pro editions as the one plugin a backup’s record names', async () => {
+    const both = 'a:2:{i:0;s:43:"all-in-one-seo-pack/all_in_one_seo_pack.php";i:1;s:47:"all-in-one-seo-pack-pro/all_in_one_seo_pack.php";}';
+    const site = await readDumpSite(chunks(database(AIOSEO_ROWS, { options: [['active_plugins', both]] })), {
+      active: { plugins: ['all-in-one-seo-pack-pro/all_in_one_seo_pack.php'] }
+    });
+    expect(site.seoPlugin).toBe('aioseo');
+  });
+
+  it('still tells a dump with the site’s tables in a second database as more than one, its plugin’s table read first', async () => {
+    const other = "INSERT INTO `other`.`qa_postmeta` (`post_id`, `meta_key`, `meta_value`) VALUES (1,'_aioseo_title','Elsewhere');";
+    const dump = gzipSync(Buffer.concat([gunzipSync(database()), Buffer.from(`\n${other}\n`)]));
+    await expect(readDumpSite(chunks(dump))).rejects.toThrow(/more than one database/);
   });
 
   it('takes the row the plugin made first when the table holds two for one item, wherever the dump writes it', async () => {
