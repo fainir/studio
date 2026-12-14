@@ -408,6 +408,24 @@ describe('property names authors can tell apart (#5899)', () => {
     );
   });
 
+  it('checks only a label that changes, so two labels saved alike never block other edits', () => {
+    const h = heroWithFixedContent();
+    let s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
+    s = apply(s, bindNewProperty(s, h.def(s), h.node(s, 'n_btn001'), 'label', 'Caption')!.operations);
+    const t = structuredClone(s);
+    const props = h.def(t).properties;
+    const caption = Object.keys(props).find((k) => props[k].label === 'Caption')!;
+    props[caption].label = 'Opening hours'; // written into the project's files by hand
+    const write = (schema: Record<string, unknown>) =>
+      applyOperations(t, [{ type: 'component.setPropSchema', definitionId: h.defId, prop: caption, schema }]);
+    const stored = props[caption] as unknown as Record<string, unknown>;
+    expect(() => write({ ...stored, required: true })).not.toThrow();
+    expect(() => write({ ...stored })).not.toThrow();
+    // Changing it to another label that reads the same is still refused; a free one is taken.
+    expect(() => write({ ...stored, label: 'opening hours' })).toThrow(/already has a property called/);
+    expect(write({ ...stored, label: 'Caption' }).state.components[h.defId].properties[caption].label).toBe('Caption');
+  });
+
   it('gives a component made from a selection one label per property, and lets each be edited', () => {
     let s = createStarterState('blank', 'Test Studio', false);
     const o = pageOwner(s);
