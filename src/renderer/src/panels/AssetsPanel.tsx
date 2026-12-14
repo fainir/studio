@@ -3076,7 +3076,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   );
   const altStrip = !replacing && <AltRunStrip />;
   const browseTools = (
-    <div className="asset-tools">
+    <div className="asset-tools browsing">
       <div className="asset-search-row">
         <div className={`search${query ? ' has-query' : ''}`}>
           <Search />
@@ -4327,7 +4327,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const imagesView = (
     <>
       {tools}
-      <div ref={splitRef} className={`asset-split${details ? ' has-details' : ''}`}>
+      <div ref={splitRef} className={`asset-split${details ? ' has-details' : ''}${foot ? ' has-foot' : ''}`}>
         <div className="asset-split-main">
           <div ref={bodyRef} className={`panel-body${assets.length ? '' : ' asset-body-empty'}`}>
             {body}

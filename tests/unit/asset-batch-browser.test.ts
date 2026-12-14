@@ -197,6 +197,100 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
   const toasts = () => page.evaluate<string[]>('window.toasts()');
   const sent = () => page.evaluate<Array<{ operations: EditOperation[] }>>('window.sent');
 
+  // The app's smallest window leaves the sidebar's Assets view about this much, and a narrowed one less still (#5983).
+  for (const [width, height] of [
+    [260, 593],
+    [200, 500],
+    [275, 430]
+  ] as const) {
+    it(`keeps the images in view under the filters and over the batch controls, ${width} by ${height}`, async () => {
+      await page.evaluate(`Object.assign(document.querySelector('aside').style, { width: '${width}px', height: '${height}px' })`);
+      const names = ['person-1', 'person-2', 'person-3', ...Array.from({ length: 12 }, (_, i) => `Photo ${i + 1}`)];
+      await page.evaluate(`window.overrides['project.storage'] = () => Promise.resolve({
+        media: { files: 15, bytes: 30000 }, kept: { files: 4, bytes: 8000 }, history: { steps: 3, bytes: 900 },
+        versions: { count: 2, bytes: 4000 }, reclaim: null, blocked: 'Wait for the AI to finish.'
+      })`);
+      await open(
+        names.map((name): Photo => [name, 'image/png', 'png']),
+        Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`img-photo-${i}`, 1]))
+      );
+      await page.getByRole('button', { name: 'Select images' }).click();
+      await selectAll().check();
+      await page.locator('.asset-select-note').waitFor();
+
+      // Whether an element shows whole inside the scrolling region it belongs to, and that region inside the panel.
+      const shown = (selector: string, region: string) =>
+        page.evaluate(
+          ([selector, region]) => {
+            const doc = (globalThis as unknown as { document: { querySelector(q: string): any } }).document;
+            const it = doc.querySelector(selector!);
+            it.scrollIntoView({ block: 'nearest' });
+            const box = it.getBoundingClientRect();
+            const within = doc.querySelector(region!).getBoundingClientRect();
+            const panel = doc.querySelector('aside').getBoundingClientRect();
+            return box.top >= within.top - 1 && box.bottom <= within.bottom + 1 && within.bottom <= panel.bottom + 1;
+          },
+          [selector, region] as const
+        );
+      const grid = '.asset-split-main > .panel-body';
+      for (const view of ['Grid', 'List']) {
+        if (view !== 'Grid') {
+          await page.getByRole('button', { name: 'View', exact: true }).click();
+          await page.getByRole('menuitemradio', { name: view }).click();
+        }
+        // The first and the last, each scrolled to in the grid's own viewport, which draws only what is near it.
+        for (const [id, end] of [
+          ['img-person-1', 0],
+          ['img-photo-12', 1]
+        ] as const) {
+          await page.locator(grid).evaluate((e, end) => ((e as unknown as { scrollTop: number }).scrollTop = end * 100_000), end);
+          await page.locator(`[data-asset="${id}"]`).waitFor();
+          expect(await shown(`[data-asset="${id}"]`, grid), `${view} ${id}`).toBe(true);
+          await page.locator(`[data-asset="${id}"]`).click();
+          await expect.poll(count).toBe('14 of 15 selected');
+          await page.locator(`[data-asset="${id}"]`).click();
+          await expect.poll(count).toBe('15 of 15 selected');
+        }
+      }
+      // What gave up its room is still there to scroll to: the last filter over the images, the group under them.
+      expect(await shown('.asset-tools [aria-label="Filter images"]', '.asset-tools')).toBe(true);
+      expect(await shown('.asset-group-foot .asset-group-form input', '.asset-group-foot')).toBe(true);
+      for (const button of ['first-child', 'last-child'])
+        expect(await shown(`.asset-group-actions button:${button}`, '.asset-group-foot'), button).toBe(true);
+      // Scrolled to by hand too: each region that gave up room can be scrolled, rather than only clipping.
+      for (const region of ['.asset-tools', '.asset-group-foot'])
+        expect(
+          await page.locator(region).evaluate((e) => {
+            const box = e as unknown as { scrollHeight: number; clientHeight: number; scrollTop: number };
+            const short = box.scrollHeight > box.clientHeight;
+            box.scrollTop = 0;
+            return short
+              ? (globalThis as unknown as { getComputedStyle(e: unknown): { overflowY: string } }).getComputedStyle(e).overflowY
+              : 'auto';
+          }),
+          region
+        ).toBe('auto');
+
+      // Storage unfolded takes only its share: a whole image still fits over the batch controls.
+      await page.getByRole('button', { name: 'View', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'Grid' }).click();
+      await page.getByRole('button', { name: /^Storage/ }).click();
+      await page.locator(grid).evaluate((e) => ((e as unknown as { scrollTop: number }).scrollTop = 0));
+      await page.locator('[data-asset="img-person-1"]').waitFor();
+      expect(await shown('[data-asset="img-person-1"]', grid), 'with Storage open').toBe(true);
+    });
+  }
+
+  it('leaves the images some room in a panel far too short for all of it (#5983)', async () => {
+    await page.evaluate("Object.assign(document.querySelector('aside').style, { width: '260px', height: '164px' })");
+    await open(MIXED);
+    await page.getByRole('button', { name: 'Select images' }).click();
+    await selectAll().check();
+    const height = () =>
+      page.locator('.asset-split-main > .panel-body').evaluate((e) => (e as unknown as { clientHeight: number }).clientHeight);
+    await expect.poll(height).toBeGreaterThan(20);
+  });
+
   it('starts selecting with Space on an image, with a Select all that is mixed while some are selected', async () => {
     await open(MIXED);
     await page.locator('[data-asset="img-lounge"]').focus();
