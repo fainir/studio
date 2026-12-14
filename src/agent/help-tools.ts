@@ -73,9 +73,8 @@ const ROW_SIZES = [
   [LABEL_MAX, 140],
   [LABEL_MAX, 90],
   [60, 60],
-  [40, 40],
-  [28, 28],
-  [20, 20]
+  // In small steps from here, so names that differ only near their cut keep as much as there is room for.
+  ...[40, 36, 32, 30, 28, 26, 24, 22, 20].map((n) => [n, n] as const)
 ] as const;
 
 /**
@@ -227,11 +226,11 @@ function orAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-/** read_builder_help's arguments without the fields a model sent empty, which are fields left out. */
-function withoutBlanks(args: unknown): unknown {
+/** Arguments without those of the `optional` fields a model sent empty, which are fields left out. */
+function withoutBlanks(args: unknown, optional: readonly string[]): unknown {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
   const blank = (v: unknown) => v === null || (typeof v === 'string' && !v.trim());
-  return Object.fromEntries(Object.entries(args).filter(([k, v]) => !(['section', 'part', 'topic'].includes(k) && blank(v))));
+  return Object.fromEntries(Object.entries(args).filter(([k, v]) => !(optional.includes(k) && blank(v))));
 }
 
 export function createHelpLookup({ help, locale, signal, topics }: HelpLookupOptions): HelpLookup {
@@ -241,6 +240,7 @@ export function createHelpLookup({ help, locale, signal, topics }: HelpLookupOpt
   /** Each search asked and not failed, so the same one again, even while it runs, is one search with one result. */
   const searches = new Map<string, Promise<HelpSearchHit[]>>();
   const READ = readArgs(topics);
+  const optional = topics ? ['section', 'part', 'topic'] : ['part'];
 
   /** What is left to answer from when Help has nothing, or nothing it can show, as `why` says. */
   const without = (why: string) =>
@@ -344,7 +344,7 @@ export function createHelpLookup({ help, locale, signal, topics }: HelpLookupOpt
       } catch {
         return toolError('INVALID_ARGUMENT', 'Arguments were not valid JSON.');
       }
-      const r = (name === SEARCH_HELP ? SEARCH_ARGS : READ).safeParse(withoutBlanks(parsed));
+      const r = name === SEARCH_HELP ? SEARCH_ARGS.safeParse(parsed) : READ.safeParse(withoutBlanks(parsed, optional));
       if (!r.success)
         return toolError(
           'INVALID_ARGUMENT',

@@ -152,7 +152,10 @@ describe('searching and reading Help', () => {
       new Set([...first, ...second, ...third].map((r) => `${r.title}/${r.heading}`)).size
     );
     for (const row of [...first, ...second, ...third])
-      expect((await read({ section: row.section })).content).toMatchObject({ title: row.title });
+      expect((await read({ section: row.section })).content).toMatchObject({
+        title: row.title,
+        ...(row.heading ? { heading: row.heading } : {})
+      });
   });
 
   it('offers each section once, and ten at most', async () => {
@@ -363,6 +366,8 @@ describe('the Help tools’ arguments', () => {
       await editor.lookup.run(READ_HELP, '{'),
       await editor.lookup.run('apply_operations', '{}'),
       await welcome.read({ topic: 'blog' }),
+      await welcome.read({ section, topic: null }),
+      await welcome.lookup.run(SEARCH_HELP, '{"query":"a","section":null}'),
       await welcome.read({}),
       await welcome.search('   '),
       await welcome.search('x'.repeat(500)),
@@ -464,7 +469,18 @@ describe('the size of a Help result', () => {
       Array.from({ length: 10 }, (_, i) => ({ title: LONG.Chinese, heading: `${LONG.Chinese}${i}`, excerpt: `第${i}步。${LONG.Chinese}` }))
     );
     const found = rows(await lookupOf(help).search('guide'));
-    expect(new Set(found.map(({ section: _section, ...shown }) => JSON.stringify(shown))).size).toBe(10);
+    const distinct = (list: Row[]) => new Set(list.map(({ section: _section, ...shown }) => JSON.stringify(shown))).size;
+    expect(distinct(found)).toBe(10);
+    expect(new Set(found.map((r) => r.section)).size).toBe(10);
+    // Headings that part only at their 21st character, over text that starts alike, are cut no shorter than they need be.
+    const late = library(
+      Array.from({ length: 10 }, (_, i) => ({
+        title: LONG.Chinese,
+        heading: `${LONG.Chinese.slice(0, 20)}${i}${LONG.Chinese}`,
+        excerpt: LONG.Chinese.slice(0, 14)
+      }))
+    );
+    expect(distinct(rows(await lookupOf(late).search('guide')))).toBe(10);
   });
 
   it('cuts at a word, and between lines where it can', async () => {
@@ -527,6 +543,7 @@ describe('what a constrained model hears after a Help result', () => {
     expect(finishHint(result(READ_HELP, tenth), tools)).toContain('"tool":"finish"');
     // A last step that offers no tool asks for none.
     expect(finishHint(result(SEARCH_HELP, found), [])).toBe('');
+    expect(finishHint(result(SEARCH_HELP, found), tools.slice(0, 1))).toBe('');
     expect(finishHint(result(SEARCH_HELP, await lookupOf({ ...ten(), search: async () => [] }).search('x')), tools)).toBe('');
     expect(finishHint(result(READ_HELP, await read({ section: 'made-up' })), tools)).toBe('');
   });
