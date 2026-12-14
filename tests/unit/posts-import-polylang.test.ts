@@ -128,7 +128,12 @@ describe('a Polylang export’s languages and translations (#6173)', () => {
   it('keeps every page’s language and direction, links each set’s pages, and never makes a missing version', async () => {
     const s = createStarterState('business', 'Harbour', false);
     // As the issue's import did: the site takes the export's language, and the old front page replaces Home's sections.
-    const plan = planPostImport(s, await read(exportOf(ITEMS), s), '2026-11-24', { frontPage: 'replace', settings: ['language'] });
+    // Every post stays in the one collection (#6313 gives each language's a collection of its own otherwise).
+    const plan = planPostImport(s, await read(exportOf(ITEMS), s), '2026-11-24', {
+      frontPage: 'replace',
+      settings: ['language'],
+      editions: false
+    });
     const after = commit(s, plan);
     expect(after.site.language).toBe('en-US');
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
@@ -332,7 +337,11 @@ describe('a Polylang export’s languages and translations (#6173)', () => {
     const s = applyOperations(createStarterState('business', 'Harbour', false), [
       { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/fr/journal/' }
     ] as EditOperation[]).state;
-    const plan = planPostImport(s, await read(exportOf(ITEMS), s), '2026-11-24', { frontPage: 'replace', collectionId: 'journal' });
+    const plan = planPostImport(s, await read(exportOf(ITEMS), s), '2026-11-24', {
+      frontPage: 'replace',
+      collectionId: 'journal',
+      editions: false
+    });
     const notes = plan.posts.map((p) => p.notes.filter((n) => n.startsWith('Polylang')));
     expect(notes[1]).toEqual([]);
     expect(notes[0]).toEqual([
