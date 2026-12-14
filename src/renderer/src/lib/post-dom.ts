@@ -1914,7 +1914,18 @@ export function tableTab(root: HTMLElement, back: boolean): boolean {
   sel?.addRange(range);
   // The cell may sit past the edge of the writer (the next row below the fold, or a new one): bring it in, clear of the
   // sticky toolbar by the scroller's own scroll-padding.
-  to.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  // A cell larger than the scroller shows its start, where the selection begins, not whichever edge is nearer.
+  let scroller: HTMLElement | null = to.parentElement;
+  while (scroller && scroller !== root.ownerDocument.body) {
+    const overflow = root.ownerDocument.defaultView?.getComputedStyle(scroller);
+    if (/(auto|scroll)/.test(`${overflow?.overflowY} ${overflow?.overflowX}`)) break;
+    scroller = scroller.parentElement;
+  }
+  const scrollport = scroller ?? root.ownerDocument.documentElement;
+  to.scrollIntoView({
+    block: to.offsetHeight > scrollport.clientHeight ? 'start' : 'nearest',
+    inline: to.offsetWidth > scrollport.clientWidth ? 'start' : 'nearest'
+  });
   return true;
 }
 
