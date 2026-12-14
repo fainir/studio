@@ -352,6 +352,47 @@ export function redirectRecord(item: unknown): SiteRedirect | null {
 }
 
 /**
+ * Why an entry can't have had `at` as its old address, or null: a page's may be deeper than an address of the website's
+ * own can be (see redirectSourceProblem), as the dated permalink of a site installed in a folder is (#5961).
+ */
+export const oldEntryAddressProblem = (at: string): string | null =>
+  at === '/' || isFileAddress(at) ? validateRoute(at) : redirectSourceProblem(at);
+
+/** The path of an old site's whole address (SiteRedirect.oldUrl), from its host's root, or null when it is not one. */
+export function oldUrlPath(oldUrl: unknown): string | null {
+  return typeof oldUrl === 'string' ? (/^https?:\/\/[^/?#\s]+(\/[^?#]+)$/i.exec(oldUrl)?.[1] ?? null) : null;
+}
+
+/**
+ * The website's own address for an old site's whole address: its path without the folder the website is published in,
+ * taken off once, so a folder of the same name inside it stays. Null for one outside that folder.
+ */
+export function oldUrlOnSite(site: Pick<SiteDoc, 'baseUrl'>, oldUrl: unknown): string | null {
+  const path = oldUrlPath(oldUrl);
+  const mount = siteMount(site);
+  if (path === null || !mount) return path;
+  return path.toLowerCase().startsWith(`${mount.toLowerCase()}/`) ? path.slice(mount.length) : null;
+}
+
+/**
+ * Whether an imported old address is set aside (SiteRedirect.oldUrl): the website has no address of its own for it now,
+ * so it is kept by its whole address, which is no route, and the website leaves it out.
+ */
+export const isParkedRedirect = (r: { from?: unknown; oldUrl?: unknown } | null | undefined): boolean =>
+  typeof r?.oldUrl === 'string' && r.from === r.oldUrl;
+
+/** What is left of a redirect whose address the website now has something of its own at: an imported one, set aside. */
+export const withoutAddress = <T extends SiteRedirect>(r: T): T[] => (r.oldUrl === undefined ? [] : [{ ...r, from: r.oldUrl }]);
+
+/** Why an imported old address is set aside, in the words a sentence about it ends with. */
+export function parkedReason(site: Pick<SiteDoc, 'baseUrl'>, r: Pick<SiteRedirect, 'oldUrl'>): string {
+  const at = oldUrlOnSite(site, r.oldUrl);
+  return at === null
+    ? `outside ${siteMount(site)}/, where the website is published`
+    : `the website already has something of its own at ${at}`;
+}
+
+/**
  * The redirects the site keeps: as the documents keep them, damaged ones left out, in their order, then each address an
  * export delivered for a page that has left it since (keptPublishedAddresses, #1382).
  */

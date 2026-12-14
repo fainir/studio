@@ -121,7 +121,7 @@ import {
   type SourceTerm,
   type SourceWidget
 } from './source';
-import { redirectRecords, redirectSourceProblem, redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
+import { oldEntryAddressProblem, redirectRecords, redirectSourceProblem, redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
@@ -1952,8 +1952,8 @@ export function planPostImport(
     } else if (from && lower(from) !== lower(entryRoute)) {
       // A draft keeps its old address as a published post does: the website sends visitors there once it is published.
       const why =
-        from === '/' || validateRoute(from)
-          ? `${validateRoute(from) ?? 'it is the Home page'}`
+        from === '/' || oldEntryAddressProblem(from)
+          ? `${oldEntryAddressProblem(from) ?? 'it is the Home page'}`
           : archived && lower(from) === lower(route)
             ? `it is the address of the ${name} collection`
             : taken.has(lower(from))
@@ -1978,7 +1978,8 @@ export function planPostImport(
     }
     // Where the source had it on the website, which visitors know it by: its very address, or one kept working for it.
     // Kept with the entry, so a move before the first export keeps it working even once the entry has had it (#3093).
-    let sourceAddress = from && (lower(from) === lower(entryRoute) || redirectFrom) ? from : undefined;
+    // Not a redirect's from a site in a folder: that one keeps the whole address itself (SiteRedirect.oldUrl).
+    let sourceAddress = from && (lower(from) === lower(entryRoute) || (redirectFrom && !home)) ? from : undefined;
     const addressRedirects: string[] = [];
     let lostAddresses = was && p.unread ? 0 : (p.unfitAddresses ?? 0);
     const detailPages = !existing || hasDetailPages(existing.settings);
@@ -2263,8 +2264,8 @@ export function planPostImport(
     kept: (o: RouteOwner) => boolean,
     dropped: boolean
   ) => {
-    // A post's as a new post's old address is (an address a route can be), a page's as a new page's.
-    const unfit = owner.post ? validateRoute(at) : null;
+    // A post's as a new post's old address is, a page's as a new page's.
+    const unfit = owner.post ? oldEntryAddressProblem(at) : null;
     const k = lower(at);
     const held = taken.get(k);
     if (k === lower(own) || dropped || (held && kept(held))) return;
@@ -4683,6 +4684,11 @@ export function planOperations(
   { addToNavigation = false, site: now }: { addToNavigation?: boolean; site?: ProjectState['site'] } = {}
 ): EditOperation[] {
   const ops: EditOperation[] = assets.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
+  // Each old address of a site installed in a folder goes with the whole address it had there (#5961): what it is on the
+  // website depends on the folder the website is published in, which the author may only set, or change, later.
+  const siteKey = plan.source.kind === 'wordpress' ? plan.source.siteKey : undefined;
+  const inFolder = !!siteKey && !!homeOf(siteKey);
+  const oldUrl = (from: string) => (inFolder ? { oldUrl: `${new URL(siteKey).origin}${plan.mount}${from}` } : {});
   // A link to a file (#3876) downloads it from the library; one the import could not add goes where it went before, to
   // the old site, or is its words alone when it had no address there.
   const byKey = new Map(plan.media.map((m) => [m.key, m]));
@@ -4839,7 +4845,7 @@ export function planOperations(
       ...(p.linksEntries ? {} : { body: body(p) }),
       ...seoFields(p.seo),
       ...(socialImage ? { socialImage } : {}),
-      ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
+      ...(p.redirectFrom && !inFolder ? { redirectFrom: p.redirectFrom } : {}),
       ...(p.imported ? { imported: p.imported } : {})
     } as EditOperation);
   }
@@ -4997,18 +5003,30 @@ export function planOperations(
       componentId: POSTS_COMPONENT_ID,
       props: { collection: c.id }
     } as EditOperation);
-  for (const p of pages) if (p.redirectFrom) ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId } as EditOperation);
+  for (const p of pages)
+    if (p.redirectFrom)
+      ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId, ...oldUrl(p.redirectFrom) } as EditOperation);
   for (const p of plan.posts)
-    for (const from of p.addressRedirects ?? []) ops.push({ type: 'redirect.add', from, entryId: p.entryId } as EditOperation);
-  // The address a post or page already here has at the source now, which nothing sent on to it before.
+    for (const from of p.addressRedirects ?? [])
+      ops.push({ type: 'redirect.add', from, entryId: p.entryId, ...oldUrl(from) } as EditOperation);
+  // The address a post or page already here has at the source now, which nothing sent on to it before; and a new post's
+  // own from a site in a folder, whose whole address goes with it.
   for (const p of plan.posts)
-    if (p.existing && p.redirectFrom) ops.push({ type: 'redirect.add', from: p.redirectFrom, entryId: p.entryId } as EditOperation);
+    if (p.redirectFrom && (p.existing || inFolder))
+      ops.push({ type: 'redirect.add', from: p.redirectFrom, entryId: p.entryId, ...oldUrl(p.redirectFrom) } as EditOperation);
   for (const p of pagesHere)
-    if (p.redirectFrom) ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId } as EditOperation);
+    if (p.redirectFrom)
+      ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId, ...oldUrl(p.redirectFrom) } as EditOperation);
   // Each the collection's own, so it follows the collection's moves, even before its archive is there.
-  for (const r of plan.archiveRedirects) ops.push({ type: 'redirect.add', from: r.from, to: r.to, archiveOf: c.id } as EditOperation);
+  for (const r of plan.archiveRedirects)
+    ops.push({ type: 'redirect.add', from: r.from, to: r.to, archiveOf: c.id, ...oldUrl(r.from) } as EditOperation);
   // The old site's feed, to the website's: left out of the website until it has its feed (see resolveRedirects).
   if (plan.feedRedirect && !plan.feedRedirect.lost)
-    ops.push({ type: 'redirect.add', from: plan.feedRedirect.from, to: RSS_HREF } as EditOperation);
+    ops.push({
+      type: 'redirect.add',
+      from: plan.feedRedirect.from,
+      to: RSS_HREF,
+      ...oldUrl(plan.feedRedirect.from)
+    } as EditOperation);
   return ops;
 }

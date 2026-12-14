@@ -37,6 +37,7 @@ import { GROUP_NAME_LIMIT, GROUPS_PER_IMAGE } from './asset-groups';
 import { LINK_EVENT_MAX } from './link-count';
 import { QUERY_OPERATORS } from './collection-query';
 import { CANONICAL_URL_MAX } from './seo';
+import { oldUrlPath } from './redirects';
 import { HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, SITE_VISIBILITY_MODES, type SiteVisibilityMode } from './site-visibility';
 import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
 import { ENTITY_KIND_UNSET_LABEL, IDENTITY_LIMITS } from './site-identity';
@@ -2762,7 +2763,13 @@ export const OPERATION_SCHEMAS = {
         .optional()
         .describe(
           "With `to`, a collection (by ID) whose archive page `to` is (its index, a later page, or a category's or tag's archive): the redirect then follows the collection when it moves, even while that page has nothing to list yet."
-        )
+        ),
+      oldUrl: z
+        .string()
+        .max(REDIRECT_PATH_MAX)
+        .refine((url) => oldUrlPath(url) !== null, 'a whole http(s) address with a path, and no query or section')
+        .optional()
+        .describe('Internal: the whole address an imported site had it at, which `from` follows when the Public URL changes.')
     })
     .describe(
       'Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301), or a temporary one (302). Give exactly one of pageId, entryId or to.'

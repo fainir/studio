@@ -9,6 +9,7 @@ import { keptPublishedAddresses } from '@shared/collections';
 import { displayName } from '@engine/tree';
 import { codeImports } from '@engine/code-imports';
 import { publicUrl } from '@shared/public-url';
+import { isParkedRedirect } from '@shared/redirects';
 import { BRIEF_FILE } from '@shared/brief';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { isNotFoundTextKey } from '@shared/visitor-text';
@@ -762,7 +763,7 @@ export function siteAddresses(state: ProjectState): Set<string> {
   const out = new Set<string>();
   for (const p of Object.values(state.pages)) if (typeof p.route === 'string') out.add(asRoute(p.route));
   for (const r of Array.isArray(state.site.redirects) ? state.site.redirects : [])
-    if (typeof r?.from === 'string') out.add(asRoute(r.from));
+    if (typeof r?.from === 'string' && !isParkedRedirect(r)) out.add(asRoute(r.from));
   // And those exports delivered for pages that have left them, which the site keeps working too (#1382).
   for (const r of keptPublishedAddresses(state)) out.add(asRoute(r.from));
   return out;

@@ -8,8 +8,10 @@ import {
   holderName,
   destinationPath,
   destinationProblem,
+  isParkedRedirect,
   loopText,
   oldAddressNamed,
+  parkedReason,
   redirectRecords,
   redirectTargetKey,
   redirectTargetProblem,
@@ -1052,7 +1054,7 @@ export function RedirectsFields({
           </div>
           {/* Whether it ships leads: an author scanning for what is held back never reads past who added it. */}
           {takenText && <div className="so-redirect-meta so-redirect-held">{takenText}</div>}
-          {(where.draft || waiting.has(r.from)) && (
+          {!isParkedRedirect(r) && (where.draft || waiting.has(r.from)) && (
             <div className="so-redirect-meta so-redirect-held">
               {where.scheduled
                 ? `Not exported until the first publish after ${where.scheduled}, the time the entry it leads to is scheduled for`
@@ -1063,8 +1065,9 @@ export function RedirectsFields({
                     : `Not exported until a post is published in ${waiting.get(r.from)}`}
             </div>
           )}
+          {isParkedRedirect(r) && <div className="so-redirect-meta so-redirect-held">Not exported: {parkedReason(state.site, r)}</div>}
           <div className="so-redirect-meta">
-            {r.custom ? 'Added by you' : 'Recorded when it moved'}
+            {r.oldUrl !== undefined ? 'Imported' : r.custom ? 'Added by you' : 'Recorded when it moved'}
             {/* Temporary is the exception, so it is the one marked: in words, never in colour alone. */}
             {r.temporary || throughTemporary ? <span className="sr-only">,</span> : ', '}
             {r.temporary || throughTemporary ? ' ' : ''}

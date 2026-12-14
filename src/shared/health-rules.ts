@@ -31,6 +31,7 @@ export const HEALTH_RULES: Readonly<Record<string, string>> = {
   REDIRECT_SHADOWED: 'Redirects a page’s address hides',
   REDIRECT_TOO_LONG: 'Redirect addresses too long for the host',
   REDIRECT_TOO_MANY_RULES: 'More redirects than the host takes',
+  REDIRECT_OUTSIDE_FOLDER: 'Old addresses outside the website’s folder',
   REDIRECT_UNWRITTEN: 'Redirects the host won’t be told about',
   STOREFRONT_PAGE_REPLACED: 'Shop pages replaced by the site’s own',
   SITE_CODE_INVALID: 'Site code that can’t be used',

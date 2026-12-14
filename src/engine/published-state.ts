@@ -37,7 +37,10 @@ export function publishedState(state: ProjectState): ProjectState {
   // One that sends visitors on with a query or a section keeps them, so it names the address rather than what is there.
   const redirects = resolveRedirects(state, 'website').live.flatMap((r): SiteRedirect[] => {
     if (r.page ? drafts.has(r.page.id) : r.entry && unpublished(r.entry.entry)) return [];
-    const temporary = r.temporary ? { temporary: true as const } : {};
+    const temporary = {
+      ...(r.temporary ? { temporary: true as const } : {}),
+      ...(r.rule.oldUrl !== undefined ? { oldUrl: r.rule.oldUrl } : {})
+    };
     if (!r.query && !r.hash && r.page) return [{ from: r.from, pageId: r.page.id, ...temporary }];
     if (!r.query && !r.hash && r.entry) return [{ from: r.from, entryId: r.entry.entry.id, ...temporary }];
     return [

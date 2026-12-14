@@ -2400,8 +2400,21 @@ export interface SiteIdentity {
  *
  * `to` may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). `temporary` marks one that is
  * only for now (HTTP 302), which browsers and search engines do not remember; without it a redirect is permanent (301).
+ *
+ * `oldUrl` marks one an import kept for a WordPress site that was installed in a folder (#5961): the whole address the
+ * old site had it at (`https://kitchen.example/newsletter/category/salt/`). What that is on the website depends on the
+ * folder the website is published in, so `from` is worked out again whenever the Public URL changes (the engine's
+ * settleOldUrls): the address without the website's folder, or `oldUrl` itself while the website can't answer there,
+ * being outside its folder or where it has something else (isParkedRedirect).
  */
-export type SiteRedirect = { from: string; custom?: true; temporary?: true; archiveOf?: string; grouping?: string } & (
+export type SiteRedirect = {
+  from: string;
+  custom?: true;
+  temporary?: true;
+  archiveOf?: string;
+  grouping?: string;
+  oldUrl?: string;
+} & (
   | { pageId: string; entryId?: never; to?: never }
   | { entryId: string; pageId?: never; to?: never }
   | { to: string; pageId?: never; entryId?: never }

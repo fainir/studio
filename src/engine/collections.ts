@@ -3,7 +3,7 @@
  * every address held once across pages, old page addresses, collections and entries; links to entries kept or
  * pointed elsewhere when an entry goes; pictures and links in entries pointing at things that exist.
  */
-import { redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
+import { oldEntryAddressProblem, redirectTargetKey, splitRedirectTarget, withoutAddress } from '@shared/redirects';
 import { isLinkedFileKind } from '@shared/document-files';
 import type {
   ArchiveDates,
@@ -390,10 +390,14 @@ export function entryAddressesInUse(state: ProjectState): Map<string, EntryAddre
 /** Entries answer at these addresses again (lowercased, by entry ID): an old address of each one's own kept there stops sending visitors on. */
 function claimOwnAddresses(state: ProjectState, routes: ReadonlyMap<string, string>) {
   const list = keptAddresses(state);
-  const rest = list.filter(
-    (r) => !(typeof r?.entryId === 'string' && typeof r.from === 'string' && routes.get(r.from.toLowerCase()) === r.entryId)
-  );
-  if (rest.length !== list.length) setKeptAddresses(state, rest);
+  const own = (r: SiteRedirect) =>
+    typeof r?.entryId === 'string' && typeof r.from === 'string' && routes.get(r.from.toLowerCase()) === r.entryId;
+  // An imported old site's is only set aside (#5961, withoutAddress).
+  if (list.some(own))
+    setKeptAddresses(
+      state,
+      list.flatMap((r) => (own(r) ? withoutAddress(r) : [r]))
+    );
 }
 
 /** Whether visitors may know `from`, an address `entry` has just left: one an export delivered, or one it was imported at. */
@@ -566,14 +570,14 @@ function keepArchiveAddresses(
       isTermArchiveAddress(from, r.from, read) &&
       publishedArchiveAt(state, r.from) === collectionId
     )
-      return [];
+      return withoutAddress(r);
     // One leading to a page of the archive at the old address, or kept at one while the archive was off there. Its
     // query and section go with it.
     const target = splitRedirectTarget(r.to);
     const rest = archivePathTail(from, target.path, read) ?? archivePathTail(from, r.from, read);
     if (rest === null) return [r];
     const to = `${prefix}${rest}`;
-    if (to.toLowerCase() === r.from.toLowerCase()) return archived ? [] : [r];
+    if (to.toLowerCase() === r.from.toLowerCase()) return archived ? withoutAddress({ ...r, to: to + target.query + target.hash }) : [r];
     const occupied = held ?? (gone(rest) ? (index ??= routeIndex(state)) : undefined);
     return occupied?.(to, { collectionId }) ? [r] : [{ ...r, to: to + target.query + target.hash }];
   });
@@ -633,7 +637,8 @@ function keepArchiveAddresses(
       from: route,
       to: to + target.query + target.hash,
       archiveOf: collectionId,
-      ...(was?.temporary ? { temporary: true as const } : {})
+      ...(was?.temporary ? { temporary: true as const } : {}),
+      ...(was?.oldUrl !== undefined ? { oldUrl: was.oldUrl } : {})
     });
   }
   const replaced = new Set(moves.map((m) => m.from));
@@ -713,7 +718,7 @@ function breakAliasLoops(
     const gone = prefer.reduce<KeptAlias | undefined>((found, test) => found ?? members.find(test), undefined) ?? members[0];
     if (gone) drop.add(gone);
   }
-  return drop.size ? list.filter((r) => !drop.has(r)) : list;
+  return drop.size ? list.flatMap((r) => (drop.has(r) ? withoutAddress(r) : [r])) : list;
 }
 
 /**
@@ -744,7 +749,7 @@ export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string
     const at = prefix === undefined ? null : authorArchiveTail(prefix, target.path);
     if (!at || at.slug !== was.toLowerCase()) return [r];
     const to = authorArchiveRoute(prefix!, now, at.page);
-    if (to.toLowerCase() === r.from.toLowerCase()) return [];
+    if (to.toLowerCase() === r.from.toLowerCase()) return withoutAddress({ ...r, to: to + target.query + target.hash });
     return [{ ...r, to: to + target.query + target.hash }];
   });
   // The author's delivered addresses, and where each now leads.
@@ -765,7 +770,9 @@ export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string
       const held = (destination ??= routeIndex(state))(to, { collectionId: collectionId! });
       if (held && !(held.kind === 'redirect' && 'archiveOf' in held && held.archiveOf === collectionId)) continue;
     }
-    moves.push({ from: route, to, archiveOf: collectionId! });
+    // An imported old site's address kept there goes on being that one's (#5961).
+    const was = list.find((r) => alias(r) && r.archiveOf === collectionId && r.from.toLowerCase() === route);
+    moves.push({ from: route, to, archiveOf: collectionId!, ...(was?.oldUrl !== undefined ? { oldUrl: was.oldUrl } : {}) });
   }
   const replaced = new Set(moves.map((m) => `${m.archiveOf}\n${m.from}`));
   list = list.filter((r) => !(alias(r) && replaced.has(`${r.archiveOf}\n${r.from.toLowerCase()}`)));
@@ -838,7 +845,7 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
     const at = tail(target.path);
     if (!at || at.id !== was) return [r];
     const to = archiveRoute(prefix, term, at.page);
-    if (to.toLowerCase() === r.from.toLowerCase()) return [];
+    if (to.toLowerCase() === r.from.toLowerCase()) return withoutAddress({ ...r, to: to + target.query + target.hash, grouping: taxonomy });
     if (elsewhere(to, before)) return [r];
     // Leading into the grouping's archive now, it goes with the grouping as any its renames keep.
     return [{ ...r, to: to + target.query + target.hash, grouping: taxonomy }];
@@ -2355,7 +2362,7 @@ function keepOldAddress(state: ProjectState, c: Collection, entry: EntryDoc, fro
   const route = entryRoute(c, entry);
   // Nor is an entry without a page of its own.
   if (route === undefined) fail(`${label}: entries of ${c.settings.name} have no pages, so no old address can send visitors to one.`);
-  const err = from === '/' ? 'the Home page keeps its own address.' : validateRoute(from);
+  const err = from === '/' ? 'the Home page keeps its own address.' : oldEntryAddressProblem(from);
   if (err) fail(`${label}: ${from.slice(0, 80)} cannot be kept as its old address: ${err}`);
   if (from.toLowerCase() === route!.toLowerCase()) fail(`${label}: ${from} is its own address, not an old one.`);
   refuseTaken(state, from, {}, 'old address');
@@ -2596,7 +2603,8 @@ export function entryRemove(
                 from: r.from,
                 ...(r.custom ? { custom: true as const } : {}),
                 ...heir,
-                ...(r.temporary ? { temporary: true as const } : {})
+                ...(r.temporary ? { temporary: true as const } : {}),
+                ...(r.oldUrl !== undefined ? { oldUrl: r.oldUrl } : {})
               }
             ]
           : []
@@ -3505,7 +3513,10 @@ const isArticleBlock = (b: unknown) =>
 /** Whether a stored or given origin is neither a WordPress site's address and a post ID nor a folder and a file in it. */
 function entryImportProblem(imported: unknown): boolean {
   const i = (imported && typeof imported === 'object' ? imported : {}) as Record<string, unknown>;
-  if (i.address !== undefined && (typeof i.address !== 'string' || i.address !== i.address.toLowerCase() || !!validateRoute(i.address)))
+  if (
+    i.address !== undefined &&
+    (typeof i.address !== 'string' || i.address !== i.address.toLowerCase() || !!oldEntryAddressProblem(i.address))
+  )
     return true;
   if (i.kind === 'wordpress')
     return typeof i.site !== 'string' || !i.site || i.site.length > 400 || typeof i.postId !== 'string' || !/^\d{1,20}$/.test(i.postId);

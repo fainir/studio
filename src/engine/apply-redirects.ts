@@ -14,6 +14,7 @@ import {
   redirectSourceProblem,
   destinationPath,
   destinationProblem,
+  oldUrlOnSite,
   libraryFileAt,
   oldAddressNamed,
   redirectRecord,
@@ -310,7 +311,11 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     archiveOf = { archiveOf: c.settings.id };
   }
   const temporary = op.temporary ? { temporary: true as const } : {};
-  appendRedirect(state, { from, custom: true, ...target, ...temporary, ...archiveOf } as SiteRedirect);
+  // The whole address an imported site had it at (#5961), which `from` is on the website as it is published now.
+  if (op.oldUrl !== undefined && oldUrlOnSite(state.site, op.oldUrl)?.toLowerCase() !== from.toLowerCase())
+    fail(`${from} is not what ${op.oldUrl} is on the website.`);
+  const oldUrl = op.oldUrl !== undefined ? { oldUrl: op.oldUrl } : {};
+  appendRedirect(state, { from, custom: true, ...target, ...temporary, ...archiveOf, ...oldUrl } as SiteRedirect);
   if (!archiveOf || vacant) refuseRedirectLoop(state, from);
   refuseAuthorAliasLoop(state, from, target.to);
   return { from, ...target, ...temporary };
@@ -397,7 +402,8 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
     ...target,
     ...temporary,
     ...archiveOf,
-    ...grouping
+    ...grouping,
+    ...(was.oldUrl !== undefined ? { oldUrl: was.oldUrl } : {})
   } as SiteRedirect;
   // Sent somewhere else, it never goes back to the page an export delivered it for, should this redirect go later.
   const recorded = keptOwnerAt(
