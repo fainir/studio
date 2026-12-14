@@ -85,6 +85,10 @@ for (const [method, ...a] of queued) if (method === 'capture') window.posthog.ca
   // Ahrefs' script listens to each form on the page itself, and counts a submit not cancelled by then.
   'https://analytics.ahrefs.com/analytics.js': `window.AhrefsAnalytics = { sendEvent: (name, options) => { calls.push(['ahrefs', name, options.props]); setTimeout(options.callback, 10); } };
 for (const form of document.forms) form.addEventListener('submit', (e) => { if (!e.defaultPrevented) calls.push(['ahrefs', 'x-form-submit', form.id]); });`,
+  // DataFast's script replaces the queue its snippet sets up, and takes what waits in it.
+  'https://datafa.st/js/script.cookieless.js': `const queued = [...(window.datafast.q ?? [])];
+window.datafast = (name, props) => calls.push(['datafast', name, props]);
+for (const a of queued) window.datafast(...a);`,
   'https://www.googletagmanager.com/gtag/js?id=G-TEST1234': GTAG,
   'https://www.googletagmanager.com/gtag/js?id=AW-123456789': GTAG
 };
@@ -110,14 +114,14 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
   });
 
   /** Opens the home page with this head, the services' scripts each arriving after `delay` ms. */
-  const open = async (head: string, delay = 0) => {
+  const open = async (head: string, delay = 0, waitUntil: 'load' | 'commit' = 'load') => {
     context = await browser.newContext();
     context.setDefaultTimeout(5_000);
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(head) }));
     await context.route(
-      /^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com|analytics\.ahrefs\.com)\//,
+      /^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com|analytics\.ahrefs\.com|datafa\.st)\//,
       async (route) => {
         if (delay) await new Promise((done) => setTimeout(done, delay));
         const body = SCRIPTS[route.request().url()];
@@ -126,10 +130,10 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     );
     // Anything the stand-ins do not answer (a report) never leaves.
     await context.route(
-      /^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com|analytics\.ahrefs\.com)/,
+      /^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com|analytics\.ahrefs\.com|datafa\.st)/,
       (route) => route.abort()
     );
-    await tab.goto(`${SITE}/`, { waitUntil: 'load' });
+    await tab.goto(`${SITE}/`, { waitUntil });
   };
 
   /** Says a form went, as the theme's forms do, and waits for the reports it is handed (as the page after sending does). */
@@ -179,6 +183,16 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await open(publishedHead(site({ posthog: { apiKey: 'phc_AbCdEf0123456789' } })), 300);
     expect(await sent('contact')).toBe(1);
     await expect.poll(calls).toEqual([['posthog', 'Form submitted', { form: 'contact' }]]);
+  });
+
+  it('records a sent form as a DataFast goal once its script has loaded, never left in its queue (#5759)', async () => {
+    await open(publishedHead(site({ datafast: { websiteId: 'dfid_AbC123', domain: 'riverside.test' } })), 1_000, 'commit');
+    await tab.locator('#main').waitFor();
+    expect(await tab.evaluate('window.datafast.soQueue')).toBe(true);
+    // The report handed to the form, which the page after sending waits for, ends only once the goal has been given to
+    // the script itself.
+    expect(await sent('contact')).toBe(1);
+    expect(await calls()).toEqual([['datafast', 'form_submitted', { form: 'contact' }]]);
   });
 
   it('records a sent form once in Ahrefs, whose script counts submits itself, and never cancels one (#5757)', async () => {

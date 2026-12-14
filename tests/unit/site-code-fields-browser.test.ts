@@ -444,6 +444,27 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await patches()).toHaveLength(4);
   });
 
+  it('fills DataFast’s website ID and domain from its snippet, suggesting the site’s own domain (#5759)', async () => {
+    const TAG =
+      '<script defer data-website-id="dfid_AbC123" data-domain="riverside.example" src="https://datafa.st/js/script.js"></script>';
+    const idField = () => page.getByRole('textbox', { name: 'Website ID' });
+    const domainField = () => page.getByRole('textbox', { name: 'Domain', exact: true });
+    const both = { websiteId: 'dfid_AbC123', domain: 'riverside.example' };
+    await mount('integrations', site({ baseUrl: 'https://www.riverside.example' }));
+    await page.getByRole('button', { name: 'Add DataFast' }).click();
+    expect(await domainField().getAttribute('placeholder')).toBe('www.riverside.example');
+    await paste(idField(), TAG);
+    expect([await idField().inputValue(), await domainField().inputValue()]).toEqual(['dfid_AbC123', 'riverside.example']);
+    await page.keyboard.press('Enter');
+    expect(await patches()).toEqual([{ integrations: { datafast: both } }]);
+    // Pasted into an added one, both are saved together in one change.
+    await mount('integrations', site({ integrations: { datafast: { websiteId: 'dfid_OlD456', domain: 'old.example' } } }));
+    await settingsOf('DataFast');
+    await paste(domainField(), TAG);
+    await page.locator('#elsewhere').click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { datafast: both } });
+  });
+
   it('splits a Google Ads send_to pasted or typed for the conversion ID into the ID and its label (#3623)', async () => {
     const SEND_TO = 'AW-123456789/AbC-D_efG123';
     const idField = () => page.getByRole('textbox', { name: 'Conversion ID' });
@@ -625,12 +646,13 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'Rybbit',
     'GoatCounter',
     'Ahrefs Web Analytics',
+    'DataFast',
     'Microsoft Clarity',
     'PostHog',
     'Google Analytics',
     'Google Ads'
   ];
-  const COOKIELESS = ALL.slice(0, 10);
+  const COOKIELESS = ALL.slice(0, 11);
 
   it('says which purpose each service waits for once an advertising one is added, and how to ask where it loads at once (#5774)', async () => {
     const integrations = { googleAnalytics: { measurementId: 'G-AB12CD34EF' }, googleAds: { conversionId: 'AW-123456789' } };
@@ -682,7 +704,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       'PostHog',
       'Google Ads'
     ]);
-    expect(await regions()).toEqual(['Added 2', 'Available to add 12']);
+    expect(await regions()).toEqual(['Added 2', 'Available to add 13']);
     expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
@@ -705,7 +727,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await listed()).toEqual(['Google Analytics', 'Google Ads']);
     expect(await headings()).toEqual(['Advertising and Google']);
     // Nothing added, so only what is on offer is counted: what matches of all there is.
-    expect(await regions()).toEqual(['Available to add 2 of 14']);
+    expect(await regions()).toEqual(['Available to add 2 of 15']);
     await finds('umami', []);
     expect(await page.getByText('No services match “umami” in this category.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all services' }).click();

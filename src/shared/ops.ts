@@ -2489,7 +2489,11 @@ export const OPERATION_SCHEMAS = {
         }).describe('Matomo (cookies only with cookies "on").'),
         ahrefs: integrationOp('ahrefs', { dataKey: 'data-key from its snippet, or the whole snippet.' }).describe(
           'Ahrefs Web Analytics (no cookies).'
-        )
+        ),
+        datafast: integrationOp('datafast', {
+          websiteId: 'DataFast website ID ("dfid_…"), or its whole snippet, which gives the domain too.',
+          domain: 'The website’s domain as added in DataFast ("example.com").'
+        }).describe('DataFast (no cookies).')
       })
       .strict()
       .optional()

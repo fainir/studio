@@ -446,7 +446,8 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   googleAds: 'AD',
   posthog: 'PH',
   matomo: 'MA',
-  ahrefs: 'AH'
+  ahrefs: 'AH',
+  datafast: 'DF'
 };
 
 /**

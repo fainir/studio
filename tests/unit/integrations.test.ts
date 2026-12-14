@@ -351,7 +351,8 @@ describe('the analytics services', () => {
       'googleAds',
       'posthog',
       'matomo',
-      'ahrefs'
+      'ahrefs',
+      'datafast'
     ]);
     expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
@@ -663,7 +664,8 @@ describe('what Site settings says of an added service (#3616)', () => {
       ahrefs: {
         service: 'https://app.ahrefs.com/web-analytics',
         setting: 'https://help.ahrefs.com/en/articles/10247870-about-ahrefs-web-analytics'
-      }
+      },
+      datafast: { service: 'https://datafa.st/dashboard', setting: 'https://datafa.st/docs/script-configuration' }
     });
     const setup = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.setup]));
     expect(setup.plausible).toMatch(/domain in Plausible/);

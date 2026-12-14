@@ -5,7 +5,7 @@
 //
 //   npm run test:analytics            (npx tsx --tsconfig tsconfig.node.json tests/e2e/published-analytics.ts)
 //   npm run test:analytics -- --refresh   fetches the services' scripts again
-//   npm run test:analytics -- --service=ahrefs   walks one service alone
+//   npm run test:analytics -- --service=ahrefs   walks one service alone (or another of those it covers)
 //
 // It needs no app build: the site is generated from the catalogue as it stands and built with `vite build`, as an
 // export builds it. Its tools are installed once (npm registry) into a folder under the OS temp folder. The services'
@@ -19,6 +19,7 @@
 // - a link to the same page with another query (`/about/?q=oak` from `/about/`): a new entry in the tab's history,
 //   showing what the query asks for (search results, a filtered list), so it counts, except for Plausible, whose pages
 //   are their paths alone: its script counts a change of path, and nothing it can be told makes it count a query;
+//   and for DataFast, whose script also counts a change of path alone;
 // - never a jump to a place on the same page (an in-page anchor, the skip link), nor Back from one, nor an address
 //   changed in place with no new history entry (a collection's list putting the filter, order or page a visitor chose
 //   in its address, through SvelteKit's replaceState): the page stays the one the visitor opened, and Back leaves it.
@@ -28,6 +29,8 @@
 // and an address changed in place among them; Umami and Google Analytics count an address changed in place (Umami's
 // one setting that would stop it, data-exclude-search, would also take every query, campaign tags among them, out of
 // the addresses it reports).
+// DataFast's script also counts one address once a minute at most when it was the last it counted, so a reload of a
+// page it has just counted adds nothing.
 // Google Analytics follows pages after the first only with its web stream's "Page changes based on browser history
 // events" setting on, which lives in Google's copy of the tag for that stream (gtag.js?id=…), never in the page: the
 // walk runs on a stream's tag with the setting on, and a stream's tag without it counts the first page alone, which
@@ -59,6 +62,7 @@ import { generateProject, packFileCopies } from '@generator/index';
 import { staticPageJs, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import {
   AHREFS_SCRIPT,
+  DATAFAST_SCRIPT,
   CLOUDFLARE_BEACON,
   FATHOM_SCRIPT,
   GTAG_SCRIPT,
@@ -96,16 +100,17 @@ const SOURCES = {
   umami: `${UMAMI_HOST}/script.js`,
   cloudflare: CLOUDFLARE_BEACON,
   ahrefs: AHREFS_SCRIPT,
+  datafast: DATAFAST_SCRIPT,
   gtag: `${GTAG_SCRIPT}?id=${GA_ID}`,
   'gtag-history': `${GTAG_SCRIPT}?id=${HISTORY_STREAM}`
 } as const;
 type Source = keyof typeof SOURCES;
 
 /**
- * The services this walk covers: these six. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
+ * The services this walk covers: these seven. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
  * not walked yet; each needs its real script served here, a reader for its reports and the answers its script waits for.
  */
-type CoveredId = Extract<IntegrationId, 'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs'>;
+type CoveredId = Extract<IntegrationId, 'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast'>;
 
 /** Each service's settings on the site. */
 const SETTINGS: Record<CoveredId, Record<string, string>> = {
@@ -114,7 +119,8 @@ const SETTINGS: Record<CoveredId, Record<string, string>> = {
   umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' },
   cloudflare: { token: '0123456789abcdef0123456789abcdef' },
   googleAnalytics: { measurementId: GA_ID },
-  ahrefs: { dataKey: 'AbCdEf0123456789+GhIjK' }
+  ahrefs: { dataKey: 'AbCdEf0123456789+GhIjK' },
+  datafast: { websiteId: 'dfid_RiversideStudio', domain: HOST }
 };
 /** Every service, or the one `--service=<id>` names. */
 const ONLY = process.argv.find((a) => a.startsWith('--service='))?.slice('--service='.length);
@@ -129,6 +135,9 @@ function step(what: string): void {
 // The services' scripts
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** A visitor's ordinary browser, as its user agent says it. */
+const VISITOR_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+
 /** The services' scripts, fetched once (or again with --refresh) and read from .tmp/analytics-scripts/ after. */
 async function serviceScripts(): Promise<Record<Source, Buffer>> {
   mkdirSync(SCRIPTS, { recursive: true });
@@ -141,7 +150,7 @@ async function serviceScripts(): Promise<Record<Source, Buffer>> {
     const file = join(SCRIPTS, `${name}.js`);
     if (REFRESH || !existsSync(file) || kept[name]?.url !== url) {
       const response = await fetch(url, {
-        headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36' }
+        headers: { 'user-agent': VISITOR_AGENT }
       });
       if (!response.ok) throw new Error(`${name}: ${url} answered ${response.status}`);
       writeFileSync(file, Buffer.from(await response.arrayBuffer()));
@@ -190,12 +199,16 @@ function site(service: CoveredId, consent: boolean): ProjectState {
   return s;
 }
 
+/** The services whose events are walked, with the site's form and counted links. */
+const EVENTS = ['ahrefs', 'datafast'] as const;
+type EventsId = (typeof EVENTS)[number];
+
 /** Where the form on the site with events sends its messages. */
 const FORM_SERVICE = 'https://forms.test/send';
 
-/** Ahrefs' site with the theme's contact form on Home, for what its script records besides pages. */
-function eventsSite(consent: boolean): ProjectState {
-  const s = site('ahrefs', consent);
+/** A service's site with the theme's contact form on Home, for what its script records besides pages. */
+function eventsSite(service: EventsId, consent: boolean): ProjectState {
+  const s = site(service, consent);
   const form = makeInstance(s.components[installComponent(s, 'contact.form')], { provider: 'endpoint', endpoint: FORM_SERVICE });
   const home = s.pages[s.site.homePageId];
   home.nodes[form.id] = form;
@@ -271,10 +284,10 @@ async function buildSites(): Promise<Record<string, string>> {
       out[name] = build(name);
       step(`built ${name}`);
     }
-  if (SERVICES.includes('ahrefs'))
+  for (const service of EVENTS.filter((id) => SERVICES.includes(id)))
     for (const consent of [false, true]) {
-      const name = `ahrefs-events-${consent ? 'consent' : 'open'}`;
-      await writeSite(eventsSite(consent));
+      const name = `${service}-events-${consent ? 'consent' : 'open'}`;
+      await writeSite(eventsSite(service, consent));
       out[name] = build(name);
       step(`built ${name}`);
     }
@@ -333,6 +346,8 @@ interface Service {
   replaces: boolean;
   anchors: boolean;
   titled: boolean;
+  /** Whether a reload of the page it counted last is counted again. */
+  reloads: boolean;
   quiet: number;
 }
 
@@ -354,6 +369,7 @@ const SERVICE: Record<CoveredId, Service> = {
     anchors: true,
     replaces: false,
     titled: false,
+    reloads: true,
     quiet: 2_000
   },
   plausible: {
@@ -369,6 +385,7 @@ const SERVICE: Record<CoveredId, Service> = {
     anchors: false,
     replaces: false,
     titled: false,
+    reloads: true,
     quiet: 2_000
   },
   umami: {
@@ -391,6 +408,7 @@ const SERVICE: Record<CoveredId, Service> = {
     anchors: false,
     replaces: true,
     titled: true,
+    reloads: true,
     quiet: 2_000
   },
   cloudflare: {
@@ -407,6 +425,7 @@ const SERVICE: Record<CoveredId, Service> = {
     anchors: true,
     replaces: true,
     titled: false,
+    reloads: true,
     quiet: 2_000
   },
   googleAnalytics: {
@@ -440,6 +459,7 @@ const SERVICE: Record<CoveredId, Service> = {
     anchors: false,
     replaces: true,
     titled: true,
+    reloads: true,
     quiet: 6_000
   },
   ahrefs: {
@@ -457,6 +477,24 @@ const SERVICE: Record<CoveredId, Service> = {
     anchors: true,
     replaces: false,
     titled: false,
+    reloads: true,
+    quiet: 2_000
+  },
+  datafast: {
+    hosts: [new URL(DATAFAST_SCRIPT).host],
+    script: SOURCES.datafast,
+    // Every report is a POST to /api/events, its kind said by `type`; its own exit clicks and the goals are others.
+    pageviews: (request, url) => {
+      if (url.pathname !== '/api/events') return [];
+      const event = json(request);
+      return event.type === 'pageview' ? [{ ...address(String(event.href)), id: String(event.websiteId) }] : [];
+    },
+    source: 'datafast',
+    query: false,
+    anchors: false,
+    replaces: false,
+    titled: false,
+    reloads: false,
     quiet: 2_000
   }
 };
@@ -468,7 +506,8 @@ const SITE_ID: Record<CoveredId, string> = {
   umami: SETTINGS.umami.websiteId,
   cloudflare: SETTINGS.cloudflare.token,
   googleAnalytics: GA_ID,
-  ahrefs: SETTINGS.ahrefs.dataKey
+  ahrefs: SETTINGS.ahrefs.dataKey,
+  datafast: SETTINGS.datafast.websiteId
 };
 
 /** What a service records as a tab goes through a walk: every page it counts, in order. */
@@ -493,7 +532,13 @@ async function openSite(
   /** Answers a request itself, ahead of the site and the service, when it returns true. */
   answers: (route: Routed, url: URL) => Promise<boolean> = async () => false
 ): Promise<{ context: BrowserContext; tab: Page; ledger: Ledger; errors: string[] }> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    // DataFast's script counts nothing for a headless or automated browser, by its user agent and navigator.webdriver.
+    ...(service === 'datafast' ? { userAgent: VISITOR_AGENT } : {})
+  });
+  if (service === 'datafast')
+    await context.addInitScript("Object.defineProperty(Navigator.prototype, 'webdriver', { configurable: true, get: () => false });");
   context.setDefaultTimeout(15_000);
   // Plausible counts nothing in a browser driven by automation (navigator.webdriver) unless the page says so.
   if (service === 'plausible') await context.addInitScript('window.__plausible = true;');
@@ -529,10 +574,12 @@ async function openSite(
       if (url.href === own.script) return route.fulfill({ contentType: 'text/javascript', body: scripts[source] });
       ledger.pageviews.push(...own.pageviews(request, url));
       if (url.href === `${new URL(AHREFS_SCRIPT).origin}/api/error`) errors.push(`Ahrefs' script failed: ${request.postData()}`);
-      else if (service === 'ahrefs') ledger.reports.push(json(request));
+      else if (service === 'ahrefs' || service === 'datafast') ledger.reports.push(json(request));
       return route.fulfill({
         status: url.host.includes('umami') ? 200 : 204,
         contentType: 'application/json',
+        // DataFast reports to another origin with XHR, which reads the answer.
+        headers: { 'access-control-allow-origin': '*' },
         body: url.host.includes('umami') ? '{}' : ''
       });
     }
@@ -598,7 +645,7 @@ const marked = (tab: Page) => tab.evaluate(() => (globalThis as unknown as InPag
 
 /** A page the tab shows after a step, and what kind of change brought it. */
 interface Shown {
-  kind: 'page' | 'query' | 'replace' | 'anchor';
+  kind: 'page' | 'reload' | 'query' | 'replace' | 'anchor';
   at: string;
   title: string;
 }
@@ -636,6 +683,7 @@ function expected(service: CoveredId, steps: readonly Shown[]): Pageview[] {
     .filter(
       (s) =>
         s.kind === 'page' ||
+        (s.kind === 'reload' && own.reloads) ||
         (s.kind === 'query' && own.query) ||
         (s.kind === 'replace' && own.replaces) ||
         (s.kind === 'anchor' && own.anchors)
@@ -692,6 +740,8 @@ async function see(walk: Walk, shown: Shown): Promise<void> {
 async function finish(walk: Walk): Promise<void> {
   await settled(walk.tab, walk.ledger, expected(walk.service, walk.steps).length);
   compare(walk, 'at the end');
+  if (walk.service === 'datafast')
+    assert.deepEqual(await walk.tab.context().cookies(), [], `${walk.service}, ${walk.name}: its cookieless script sets no cookies`);
   step(`${walk.service}, ${walk.name}: ${walk.ledger.pageviews.length} pageviews, as expected`);
 }
 
@@ -794,7 +844,9 @@ async function consentWalk(browser: Browser, root: string, service: CoveredId, s
   // Quiet before the reload, so a count still to come for Home is not cut off by it.
   await settled(tab, ledger, expected(service, walk.steps).length);
   await tab.reload({ waitUntil: 'load' });
-  await see(walk, await shown(tab, 'page', TITLES['/']));
+  await see(walk, await shown(tab, 'reload', TITLES['/']));
+  // A service that leaves the reload out of its count is shown to run on the reloaded page by the one after it.
+  if (!SERVICE[service].reloads) await see(walk, await follow(tab, '/about/'));
   await finish(walk);
   await context.close();
 }
@@ -815,42 +867,31 @@ async function plainConsentWalk(browser: Browser, root: string, service: Covered
 }
 
 /**
- * What Ahrefs' script records besides pages, on Home with the theme's contact form: its own listeners are on the form
- * and the links before SvelteKit starts (its scripts are held back until then), the order in which it would count an
- * attempt to send as well as the message. Each link clicked and each message taken is recorded once; a message refused,
- * by the form or by its service, never is. On a site that asks, nothing of it is recorded before the visitor accepts.
+ * A service's site with events in a fresh tab: its form's service answered here (`form.status`, counting the messages it
+ * hears), the site's own scripts held back until `start`, and the links out answered with an empty page.
  */
-async function ahrefsEventsWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>, consent: boolean): Promise<void> {
-  const when = consent ? 'events, asking for consent' : 'events';
+async function openEvents(browser: Browser, root: string, service: EventsId, scripts: Record<Source, Buffer>) {
   let start!: () => void;
   const held = new Promise<void>((done) => (start = done));
-  let status = 500;
-  let messages = 0;
-  const { context, tab, ledger, errors } = await openSite(browser, root, 'ahrefs', scripts, undefined, async (route, url) => {
+  const form = { status: 500, messages: 0 };
+  const site = await openSite(browser, root, service, scripts, undefined, async (route, url) => {
     if (url.origin === ORIGIN && url.pathname.startsWith('/_app/') && url.pathname.endsWith('.js')) await held;
     const ours = url.href === FORM_SERVICE;
-    if (ours && route.request().method() === 'POST') messages++;
+    if (ours && route.request().method() === 'POST') form.messages++;
     if (!ours && url.host !== 'away.test' && !url.pathname.endsWith('/menu.pdf')) return false;
     await route.fulfill({
-      status: ours ? status : 200,
+      status: ours ? form.status : 200,
       contentType: ours ? 'application/json' : MIME['.html'],
       headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' },
       body: ours ? '{"ok":true}' : '<!doctype html><title>Elsewhere</title>'
     });
     return true;
   });
-  /** What has been recorded besides pages, once nothing more is on its way. */
-  const recorded = () => ledger.reports.filter((e) => e.n !== 'pageview');
-  const events = async (count: number) => {
-    const end = Date.now() + 20_000;
-    while (recorded().length < count && Date.now() < end) await tab.waitForTimeout(200);
-    await settled(tab, ledger, 0);
-    return recorded().map((e) => [e.n, JSON.parse(String(e.p))]);
-  };
+  const { context, tab } = site;
   /** Waits until the form's service has heard `count` messages and the form has its answer. */
   const answered = async (count: number) => {
     const end = Date.now() + 20_000;
-    while (messages < count && Date.now() < end) await tab.waitForTimeout(100);
+    while (form.messages < count && Date.now() < end) await tab.waitForTimeout(100);
     await tab.locator('form[data-keep-draft][aria-busy="false"]').waitFor();
   };
   const link = async (name: string) => {
@@ -867,18 +908,11 @@ async function ahrefsEventsWalk(browser: Browser, root: string, scripts: Record<
     ])
       for (const field of await tab.locator(`form[data-keep-draft] ${type}:visible`).all()) await field.fill(value);
   };
-  ledger.closed = consent;
-  await tab.goto(`${ORIGIN}/`, { waitUntil: 'commit' });
-  await tab.locator('form[data-keep-draft]').waitFor();
-  // Ahrefs' script marks a form as it adds its listener, which is later than its first pageview.
-  if (!consent)
-    await tab.waitForFunction(() => {
-      const form = (globalThis as unknown as InPage).document.querySelector('form[data-keep-draft]');
-      return (form as unknown as Record<string, unknown> | null)?.AhrefsAnalytics_submit_tracked === true;
-    });
-  start();
-  await tab.locator('form[data-keep-draft][novalidate]').waitFor();
-  // Two links the author chose to count, as the site's Link writes one: to another site, and to a file of the site's own.
+  return { ...site, start, form, link, fill, send, answered };
+}
+
+/** Two links the author chose to count, as the site's Link writes one: to another site, and to a file of the site's own. */
+async function countedLinks(tab: Page): Promise<void> {
   await tab.evaluate(
     (links) => {
       const { document } = globalThis as unknown as InPage;
@@ -893,22 +927,129 @@ async function ahrefsEventsWalk(browser: Browser, root: string, scripts: Record<
       ['Our menu', '/menu.pdf', 'Menu']
     ]
   );
+}
+
+/**
+ * What DataFast's script records besides pages: each counted link as its goal (with its own exit click for one off the
+ * site), and each message taken as one goal. On a site that asks, nothing before the visitor accepts, and nothing once
+ * they take it back, even while the reload that follows is held up by the page.
+ */
+async function datafastEventsWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>, consent: boolean): Promise<void> {
+  const when = consent ? 'events, asking for consent' : 'events';
+  const { context, tab, ledger, errors, start, form, link, fill, send, answered } = await openEvents(browser, root, 'datafast', scripts);
+  const recorded = () => ledger.reports.filter((e) => e.type !== 'pageview');
+  const events = async (count: number) => {
+    const end = Date.now() + 20_000;
+    while (recorded().length < count && Date.now() < end) await tab.waitForTimeout(200);
+    await settled(tab, ledger, 0);
+    return recorded().map((e) => [e.type, e.extraData]);
+  };
+  ledger.closed = consent;
+  start();
+  await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+  await tab.locator('form[data-keep-draft][novalidate]').waitFor();
+  await countedLinks(tab);
   if (consent) {
-    status = 200;
+    await link('Book a table');
+    form.status = 200;
+    await fill();
+    await send();
+    await answered(1);
+    await settled(tab, ledger, 0);
+    assert.deepEqual(ledger.requests, [], `datafast, ${when}: nothing of it before the visitor agrees`);
+    ledger.closed = false;
+    await tab.locator('[data-so-consent="accept"]').click();
+    form.status = 500;
+    form.messages = 0;
+  }
+  await counted(tab, ledger, 1);
+  assert.deepEqual(await events(0), [], `datafast, ${when}: nothing from before the visitor agreed is sent once they do`);
+  // Exit click and goal leave in the order their listeners were added: compared by kind.
+  const byKind = (all: unknown[][]) => [...all].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  await link('Book a table');
+  const want: unknown[][] = [
+    ['custom', { eventName: 'book', url: 'https://away.test/book' }],
+    ['external_link', { url: 'https://away.test/book', text: 'Book a table' }]
+  ];
+  assert.deepEqual(byKind(await events(want.length)), want, `datafast, ${when}: a link to another site is one goal and one exit click`);
+  await link('Our menu');
+  const menu = ['custom', { eventName: 'menu', url: `${ORIGIN}/menu.pdf` }];
+  assert.deepEqual((await events(3)).slice(2), [menu], `datafast, ${when}: a counted file is one goal`);
+  await fill();
+  await send();
+  await answered(1);
+  assert.equal((await events(3)).length, 3, `datafast, ${when}: a message its service refuses is not recorded`);
+  form.status = 200;
+  await send();
+  await answered(2);
+  const sent = ['custom', { eventName: 'form_submitted', form: 'contact' }];
+  assert.deepEqual((await events(4)).slice(3), [sent], `datafast, ${when}: a message taken is recorded once`);
+  assert.equal(ledger.pageviews.length, 1, `datafast, ${when}: the page is counted once`);
+  if (consent) {
+    // The page holds its reload up, so DataFast's script stays running with the visitor's yes taken back.
+    tab.on('dialog', (dialog) => void dialog.dismiss());
+    await tab.evaluate("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; })");
+    await mark(tab);
+    const before = ledger.requests.length;
+    await tab.locator('[data-so-consent="settings"]').first().click();
+    await tab.locator('[data-so-consent="reject"]:visible').click();
+    await link('Book a table');
+    await click(tab, '/about/');
+    await settled(tab, ledger, 0);
+    assert.equal(await marked(tab), true, 'the page stayed');
+    assert.deepEqual(ledger.requests.slice(before), [], `datafast, ${when}: nothing once the visitor takes their yes back`);
+  }
+  assert.deepEqual(await context.cookies(), [], `datafast, ${when}: no cookies`);
+  assert.deepEqual(errors, [], `datafast, ${when}: no unexpected requests or page errors`);
+  step(`datafast, ${when}: each recorded once`);
+  await context.close();
+}
+
+/**
+ * What Ahrefs' script records besides pages, on Home with the theme's contact form: its own listeners are on the form
+ * and the links before SvelteKit starts (its scripts are held back until then), the order in which it would count an
+ * attempt to send as well as the message. Each link clicked and each message taken is recorded once; a message refused,
+ * by the form or by its service, never is. On a site that asks, nothing of it is recorded before the visitor accepts.
+ */
+async function ahrefsEventsWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>, consent: boolean): Promise<void> {
+  const when = consent ? 'events, asking for consent' : 'events';
+  const { context, tab, ledger, errors, start, form, link, fill, send, answered } = await openEvents(browser, root, 'ahrefs', scripts);
+  /** What has been recorded besides pages, once nothing more is on its way. */
+  const recorded = () => ledger.reports.filter((e) => e.n !== 'pageview');
+  const events = async (count: number) => {
+    const end = Date.now() + 20_000;
+    while (recorded().length < count && Date.now() < end) await tab.waitForTimeout(200);
+    await settled(tab, ledger, 0);
+    return recorded().map((e) => [e.n, JSON.parse(String(e.p))]);
+  };
+  ledger.closed = consent;
+  await tab.goto(`${ORIGIN}/`, { waitUntil: 'commit' });
+  await tab.locator('form[data-keep-draft]').waitFor();
+  // Ahrefs' script marks a form as it adds its listener, which is later than its first pageview.
+  if (!consent)
+    await tab.waitForFunction(() => {
+      const form = (globalThis as unknown as InPage).document.querySelector('form[data-keep-draft]');
+      return (form as unknown as Record<string, unknown> | null)?.AhrefsAnalytics_submit_tracked === true;
+    });
+  start();
+  await tab.locator('form[data-keep-draft][novalidate]').waitFor();
+  await countedLinks(tab);
+  if (consent) {
+    form.status = 200;
     await link('Book a table');
     await link('Our menu');
     await fill();
     await send();
     await answered(1);
     await settled(tab, ledger, 0);
-    assert.equal(messages, 1, `ahrefs, ${when}: the message went`);
+    assert.equal(form.messages, 1, `ahrefs, ${when}: the message went`);
     assert.deepEqual(ledger.requests, [], `ahrefs, ${when}: nothing of it before the visitor agrees`);
     ledger.closed = false;
     await tab.locator('[data-so-consent="accept"]').click();
     await counted(tab, ledger, 1);
     assert.deepEqual(await events(0), [], `ahrefs, ${when}: nothing from before the visitor agreed is sent once they do`);
-    messages = 0;
-    status = 500;
+    form.messages = 0;
+    form.status = 500;
   }
   const want: unknown[] = [];
   await link('Book a table');
@@ -929,16 +1070,16 @@ async function ahrefsEventsWalk(browser: Browser, root: string, scripts: Record<
     return ledger.reports.slice(seen).map((e) => [e.n, JSON.parse(String(e.p))]);
   };
   await send();
-  assert.deepEqual([await since(0), messages], [[], 0], `ahrefs, ${when}: a message the form refuses is not recorded`);
+  assert.deepEqual([await since(0), form.messages], [[], 0], `ahrefs, ${when}: a message the form refuses is not recorded`);
   await fill();
   await send();
   await answered(1);
-  assert.deepEqual([await since(0), messages], [[], 1], `ahrefs, ${when}: a message its service refuses is not recorded`);
-  status = 200;
+  assert.deepEqual([await since(0), form.messages], [[], 1], `ahrefs, ${when}: a message its service refuses is not recorded`);
+  form.status = 200;
   await send();
   await answered(2);
   const sent = [['Form submitted', { form: 'contact' }]];
-  assert.deepEqual([await since(1), messages], [sent, 2], `ahrefs, ${when}: a message taken is recorded once`);
+  assert.deepEqual([await since(1), form.messages], [sent, 2], `ahrefs, ${when}: a message taken is recorded once`);
   assert.equal(ledger.pageviews.length, 1, `ahrefs, ${when}: the page is counted once`);
   assert.deepEqual(errors, [], `ahrefs, ${when}: no unexpected requests or page errors`);
   step(`ahrefs, ${when}: each recorded once`);
@@ -984,6 +1125,12 @@ try {
     await attempt(`${service}, asking for consent`, () => consentWalk(browser, sites[`${service}-consent`], service, scripts));
     await attempt(`${service}, asking for consent on a page served as plain HTML`, () =>
       plainConsentWalk(browser, sites[`${service}-consent`], service, scripts)
+    );
+  }
+  if (SERVICES.includes('datafast')) {
+    await attempt('datafast, events', () => datafastEventsWalk(browser, sites['datafast-events-open'], scripts, false));
+    await attempt('datafast, events, asking for consent', () =>
+      datafastEventsWalk(browser, sites['datafast-events-consent'], scripts, true)
     );
   }
   if (SERVICES.includes('ahrefs')) {
