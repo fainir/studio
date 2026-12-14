@@ -71,6 +71,9 @@ import {
 import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
 
+/** The most sections the panels of nested Elementor widgets fill on a page before their widgets stay in its text. */
+const MAX_PANEL_SECTIONS = 4;
+
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
 const FIELD_CHARS = 1000;
@@ -1030,6 +1033,9 @@ export async function wordpressSource(
               return text;
             }
           };
+          // Each section a nested panel fills parts the page's text at the next label, and a page holds only so many
+          // text sections: past a few, a panel's widgets stay in the text under their labels (#6168).
+          let panelSections = 0;
           for (const p of parts) {
             if ('html' in p) {
               pending += `${html(p.html)}\n`;
@@ -1040,7 +1046,7 @@ export async function wordpressSource(
                 // The heading above a gallery (#3654), where it is among the text, and the pictures under it.
                 flush();
                 const at = body.length;
-                pending = asHtml({ kind: 'text', title: '', html: w.heading, autop: false });
+                pending = asHtml({ kind: 'text', title: '', html: w.heading, autop: false, panel: w.panel });
                 flush();
                 const headingRead = body.length === at + 1 && /^h[2-4]$/.test(body[at].type);
                 pending = asHtml({ ...w, heading: '' });
@@ -1049,13 +1055,20 @@ export async function wordpressSource(
                 if (headingRead && pictures && body.slice(at + 1).every(isImageBlock)) galleryHeadings.push({ at, pictures });
                 continue;
               }
-              const sections = w.kind === 'gutenberg' ? gutenbergSections(w.layout, reader) : widgetSections(w, reader);
+              const sections =
+                w.kind === 'gutenberg'
+                  ? gutenbergSections(w.layout, reader)
+                  : // Portraits are kept by their section alone, so those fill one however many came before.
+                    w.panel && panelSections >= MAX_PANEL_SECTIONS && !(w.kind === 'testimonials' && w.items.some((t) => t.picture))
+                    ? null
+                    : widgetSections(w, reader);
               if (!sections) {
                 pending += `${asHtml(w)}\n`;
                 if (alone) flush();
                 continue;
               }
               flush();
+              if (w.panel) panelSections++;
               const aside = emptyReport();
               widgets.push({
                 at: body.length,
@@ -1083,6 +1096,8 @@ export async function wordpressSource(
           layoutNotes.push(
             'Some of its Elementor layout was shown only on some screen sizes, and is brought for every size: check which of it to keep before publishing.'
           );
+        // What the layout's reader says of how it brought it (#6168).
+        layoutNotes.push(...parts.flatMap((p) => ('widgets' in p ? (p.notes ?? []) : [])));
         const unsupported = unsupportedWidgets(parts).map((n) => `“${builder === ELEMENTOR ? elementorWidgetName(n) : widgetName(n)}”`);
         if (unsupported.length)
           layoutNotes.push(
