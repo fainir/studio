@@ -661,6 +661,29 @@
   .health-row.warn .health-icon {
     color: var(--amber);
   }
+  /* A row about a picture (an image with no alt text, #5908) leads with the picture, so each reads as its own room or
+     person rather than the same sentence again. */
+  .health-row.has-picture {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: center;
+    padding-block: 8px;
+  }
+  .health-picture .asset-thumb {
+    width: 40px;
+  }
+  .health-picture-name {
+    display: block;
+    font-weight: 600;
+  }
+  .health-picture-line {
+    display: block;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .health-picture-state {
+    font-weight: 600;
+    color: var(--amber);
+  }
   .health-text {
     min-width: 0;
     max-width: 72ch;
