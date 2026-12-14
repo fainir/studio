@@ -23,6 +23,7 @@ import {
   isListBlock,
   isTableBlock,
   isTextBlock,
+  documentTarget,
   linkQuery,
   MAX_LIST_DEPTH,
   MAX_LINK_QUERY,
@@ -736,6 +737,8 @@ function pastedNodes(n: Node, pre: boolean, preview: string | null, leftOut?: Pa
     if (el.getAttribute('target') === '_blank') out.newTab = true;
     // A link the preview shows opening a library file, which names its type: it stays one.
     if (el.getAttribute('type')?.includes('/') && !el.hasAttribute('download')) out.open = true;
+    // A copied link to a file of the site's opens it unless it downloads it, as on the site (#6192).
+    out.download = el.hasAttribute('download');
     const rel = relsFromAttribute(el.getAttribute('rel'));
     if (rel.length) out.rel = rel;
   }
@@ -803,7 +806,21 @@ function pastedLinks(state: ProjectState): ArticleRead {
       // An index or entry of the site's at a storefront address is the one its page shows.
       if (kept && kept.type !== 'storefront') return kept;
       const t = href.trim();
-      if (!t.startsWith('/') || t.startsWith('//') || t.includes('#')) return kept;
+      if (!t.startsWith('/') || t.startsWith('//')) return kept;
+      // A file of the library, with the query and fragment its address had (#6192).
+      const end = t.search(/[?#]/);
+      let filePath = end < 0 ? t : t.slice(0, end);
+      try {
+        filePath = decodeURI(filePath);
+      } catch {
+        // Kept as written.
+      }
+      const file = siteRoutes().get(filePath.endsWith('/') ? filePath : `${filePath}/`);
+      if (file?.type === 'document') {
+        const to = documentTarget(`${file.target}${end < 0 ? '' : t.slice(end)}`);
+        return to ? { type: 'document', ...to, ...(newTab ? { newTab: true } : {}) } : null;
+      }
+      if (t.includes('#')) return kept;
       const at = t.indexOf('?');
       let path = at < 0 ? t : t.slice(0, at);
       try {

@@ -15,6 +15,7 @@ import { normalizeLink, normalizeRichText } from '@engine/values';
 import { validateState } from '@pipeline/validate';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { linkFromTarget, linkToTarget, spanRuns } from '@shared/richtext';
+import { blocksFromDom } from '@shared/richtext-tree';
 import { linkRoutes } from '@shared/archives';
 import { resolveLink } from '../../src/generator/index';
 import { readWordPress } from '../../src/main/posts-import/wxr';
@@ -92,11 +93,11 @@ describe('reading the files a WordPress post links to (#3876)', () => {
     const read = links(source.posts[0].body);
     const keyOf = (end: string) => byRef(end).key;
     expect(read).toEqual([
-      ['menu', { type: 'document', target: keyOf('menu.pdf') }],
-      ['installer', { type: 'document', target: keyOf('setup.exe') }],
+      ['menu', { type: 'document', target: keyOf('menu.pdf'), open: true }],
+      ['installer', { type: 'document', target: keyOf('setup.exe'), open: true }],
       ['their spec sheet', { type: 'url', target: 'https://supplier.example/wp-content/uploads/spec.pdf' }],
-      ['talk.mp3', { type: 'document', target: keyOf('talk.mp3') }],
-      ['tour.mp4', { type: 'document', target: keyOf('tour.mp4') }]
+      ['talk.mp3', { type: 'document', target: keyOf('talk.mp3'), open: true }],
+      ['tour.mp4', { type: 'document', target: keyOf('tour.mp4'), open: true }]
     ]);
     // A player turned into its link is not said to be dropped, nor its closing [/audio] said to be removed.
     expect(source.posts[0].notes.join(' ')).not.toMatch(/player|embed|\[audio\]/i);
@@ -140,11 +141,15 @@ describe('which links are to the site’s own uploads (#3876)', () => {
     expect(source.media.map((m) => [m.path, m.fallback, m.problem])).toEqual([
       [join(uploads, 'menu.pdf'), `${UP}/menu.pdf`, undefined],
       [join(uploads, 'menu#winter.pdf'), `${UP}/menu%23winter.pdf`, undefined],
-      // One not beside the export keeps the page it opened at, should its link go to the old site.
-      [undefined, `${UP}/guide.pdf#page=3`, expect.any(String)]
+      // One not beside the export: the page it opened at is its link's own (#6192), kept should it go to the old site.
+      [undefined, `${UP}/guide.pdf`, expect.any(String)]
     ]);
     expect(source.media[2].download).toBe(`${UP}/guide.pdf`);
-    expect(links(source.posts[0].body).map(([, l]) => l.type)).toEqual(['document', 'document', 'document']);
+    expect(links(source.posts[0].body).map(([, l]) => [l.type, l.fragment])).toEqual([
+      ['document', undefined],
+      ['document', undefined],
+      ['document', 'page=3']
+    ]);
   });
 
   it('never keeps a user name or password an upload’s address was written with', async () => {
@@ -240,7 +245,8 @@ describe('planning and importing the files a post links to (#3876)', () => {
     const { state } = applyOperations(s, checked);
     const entry = Object.values(state.collections.posts.entries)[0];
     expect(links(entry.body as RichText)).toEqual([
-      ['menu', { type: 'document', target: 'a_menu' }],
+      // A plain link to it opens it, as it did on the old site (#6192).
+      ['menu', { type: 'document', target: 'a_menu', open: true }],
       ['installer', { type: 'url', target: `${UP}/setup.exe` }],
       ['their spec sheet', { type: 'url', target: 'https://supplier.example/wp-content/uploads/spec.pdf' }],
       ['talk.mp3', { type: 'url', target: `${UP}/talk.mp3` }],
@@ -304,6 +310,147 @@ describe('planning and importing the files a post links to (#3876)', () => {
     const body = Object.values(lost.collections.posts.entries)[0].body as RichText;
     expect(links(body)).toEqual([]);
     expect(JSON.stringify(body)).toContain('menu');
+  });
+});
+
+describe('a link to a page of a PDF (#6192)', () => {
+  const doc = (id: string, name: string): AssetRecord => ({
+    id,
+    name,
+    file: `static/assets/${name}-1a2b3c4d.pdf`,
+    mime: 'application/pdf',
+    bytes: PDF.length,
+    hash: `h-${id}`,
+    kind: 'document',
+    originalName: `${name}.pdf`,
+    createdAt: '2026-01-01T00:00:00.000Z'
+  });
+
+  it('opens the file at the page it named, with its query, and downloads it only where the link said to', async () => {
+    const source = await readWordPress(
+      exportWith(
+        [
+          `<p>Open the map on <a href="${UP}/beacon-programme.pdf#page=2">page 2</a>.</p>`,
+          `<p>Or in <a href="${UP}/beacon-listening-guide.pdf?edition=large#page=2">large print</a>.</p>`,
+          `<p>The <a href="${UP}/beacon-programme.pdf">programme</a>, to <a href="${UP}/beacon-programme.pdf" download>keep</a>, and the <a href="${UP}/beacon-listening-guide.pdf" target="_blank" download="guide.pdf">guide</a>.</p>`
+        ].join('\n'),
+        { 'beacon-programme.pdf': PDF, 'beacon-listening-guide.pdf': PDF }
+      ),
+      {}
+    );
+    // Every link to a file finds it beside the export: its query and fragment are no part of which file it is, so each
+    // file is one row of the review, its old address bare.
+    expect(source.media.every((m) => m.path && !m.problem)).toBe(true);
+    expect(source.media.map((m) => m.fallback)).toEqual([`${UP}/beacon-programme.pdf`, `${UP}/beacon-listening-guide.pdf`]);
+    const plan = planPostImport(site(), source, '2026-11-24');
+    const ids = new Map(plan.media.map((m) => [m.key, m.ref.includes('programme') ? 'a_programme' : 'a_guide']));
+    const ops = planOperations(plan, ids, [doc('a_programme', 'beacon-programme'), doc('a_guide', 'beacon-listening-guide')]);
+    const checked = ops.map((op) => {
+      const v = validateOperation(op);
+      expect(v).toMatchObject({ ok: true });
+      return (v as { op: EditOperation }).op;
+    });
+    const { state } = applyOperations(site(), checked);
+    const read = links(Object.values(state.collections.posts.entries)[0].body as RichText);
+    expect(read).toEqual([
+      ['page 2', { type: 'document', target: 'a_programme', open: true, fragment: 'page=2' }],
+      ['large print', { type: 'document', target: 'a_guide', open: true, query: '?edition=large', fragment: 'page=2' }],
+      ['programme', { type: 'document', target: 'a_programme', open: true }],
+      ['keep', { type: 'document', target: 'a_programme' }],
+      ['guide', { type: 'document', target: 'a_guide' }]
+    ]);
+    const ctx = { state } as Parameters<typeof resolveLink>[1];
+    const resolved = read.map(([, l]) => resolveLink(l, ctx));
+    expect(resolved).toEqual([
+      { href: '/assets/beacon-programme-1a2b3c4d.pdf#page=2', mime: 'application/pdf' },
+      { href: '/assets/beacon-listening-guide-1a2b3c4d.pdf?edition=large#page=2', mime: 'application/pdf' },
+      { href: '/assets/beacon-programme-1a2b3c4d.pdf', mime: 'application/pdf' },
+      { href: '/assets/beacon-programme-1a2b3c4d.pdf', download: 'beacon-programme.pdf' },
+      { href: '/assets/beacon-listening-guide-1a2b3c4d.pdf', download: 'beacon-listening-guide.pdf' }
+    ]);
+    expect(validateState(state).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
+  });
+
+  it('finds one file for every link to it by a relative address, whatever its query and fragment', async () => {
+    const source = await readWordPress(
+      exportWith(
+        '<p><a href="/wp-content/uploads/2024/05/beacon-programme.pdf?edition=large#page=2">map</a> <a href="/wp-content/uploads/2024/05/beacon-programme.pdf">all</a></p>',
+        { 'beacon-programme.pdf': PDF },
+        null
+      ),
+      {}
+    );
+    expect(source.media.map((m) => m.ref)).toEqual(['/wp-content/uploads/2024/05/beacon-programme.pdf']);
+    expect(links(source.posts[0].body).map(([, l]) => [l.query, l.fragment])).toEqual([
+      ['?edition=large', 'page=2'],
+      [undefined, undefined]
+    ]);
+  });
+
+  it('keeps the page a link named on the old address of a file it could not add, and its new tab', async () => {
+    const source = await readWordPress(
+      exportWith(
+        `<p><a href="${UP}/beacon-programme.pdf?edition=large#page=2" target="_blank">map</a> <a href="${UP}/beacon-programme.pdf#page=3">plan</a> <a href="${UP}/beacon-programme.pdf">all</a></p>`
+      ),
+      {}
+    );
+    const { state } = applyOperations(site(), planOperations(planPostImport(site(), source, '2026-11-24'), new Map(), []));
+    expect(links(Object.values(state.collections.posts.entries)[0].body as RichText)).toEqual([
+      ['map', { type: 'url', target: `${UP}/beacon-programme.pdf?edition=large#page=2`, newTab: true }],
+      ['plan', { type: 'url', target: `${UP}/beacon-programme.pdf#page=3` }],
+      ['all', { type: 'url', target: `${UP}/beacon-programme.pdf` }]
+    ]);
+  });
+
+  it('reads a page’s rendered link back as the link it was, opening or downloading', () => {
+    const s = site();
+    s.assets.assets.a_programme = doc('a_programme', 'beacon-programme');
+    const routes = linkRoutes(s);
+    // As the canvas sends an edited text: each anchor with whether it had a download attribute.
+    const read = (href: string, download: boolean, newTab = false) =>
+      links(
+        blocksFromDom(
+          [{ tag: 'p', children: [{ tag: 'a', href, download, ...(newTab ? { newTab } : {}), children: ['map'] }] }],
+          {},
+          undefined,
+          {},
+          routes
+        ).blocks
+      )[0]?.[1];
+    expect(read('/assets/beacon-programme-1a2b3c4d.pdf?edition=large#page=2', false, true)).toEqual({
+      type: 'document',
+      target: 'a_programme',
+      open: true,
+      query: '?edition=large',
+      fragment: 'page=2',
+      newTab: true
+    });
+    expect(read('/assets/beacon-programme-1a2b3c4d.pdf', true)).toEqual({ type: 'document', target: 'a_programme' });
+    // Its text form says all of it, whatever the anchor: the writer's own links are written so.
+    const open: LinkValue = {
+      type: 'document',
+      target: 'a_programme',
+      open: true,
+      query: '?edition=large',
+      fragment: 'page=2',
+      newTab: true
+    };
+    expect(linkToTarget(open, {})).toBe('document:open/a_programme?edition=large#page=2');
+    expect(linkFromTarget('document:open/a_programme?edition=large#page=2', {}, true)).toEqual(open);
+    expect(read('document:a_programme#page=2', false)).toEqual({ type: 'document', target: 'a_programme', fragment: 'page=2' });
+    const stored = normalizeRichText([{ type: 'p', spans: [{ text: 'map', link: open }] }], s, 'text');
+    expect(stored).toEqual([{ type: 'p', spans: [{ text: 'map', link: open }] }]);
+    // Read back in the very order it is stored, as Posts Live compares them.
+    expect(JSON.stringify(read('/assets/beacon-programme-1a2b3c4d.pdf?edition=large#page=2', false, true))).toBe(
+      JSON.stringify(links(stored)[0][1])
+    );
+    // Written as text, with its new tab, as the rich text field applies it.
+    expect(links(normalizeRichText('[map](document:open/a_programme?edition=large#page=2 "new tab")', s, 'text'))).toEqual([['map', open]]);
+    // A download opens no tab of its own.
+    const tabbed: LinkValue = { type: 'document', target: 'a_programme', newTab: true };
+    expect(links(normalizeRichText([{ type: 'p', spans: [{ text: 'map', link: tabbed }] }], s, 'text'))).toEqual([
+      ['map', { type: 'document', target: 'a_programme' }]
+    ]);
   });
 });
 
@@ -514,14 +661,14 @@ describe('what the site does with a File block’s two actions (#6191)', () => {
   it('keeps an opening link through its text form and a stored edit, with its new tab', async () => {
     const state = (await imported({ 'guide.pdf': PDF })).state;
     const link: LinkValue = { type: 'document', target: 'a_guide', open: true, newTab: true };
-    expect(linkToTarget(link, state.pages)).toBe('document:a_guide?open');
-    expect(linkFromTarget('document:a_guide?open', state.pages, true)).toEqual(link);
+    expect(linkToTarget(link, state.pages)).toBe('document:open/a_guide');
+    expect(linkFromTarget('document:open/a_guide', state.pages, true)).toEqual(link);
     const spans = [{ type: 'p', spans: [{ text: 'Guide', link }] }];
     expect(normalizeRichText(spans, state, 'Body')).toEqual(spans);
-    expect(normalizeRichText('[Guide](document:a_guide?open)', state, 'Body')).toEqual([
+    expect(normalizeRichText('[Guide](document:open/a_guide)', state, 'Body')).toEqual([
       { type: 'p', spans: [{ text: 'Guide', link: { type: 'document', target: 'a_guide', open: true } }] }
     ]);
-    expect(normalizeLink('document:a_guide?open', state, 'Link')).toEqual({ type: 'document', target: 'a_guide', open: true });
+    expect(normalizeLink('document:open/a_guide', state, 'Link')).toEqual({ type: 'document', target: 'a_guide', open: true });
     expect(resolveLink(link, { state } as Parameters<typeof resolveLink>[1])).toMatchObject({ newTab: true, mime: 'application/pdf' });
     // A download still takes no tab of its own.
     expect(

@@ -40,6 +40,7 @@ function linkRun(anchor) {
     n.getAttribute('type') === anchor.getAttribute('type') &&
     authoredRels(n).join() === authoredRels(anchor).join() &&
     n.getAttribute(LINK_EVENT_ATTR) === anchor.getAttribute(LINK_EVENT_ATTR) &&
+    n.hasAttribute('download') === anchor.hasAttribute('download') &&
     marks(n) !== marks(beside);
   const next = (n, dir) => {
     let m = dir < 0 ? n.previousSibling : n.nextSibling;
@@ -368,7 +369,8 @@ export function linkChecked(payload) {
         a.getAttribute('target') === was.getAttribute('target') &&
         a.getAttribute('type') === was.getAttribute('type') &&
         authoredRels(a).join() === authoredRels(was).join() &&
-        a.getAttribute(LINK_EVENT_ATTR) === was.getAttribute(LINK_EVENT_ATTR)
+        a.getAttribute(LINK_EVENT_ATTR) === was.getAttribute(LINK_EVENT_ATTR) &&
+        a.hasAttribute('download') === was.hasAttribute('download')
     );
   const newTab = one && was.getAttribute('target') === '_blank' && /^(https?:|\/)/i.test(href);
   const web = one && /^https?:/i.test(href) && /^https?:/i.test(was.getAttribute('href'));
@@ -376,10 +378,13 @@ export function linkChecked(payload) {
   const event = web ? was.getAttribute(LINK_EVENT_ATTR) : null;
   // A link that opened a file still opens the one at its new address; an address that is no file ignores this.
   const type = one && href.startsWith('/') && !was.hasAttribute('download') ? was.getAttribute('type') : null;
+  // A download of a file of the site's stays one while it still goes to that file, at any page of it (#6192).
+  const fileOf = (h) => String(h ?? '').split(/[?#]/)[0];
+  const download = one && was.hasAttribute('download') && href.startsWith('/') && fileOf(href) === fileOf(was.getAttribute('href'));
   closeLinkEditor(true);
   document.execCommand('createLink', false, href);
   const sel = getSelection();
-  const now = (newTab || rels.length || event !== null || type !== null) && sel.rangeCount ? sel.getRangeAt(0) : null;
+  const now = (newTab || rels.length || event !== null || type !== null || download) && sel.rangeCount ? sel.getRangeAt(0) : null;
   if (now)
     for (const a of bridge.editing.el.querySelectorAll('a[href]')) {
       // A new link the browser joined to a neighbour going to the same place holds that neighbour's words too: it is
@@ -389,6 +394,7 @@ export function linkChecked(payload) {
       if (type !== null) a.setAttribute('type', type);
       if (rels.length) a.setAttribute('rel', rels.join(' '));
       if (event !== null) a.setAttribute(LINK_EVENT_ATTR, event);
+      if (download) a.setAttribute('download', '');
     }
   // The link's options are set after the browser's input: what is kept of the edit has them too.
   keepTyped();

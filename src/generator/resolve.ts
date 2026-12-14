@@ -21,6 +21,7 @@ import { audioAssetPath, audioUrlProblem, isAudioValue, type ResolvedAudio } fro
 import { tokenVar } from '@shared/styles';
 import { dialString } from '@shared/contact-links';
 import {
+  linkFragment,
   linkQuery,
   isImageBlock,
   isTelephone,
@@ -148,13 +149,15 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
   let href = '';
   switch (link.type) {
     case 'document': {
-      // The file itself, from the site's own folder, saved under the name it was imported with.
+      // The file itself, from the site's own folder, saved under the name it was imported with; or, for one that opens
+      // in the browser (#6192), shown there, at the page its fragment names and in a tab of its own when asked.
       const doc = Object.hasOwn(ctx.state.assets.assets, link.target) ? ctx.state.assets.assets[link.target] : undefined;
       if (!doc || !isLinkedFileKind(doc.kind) || typeof doc.file !== 'string' || !doc.file.startsWith('static/')) return null;
-      const href = '/' + doc.file.slice('static/'.length);
-      // One that opens its file (#6191) has no download name: the browser shows the file, or saves one it can't show.
-      if (link.open) return counted({ href, mime: doc.mime, ...(link.newTab ? { newTab: true } : {}) }, link);
-      return counted({ href, download: downloadName(doc) }, link);
+      const query = typeof link.query === 'string' && link.query.startsWith('?') ? linkQuery(link.query) : '';
+      const fragment = typeof link.fragment === 'string' ? linkFragment(link.fragment) : '';
+      const at = '/' + doc.file.slice('static/'.length) + query + (fragment ? `#${fragment}` : '');
+      if (!link.open) return counted({ href: at, download: downloadName(doc) }, link);
+      return counted({ href: at, mime: doc.mime, ...(link.newTab ? { newTab: true } : {}) }, link);
     }
     case 'page': {
       const page = ctx.state.pages[link.target];

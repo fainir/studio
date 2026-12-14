@@ -89,10 +89,12 @@ export const LINK_SCHEMA = z
     target: z.string().min(1).max(MAX_LINK_TARGET),
     anchor: z.string().max(LABEL_MAX).optional(),
     query: z.string().max(LINE_MAX).optional(),
+    // As long as a document link keeps (MAX_LINK_FRAGMENT), so no stored link leaves a body out of a brief.
+    fragment: z.string().max(MAX_LINK_TARGET).optional(),
+    open: z.literal(true).optional(),
     term: z.strictObject({ taxonomy: PROJECT_KEY_SCHEMA, id: PROJECT_KEY_SCHEMA }).optional(),
     authorId: PROJECT_KEY_SCHEMA.optional(),
     newTab: z.boolean().optional(),
-    open: z.boolean().optional(),
     rel: z
       .array(z.enum(['nofollow', 'sponsored', 'ugc']))
       .max(3)

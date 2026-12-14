@@ -175,7 +175,12 @@ function pastedHref(raw) {
   if (/^https?:\/\//i.test(href)) {
     try {
       const url = new URL(href);
-      if (url.origin === location.origin) href = url.pathname + url.hash;
+      // A file of the site's keeps its query too, as its link does (#6192); a page's address is read by its path.
+      if (url.origin === location.origin) {
+        const query = /\.[a-z0-9]+$/i.test(url.pathname) ? url.search : '';
+        // Without it rather than not at all when the whole address is longer than a link keeps.
+        href = url.pathname + ((url.pathname + query + url.hash).length > 2000 ? '' : query) + url.hash;
+      }
     } catch {
       return '';
     }
@@ -255,10 +260,13 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
         // A copied link that opens a library file names the file's type, and stays one that opens it.
         inner.type = (!n.hasAttribute('download') && n.getAttribute('type')) || '';
         inner.rel = authoredRels(n).join(' ');
+        // A file of the site's downloads, or opens in the browser without it (#6192).
+        inner.download = n.hasAttribute('download');
       } else {
         delete inner.href;
         delete inner.rel;
         delete inner.type;
+        delete inner.download;
       }
     }
     if (n.tagName === 'PRE') inner.pre = true;
@@ -304,7 +312,8 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
           (last.getAttribute('href') === m.href &&
             last.hasAttribute('target') === !!m.newTab &&
             (last.getAttribute('rel') || '') === (m.rel || '') &&
-            (last.getAttribute('type') || '') === (m.type || '')));
+            (last.getAttribute('type') || '') === (m.type || '') &&
+            last.hasAttribute('download') === !!m.download));
       if (same) host = last;
       else {
         const w = document.createElement(tag);
@@ -313,6 +322,7 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
           if (m.newTab) w.setAttribute('target', '_blank');
           if (m.rel) w.setAttribute('rel', m.rel);
           if (m.type) w.setAttribute('type', m.type);
+          if (m.download) w.setAttribute('download', '');
         }
         host.appendChild(w);
         host = w;

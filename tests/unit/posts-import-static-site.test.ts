@@ -170,7 +170,7 @@ describe('reading a plain static website (#4562)', () => {
     expect(linksOf(home.body)).toEqual([
       ['who we are', { type: 'page', target: 'page:html:about.html' }],
       ['team', { type: 'page', target: 'page:html:team/index.html' }],
-      ['menu', { type: 'document', target: expect.stringMatching(/^m\d+$/) }],
+      ['menu', { type: 'document', target: expect.stringMatching(/^m\d+$/), open: true }],
       ['friends', { type: 'url', target: 'https://example.org/' }]
     ]);
     expect(home.notes).toEqual(
@@ -294,7 +294,7 @@ describe('reading a plain static website (#4562)', () => {
     );
     // Its words are plain text; a kind the library takes still comes, and its link with it.
     expect(words(source.pages![1].body).join(' ')).toContain('colour card');
-    expect(linksOf(source.pages![1].body)).toEqual([['talk', { type: 'document', target: expect.any(String) }]]);
+    expect(linksOf(source.pages![1].body)).toEqual([['talk', { type: 'document', target: expect.any(String), open: true }]]);
     expect(source.pages![1].notes).toContain(
       'The link “../media/glazes.jpg” was left as plain words: the file is in the folder, but the import makes no download from a .jpg file.'
     );
@@ -325,7 +325,7 @@ describe('reading a plain static website (#4562)', () => {
     );
     expect(source.media.find((m) => m.file)?.path).toBe(join(root, 'menu.pdf'));
     expect(source.skipped.join('\n')).not.toContain('.pdf file');
-    expect(linksOf(source.pages![0].body)).toEqual([['menu', { type: 'document', target: expect.any(String) }]]);
+    expect(linksOf(source.pages![0].body)).toEqual([['menu', { type: 'document', target: expect.any(String), open: true }]]);
   });
 
   it('brings the very file an escaped address names, whatever its name holds (#5979)', async () => {
@@ -1002,7 +1002,7 @@ describe('pictures that are links (#5976)', () => {
       ['Plain', 'image', none],
       ['Itself', 'image', none],
       ['Friends', 'link', { type: 'url', target: 'https://example.org/', rel: ['nofollow'] }],
-      ['Form', 'link', { type: 'document', target: expect.stringMatching(/^a_site\d$/) }]
+      ['Form', 'link', { type: 'document', target: expect.stringMatching(/^a_site\d$/), open: true }]
     ]);
     expect(plan.media.filter((m) => !m.file)).toHaveLength(1);
     expect(notes).toContain('The link “gone.html” was taken off its picture: the folder has no page there.');

@@ -23,6 +23,7 @@ import { findEntry } from '@shared/collections';
 import { clipAtWord } from '@shared/clip-text';
 import type { SourceMedia } from './source';
 import type { PlannedPost, PostImportPlan } from './plan';
+import { fileFallback } from './notes';
 
 /** What a comparison reads besides the two posts: the source's pictures and files, the library, and term names. */
 export interface CompareContext {
@@ -271,15 +272,14 @@ export function comparePost(
     return a?.originalName ?? a?.name ?? id;
   };
   if (p.title !== was.title) field('title', 'Title', was.title, p.title);
-  // The text, as planOperations writes it: a picture not found is left out, and a file link not brought goes where it
-  // went before, keeping only its new tab.
+  // The text, as planOperations writes it: a picture not found is left out, a file link brought keeps whether it opens
+  // and where in the file (#6192), and one not brought goes where it went before, keeping its place and its new tab.
   const fileHere: FileLink = (l) => `document\n${pic.here(l.target)}\n${optionsKey(l, ['type', 'target'])}`;
   const fileIncoming: FileLink = (l) => {
     const named = pic.incoming(l.target);
-    // Its new tab is written only with a link that opens the file (planOperations).
-    if (named !== null) return `document\n${named}\n${l.open ? optionsKey(l, ['type', 'target', 'count']) : '[]'}`;
-    const old = ctx.media(l.target)?.fallback;
-    return old ? { type: 'url', target: old, ...(l.newTab ? { newTab: true } : {}) } : { type: 'none', target: '' };
+    // A download opens no tab of its own: the project keeps none (see normalizeLink).
+    if (named !== null) return `document\n${named}\n${optionsKey(l, l.open ? ['type', 'target'] : ['type', 'target', 'newTab'])}`;
+    return fileFallback(l, ctx.media(l.target)?.fallback);
   };
   const canon = (blocks: RichText) => cleanBlocks(withListStarts(blocks));
   const side = (blocks: RichText, picture: (id: string) => string | null, file: FileLink) =>

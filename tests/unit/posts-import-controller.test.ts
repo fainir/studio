@@ -3029,7 +3029,7 @@ describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () 
     expect(preview.missingFileCount).toBe(5);
   });
 
-  it('brings a file beside the export and one downloaded when asked into Assets, and its links download them there', async () => {
+  it('brings a file beside the export and one downloaded when asked into Assets, and its links open them there (#6192)', async () => {
     const c = await open();
     const asked: string[] = [];
     c.postMediaFetch = async (url, _max, _signal, check) => {
@@ -3067,8 +3067,8 @@ describe('the files a WordPress post links to (#3876)', { timeout: 60_000 }, () 
     expect(readFileSync(join(c.snapshot()!.dir, added.find((a) => a.kind === 'image')!.file), 'utf8')).not.toContain('metadata');
     const entry = posts(c)[0];
     expect(linksOf(entry.body)).toEqual([
-      `"link":{"type":"document","target":"${menu.id}"}`,
-      `"link":{"type":"document","target":"${talk.id}"}`,
+      `"link":{"type":"document","target":"${menu.id}","open":true}`,
+      `"link":{"type":"document","target":"${talk.id}","open":true}`,
       `"link":{"type":"url","target":"${UP}/setup.exe"}`
     ]);
   });

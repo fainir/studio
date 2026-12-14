@@ -12,7 +12,17 @@
  * forward, so a damaged post is read in one pass. Its size is capped by the file it came from.
  */
 import type { LinkValue, RichBlock, RichImageBlock, RichText, RichTextBlock } from './types';
-import { cleanBlocks, codeLang, isImageBlock, isListStart, isTableBlock, richTextToPlain, tableAsParagraphs, tableFits } from './richtext';
+import {
+  cleanBlocks,
+  codeLang,
+  documentMode,
+  isImageBlock,
+  isListStart,
+  isTableBlock,
+  richTextToPlain,
+  tableAsParagraphs,
+  tableFits
+} from './richtext';
 import { wholeNumber } from './list-starts';
 import { blocksFromDom, type RichDomNode } from './richtext-tree';
 import { relsFromAttribute } from './link-rel';
@@ -1692,7 +1702,9 @@ function pictureIn(
   if (!anchor) linked.anchors.set(a, (anchor = { file: href && a.attrs.download === undefined ? fileAddress(href, opts.base) : null }));
   if (opensItself(anchor.file, img, opts.base)) return { assetId: key, alt: img.alt };
   if (anchor.link === undefined) {
-    const link = href ? opts.link(href, a.attrs.target === '_blank', relsFromAttribute(a.attrs.rel), true) : null;
+    const read = href ? opts.link(href, a.attrs.target === '_blank', relsFromAttribute(a.attrs.rel), true) : null;
+    // A picture's link to a file of the site's opens it unless it asks for a download (#6192), as a text link does.
+    const link = read?.type === 'document' ? documentMode(read, a.attrs.download === undefined) : read;
     // A place on the page itself is none in the import's: its sections have no names of the old page's.
     anchor.link = link && link.type !== 'anchor' && (link.type !== 'url' || URL.canParse(link.target)) ? link : null;
   }
@@ -1849,6 +1861,8 @@ function convert(
         // A File block's title opens its file and its button, with `download`, saves it (#6191).
         ...(within.fileBlock && node.attrs.download === undefined ? { open: true } : {}),
         ...(rel.length ? { rel } : {}),
+        // A link to a file of the site's opens it unless it asks for a download (#6192).
+        download: node.attrs.download !== undefined,
         children: kids()
       });
     } else if (tag === 'sup' && places && Object.hasOwn(node.attrs, 'data-fn')) {

@@ -6,7 +6,7 @@
  */
 import type { LinkValue, RichText } from '@shared/types';
 import { isCalendarDate } from '@shared/dates';
-import { isImageBlock, linkFromTarget, type RichPages } from '@shared/richtext';
+import { documentAddressParts, isImageBlock, linkFromTarget, type RichPages } from '@shared/richtext';
 import { CONVERTED_PICTURE_EXTENSIONS } from '@shared/picture-formats';
 import { decodeEntities } from '@shared/html-entities';
 import { addressKey } from '@shared/routes';
@@ -880,15 +880,21 @@ export async function wordpressSource(
           ? url.host === 'site'
           : !!siteOrigin && url.protocol === 'http:' && new URL(siteOrigin).protocol === 'https:' && url.host === new URL(siteOrigin).host;
       if ((onSite || uploadsHere) && (url.protocol !== 'relative:' || url.host === 'site') && isUploadsFile(url)) {
-        if (url.protocol === 'relative:')
-          return { type: 'document', target: media.fileKey(`${url.pathname}${url.search}`), ...(newTab ? { newTab: true } : {}) };
-        // Its own address with only the scheme changed, a `#page=3` and all: the download leaves the fragment out.
-        // A user name or password in it is never shown in the review or kept in a link.
+        // The link keeps what its address says to the browser (#6192): its query, and a fragment such as `#page=2` that
+        // a PDF viewer opens at. Whether it opens the file or downloads it is the anchor's `download` to say.
+        const parts = documentAddressParts(url.search, url.hash);
+        const tab = newTab ? { newTab: true } : {};
+        if (url.protocol === 'relative:') return { type: 'document', target: media.fileKey(url.pathname), ...parts, ...tab };
+        // Its own address with only the scheme changed, as the file is fetched and as a link to the old site keeps it: its
+        // query and fragment are each link's own, never which file it is. A user name or password in it is never shown
+        // in the review or kept in a link.
         const own = new URL(url.href);
         if (uploadsHere) own.protocol = 'https:';
         own.username = '';
         own.password = '';
-        return { type: 'document', target: media.fileKey(own.href, own.href), ...(newTab ? { newTab: true } : {}) };
+        own.search = '';
+        own.hash = '';
+        return { type: 'document', target: media.fileKey(own.href, own.href), ...parts, ...tab };
       }
       // What the post said about another site (a sponsored link) stays with it; a link to this site says nothing.
       if (!onSite) return /^https?:$/.test(url.protocol) ? linkFromTarget(url.href, pages, newTab, rel) : null;

@@ -497,10 +497,10 @@ export function linkFromTarget(
     const to = entryTarget(t.slice(ENTRY_LINK_PREFIX.length));
     return /^[A-Za-z0-9_-]{1,80}$/.test(to.target) && (to.query ?? '').length <= MAX_LINK_QUERY ? { type: 'entry', ...to, ...tab } : null;
   }
-  // A download of a library file by its asset ID (#3876): whether the library has it is the project's to say too.
+  // A library file by its asset ID (#3876), downloaded or opened (#6192): whether the library has it is the project's to say too.
   if (t.startsWith(DOCUMENT_LINK_PREFIX)) {
     const to = documentTarget(t.slice(DOCUMENT_LINK_PREFIX.length));
-    return /^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/.test(to.target) ? { type: 'document', ...to, ...tab } : null;
+    return to && DOCUMENT_ID_RE.test(to.target) ? { type: 'document', ...to, ...tab } : null;
   }
   if (/^https?:/i.test(t)) {
     if (!URL_RE.test(t)) return null;
@@ -517,6 +517,18 @@ export function linkFromTarget(
   }
   // The site's RSS feed (#3139): whether the site has one is the project's to say, as for an entry.
   if (t.toLowerCase() === RSS_HREF) return { type: 'feed', target: RSS_HREF, ...tab };
+  // A library file at its address in the site, with the query and fragment its link keeps (#6192). Whether it opens or
+  // downloads is the anchor's `download` to say, which the reader of a page's text knows (see blocksFromDom).
+  const fileEnd = t.search(/[?#]/);
+  const filePath = fileEnd < 0 ? t : t.slice(0, fileEnd);
+  if (filePath.startsWith('/') && !filePath.startsWith('//')) {
+    const key = `/${readablePath(filePath).replace(/^\/+|\/+$/g, '')}/`.toLowerCase();
+    const file = Object.hasOwn(routes, key) ? routes[key] : undefined;
+    if (file?.type === 'document') {
+      const to = documentTarget(`${file.target}${t.slice(filePath.length)}`);
+      return to ? { type: 'document', ...to, ...tab } : null;
+    }
+  }
   const hash = t.indexOf('#');
   const path = hash < 0 ? t : t.slice(0, hash);
   const anchor = hash < 0 ? '' : t.slice(hash + 1);
@@ -575,7 +587,7 @@ export function linkToTarget(link: LinkValue, pages: RichPages): string {
     case 'storefront':
       return `${STOREFRONT_LINK_PREFIX}${link.target}`;
     case 'document':
-      return `${DOCUMENT_LINK_PREFIX}${link.target}${link.open ? DOCUMENT_OPEN_SUFFIX : ''}`;
+      return documentText(link);
     default:
       return link.target;
   }
@@ -613,12 +625,72 @@ export const STOREFRONT_LINK_PREFIX = 'storefront:';
 
 /** How a download of a library document is written where a link is text (a focused tool's link field): `document:` and its asset ID. */
 export const DOCUMENT_LINK_PREFIX = 'document:';
-/** What follows the ID in the text form of a link that opens the file rather than downloading it: `document:ID?open`. */
-export const DOCUMENT_OPEN_SUFFIX = '?open';
+/**
+ * What follows DOCUMENT_LINK_PREFIX for a document that opens in the browser instead of downloading (#6192):
+ * `document:open/a_guide#page=2`. An asset ID never holds a "/".
+ */
+export const DOCUMENT_OPEN_FOLDER = 'open/';
+const DOCUMENT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/;
+/** The longest fragment a document link keeps. */
+export const MAX_LINK_FRAGMENT = 2000;
 
-/** What follows "document:" in the text form: the file's asset ID, then `?open` when the link opens it. */
-export function documentTarget(text: string): { target: string; open?: true } {
-  return text.endsWith(DOCUMENT_OPEN_SUFFIX) ? { target: text.slice(0, -DOCUMENT_OPEN_SUFFIX.length), open: true } : { target: text };
+/**
+ * A fragment as a document link keeps it, without its "#" ("page=2&zoom=150"): as written, with only what an address
+ * or the text form can't hold as it is escaped, as linkQuery does.
+ */
+export const linkFragment = (fragment: string): string =>
+  fragment.replace(/[^!$-;=?-[\]_a-z~]/gu, (c) => encodeURIComponent(/\p{Surrogate}/u.test(c) ? '\uFFFD' : c));
+
+/** How a document link is written as text: `document:`, `open/` when it opens, its asset ID, then its query and fragment. */
+export const documentText = (link: Pick<LinkValue, 'target' | 'open' | 'query' | 'fragment'>): string =>
+  `${DOCUMENT_LINK_PREFIX}${link.open ? DOCUMENT_OPEN_FOLDER : ''}${link.target}${link.query ?? ''}${link.fragment ? `#${link.fragment}` : ''}`;
+
+/**
+ * The query and fragment of a library file's address as a document link keeps them (#6192), from an address's
+ * `search` and `hash`: each left out when there is none, or when it is longer than a link keeps.
+ */
+export function documentAddressParts(search: string, hash: string): Pick<LinkValue, 'query' | 'fragment'> {
+  const query = linkQuery(search);
+  const fragment = linkFragment(hash.replace(/^#/, ''));
+  return {
+    ...(query && query.length <= MAX_LINK_QUERY ? { query } : {}),
+    ...(fragment && fragment.length <= MAX_LINK_FRAGMENT ? { fragment } : {})
+  };
+}
+
+/**
+ * A document link set to open in the browser or to download (#6192). Its new tab stays for the project to judge: only
+ * one that opens keeps it (see normalizeLink), while one an import could not bring keeps it on its old address.
+ */
+export function documentMode(link: LinkValue, open: boolean): LinkValue {
+  // In the order the project stores a document link's parts, so a read-back compares equal to what is stored.
+  const { type, target, open: _open, query, fragment, newTab, ...rest } = link;
+  return {
+    type,
+    target,
+    ...(open ? { open: true as const } : {}),
+    ...(query !== undefined ? { query } : {}),
+    ...(fragment !== undefined ? { fragment } : {}),
+    ...(newTab !== undefined ? { newTab } : {}),
+    ...rest
+  };
+}
+
+/**
+ * What follows "document:" in the text form: the asset ID, whether the file opens, and the address's query and fragment
+ * when it has them. Null when either is longer than a link keeps.
+ */
+export function documentTarget(text: string): Pick<LinkValue, 'target' | 'open' | 'query' | 'fragment'> | null {
+  const open = text.startsWith(DOCUMENT_OPEN_FOLDER);
+  let rest = open ? text.slice(DOCUMENT_OPEN_FOLDER.length) : text;
+  const hash = rest.indexOf('#');
+  const fragment = hash < 0 ? '' : linkFragment(rest.slice(hash + 1));
+  if (hash >= 0) rest = rest.slice(0, hash);
+  const at = rest.indexOf('?');
+  const query = at < 0 ? '' : linkQuery(rest.slice(at));
+  if (at >= 0) rest = rest.slice(0, at);
+  if (query.length > MAX_LINK_QUERY || fragment.length > MAX_LINK_FRAGMENT) return null;
+  return { target: rest, ...(open ? { open: true as const } : {}), ...(query ? { query } : {}), ...(fragment ? { fragment } : {}) };
 }
 
 // ---------------------------------------------------------------------------

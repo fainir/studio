@@ -70,8 +70,7 @@ import { taxonomyFeedUses } from '@engine/terms';
 import {
   COLLECTION_LINK_PREFIX,
   STOREFRONT_LINK_PREFIX,
-  DOCUMENT_LINK_PREFIX,
-  DOCUMENT_OPEN_SUFFIX,
+  documentText,
   ENTRY_LINK_PREFIX,
   entryTarget,
   isImageBlock,
@@ -499,7 +498,7 @@ function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null 
     case 'storefront':
       return `${STOREFRONT_LINK_PREFIX}${l.target}`;
     case 'document':
-      return `${DOCUMENT_LINK_PREFIX}${l.target}${l.open ? DOCUMENT_OPEN_SUFFIX : ''}`;
+      return documentText(l);
     case 'email':
       return `mailto:${l.target}`;
     case 'tel':
@@ -1323,7 +1322,10 @@ function linkWithOptions(
     }
   }
   if (v.newTab && link.type === 'document' && !link.open)
-    issues.push({ field: `${at}.newTab`, message: 'a document downloads, so it opens no tab: leave newTab out' });
+    issues.push({
+      field: `${at}.newTab`,
+      message: 'a document that downloads opens no tab: leave newTab out, or link it with document:open/ so it opens in the browser'
+    });
   if (v.rel?.length && link.type !== 'url')
     issues.push({ field: `${at}.rel`, message: 'only a web address (https://…) says what it is with rel' });
   if (v.count && !countable(link.type))
