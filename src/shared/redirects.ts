@@ -709,7 +709,8 @@ export type TraceEnd =
   | { kind: 'file'; to: string; title: string; generated?: true }
   | { kind: 'missing' | 'pending' | 'invalid'; to: string }
   | { kind: 'loop'; cycle: string[] }
-  | { kind: 'none' }
+  /** Nothing at the address; `otherwise`, what the site has there in other capitals, which is another address. */
+  | { kind: 'none'; otherwise?: string }
   /** A full address on the site's own host but outside its public URL's sub-path: not the website's to answer. */
   | { kind: 'outside'; base: string };
 
@@ -788,7 +789,7 @@ function traceIn(state: ProjectState, graph: () => ReturnType<typeof redirectGra
     if (draft) return { ...trace, end: { kind: 'page', to: draft.route, title: draft.title, page: draft, draft: true } };
     const file = libraryFileAt(state, path);
     if (file) return { ...trace, end: { kind: 'file', to: path, title: file.name } };
-    return { ...trace, end: { kind: 'none' } };
+    return { ...trace, end: { kind: 'none', ...(held !== undefined && held !== path ? { otherwise: held } : {}) } };
   }
   const hops: TraceHop[] = [];
   const seen = new Map<string, number>();

@@ -150,7 +150,14 @@ describe('an old address as its visitors have it', () => {
     );
     for (const reached of ['/été-au-port', '/%c3%a9t%c3%a9-au-port/', '/Boutique/', '/agenda'])
       expect(traceRedirect(s, reached)?.landing, reached).toBe('/au-port/');
-    for (const other of ['/ete-au-port/', '/boutique/', '/Agenda/', '/Au-Port/', '/été-au-port/'])
+    // One that differs only in capitals is named, as what the visitor asked for may be a slip.
+    for (const [other, otherwise] of [
+      ['/boutique/', '/Boutique/'],
+      ['/Agenda/', '/agenda/'],
+      ['/Au-Port/', '/au-port/']
+    ])
+      expect(traceRedirect(s, other), other).toMatchObject({ hops: [], end: { kind: 'none', otherwise } });
+    for (const other of ['/ete-au-port/', '/nothing/', '/été-au-port/'])
       expect(traceRedirect(s, other), other).toMatchObject({ hops: [], end: { kind: 'none' } });
   });
 });

@@ -1155,12 +1155,15 @@ describe('which address a refusal is about (#5964)', () => {
       'relative',
       '/a/?q=1',
       '/a\\b/',
-      '/spring_market/',
-      '/São_Paulo/',
+      '/spring!market/',
+      '/São:Paulo/',
+      '/a//b/',
       '/.well-known/x.pdf',
       '/about/',
+      '/About/',
       '/blog/',
-      '/kept/'
+      '/kept/',
+      '/Kept/'
     ];
     for (const from of refused) expect([from, details(s, add(from))]).toEqual([from, AT_OLD_ADDRESS]);
   });
@@ -1178,8 +1181,8 @@ describe('which address a refusal is about (#5964)', () => {
 
   it('leaves a refusal of where it goes unmarked, in the same words as the old address’s', () => {
     const s = site();
-    expect(refusal(s, add('/spring_market/'))).toBe(refusal(s, add('/old-market/', '/spring_market/')));
-    for (const to of ['/spring_market/', '?q=1', 'http://shop.example.com/', '/old-market/'])
+    expect(refusal(s, add('/api/market/'))).toBe(refusal(s, add('/old-market/', '/api/market/')));
+    for (const to of ['/api/market/', '/spring_market/', '?q=1', 'http://shop.example.com/', '/old-market/'])
       expect([to, details(s, add('/old-market/', to))]).toEqual([to, undefined]);
     expect(details(s, { type: 'redirect.add', from: '/old-market/', pageId: 'pg_gone' })).toBeUndefined();
     expect(details(s, { type: 'redirect.add', from: '/old-market/', entryId: 'en_gone' })).toBeUndefined();

@@ -321,6 +321,12 @@ function endText(t: RedirectTrace, language?: string): ReactNode {
         <>
           No page, file or redirect the editor knows of is at this address, so visitors see the not-found page, unless a file or route of
           the project’s own code answers it.
+          {end.otherwise !== undefined && (
+            <>
+              {' '}
+              The site has <code>{end.otherwise}</code>, which differs only in capital letters: many hosts take it for another address.
+            </>
+          )}
         </>
       );
     case 'outside':
