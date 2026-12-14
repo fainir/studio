@@ -35,8 +35,11 @@ const NOT_CONTENT = [
 ];
 /** Its search settings that are not words: whether it is listed, and the address search engines are told it has. */
 const NOT_CONTENT_SEO = ['noindex', 'searchHidden', 'canonical'];
-/** An element's look, lock state and name in Layers, which one version may change without the words it shows changing. */
-const NOT_CONTENT_NODE = ['name', 'locked', 'styles', 'startStyles', 'overrides', 'itemOverrides', 'appear', 'scrollMotion'];
+/**
+ * An element's look, lock state, name in Layers and the ID links jump to, which one version may change without the words
+ * it shows changing. A deletion's dialog gives a section an ID when links are sent to it.
+ */
+const NOT_CONTENT_NODE = ['name', 'anchor', 'locked', 'styles', 'startStyles', 'overrides', 'itemOverrides', 'appear', 'scrollMotion'];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -106,13 +109,24 @@ export function withReview<T extends PageDoc>(page: T, review: Record<string, Tr
  * The linked pages as a batch began, with only what the batch's deletions did to the links they held: what its edits
  * are compared with, so a page whose links alone followed a deletion reads as unedited (#5937). A deletion repeats on
  * it what it does to the project, in its turn, so links passed on from one deleted page to the next follow too, and a
- * link the author pointed somewhere else in the same batch still differs.
+ * link the author pointed somewhere else in the same batch still differs. A page the author took links to the deleted page
+ * off (or put some on) in the same batch is left out: it was edited, even where that leaves what the deletion would.
  */
 export interface ReviewBaseline {
-  /** Repeats a deletion's change to links: `uses` finds them in the state it is given, and `change` changes them in place. */
-  repeat(uses: (state: ProjectState) => PageLinkUse[], change: (uses: PageLinkUse[]) => void): void;
+  /**
+   * Repeats a deletion's change to links: `changed` are those it changed in the project, `uses` finds them in the state
+   * it is given, and `change` changes them in place.
+   */
+  repeat(changed: PageLinkUse[], uses: (state: ProjectState) => PageLinkUse[], change: (uses: PageLinkUse[]) => void): void;
   /** The page as the batch began with its deletions repeated, or undefined when none was (or it has no translations). */
   page(id: string): PageDoc | undefined;
+}
+
+/** The links of `uses` that pages hold, by page. */
+function onPages(uses: PageLinkUse[]): Map<string, PageLinkUse[]> {
+  const out = new Map<string, PageLinkUse[]>();
+  for (const u of uses) if (u.owner.kind === 'page') out.set(u.owner.id, [...(out.get(u.owner.id) ?? []), u]);
+  return out;
 }
 
 export function reviewBaseline(before: ProjectState): ReviewBaseline {
@@ -125,10 +139,13 @@ export function reviewBaseline(before: ProjectState): ReviewBaseline {
       pages: structuredClone(Object.fromEntries(Object.entries(before.pages).filter(([, p]) => p && translationGroup(p))))
     });
   return {
-    repeat(uses, change) {
+    repeat(changed, uses, change) {
+      const inProject = onPages(changed);
+      if (!inProject.size) return;
       const state = made();
+      if (!Object.keys(state.pages).length) return;
       // The rest of the copy is the project's own: only links its pages hold may be changed.
-      if (Object.keys(state.pages).length) change(uses(state).filter((u) => u.owner.kind === 'page'));
+      for (const [id, held] of onPages(uses(state))) if (held.length === inProject.get(id)?.length) change(held);
     },
     page: (id) => (copy && Object.hasOwn(copy.pages, id) ? copy.pages[id] : undefined)
   };

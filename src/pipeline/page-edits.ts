@@ -207,6 +207,7 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
   follow(uses);
   // None of that is an edit of the pages that held the links and cards: their translations' review stays as it was.
   review?.repeat(
+    all,
     (s) => pageLinkUses(s, page.id),
     (held) => {
       dropCards(held.filter((u) => u.card));

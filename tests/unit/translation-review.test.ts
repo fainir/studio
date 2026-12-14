@@ -511,8 +511,16 @@ describe('links that follow a deletion (#5937)', () => {
     expect(queue(after)).toEqual(waiting);
     expect(owners(after)).toEqual(owners(s));
     expect(new Set(owners(after))).toEqual(new Set([en, fr]));
-    // The batch's own copy is what its links were repeated on: the project it was given is as it was.
-    for (const id of [en, fr, de]) expect(writeLink(s, id).target).toBe(old);
+  });
+
+  it('changes nothing in the project it was given, the links the header and components hold included', () => {
+    const { s, old, heir } = linkedElsewhere();
+    const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+    header.props.ctaLink = { type: 'page', target: old };
+    const given = structuredClone(s);
+    const after = apply(s, { type: 'page.remove', pageId: old, replacementPageId: heir });
+    expect((after.site.shell.header.nodes[header.id] as InstanceNode).props.ctaLink).toEqual({ type: 'page', target: heir });
+    expect(s).toEqual(given);
   });
 
   it('flags nothing when no version waited for review', () => {
@@ -536,6 +544,26 @@ describe('links that follow a deletion (#5937)', () => {
     );
     for (const id of [en, fr, de]) expect(writeLink(chained, id)).toEqual({ type: 'page', target: last.id });
     expect(queue(chained)).toEqual(waiting);
+  });
+
+  it('keeps it when the links keep their section on the replacement, and when that page’s section is given an ID', () => {
+    const { s, en, fr, de, old, waiting, queue } = linkedElsewhere({ anchor: 'guidelines' });
+    // French, waiting for German, takes the links. The dialog names the section chosen there in the same batch.
+    const elsewhere = structuredClone(s);
+    delete elsewhere.pages[fr].nodes.n_write;
+    (elsewhere.pages[fr].nodes.n_write_section as { children: string[] }).children = [];
+    const named = apply(
+      elsewhere,
+      { type: 'node.setContent', owner: { kind: 'page', id: fr }, nodeId: 'n_write_section', field: 'anchor', value: 'pitching' },
+      { type: 'page.remove', pageId: old, replacementPageId: fr, sectionReplacements: [{ from: 'guidelines', to: 'pitching' }] }
+    );
+    for (const id of [en, de]) expect(writeLink(named, id)).toEqual({ type: 'page', target: fr, anchor: 'pitching' });
+    expect(queue(named)).toEqual(waiting);
+    const same = structuredClone(elsewhere);
+    same.pages[fr].nodes.n_write_section.anchor = 'guidelines';
+    const kept = apply(same, { type: 'page.remove', pageId: old, replacementPageId: fr });
+    for (const id of [en, de]) expect(writeLink(kept, id)).toEqual({ type: 'page', target: fr, anchor: 'guidelines' });
+    expect(queue(kept)).toEqual(waiting);
   });
 
   it('keeps it when Home is deleted, for another page or a new blank Home', () => {
@@ -589,16 +617,22 @@ describe('links that follow a deletion (#5937)', () => {
     const { s, en, fr, de, old, heir } = linkedElsewhere();
     const remove: EditOperation = { type: 'page.remove', pageId: old, replacementPageId: heir };
     const home: LinkValue = { type: 'page', target: s.site.homePageId };
-    for (const edit of [editText(s, fr, 'Nos nouveaux prix'), setLink(fr, home)])
+    const same: LinkValue = { type: 'page', target: heir };
+    // The last sends the link where the deletion would have.
+    for (const edit of [editText(s, fr, 'Nos nouveaux prix'), setLink(fr, home), setLink(fr, same)])
       for (const ops of [
         [edit, remove],
         [remove, edit]
       ]) {
+        // After the deletion the link already goes there: setting it again changes nothing.
+        if (ops[0] === remove && 'value' in edit && edit.value === same) continue;
         const after = apply(s, ...ops);
-        // French was rewritten and English is told of it again; English, whose link only followed, has not caught up.
+        // French was rewritten; English, whose link only followed, has not caught up.
         expect(review(after, fr)).toEqual({ [de]: 'updated' });
         expect(review(after, en)).toEqual({ [fr]: 'pending', [de]: 'pending' });
       }
+    // A design choice made beside the deletion is no catching up either.
+    expect(review(apply(s, choice(s, fr).op, remove), fr)).toEqual({ [de]: 'pending' });
     // Words changed and put back around the deletion are no edit.
     const back = apply(s, editText(s, fr, 'Autre chose'), remove, editText(s, fr, headingOf(s, fr)));
     expect(review(back, fr)).toEqual({ [de]: 'pending' });

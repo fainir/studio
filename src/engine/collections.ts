@@ -2552,7 +2552,7 @@ export function entryRemove(
   };
   follow(uses);
   // That is no edit of the pages that held the links: their translations' review stays as it was.
-  review?.repeat((s) => entryLinkUses(s, entry.id), follow);
+  review?.repeat(uses, (s) => entryLinkUses(s, entry.id), follow);
   // Each reference names the replacement where it named the entry, once: a list already naming it keeps it where it was.
   for (const { entry: holder, field } of refs) {
     const v: unknown = holder.values[field];
