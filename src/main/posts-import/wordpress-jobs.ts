@@ -76,9 +76,13 @@ function locationOf(meta: PostMeta): string {
   return location ? `${location}${remote ? ' (remote)' : ''}` : remote ? 'Remote' : '';
 }
 
-/** Whether `host` is the host of `origin`, whatever its scheme, and with or without `www.`. */
+/** Whether `host` is the host of `origin`, whatever its scheme, with or without `www.` and a closing dot. */
 function sameHost(host: string, origin: string): boolean {
-  const bare = (h: string) => h.toLowerCase().replace(/^www\./, '');
+  const bare = (h: string) =>
+    h
+      .toLowerCase()
+      .replace(/\.$/, '')
+      .replace(/^www\./, '');
   try {
     return bare(host) === bare(new URL(origin).hostname);
   } catch {
@@ -86,37 +90,48 @@ function sameHost(host: string, origin: string): boolean {
   }
 }
 
+/** The longest application address named in a note. */
+const NOTED_CHARS = 300;
+
 /**
  * How to apply, as the plugin takes it: an email address or a web address, the latter without its scheme read as the
  * plugin reads it, with `http://`. Only a web address on another site is written, as a link: an email address may be
- * one the old page kept private behind an application form, and a page of the old site's own is not at that address
- * once the site moves, so each is named in a note for the author instead. Null when it has none, or none that can be
- * read.
+ * one the old page kept private behind an application form, a page of the old site's own is not at that address once
+ * the site moves, and an address that can't be read is no link, so each is named in a note for the author instead.
+ * Null when it has none.
  */
 function applicationOf(
   meta: PostMeta,
   siteOrigin: string | undefined
 ): { fact: { text: string; link: NonNullable<RichSpan['link']> } } | { note: string } | null {
   const value = meta.get('_application')?.trim() ?? '';
-  if (!value || value.length > FACT_CHARS * 4 || /\s/.test(value)) return null;
-  if (/^[^:/@]+@[^@]+$/.test(value))
-    return linkFromTarget(`mailto:${value}`, {})
+  if (!value) return null;
+  const shown = value.length > NOTED_CHARS ? `${value.slice(0, NOTED_CHARS - 1)}…` : value;
+  const unread = {
+    note: `Applications went to “${shown}” on the old site, which can’t be read as an email or web address: say how to apply in its text before the site goes live.`
+  };
+  if (value.length > NOTED_CHARS || /\s/.test(value)) return unread;
+  const email = value.replace(/^mailto:/i, '');
+  if (/^[^:/@]+@[^@]+$/.test(email))
+    return linkFromTarget(`mailto:${email}`, {})
       ? {
-          note: `Applications went to ${value} on the old site. It is left out of its text, as the old page may have kept it private behind an application form: add it if the page showed it.`
+          note: `Applications went to ${email} on the old site. It is left out of its text, as the old page may have kept it private behind an application form: add it if the page showed it.`
         }
-      : null;
-  const address = /^[a-z][a-z\d+.-]*:/i.test(value) ? value : `http://${value}`;
+      : unread;
+  // A scheme is followed by `//`: `careers.example:8443/apply` is a host and its port.
+  const address = /^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `http://${value}`;
   let url: URL;
   try {
     url = new URL(address);
   } catch {
-    return null;
+    return unread;
   }
-  if (!/^https?:$/.test(url.protocol) || !url.hostname.includes('.')) return null;
+  // A host by its name has a dot in it, and one by its IPv6 address is in brackets.
+  if (!/^https?:$/.test(url.protocol) || !(url.hostname.includes('.') || url.hostname.startsWith('['))) return unread;
   if (siteOrigin && sameHost(url.hostname, siteOrigin))
     return { note: `Applications went to ${address} on the old site: link its text to that page here before the site goes live.` };
   const link = linkFromTarget(address, {});
-  return link?.type === 'url' ? { fact: { text: address, link } } : null;
+  return link?.type === 'url' ? { fact: { text: address, link } } : unread;
 }
 
 /** Facts joined in words: `a`, `a and b`, `a, b and c`. */

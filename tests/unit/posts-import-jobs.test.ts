@@ -21,6 +21,8 @@ import { planOperations, planPostImport, selectPlan } from '../../src/main/posts
 import type { WordPressSite } from '../../src/main/posts-import/wordpress-site';
 import type { ParsedSource, SourcePost } from '../../src/main/posts-import/source';
 import { generateRssFeed } from '../../src/generator/rss';
+import { jobDetails } from '../../src/main/posts-import/wordpress-jobs';
+import { postMeta } from '../../src/main/posts-import/wordpress-meta';
 import { dumpOfSite } from './wordpress-dump-fixture';
 
 const scratch = mkdtempSync(join(tmpdir(), 'posts-import-jobs-'));
@@ -220,6 +222,15 @@ describe('WP Job Manager’s job listings in a WordPress import (#6215)', () => 
     // Every listing as the export reads it: its status, its notice and details, and its notes.
     const listing = (src: ParsedSource) => src.posts.map((p) => [p.title, p.draft, p.draftReason ?? null, lines(p), p.notes]);
     expect(listing(dump)).toEqual(listing(await read(site)));
+    // The board with the two roles swapped: the open one's address without a scheme reads the same from a backup.
+    const swapped = readWxr(FILLED_KILN, 'export.xml');
+    writeFileSync(file, gzipSync(dumpOfSite(swapped)));
+    const dumped = await readWordPressDump(file, {}, undefined, undefined, false, ['job_listing']);
+    if (!('posts' in dumped)) throw new Error('expected one site');
+    expect(listing(dumped)).toEqual(listing(await read(swapped)));
+    expect(lines(byTitle(dumped, 'Glaze technician'))).toContain(
+      '**Apply:** http://careers.example/apply <url:http://careers.example/apply>'
+    );
     expect(byTitle(dump, 'Glaze technician')).toMatchObject({ draft: true, draftReason: 'its position was filled' });
     expect(lines(byTitle(dump, 'Glaze technician')).slice(0, 3)).toEqual([
       '**This position has been filled.**',
@@ -244,5 +255,89 @@ describe('WP Job Manager’s job listings in a WordPress import (#6215)', () => 
       'Its job’s employer, location and salary could not be written, since its text could not be read. Employer: Clay Rooms. Location: Leeds (remote). Salary: 32,000 GBP.'
     );
     expect(filled.notes.join(' ')).not.toContain('now opens');
+  });
+  it('writes an application address on another site as a link, and names every other one in a note, never dropping it', () => {
+    const apply = (value: string, filled = '0') =>
+      jobDetails(
+        'job_listing',
+        postMeta([
+          ['_filled', filled],
+          ['_application', value]
+        ]),
+        'https://old.example'
+      );
+    const link = (value: string) => {
+      const d = apply(value)!;
+      const span = d.blocks.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link);
+      return span ? { text: span.text, link: span.link } : { notes: d.notes };
+    };
+    expect(link('https://jobs.example/apply')).toEqual({
+      text: 'https://jobs.example/apply',
+      link: { type: 'url', target: 'https://jobs.example/apply' }
+    });
+    // Without a scheme, read as the plugin reads it, a port included.
+    expect(link('careers.example:8443/apply')).toEqual({
+      text: 'http://careers.example:8443/apply',
+      link: { type: 'url', target: 'http://careers.example:8443/apply' }
+    });
+    expect(link('https://[2001:db8::1]/apply')).toEqual({
+      text: 'https://[2001:db8::1]/apply',
+      link: { type: 'url', target: 'https://[2001:db8::1]/apply' }
+    });
+    // The old site's own page, by any spelling of its host, is named for the author to link.
+    for (const own of ['https://old.example./apply', 'http://WWW.old.example/apply'])
+      expect(link(own)).toEqual({
+        notes: [`Applications went to ${own} on the old site: link its text to that page here before the site goes live.`]
+      });
+    // An email address, with or without its scheme, is never published.
+    expect(link('mailto:jobs@old.example')).toEqual({
+      notes: [
+        'Applications went to jobs@old.example on the old site. It is left out of its text, as the old page may have kept it private behind an application form: add it if the page showed it.'
+      ]
+    });
+    // One that can't be read is named, never lost.
+    for (const odd of ['https://?x=1', 'ftp://jobs.example/apply', 'apply in person', 'localhost/apply'])
+      expect(link(odd)).toEqual({
+        notes: [
+          `Applications went to “${odd}” on the old site, which can’t be read as an email or web address: say how to apply in its text before the site goes live.`
+        ]
+      });
+    // A filled position takes no applications, so nothing of its address is written or named.
+    expect(apply('https://jobs.example/apply', '1')!.notes.join(' ')).not.toContain('jobs.example');
+    // `_filled` is checked only when it is 1.
+    for (const value of ['', '0', 'no', ' '])
+      expect(apply('https://jobs.example/apply', value)!.blocks[0]).not.toEqual({
+        type: 'p',
+        spans: [{ text: 'This position has been filled.', strong: true }]
+      });
+  });
+
+  it('names an unreadable open listing’s details for the author, its application address among its notes', () => {
+    const meta = postMeta([
+      ['_filled', '0'],
+      ['_company_name', 'Clay Rooms'],
+      ['_job_salary', '14'],
+      ['_job_salary_unit', 'hour'],
+      ['_application', 'https://jobs.example/apply']
+    ]);
+    expect(jobDetails('job_listing', meta, 'https://old.example', false)).toEqual({
+      blocks: [
+        { type: 'p', spans: [{ text: 'Employer:', strong: true }, { text: ' Clay Rooms' }] },
+        { type: 'p', spans: [{ text: 'Salary:', strong: true }, { text: ' 14 per hour' }] },
+        {
+          type: 'p',
+          spans: [
+            { text: 'Apply:', strong: true },
+            { text: ' ' },
+            { text: 'https://jobs.example/apply', link: { type: 'url', target: 'https://jobs.example/apply' } }
+          ]
+        }
+      ],
+      notes: [
+        'Its job’s employer, salary and how to apply could not be written, since its text could not be read. Employer: Clay Rooms. Salary: 14 per hour. Apply: https://jobs.example/apply.'
+      ]
+    });
+    // Any other post type says nothing.
+    expect(jobDetails('post', meta, 'https://old.example')).toBeNull();
   });
 });
