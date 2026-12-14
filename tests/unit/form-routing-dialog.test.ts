@@ -80,6 +80,27 @@ describe('the app’s dialog for where forms send', () => {
     expect(questionHint(question().question)).toMatch(/Review the change/);
   });
 
+  it('asks about comments loading from the author’s own addresses in their own words (#5768)', () => {
+    const one = { forms: [], comments: { added: [{ collection: 'Posts', provider: 'Remark42', hosts: ['https://remark.example.com'] }] } };
+    const d = routingDialog(routingQuestion(question({ formRouting: one }))!);
+    expect(d.title).toBe('Load comments from your own address?');
+    expect(d.body).toBe(
+      'The AI wants to change where the published website’s collection loads comments from. Nothing changes unless you allow it.'
+    );
+    expect(d.icon).toBe('web');
+    expect(d.details.some((x) => x.kind === 'risk' && /Comments can load code from these addresses/.test(x.text))).toBe(true);
+    const two = {
+      forms: [],
+      comments: { added: [{ ...one.comments.added[0], hosts: ['https://remark.example.com', 'https://mirror.example.com'] }] }
+    };
+    expect(routingDialog(routingQuestion(question({ formRouting: two }))!).title).toBe('Load comments from your own addresses?');
+    expect(questionHint(question({ formRouting: one }).question)).toMatch(/keep your comments as they are/);
+    // Beside another change, the title names both.
+    expect(routingDialog(routingQuestion(question({ formRouting: { ...review, ...one, forms: review.forms } }))!).title).toBe(
+      'Change your forms and comments?'
+    );
+  });
+
   it('shows the review, with Keep as the safe choice and Allow as the question words it', () => {
     const q = routingQuestion(question())!;
     const d = routingDialog(q);

@@ -13,7 +13,8 @@ import { startPublicProxy, type PublicProxy, type PublicProxyOptions } from './p
 import { checkRemoteUrl } from '@shared/remote-url';
 import { addressProblem } from './web-page/address';
 import { quietRequest, rememberOwnIntegrations } from '@shared/integrations';
-import type { SiteDoc } from '@shared/types';
+import { rememberCommentHosts } from '@shared/comments';
+import type { ProjectState, SiteDoc } from '@shared/types';
 
 /** The windows' own sessions, one for each inspection under way at once: in memory, shared with nothing else. */
 const PARTITION = 'siteorigin-website-inspection';
@@ -67,7 +68,12 @@ export function requestRefusal(
  * has remembered them.
  */
 export function createWebsiteInspector(
-  opts: { proxy?: PublicProxyOptions; site?: () => Pick<SiteDoc, 'integrations' | 'baseUrl'> | undefined } = {}
+  opts: {
+    proxy?: PublicProxyOptions;
+    site?: () => Pick<SiteDoc, 'integrations' | 'baseUrl'> | undefined;
+    /** The open project's collections, whose comments loaded from the author's own address are left out too. */
+    collections?: () => ProjectState['collections'] | undefined;
+  } = {}
 ): WebsiteInspector {
   const open = new Set<BrowserWindow>();
   /**
@@ -94,6 +100,7 @@ export function createWebsiteInspector(
     if (signal?.aborted) return stopped();
     const site = opts.site?.();
     if (site) rememberOwnIntegrations(site);
+    rememberCommentHosts(opts.collections?.());
     const generation = disposals;
     const job = new AbortController();
     const stop = () => job.abort();

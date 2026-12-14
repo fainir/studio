@@ -105,7 +105,10 @@ const routingText = (req: ConfirmRequest): string[] => [
     ? [`Site search address: before ${req.formRouting.search.before ?? NO_SEARCH_ADDRESS}, after ${req.formRouting.search.after}.`]
     : []),
   ...(req.formRouting?.consent ? [`Loads without asking visitors for consent: ${req.formRouting.consent.loads.join('; ')}.`] : []),
-  ...(req.formRouting?.widgets?.added ?? []).map((w) => `Embedded widget with scripts from ${w.scripts.join('; ')}.`)
+  ...(req.formRouting?.widgets?.added ?? []).map((w) => `Embedded widget with scripts from ${w.scripts.join('; ')}.`),
+  ...(req.formRouting?.comments?.added ?? []).map(
+    (c) => `Comments on ${c.collection} entries from ${c.provider} at ${c.hosts.join(' and ')}.`
+  )
 ];
 
 /** An item of a list shown on its own line, which a sentence would start lowercase: “the head code’s scripts”. */
@@ -125,6 +128,7 @@ function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
   const search = prompt.search;
   const consent = prompt.consent;
   const widgets = prompt.widgets?.added ?? [];
+  const comments = prompt.comments?.added ?? [];
   return (
     <div className="confirm-routing">
       {/* Head code is shown whole, as text, on each side (#2048): what the author allows is what they read. */}
@@ -192,6 +196,24 @@ function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
             ))}
           </ul>
           <p className="confirm-routing-note">These scripts run in every visitor’s browser on the published website.</p>
+        </section>
+      ))}
+      {/* Each collection whose comments come to load from an address of the author's own, every address whole (#5768). */}
+      {comments.map((c, i) => (
+        <section key={`comments-${i}`} className="confirm-routing-form confirm-comments" aria-label={`Comments on ${c.collection} entries`}>
+          <h3 className="confirm-routing-title">
+            Comments on {c.collection} entries, from {c.provider}
+          </h3>
+          <ul className="confirm-consent-loads confirm-comment-hosts">
+            {c.hosts.map((h, j) => (
+              <li key={j} className="confirm-routing-value">
+                {markup(h)}
+              </li>
+            ))}
+          </ul>
+          <p className="confirm-routing-note">
+            Code from {c.hosts.length > 1 ? 'these addresses' : 'this address'} can run in the browser of any visitor who opens an entry.
+          </p>
         </section>
       ))}
       {prompt.forms.map((f, i) => (

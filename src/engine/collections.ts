@@ -77,6 +77,7 @@ import { RECORD_CARD_FACTS, chosenCardFields } from '@shared/entry-feed';
 import { archivePresetProblem, type ArchivePreset } from '@shared/archive-presets';
 import { archiveDateFields, archiveDatesOf, archiveDatesProblem, archiveSortOf, archiveSortProblem } from '@shared/archive-sort';
 import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
+import { checkCollectionComments } from '@shared/comments';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { AUTHOR_ID_RE, entryCreditsProblem, projectAuthors, storedCredits } from '@shared/authors';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
@@ -1215,6 +1216,13 @@ function settleCardFields(settings: CollectionDoc) {
   else settings.cardFields = chosenCardFields(settings.fields, settings.cardFields);
 }
 
+/** A collection's comments (shared/comments.ts) as given, checked against its provider's settings, as they are kept. */
+function commentsOf(settings: CollectionDoc, input: unknown): CollectionDoc['comments'] {
+  const c = checkCollectionComments(input);
+  if (!c.ok) fail(`${settings.name}: ${c.message}`);
+  return c.value;
+}
+
 /** Sets or removes a collection's browsing (see browseOf). */
 function setBrowse(settings: CollectionDoc, browse: CollectionBrowse | undefined) {
   if (browse) settings.browse = browse;
@@ -1264,6 +1272,7 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (op.archiveDates) settings.archiveDates = archiveDatesFrom(settings, op.archiveDates);
   if (op.structuredData) setStructuredData(settings, op.structuredData);
   if (op.cardFields) settings.cardFields = cardFieldsOf(settings, op.cardFields);
+  if (op.comments) settings.comments = commentsOf(settings, op.comments);
   if (op.language !== undefined) setCollectionLanguage(settings, op.language);
   state.collections[op.collectionId] = { settings, entries: {} };
   if (op.archiveTemplate) setArchiveLayout(state, state.collections[op.collectionId], op.archiveTemplate);
@@ -1510,6 +1519,9 @@ export function collectionUpdate(
   // Once its fields and groupings are what the change makes them.
   if (op.browse === null) delete c.settings.browse;
   else if (op.browse !== undefined) setBrowse(c.settings, browseOf(c.settings, op.browse));
+  // Whole, or null for none: turning comments off is `enabled: false`, which keeps the provider's settings.
+  if (op.comments === null) delete c.settings.comments;
+  else if (op.comments !== undefined) c.settings.comments = commentsOf(c.settings, op.comments);
   if (follows && !isDefaultLayout(state, c.settings)) {
     c.settings.template = defaultLayout(state, c.settings);
     installLayoutComponents(state, c.settings.template);
@@ -2523,6 +2535,18 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
           message: `${name}: what its entries are for search engines can’t all be used. ${sd.message}`,
           owner,
           site: 'structuredData'
+        });
+    }
+    // Comments a hand edit left unusable (an unknown provider, an address that is not an https origin) show nowhere.
+    if (s.comments !== undefined) {
+      const cc = checkCollectionComments(s.comments);
+      if (!cc.ok)
+        out.push({
+          severity: 'warning',
+          code: 'COLLECTION_COMMENTS_INVALID',
+          message: `${name}: its entries’ pages show no comments until they are corrected or removed in Collection settings. ${cc.message}`,
+          owner,
+          site: 'comments'
         });
     }
     const taxonomies = s.taxonomies && typeof s.taxonomies === 'object' ? s.taxonomies : {};

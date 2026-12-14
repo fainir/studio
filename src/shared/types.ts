@@ -1967,6 +1967,18 @@ export type EntryStructuredFact =
  * stated. Absent: a blog's posts are blog postings, another editorial collection's entries articles, and a structured
  * collection's records web pages.
  */
+/** A collection's comments (CollectionDoc.comments), as shared/comments.ts checks and keeps them. */
+export interface CollectionComments {
+  /** The comment provider's ID (a CommentAdapter's). */
+  provider: string;
+  /** Whether entries' pages show comments. */
+  enabled: boolean;
+  /** Whether a visitor clicks to load them, so nothing of the provider loads until they ask. */
+  clickToLoad: boolean;
+  /** The provider's settings, by its fields' keys: each value trimmed, an author's own address as its https origin. */
+  settings: Record<string, string>;
+}
+
 export interface CollectionStructuredData {
   /** Absent: as the collection's kind says. */
   type?: EntryStructuredType;
@@ -3152,6 +3164,11 @@ export interface CollectionDoc {
   cardFields?: string[];
   /** What its entries' pages are about for search engines, and the fields that say it (shared/entry-structured-data.ts). */
   structuredData?: CollectionStructuredData;
+  /**
+   * Comments under each entry's page (#5742), from the provider it chooses (shared/comments.ts). Absent: none. Turned
+   * off, its provider and settings are kept for when they are turned on again.
+   */
+  comments?: CollectionComments;
   /**
    * An editorial order chosen for the entries, listing each exactly once. Absent, entries go newest first by
    * `publishedAt` (then by ID), as dated articles do.

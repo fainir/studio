@@ -2811,6 +2811,11 @@ export interface FormRoutingPrompt {
    * load from, which run in every visitor's browser on the published website.
    */
   widgets?: { added: Array<{ hosts: string[]; scripts: string[] }> };
+  /**
+   * Collections whose comments come to load from an address of the author's own (#5768, engine/comment-review.ts):
+   * each collection by name, its provider, and those addresses whole.
+   */
+  comments?: { added: Array<{ collection: string; provider: string; hosts: string[] }> };
 }
 
 /** Plain affirmative answers that grant a scope-widening question (or the app's own) when typed instead of clicked. */
