@@ -59,6 +59,7 @@ import { RECORD_CARD_FACTS } from './entry-feed';
 import { ENTRY_STRUCTURED_TYPES, ENTRY_TYPE_FACTS, MAPPED_TYPES } from './entry-structured-data';
 import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
 import { integration, type IntegrationId } from './integrations';
+import { checkCollectionComments } from './comments';
 import { VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES } from './site-verification';
 import { MAX_CACHE_SECONDS } from './storefront/cache';
 import { TASK_ID, TASK_NOTE, TASK_SOURCE_NOTE, TASK_SOURCE_NOTE_TEXT, TASK_TARGET, TASK_TITLE } from './tasks';
@@ -852,6 +853,29 @@ export const COLLECTION_CARD_FIELDS = z
     `Records only: the single-line text, number, enum, date or reference fields its ready-made index cards show, in field order; a missing one is not replaced. [] shows none; null goes back to automatic (the first ${RECORD_CARD_FACTS} each record has), the default. Left out of an update, the choice stays.`
   );
 
+/**
+ * A collection's comments under its entries' pages (shared/comments.ts), as collection.create and collection.update take
+ * them: checked whole against the provider's own settings, so a host of the author's own is an https origin and
+ * nothing else.
+ */
+export const COLLECTION_COMMENTS = z
+  .object({
+    provider: z.string().min(1).max(40),
+    enabled: z.boolean(),
+    clickToLoad: z.boolean(),
+    settings: z.record(z.string().max(40), z.string().max(2000))
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    const c = checkCollectionComments(v);
+    if (!c.ok) ctx.addIssue({ code: 'custom', message: c.message, path: c.field ? c.field.split('.') : [] });
+  })
+  .nullable()
+  .optional()
+  .describe(
+    "Comments under each entry's page: provider (a comment provider's ID), enabled, clickToLoad (visitors click to load them, so nothing of the provider loads before) and settings (the provider's settings by key; the address of the author's own copy of a provider is its https:// origin alone). Replaces the whole setting; null removes it."
+  );
+
 /** How the ready-made index layouts are described to callers (see shared/archive-presets.ts). */
 export const ARCHIVE_PRESET_TEXT =
   "How its index and term archives lay out entries, in the site's styles. layout: standard (one column, wide picture on top), image-left, image-right, alternating (picture side switches), grid, masonry (uncropped pictures), featured (first entry large on the first page, then a grid; the default), full (whole posts; standard without entry text) or text (no pictures). columns: grid, masonry, featured. imageShape: layouts that crop pictures. show: what each entry shows. Replaces the whole choice; null goes back to the default.";
@@ -1038,7 +1062,8 @@ const COLLECTION_SETTINGS = {
   archiveSort: COLLECTION_ARCHIVE_SORT,
   archiveDates: COLLECTION_ARCHIVE_DATES,
   structuredData: COLLECTION_STRUCTURED_DATA,
-  cardFields: COLLECTION_CARD_FIELDS
+  cardFields: COLLECTION_CARD_FIELDS,
+  comments: COLLECTION_COMMENTS
 };
 
 /**

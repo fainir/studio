@@ -52,6 +52,7 @@ import { formRoutingChanges, type FormRoutingGrant, formRoutingRefusal, type For
 import { admits, FormRoutingGrants, reviewed } from './form-routing-grants';
 import { headCodeChange } from '@engine/head-code-review';
 import { widgetChange } from '@engine/widgets';
+import { commentHostChange } from '@engine/comment-review';
 import { searchServiceChange } from '@engine/search-review';
 import { consentChange } from '@pipeline/consent-review';
 import { filledSlots } from '@engine/definitions';
@@ -3067,14 +3068,16 @@ export class ProjectSession extends EventEmitter {
           // batch that could not land anyway. So is the site's head code, which runs in every visitor's browser (#2048),
           // where Site search sends visitors' searches (#2269), and the site no longer asking visitors for consent while
           // something would still have waited for it (#3615), and an embedded widget added, whose scripts run in every
-          // visitor's browser (#5511): the same review asks about all of them, so one answer allows the whole batch.
+          // visitor's browser (#5511), and a collection's comments coming to load from an address of the author's own (#5768):
+          // the same review asks about all of them, so one answer allows the whole batch.
           if (ai) {
             const routing = formRoutingChanges(base(), next);
             const site = {
               headCode: headCodeChange(base(), next),
               search: searchServiceChange(base(), next),
               consent: consentChange(base(), next),
-              widgets: widgetChange(base(), next)
+              widgets: widgetChange(base(), next),
+              comments: commentHostChange(base(), next)
             };
             if (!admits(routingGrant, rev(), run, fingerprint, routing, site)) {
               // A draft is never reviewed: the author allows such a change only on the site they are looking at.

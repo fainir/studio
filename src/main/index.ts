@@ -863,7 +863,10 @@ controller.pageCheck = (url, signal, measureUntil, status, cookie) =>
     ? pageChecker.check(url, signal, measureUntil, status, cookie)
     : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' });
 /** Opens a public website the author named for the AI assistant to read its design (#3273), in a hidden window of its own. */
-const websiteInspector = createWebsiteInspector({ site: () => controller.session?.state.site });
+const websiteInspector = createWebsiteInspector({
+  site: () => controller.session?.state.site,
+  collections: () => controller.session?.state.collections
+});
 /** Pictures each project's page for its next opening (#1766), in a hidden window of its own, kept in the app's data folder. */
 const keptCamera = createKeptPageCamera();
 /** Loads a page the AI's changed code component shows, with motion and with reduced motion (#3512), in a hidden window of its own. */

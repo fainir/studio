@@ -76,6 +76,7 @@
  * tests/e2e/published-analytics.ts builds a site with each and counts what each service's own script reports.
  */
 import type { SiteDoc, SiteIntegrations } from './types';
+import { commentRequest } from './comments';
 
 /** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
 export const INTEGRATION_IDS = [
@@ -1714,13 +1715,14 @@ export function posthogScript(url: string, resourceType: string): boolean {
 }
 
 /**
- * Whether one of SiteOrigin Studio's hidden windows leaves a request out: an integration's, or a beacon (navigator.sendBeacon,
+ * Whether one of SiteOrigin Studio's hidden windows leaves a request out: an integration's, a comment service's
+ * (shared/comments.ts commentRequest: a provider's own, or the author's own copy of one), or a beacon (navigator.sendBeacon,
  * which analytics in the author's own head code report visits with), so checking a page is never a visit. PostHog's
  * code is left out at any proxy: without it its snippet never starts, so a site whose proxy this run never built (one
  * published before, opened by its address) reports nothing either.
  */
 export const quietRequest = (url: string, resourceType: string): boolean =>
-  resourceType === 'ping' || integrationRequest(url) || posthogScript(url, resourceType);
+  resourceType === 'ping' || integrationRequest(url) || commentRequest(url) || posthogScript(url, resourceType);
 
 /**
  * The tags of the integrations served from the author's own address (a self-hosted Plausible, Umami, Rybbit or GoatCounter, a PostHog proxy): code from an

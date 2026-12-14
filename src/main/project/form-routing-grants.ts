@@ -6,7 +6,8 @@
  * shown: each placement it reaches, and each setting's value whole (engine/form-routing keys), the site's head code
  * before and after, whole (#2048, engine/head-code-review), and the address Site search sends visitors' searches to
  * before and after (#2269, engine/search-review), and what loads without asking once the site stops asking visitors
- * for consent (#3615, engine/consent-review), and the embedded widgets it adds (#5511, engine/widgets). The batch then lands as
+ * for consent (#3615, engine/consent-review), the embedded widgets it adds (#5511, engine/widgets), and the addresses of the
+ * author's own its collections come to load comments from (#5768, engine/comment-review). The batch then lands as
  * it was when the user was shown it (`candidate`), never made again with new IDs. Nothing a model writes, a reply says
  * or a page holds can make one: no value of a review, or of the batch, is a grant.
  */
@@ -17,6 +18,7 @@ import type { HeadCodeChange } from '@engine/head-code-review';
 import type { SearchServiceChange } from '@engine/search-review';
 import type { ConsentChange } from '@engine/consent-review';
 import type { WidgetChange } from '@engine/widgets';
+import type { CommentHostChange } from '@engine/comment-review';
 
 /** What a batch changes beside forms, each with the key a grant names it by. */
 export interface KeyedSiteChanges {
@@ -24,6 +26,7 @@ export interface KeyedSiteChanges {
   search?: SearchServiceChange | null;
   consent?: ConsentChange | null;
   widgets?: WidgetChange | null;
+  comments?: CommentHostChange | null;
 }
 
 /** What the batch made of the project when it was refused: the project it was made from, and what it left. */
@@ -47,14 +50,15 @@ export interface Filed {
 /** Reviews and grants kept at once: a run asks about one batch at a time, so only a handful ever wait. */
 const KEPT = 4;
 
-const keysOf = (changes: readonly FormRoutingChange[], { headCode, search, consent, widgets }: KeyedSiteChanges) =>
+const keysOf = (changes: readonly FormRoutingChange[], { headCode, search, consent, widgets, comments }: KeyedSiteChanges) =>
   [
     ...new Set([
       ...changes.map((c) => c.key),
       ...(headCode ? [headCode.key] : []),
       ...(search ? [search.key] : []),
       ...(consent ? [consent.key] : []),
-      ...(widgets ? [widgets.key] : [])
+      ...(widgets ? [widgets.key] : []),
+      ...(comments ? [comments.key] : [])
     ])
   ].sort();
 const token = () => randomBytes(32).toString('hex');
@@ -76,7 +80,7 @@ export class FormRoutingGrants {
     const id = token();
     this.reviews.set(id, { revision, run, operations, keys: keysOf(changes, site), candidate });
     trim(this.reviews);
-    const { headCode, search, consent, widgets } = site;
+    const { headCode, search, consent, widgets, comments } = site;
     // A copy: what the review shows shares nothing with what the batch lands as.
     return {
       id,
@@ -85,7 +89,10 @@ export class FormRoutingGrants {
       ...(headCode ? { headCode: { before: headCode.before, after: headCode.after } } : {}),
       ...(search ? { search: { before: search.before, after: search.after } } : {}),
       ...(consent ? { consent: { loads: [...consent.loads] } } : {}),
-      ...(widgets ? { widgets: { added: widgets.added.map((w) => ({ hosts: [...w.hosts], scripts: [...w.scripts] })) } } : {})
+      ...(widgets ? { widgets: { added: widgets.added.map((w) => ({ hosts: [...w.hosts], scripts: [...w.scripts] })) } } : {}),
+      ...(comments
+        ? { comments: { added: comments.added.map((c) => ({ collection: c.collection, provider: c.provider, hosts: [...c.hosts] })) } }
+        : {})
     };
   }
 

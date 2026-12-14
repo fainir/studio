@@ -9,6 +9,7 @@ import { app, dialog } from 'electron';
 import { hostRuleMessages } from '@generator/host-redirects';
 import { markdownMirrorRoute } from '@shared/llms';
 import { forgetOwnIntegrations, rememberOwnIntegrations } from '@shared/integrations';
+import { forgetCommentHosts, rememberCommentHosts } from '@shared/comments';
 import {
   SiteFolderChanged,
   applySiteFolderUpdate,
@@ -2414,8 +2415,9 @@ export class ExportCoordinator {
     const rulesStop = opts.deploy && !runsOnNode(live.site) ? await hostRulesStop(project, live, opts.deploy.provider) : null;
     if (rulesStop) return { ok: false, message: rulesStop, warnings: [] };
     // The build is opened in SiteOrigin Studio's hidden windows (its pages checked, a review photographed): none reports a visit
-    // to the site's own self-hosted analytics either.
+    // to the site's own self-hosted analytics either, nor loads comments from the author's own comment service.
     rememberOwnIntegrations(live.site);
+    rememberCommentHosts(live.collections);
     // A 404.html of the author's own would stop the build from writing the generated one.
     const ownNotFound = ownNotFoundFileStop(project);
     if (ownNotFound) return { ok: false, message: ownNotFound, warnings: [] };
@@ -4360,6 +4362,7 @@ export class ExportCoordinator {
     this.previews.stopAll();
     // The closed project's self-hosted analytics addresses are its own: the next project's builds remember theirs.
     forgetOwnIntegrations();
+    forgetCommentHosts();
     this.recentExports = [];
     this.websiteBaseline = null;
     this.unexportedFor = null;

@@ -4570,12 +4570,19 @@ export class Orchestrator extends ConversationStore {
      * A batch the session refused because it changes where a contact form sends (engine/form-routing), the site's
      * head code (engine/head-code-review, #2048), where Site search sends (engine/search-review, #2269), or whether
      * the site asks visitors for consent (engine/consent-review, #3615), or adds an embedded widget's scripts
-     * (engine/widgets, #5511), sent again once the user allows exactly those
+     * (engine/widgets, #5511), or has a collection's comments load from an address of the author's own
+     * (engine/comment-review, #5768), sent again once the user allows exactly those
      * changes when the app asks, in its own words. The model never asks for it, words it, or answers it: only this question's Allow (or a
      * typed yes to it) grants the batch it names.
      */
     const approveRouting = async (review: FormRoutingReview, send: (grant: FormRoutingGrant) => ReturnType<RunSession['apply']>) => {
-      const site = { headCode: review.headCode, search: review.search, consent: review.consent, widgets: review.widgets };
+      const site = {
+        headCode: review.headCode,
+        search: review.search,
+        consent: review.consent,
+        widgets: review.widgets,
+        comments: review.comments
+      };
       const { text, choices, allow } = formRoutingQuestion(review.changes, site);
       // The editor shows it in its own dialog, each form's destination before and after (#1130), the head code whole
       // on each side, the address Site search sends to, and what loads without asking once the site stops asking.
@@ -4594,7 +4601,8 @@ export class Orchestrator extends ConversationStore {
           review.headCode ? 'the site’s head code as it is' : '',
           review.search ? 'where Site search sends visitors’ searches' : '',
           review.consent ? 'the site asking visitors for consent' : '',
-          review.widgets ? 'the site’s embedded widgets as they are' : ''
+          review.widgets ? 'the site’s embedded widgets as they are' : '',
+          review.comments ? 'where its collections load comments from' : ''
         ]
           .filter(Boolean)
           .join(' and ');
@@ -4605,7 +4613,8 @@ export class Orchestrator extends ConversationStore {
             ? `the site's search (its Upstash search (SearchSocket) provider or endpoint: searches would go to ${review.search.after})`
             : '',
           review.consent ? 'the site’s privacyConsent (keep it on)' : '',
-          review.widgets ? 'an embed’s widget code (keep each embed’s url an address, or the widget code it already has)' : ''
+          review.widgets ? 'an embed’s widget code (keep each embed’s url an address, or the widget code it already has)' : '',
+          review.comments ? `a collection's comments (keep them off any address of the user's own: ${[...new Set(review.comments.added.flatMap((c) => c.hosts))].join(', ')})` : ''
         ]
           .filter(Boolean)
           .join(', or ');

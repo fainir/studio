@@ -71,6 +71,7 @@ export const HEALTH_RULES: Readonly<Record<string, string>> = {
   PAGE_PASSWORD_UNCHECKED: 'Password protected pages the website can’t check',
   // Collections and posts.
   STRUCTURED_DATA_INVALID: 'Structured data that can’t be used',
+  COLLECTION_COMMENTS_INVALID: 'Comments that can’t be shown',
   ENTRY_ORDER_INVALID: 'Collection order that can’t be read',
   SLUG_DUPLICATE: 'Entries with the same address',
   ENTRY_TEXT_HIDDEN: 'Entry text the layout doesn’t show',

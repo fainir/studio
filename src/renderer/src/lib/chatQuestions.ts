@@ -149,10 +149,11 @@ export function questionHint(q: Pick<ChatQuestion, 'choices' | 'widen' | 'images
       q.formRouting.headCode ? 'head code' : '',
       q.formRouting.search ? 'site search' : '',
       q.formRouting.consent ? 'visitor consent' : '',
-      q.formRouting.widgets ? 'embedded widgets' : ''
+      q.formRouting.widgets ? 'embedded widgets' : '',
+      q.formRouting.comments ? 'comments' : ''
     ].filter(Boolean);
     const named = keptNames.length > 1 ? `${keptNames.slice(0, -1).join(', ')} and ${keptNames.at(-1)}` : (keptNames[0] ?? 'forms');
-    const kept = `your ${named} as ${forms || q.formRouting.widgets || keptNames.length > 1 ? 'they are' : 'it is'}`;
+    const kept = `your ${named} as ${forms || q.formRouting.widgets || q.formRouting.comments || keptNames.length > 1 ? 'they are' : 'it is'}`;
     return reviewing
       ? `Allow the change or keep ${kept} in the review that is open.`
       : `Review the change to allow it or keep ${kept}. A typed “yes” allows it too.`;

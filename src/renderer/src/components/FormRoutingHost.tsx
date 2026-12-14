@@ -20,7 +20,8 @@ const reviewShown = () => routingReviewShown(getConfirm());
 export const useRoutingReviewShown = () => useSyncExternalStore(subscribe, reviewShown, reviewShown);
 /**
  * What the review on screen asks to change, in the words its prompts use: where forms send, the site's head code
- * (#2048), where site search sends (#2269), whether the site asks visitors for consent (#3615), the embedded widgets it adds
+ * (#2048), where site search sends (#2269), whether the site asks visitors for consent (#3615), the embedded widgets it adds,
+ * where its collections load comments from (#5768)
  * (#5511), or several of them.
  */
 const reviewSubject = () => {
@@ -30,7 +31,8 @@ const reviewSubject = () => {
     prompt?.headCode ? 'your site’s head code' : '',
     prompt?.search ? 'where your site search sends' : '',
     prompt?.consent ? 'whether your site asks visitors for consent' : '',
-    prompt?.widgets ? 'your site’s embedded widgets' : ''
+    prompt?.widgets ? 'your site’s embedded widgets' : '',
+    prompt?.comments ? 'where your collections load comments from' : ''
   ].filter(Boolean);
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? 'where your forms send');
 };

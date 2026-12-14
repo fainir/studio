@@ -44,6 +44,7 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
   const search = !!q.question.formRouting.search;
   const consent = !!q.question.formRouting.consent;
   const widgets = q.question.formRouting.widgets?.added.length ?? 0;
+  const comments = q.question.formRouting.comments?.added.length ?? 0;
   const many = forms > 1;
   const details: RoutingDialogRequest['details'] = [
     ...(forms
@@ -81,6 +82,14 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
           }
         ]
       : []),
+    ...(comments
+      ? [
+          {
+            kind: 'risk' as const,
+            text: 'Comments load code from these addresses in the browser of every visitor who opens an entry, and whoever runs them sees those visits. Allow it only if you recognize every address.'
+          }
+        ]
+      : []),
     { kind: 'keep', text: `${keep}: nothing in this change is applied, and the AI carries on without it.` }
   ];
   const kinds = [
@@ -88,7 +97,8 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
     head ? 'head code' : '',
     search ? 'site search' : '',
     consent ? 'visitor consent' : '',
-    widgets ? 'embedded widgets' : ''
+    widgets ? 'embedded widgets' : '',
+    comments ? 'comments' : ''
   ].filter(Boolean);
   const alone = forms
     ? many
@@ -102,21 +112,24 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
           ? 'Stop asking visitors for consent?'
           : widgets > 1
             ? 'Allow these widgets on your published site?'
-            : 'Allow this widget on your published site?';
+            : widgets
+              ? 'Allow this widget on your published site?'
+              : 'Load comments from your own address?';
   const title = kinds.length > 1 ? `Change your ${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}?` : alone;
   const whats = [
     forms ? `where ${many ? 'these contact forms send' : 'this contact form sends'} visitors’ messages` : '',
     head ? 'the head code of every page of the published website' : '',
     search ? 'where the published website’s site search sends visitors’ searches' : '',
     consent ? 'whether the published website asks visitors for consent: it would stop asking before other services load' : '',
-    widgets ? `the published website’s embedded widgets: ${widgets > 1 ? 'they add scripts' : 'it adds scripts'} from other sites` : ''
+    widgets ? `the published website’s embedded widgets: ${widgets > 1 ? 'they add scripts' : 'it adds scripts'} from other sites` : '',
+    comments ? `where the published website’s ${comments > 1 ? 'collections load' : 'collection loads'} comments from` : ''
   ].filter(Boolean);
   const what = whats.length > 1 ? `${whats.slice(0, -1).join(', ')}, and ${whats.at(-1)}` : whats[0];
   return {
     key: routingKey(q),
     title,
     body: `The AI wants to change ${what}. Nothing changes unless you allow it.`,
-    icon: forms ? 'email' : head ? 'code' : search ? 'web' : consent ? 'unlock' : 'code',
+    icon: forms ? 'email' : head ? 'code' : search ? 'web' : consent ? 'unlock' : widgets ? 'code' : 'web',
     confirmLabel: allow,
     cancelLabel: keep,
     formRouting: q.question.formRouting,

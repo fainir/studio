@@ -15,6 +15,7 @@ import { HEAD_CODE_TEXT, type HeadCodeChange } from './head-code-review';
 import { searchServiceText, type SearchServiceChange } from './search-review';
 import { consentText, type ConsentChange } from './consent-review';
 import { widgetText, type WidgetChange } from './widgets';
+import { commentHostText, type CommentHostChange } from './comment-review';
 
 type Instance = Extract<GraphNode, { kind: 'instance' }>;
 
@@ -96,6 +97,8 @@ export interface SiteChanges {
   consent?: Pick<ConsentChange, 'loads'> | null;
   /** Embedded widgets the batch adds, whose scripts run in every visitor's browser (#5511, engine/widgets). */
   widgets?: Pick<WidgetChange, 'added'> | null;
+  /** Collections' comments coming to load from an address of the author's own (#5768, engine/comment-review). */
+  comments?: Pick<CommentHostChange, 'added'> | null;
 }
 
 /**
@@ -111,6 +114,7 @@ export interface FormRoutingReview {
   search?: { before: string | null; after: string };
   consent?: { loads: string[] };
   widgets?: { added: Array<{ hosts: string[]; scripts: string[] }> };
+  comments?: { added: Array<{ collection: string; provider: string; hosts: string[] }> };
 }
 
 /** The review a refusal carries (session.apply's SCOPE_MISMATCH for a form's changes), or null for any other refusal. */
@@ -120,7 +124,7 @@ export function formRoutingReview(error: { code?: string; details?: unknown } | 
       ? (error.details as { formRouting?: unknown }).formRouting
       : undefined;
   if (!r || typeof r !== 'object') return null;
-  const { id, operations, changes, headCode, search, consent, widgets } = r as Partial<FormRoutingReview>;
+  const { id, operations, changes, headCode, search, consent, widgets, comments } = r as Partial<FormRoutingReview>;
   const head =
     headCode && typeof headCode === 'object' && typeof headCode.before === 'string' && typeof headCode.after === 'string'
       ? { before: headCode.before, after: headCode.after }
@@ -150,11 +154,21 @@ export function formRoutingReview(error: { code?: string; details?: unknown } | 
     widgets.added.every((w) => w && typeof w === 'object' && words(w.hosts) && words(w.scripts))
       ? { added: widgets.added.map((w) => ({ hosts: [...w.hosts], scripts: [...w.scripts] })) }
       : null;
+  const hosted =
+    comments &&
+    typeof comments === 'object' &&
+    Array.isArray(comments.added) &&
+    comments.added.length &&
+    comments.added.every(
+      (c) => c && typeof c === 'object' && typeof c.collection === 'string' && typeof c.provider === 'string' && words(c.hosts)
+    )
+      ? { added: comments.added.map((c) => ({ collection: c.collection, provider: c.provider, hosts: [...c.hosts] })) }
+      : null;
   if (
     typeof id !== 'string' ||
     typeof operations !== 'string' ||
     !Array.isArray(changes) ||
-    (!changes.length && !head && !sent && !loads && !added)
+    (!changes.length && !head && !sent && !loads && !added && !hosted)
   )
     return null;
   return {
@@ -164,7 +178,8 @@ export function formRoutingReview(error: { code?: string; details?: unknown } | 
     ...(head ? { headCode: head } : {}),
     ...(sent ? { search: sent } : {}),
     ...(loads ? { consent: loads } : {}),
-    ...(added ? { widgets: added } : {})
+    ...(added ? { widgets: added } : {}),
+    ...(hosted ? { comments: hosted } : {})
   };
 }
 
@@ -625,14 +640,14 @@ const listed = (words: string[]): string => (words.length > 1 ? `${words.slice(0
  */
 export function formRoutingQuestion(
   changes: readonly FormRoutingChange[],
-  { headCode, search, consent, widgets }: SiteChanges = {}
+  { headCode, search, consent, widgets, comments }: SiteChanges = {}
 ): { text: string; choices: [keep: string, allow: string]; allow: string } {
   // Every change is named, each once, with how many forms it reaches: Allow allows exactly what the question says.
   const counts = new Map<string, number>();
   for (const c of changes) counts.set(describe(c), (counts.get(describe(c)) ?? 0) + 1);
   const lines = [...counts].map(([text, n]) => (n > 1 ? `${text.slice(0, -1)}, on ${n} forms.` : text));
   const manyForms = lines.length > 1 || [...counts.values()].some((n) => n > 1);
-  const many = manyForms || lines.length + (headCode ? 1 : 0) + (search ? 1 : 0) + (consent ? 1 : 0) + (widgets?.added.length ?? 0) > 1;
+  const many = manyForms || lines.length + (headCode ? 1 : 0) + (search ? 1 : 0) + (consent ? 1 : 0) + (widgets?.added.length ?? 0) + (comments?.added.length ?? 0) > 1;
   const allow = many ? 'Allow these changes' : 'Allow this change';
   const forms = lines.length ? `where your contact ${manyForms ? 'forms send' : 'form sends'} visitors’ messages` : '';
   const what = listed(
@@ -641,11 +656,12 @@ export function formRoutingQuestion(
       headCode ? 'your site’s head code' : '',
       search ? 'where your site search sends visitors’ searches' : '',
       consent ? 'whether your site asks visitors for consent' : '',
-      widgets ? 'which scripts your embedded widgets load' : ''
+      widgets ? 'which scripts your embedded widgets load' : '',
+      comments ? 'where your collections load comments from' : ''
     ].filter(Boolean)
   );
   return {
-    text: `Let the assistant change ${what}? ${[...lines, ...(headCode ? [HEAD_CODE_TEXT] : []), ...(search ? [searchServiceText(search)] : []), ...(consent ? [consentText(consent)] : []), ...(widgets ? [widgetText(widgets)] : [])].join(' ')}`,
+    text: `Let the assistant change ${what}? ${[...lines, ...(headCode ? [HEAD_CODE_TEXT] : []), ...(search ? [searchServiceText(search)] : []), ...(consent ? [consentText(consent)] : []), ...(widgets ? [widgetText(widgets)] : []), ...(comments ? [commentHostText(comments)] : [])].join(' ')}`,
     choices: ['Keep it as it is', allow],
     allow
   };
@@ -654,7 +670,7 @@ export function formRoutingQuestion(
 /** What a batch refused for its form changes, its head code change, or its Site search change tells the assistant. */
 export function formRoutingRefusal(
   changes: readonly FormRoutingChange[],
-  { headCode, search, consent, widgets }: SiteChanges = {}
+  { headCode, search, consent, widgets, comments }: SiteChanges = {}
 ): string {
   const forms = changes.length
     ? `Only the user can allow a change to where a contact form sends visitors’ messages. ${describe(changes[0])}${changes.length > 1 ? ` And ${changes.length - 1} more.` : ''} `
@@ -671,7 +687,10 @@ export function formRoutingRefusal(
   const widget = widgets
     ? `Only the user can allow an embedded widget to be added or its code changed${forms || head || sent || asks ? ', which this batch does too' : ''}: its scripts, from ${listed([...new Set(widgets.added.flatMap((w) => w.hosts))])}, would run in every visitor’s browser. `
     : '';
-  return `${forms}${head}${sent}${asks}${widget}Nothing in this batch was applied.`;
+  const hosted = comments
+    ? `Only the user can allow a collection’s comments to load from an address of their own${forms || head || sent || asks || widget ? ', which this batch does too' : ''}: code from ${listed([...new Set(comments.added.flatMap((c) => c.hosts))])} would run in the browser of every visitor who opens an entry. `
+    : '';
+  return `${forms}${head}${sent}${asks}${widget}${hosted}Nothing in this batch was applied.`;
 }
 
 /** The list a repeat reads (repeatAround's text), named for the dialog: its design's setting, or the list itself. */
@@ -707,7 +726,7 @@ function display(value: unknown): string {
  */
 export function formRoutingPrompt(
   changes: readonly FormRoutingChange[],
-  { headCode, search, consent, widgets }: SiteChanges = {}
+  { headCode, search, consent, widgets, comments }: SiteChanges = {}
 ): FormRoutingPrompt {
   const groups = new Map<string, FormRoutingChange[]>();
   for (const c of changes) {
@@ -789,6 +808,9 @@ export function formRoutingPrompt(
     ...(headCode ? { headCode: { before: headCode.before, after: headCode.after } } : {}),
     ...(search ? { search: { before: search.before, after: search.after } } : {}),
     ...(consent ? { consent: { loads: [...consent.loads] } } : {}),
-    ...(widgets ? { widgets: { added: widgets.added.map((w) => ({ hosts: [...w.hosts], scripts: [...w.scripts] })) } } : {})
+    ...(widgets ? { widgets: { added: widgets.added.map((w) => ({ hosts: [...w.hosts], scripts: [...w.scripts] })) } } : {}),
+    ...(comments
+      ? { comments: { added: comments.added.map((c) => ({ collection: c.collection, provider: c.provider, hosts: [...c.hosts] })) } }
+      : {})
   };
 }
