@@ -2479,6 +2479,7 @@ function refreshUnfinished() {
   }
   restoreUnfinished();
   renderNotes();
+  renderUnsent();
 }
 
 /** Put back what a reload interrupted: the note in the composer as it was, never sent, and the kept notes. */
@@ -2512,7 +2513,6 @@ function restoreUnfinished() {
       ...unsent,
       { id: ++unsentSeq, text: draft.text, path, title: null, pinned: false, uncertain: draft.uncertain === true, copy: 0 }
     ];
-    saveUnfinished();
   } else if (words(draft)) {
     const target = targetOf(draft.pin?.target);
     ui.noteText.value = draft.text;
@@ -2524,6 +2524,7 @@ function restoreUnfinished() {
     setNotePath(path);
   }
   notesCue = noteKept || unsent.length > 0;
+  saveUnfinished();
 }
 
 /**
@@ -2622,7 +2623,10 @@ async function copyUnsent(/** @type {Unsent} */ kept) {
 function discardUnsent(/** @type {Unsent} */ kept) {
   unsent = unsent.filter((u) => u !== kept);
   saveUnfinished();
-  if (!unsent.length && !ui.noteText.value.trim()) notesCue = false;
+  if (!unsent.length && !ui.noteText.value.trim()) {
+    notesCue = false;
+    delete ui.notesButton.dataset.attention;
+  }
   announce('Note discarded.');
   renderUnsent();
   if (unsent.length) ui.unsentTitle.focus({ preventScroll: true });

@@ -875,6 +875,20 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await away(`sessionStorage.removeItem(${key})`);
       expect(await s.tab.inputValue('#note-text')).toBe('');
       expect(await s.tab.evaluate(`sessionStorage.getItem(${key})`)).toBeNull();
+
+      // So with a note only kept to copy, on a screen outside the room: changed elsewhere, then discarded.
+      await s.tab.waitForSelector('#connection[data-state="live"]');
+      await notes.list();
+      await s.tab.fill('#note-text', 'Wider buttons');
+      s.host.send('host-to-relay', { type: 'room:end' });
+      await s.tab.waitForSelector('[data-phase="ended"] #unsent:not([hidden])');
+      await s.tab.reload();
+      await s.tab.waitForSelector('[data-phase="name"] #unsent:not([hidden])');
+      await away(`sessionStorage.setItem(${key}, sessionStorage.getItem(${key}).replace('Wider', 'Narrower'))`);
+      expect(await s.tab.inputValue('.unsent-text')).toBe('Narrower buttons');
+      await away(`sessionStorage.removeItem(${key})`);
+      expect(await s.tab.isVisible('#unsent')).toBe(false);
+      expect(await s.tab.locator('.unsent-item').count()).toBe(0);
     } finally {
       await s.done();
     }
