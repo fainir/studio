@@ -191,6 +191,17 @@ beforeAll(async () => {
       '<section data-appear="lift" data-appear-state="waiting"><p>Below</p></section><nav hidden><p data-appear="fade" data-appear-state="waiting">Menu</p></nav><nav style="opacity:0"><p data-appear="fade" data-appear-state="waiting">Faded menu</p></nav>'
     )
   );
+  // A generated looping clip with no poster (generator/video.ts): muted, fetched for its metadata only, and held still
+  // for a visitor who asks for reduced motion, as the picture's visitor does (#5825).
+  copyFileSync('tests/fixtures/green.webm', join(root, 'green.webm'));
+  put(
+    'clip/index.html',
+    page(
+      'Clip',
+      'video{display:block;width:160px;height:120px;background:#808080}',
+      `<div style="height:1200px">Top</div><video src="/client/green.webm" muted loop playsinline preload="metadata"></video><div style="height:600px"></div><script>const v = document.querySelector('video'); if (matchMedia('(prefers-reduced-motion: reduce)').matches) v.pause(); else v.play().catch(() => {});</script>`
+    )
+  );
   server = await previews.serve(root, '/client');
   if (browserInstalled) browser = await chromium.launch();
 });
@@ -375,6 +386,27 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
       reason: 'failed',
       detail: 'Part of the page was still waiting to come into view, so the picture would miss it.'
     });
+  });
+
+  it.each([
+    ['as it arrives', 0],
+    ['that arrives late', 1200]
+  ])('pictures the first frame of a looping clip with no poster, held still, %s (#5825)', async (_when, ms) => {
+    const late = async (context: BrowserContext) => {
+      await context.route('**/client/green.webm', async (route) => {
+        await new Promise((r) => setTimeout(r, ms));
+        await route.continue();
+      });
+    };
+    const shot = await shoot('clip/', 800, {}, late);
+    expect(shot.ok).toBe(true);
+    // A media element holds the page's load back until its first frame is there, so the still clip shows it (green,
+    // within what its codec rounds), never the element's own gray.
+    if (!shot.ok) return;
+    const [r, g, b] = await pixel(shot.png, 80, 1260);
+    expect(r).toBeLessThan(16);
+    expect(g).toBeGreaterThan(240);
+    expect(b).toBeLessThan(16);
   });
 
   it('marks a page whose font failed to load unavailable', async () => {
