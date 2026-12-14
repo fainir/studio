@@ -135,7 +135,10 @@ async function followHelp(where, opener, section, action, place, at) {
   await help.getByRole('link', { name: section, exact: true }).click();
   const heading = help.getByRole('heading', { name: section, exact: true });
   await eventually(async () => assert.ok(await heading.evaluate((h) => h === document.activeElement), `${where}: Help is at ${section}`));
-  await help.locator('section', { has: heading }).getByRole('button', { name: action, exact: true }).focus();
+  await help
+    .locator('section', { has: win.getByRole('heading', { name: section, exact: true }) })
+    .getByRole('button', { name: action, exact: true })
+    .focus();
   await win.keyboard.press('Enter');
   await help.waitFor({ state: 'detached' });
   const dialog = win.getByRole('dialog', { name: place, exact: true });
@@ -178,7 +181,7 @@ async function helpSays(where, section, action, note) {
   const help = win.getByRole('dialog', { name: 'Studio Help' });
   await help.getByRole('link', { name: section, exact: true }).click();
   // In that section, under its heading: not somewhere else in the article.
-  const part = help.locator('section', { has: help.getByRole('heading', { name: section, exact: true }) });
+  const part = help.locator('section', { has: win.getByRole('heading', { name: section, exact: true }) });
   await part.getByText(note, { exact: true }).waitFor();
   assert.equal(await part.getByRole('button').count(), 0, `${where}: nothing to press`);
   assert.equal(await help.getByRole('button', { name: action, exact: true }).count(), 0, `${where}: nor anywhere else`);

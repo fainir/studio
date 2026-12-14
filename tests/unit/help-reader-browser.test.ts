@@ -509,8 +509,8 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     expect(await offered()).toEqual([['import.wordpress', 'Open WordPress import']]);
     const open = help().getByRole('button', { name: 'Open WordPress import' });
     for (const [answer, note] of [
-      ['unsaved', 'The entry you’re writing has a change that isn’t saved yet. See the note beside it, then try again.'],
-      ['busy', 'Another import is still being read. Wait for it, or cancel it from the status bar, then try again.']
+      ['unsaved', 'The entry you’re writing has a change that couldn’t be saved. Close Help to see the note beside it, then try again.'],
+      ['busy', 'Another import is under way in this project. Close Help to see it, and try again once it has finished.']
     ]) {
       await page.evaluate(`window.importAnswer = ${JSON.stringify(answer)}`);
       await open.click();
@@ -534,7 +534,7 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     await page.evaluate(`window.setHere('project', {})`);
     await openHelp('a.one#far');
     await landedOn('The far part');
-    await page.evaluate('window.importGate = new Promise((go) => (window.openGate = go))');
+    await page.evaluate('void (window.importGate = new Promise((go) => (window.openGate = go)))');
     await help().getByRole('button', { name: 'Open WordPress import' }).click();
     // A link followed meanwhile, its page still being read while the far part shows.
     await page.evaluate('window.held = []');

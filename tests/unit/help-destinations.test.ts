@@ -171,7 +171,8 @@ describe('following a destination (#5812)', () => {
   it('opens the whole site’s Import at WordPress in Help’s place, once the entry being written is saved', async () => {
     const save = held<boolean>();
     const flush = vi.fn(async () => true);
-    setOpenWriter(flush, () => save.promise);
+    const all = vi.fn(() => save.promise);
+    setOpenWriter(flush, all);
     const followed = followDestination('import.wordpress', ctx());
     await settle();
     // Help stays while the entry saves.
@@ -188,7 +189,7 @@ describe('following a destination (#5812)', () => {
     // Nothing chosen or read: the person chooses the file there.
     expect(store.getState().modal).not.toHaveProperty('first');
     expect(store.getState().modal).not.toHaveProperty('way');
-    expect(flush).not.toHaveBeenCalled();
+    expect([flush.mock.calls.length, all.mock.calls.length]).toEqual([0, 1]);
   });
 
   it('leaves Help as it was when the entry being written can’t be saved, or its save fails', async () => {
