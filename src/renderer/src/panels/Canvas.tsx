@@ -5170,9 +5170,10 @@ export function Canvas() {
   // One screen size styled alone (the preview size chose it): changes made on the canvas reach that size only. The
   // Inspector's Style jump says so while it shows; with it hidden the strip does, where the width label stands. Site
   // styles never follow that size (#5909): while their panel shows over a preview of one size, the strip says they
-  // change every size instead. The size itself is kept, for the Inspector to go back to.
+  // change every size instead, in Preview too, where the panel still edits. The size itself is kept, for the Inspector
+  // to go back to.
   const sizeStyled = mode === 'edit' && styleScope !== 'base' && !isContainerScope(styleScope);
-  const siteStyled = mode === 'edit' && stylesOpen && (sizeStyled || scopeForWidth(viewport) !== 'desktop');
+  const siteStyled = stylesOpen && (sizeStyled || scopeForWidth(viewport) !== 'desktop');
   const styledWords = styleScope === 'wide' ? 'wide screens' : `${styleScope}s`;
   const scopeLabel = siteStyled ? 'Site styles change every size' : sizeStyled ? `Styling ${styledWords} only` : null;
   const scopeTip = siteStyled

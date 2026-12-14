@@ -231,6 +231,12 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
       expect(await said.textContent()).toBe(`Style changes go to ${words}`);
       await set({ rightTab: 'styles' });
       expect(await hoverTip(page, preset)).toEqual({ name, keys: [], state: `${viewport} px. Site styles change every screen size` });
+      // A size not shown, too: choosing it changes nothing about where Site styles go.
+      expect(await hoverTip(page, group.getByRole('radio', { name: 'Desktop', exact: true }))).toEqual({
+        name: 'Desktop',
+        keys: [],
+        state: '1280 px. Site styles change every screen size'
+      });
       expect([await said.count(), await group.locator('.narrowed-pencil').count()]).toEqual([0, 0]);
       expect(await group.getAttribute('class')).not.toContain('narrowed');
       // Site styles the panel would open on, with the panel hidden: the canvas's own changes go to that size again.

@@ -264,8 +264,20 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     // All sizes on a phone's preview says it too; the desktop, where a page is designed, needs no label.
     await set({ viewport: 390, styleScope: 'base', dockOpen: true, rightTab: 'styles' });
     await says('Site styles change every size');
-    await set({ viewport: 1280 });
+    // In Preview too, where the panel still edits.
+    await set({ mode: 'preview' });
+    await says('Site styles change every size');
+    await label.hover();
+    await expect
+      .poll(() => page.locator('.tip').textContent())
+      .toContain('Changes in Site styles reach every screen size, not only the one previewed');
+    await set({ mode: 'edit', viewport: 1280 });
     await says('');
+    // Desktop styled alone is one size as well.
+    await set({ styleScope: 'desktop' });
+    await says('Site styles change every size');
+    await set({ dockOpen: false });
+    await says('Styling desktops only');
   });
 
   /** The home page's hero, as a reference and as the page names it. */
