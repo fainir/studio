@@ -95,7 +95,7 @@ const LIGHT_ROLE_LIGHTNESS: Record<string, number> = {
   'color.error-on-inverse': 0.78
 };
 
-/** The page's own colours: its ground and the text on it, which decide whether a palette reads as light or dark. */
+/** The page's own colours, its ground and the text on it: they decide whether a palette reads as light or dark. */
 const PAGE_ROLES = new Set(['color.background', 'color.text']);
 
 /**
@@ -140,9 +140,10 @@ const mirrored = (L: number) => Math.min(0.96, Math.max(0.12, 1.1 - L));
 /**
  * A palette of the other kind made from `from`: each common colour role at the target's lightness, keeping the hue of
  * the colour it has now (the theme's, when the site's own cannot be read). Any other colour of the theme is mirrored
- * in lightness. A colour that follows another keeps following it, where that still reads well. Colours of the site's
- * own keep their value. The result is checked against the theme's contrast pairs: when a kept link or a strong hue
- * spoils one, the palette is made again without links, then without hue; what still fails shows in Site styles. Pure
+ * in lightness. A colour that follows another keeps following it, where that still reads well, but for the page's own
+ * ground and text, which always take their role's lightness. Colours of the site's own keep their value. The result
+ * is checked against the theme's contrast pairs: when a kept link or a strong hue spoils one, the palette is made
+ * again without links, then without hue; what still fails shows in Site styles. Pure
  * and deterministic, so the same palette always makes the same counterpart.
  */
 function derivePalette(
@@ -163,8 +164,7 @@ function derivePalette(
     const rgb = parseColor(resolvedCss(from, id) ?? '') ?? parseColor(resolvedCss(themeDefaults, id) ?? '');
     return rgb && rgb.a >= 1 ? mirrored(rgbToOklab(rgb)[0]) : undefined;
   };
-  /** Which links between theme colours a try keeps: all, all but the page's own (its ground and text), or none. */
-  const attempt = (keepLinks: 'all' | 'not-page' | 'none', chroma: number): Record<string, DarkColorValue> => {
+  const attempt = (keepLinks: boolean, chroma: number): Record<string, DarkColorValue> => {
     const out: Record<string, DarkColorValue> = {};
     for (const t of colors) {
       const L = lightness(t.id);
@@ -177,24 +177,18 @@ function derivePalette(
         if (typeof theme === 'string' && /\bcurrentcolor\b/i.test(theme) && !/\bcurrentcolor\b/i.test(own)) out[t.id] = theme;
         continue;
       }
+      // The page's own ground and text are always made: a link kept there could leave the page on the other side (a
+      // background that follows a dark section's colour stays dark in a light palette).
       const ref = refOf(t.value);
-      if (ref && themeIds.has(ref) && (keepLinks === 'all' || (keepLinks === 'not-page' && !PAGE_ROLES.has(t.id)))) continue;
+      if (keepLinks && ref && themeIds.has(ref) && !PAGE_ROLES.has(t.id)) continue;
       out[t.id] = madeColor(L, hueOf(resolvedCss(from, t.id)) ?? hueOf(resolvedCss(themeDefaults, t.id)), chroma);
     }
     return out;
   };
-  // The made colours laid over `from`, as the dark palette's are over the light one: readable, and with a page of the
-  // target's kind. A kept link can leave the page on the other side (a background that follows a dark section's
-  // colour stays dark in a light palette): the palette is made again with the page's own links broken and every other
-  // kept, then without links.
-  const readable = (made: Record<string, DarkColorValue>) => {
-    const laid = withDarkPalette([...from], made);
-    const L = backgroundLightness(laid);
-    if (L !== null && (target === 'dark') !== L < 0.5) return false;
-    return !evaluatePairs(laid, pairs).some((r) => r.status === 'fail');
-  };
-  const chroma = MAX_CHROMA[target];
-  const tries = [attempt('all', chroma), attempt('not-page', chroma), attempt('none', chroma), attempt('none', 0)];
+  // The made colours laid over `from`, as the dark palette's are over the light one.
+  const readable = (made: Record<string, DarkColorValue>) =>
+    !evaluatePairs(withDarkPalette([...from], made), pairs).some((r) => r.status === 'fail');
+  const tries = [attempt(true, MAX_CHROMA[target]), attempt(false, MAX_CHROMA[target]), attempt(false, 0)];
   return tries.find(readable) ?? tries[tries.length - 1];
 }
 

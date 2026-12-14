@@ -144,6 +144,7 @@ export function ColorSchemeControls({
   // refused if the project moved on from the palettes shown here (a mode chosen a moment before, a collaborator's edit).
   const lightFromDark = () => {
     const next = mode === 'single' ? lastDual.current : mode;
+    pressed.current = document.activeElement;
     void commitOps(
       [{ type: 'token.setColorScheme', mode: next, lightFromDark: true }],
       mode === 'single' ? 'Add light colors' : 'Make light colors',
@@ -171,11 +172,13 @@ export function ColorSchemeControls({
   // Focus owed to the switch until it is there (a site with one palette has none until light and dark is on), and
   // only while it is lost with the button: focus the author has since moved elsewhere stays where it is.
   const focusShown = useRef(false);
+  // The button pressed: focus still on it waits for the switch to come.
+  const pressed = useRef<Element | null>(null);
   const focusChecked = () => {
     if (!focusShown.current) return;
     const active = document.activeElement;
     if (active && active !== document.body) {
-      if (active.closest('.ss-palette-remake')) return;
+      if (active === pressed.current) return;
       focusShown.current = false;
       return;
     }
