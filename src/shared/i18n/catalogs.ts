@@ -1,4 +1,5 @@
 import app from './catalogs/en/app';
+import help from './catalogs/en/help';
 import settings from './catalogs/en/settings';
 import welcome from './catalogs/en/welcome';
 import type { EditorLocale } from './locales';
@@ -9,7 +10,7 @@ import type { Catalog, KeyOf, Translation } from './types';
  * fetch at all; every other locale's namespace is a chunk of its own, loaded by the literal `import()` below the first
  * time something shows it.
  */
-export const ENGLISH_CATALOGS = { app, welcome, settings } as const;
+export const ENGLISH_CATALOGS = { app, welcome, settings, help } as const;
 
 export type EditorCatalogs = typeof ENGLISH_CATALOGS;
 export type EditorNamespace = keyof EditorCatalogs;
@@ -26,17 +27,20 @@ export const CATALOG_LOADERS: Loaders = {
   ar: {
     app: () => import('./catalogs/ar/app'),
     welcome: () => import('./catalogs/ar/welcome'),
-    settings: () => import('./catalogs/ar/settings')
+    settings: () => import('./catalogs/ar/settings'),
+    help: () => import('./catalogs/ar/help')
   },
   'zh-CN': {
     app: () => import('./catalogs/zh-CN/app'),
     welcome: () => import('./catalogs/zh-CN/welcome'),
-    settings: () => import('./catalogs/zh-CN/settings')
+    settings: () => import('./catalogs/zh-CN/settings'),
+    help: () => import('./catalogs/zh-CN/help')
   },
   'zh-TW': {
     app: () => import('./catalogs/zh-TW/app'),
     welcome: () => import('./catalogs/zh-TW/welcome'),
-    settings: () => import('./catalogs/zh-TW/settings')
+    settings: () => import('./catalogs/zh-TW/settings'),
+    help: () => import('./catalogs/zh-TW/help')
   }
 };
 

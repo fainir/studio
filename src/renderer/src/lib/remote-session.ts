@@ -217,6 +217,8 @@ export function guestAiWaits(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>)
  */
 export const REMOTE_MODALS: ReadonlySet<string> = new Set([
   'settings',
+  // Studio Help (#5809), which is this computer's own.
+  'help',
   'find',
   'delete-page',
   'delete-pages',

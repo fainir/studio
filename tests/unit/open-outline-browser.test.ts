@@ -536,6 +536,31 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await expect.poll(() => so('modal')).toBeNull();
   });
 
+  it('opens Studio Help over Welcome, never over a project on its way, and closes it as one arrives or closes (#5809)', async () => {
+    await so('packsReady');
+    const help = page.getByRole('dialog', { name: 'Studio Help' });
+    await send('menu:command', { cmd: 'studio-help', id: 11 });
+    await help.waitFor();
+    // The project's own arrival, or its close, takes the reader away.
+    await send('project:closed', undefined);
+    await help.waitFor({ state: 'detached' });
+    expect(await so('modal')).toBeNull();
+    await so('set', { modal: { kind: 'help', ref: 'importing.wordpress' } });
+    await help.waitFor();
+    await so('openSnapshot');
+    await expect.poll(() => so('modal')).toBeNull();
+  });
+
+  it('drops a Help command that reaches Welcome as it opens a project', async () => {
+    await so('packsReady');
+    // A chooser keeps Welcome on show while the open is under way.
+    await clickAndLook('Gone Studio');
+    await expect.poll(opens).toHaveLength(1);
+    await send('menu:command', { cmd: 'studio-help', id: 12 });
+    await expect.poll(calls).toContain('menuReceived:12');
+    expect(await so('modal')).toBeNull();
+  });
+
   it('keeps Welcome for an open that starts with a chooser (Find folder…)', async () => {
     await so('packsReady');
     expect(await clickAndLook('Gone Studio')).toEqual({ outline: false, welcome: true, canvas: false });

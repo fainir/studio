@@ -118,7 +118,9 @@ export function menuCommandsOffered({
     'save-version': project && !remoteActive,
     'close-project': project,
     settings: free,
-    'keyboard-shortcuts': free
+    'keyboard-shortcuts': free,
+    // Studio Help (#5809) is this computer's own and reads nothing of a project: offered everywhere Settings… is.
+    'studio-help': free
   };
 }
 
@@ -611,6 +613,8 @@ export function appMenuTemplate(
       label: t('menu.help'),
       role: 'help',
       submenu: [
+        // Studio Help (#5809), the installed manual, over Welcome or the project: first, as it is what Help is for.
+        { id: 'studio-help', label: t('menu.help.studio'), enabled: offered['studio-help'], click: send('studio-help') },
         // The keyboard shortcuts reference in Settings (#4154), where people look for it. Its key is shown and never taken:
         // the editor hears Cmd/Ctrl+/ itself (Editor's handleShortcut), and the code editor keeps it for commenting lines.
         // Windows and Linux never register it; macOS still runs the item for the key when the page leaves it alone (the

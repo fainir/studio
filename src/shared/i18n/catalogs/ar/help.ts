@@ -1,0 +1,19 @@
+import type english from '../en/help';
+import type { Translation } from '../../types';
+
+/** Studio Help’s own words, in Arabic. */
+export default {
+  title: 'مساعدة Studio',
+  topics: 'المواضيع',
+  back: 'رجوع',
+  allTopics: 'كل المواضيع',
+  close: 'إغلاق',
+  loading: 'جارٍ فتح المساعدة…',
+  retry: 'حاول مجددًا',
+  'english.all': 'لم يُترجم هذا الموضوع بعد، لذا يظهر بالإنجليزية.',
+  'english.some': 'لم تُترجم بعض أجزاء هذا الموضوع بعد، لذا تظهر بالإنجليزية.',
+  'missing.title': 'هذه الصفحة ليست في المساعدة',
+  'missing.text': 'ربما نُقلت أو أُزيلت. ابحث عنها في قائمة المواضيع بدلًا من ذلك.',
+  'unavailable.title': 'تعذّر فتح المساعدة',
+  'unavailable.text': 'تعذّرت قراءة المقالات المرفقة مع SiteOrigin Studio. إذا تكرر ذلك، فأعد تثبيت SiteOrigin Studio.'
+} satisfies Translation<typeof english>;

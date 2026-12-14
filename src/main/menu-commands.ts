@@ -16,7 +16,8 @@
 /** `open-project-folder` is Windows and Linux only, whose pickers take files or folders but not both. `join-live` asks
  *  for an invite link to join another computer's live session as a remote shell (#766). `settings` opens the Settings
  *  dialog over Welcome or the editor, and `keyboard-shortcuts` opens it at the
- *  keyboard shortcuts reference (#4154). `browse-themes` opens the Themes view over Welcome or the editor (#5145). */
+ *  keyboard shortcuts reference (#4154). `browse-themes` opens the Themes view over Welcome or the editor (#5145), and
+ *  `studio-help` opens Studio Help over either (#5809). */
 export type MenuCommand =
   | 'new-project'
   | 'browse-themes'
@@ -35,7 +36,8 @@ export type MenuCommand =
   | 'save-version'
   | 'close-project'
   | 'settings'
-  | 'keyboard-shortcuts';
+  | 'keyboard-shortcuts'
+  | 'studio-help';
 
 /**
  * What the router delivers: the menu's commands, and `open-path`, a folder or file the system handed to the app (#4563:

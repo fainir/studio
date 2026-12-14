@@ -101,6 +101,7 @@ describe('the application menu (#810)', () => {
       const labels = help.map((i) => i.label ?? i.type);
       const after = p === 'darwin' ? [] : ['separator', 'About SiteOrigin Studio'];
       expect(labels, p).toEqual([
+        'Studio Help',
         'Keyboard Shortcuts',
         'separator',
         'SiteOrigin Website',
@@ -120,6 +121,23 @@ describe('the application menu (#810)', () => {
       click(help.find((i) => i.label === 'Show Log File'));
       expect(a.showLog).toHaveBeenCalledOnce();
     }
+  });
+
+  it('leads Help with Studio Help on every platform, with or without a project, and not under a dialog (#5809)', () => {
+    for (const p of PLATFORMS)
+      for (const options of [
+        { projectOpen: true },
+        { projectOpen: false },
+        { projectOpen: true, remoteActive: true },
+        { projectOpen: false, remoteActive: true }
+      ]) {
+        const a = actions();
+        const item = menu(p, 'Help', false, a, options)?.[0];
+        expect(item, p).toMatchObject({ id: 'studio-help', label: 'Studio Help', enabled: true });
+        click(item);
+        expect(a.command.mock.calls, p).toEqual([['studio-help']]);
+        expect(menu(p, 'Help', false, a, { ...options, dialogOpen: true })?.[0], p).toMatchObject({ id: 'studio-help', enabled: false });
+      }
   });
 
   it('opens the keyboard shortcuts reference from Help on every platform, showing Cmd/Ctrl+/ without taking the key (#4154)', () => {
@@ -725,7 +743,8 @@ describe('the menu while a dialog is open (#4119)', () => {
     'save-version',
     'close-project',
     'settings',
-    'keyboard-shortcuts'
+    'keyboard-shortcuts',
+    'studio-help'
   ];
   const VIEW_ITEMS = [
     'view-command-menu',
@@ -759,7 +778,7 @@ describe('the menu while a dialog is open (#4119)', () => {
           expect(byId(covered, id)?.enabled, `${where} ${id} under a dialog`).toBe(false);
         }
         // With no dialog, as before: starting or choosing a project, joining and Settings always; the rest with a project.
-        for (const id of ['new-project', 'browse-themes', 'open-project', 'join-live', 'settings', 'keyboard-shortcuts'])
+        for (const id of ['new-project', 'browse-themes', 'open-project', 'join-live', 'settings', 'keyboard-shortcuts', 'studio-help'])
           expect(byId(free, id)?.enabled, `${where} ${id}`).toBe(true);
         for (const id of [
           'publish',

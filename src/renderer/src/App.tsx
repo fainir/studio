@@ -739,7 +739,9 @@ function openingModalsClosed(): { modal?: null } {
     kind === 'alt-run' ||
     // Contributor links, whose links and requests are one opening's (#4344), and the Review Inbox (#4345).
     kind === 'contributors' ||
-    kind === 'review'
+    kind === 'review' ||
+    // Studio Help (#5809), so a project that arrives while it is read shows with nothing over it.
+    kind === 'help'
     ? { modal: null }
     : {};
 }

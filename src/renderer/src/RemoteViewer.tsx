@@ -16,6 +16,7 @@ import { openDialogs, Spinner } from './components/ui';
 import { copyText } from './lib/live-host';
 import { takeHandedPaths } from './lib/folder-handoff';
 import { SettingsModal } from './components/AppSettings';
+import { HelpReader } from './components/StudioHelp';
 
 /**
  * A guest's window while it is let into another computer's live session with no editor of the host's project open
@@ -40,6 +41,7 @@ export function RemoteViewer() {
       else if (LOCAL_PROJECT_COMMANDS.has(cmd))
         toast('Leave the live session first: a project of your own opens once you have left.', 'info');
       else if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
+      else if (cmd === 'studio-help') setState({ modal: { kind: 'help' } });
     };
     window.addEventListener('builder-command', onCmd);
     // A folder handed to the app (#4563) opens a project of this computer's: never over the host's.
@@ -80,6 +82,7 @@ export function RemoteViewer() {
         <ViewerNotes key={`notes-${remote.joinId}`} joinId={remote.joinId} projectName={remote.projectName} path={path} />
       </div>
       {modal?.kind === 'settings' && <SettingsModal />}
+      {modal?.kind === 'help' && <HelpReader start={modal.ref} />}
     </div>
   );
 }

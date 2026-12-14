@@ -280,6 +280,23 @@ describe.skipIf(!browserInstalled)('a viewer’s window in a live session (#4324
       .toBe('preview');
   });
 
+  it('opens Studio Help from the menu, over the host’s preview, and closing it goes back there (#5809)', async () => {
+    await open();
+    const leave = page.getByRole('button', { name: 'Leave session' });
+    await leave.focus();
+    await page.evaluate(() => {
+      const w = globalThis as unknown as { dispatchEvent(e: unknown): void; CustomEvent: new (type: string, init: object) => unknown };
+      w.dispatchEvent(new w.CustomEvent('builder-command', { detail: 'studio-help' }));
+    });
+    const help = page.getByRole('dialog', { name: 'Studio Help' });
+    await help.waitFor();
+    await page.keyboard.press('Escape');
+    await help.waitFor({ state: 'detached' });
+    await expect
+      .poll(() => leave.evaluate((b) => b === (b as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement))
+      .toBe(true);
+  });
+
   it('opens where the host is', async () => {
     await open(admitted(), hostAt('/services'));
     expect(await page.locator('.remote-viewer-stage iframe').getAttribute('src')).toBe(`${PREVIEW}/services`);

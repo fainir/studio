@@ -4,13 +4,24 @@
 // themes (#5148), and New project says a theme is needed and
 // installs the first one from a theme file. Installing the first theme and removing the last update every open
 // surface at once, and a project whose theme has gone opens read-only, Site styles saying why, until it is back.
-// Studio Help (#5805) answers throughout: on that first Welcome, with AI off, and with the project open either way.
+// Studio Help (#5805) answers throughout: on that first Welcome, with AI off, and with the project open either way. Its
+// reader (#5809) opens from the Help menu over both.
 // The launch leaves out the committed releases (SITEORIGIN_SKIP_BUNDLED_PACKS); theme-packs.mjs is the control.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { answerChoosers, createProject, eventually, launch, scratch, showRightPanel, step } from './harness.mjs';
+import {
+  answerChoosers,
+  chooseMenu,
+  createProject,
+  eventually,
+  launch,
+  openAppSettings,
+  scratch,
+  showRightPanel,
+  step
+} from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('no-themes');
 const root = process.cwd();
@@ -31,20 +42,75 @@ assert.deepEqual(await installed(), [], 'no theme is loaded');
 assert.deepEqual(await win.evaluate(async () => (await window.builder.app.catalogue()).refused), [], 'no theme is reported missing');
 /** Looked for in Help and found nowhere: nor, at the end, in anything the app wrote. */
 const UNMATCHED = 'zxqvbnm';
+/** Turns AI features on or off in App settings, as a person does, so the app and the window both know. */
+async function setAi(on) {
+  const welcome = win.locator('.welcome-foot').getByRole('button', { name: 'App settings' });
+  if (await welcome.isVisible()) await welcome.click();
+  else await openAppSettings(win);
+  const dialog = win.getByRole('dialog', { name: 'App settings' });
+  await dialog.getByRole('tab', { name: 'AI' }).click();
+  await dialog.getByRole('switch', { name: 'AI features' }).click();
+  await eventually(async () =>
+    assert.equal((await win.evaluate(() => window.builder.app.getSettings())).ai.enabled, on, `AI is ${on ? 'on' : 'off'}`)
+  );
+  await win.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+}
+/** The project, chats and view, which nothing Studio Help does changes. */
+const state = () =>
+  win.evaluate(async () => {
+    const snapshot = await window.builder.project.snapshot();
+    return {
+      project: snapshot && [snapshot.workspaceKey, snapshot.state.revision, !!snapshot.readOnly],
+      chats: snapshot && (await window.builder.ai.conversations()),
+      welcomeChat: await window.builder.ai.startupChatState(),
+      panels: [...document.querySelectorAll('[data-rail][aria-pressed="true"]')].map((b) => b.dataset.rail),
+      chosen: [...document.querySelectorAll('[aria-current], [aria-selected="true"]')].map((e) => e.textContent),
+      welcome: !!document.querySelector('.welcome')
+    };
+  });
+/**
+ * Help › Studio Help (#5809) opens the reader over the screen on show: the topics, then a section below the fold, then an
+ * article's own link and back. Escape closes it with focus back on `opener`, and nothing else has changed.
+ */
+async function readHelp(where, opener) {
+  await opener.focus();
+  const before = await state();
+  await chooseMenu(app, ['Help', 'Studio Help']);
+  const help = win.getByRole('dialog', { name: 'Studio Help' });
+  await help.getByRole('link', { name: 'Import a WordPress site', exact: true }).waitFor();
+  await help.getByRole('link', { name: 'New chat, Branch and Saved versions', exact: true }).waitFor();
+  const landed = (heading) =>
+    eventually(async () => {
+      const at = await help.getByRole('heading', { name: heading, exact: true }).evaluate((h) => {
+        const page = h.closest('.modal-body');
+        const [box, head] = [page.getBoundingClientRect(), h.getBoundingClientRect()];
+        return {
+          focused: h === document.activeElement,
+          seen: head.top >= box.top && head.bottom <= box.bottom,
+          scrolled: page.scrollTop > 0
+        };
+      });
+      assert.deepEqual(at, { focused: true, seen: true, scrolled: true }, `${where}: Help is at ${heading}`);
+    });
+  await help.getByRole('link', { name: 'Bring the pictures too', exact: true }).click();
+  await landed('Bring the pictures too');
+  await win.screenshot({ path: join(SHOTS, `help-section-${where.replaceAll(' ', '-')}.png`) });
+  await help.getByRole('button', { name: 'Back', exact: true }).click();
+  await help.getByRole('link', { name: 'Import a WordPress site', exact: true }).click();
+  const followed = help.getByRole('link', { name: 'connect a collection to the site', exact: true });
+  await followed.click();
+  await landed('Keep a collection in step with the site');
+  assert.doesNotMatch(await help.innerText(), /destination|importing\.wordpress|help:|\{#/, `${where}: nothing of the source shows`);
+  await help.getByRole('button', { name: 'Back', exact: true }).click();
+  await eventually(async () => assert.ok(await followed.evaluate((a) => a === document.activeElement), `${where}: Back is at the link`));
+  await win.keyboard.press('Escape');
+  await help.waitFor({ state: 'detached' });
+  await eventually(async () => assert.ok(await opener.evaluate((o) => o === document.activeElement), `${where}: focus is back`));
+  assert.deepEqual(await state(), before, `${where}: reading Help changed nothing`);
+}
 /** Studio Help (#5805) lists, reads and searches here, as anywhere, and leaves the project, chats and view as they were. */
 async function checkHelp(where) {
-  const state = () =>
-    win.evaluate(async () => {
-      const snapshot = await window.builder.project.snapshot();
-      return {
-        project: snapshot && [snapshot.workspaceKey, snapshot.state.revision, !!snapshot.readOnly],
-        chats: snapshot && (await window.builder.ai.conversations()),
-        welcomeChat: await window.builder.ai.startupChatState(),
-        panels: [...document.querySelectorAll('[data-rail][aria-pressed="true"]')].map((b) => b.dataset.rail),
-        chosen: [...document.querySelectorAll('[aria-current], [aria-selected="true"]')].map((e) => e.textContent),
-        welcome: !!document.querySelector('.welcome')
-      };
-    });
   const before = await state();
   const r = await win.evaluate(async (unmatched) => {
     const { help } = window.builder;
@@ -75,11 +141,15 @@ async function checkHelp(where) {
   assert.match(r.refused, /was refused/, `${where}: a path is no section`);
   assert.deepEqual(await state(), before, `${where}: nothing else changed`);
 }
-await checkHelp('Welcome with no theme or AI provider');
-await win.evaluate(() => window.builder.app.setSettings({ ai: { enabled: false } }));
-assert.equal((await win.evaluate(() => window.builder.app.getSettings())).ai.enabled, false, 'AI is off');
+await setAi(false);
+
+step('Help > Studio Help reads a section over Welcome with no theme and AI off, and closing returns to it');
+await readHelp('Welcome', win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }));
+
+step('Help answers on Welcome with AI off, and with it on and no provider');
 await checkHelp('Welcome with AI off');
-await win.evaluate(() => window.builder.app.setSettings({ ai: { enabled: true } }));
+await setAi(true);
+await checkHelp('Welcome with no theme or AI provider');
 const hero = win.locator('.welcome-hero');
 await hero.waitFor();
 assert.equal(await win.locator('.welcome-packs').count(), 0, 'Welcome lists no theme that could not be loaded');
@@ -194,6 +264,13 @@ const parentDir = join(WORK, 'sites');
 await createProject(win, { name: 'Studio Site', parentDir, themeId: 'studio', starter: 'blank' });
 const dir = join(parentDir, 'studio-site');
 await checkHelp('a project open to edit');
+
+step('Help > Studio Help is the same reader over an open project with AI off, which stays as it was');
+await setAi(false);
+await readHelp('a project', win.locator('.rail:not(.rail-right) [data-rail][aria-pressed="true"]'));
+await setAi(true);
+
+step('the open project keeps its theme, and opens read-only once that has gone');
 // The open project's theme is never removed from under it.
 assert.equal((await win.evaluate(() => window.builder.app.removeTheme('studio'))).ok, false, 'the open project’s theme stays');
 await win.evaluate(() => window.builder.projects.close());

@@ -100,6 +100,7 @@ import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { ChatGuide } from './panels/chat/ChatGuide';
 import { SettingsModal } from './components/AppSettings';
+import { HelpReader } from './components/StudioHelp';
 import { ContributorsDialog, useMovedContributorsNotice } from './panels/ContributorsDialog';
 import { ReviewInboxDialog } from './panels/ReviewInbox';
 // Dialogs whose code loads the first time they show (panels/Deferred.tsx). Each one's stylesheet is imported here, where
@@ -1425,9 +1426,12 @@ export function Editor() {
           cmd === 'save-version' ||
           cmd === 'import' ||
           cmd === 'settings' ||
-          cmd === 'keyboard-shortcuts')
+          cmd === 'keyboard-shortcuts' ||
+          cmd === 'studio-help')
       )
         return;
+      // Help → Studio Help (#5809) is the app's own, so it opens over this project and a host's alike.
+      if (cmd === 'studio-help') return setState({ modal: { kind: 'help' } });
       // The host's project, as a guest in its live session (#766): nothing of this computer's opens over it, and
       // closing it is leaving the session.
       if (showsRemote()) {
@@ -2189,6 +2193,7 @@ export function Editor() {
       </div>
       <StatusBar />
       {modal?.kind === 'settings' && <SettingsModal />}
+      {modal?.kind === 'help' && <HelpReader start={modal.ref} />}
       {modal?.kind === 'export' && <ExportModal />}
       {modal?.kind === 'contributors' && modal.opening === opening && (
         <ContributorsDialog opening={modal.opening} collectionId={modal.collectionId} />

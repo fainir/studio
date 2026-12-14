@@ -344,6 +344,8 @@ export type Modal =
   | { kind: 'edit-definition'; ref: ElementRef }
   | { kind: 'health'; section?: 'seo' | 'warnings' | 'samples' | 'updates' | 'wordpress-migration' }
   | { kind: 'packages' }
+  /** Studio Help (#5809): its topics, or the article `ref` names, at the section it names (`importing.wordpress#pictures`). */
+  | { kind: 'help'; ref?: string }
   | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] }
   | {
       kind: 'import';
@@ -6156,6 +6158,8 @@ export interface ConfirmRequest {
   body: string;
   confirmLabel: string;
   cancelLabel?: string;
+  /** The × button's name, for a question asked in the editor's language. */
+  closeLabel?: string;
   /** A third, safe choice ("Keep editing") that resolves like a dismissal and takes the initial focus, so
    *  a second Enter never discards anything. */
   stayLabel?: string;

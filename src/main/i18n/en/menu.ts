@@ -46,6 +46,7 @@ export default {
   'view.appZoomIn': 'Increase App Zoom',
   'view.appZoomOut': 'Decrease App Zoom',
   help: 'Help',
+  'help.studio': 'Studio Help',
   'help.shortcuts': 'Keyboard Shortcuts',
   'help.website': 'SiteOrigin Website',
   'help.report': 'Report a Problem…',

@@ -44,6 +44,7 @@ export default {
   'view.appZoomIn': '放大应用',
   'view.appZoomOut': '缩小应用',
   help: '帮助',
+  'help.studio': 'Studio 帮助',
   'help.shortcuts': '键盘快捷键',
   'help.website': 'SiteOrigin 网站',
   'help.report': '报告问题…',
