@@ -26,6 +26,7 @@ import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { redirectRecords } from '@shared/redirects';
+import { pageSharing } from '@shared/sharing';
 import { readStaticSite, decodePage, firstHeading, pageFiles, pageParts, stylesheetRefs } from '../../src/main/posts-import/static-site';
 import { importedPageId, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { generateSitemap } from '../../src/generator/sitemap';
@@ -779,7 +780,7 @@ describe('planning a plain static website into a project (#4562)', () => {
     const state = createStarterState('blank', 'Riverside Bakery', false);
     const offered = planPostImport(state, await readStaticSite(root, {}), '2026-12-07');
     // The home page is offered for Home, and goes there only when asked.
-    expect(offered.frontPage).toMatchObject({ title: 'Riverside Bakery', into: false });
+    expect(offered.frontPage).toMatchObject({ title: 'Fresh bread', into: false });
     expect(offered.collection.create).toBe(false);
     const plan = selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-07', { frontPage: 'home' }), 'skip');
     expect(plan.frontPage).toMatchObject({ into: true });
@@ -792,7 +793,7 @@ describe('planning a plain static website into a project (#4562)', () => {
     const after = commit(state, plan);
     const realRoot = (await import('node:fs')).realpathSync(root);
     const aboutId = importedPageId(`folder:${importedFolderId(realRoot)}`, 'about.html');
-    expect(after.pages[aboutId]).toMatchObject({ route: '/about/', title: 'About us' });
+    expect(after.pages[aboutId]).toMatchObject({ route: '/about/', title: 'About', seo: { title: 'About us' } });
     const home = after.pages[after.site.homePageId];
     expect(home.importedFrom).toBe(importedPageId(`folder:${importedFolderId(realRoot)}`, 'index.html'));
     // Home's links go to the pages made, by their IDs; the old address of a page is kept working.
@@ -835,7 +836,7 @@ describe('planning a plain static website into a project (#4562)', () => {
     expect(replaced.rootIds.length).toBeGreaterThan(0);
     expect(replaced.rootIds.filter((id) => before.includes(id))).toEqual([]);
     for (const id of before) expect(Object.hasOwn(replaced.nodes, id)).toBe(false);
-    expect(replaced.title).toBe('Riverside Bakery');
+    expect(replaced.title).toBe('Fresh bread');
     expect(replaced.seo.title).toBeUndefined();
     expect(replaced.seo.noindex).toBeFalsy();
     expect(replaced.seo.canonical).toBeUndefined();
@@ -1280,5 +1281,147 @@ describe('a page that asks search engines not to list it (#5969)', () => {
     ['<script>const m = \'<meta name="robots" content="noindex">\';</script>', false]
   ])('reads %s', (meta, noindex) => {
     expect(pageParts(`<html><head><title>T</title>${meta}</head><body><p>Words</p></body></html>`).noindex).toBe(noindex);
+  });
+});
+
+describe('a page’s heading and its browser title (#5977)', () => {
+  const site = 'Bridge Pottery';
+  const page = (title: string, main: string) => `<html><head><title>${title}</title></head><body><main>${main}</main></body></html>`;
+  const VISIT = page(
+    'Plan a visit | Bridge Pottery',
+    '<h1>Plan a visit</h1><p>Train from town. Lift at the rear of the building.</p><h2>Studio hours</h2><p>Ten to four.</p>'
+  );
+
+  function folder(files: Record<string, string>): string {
+    const root = mkdtempSync(join(scratch, 'pottery-'));
+    for (const [rel, html] of Object.entries(files)) write(root, rel, html);
+    return root;
+  }
+  type Options = Parameters<typeof planPostImport>[3];
+  async function bring(state: ProjectState, root: string, options?: Options, existing: 'skip' | 'update' = 'skip') {
+    return commit(state, selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-14', options), existing));
+  }
+  /** The headings a page shows, in order, each with its level where its section sets one. */
+  const outline = (state: ProjectState, pageId: string) => {
+    const p = state.pages[pageId];
+    return p.rootIds.flatMap((id) => {
+      const n = p.nodes[id];
+      return n.kind === 'instance' && n.props.heading ? [n.props.heading] : [];
+    });
+  };
+  const at = (state: ProjectState, route: string) => Object.values(state.pages).find((p) => p.route === route)!;
+  const browserTitle = (state: ProjectState, route: string) => pageSharing(state, at(state, route)).title;
+  const blank = (name = site) => createStarterState('blank', name, false);
+
+  it('shows the page’s own heading once, and says the site’s name once in its browser title', async () => {
+    const root = folder({ 'index.html': page(site, '<h1>Handmade bowls</h1><p>Hello.</p>'), 'visit/index.html': VISIT });
+    const state = await bring(blank(), root, { frontPage: 'home' });
+    const visit = at(state, '/visit/');
+    expect(visit.title).toBe('Plan a visit');
+    expect(outline(state, visit.id)).toEqual(['Plan a visit', 'Studio hours']);
+    expect(visit.seo.title).toBeUndefined();
+    expect(browserTitle(state, '/visit/')).toBe('Plan a visit · Bridge Pottery');
+    expect(outline(state, state.site.homePageId)).toEqual(['Handmade bowls']);
+    expect(browserTitle(state, '/')).toBe(site);
+  });
+
+  it.each([
+    ['a title of its own', 'Kiln tours and directions | Bridge Pottery', 'Plan a visit', 'Plan a visit'],
+    ['an unrelated phrase with a bar', 'Salt | Pepper', 'Salt', 'Salt'],
+    ['a heading that says the site’s name', 'About Bridge Pottery', 'About Bridge Pottery', 'About Bridge Pottery']
+  ])('keeps %s as the search title', async (_what, title, h1, name) => {
+    const root = folder({ 'index.html': page(site, '<p>Hello.</p>'), 'visit.html': page(title, `<h1>${h1}</h1><p>Words.</p>`) });
+    const state = await bring(blank(), root);
+    expect(at(state, '/visit/')).toMatchObject({ title: name, seo: { title } });
+    expect(browserTitle(state, '/visit/')).toBe(title);
+    expect(outline(state, at(state, '/visit/').id)).toEqual([name]);
+  });
+
+  it('names a page without a heading by its browser title less the site’s name alone', async () => {
+    const root = folder({
+      'index.html': page(site, '<p>Hello.</p>'),
+      'visit.html': page('Plan a visit | Bridge Pottery', '<p>Words.</p>'),
+      'salt.html': page('Salt | Pepper', '<p>Words.</p>')
+    });
+    const state = await bring(blank(), root);
+    expect(at(state, '/visit/').title).toBe('Plan a visit');
+    expect(browserTitle(state, '/visit/')).toBe('Plan a visit · Bridge Pottery');
+    expect(at(state, '/salt/').title).toBe('Salt | Pepper');
+    expect(browserTitle(state, '/salt/')).toBe('Salt | Pepper · Bridge Pottery');
+  });
+
+  it('passes over a top heading that is only the site’s name, for the one after it', async () => {
+    const root = folder({
+      'index.html': page(site, '<p>Hello.</p>'),
+      'visit.html': page('Plan a visit | Bridge Pottery', '<h1>Bridge Pottery</h1><h1>Plan a visit</h1><p>Words.</p>'),
+      'shop.html': page('The shop | Bridge Pottery', '<h1><a href="/">Bridge Pottery</a></h1><h2>The shop</h2><p>Words.</p>')
+    });
+    const state = await bring(blank(), root);
+    expect(outline(state, at(state, '/visit/').id)).toEqual(['Plan a visit', 'Bridge Pottery']);
+    expect(at(state, '/shop/').title).toBe('The shop');
+    expect(browserTitle(state, '/shop/')).toBe('The shop · Bridge Pottery');
+  });
+
+  it('keeps the heading in the text where no introduction shows it: Home with sections of its own', async () => {
+    const root = folder({ 'index.html': page(site, '<h1>Handmade bowls</h1><p>Hello.</p>') });
+    const start = createStarterState('business', site, false);
+    const before = outline(start, start.site.homePageId).length;
+    const added = await bring(start, root, { frontPage: 'home' });
+    expect(outline(added, added.site.homePageId).slice(before)).toEqual(['Handmade bowls']);
+    // Updated, it is still there.
+    const again = await bring(added, root, undefined, 'update');
+    expect(outline(again, again.site.homePageId).slice(before)).toEqual(['Handmade bowls']);
+    const replaced = await bring(start, root, { frontPage: 'replace' });
+    expect(outline(replaced, replaced.site.homePageId)).toEqual(['Handmade bowls']);
+  });
+
+  it('shows a heading longer than a page’s title whole, once, through an update too', async () => {
+    const long = 'How to reach the pottery by train, by bus or on foot along the river from the old bridge in town';
+    const root = folder({
+      'index.html': page(site, '<p>Hello.</p>'),
+      'visit.html': page(`${long} | Bridge Pottery`, `<h1>${long}</h1><p>Words.</p>`)
+    });
+    const state = await bring(blank(), root);
+    const visit = at(state, '/visit/');
+    expect(visit.title).toMatch(/…$/);
+    expect(outline(state, visit.id)).toEqual([long]);
+    expect(visit.seo.title).toBe(`${long} | Bridge Pottery`);
+    const longer = long.replace('old bridge', 'stone bridge');
+    write(root, 'visit.html', page('Directions', `<h1>${longer}</h1><p>More words.</p>`));
+    expect(outline(await bring(state, root, undefined, 'update'), visit.id)).toEqual([longer]);
+    write(root, 'visit.html', VISIT);
+    expect(outline(await bring(state, root, undefined, 'update'), visit.id)).toEqual(['Plan a visit', 'Studio hours']);
+  });
+
+  it('updates the introduction, leaving one the author reworded, and puts the heading in the text once it is gone', async () => {
+    const root = folder({ 'index.html': page(site, '<p>Hello.</p>'), 'visit/index.html': VISIT });
+    const state = await bring(blank(), root);
+    const id = at(state, '/visit/').id;
+    expect(outline(await bring(state, root, undefined, 'update'), id)).toEqual(['Plan a visit', 'Studio hours']);
+    const reworded = structuredClone(state);
+    const intro = reworded.pages[id].nodes[reworded.pages[id].rootIds[0]];
+    if (intro.kind === 'instance') intro.props.heading = 'Come and see us';
+    expect(outline(await bring(reworded, root, undefined, 'update'), id)).toEqual(['Come and see us', 'Studio hours']);
+    const removed = applyOperations(state, [
+      { type: 'node.remove', owner: { kind: 'page', id }, nodeId: state.pages[id].rootIds[0] } as EditOperation
+    ]).state;
+    expect(outline(await bring(removed, root, undefined, 'update'), id)).toEqual(['Plan a visit', 'Studio hours']);
+  });
+
+  it('takes out only the heading: other headings of the same words, and what it stood among, stay', async () => {
+    const root = folder({
+      'index.html': page(site, '<p>Hello.</p>'),
+      'visit.html': page(
+        'Plan a visit',
+        '<p>Before.</p><h2>Plan a visit</h2><p>Between.</p><h1><img src="kiln.jpg" alt="Kiln"> Plan <em>a</em><br> visit</h1><p>After.</p>'
+      ),
+      'kiln.jpg': 'x'
+    });
+    write(root, 'kiln.jpg', JPEG);
+    const state = await bring(blank(), root);
+    const visit = at(state, '/visit/');
+    expect(outline(state, visit.id)).toEqual(['Plan a visit', 'Plan a visit']);
+    const text = JSON.stringify(visit.nodes);
+    for (const kept of ['Before.', 'Between.', 'After.', '"a_site0"']) expect(text).toContain(kept);
   });
 });

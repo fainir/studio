@@ -3,7 +3,8 @@
  * title says of the home page itself (#5311).
  */
 import { describe, expect, it } from 'vitest';
-import { htmlSiteName, siteNameOfTitle } from '../../src/main/website-start';
+import { saysSiteName, siteNameOfTitle, withoutSiteName } from '../../src/main/site-title';
+import { htmlSiteName } from '../../src/main/website-start';
 
 const head = (title: string) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head>`;
 
@@ -48,6 +49,32 @@ describe('siteNameOfTitle', () => {
     const started = performance.now();
     expect(siteNameOfTitle(`Northwind ${'|'.repeat(20_000)} Plumbing`)).toContain('Northwind');
     expect(performance.now() - started).toBeLessThan(200);
+  });
+});
+
+describe('withoutSiteName (#5977)', () => {
+  it.each([
+    ['Plan a visit | Bridge Pottery', 'Plan a visit'],
+    ['Plan a visit  –  bridge  pottery', 'Plan a visit'],
+    ['Plan a visit :: Bridge Pottery', 'Plan a visit'],
+    ['Bridge Pottery - Plan a visit', 'Plan a visit'],
+    ['Cups | Bowls | Bridge Pottery', 'Cups | Bowls']
+  ])('takes the site’s name off %s', (title, rest) => expect(withoutSiteName(title, 'Bridge Pottery')).toBe(rest));
+
+  it.each([
+    'Salt | Pepper',
+    'Visit Bridge Pottery',
+    'Bridge Pottery',
+    '| Bridge Pottery',
+    'Plan a visit | Old Bridge Pottery',
+    'Visit -Bridge Pottery'
+  ])('leaves %s as it is', (title) => expect(withoutSiteName(title, 'Bridge Pottery')).toBe(title));
+
+  it('finds the name only as words of its own', () => {
+    expect(saysSiteName('About bridge pottery', 'Bridge Pottery')).toBe(true);
+    expect(saysSiteName('Artisans', 'Art')).toBe(false);
+    expect(saysSiteName('Artisans of Art', 'Art')).toBe(true);
+    expect(saysSiteName('Anything', '')).toBe(false);
   });
 });
 

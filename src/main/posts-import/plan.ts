@@ -97,6 +97,7 @@ import {
 import { catalogueComponent, siteTheme } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
+import { sameTitle, saysSiteName, siteNameOfTitle, withoutSiteName } from '../site-title';
 import { customFieldSchema, customFieldValue, offerCustomFields, type CustomFieldOffer } from './custom-fields';
 import { fieldValue } from '@engine/collections';
 import { parentFirstOrder } from '@shared/page-tree';
@@ -303,6 +304,13 @@ export interface PlannedPage {
    * page takes, and Home or a starter page it goes into takes none either.
    */
   heroFirst?: true;
+  /**
+   * A new page of its own whose heading is longer than a page's title (#5977): the introduction it takes, showing that
+   * heading whole, in place of the one its title makes.
+   */
+  intro?: Record<string, string>;
+  /** The same of a page already here: what updating has its introduction say, in place of its title. */
+  heading?: string;
   /**
    * A page already here: for each of its sections (text alone), how many runs of pictures the source has before it, so
    * it takes the place of the text the import put between the same galleries (#2230).
@@ -764,6 +772,39 @@ function plannedSeo(from: SourceSeo, notes: string[]): SourceSeo {
   };
 }
 
+/** A page of the source as the plan takes it: `heading` is the one of its own that names it (#5977, see `titled`). */
+type TitledPage = SourcePage & { heading?: { text: string; at?: number } };
+
+/**
+ * Page `p` of a website folder with its title picked (#5977): its own first heading, passing over the site's name alone,
+ * which many sites put at the top of every page, though the home page's may be that; else its browser title without the
+ * site's name, which the website's own titles add. Any other source's page is as it was read.
+ */
+function titled(p: SourcePage, siteName: string): TitledPage {
+  if (!p.named) return p;
+  const heading = p.named.headings.find((h) => p.frontPage || !sameTitle(h.text, siteName));
+  const title = heading?.text || withoutSiteName(p.named.browser, siteName) || p.title;
+  return { ...p, title, ...(heading ? { heading } : {}) };
+}
+
+/** Page `p` with its heading taken out of its text. */
+const withoutHeading = (p: TitledPage): TitledPage => ({ ...p, body: p.body.filter((_, i) => i !== p.heading?.at) });
+
+/**
+ * The search settings of `p`, a website folder's page given `title`, its browser title among them when it says something
+ * the title the page would have without one doesn't (#5977): its title and the site's name, or on Home (`home`) that
+ * name alone. One whose title says the site's name already, or was shortened, keeps its browser title as it was, so the
+ * name is never put after itself.
+ */
+function withBrowserTitle(p: TitledPage, title: { text: string; cut: boolean }, siteName: string, home: boolean): SourceSeo | undefined {
+  const browser = p.named?.browser;
+  if (!browser) return p.seo;
+  const usual = home
+    ? sameTitle(siteNameOfTitle(browser), siteName)
+    : !title.cut && !saysSiteName(title.text, siteName) && sameTitle(withoutSiteName(browser, siteName), title.text);
+  return usual ? p.seo : { ...p.seo, title: browser };
+}
+
 /** Whether `seo` gives a new post or page anything: a canonical address naming its own, or listing it, gives nothing new. */
 export const bringsSeo = (seo: SourceSeo | undefined) => !!(seo && (seo.title || seo.description || seo.canonical || seo.noindex));
 
@@ -1138,7 +1179,7 @@ export function planPostImport(
   const target = postImportTargetProblem(state, opts.collectionId ?? null);
   // An export of pages alone makes no collection, and needs none (#1847): only posts need one they can go into.
   const withPosts = source.posts.length > 0;
-  const pagesIn = source.pages ?? [];
+  const pagesIn = (source.pages ?? []).map((p) => titled(p, state.site.name));
   if (target && (withPosts || (!pagesIn.length && !settingsAlone))) problems.push(target);
   if (!existing && !target && withPosts) {
     const holder =
@@ -1547,6 +1588,17 @@ export function planPostImport(
     pageRoutes.set(lower(r), p.key);
     pageRoute.set(p.key, r);
   }
+  // The website pages whose introduction shows their own heading (#5977): not where Home keeps its sections above the
+  // text, the design has no introduction, or the page already here has none left.
+  const lifted = new Set(
+    sourcePages.flatMap((p) => {
+      if (p.heading?.at === undefined) return [];
+      const shown = pagesHere.has(p.key)
+        ? showsHeading(state, pageIds.get(p.key)!)
+        : !(p === intoHome && homeKept) && !!pageIntro(state, p.heading.text).intro;
+      return shown ? [p.key] : [];
+    })
+  );
   /** The imported pages a text links to, by key, as it was read. */
   const pageLinksOf = (body: RichText) =>
     body
@@ -1556,7 +1608,9 @@ export function planPostImport(
       );
   // Each page's text, so a post or page linking to one that arrives as a draft can say so. One already here has its
   // text too, put over its own when it is updated (#2276), unless it could not be read.
-  const pageTexts = sourcePages.map((p) => {
+  const pageTexts = sourcePages.map((whole) => {
+    // A website page's own heading is its introduction's (#5977): it leaves the text where the page shows one.
+    const p = lifted.has(whole.key) ? withoutHeading(whole) : whole;
     if (pagesHere.has(p.key) && p.unread) {
       if (opts.consume) (p as { body: RichText }).body = [];
       return {
@@ -2032,12 +2086,17 @@ export function planPostImport(
         pageId,
         pageTexts[i],
         (linked) => [...draftPageNotes(linked), ...draftPostNotes(pageTexts[i].linkedPosts, pageTexts[i].linkedEntries)],
-        source.kind
+        source.kind,
+        lifted.has(p.key)
       );
     const notes = [...p.notes];
     const title = clipAtWord(p.title || 'Untitled page', PAGE_TITLE_MAX);
     if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
-    const seo = p.seo ? plannedSeo(p.seo, notes) : undefined;
+    const given = withBrowserTitle(p, title, state.site.name, p === intoHome);
+    const seo = given ? plannedSeo(given, notes) : undefined;
+    // The introduction shows a heading longer than a page's title whole (#5977).
+    const heading = title.cut && lifted.has(p.key) ? p.heading!.text : undefined;
+    const introduced = pageIntro(state, heading ?? title.text);
     const { sections, cut, textCut, sectionsCut } = pageTexts[i];
     // A layout that opens with a hero has it for the top of the page: its heading is the page's, with no introduction
     // above it (#3653). Below sections Home has already, it stays under them.
@@ -2151,7 +2210,7 @@ export function planPostImport(
             intoHome: {
               importedFrom: wordpressId(p)!,
               ...(homeReplaced ? { removes: homeReplaced } : {}),
-              ...(!homeKept && !heroFirst ? pageIntro(state, title.text) : {})
+              ...(!homeKept && !heroFirst ? introduced : {})
             }
           }
         : {}),
@@ -2161,7 +2220,7 @@ export function planPostImport(
               importedFrom: wordpressId(p)!,
               title: starter.title,
               rootIds: [...starter.rootIds],
-              ...(heroFirst ? {} : pageIntro(state, title.text))
+              ...(heroFirst ? {} : introduced)
             }
           }
         : {}),
@@ -2170,6 +2229,7 @@ export function planPostImport(
       sections,
       ...(widgets.length ? { widgets } : {}),
       ...(heroFirst ? { heroFirst: true as const } : {}),
+      ...(heading && !heroFirst ? introduced : {}),
       ...(socialImage ? { socialImage } : {}),
       ...(seo && Object.keys(seo).length ? { seo } : {}),
       ...(p.migration ? { migration: p.migration } : {}),
@@ -2894,18 +2954,11 @@ function plannedPageHere(
   pageId: string,
   text: { sections: RichText[]; gaps: number[]; cut: boolean; widgets: PlannedWidget[]; notes: string[]; linked: string[] },
   draftPageNotes: (linked: Iterable<string>) => string[],
-  kind: ParsedSource['kind']
+  kind: ParsedSource['kind'],
+  headed: boolean
 ): PlannedPage {
   const here = state.pages[pageId];
-  /** Whether top-level node `id` is a section of the theme's component `componentId`. */
-  const sectionOf = (id: string, componentId: string) => {
-    const n = Object.hasOwn(here.nodes, id) ? here.nodes[id] : undefined;
-    return n?.kind === 'instance' &&
-      Object.hasOwn(state.components, n.definitionId) &&
-      state.components[n.definitionId].componentId === componentId
-      ? n
-      : undefined;
-  };
+  const sectionOf = (id: string, componentId: string) => themeSection(state, here, id, componentId);
   // The text sections the import made, still text sections at the top of the page: one wrapped in another or changed
   // into another kind of section is the author's now.
   const textNodes = here.rootIds.filter((id) => /^n_wptext\d+$/.test(id) && !!sectionOf(id, PAGE_TEXT_SECTION));
@@ -2931,8 +2984,7 @@ function plannedPageHere(
   const newTextNodes: string[] = [];
   for (let n = 0; newTextNodes.length < more; n++)
     if (!Object.hasOwn(here.nodes, importedTextNodeId(n))) newTextNodes.push(importedTextNodeId(n));
-  // The introduction showing the page's title as it is now, unless its words were changed.
-  const intro = here.rootIds.find((id) => sectionOf(id, 'intro.page')?.props.heading === here.title);
+  const intro = titleIntro(state, here);
   const existing = {
     draft: !!here.draft,
     textNodes,
@@ -2957,7 +3009,8 @@ function plannedPageHere(
   const notes = [...p.notes];
   const title = clipAtWord(p.title || 'Untitled page', PAGE_TITLE_MAX);
   if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
-  const seo = p.seo ? plannedSeo(p.seo, notes) : undefined;
+  const given = withBrowserTitle(p, title, state.site.name, pageId === state.site.homePageId);
+  const seo = given ? plannedSeo(given, notes) : undefined;
   notes.push(...text.notes);
   const draft = p.draft || text.cut;
   const draftReason = p.draftReason ?? (text.cut ? 'its text was longer than a page holds, so it was cut' : undefined);
@@ -2978,6 +3031,7 @@ function plannedPageHere(
   return {
     ...base,
     title: title.text,
+    ...(title.cut && headed ? { heading: p.heading!.text } : {}),
     draft,
     ...(draftReason ? { draftReason } : {}),
     sections: text.sections,
@@ -3667,6 +3721,37 @@ function pageTextHeadingMax(state: ProjectState): number | null {
   const def = catalogueComponent(state, PAGE_TEXT_SECTION);
   const heading = def ? (state.components[def.id] ?? def).properties.heading : undefined;
   return heading?.type === 'string' ? (heading.maxLength ?? DEFAULT_TEXT_MAX) : null;
+}
+
+/** Top-level node `id` of `page`, when it is a section of the theme's component `componentId`. */
+function themeSection(state: ProjectState, page: PageDoc, id: string, componentId: string) {
+  const n = Object.hasOwn(page.nodes, id) ? page.nodes[id] : undefined;
+  return n?.kind === 'instance' &&
+    Object.hasOwn(state.components, n.definitionId) &&
+    state.components[n.definitionId].componentId === componentId
+    ? n
+    : undefined;
+}
+
+/** The introduction of `page` showing its title as it is now, or the longer heading that title was cut from (#5977), unless its words were changed. */
+function titleIntro(state: ProjectState, page: PageDoc): string | undefined {
+  return page.rootIds.find((id) => {
+    const heading = themeSection(state, page, id, PAGE_INTRO_SECTION)?.props.heading;
+    return heading === page.title || (typeof heading === 'string' && clipAtWord(heading, PAGE_TITLE_MAX).text === page.title);
+  });
+}
+
+/**
+ * Whether page `pageId`, imported before, has an introduction for its heading (#5977): the one showing its title, or
+ * one whose words the author changed, which stand in the heading's place. On Home, which may have kept sections of its
+ * own above the import, only the first.
+ */
+function showsHeading(state: ProjectState, pageId: string): boolean {
+  const page = state.pages[pageId];
+  return (
+    !!titleIntro(state, page) ||
+    (pageId !== state.site.homePageId && page.rootIds.some((id) => !!themeSection(state, page, id, PAGE_INTRO_SECTION)))
+  );
 }
 
 /** Whether section `componentId` of the site's design can head a page: its heading's level can be the page's own, h1. */
@@ -4624,7 +4709,7 @@ export function planOperations(
         pageId: p.pageId,
         title: p.title,
         route: p.route,
-        ...(p.heroFirst ? {} : { layoutId: 'intro' }),
+        ...(p.heroFirst || p.intro ? {} : { layoutId: 'intro' }),
         ...(p.draft ? { draft: true } : {}),
         ...(p.liveAddress ? { liveAddress: true } : {})
       } as EditOperation);
@@ -4666,7 +4751,16 @@ export function planOperations(
       for (const nodeId of p.replaces.rootIds) ops.push({ type: 'node.remove', owner, nodeId } as EditOperation);
       if (p.replaces.intro)
         ops.push({ type: 'node.insert', owner, componentId: PAGE_INTRO_SECTION, props: p.replaces.intro } as EditOperation);
-    } else if (Object.keys(seo).length) ops.push({ type: 'page.update', pageId: p.pageId, ...seo } as EditOperation);
+    } else {
+      if (Object.keys(seo).length) ops.push({ type: 'page.update', pageId: p.pageId, ...seo } as EditOperation);
+      if (p.intro)
+        ops.push({
+          type: 'node.insert',
+          owner: { kind: 'page', id: p.pageId },
+          componentId: PAGE_INTRO_SECTION,
+          props: p.intro
+        } as EditOperation);
+    }
   }
   // The pages already here, in a plan that updates them: their title, status and search settings the source's. Their
   // address and old addresses stay.
@@ -4685,7 +4779,7 @@ export function planOperations(
         owner: { kind: 'page', id: p.pageId },
         nodeId: p.existing!.introNodeId,
         prop: 'heading',
-        value: p.title
+        value: p.heading ?? p.title
       } as EditOperation);
   }
   const body = (p: PlannedPost): RichText =>

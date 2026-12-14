@@ -2,8 +2,9 @@
  * A plain static HTML website (#4562): a folder whose top holds its home page (`index.html`) beside its other pages
  * (`about.html`, `team/index.html`), stylesheets and pictures, as a site made by hand or by a tool that writes finished
  * pages. Each page becomes a page of the project, its text read by the same HTML reader a WordPress post is (shared/html-reader.ts):
- * from its `<main>` when it marks one, else its `<body>` less its navigation. Its title is its `<title>`, else its first
- * heading, else its file's name. The home page is the old site's front page, which the author can put into Home
+ * from its `<main>` when it marks one, else its `<body>` less its navigation. Its title is its first top heading, its
+ * `<title>` being kept for search engines where it says something else (#5977, plan.ts `titled`), else its `<title>`
+ * without the site's name, else its file's name. The home page is the old site's front page, which the author can put into Home
  * (#2155); every other page goes at the address it had less its `.html` (`/about.html` becomes `/about/`), its old
  * address kept working where it can be.
  *
@@ -19,7 +20,7 @@ import { basename, extname, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { decodeEntities } from '@shared/html-entities';
 import { NOT_FOUND_DEFAULTS } from '@shared/not-found';
-import { linkFromTarget, type RichPages } from '@shared/richtext';
+import { linkFromTarget, richTextToPlain, type RichPages } from '@shared/richtext';
 import { clipAtWord } from '@shared/clip-text';
 import { emptyReport, htmlToPlain, htmlToRichText } from '@shared/html-reader';
 import { MediaTable, segmentsWithin } from './media';
@@ -316,16 +317,43 @@ export function pageStyles(html: string): PageStyle[] {
   return out;
 }
 
-/** The text of a page's first `<h1>`, or undefined when it has none, or none closed. */
-export function firstHeading(body: string): string | undefined {
+/** The text of a page's first `most` `<h1>`s, each as its markup, leaving out one never closed. */
+function topHeadings(body: string, most: number): string[] {
+  const out: string[] = [];
   let from = -1;
   for (const t of tagsOf(body)) {
     if (t.name !== 'h1') continue;
     if (from < 0) {
       if (!t.close) from = t.end;
-    } else if (t.close) return body.slice(from, t.at);
+    } else if (t.close) {
+      out.push(body.slice(from, t.at));
+      if (out.length === most) break;
+      from = -1;
+    }
   }
-  return undefined;
+  return out;
+}
+
+/** The text of a page's first `<h1>`, or undefined when it has none, or none closed. */
+export const firstHeading = (body: string): string | undefined => topHeadings(body, 1)[0];
+
+/** The most top headings of a page looked at for the one that names it: the site's own name may be the first (#5977). */
+const MAX_TOP_HEADINGS = 3;
+
+/**
+ * A page's first top headings with words (#5977), each with the block of `body`, its text as read, that holds those
+ * words alone. Each is looked for after the one before it.
+ */
+function headingsIn(html: string, body: RichText): Array<{ text: string; at?: number }> {
+  let from = 0;
+  return topHeadings(html, MAX_TOP_HEADINGS).flatMap((h) => {
+    const text = htmlToPlain(h, { autop: false });
+    if (!text) return [];
+    const at = body.findIndex((b, i) => i >= from && b.type === 'h2' && richTextToPlain([b]).replace(/\s+/g, ' ').trim() === text);
+    if (at < 0) return [{ text }];
+    from = at + 1;
+    return [{ text, at }];
+  });
 }
 
 /**
@@ -950,6 +978,7 @@ export async function readStaticSite(
       ...(unread ? { unread: true } : {}),
       from: f.rel,
       title: title.slice(0, 400),
+      named: { browser: parts.title.slice(0, 400), headings: headingsIn(parts.body, body) },
       slug,
       draft: unread,
       ...(unread ? { draftReason: 'its text could not be read' } : {}),
