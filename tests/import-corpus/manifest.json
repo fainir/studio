@@ -453,10 +453,11 @@
       "reader": "file",
       "expect": {
         "posts": 0,
-        "pages": 24,
+        "pages": 23,
         "pictures": 17,
         "missingPictures": 5,
         "skipped": [
+          "404.html: it is the old site’s not-found page, shown at an address the site doesn’t have, so it doesn’t become a page. This site has its own, worded in Site settings › Not-found page.",
           "1 other file that no page shows or links to (feed.xml): it stays in the folder."
         ]
       }
@@ -466,10 +467,11 @@
       "reader": "file",
       "expect": {
         "posts": 0,
-        "pages": 24,
+        "pages": 23,
         "pictures": 17,
         "missingPictures": 5,
         "skipped": [
+          "404.html: it is the old site’s not-found page, shown at an address the site doesn’t have, so it doesn’t become a page. This site has its own, worded in Site settings › Not-found page.",
           "1 other file that no page shows or links to (feed.xml): it stays in the ZIP file."
         ]
       }

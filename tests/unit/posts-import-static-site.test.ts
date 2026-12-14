@@ -26,6 +26,7 @@ import { validateOperation, type EditOperation } from '@shared/ops';
 import { redirectRecords } from '@shared/redirects';
 import { readStaticSite, decodePage, firstHeading, pageFiles, pageParts, stylesheetRefs } from '../../src/main/posts-import/static-site';
 import { importedPageId, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
+import { generateSitemap } from '../../src/generator/sitemap';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { importedFolderId } from '../../src/main/posts-import/source';
 
@@ -179,6 +180,65 @@ describe('reading a plain static website (#4562)', () => {
       '2 links lead to a page or file the folder doesn’t have, or outside it (missing.html, ../outside.html): their words are kept without the link.'
     );
     expect(skipped).toContain('1 other file that no page shows or links to (robots.txt): it stays in the folder.');
+  });
+
+  it('leaves the site’s error page out, quoting its wording, and keeps ordinary pages about errors (#5970)', async () => {
+    const root = mkdtempSync(join(scratch, 'error-page-'));
+    write(
+      root,
+      'index.html',
+      '<title>Pots</title><main><h1>Pots</h1><p><a href="/404.html?from=home#help">Lost</a>, <a href="404">adrift</a> or <a href="404-errors.html">curious</a>.</p></main>'
+    );
+    write(
+      root,
+      '404.html',
+      '<title>Not here</title><main><h1>The pot you were <em>looking</em> for is gone</h1><p>Try the shop.</p></main>'
+    );
+    write(root, '404-errors.html', '<title>What a 404 error is</title><main><h1>What a 404 error is</h1><p>An article.</p></main>');
+    write(root, 'guides/404.html', '<title>Guide 404</title><main><p>A numbered guide.</p></main>');
+    const source = await readStaticSite(root, {});
+    expect(source.pages!.map((p) => p.from)).toEqual(['index.html', '404-errors.html', 'guides/404.html']);
+    expect(source.skipped).toEqual([
+      '404.html: it is the old site’s not-found page, shown at an address the site doesn’t have, so it doesn’t become a page. This site has its own, worded in Site settings › Not-found page: to keep the old wording, “The pot you were looking for is gone”, type it there.'
+    ]);
+    // A link to it keeps its words, and says why.
+    expect(words(source.pages![0].body)).toContain('Lost, adrift or curious.');
+    expect(linksOf(source.pages![0].body).map(([text]) => text)).toEqual(['curious']);
+    expect(source.pages![0].notes).toContain(
+      'The link “/404.html?from=home#help” was left as plain words: it leads to the old site’s not-found page, which is left out.'
+    );
+
+    const state = createStarterState('blank', 'Pots', false);
+    const plan = planPostImport(state, source, '2026-12-07');
+    const review = postImportPreview('r', plan);
+    expect(review.pages.map((p) => p.from)).not.toContain('404.html');
+    expect(review.skipped.join('\n')).toContain('The pot you were looking for is gone');
+    const next = commit(state, selectPlan(plan, 'skip'));
+    const routes = Object.values(next.pages).map((p) => p.route);
+    expect(routes.filter((r) => r.includes('404')).sort()).toEqual(['/404-errors/', '/guides/404/']);
+    const live = { ...next, site: { ...next.site, baseUrl: 'https://pots.example' } };
+    const sitemap = generateSitemap(live) ?? '';
+    expect(sitemap).toContain('/404-errors');
+    expect(sitemap).not.toContain('/404-2');
+  });
+
+  it('names an error page with no heading by its title, or alone, and lets a page at /404/ take the links to it (#5970)', async () => {
+    const root = mkdtempSync(join(scratch, 'error-page-'));
+    write(root, 'index.html', '<title>Pots</title><main><p><a href="/404">Lost</a></p></main>');
+    write(root, '404/index.html', '<title>Room 404</title><main><p>A room.</p></main>');
+    write(root, '404.html', '<title>Gone to pot</title><main><p>Sorry.</p></main>');
+    // Larger than a page is read: left out all the same, without its wording.
+    write(root, '404.htm', `<title>Too long</title>${' '.repeat(2 * 1024 * 1024)}`);
+    // Its base address is the error page, which a link of a query alone then leads to.
+    write(root, 'odd.html', '<head><title>Odd</title><base href="/404.html"></head><main><p><a href="?help=1">Help</a></p></main>');
+    const source = await readStaticSite(root, {});
+    expect(source.pages!.map((p) => p.from)).toEqual(['index.html', '404/index.html', 'odd.html']);
+    expect(linksOf(source.pages![2].body)).toEqual([]);
+    expect(source.pages![2].notes.join('\n')).toContain('it leads to the old site’s not-found page');
+    expect(linksOf(source.pages![0].body)).toEqual([['Lost', expect.objectContaining({ target: 'page:html:404/index.html' })]]);
+    const lines = source.skipped.join('\n');
+    expect(lines).toContain('to keep the old wording, “Gone to pot”, type it there.');
+    expect(lines).toMatch(/^404\.htm: .* worded in Site settings › Not-found page\.$/m);
   });
 
   it('leaves a Webflow code export’s collection templates out, saying so, and keeps any other site’s page of that name (#5634)', async () => {

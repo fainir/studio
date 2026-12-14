@@ -29,5 +29,5 @@ The platform has no limits of its own to write down: a static site holds whateve
 
 ## What its import brings
 
-- **The folder and the ZIP file**: 24 pages, the home page among them (each post, page, list, category and the 404 page is a page of its own), no posts, 17 pictures and 5 missing (the one missing picture, on the four pages that show it), and `feed.xml` named as a file no page shows.
+- **The folder and the ZIP file**: 23 pages, the home page among them (each post, page, list and category is a page of its own; `404.html` is left out, named as the old site's not-found page), no posts, 17 pictures and 5 missing (the one missing picture, on the four pages that show it), and `feed.xml` named as a file no page shows.
 - **A page by its address**: the page, its pictures (on the home page, the missing one counted as missing), and its stylesheet named as left out. The four entries are the home page, a post with a table and pictures, the post with the gallery's WebP and HEIC pictures, and a page three levels deep. Importing a page by its address again finds the page it brought (#5617), so each runs every check.
