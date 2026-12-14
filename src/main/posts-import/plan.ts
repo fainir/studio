@@ -97,7 +97,7 @@ import {
 import { catalogueComponent, siteTheme } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
-import { sameTitle, saysSiteName, siteNameOfTitle, withoutSiteName } from '../site-title';
+import { sameTitle, saysSiteName, withoutSiteName } from '../site-title';
 import { customFieldSchema, customFieldValue, offerCustomFields, type CustomFieldOffer } from './custom-fields';
 import { fieldValue } from '@engine/collections';
 import { parentFirstOrder } from '@shared/page-tree';
@@ -765,7 +765,7 @@ function plannedSeo(from: SourceSeo, notes: string[]): SourceSeo {
   const description = from.description ? clipAtWord(from.description, TEXT_LIMITS.pageDescription) : undefined;
   if (description?.cut) notes.push(`Its search description was shortened to ${TEXT_LIMITS.pageDescription} characters.`);
   return {
-    ...(seoTitle ? { title: seoTitle.text } : {}),
+    ...(seoTitle ? { title: seoTitle.text } : from.title === '' ? { title: '' } : {}),
     ...(description ? { description: description.text } : {}),
     ...(from.canonical !== undefined ? { canonical: from.canonical } : {}),
     ...(from.noindex !== undefined ? { noindex: from.noindex } : {})
@@ -773,7 +773,7 @@ function plannedSeo(from: SourceSeo, notes: string[]): SourceSeo {
 }
 
 /** A page of the source as the plan takes it: `heading` is the one of its own that names it (#5977, see `titled`). */
-type TitledPage = SourcePage & { heading?: { text: string; at?: number } };
+type TitledPage = SourcePage & { heading?: { text: string; at: number[] } };
 
 /**
  * Page `p` of a website folder with its title picked (#5977): its own first heading, passing over the site's name alone,
@@ -782,27 +782,29 @@ type TitledPage = SourcePage & { heading?: { text: string; at?: number } };
  */
 function titled(p: SourcePage, siteName: string): TitledPage {
   if (!p.named) return p;
-  const heading = p.named.headings.find((h) => p.frontPage || !sameTitle(h.text, siteName));
-  const title = heading?.text || withoutSiteName(p.named.browser, siteName) || p.title;
+  const { browser, headings } = p.named;
+  // With nothing else to name the page by, the site's name does.
+  const heading = headings.find((h) => p.frontPage || !sameTitle(h.text, siteName)) ?? (browser ? undefined : headings[0]);
+  const title = heading?.text || withoutSiteName(browser, siteName) || p.title;
   return { ...p, title, ...(heading ? { heading } : {}) };
 }
 
 /** Page `p` with its heading taken out of its text. */
-const withoutHeading = (p: TitledPage): TitledPage => ({ ...p, body: p.body.filter((_, i) => i !== p.heading?.at) });
+const withoutHeading = (p: TitledPage): TitledPage => ({ ...p, body: p.body.filter((_, i) => !p.heading?.at.includes(i)) });
 
 /**
  * The search settings of `p`, a website folder's page given `title`, its browser title among them when it says something
  * the title the page would have without one doesn't (#5977): its title and the site's name, or on Home (`home`) that
- * name alone. One whose title says the site's name already, or was shortened, keeps its browser title as it was, so the
- * name is never put after itself.
+ * name alone. One whose title says the site's name already, or was shortened, keeps its browser title as it was (or that
+ * title, when it has none), so the name is never put after itself.
  */
 function withBrowserTitle(p: TitledPage, title: { text: string; cut: boolean }, siteName: string, home: boolean): SourceSeo | undefined {
-  const browser = p.named?.browser;
+  if (!p.named) return p.seo;
+  const named = !home && saysSiteName(title.text, siteName);
+  const browser = p.named.browser || (named ? title.text : '');
   if (!browser) return p.seo;
-  const usual = home
-    ? sameTitle(siteNameOfTitle(browser), siteName)
-    : !title.cut && !saysSiteName(title.text, siteName) && sameTitle(withoutSiteName(browser, siteName), title.text);
-  return usual ? p.seo : { ...p.seo, title: browser };
+  const usual = home ? sameTitle(browser, siteName) : !title.cut && !named && sameTitle(withoutSiteName(browser, siteName), title.text);
+  return { ...p.seo, title: usual ? '' : browser };
 }
 
 /** Whether `seo` gives a new post or page anything: a canonical address naming its own, or listing it, gives nothing new. */
@@ -810,14 +812,14 @@ export const bringsSeo = (seo: SourceSeo | undefined) => !!(seo && (seo.title ||
 
 /**
  * The search settings `seo` gives, as the fields of an `entry.create`, `entry.update` or `page.update`. With `resets`
- * (updating a post or page already here, #2276), a canonical address naming its own and listing it put back the
- * project's defaults over any it has.
+ * (updating a post or page already here, #2276), a canonical address naming its own, listing it and a title saying what
+ * the usual one does (#5977) put back the project's defaults over any it has.
  */
 function seoFields(seo: SourceSeo | undefined, resets = false): Record<string, unknown> {
   const canonical = seo?.canonical !== undefined && (seo.canonical || resets);
   const noindex = seo?.noindex !== undefined && (seo.noindex || resets);
   return {
-    ...(seo?.title ? { seoTitle: seo.title } : {}),
+    ...(seo?.title !== undefined && (seo.title || resets) ? { seoTitle: seo.title } : {}),
     ...(seo?.description ? { description: seo.description } : {}),
     ...(canonical ? { canonical: seo!.canonical } : {}),
     ...(noindex ? { noindex: seo!.noindex } : {})
@@ -1589,13 +1591,12 @@ export function planPostImport(
     pageRoute.set(p.key, r);
   }
   // The website pages whose introduction shows their own heading (#5977): not where Home keeps its sections above the
-  // text, the design has no introduction, or the page already here has none left.
+  // text, the design has no introduction or it can't hold the heading, or the page already here has none left.
+  const introMax = pageIntroMax(state);
   const lifted = new Set(
     sourcePages.flatMap((p) => {
-      if (p.heading?.at === undefined) return [];
-      const shown = pagesHere.has(p.key)
-        ? showsHeading(state, pageIds.get(p.key)!)
-        : !(p === intoHome && homeKept) && !!pageIntro(state, p.heading.text).intro;
+      if (!p.heading || p.heading.text.length > introMax) return [];
+      const shown = pagesHere.has(p.key) ? showsHeading(state, pageIds.get(p.key)!) : !(p === intoHome && homeKept);
       return shown ? [p.key] : [];
     })
   );
@@ -1628,13 +1629,8 @@ export function planPostImport(
       };
     }
     const notes: string[] = [];
-    const own = p === whole ? undefined : whole.body[whole.heading!.at!];
-    if (
-      own &&
-      spanRuns(own)
-        .flat()
-        .some((x) => x.link)
-    )
+    const own = p === whole ? [] : whole.heading!.at.map((at) => whole.body[at]);
+    if (own.some((b) => 'spans' in b && b.spans.some((x) => x.link)))
       notes.push('Its heading lost its link: the page’s introduction holds words alone.');
     // Its Page Builder sections' links too (#2154), whichever way each widget comes in.
     const read = [...p.body, ...widgetLinkBlocks(p)];
@@ -2958,7 +2954,7 @@ const WEB_PAGE_DRAFT = 'a page read by its address always arrives as one, for yo
  */
 function plannedPageHere(
   state: ProjectState,
-  p: SourcePage,
+  p: TitledPage,
   pageId: string,
   text: { sections: RichText[]; gaps: number[]; cut: boolean; widgets: PlannedWidget[]; notes: string[]; linked: string[] },
   draftPageNotes: (linked: Iterable<string>) => string[],
@@ -3751,14 +3747,15 @@ function titleIntro(state: ProjectState, page: PageDoc): string | undefined {
 
 /**
  * Whether page `pageId`, imported before, has an introduction for its heading (#5977): the one showing its title, or
- * one whose words the author changed, which stand in the heading's place. On Home, which may have kept sections of its
+ * one with other words the author gave it, which stand in the heading's place. On Home, which may have kept sections of its
  * own above the import, only the first.
  */
 function showsHeading(state: ProjectState, pageId: string): boolean {
   const page = state.pages[pageId];
   return (
     !!titleIntro(state, page) ||
-    (pageId !== state.site.homePageId && page.rootIds.some((id) => !!themeSection(state, page, id, PAGE_INTRO_SECTION)))
+    (pageId !== state.site.homePageId &&
+      page.rootIds.some((id) => !!String(themeSection(state, page, id, PAGE_INTRO_SECTION)?.props.heading ?? '').trim()))
   );
 }
 
@@ -3767,6 +3764,13 @@ function takesPageHeading(state: ProjectState, componentId: string): boolean {
   const def = catalogueComponent(state, componentId);
   const level = def ? (state.components[def.id] ?? def).properties.headingLevel : undefined;
   return level?.type === 'enum' && level.options.some((o) => o.value === 'h1');
+}
+
+/** The most characters the heading of the introduction a page takes holds; 0 when the site's design has none. */
+function pageIntroMax(state: ProjectState): number {
+  const def = catalogueComponent(state, PAGE_INTRO_SECTION);
+  const heading = def ? (state.components[def.id] ?? def).properties.heading : undefined;
+  return heading?.type === 'string' ? (heading.maxLength ?? DEFAULT_TEXT_MAX) : 0;
 }
 
 /** The introduction a new page takes, headed by `title`, as the site's design has it; nothing when it has none. */

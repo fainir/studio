@@ -58,7 +58,8 @@ describe('withoutSiteName (#5977)', () => {
     ['Plan a visit  –  bridge  pottery', 'Plan a visit'],
     ['Plan a visit :: Bridge Pottery', 'Plan a visit'],
     ['Bridge Pottery - Plan a visit', 'Plan a visit'],
-    ['Cups | Bowls | Bridge Pottery', 'Cups | Bowls']
+    ['Cups | Bowls | Bridge Pottery', 'Cups | Bowls'],
+    ['A checklist: | Bridge Pottery', 'A checklist:']
   ])('takes the site’s name off %s', (title, rest) => expect(withoutSiteName(title, 'Bridge Pottery')).toBe(rest));
 
   it.each([
@@ -70,9 +71,15 @@ describe('withoutSiteName (#5977)', () => {
     'Visit -Bridge Pottery'
   ])('leaves %s as it is', (title) => expect(withoutSiteName(title, 'Bridge Pottery')).toBe(title));
 
+  it('compares with the name it is given', () => {
+    expect(withoutSiteName('Salt | Pepper', 'Pepper')).toBe('Salt');
+    expect(withoutSiteName('Plan a visit | Bridge Pottery', 'Pepper')).toBe('Plan a visit | Bridge Pottery');
+  });
+
   it('finds the name only as words of its own', () => {
     expect(saysSiteName('About bridge pottery', 'Bridge Pottery')).toBe(true);
     expect(saysSiteName('Artisans', 'Art')).toBe(false);
+    expect(saysSiteName('Cart', 'Art')).toBe(false);
     expect(saysSiteName('Artisans of Art', 'Art')).toBe(true);
     expect(saysSiteName('Anything', '')).toBe(false);
   });

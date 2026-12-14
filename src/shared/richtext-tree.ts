@@ -53,6 +53,8 @@ export interface RichDomImage {
  */
 export interface ArticleRead {
   link: (href: string, newTab: boolean, rel: string[]) => LinkValue | null;
+  /** Told of each top heading (h1) as it is read: the type its blocks are given until the reader, which made it, changes it back. */
+  topHeading?: () => string;
 }
 
 const BLOCK = new Set(['p', 'div', 'section', 'article', 'header', 'footer']);
@@ -323,7 +325,7 @@ export function blocksFromDom(
     } else if (Object.hasOwn(TEXT_BLOCK, tag) && !list) {
       flush();
       const outer = type;
-      type = TEXT_BLOCK[tag];
+      type = (tag === 'h1' && (article?.topHeading?.() as RichTextBlock['type'] | undefined)) || TEXT_BLOCK[tag];
       children();
       flush();
       type = outer;

@@ -78,6 +78,7 @@ export interface SourceMigration {
 
 /** A post's search settings as the source gave them (#1514): each one left out falls back as an entry's does. */
 export interface SourceSeo {
+  /** "" when the source's own is the title a page has without one: updating a page already here clears its own (#5977). */
   title?: string;
   description?: string;
   /** An absolute http(s) address, checked as an entry's is; "" when the plugin names the item's own (#2276). */
@@ -173,10 +174,10 @@ export interface SourcePage {
   title: string;
   /**
    * What a website folder's page says it is (#5977), from which the plan, which knows the site's name, picks its title:
-   * its browser title (`<title>`, empty when it has none), and its first headings of the top level (`<h1>`), each with
-   * the block of its text that is that heading alone (`at`), when one is.
+   * its browser title (`<title>`, empty when it has none), and the headings of the top level (`<h1>`) in its text, each
+   * with its blocks there (`at`).
    */
-  named?: { browser: string; headings: Array<{ text: string; at?: number }> };
+  named?: { browser: string; headings: Array<{ text: string; at: number[] }> };
   /** The slug it had, if any; the plan makes one from the title otherwise. */
   slug: string;
   draft: boolean;

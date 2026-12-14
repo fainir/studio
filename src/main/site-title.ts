@@ -30,9 +30,9 @@ export function siteNameOfTitle(whole: string): string {
   return title.replace(HOME_BEFORE, '').trim() || title;
 }
 
-/** What parts a title from the site's name after it, and before it: a mark, or a dash or slash with a space each side. */
-const SITE_AFTER = new RegExp(String.raw`(?:\s*${MARKS}|\s+${DASHES}(?=\s))+\s*$`);
-const SITE_BEFORE = new RegExp(String.raw`^(?:\s*${MARKS}|\s+${DASHES}(?=\s))+\s*`);
+/** What parts a title from the site's name after it, and before it: a mark (or several the same), or a dash or slash with a space each side. */
+const SITE_AFTER = new RegExp(String.raw`(?:\s*(${MARKS})\1*|\s+${DASHES}(?=\s))\s*$`);
+const SITE_BEFORE = new RegExp(String.raw`^(?:\s*(${MARKS})\1*|\s+${DASHES}(?=\s))\s*`);
 
 const oneSpaced = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim();
 /** Text as titles are compared: case and spacing aside. */
@@ -67,7 +67,7 @@ export function saysSiteName(title: string, siteName: string): boolean {
   const name = folded(siteName);
   if (!name) return false;
   const text = folded(title);
-  const word = /[\p{L}\p{N}]/u;
+  const word = /[\p{L}\p{N}\p{M}]/u;
   for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1))
     if (!word.test(text[at - 1] ?? '') && !word.test(text[at + name.length] ?? '')) return true;
   return false;

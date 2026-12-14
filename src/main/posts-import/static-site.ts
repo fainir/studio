@@ -317,43 +317,16 @@ export function pageStyles(html: string): PageStyle[] {
   return out;
 }
 
-/** The text of a page's first `most` `<h1>`s, each as its markup, leaving out one never closed. */
-function topHeadings(body: string, most: number): string[] {
-  const out: string[] = [];
+/** The text of a page's first `<h1>`, or undefined when it has none, or none closed. */
+export function firstHeading(body: string): string | undefined {
   let from = -1;
   for (const t of tagsOf(body)) {
     if (t.name !== 'h1') continue;
     if (from < 0) {
       if (!t.close) from = t.end;
-    } else if (t.close) {
-      out.push(body.slice(from, t.at));
-      if (out.length === most) break;
-      from = -1;
-    }
+    } else if (t.close) return body.slice(from, t.at);
   }
-  return out;
-}
-
-/** The text of a page's first `<h1>`, or undefined when it has none, or none closed. */
-export const firstHeading = (body: string): string | undefined => topHeadings(body, 1)[0];
-
-/** The most top headings of a page looked at for the one that names it: the site's own name may be the first (#5977). */
-const MAX_TOP_HEADINGS = 3;
-
-/**
- * A page's first top headings with words (#5977), each with the block of `body`, its text as read, that holds those
- * words alone. Each is looked for after the one before it.
- */
-function headingsIn(html: string, body: RichText): Array<{ text: string; at?: number }> {
-  let from = 0;
-  return topHeadings(html, MAX_TOP_HEADINGS).flatMap((h) => {
-    const text = htmlToPlain(h, { autop: false });
-    if (!text) return [];
-    const at = body.findIndex((b, i) => i >= from && b.type === 'h2' && richTextToPlain([b]).replace(/\s+/g, ' ').trim() === text);
-    if (at < 0) return [{ text }];
-    from = at + 1;
-    return [{ text, at }];
-  });
+  return undefined;
 }
 
 /**
@@ -932,6 +905,7 @@ export async function readStaticSite(
       return lost(t, !ext || PAGE.test(path) ? `${here} has no page there.` : `the import doesn’t bring .${ext} files.`);
     };
     const report = emptyReport();
+    const tops: RichText[] = [];
     let body: RichText;
     let unread = false;
     try {
@@ -942,6 +916,7 @@ export async function readStaticSite(
           link,
           captionLink,
           pictureLinks: true,
+          topHeadings: tops,
           base: new URL([...dir, ''].map(encodeURIComponent).join('/'), 'https://page.invalid/').href
         },
         report
@@ -968,6 +943,12 @@ export async function readStaticSite(
       (heading ? htmlToPlain(heading, { autop: false }) : '') ||
       (home ? label : slug.replace(/[-_]+/g, ' ').trim()) ||
       'Untitled page';
+    // Its top headings (#5977), each with where it is in the text.
+    const places = new Map(body.map((b, i) => [b, i]));
+    const headings = tops.map((blocks) => ({
+      text: richTextToPlain(blocks).replace(/\s+/g, ' ').trim(),
+      at: blocks.map((b) => places.get(b)!)
+    }));
     // Where it was on the old site, spelled as an old address is kept (its letters as they are, never escaped): a
     // folder's own page at the folder's address.
     const at = INDEX.test(f.name) ? f.dir : [...f.dir, f.name];
@@ -978,7 +959,7 @@ export async function readStaticSite(
       ...(unread ? { unread: true } : {}),
       from: f.rel,
       title: title.slice(0, 400),
-      named: { browser: parts.title.slice(0, 400), headings: headingsIn(parts.body, body) },
+      named: { browser: parts.title.slice(0, 400), headings: unread ? [] : headings },
       slug,
       draft: unread,
       ...(unread ? { draftReason: 'its text could not be read' } : {}),
