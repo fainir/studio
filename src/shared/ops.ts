@@ -2540,7 +2540,11 @@ export const OPERATION_SCHEMAS = {
         }).describe('DataFast (no cookies).'),
         pinterestTag: integrationOp('pinterestTag', {
           tagId: 'Pinterest Tag ID, 13 digits ("2612345678901"), or its whole base code from Pinterest Ads Manager.'
-        }).describe('Pinterest Tag: page visits and each form sent as a lead (sets cookies for advertising).')
+        }).describe('Pinterest Tag: page visits and each form sent as a lead (sets cookies for advertising).'),
+        tiktokPixel: integrationOp('tiktokPixel', {
+          pixelId:
+            'TikTok pixel ID, 20 capital letters and digits ("C4A1B2C3D4E5F6G7H8I9"), or its whole base code from TikTok Events Manager.'
+        }).describe('TikTok Pixel: page visits and each form sent (sets cookies for advertising).')
       })
       .strict()
       .optional()
@@ -2551,7 +2555,7 @@ export const OPERATION_SCHEMAS = {
       .boolean()
       .optional()
       .describe(
-        'Ask visitors first: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait for a yes in the published site’s banner (shown only if one waits): Marketing for googleAds and pinterestTag, else Analytics. Its words are visitor text consent*. Default false.'
+        'Ask visitors first: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait for a yes in the published site’s banner (shown only if one waits): Marketing for googleAds, pinterestTag and tiktokPixel, else Analytics. Its words are visitor text consent*. Default false.'
       ),
     verification: SITE_VERIFICATION_PATCH.optional(),
     deployTarget: z
