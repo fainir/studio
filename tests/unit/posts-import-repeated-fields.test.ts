@@ -280,8 +280,7 @@ describe('a custom field a post keeps more than once (#6204)', () => {
 
   describe('a ticked field a post already here no longer has (#6307)', () => {
     const slots = (v: unknown) => (v as Array<{ value: unknown }> | undefined)?.map((r) => r.value);
-    const entryOf = (state: ProjectState, title: string) =>
-      Object.values(state.collections.posts.entries).find((e) => e.title === title)!;
+    const entryOf = (state: ProjectState, title: string) => Object.values(state.collections.posts.entries).find((e) => e.title === title)!;
     /** Both rentals imported with their slots, then exported again with The Print Room's as `print` and The Loft's moved. */
     const imported = async () => {
       const state = createStarterState('business', 'Lettings', false);
@@ -304,16 +303,17 @@ describe('a custom field a post keeps more than once (#6204)', () => {
         const reviewed = postImportPreview('r', plan);
         const printRoom = reviewed.posts.find((p) => p.title === 'The Print Room')!;
         expect(printRoom.differs).toEqual(['fields']);
-        expect(printRoom.compare?.fields).toEqual([
-          { label: 'Viewing slot', here: 'Tue 09:30, Fri 15:00, Sat 11:45', incoming: '' }
-        ]);
+        expect(printRoom.compare?.fields).toEqual([{ label: 'Viewing slot', here: 'Tue 09:30, Fri 15:00, Sat 11:45', incoming: '' }]);
         expect(reviewed.posts.find((p) => p.title === 'The Loft')!.differs).toEqual(['fields']);
 
         const after = applyOperations(state, planOperations(selectPlan(plan, 'update'), new Map())).state;
         expect(entryOf(after, 'The Print Room').values).not.toHaveProperty('viewingSlot');
         expect(slots(entryOf(after, 'The Loft').values.viewingSlot)).toEqual(['Wed 12:00']);
         // The same export again finds nothing left to change.
-        const again = postImportPreview('r', planPostImport(after, await exported(print), '2026-12-14', { customFields: ['viewing_slot'] }));
+        const again = postImportPreview(
+          'r',
+          planPostImport(after, await exported(print), '2026-12-14', { customFields: ['viewing_slot'] })
+        );
         expect(again.posts.map((p) => [p.title, p.differs])).toEqual([
           ['The Print Room', undefined],
           ['The Loft', undefined]
