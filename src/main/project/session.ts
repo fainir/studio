@@ -835,6 +835,11 @@ export class ProjectSession extends EventEmitter {
   /** Holds read back from conflicts.json when the project opened. */
   private loadedHolds = new Set<string>();
   recoveryNotes: string[] = [];
+  /**
+   * Opening finished a save a crash cut short (its journal): files changed that no save was told of, so the opening owes
+   * an automatic backup as a save would (#6355).
+   */
+  finishedSaveOnOpen = false;
   /** What opening the project has to tell beside its recovery notes, the project on disk being as the app holds it (#3836). */
   openNotes: string[] = [];
   /** Copies of the versions the author chose against when settling conflicts, newest first (see SavedCopy). */
@@ -1195,7 +1200,7 @@ export class ProjectSession extends EventEmitter {
     // A change the project CLI (#4576) left part way is the CLI's to put back: opened, its files would read as an edit.
     if (await cliChangeCutShort(dir)) throw new ProjectFormatError(CLI_CHANGE_CUT_SHORT);
     // Both recoveries run before the documents are first read: a file a crash left broken may be one they restore.
-    await s.recoverJournal();
+    if ((await s.recoverJournal()) === 'finished') s.finishedSaveOnOpen = true;
     await s.recoverInterruptedRun();
     recovering();
     // The update the author asked for, recorded before anything reads the lock: a lock changed since it was shown is

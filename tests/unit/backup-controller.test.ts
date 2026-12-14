@@ -62,6 +62,8 @@ const { createStarterState } = await import('@catalogue/starters');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { readProject } = await import('../../src/main/project/documents');
 const { backupSummary } = await import('@shared/backup');
+const { SCHEMA_VERSION } = await import('@shared/types');
+const { sha, toJson } = await import('../../src/main/project/fsutil');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -113,6 +115,12 @@ function controller() {
   c.send = () => undefined;
   controllers.push(c);
   return c;
+}
+
+/** The one project's backup record, as kept on this computer for the next app run. */
+function record(): { pending: boolean; lastAt: number | null } {
+  const projects = JSON.parse(readFileSync(join(env.userData, 'project-backups.json'), 'utf8')).projects;
+  return Object.values(projects)[0] as { pending: boolean; lastAt: number | null };
 }
 
 /** Until the snapshot's backup status is known: it says it is being checked from the opening's first snapshot. */
@@ -173,6 +181,51 @@ describe('automatic backups of the open project', () => {
     // Nothing of it went into the project: where backups go is this computer's own record.
     expect(readFileSync(join(env.userData, 'project-backups.json'), 'utf8')).toContain(folder);
     expect(JSON.stringify(readdirSync(join(project, '.siteorigin')))).not.toMatch(/backup/);
+  });
+
+  it('owe a backup for a save finished as the project opened, and none for one opened unchanged (#6355)', async () => {
+    const project = await makeProject();
+    const first = controller();
+    expect((await first.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(first);
+    env.chosen = temp('backups');
+    expect(await first.chooseBackupFolder(first.openingKey!)).toEqual({ ok: true });
+    expect(await first.backUpNow(first.openingKey!)).toEqual({ ok: true });
+    await first.close();
+    controllers.splice(controllers.indexOf(first), 1);
+    expect(record().pending).toBe(false);
+
+    // Opened again unchanged: nothing owed.
+    const unchanged = controller();
+    expect((await unchanged.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(unchanged);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(record().pending).toBe(false);
+    await unchanged.close();
+    controllers.splice(controllers.indexOf(unchanged), 1);
+
+    // A save the app stopped during, before its file was replaced: only its journal and the version it was writing.
+    const sitePath = join(project, 'siteorigin/site.json');
+    const before = readFileSync(sitePath, 'utf8');
+    const after = toJson({ ...JSON.parse(before), name: 'Recovered Storefront' });
+    mkdirSync(join(project, '.siteorigin/history/blobs'), { recursive: true });
+    writeFileSync(join(project, '.siteorigin/history/blobs', `${sha(after)}.json`), after);
+    writeFileSync(
+      join(project, '.siteorigin/journal.json'),
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        writes: [{ path: 'siteorigin/site.json', blob: sha(after), before: sha(before) }],
+        deletes: []
+      })
+    );
+
+    // Opened again: the save is finished, and owes a backup as any save does.
+    const recovered = controller();
+    expect((await recovered.trustAndOpen(project)).ok).toBe(true);
+    expect(JSON.parse(readFileSync(sitePath, 'utf8')).name).toBe('Recovered Storefront');
+    await backupKnown(recovered);
+    for (let i = 0; i < 200 && !record().pending; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(record().pending).toBe(true);
   });
 
   it('say a failure when the folder is gone, and editing goes on', async () => {

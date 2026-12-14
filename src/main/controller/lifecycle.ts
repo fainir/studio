@@ -2957,6 +2957,8 @@ export class ProjectLifecycle {
     this.workspaceKey = opening;
     // Its backups (#5514): what it has off this computer is looked at, and the next automatic backup planned.
     void this.peers.backups.attach(session, opening).catch(() => undefined);
+    // A save the opening finished for a crash was never told of as saves are: owed a backup all the same (#6355).
+    if (session.finishedSaveOnOpen) this.peers.backups.changed(session);
     // Another opening: the editor is sent it whole, never as a change from the project before.
     this.peers.snapshots.forgetEditorCopy();
     // Project health's advice of the whole site is worked out once its preview's server is forked (#4397), unless no
