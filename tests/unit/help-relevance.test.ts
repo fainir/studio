@@ -182,10 +182,10 @@ describe('the questions and sample articles', () => {
   it('are reported when worded as an article is, names typed exactly aside', () => {
     const ask = (id: string, text: string, over: Partial<Question> = {}) => question({ id, ask: text, anyOf: [FILES], ...over });
     const questions = [
-      ask('alias', 'wxr export'),
-      ask('prose', 'Nothing on the WordPress site changes'),
+      ask('alias', 'Blog entries'),
+      ask('prose', "the blog's list page shows the newest first"),
       ask('own-words', 'bring my old blog'),
-      ask('exact', 'WXR export', { split: 'exact' }),
+      ask('exact', 'Blog entries', { split: 'exact' }),
       question({ id: 'empty', ask: '', empty: 'no words' })
     ];
     expect(copiedQuestions({ ...set, questions }).map((q) => q.id)).toEqual(['alias', 'prose']);
@@ -294,15 +294,21 @@ describe('npm run help:relevance', () => {
     const kept = readFileSync(file, 'utf8');
     const broken = { keyword: () => () => [] };
     expect(await run([], file, broken)).toMatchObject({ code: 1, text: expect.stringContaining('Failures\n  [held-out] wxr-what') });
+    expect((await run(['--check'], file, broken)).code).toBe(1);
     expect((await run(['--record'], file, broken)).code).toBe(1);
     expect(readFileSync(file, 'utf8')).toBe(kept);
   });
 
   it('shows only the tuning questions when asked, so adjusting a ranking does not read the held-out ones', async () => {
-    const { code, text } = await run(['--tuning'], join(dir, 'none.json'));
+    const file = join(dir, 'tuning.json');
+    await run(['--record'], file);
+    const asked: string[] = [];
+    const spy = { keyword: () => (text: string) => (asked.push(text), []) };
+    const { code, text } = await run(['--tuning'], file, spy);
     expect(code).toBe(0);
     expect(text).toContain('tuning questions');
     expect(text).not.toContain('held-out');
+    expect(asked).toEqual(set.questions.filter((q) => q.split === 'tuning').map((q) => q.ask));
   });
 
   it('refuses a ranking it does not have, and recording anything but a plain keyword run', async () => {

@@ -56,11 +56,12 @@ export async function runHelpRelevance(argv: string[], options: HelpRelevanceOpt
     return 2;
   }
 
-  const set = loadRelevanceSet();
+  const all = loadRelevanceSet();
+  // Only the tuning questions are asked, not just shown, so nothing a ranking logs or caches comes from the others.
+  const set = values.tuning ? { ...all, questions: all.questions.filter((q) => q.split === 'tuning') } : all;
   const results = await measure(set, await rankings[name](set.bundle));
-  const shown = values.tuning ? results.filter((r) => r.question.split === 'tuning') : results;
-  log(describeResults(name, set, shown));
-  const failed = shown.some((r) => r.failure);
+  log(describeResults(name, set, results));
+  const failed = results.some((r) => r.failure);
 
   if (values.record) {
     if (failed) {
@@ -80,7 +81,7 @@ export async function runHelpRelevance(argv: string[], options: HelpRelevanceOpt
     if (changed.length)
       log(`\nNot compared: the ${changed.join(' and ')} changed since the baseline was recorded. Record it again with --record.`);
     else {
-      const differences = compareToBaseline(baseline, set, shown);
+      const differences = compareToBaseline(baseline, set, results);
       same = isDeepStrictEqual(toBaseline('keyword', set, results), baseline);
       if (differences.length) log(`\nChanged from the keyword baseline\n${differences.map((d) => `  ${d}`).join('\n')}`);
       else if (values.check && !same) log('\nThe baseline file is incomplete or was edited. Record it again with --record.');
