@@ -14,7 +14,6 @@ import { newFieldSchema } from '@shared/content';
 import { isCalendarDate, isCalendarDateTime } from '@shared/dates';
 import { isLookupKey, validateOperation, type EditOperation } from '@shared/ops';
 import {
-  conditionRef,
   isCollectionLoop,
   type Collection,
   type CollectionFieldSchema,
@@ -448,47 +447,48 @@ export function fieldConversion(
     values[e.id] = next;
     example ??= { from: shown(v), to: shown(next) };
   }
-  // What else on the site picks or hides the collection's entries by the field: a list that filters them by it, wherever
-  // the engine finds lists (loops, connected lists and the choices of a form's questions), or an element shown or hidden
-  // by an entry's value. Its values of the new kind may pick or show others, so the author changes those first. A list
-  // sorted by it is sorted as the new kind is, which the review names.
-  const field = `field.${name}`;
-  const picks: string[] = [];
-  const sorts: string[] = [];
-  const hides: string[] = [];
-  const visit = (owner: OwnerRef, where: () => string, raw: unknown) => {
+  // Anything on the site that reads the field from the collection's entries: its layout and archive layout, a loop of
+  // them, or a list or a question's choices filled from them, whether it shows the field, passes it on, compares it,
+  // sorts by it or is shown by it. What it shows, or what it picks, may change with the kind, as the engine says of the
+  // layout, so the author takes it out there first (#6144).
+  const named = new RegExp(`"field\\.${name}[".]`);
+  /** Whether `raw` is a query of the collection's entries. */
+  const ofIt = (owner: OwnerRef, raw: unknown) => {
     const q = normalizeCollectionQuery(raw);
-    if (!q || queryCollectionOf(state, owner, q)?.settings.id !== id) return;
-    if (q.where?.some((c) => c.field === field)) picks.push(where());
-    if (q.sort?.some((x) => x.field === field)) sorts.push(where());
+    return !!q && queryCollectionOf(state, owner, q)?.settings.id === id;
   };
+  let reader: string | undefined;
   if (!blocked)
     for (const { owner, tree, label: page } of allTrees(state)) {
       // A theme's designs are fixed theme data.
       if (owner.kind === 'component' && state.components[owner.id]?.owner === 'theme') continue;
+      const layout = (owner.kind === 'template' || owner.kind === 'archive') && owner.id === id;
       let loops: ReadonlyMap<string, RepeatNode> | undefined;
       for (const n of Object.values(tree?.nodes ?? {})) {
-        if (!n || typeof n !== 'object') continue;
-        const where = () => `“${displayName(state, n)}” in ${page}`;
-        if (n.kind === 'instance')
-          for (const raw of [...Object.values(n.listSources ?? {}), ...Object.values(n.choiceSources ?? {})])
-            visit(owner, where, (raw as { query?: unknown } | undefined)?.query);
-        if (n.kind === 'repeat' && isCollectionLoop(n)) visit(owner, where, (n.list as { $query?: unknown }).$query);
-        // Each row of a loop of the collection reads its entry by `$item`, and its layout by `$entry`.
-        const reads = [n.when, n.unless].some((c) => {
-          const ref = conditionRef(c) as { $item?: unknown; $entry?: unknown } | undefined;
-          if (ref?.$entry === field) return owner.kind === 'template' && owner.id === id;
-          if (ref?.$item !== field) return false;
-          const loop = (loops ??= loopMembers(tree)).get(n.id);
-          return !!loop && loopCollection(state, owner, loop)?.settings.id === id;
-        });
-        if (reads) hides.push(where());
+        if (!n || typeof n !== 'object' || !named.test(JSON.stringify(n))) continue;
+        const loop = (loops ??= loopMembers(tree)).get(n.id);
+        const itsOwn =
+          layout ||
+          (!!loop && loopCollection(state, owner, loop)?.settings.id === id) ||
+          (n.kind === 'repeat' && isCollectionLoop(n) && loopCollection(state, owner, n)?.settings.id === id) ||
+          (n.kind === 'instance' &&
+            [...Object.values(n.listSources ?? {}), ...Object.values(n.choiceSources ?? {})].some((raw) =>
+              ofIt(owner, (raw as { query?: unknown } | undefined)?.query)
+            ));
+        if (!itsOwn) continue;
+        let shown = n.id;
+        try {
+          shown = displayName(state, n);
+        } catch {
+          // A node damaged by hand is named by its ID.
+        }
+        reader = `“${shown}” in ${page}`;
+        break;
       }
+      if (reader) break;
     }
-  if (!blocked && picks.length)
-    blocked = `${picks[0]} picks entries of ${settings.name} by their ${label}, which may pick others once it is ${KIND_NAMES[kind]}: change the list first.`;
-  else if (!blocked && hides.length)
-    blocked = `${hides[0]} is shown or hidden by each entry’s ${label}, which may change once it is ${KIND_NAMES[kind]}: change its condition first.`;
+  if (!blocked && reader)
+    blocked = `${reader} reads ${label}, and may show or pick something else once it is ${KIND_NAMES[kind]}: take it out there before changing its kind.`;
   // What else of the collection reads the field by its name: each follows its new kind, or is undone by it.
   const reads = (v: unknown) => {
     const json = JSON.stringify(v ?? null);
@@ -526,11 +526,7 @@ export function fieldConversion(
       if (undone.length) blocked = `${settings.name} reads ${label} for ${undone.join(' and ')}, which changing its kind would undo.`;
       else if (was.required && !(after.fields?.[name] as { required?: boolean } | undefined)?.required)
         blocked = `${label} is required, which it can’t be as ${KIND_NAMES[kind]}.`;
-      else
-        uses.push(
-          ...FIELD_USES.filter(([k]) => reads(settings[k])).map(([, what]) => what),
-          ...sorts.map((where) => `the order of ${where}`)
-        );
+      else uses.push(...FIELD_USES.filter(([k]) => reads(settings[k])).map(([, what]) => what));
     } catch (e) {
       blocked = (e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, '');
     }

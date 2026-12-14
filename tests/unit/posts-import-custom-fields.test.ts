@@ -779,25 +779,10 @@ describe('one meta key imported again with more or less of what ACF says of it (
           day: ''
         });
     }
-    // A link that is its address alone becomes that address as text, and a list sorted by it is named.
-    const plain = structuredClone(
-      applyOperations(links, [
-        { type: 'entry.update', collectionId: 'posts', entryId: 'hall', values: { site: { type: 'url', target: 'https://hall.example/' } } }
-      ] as EditOperation[]).state
-    );
-    const home = plain.pages[plain.site.homePageId];
-    const node = Object.values(home.nodes).find((n) => n.kind === 'instance')!;
-    Object.assign(node, {
-      listSources: {
-        items: {
-          query: {
-            collectionId: 'posts',
-            sort: [{ field: 'field.site' }]
-          },
-          fields: {}
-        }
-      }
-    });
+    // A link that is its address alone becomes that address as text.
+    const plain = applyOperations(links, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'hall', values: { site: { type: 'url', target: 'https://hall.example/' } } }
+    ] as EditOperation[]).state;
     const p = planPostImport(plain, await read(acfText('site', 'field_5f1site', 'text', 'https://gallery.example/')), '2026-12-14', {
       customFields: ['site'],
       convertFields: { site: [{ own: 'link', kind: 'string' }] }
@@ -806,88 +791,82 @@ describe('one meta key imported again with more or less of what ACF says of it (
       chosen: true,
       values: 1,
       example: { from: 'https://hall.example/', to: 'https://hall.example/' },
-      unset: 0,
-      uses: [`the order of “${displayName(plain, node)}” in ${home.title}`]
+      unset: 0
     });
     expect(applyOperations(plain, planOperations(p, new Map())).state.collections.posts.entries.hall.values.site).toBe(
       'https://hall.example/'
     );
   });
 
-  it('can’t change a field a list on the site picks entries by, or any field in content mode', async () => {
+  it('can’t change a field anything on the site reads from the entries, or any field in content mode', async () => {
     let { state } = await importInto(createStarterState('business', 'Studio', false), propertiesOnly('20270115', '1', '1'));
-    // An entry with none of the values, which shows each field's default: a number's 0, a date's blank.
     state = applyOperations(state, [
-      { type: 'entry.create', collectionId: 'posts', entryId: 'loft', title: 'Loft', slug: 'loft', values: {} }
+      { type: 'collection.create', collectionId: 'events', fields: { onShow: { type: 'number', label: 'On show' } } }
     ] as EditOperation[]).state;
-    // A list on Home picks the pet-friendly ones by the number 1, those with a move-in day, and those open this weekend.
+    const plan = async (s: ProjectState) =>
+      postImportPreview(
+        'r',
+        planPostImport(s, await read(allContent('20270331', '0', '0')), '2026-12-14', { customFields: KEYS, convertFields: TO_ACF })
+      ).customFields!;
+    const says = (where: string, label: string, kind: string) =>
+      `${where} reads ${label}, and may show or pick something else once it is ${kind}: take it out there before changing its kind.`;
+    // A list on Home picks the posts by the number 1, by having a move-in day, and sorts them by being on show.
     const listed = structuredClone(state);
     const home = listed.pages[listed.site.homePageId];
     const node = Object.values(home.nodes).find((n) => n.kind === 'instance')!;
-    Object.assign(node, {
-      listSources: {
-        items: {
-          query: {
-            collectionId: 'posts',
-            where: [
-              { field: 'field.petsAllowed', op: 'eq', value: 1 },
-              { field: 'field.moveIn', op: 'exists', value: true },
-              { field: 'field.onShow', op: 'exists', value: true }
-            ]
-          },
-          fields: {}
-        }
-      }
+    const list = (query: object, fields = {}) => Object.assign(node, { listSources: { items: { query, fields } } });
+    list({
+      collectionId: 'posts',
+      where: [
+        { field: 'field.petsAllowed', op: 'eq', value: 1 },
+        { field: 'field.moveIn', op: 'exists', value: true }
+      ],
+      sort: [{ field: 'field.onShow', direction: 'desc' }]
     });
-    const plan = planPostImport(listed, await read(allContent('20270331', '0', '0')), '2026-12-14', {
-      customFields: KEYS,
-      convertFields: TO_ACF
-    });
-    const [moveIn, pets, show] = postImportPreview('r', plan).customFields!;
-    const posts = listed.collections.posts.settings.name;
-    const list = `“${displayName(listed, node)}” in ${home.title}`;
-    // Whatever it compares, by value or by having one, the list may pick others: the author changes it first.
+    const where = `“${displayName(listed, node)}” in ${home.title}`;
+    // Whatever it compares, or sorts by, the list may pick others: the author takes the field out of it first.
     for (const [f, label, kind] of [
-      [moveIn, 'Move in', 'a date'],
-      [pets, 'Pets allowed', 'yes or no'],
-      [show, 'On show', 'yes or no']
+      ['moveIn', 'Move in', 'a date'],
+      ['petsAllowed', 'Pets allowed', 'yes or no'],
+      ['onShow', 'On show', 'yes or no']
     ] as const)
-      expect(f.conflict!.conversion).toMatchObject({
+      expect((await plan(listed)).find((x) => x.name === f)!.conflict!.conversion).toMatchObject({
         chosen: false,
-        blocked: `${list} picks entries of ${posts} by their ${label}, which may pick others once it is ${kind}: change the list first.`
+        blocked: says(where, label, kind)
       });
-    // A list of another collection, or one that only sorts by it, doesn't stand in the way.
-    Object.assign(node, {
-      listSources: { items: { query: { collectionId: 'posts', sort: [{ field: 'field.onShow', direction: 'desc' }] }, fields: {} } }
+    // So it is for a list that passes the field on to what it fills.
+    list({ collectionId: 'posts' }, { label: 'field.onShow' });
+    expect((await plan(listed))[2].conflict!.conversion).toMatchObject({ chosen: false, blocked: says(where, 'On show', 'yes or no') });
+    // Another collection's field of the same name is that collection's.
+    list({ collectionId: 'events' }, { label: 'field.onShow' });
+    expect((await plan(listed))[2].conflict!.conversion).toMatchObject({ chosen: true });
+    // A loop of the posts on Home shows each one's On show, and the layout shows a badge only for those on show.
+    const looped = structuredClone(state);
+    const page = looped.pages[looped.site.homePageId];
+    Object.assign(page.nodes, {
+      loop6144: { id: 'loop6144', kind: 'repeat', list: { $query: { collectionId: 'posts' } }, children: ['card6144'] },
+      card6144: { id: 'card6144', kind: 'text', tag: 'p', text: { $item: 'field.onShow' } }
     });
-    const sorted = planPostImport(listed, await read(allContent('20270331', '0', '0')), '2026-12-14', {
-      customFields: KEYS,
-      convertFields: TO_ACF
+    page.rootIds = [...page.rootIds, 'loop6144'];
+    expect((await plan(looped))[2].conflict!.conversion).toMatchObject({
+      chosen: false,
+      blocked: says(`“${displayName(looped, page.nodes.card6144)}” in ${page.title}`, 'On show', 'yes or no')
     });
-    expect(postImportPreview('r', sorted).customFields![2].conflict!.conversion).toMatchObject({
-      chosen: true,
-      uses: [`the order of ${list}`]
-    });
-    // An element of the posts' layout shown only for those open this weekend may show otherwise: its condition first.
     const shown = structuredClone(state);
     const layout = shown.collections.posts.settings.template!;
-    const badge = Object.values(layout.nodes).find((n) => n.kind === 'text')!;
+    const badge = Object.values(layout.nodes).find((n) => n.kind === 'text' && !JSON.stringify(n).includes('field.'))!;
     Object.assign(badge, { when: { $entry: 'field.onShow' } });
-    const hidden = planPostImport(shown, await read(allContent('20270331', '0', '0')), '2026-12-14', {
-      customFields: KEYS,
-      convertFields: TO_ACF
-    });
-    expect(postImportPreview('r', hidden).customFields![2].conflict!.conversion).toMatchObject({
+    const layoutName = templateTrees(shown).find((t) => t.owner.id === 'posts')!.label;
+    expect((await plan(shown))[2].conflict!.conversion).toMatchObject({
       chosen: false,
-      blocked: `“${displayName(shown, badge)}” in ${templateTrees(shown).find((t) => t.owner.id === 'posts')!.label} is shown or hidden by each entry’s On show, which may change once it is yes or no: change its condition first.`
+      blocked: says(`“${displayName(shown, badge)}” in ${layoutName}`, 'On show', 'yes or no')
     });
+    // A node damaged by hand is named by its ID, and the review still reads.
+    Object.assign(badge, { tag: null });
+    expect((await plan(shown))[2].conflict!.conversion?.blocked).toContain(' reads On show,');
     // Content mode keeps the collection's fields as they are: nothing can change, as the session would refuse it.
     const locked = { ...state, manifest: { ...state.manifest, editingMode: 'content' as const } };
-    const kept = planPostImport(locked, await read(allContent('20270331', '0', '0')), '2026-12-14', {
-      customFields: KEYS,
-      convertFields: TO_ACF
-    });
-    for (const f of postImportPreview('r', kept).customFields!)
+    for (const f of await plan(locked))
       expect(f.conflict!.conversion).toMatchObject({ chosen: false, blocked: expect.stringContaining(CONTENT_MODE_UNLOCK) });
   });
 
@@ -901,7 +880,7 @@ describe('one meta key imported again with more or less of what ACF says of it (
     expect(planOperations(selectPlan(plan, 'update'), new Map()).some((op) => op.type === 'collection.update')).toBe(false);
   });
 
-  it('can’t change a field the collection’s layout shows, and says so as the engine does', async () => {
+  it('can’t change a field the collection’s layout shows', async () => {
     let { state } = await importInto(createStarterState('business', 'Studio', false), propertiesOnly('20270115', '1', '1'));
     const layout = state.collections.posts.settings.template!;
     const text = Object.values(layout.nodes).find(
@@ -923,7 +902,7 @@ describe('one meta key imported again with more or less of what ACF says of it (
     expect(plan.problems).toEqual([]);
     expect(postImportPreview('r', plan).customFields![0].conflict!.conversion).toMatchObject({
       chosen: false,
-      blocked: expect.stringMatching(/^The .+ layout shows Move in\. Unbind it in the layout before changing its kind\.$/)
+      blocked: `“${displayName(state, text)}” in ${templateTrees(state).find((t) => t.owner.id === 'posts')!.label} reads Move in, and may show or pick something else once it is a date: take it out there before changing its kind.`
     });
     // Kept, what the layout shows is the export's value.
     const after = applyOperations(state, planOperations(selectPlan(plan, 'update'), new Map())).state;
