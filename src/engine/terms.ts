@@ -36,7 +36,7 @@ import { allTrees, displayName, fail } from './tree';
 import { normalizeScalar } from './values';
 import { defFile } from '@shared/component-paths';
 import { queryTermSlots } from './collection-sources';
-import { MAX_TAXONOMIES, MAX_TERMS, getCollection } from './collections';
+import { MAX_TAXONOMIES, MAX_TERMS, getCollection, keepTermArchiveAddresses } from './collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { settleTermLinks } from './page-links';
 
@@ -526,6 +526,8 @@ export function termRename(state: ProjectState, op: Op<'collection.renameTerm'>)
       `${where} ${choosing(words)}, which renaming “${term.label}” would change, and it can't be rewritten here. Change that choice before renaming it.`
     )
   );
+  // Its archive's old addresses lead to its new one (#5734).
+  if (termId !== op.termId) keepTermArchiveAddresses(state, c.settings.id, op.taxonomyId, op.termId, termId);
   return { ...result, feeds: feeds + followed.size };
 }
 

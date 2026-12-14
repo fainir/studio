@@ -375,7 +375,7 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     // A term's archive the collection will have once a post filed under it is published (a draft's, from an import).
     // Or an author's archive, once a post crediting the author is (an import's WordPress author's old address).
     return r.archiveOf !== undefined &&
-      ((awaited ??= termArchiveAwaiter(state))(r.archiveOf, at) || (awaitedAuthor ??= authorArchiveAwaiter(state))(r.archiveOf, at))
+      ((awaited ??= termArchiveAwaiter(state))(r.archiveOf, at, r.from) || (awaitedAuthor ??= authorArchiveAwaiter(state))(r.archiveOf, at))
       ? { ok: false, kind: 'pending', to }
       : { ok: false, kind: 'missing', to };
   };
