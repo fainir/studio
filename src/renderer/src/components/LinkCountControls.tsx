@@ -44,7 +44,7 @@ export function LinkCountControls({
     : '';
   // Its script records every click that leaves the site by itself, so only a file of the site's own is recorded by name.
   const ahrefs = services.includes(integration('ahrefs').name)
-    ? ' Ahrefs Web Analytics records links to other sites itself, by their address rather than this name.'
+    ? ' Ahrefs Web Analytics records links to other sites itself, by address. It lists a file once the event’s name is added under Tracked events there.'
     : '';
   const hint = !value
     ? undefined
