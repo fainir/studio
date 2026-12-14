@@ -22,7 +22,7 @@ describe('Settings → Themes headings and cards', () => {
     expect(tsx).not.toContain('Available themes');
     expect(tsx).toMatch(/id="my-themes-browse-label"[^>]*>\s*Find more themes\s*</);
     // The note under the card is the house aside every section's notes use (#5911).
-    expect(tsx).toMatch(/<div className="settings-aside">\s*<Info aria-hidden="true" \/>\s*<span>Use any installed theme/);
+    expect(tsx).toMatch(/<div className="settings-aside">\s*<Info aria-hidden="true" \/>\s*<span>\s*Use any installed theme/);
     // No search or tag filters are left, nor their hidden rows.
     expect(css).not.toContain('.my-themes-tag');
     expect(css).not.toContain('li[hidden]');
