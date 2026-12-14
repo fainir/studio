@@ -214,7 +214,7 @@ const opaqueCss = (css: unknown) =>
   typeof css === 'string' && /(?:^|[;{\s])(?:display|(?:content-)?visibility)\s*:/i.test(css);
 
 /** Whether styles hide an element at some size, or could: any visibility setting, or custom CSS that hides it. */
-const mayHide = (styles: unknown) =>
+export const mayHide = (styles: unknown) =>
   !!styles &&
   typeof styles === 'object' &&
   Object.values(styles).some((st) => {

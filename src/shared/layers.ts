@@ -432,6 +432,33 @@ function visibilityOf(layers: Layer[]): OwnVisibility {
   return out;
 }
 
+/**
+ * The sizes one rendered element hides itself at, and the styles that say so, weakest first. `within` is the placement
+ * whose design holds it, and the styles the current item of a list has of its own there. A placement's element is its
+ * design's root, which a design around it styles too: its own styles and options for the placement are as strong as
+ * those of the placed design, so the placement's overrides win over them, and a change to it as a part wins over all.
+ */
+export function renderedVisibility(
+  state: ProjectState,
+  n: GraphNode,
+  within?: { def: ComponentDefinition; inst: InstanceNode; item?: ResponsiveStyles }
+): { hiddenAt: Size[]; styles: ResponsiveStyles[] } {
+  const placement = n.kind === 'instance';
+  const layers = within && !placement ? [] : visibilityStyles(state, n);
+  if (within) {
+    const around = placedStyles(within.def, within.inst, n.id);
+    // Each component's rules are one block, in the order of their IDs: as strong, the later block's win at every size.
+    const later = placement && within.def.id.localeCompare(n.definitionId) > 0 ? 0.5 : -0.5;
+    layers.push(...(placement ? around.map((l) => ({ ...l, tier: l.tier === 2 ? 3 : l.tier + later })) : around));
+    if (within.item) layers.push({ styles: within.item, tier: 9, weaker: present(around.map((l) => l.styles)) });
+  }
+  return { hiddenAt: visibilityOf(layers).hiddenAt, styles: present(layers.map((l) => l.styles)) };
+}
+
+/** The sizes hidden by the rules a placement writes for one part of a code component, each stronger than the one before. */
+export const partHiddenAt = (layers: ResponsiveStyles[]): Size[] =>
+  visibilityOf(layers.map((styles, i) => ({ styles, tier: i, weaker: layers.slice(0, i) }))).hiddenAt;
+
 /** A layer's own visibility at each size (a part of a placed component with `partId`). */
 export function ownVisibility(state: ProjectState, n: GraphNode, partId?: string): OwnVisibility {
   return visibilityOf(visibilityStyles(state, n, partId));

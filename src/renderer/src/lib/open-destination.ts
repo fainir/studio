@@ -444,7 +444,7 @@ const sameSelection = (a: ElementRef | null, b: ElementRef) =>
 /** A basic element's own content fields, by the label its Inspector gives each. */
 const NODE_FIELDS: Record<string, Partial<Record<GraphNode['kind'], string>>> = {
   image: { image: 'Image' },
-  link: { link: 'Link' },
+  link: { link: 'Link', text: 'Link' },
   text: { text: 'Text' }
 };
 

@@ -248,6 +248,7 @@ import {
   uncleanableMessage,
   uniqueChild,
   unlinkedButtonWarnings,
+  hiddenSectionLinkWarnings,
   unlinkedMenuLinkWarnings,
   emptySectionWarnings,
   blankPageWarnings,
@@ -1309,6 +1310,7 @@ export class ExportCoordinator {
         ...(on('PAGE_EMPTY') ? blankPageWarnings(live) : []),
         ...(on('BUTTON_UNLINKED') ? unlinkedButtonWarnings(live) : []),
         ...(on('MENU_LINK_UNLINKED') ? unlinkedMenuLinkWarnings(live) : []),
+        ...(on('LINK_SECTION_HIDDEN') ? hiddenSectionLinkWarnings(live) : []),
         ...(on('SECTION_EMPTY') ? emptySectionWarnings(live) : []),
         ...(on('FORM_NAME_DUPLICATE') ? formNameWarnings(live) : []),
         ...runtimeFontWarnings(live)
@@ -3002,6 +3004,7 @@ export class ExportCoordinator {
       ...(holding || !on('PAGE_EMPTY') ? [] : blankPageWarnings(live)),
       ...(on('BUTTON_UNLINKED') ? unlinkedButtonWarnings(live) : []),
       ...(on('MENU_LINK_UNLINKED') ? unlinkedMenuLinkWarnings(live) : []),
+      ...(on('LINK_SECTION_HIDDEN') ? hiddenSectionLinkWarnings(live) : []),
       ...(on('SECTION_EMPTY') ? emptySectionWarnings(live) : [])
     );
     if (on('FORM_NAME_DUPLICATE')) notes.push(...formNameNotes(live));

@@ -33,6 +33,7 @@ const ENTRY = [
   // The project as main sends it again, without what was kept; `extra` sets its revision and History when a test needs them.
   'window.__send = (diagnostics, extra) => flushSync(() => useStore.setState({ snapshot: { ...snapshot(diagnostics), ...extra } }));',
   'window.__kept = () => useStore.getState().keptSampleContent;',
+  'window.__selected = () => useStore.getState().selection;',
   'window.__where = () => [useStore.getState().modal, useStore.getState().leftTab];'
 ].join('\n');
 
@@ -480,6 +481,29 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await open(false, { section: 'warnings', diagnostics: [...found, blank, problem] });
     expect(await warnings().count()).toBe(1);
     await expect.poll(focused).toBe('summary');
+  });
+
+  it('leads from a link to a hidden section to the link’s field and to the section (#6028)', async () => {
+    const home = state.pages[state.site.homePageId];
+    const [link, section] = ['hero.split', 'features.grid'].map(
+      (id) => Object.values(home.nodes).find((n) => n.kind === 'instance' && state.components[n.definitionId]?.componentId === id)!.id
+    );
+    const owner = { kind: 'page', id: home.id };
+    const hidden = {
+      severity: 'warning',
+      code: 'LINK_SECTION_HIDDEN',
+      message:
+        'Home: the “Plan your visit” link goes to “Visit and opening hours” (#visit), but that section is hidden on desktop and the link is not, so visitors who follow it there don’t reach the section. Show the section there, hide the link there too, or choose another section for the link.',
+      owner,
+      nodeId: link,
+      at: { prop: 'primaryLink' },
+      related: { owner, nodeId: section }
+    };
+    await open(false, { diagnostics: [...found, hidden] });
+    // The row's last button is its menu, an icon alone.
+    expect((await warnings().getByRole('button').allTextContents()).filter(Boolean)).toEqual(['Go to field', 'Show section']);
+    await warnings().getByRole('button', { name: 'Show section' }).click();
+    await expect.poll(() => page.evaluate('window.__selected()')).toEqual({ owner, instancePath: [], nodeId: section });
   });
 
   it('offers no keeping in a project open read-only', async () => {

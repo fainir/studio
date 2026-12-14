@@ -55,7 +55,7 @@ import { damagedReply } from '../../lib/damaged-project';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { aiHandoffOffered, guestReachesOwner, viewRole } from '../../lib/remote-session';
 import { openAsset, openOutline } from '../../lib/actions';
-import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../../lib/destinations';
+import { destinationForDiagnostic, destinationLabel, diagnosticTarget, relatedTarget } from '../../lib/destinations';
 import { diagnosticAltField } from '../../lib/alt-targets';
 import { AltRowWriter, type RowAltWriter } from '../../components/AltRowWriter';
 import { Thumb } from '../../components/AssetPicture';
@@ -1112,6 +1112,8 @@ export function HealthModal() {
         : reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st);
     const target = asset || outlinePage || line || dest ? null : reachableTarget(diagnosticTarget(st, d), role, st);
     const lead = rest === undefined ? assetLead(st, d) : null;
+    // A link to a section hidden where the link shows: the section too, as either one can be changed (#6028).
+    const related = reachableTarget(relatedTarget(st, d), role, st);
     const open = sample ? (
       <SampleActions kind={sample} state={st} readOnly={readOnly} onKept={keptContact} />
     ) : asset ? (
@@ -1195,9 +1197,14 @@ export function HealthModal() {
           ) : undefined
         }
         actions={
-          fix || ai?.action ? (
+          fix || ai?.action || related ? (
             <>
               {open}
+              {related && (
+                <button className="btn btn-sm" onClick={() => showElement(related, d.related?.entryId)}>
+                  Show section
+                </button>
+              )}
               {fix}
               {ai?.action}
             </>

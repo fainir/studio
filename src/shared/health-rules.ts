@@ -50,6 +50,7 @@ export const HEALTH_RULES: Readonly<Record<string, string>> = {
   ARTICLE_BLOCK: 'Post content that can’t be shown',
   ALT_MISSING: 'Images with no description',
   BUTTON_UNLINKED: 'Buttons with no link',
+  LINK_SECTION_HIDDEN: 'Links to sections hidden at some screen sizes',
   MENU_LINK_UNLINKED: 'Menu links with nowhere to go',
   SECTION_EMPTY: 'Empty sections',
   PAGE_EMPTY: 'Empty pages',

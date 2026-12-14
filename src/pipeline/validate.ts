@@ -136,7 +136,8 @@ import {
   emptySectionMessage,
   emptySections,
   layoutPinProblems,
-  missingSectionLinks,
+  sectionLinkIssues,
+  type SectionLinkIssue,
   netlifyFormClashes,
   layoutOutline,
   pageHeadings,
@@ -1892,9 +1893,86 @@ function assetSizeDiagnostics(state: ProjectState): Diagnostic[] {
   return out;
 }
 
+/** Where a link to a section is, and what to call it: “Header” and “the “Visit” link”. */
+function sectionLinkPlace(state: ProjectState, i: Pick<SectionLinkIssue, 'owner' | 'label' | 'inText'>): { where: string; what: string } {
+  const entry = i.owner.kind === 'entry' ? findEntry(state, i.owner.id) : undefined;
+  const where =
+    i.owner.kind === 'shell'
+      ? i.owner.id === 'header'
+        ? 'Header'
+        : 'Footer'
+      : i.owner.kind === 'template'
+        ? `${state.collections[i.owner.id]?.settings.name ?? 'Collection'} layout`
+        : entry
+          ? `${entry.entry.title} (${entry.collection.settings.name})`
+          : (state.pages[i.owner.id]?.title ?? 'A page');
+  const what = i.label ? `the “${i.label}” link${i.inText ? ' in the text' : ''}` : `a link${i.inText ? ' in the text' : ''}`;
+  return { where, what };
+}
+
 /**
- * The advice only Project health shows, never a reason to refuse a save: links to sections that do not exist, then the
- * pages' heading outlines, form names, fonts code may choose at run time, the theme's colour pairs in each palette, what
+ * Which link to a section it is, where one placement shows several with the same text (one per card, say), and where it
+ * goes: a link in text by its text, since another link added before it renumbers it. The pages missing (or hiding) the
+ * section are left out, so fixing one of them never makes the link look newly broken.
+ */
+const sectionLinkSite = (i: Pick<SectionLinkIssue, 'nodeId' | 'inText' | 'key' | 'label' | 'pageId' | 'fragment'>): string =>
+  JSON.stringify([i.nodeId ?? null, ...(i.inText ? [i.key.replace(/:\d+$/, ''), i.label] : [i.key]), i.pageId ?? null, i.fragment]);
+
+/** The pages, entries and archive pages a link shows on, in words: several entries are counted, as a blog can have hundreds. */
+function placesNamed(state: ProjectState, at: Pick<SectionLinkIssue, 'pages' | 'entries' | 'archives'>): string[] {
+  const entries = at.entries ?? [];
+  const archives = at.archives ?? [];
+  return [
+    ...(at.pages ?? []).map((id) => state.pages[id].title),
+    ...(entries.length === 1
+      ? [`the entry “${findEntry(state, entries[0])?.entry.title ?? entries[0]}”`]
+      : entries.length
+        ? [`${entries.length} collection entries`]
+        : []),
+    ...(archives.length === 1
+      ? [`the collection index at ${archives[0]}`]
+      : archives.length
+        ? [`${archives.length} collection index and archive pages`]
+        : [])
+  ];
+}
+
+/** The code of a link visitors see at a screen size where the section it goes to is hidden (#6028). */
+export const LINK_SECTION_HIDDEN = 'LINK_SECTION_HIDDEN';
+
+/**
+ * Links the published website shows at a size where the section they go to is hidden, so following one there does
+ * nothing (sectionLinkIssues): each leads to the link's field, and to the element that hides the section (`related`).
+ */
+export function hiddenSectionLinkDiagnostics(state: ProjectState, found = sectionLinkIssues(state).hidden): Diagnostic[] {
+  return found.map((i) => {
+    const { where, what } = sectionLinkPlace(state, i);
+    // A page's own link is about that page, and an entry's about its own: neither is named again.
+    const own = !i.pageId && (i.owner.kind === 'page' || i.owner.kind === 'entry');
+    const hidden = i.places.map((p) => `${sizesText([...p.sizes])}${own ? '' : ` on ${listed(placesNamed(state, p))}`}`);
+    const section = i.section.name ? `“${i.section.name}” (#${i.fragment})` : `#${i.fragment}`;
+    const other = i.inText ? 'change the link in the text' : 'choose another section for the link';
+    return {
+      severity: 'warning',
+      code: LINK_SECTION_HIDDEN,
+      message: `${where}: ${what} goes to ${section}, but that section is hidden ${listed(hidden)} and the link is not, so visitors who follow it there don’t reach the section. Show the section there, hide the link there too, or ${other}.`,
+      owner: i.owner,
+      ...(i.nodeId ? { nodeId: i.nodeId } : {}),
+      site: sectionLinkSite(i),
+      ...withField(i.at),
+      ...(i.shownOn ? { entryId: i.shownOn } : {}),
+      related: {
+        owner: i.section.owner,
+        nodeId: i.section.nodeId,
+        ...(i.section.entryId ? { entryId: i.section.entryId } : {})
+      }
+    };
+  });
+}
+
+/**
+ * The advice only Project health shows, never a reason to refuse a save: links to sections that do not exist or
+ * are hidden where the link shows, then the pages' heading outlines, form names, fonts code may choose at run time, the theme's colour pairs in each palette, what
  * the pages render that screen readers cannot use (pipeline/accessibility), layout guardrails, text the elements' own
  * colours make hard to read and how reusable each project component is. `joinValidation` puts each in its place among
  * the core's findings.
@@ -1902,19 +1980,10 @@ function assetSizeDiagnostics(state: ProjectState): Diagnostic[] {
 export function adviceValidation(state: ProjectState, cache?: ValidationCache): AdviceValidation {
   const keep = cache ? cache.keeper(state) : freshKeeper(state);
   const links: Diagnostic[] = [];
-  for (const i of missingSectionLinks(state, keep)) {
+  const sectionLinks = sectionLinkIssues(state, keep);
+  for (const i of sectionLinks.missing) {
     const entry = i.owner.kind === 'entry' ? findEntry(state, i.owner.id) : undefined;
-    const where =
-      i.owner.kind === 'shell'
-        ? i.owner.id === 'header'
-          ? 'Header'
-          : 'Footer'
-        : i.owner.kind === 'template'
-          ? `${state.collections[i.owner.id]?.settings.name ?? 'Collection'} layout`
-          : entry
-            ? `${entry.entry.title} (${entry.collection.settings.name})`
-            : (state.pages[i.owner.id]?.title ?? 'A page');
-    const what = i.label ? `the “${i.label}” link${i.inText ? ' in the text' : ''}` : `a link${i.inText ? ' in the text' : ''}`;
+    const { where, what } = sectionLinkPlace(state, i);
     const fix = i.inText
       ? 'Change the link in the text to a section the page has.'
       : 'Choose one of the page’s sections in the link’s Section list.';
@@ -1923,22 +1992,7 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
     const entries = i.entries ?? [];
     // An entry's own link is about its own page.
     const archives = i.archives ?? [];
-    const lacking =
-      entry && entries.length
-        ? ['its page']
-        : [
-            ...(i.pages ?? []).map((id) => state.pages[id].title),
-            ...(entries.length === 1
-              ? [`the entry “${findEntry(state, entries[0])?.entry.title ?? entries[0]}”`]
-              : entries.length
-                ? [`${entries.length} collection entries`]
-                : []),
-            ...(archives.length === 1
-              ? [`the collection index at ${archives[0]}`]
-              : archives.length
-                ? [`${archives.length} collection index and archive pages`]
-                : [])
-          ];
+    const lacking = entry && entries.length ? ['its page'] : placesNamed(state, i);
     const onEntries =
       entries.length || archives.length
         ? ` ${entries.length ? 'Entries' : 'Collection index pages'} have none of a page’s sections: point the link at the page that has the section.`
@@ -1946,19 +2000,16 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
     const message = i.pageId
       ? `${where}: ${what} goes to #${i.fragment} on ${state.pages[i.pageId].title}, but that page has no section with that ID. ${fix}`
       : `${where}: ${what} goes to #${i.fragment}, but ${listed(lacking)} ${lacking.length > 1 || entries.length > 1 || archives.length > 1 ? 'have' : 'has'} no section with that ID. ${fix}${onEntries}`;
-    // Which link it is, where one placement shows several with the same text (one per card, say).
-    // Which link it is, and where it goes: a link in text by its text, since another link added before it renumbers it. The
-    // pages missing the section are left out, so fixing one of them never makes the link look newly broken.
-    const which = i.inText ? [i.key.replace(/:\d+$/, ''), i.label] : [i.key];
     links.push({
       severity: 'error',
       code: 'LINK_SECTION_MISSING',
       message,
       owner: i.owner,
       nodeId: i.nodeId || undefined,
-      site: JSON.stringify([i.nodeId ?? null, ...which, i.pageId ?? null, i.fragment])
+      site: sectionLinkSite(i)
     });
   }
+  append(links, hiddenSectionLinkDiagnostics(state, sectionLinks.hidden));
   append(links, draftLinkDiagnostics(state, keep));
   // Redirects to sections their pages do not have: read against the pages' trees as they are now, like the links above.
   for (const m of missingRedirectSections(state)) links.push(redirectSectionDiagnostic(m));
@@ -2009,7 +2060,7 @@ export const draftLinkSite = (l: DraftLink) =>
 /**
  * Links the published website shows that go to a draft page or entry (publicationPlan), which the website leaves out:
  * the website export stops on them, so Project health says so first. They never stop a save (CONTENT_ERRORS), nor
- * the AI or an undo (stopsExportOnly). With `parts`, what each page renders is kept as missingSectionLinks keeps it.
+ * the AI or an undo (stopsExportOnly). With `parts`, what each page renders is kept as sectionLinkIssues keeps it.
  */
 export function draftLinkDiagnostics(state: ProjectState, parts?: CheckParts): Diagnostic[] {
   return publicationPlan(state, parts).draftLinks.map((l) => ({

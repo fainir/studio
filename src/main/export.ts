@@ -37,6 +37,7 @@ import {
   definitionsRenderedBy,
   formNameClashMessage,
   runtimeFontDiagnostics,
+  hiddenSectionLinkDiagnostics,
   validateState,
   pixelLimitMessage,
   largeFileMessage
@@ -3566,6 +3567,17 @@ export function unlinkedButtonWarnings(state: ProjectState): string[] {
       : `${found.length} buttons have no link, so they were left out of the site. Choose where each one goes in the editor, or hide it:`;
   const more = found.length - UNLINKED_LISTED;
   return [lead, ...(more > 1 ? [...found.slice(0, UNLINKED_LISTED), `…and ${more} more.`] : found)];
+}
+
+/** Warnings for links to sections hidden at a size the link shows at (hiddenSectionLinkDiagnostics), each as Project health says it. */
+export function hiddenSectionLinkWarnings(state: ProjectState): string[] {
+  const found = hiddenSectionLinkDiagnostics(state).map((d) => d.message);
+  if (found.length < 2) return found;
+  const more = found.length - UNLINKED_LISTED;
+  return [
+    `${found.length} links go to sections hidden at some screen sizes. Project health leads to each one:`,
+    ...(more > 1 ? [...found.slice(0, UNLINKED_LISTED), `…and ${more} more.`] : found)
+  ];
 }
 
 /** Warnings for header menu links with nowhere to go, which the site shows as words that lead nowhere: where each is, and its label. */

@@ -30,14 +30,15 @@ export function showPage(pageId: string) {
   setState({ modal: null, mode: 'edit', rightTab: 'inspect', dockOpen: true });
 }
 
-export function showElement(ref: ElementRef) {
+/** Shows an element where it is; in a collection's layout, on the entry named. */
+export function showElement(ref: ElementRef, entryId?: string) {
   const s = getState();
   if (ref.owner.kind === 'page') {
     if (pageOutOfSight(s, ref.owner.id)) selectPage(ref.owner.id);
   } else if (ref.owner.kind !== 'shell' || !goToShellPart(ref.owner.id, ref.instancePath[0] ?? ref.nodeId)) {
     // A collection's layout or a component's design, or a shared part shown only on a post's page or a collection's
     // index: opened there, as the export's notes open it.
-    openEditorDestination({ kind: 'element', owner: ref.owner, nodeId: ref.nodeId });
+    openEditorDestination({ kind: 'element', owner: ref.owner, nodeId: ref.nodeId, ...(entryId ? { entryId } : {}) });
     return;
   }
   // Focus goes on to the element's Inspector, not back to the status bar the dialog was opened from.
