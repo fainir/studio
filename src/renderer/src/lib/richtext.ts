@@ -10,7 +10,7 @@ import type { ComponentDefinition, LinkValue, ProjectState, PropSchema, RichSpan
 import { isBinding } from '@shared/types';
 import { designCalled } from '@generator/index';
 import { codeTakesBlocks } from '@shared/component-props';
-import { isImageBlock, mapRuns, spanRuns, toRichText } from '@shared/richtext';
+import { isImageBlock, isListStart, mapRuns, spanRuns, toRichText } from '@shared/richtext';
 import type { RichDomNode } from '@shared/richtext-tree';
 
 export { blocksFromDom, type ArticleRead, type RichDomImage, type RichDomNode } from '@shared/richtext-tree';
@@ -92,6 +92,7 @@ export function richDom(v: unknown): RichDomNode[] | null {
       (e.b === undefined || typeof e.b === 'boolean') &&
       (e.i === undefined || typeof e.i === 'boolean') &&
       (e.check === undefined || typeof e.check === 'boolean') &&
+      (e.start === undefined || isListStart(e.start)) &&
       (e.newTab === undefined || typeof e.newTab === 'boolean') &&
       (e.rel === undefined || (Array.isArray(e.rel) && e.rel.length <= 3 && e.rel.every((t) => typeof t === 'string' && t.length <= 20))) &&
       (e.event === undefined || (typeof e.event === 'string' && e.event.length <= 200)) &&

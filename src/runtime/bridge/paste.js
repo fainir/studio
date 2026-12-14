@@ -2,6 +2,7 @@
 // Paste and drop into text being edited
 // ---------------------------------------------------------------------------
 
+import { listStart } from '../../shared/list-starts';
 import { pastedMarkdownHtml } from '../../shared/markdown-html';
 import { bridge, RICH_COPY_NODES } from './state.js';
 
@@ -216,12 +217,12 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
   // Parsed inert (nothing runs or loads), from inside a body: what comes before the copy's own body (comments, Word's
   // conditional blocks) lands there too, never in the document itself, which Chromium is slow to add many nodes to.
   const src = new DOMParser().parseFromString(`<body>${html}`, 'text/html').body;
-  /** { kind: '' (words outside any block) | 'p' | 'h3' | 'h4' | 'blockquote' | 'li', list, runs: [{ text } | { br }] with marks } */
+  /** { kind: '' (words outside any block) | 'p' | 'h3' | 'h4' | 'blockquote' | 'li', list, from (the list copied, whose number it begins at is kept), runs: [{ text } | { br }] with marks } */
   const lines = [];
   let line = null;
   const add = (ctx, run) => {
     if (!line) {
-      line = { kind: ctx.kind, list: ctx.list, runs: [] };
+      line = { kind: ctx.kind, list: ctx.list, from: ctx.from, runs: [] };
       lines.push(line);
     }
     line.runs.push(run);
@@ -262,9 +263,9 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
     // A table cell's words stay apart from the next cell's.
     if ((n.tagName === 'TD' || n.tagName === 'TH') && line && line.runs.length) add(ctx, { text: ' ', m });
     let within = ctx;
-    if (kind === 'ul' || kind === 'ol') within = { kind: 'li', list: ctx.list || kind };
+    if (kind === 'ul' || kind === 'ol') within = { kind: 'li', list: ctx.list || kind, from: ctx.from || n };
     // A list item copied without its list is a paragraph.
-    else if (kind === 'li') within = ctx.list ? { kind: 'li', list: ctx.list } : { kind: 'p', list: '' };
+    else if (kind === 'li') within = ctx.list ? { kind: 'li', list: ctx.list, from: ctx.from } : { kind: 'p', list: '' };
     else if (kind)
       within = ctx.kind === 'li' || ctx.kind === 'blockquote' || ctx.kind === 'h3' || ctx.kind === 'h4' ? ctx : { kind, list: '' };
     // A block starts a line of its own, and what follows it starts another.
@@ -325,12 +326,16 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
     return withinNodes(out, maxNodes) ? out.innerHTML : '';
   }
   let list = null;
+  let from = null;
   for (const l of kept) {
     if (l.kind === 'li') {
-      if (!list || list.tagName.toLowerCase() !== l.list) {
+      const start = l.from !== from && l.list === 'ol' ? listStart(l.from) : undefined;
+      if (!list || list.tagName.toLowerCase() !== l.list || start !== undefined) {
         list = document.createElement(l.list);
+        if (start !== undefined) list.setAttribute('start', start);
         out.appendChild(list);
       }
+      from = l.from;
       const item = document.createElement('li');
       list.appendChild(item);
       fill(item, l.runs);

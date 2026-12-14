@@ -34,6 +34,7 @@ import {
   isImageBlock,
   isListBlock,
   isTableBlock,
+  NumberMarks,
   toRichText,
   type RichBlock,
   type RichImageBlock,
@@ -211,10 +212,21 @@ function richTableMarkdown(ctx: MarkdownContext, rows: RichSpan[][][], head: boo
  * Where a list's items start, by depth: a list inside a list item is indented to its item's words. Kept across the
  * blocks of one text, since a list inside an item is a block of its own (see RichListBlock).
  */
-type ListColumns = number[];
+interface ListColumns {
+  at: number[];
+  /** The numbers of its numbered items. */
+  marks: NumberMarks;
+}
+const listColumns = (): ListColumns => ({ at: [], marks: new NumberMarks() });
 
 /** One block of rich text: a heading, a paragraph, a list, a quote, code, a table, a rule, or a picture's caption. */
-function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock, columns: ListColumns = []): { heading?: number; text: string } | null {
+function richBlockMarkdown(
+  ctx: MarkdownContext,
+  b: RichBlock,
+  lists: ListColumns = listColumns()
+): { heading?: number; text: string } | null {
+  const columns = lists.at;
+  const number = lists.marks.of(b);
   // Anything but a list ends the lists before it.
   if (!isListBlock(b)) columns.length = 0;
   if (isImageBlock(b)) {
@@ -237,7 +249,7 @@ function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock, columns: ListColu
     let last = indent.length;
     const text = items
       .map((lines, i) => {
-        const marker = b.type === 'ol' ? `${i + 1}. ` : b.type === 'check' ? '- [x] ' : '- ';
+        const marker = b.type === 'ol' ? `${number(i)} ` : b.type === 'check' ? '- [x] ' : '- ';
         const width = b.type === 'check' ? 2 : marker.length;
         last = indent.length + width;
         return indent + marker + brokenLines(lines, ' '.repeat(last));
@@ -257,7 +269,7 @@ function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock, columns: ListColu
 
 /** Rich text as Markdown blocks, its headings `shift` levels below their own. */
 export function richTextMarkdown(ctx: MarkdownContext, blocks: RichText, shift = 0): string {
-  const columns: ListColumns = [];
+  const columns = listColumns();
   return blocks
     .map((b) => richBlockMarkdown(ctx, b, columns))
     .filter((b): b is { heading?: number; text: string } => !!b)
@@ -369,7 +381,7 @@ export function pageMarkdown(
   };
   const addRich = (value: unknown, plainAs?: RichListType) => {
     const blocks = toRichText(value, plainAs);
-    const columns: ListColumns = [];
+    const columns = listColumns();
     for (const b of blocks) {
       const md = richBlockMarkdown(ctx, b, columns);
       if (!md) continue;

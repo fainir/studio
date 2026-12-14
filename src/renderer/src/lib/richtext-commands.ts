@@ -15,6 +15,7 @@ import {
   mapRuns,
   linkTokens,
   linkToTarget,
+  listNumber,
   mergeLists,
   parseRichText,
   richTextToMarkdown,
@@ -120,6 +121,12 @@ function replaceLines(text: string, ls: Line[], first: number, last: number, nex
   return { from, to, insert, start: startOf(a), end: startOf(b) + next[b].length };
 }
 
+/** The mark after a numbered line's number ("." or ")"): one right after another list with another mark is a list of its own. */
+const markOf = (l: Line) => listNumber(l.text)?.mark;
+const sameMark = (a: Line, b: Line) => !markOf(a) || !markOf(b) || markOf(a) === markOf(b);
+/** The number a list begins at, as its first line has it. */
+const firstNumber = (first: Line) => listNumber(first.text)?.n ?? 1;
+
 /**
  * The items of the list `l` is in: the neighbouring lines of the same kind, across blank lines, which the text form
  * reads as nothing (two items with a blank line between them are one list once saved).
@@ -127,7 +134,7 @@ function replaceLines(text: string, ls: Line[], first: number, last: number, nex
 function listAround(ls: Line[], l: Line): Line[] {
   if (!l.kind) return [];
   const out = [l];
-  const joins = (x: Line) => x.kind === l.kind || !x.text.trim();
+  const joins = (x: Line) => (x.kind === l.kind && sameMark(x, l)) || !x.text.trim();
   for (let i = l.index - 1; i >= 0 && joins(ls[i]); i--) if (ls[i].text.trim()) out.unshift(ls[i]);
   for (let i = l.index + 1; i < ls.length && joins(ls[i]); i++) if (ls[i].text.trim()) out.push(ls[i]);
   return out;
@@ -135,10 +142,10 @@ function listAround(ls: Line[], l: Line): Line[] {
 
 const markerFor = (kind: ListKind, n: number) => (kind === 'ol' ? `${n}. ` : kind === 'check' ? '- [x] ' : '- ');
 
-/** A numbered list's items numbered in order again, after one was added, removed or moved. */
-function renumber(items: string[], kind: ListKind): string[] {
+/** A numbered list's items numbered in order again from `first`, after one was added, removed or moved. */
+function renumber(items: string[], kind: ListKind, first: number): string[] {
   if (kind !== 'ol') return items;
-  return items.map((t, i) => t.replace(/^(\s*)\d+([.)])/, `$1${i + 1}$2`));
+  return items.map((t, i) => t.replace(/^(\s*)\d+([.)])/, `$1${first + i}$2`));
 }
 
 // ---------------------------------------------------------------------------
@@ -244,8 +251,8 @@ function keepPlace(at: TextAt, src: Line[], next: string[], e: TextEdit): TextEd
 }
 
 /**
- * A list command's edit with every numbered list numbered in order, as the field saves it (a numbered list split
- * in two starts again at 1; two that now touch are one), so the text does not change under the caret once saved.
+ * A list command's edit with every numbered list numbered in order from the number it begins at, as the field saves it
+ * (the second half of one split in two starts again at 1; two that now touch are one), so the text does not change under the caret once saved.
  * The selection keeps its place in the words.
  */
 function numbered(text: string, e: TextEdit | null, plainAs?: RichListType): TextEdit | null {
@@ -253,15 +260,23 @@ function numbered(text: string, e: TextEdit | null, plainAs?: RichListType): Tex
   const mid = applyTextEdit(text, e);
   const ls = lines(mid, plainAs);
   let n = 0;
-  let inList = false;
+  let last: Line | null = null;
+  const were = lines(text, plainAs);
+  /** Where a list begins now: its first line's number, unless that line was further down a list the command split. */
+  const begins = (l: Line) => {
+    const end = e.from + e.insert.length;
+    const at = l.from < e.from ? l.from : l.from >= end ? l.from - end + e.to : null;
+    const was = at === null ? undefined : were.find((x) => x.from === at);
+    return was?.kind === 'ol' && listAround(were, was)[0] !== was ? 1 : firstNumber(l);
+  };
   const out = ls.map((l) => {
     if (!l.text.trim()) return { l, text: l.text, marker: l.marker.length, now: l.marker.length };
     if (l.kind !== 'ol') {
-      inList = false;
+      last = null;
       return { l, text: l.text, marker: l.marker.length, now: l.marker.length };
     }
-    n = inList ? n + 1 : 1;
-    inList = true;
+    n = last && sameMark(last, l) ? n + 1 : begins(l);
+    last = l;
     const marker = l.marker.replace(/\d+/, String(n));
     return { l, text: marker + content(l), marker: l.marker.length, now: marker.length };
   });
@@ -295,10 +310,10 @@ function addItemLines(at: TextAt, words: string): TextEdit | null {
   if (!l.kind) return null;
   const list = listAround(ls, l);
   const i = list.indexOf(l);
-  const marker = l.kind === 'ol' ? markerFor('ol', i + 2) : l.marker || (at.plainAs ? '' : markerFor(l.kind, 0));
+  const marker = l.kind === 'ol' ? `${i + 2}${markOf(l) ?? '.'} ` : l.marker || (at.plainAs ? '' : markerFor(l.kind, 0));
   const items = list.map((x) => x.text);
   items.splice(i + 1, 0, marker + words);
-  const next = renumber(items, l.kind);
+  const next = renumber(items, l.kind, firstNumber(list[0]));
   const e = replaceLines(at.text, ls, list[0].index, list[list.length - 1].index, next, [i + 1, i + 1]);
   return { ...e, start: e.end - words.length };
 }
@@ -315,7 +330,7 @@ function removeItemLines(at: TextAt): TextEdit | null {
   const i = list.indexOf(l);
   const items = list.map((x) => x.text);
   items.splice(i, 1);
-  const next = renumber(items, l.kind);
+  const next = renumber(items, l.kind, firstNumber(list[0]));
   const first = list[0].index;
   const last = list[list.length - 1].index;
   if (!next.length) {
@@ -342,7 +357,7 @@ function moveItemLines(at: TextAt, dir: -1 | 1): TextEdit | null {
   if (i < 0 || j < 0 || j >= list.length) return null;
   const items = list.map((x) => x.text);
   [items[i], items[j]] = [items[j], items[i]];
-  const next = renumber(items, l.kind!);
+  const next = renumber(items, l.kind!, firstNumber(list[0]));
   const e = replaceLines(at.text, ls, list[0].index, list[list.length - 1].index, next, [j, j]);
   // The caret stays at the same place in the item's words.
   const lineStart = e.start;
@@ -602,7 +617,12 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
   // The lines written again: those the selection is in, and the lists around them, so their numbers run on.
   const touched = [first, last, ...listAround(ls, first), ...listAround(ls, last)];
   const base = Math.min(...touched.map((l) => l.from));
-  const region = text.slice(base, Math.max(...touched.map((l) => l.to)));
+  const old = text.slice(base, Math.max(...touched.map((l) => l.to)));
+  let region = old;
+  // Items left after a list is parted count from 1, whatever number they had in it ("01." keeps every place as it was).
+  const follow = ls.find((l) => l.index > last.index && l.text.trim());
+  if (follow?.kind === 'ol' && listAround(ls, follow)[0] !== follow)
+    region = region.slice(0, follow.from - base) + region.slice(follow.from - base).replace(/\d+/, (n) => '1'.padStart(n.length, '0'));
   // Each line as the parser reads it, a line that goes on after a break included, with its breaks as written or read.
   const logical = lines(region, plainAs).flatMap((l) => [l.text, l.text.replace(/\\\n/g, '\n')]);
   if (/[\uE000\uE001]/.test(region) || logical.some((line) => linkTokens(line, ANY_LINK).length !== linkTokens(line, resolve).length))
@@ -693,7 +713,19 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
     const tail = spanRuns(own[k]).at(-1);
     if (!tail?.length) return null;
     tail.push({ text: PASTE_END });
-    pieces = [withRun(left, 'before'), ...own, withRun(right, 'after')];
+    const before = withRun(left, 'before');
+    const after = withRun(right, 'after');
+    // The list it goes in keeps the number it begins at: its items, and a list pasted among them, count on from it.
+    if (isListBlock(block)) {
+      const first = own[0];
+      const joins = isListBlock(first) && first.type === block.type;
+      if (joins) {
+        const { start: _start, ...list } = first;
+        own[0] = !before && block.start !== undefined ? { ...list, start: block.start } : list;
+      }
+      if (after && isListBlock(after) && (before || joins)) delete after.start;
+    }
+    pieces = [before, ...own, after];
   }
   const blocks = mergeLists(
     cleanBlocks([...marked.slice(0, bi), ...pieces.filter((bl): bl is RichBlock => !!bl), ...marked.slice(bi + 1)])
@@ -715,14 +747,13 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
   const caret = Math.min(next.length, /^\\+$/.test(gap) ? head : Math.max(head, next.length - foot));
   // One edit of the part that changed.
   let from = 0;
-  while (from < caret && from < region.length && region[from] === next[from]) from++;
+  while (from < caret && from < old.length && old[from] === next[from]) from++;
   let same = 0;
-  while (same < region.length - from && same < next.length - caret && region[region.length - 1 - same] === next[next.length - 1 - same])
-    same++;
+  while (same < old.length - from && same < next.length - caret && old[old.length - 1 - same] === next[next.length - 1 - same]) same++;
   return {
     edit: {
       from: base + from,
-      to: base + region.length - same,
+      to: base + old.length - same,
       insert: next.slice(from, next.length - same),
       start: base + caret,
       end: base + caret

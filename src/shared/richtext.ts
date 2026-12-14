@@ -49,11 +49,16 @@ export const fenceLang = (line: string): string | undefined =>
  * top): it belongs to the last item of the nearest list before it one level up, and keeps its own kind. The list's
  * items after it go on in a block of their own, so `ul[a] ol₁[x] ul[b]` is one bulleted list whose item `a` holds a
  * numbered one. An item with no words of its own is kept only where a deeper list follows it: that list is all it holds.
+ *
+ * `start` is the number a numbered list begins at, and begins a list of its own. Without one, the items go on from the
+ * numbered list they resume or follow at their level, and begin at 1 where there is none. Canonical text (cleanBlocks)
+ * never holds a `start` that says what its place says already: 1 is kept only where a list begins again right after another.
  */
 export interface RichListBlock {
   type: RichListType;
   items: RichSpan[][];
   depth?: number;
+  start?: number;
 }
 /**
  * A table between the paragraphs of an article: rows of cells, every row as wide as the widest, `head` when the first row
@@ -87,6 +92,10 @@ const TEXT_BLOCKS: readonly string[] = ['p', 'h2', 'h3', 'h4', 'blockquote', 'pr
 const LIST_BLOCKS: readonly string[] = ['ul', 'ol', 'check'];
 /** How deep lists inside list items go: the depth of the deepest. */
 export const MAX_LIST_DEPTH = 7;
+/** The highest number a numbered list begins at, as Markdown reads one; the lowest is 0. */
+export const MAX_LIST_START = 999_999_999;
+/** Whether `n` is a number a numbered list can begin at. */
+export const isListStart = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= MAX_LIST_START;
 /** The most columns a table has, and the most cells. */
 export const MAX_TABLE_COLUMNS = 30;
 export const MAX_TABLE_CELLS = 5000;
@@ -120,6 +129,7 @@ export function isRichBlock(v: unknown): v is RichBlock {
     items?: unknown;
     rows?: unknown;
     depth?: unknown;
+    start?: unknown;
     head?: unknown;
     assetId?: unknown;
     alt?: unknown;
@@ -144,7 +154,11 @@ export function isRichBlock(v: unknown): v is RichBlock {
       (b.head === undefined || typeof b.head === 'boolean')
     );
   if (LIST_BLOCKS.includes(b.type))
-    return Array.isArray(b.items) && (b.depth === undefined || (Number.isInteger(b.depth) && (b.depth as number) >= 0));
+    return (
+      Array.isArray(b.items) &&
+      (b.depth === undefined || (Number.isInteger(b.depth) && (b.depth as number) >= 0)) &&
+      (b.start === undefined || (b.type === 'ol' && isListStart(b.start)))
+    );
   // Only a block of code names a language, and only one a fence could.
   if (b.lang !== undefined && (b.type !== 'pre' || !codeLang(b.lang))) return false;
   return TEXT_BLOCKS.includes(b.type) && Array.isArray(b.spans);
@@ -184,8 +198,9 @@ export function withoutArticleForms(blocks: RichText, { keepSectionHeadings = fa
     if (isImageBlock(b) || isRuleBlock(b)) continue;
     if (isTableBlock(b)) out.push(...tableAsParagraphs(b, plain));
     else if (isListBlock(b)) {
-      if (!b.depth || !top) top = b.type;
-      out.push({ type: top, items: b.items.map(plain) });
+      const own = !b.depth || !top;
+      if (own) top = b.type;
+      out.push({ type: top!, items: b.items.map(plain), ...(own && b.start !== undefined ? { start: b.start } : {}) });
     } else if (isTextBlock(b))
       out.push({ type: b.type === 'h2' && !keepSectionHeadings ? 'h3' : b.type === 'pre' ? 'p' : b.type, spans: plain(b.spans) });
   }
@@ -322,6 +337,34 @@ function cleanTable(b: RichTableBlock): RichTableBlock | null {
 }
 
 /**
+ * The numbers of a text's numbered lists, followed block by block as a page draws them: a list one level deeper is
+ * inside the last item above it, and the items after it at that level go on in the same list.
+ */
+export class ListNumbers {
+  private open: Array<{ type: RichListType; next: number }> = [];
+  /** The text after this goes on from none of the lists so far. */
+  reset(): void {
+    this.open = [];
+  }
+  /** Whether items of `type` at `depth` go on in a list that is still open. */
+  goesOn(type: RichListType, depth: number): boolean {
+    return this.open[depth]?.type === type;
+  }
+  /** The number the next item of a numbered list at `depth` has, unless its block says where it begins. */
+  next(depth: number): number {
+    return this.goesOn('ol', depth) ? this.open[depth].next : 1;
+  }
+  /** Take in a list block; the number its first item has. */
+  add(b: Pick<RichListBlock, 'type' | 'depth' | 'start'> & { items: { length: number } }): number {
+    const depth = Math.min(b.depth ?? 0, this.open.length);
+    const first = b.type === 'ol' ? (b.start ?? this.next(depth)) : 1;
+    this.open.length = Math.min(this.open.length, depth);
+    this.open.push({ type: b.type, next: first + b.items.length });
+    return first;
+  }
+}
+
+/**
  * Canonical blocks: empty blocks and list items are gone (an item with no words is kept only where a deeper list
  * follows it, as all it holds), and every list inside a list sits at most one level below the list before it.
  */
@@ -337,9 +380,13 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
     const n = blocks[k];
     if (!!n && typeof n === 'object' && !(isListBlock(n) && !n.items.some((it) => Array.isArray(it) && cleanSpans(it).length))) ahead = n;
   }
+  const numbers = new ListNumbers();
+  /** Where a list left with no items began: the items that go on from it begin there. */
+  let began: { depth: number; start: number } | null = null;
   for (let k = 0; k < blocks.length; k++) {
     const b = blocks[k];
     if (!b || typeof b !== 'object') continue;
+    const before = out.length;
     if (isRuleBlock(b)) {
       out.push({ type: 'hr' });
     } else if (isTableBlock(b)) {
@@ -364,10 +411,26 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
       const next = following[k] as RichBlock | undefined;
       const holds = !!next && isListBlock(next) && Math.floor(Number(next.depth) || 0) > depth;
       const items = cleaned.filter((it, i) => it.length || (holds && i === cleaned.length - 1));
-      if (items.length) out.push({ type: b.type, items, ...(depth ? { depth } : {}) });
+      let start = b.type === 'ol' && isListStart(b.start) ? b.start : undefined;
+      if (began && b.type === 'ol' && depth === began.depth) start ??= began.start;
+      if (!items.length) {
+        if (start !== undefined) began = { depth, start };
+        continue;
+      }
+      if (!began || depth <= began.depth) began = null;
+      if (start === numbers.next(depth)) start = undefined;
+      const list: RichListBlock = { type: b.type, items, ...(depth ? { depth } : {}), ...(start !== undefined ? { start } : {}) };
+      numbers.add(list);
+      out.push(list);
+      continue;
     } else {
       const spans = cleanSpans(b.spans);
       if (spans.length) out.push({ type: b.type, spans });
+    }
+    // A block that shows nothing parts no lists.
+    if (out.length > before) {
+      numbers.reset();
+      began = null;
     }
   }
   return out;
@@ -761,6 +824,16 @@ const LINE_MARKERS: Array<{ re: RegExp; type: RichTextBlockType | RichListType }
   { re: /^[-*+][^\S\n]+/, type: 'ul' },
   { re: /^\d+[.)][^\S\n]+/, type: 'ol' }
 ];
+/** A numbered item's number, and the mark after it. */
+export interface ListNumber {
+  n: number;
+  mark: string;
+}
+/** The number a line's marker gives it ("3. Build"), or null for a line that is no numbered item. One past what a list begins at is 1. */
+export function listNumber(line: string): ListNumber | null {
+  const m = /^\s*(\d+)([.)])[^\S\n]/.exec(line);
+  return m && { n: isListStart(Number(m[1])) ? Number(m[1]) : 1, mark: m[2] };
+}
 /** An article's own section heading, read only where `articles` is set (see ParseOptions). */
 const H2_MARKER = { re: /^##[^\S\n]+/, type: 'h2' as const };
 
@@ -980,14 +1053,25 @@ function articlePieces(input: string, opts: ParseOptions): ArticlePiece[] {
   return out;
 }
 
-/** Text as blocks. One line is one block; neighbouring items of the same kind of list join one list. */
+/**
+ * Text as blocks. One line is one block; neighbouring items of the same kind of list join one list. As in Markdown, a
+ * numbered list begins at its first item's number whatever the rest have, and one right after another is a list of its
+ * own only where the mark after its numbers changes ("1. 2. 5) 6)").
+ */
 export function parseRichText(input: string | string[], opts: ParseOptions = {}): RichText {
   const strings = (Array.isArray(input) ? input : [input]).map(String);
   const blocks: RichBlock[] = [];
-  const addItem = (type: RichListType, spans: RichSpan[], depth: number) => {
+  /** The mark after the numbers ("." or ")") of the numbered list open at each depth: another one begins another list. */
+  let marks: Array<string | undefined> = [];
+  const addItem = (type: RichListType, spans: RichSpan[], depth: number, number?: ListNumber) => {
     const last = blocks[blocks.length - 1];
-    if (last && last.type === type && ((last as RichListBlock).depth ?? 0) === depth) (last as RichListBlock).items.push(spans);
-    else blocks.push({ type, items: [spans], ...(depth ? { depth } : {}) });
+    if (!last || !isListBlock(last)) marks = [];
+    marks.length = Math.min(marks.length, depth + 1);
+    // A plain line a field reads as a numbered item has no mark, and any goes on from it.
+    const goesOn = !number || marks[depth] === '' || marks[depth] === number.mark;
+    marks[depth] = type === 'ol' ? (number?.mark ?? marks[depth] ?? '') : undefined;
+    if (last && last.type === type && ((last as RichListBlock).depth ?? 0) === depth && goesOn) (last as RichListBlock).items.push(spans);
+    else blocks.push({ type, items: [spans], ...(depth ? { depth } : {}), ...(goesOn ? {} : { start: number!.n }) });
   };
   const readLine = (line: string, depth: number) => {
     const plain = !!opts.markdown && line.startsWith(SEPARATOR);
@@ -1000,7 +1084,8 @@ export function parseRichText(input: string | string[], opts: ParseOptions = {})
     const body = plain ? line.slice(SEPARATOR.length) : marker ? line.replace(marker.re, '') : line;
     const spans = parseInline(body, {}, opts);
     const type = marker?.type ?? (plain ? 'p' : (opts.plainAs ?? 'p'));
-    if (LIST_BLOCKS.includes(type)) addItem(type as RichListType, spans, depth);
+    if (LIST_BLOCKS.includes(type))
+      addItem(type as RichListType, spans, depth, type === 'ol' && marker ? (listNumber(line) ?? undefined) : undefined);
     else blocks.push({ type: type as RichTextBlockType, spans });
   };
   const readLines = (s: string) =>
@@ -1039,14 +1124,21 @@ export function toRichText(v: unknown, plainAs?: RichListType): RichText {
   return mergeLists(cleanBlocks(blocks));
 }
 
-/** Neighbouring lists of the same kind, at the same depth, are one list. */
+/** Neighbouring lists of the same kind, at the same depth, are one list, unless the second begins at a number of its own. */
 export function mergeLists(blocks: RichText): RichText {
   const out: RichText = [];
   // The lists made here, which take the next one's items in place: copying the whole list for each would be quadratic.
   const own = new WeakSet<RichBlock>();
   for (const b of blocks) {
     const last = out[out.length - 1];
-    if (last && isListBlock(b) && isListBlock(last) && last.type === b.type && (last.depth ?? 0) === (b.depth ?? 0)) {
+    if (
+      last &&
+      isListBlock(b) &&
+      isListBlock(last) &&
+      last.type === b.type &&
+      (last.depth ?? 0) === (b.depth ?? 0) &&
+      b.start === undefined
+    ) {
       if (own.has(last)) for (const item of b.items) last.items.push(item);
       else {
         const joined = { ...last, items: [...last.items, ...b.items] };
@@ -1162,11 +1254,39 @@ function tableToMarkdown(b: RichTableBlock, pages: RichPages): string {
   return (b.head ? [rows[0], dashes, ...rows.slice(1)] : [dashes, ...rows]).join('\n');
 }
 
-/** The small text form the inspector edits and the AI reads; parseRichText with `markdown` reads it back. */
-export function richTextToMarkdown(blocks: RichText, pages: RichPages, plainAs?: RichListType): string {
+/**
+ * The markers of a text's numbered items, as its blocks are written in order: each list's numbers, with the other mark
+ * after them ("5)" rather than "5.") where a list begins right after another, which Markdown reads as one otherwise.
+ */
+export class NumberMarks {
+  private numbers = new ListNumbers();
+  private marks: string[] = [];
+  /** The marker of each of the block's items, by its place in the block. */
+  of(b: RichBlock): (i: number) => string {
+    if (!isListBlock(b)) {
+      this.numbers.reset();
+      this.marks = [];
+      return () => '';
+    }
+    const depth = Math.min(b.depth ?? 0, this.marks.length);
+    const beside = this.numbers.goesOn('ol', depth) && b.type === 'ol';
+    const mark = !beside ? '.' : b.start === undefined ? this.marks[depth] : this.marks[depth] === '.' ? ')' : '.';
+    this.marks.length = depth;
+    this.marks.push(mark);
+    const first = this.numbers.add(b);
+    return (i) => `${first + i}${mark}`;
+  }
+}
+
+/**
+ * The small text form the inspector edits and the AI reads; parseRichText with `markdown` reads it back. A text written
+ * a block at a time gives each call the same `marks`, so its numbered lists count as they do written whole.
+ */
+export function richTextToMarkdown(blocks: RichText, pages: RichPages, plainAs?: RichListType, marks = new NumberMarks()): string {
   const line = (spans: RichSpan[]) => escapeLineStart(spansToMarkdown(spans, pages));
   return blocks
     .map((b) => {
+      const number = marks.of(b);
       // A list inside a list item is indented under it, two spaces a level. An item with no words of its own (it holds
       // the list after it) is the separator alone.
       const indent = isListBlock(b) ? '  '.repeat(b.depth ?? 0) : '';
@@ -1177,7 +1297,7 @@ export function richTextToMarkdown(blocks: RichText, pages: RichPages, plainAs?:
         case 'check':
           return b.items.map((it) => `${indent}- [x] ${item(it)}`).join('\n');
         case 'ol':
-          return b.items.map((it, i) => `${indent}${i + 1}. ${item(it)}`).join('\n');
+          return b.items.map((it, i) => `${indent}${number(i)} ${item(it)}`).join('\n');
         case 'pre':
           return fenceToMarkdown(spansText(b.spans), b.lang);
         case 'table':

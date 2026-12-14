@@ -218,12 +218,13 @@ export function convertBlock(block: Block, to: TextType | ListType | 'pre'): Blo
   if (to === 'pre') return [{ type: 'pre', spans: plainRun(runs.map(runText).join('\n')) }];
   if (isListType(to)) {
     const depth = 'depth' in block ? block.depth : undefined;
-    return [{ type: to, items: runs, ...(depth ? { depth } : {}) }];
+    const start = to === 'ol' && 'start' in block ? block.start : undefined;
+    return [{ type: to, items: runs, ...(depth ? { depth } : {}), ...(start !== undefined ? { start } : {}) }];
   }
   return runs.map((spans) => ({ type: to, spans }));
 }
 
-/** The same blocks with each run normalized and neighbouring lists of the same kind and depth joined into one. */
+/** The same blocks with each run normalized and neighbouring lists of the same kind and depth joined into one (one that begins at its own number stays apart). */
 export function normalizeBlocks(blocks: EditorialRichText): EditorialRichText {
   const out: Block[] = [];
   for (const block of blocks) {
@@ -234,7 +235,8 @@ export function normalizeBlocks(blocks: EditorialRichText): EditorialRichText {
       last.type === block.type &&
       'items' in last &&
       'items' in block &&
-      (last.depth ?? 1) === (block.depth ?? 1)
+      (last.depth ?? 1) === (block.depth ?? 1) &&
+      block.start === undefined
     ) {
       last.items = [...last.items, ...block.items.map(normalizeRun)];
       continue;

@@ -2,6 +2,7 @@
 // Inline text editing
 // ---------------------------------------------------------------------------
 
+import { listStart, settleListStarts } from '../../shared/list-starts';
 import { bridge, MAX_COMMIT_CHARS, RICH_COPY_NODES } from './state.js';
 import { descOf, findAll, keepTyped, markMoved, marksText, plainText, sameDesc, send, shownText, TEXT_ATTR, typeableText } from './dom.js';
 import { scheduleRects } from './rects.js';
@@ -212,6 +213,7 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   if (node && el.contains(node) && node.nodeValue !== hit.at.text) return send('textCancel', { desc, editId });
   if (node && !el.contains(node)) node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue === hit.at.text);
   const rich = el.classList.contains('so-rich');
+  if (rich) settleListStarts(el);
   // before: the plain text shown as the edit began, so the editor can tell what the author typed over.
   bridge.editing = {
     el,
@@ -433,6 +435,7 @@ function seedEdit(el, rich, seed) {
     const nodes = richBuild(seed.rich);
     if (!nodes) return false;
     el.replaceChildren(...nodes);
+    settleListStarts(el);
     return true;
   }
   return false;
@@ -476,6 +479,7 @@ function richBuild(copy) {
     if (typeof n.b === 'boolean') el.style.fontWeight = n.b ? 'bold' : 'normal';
     if (typeof n.i === 'boolean') el.style.fontStyle = n.i ? 'italic' : 'normal';
     if (tag === 'ul' && n.check === true) el.classList.add('so-rich--check');
+    if (tag === 'ol' && Number.isInteger(n.start)) el.setAttribute('start', n.start);
     // A link keeps where it goes, as the browser reads it: a page or web address, an email or a phone number, never a script.
     if (tag === 'a' && typeof n.href === 'string' && n.href.length <= 2100 && linkable(n.href)) {
       el.setAttribute('href', n.href);
@@ -608,6 +612,7 @@ function keepCaretClear() {
 }
 /** After the browser's own scroll to the caret, which for typing comes after the input event. */
 function onEditInput() {
+  if (bridge.editing?.rich) settleListStarts(bridge.editing.el);
   noteChanged();
   noteCaret();
   requestAnimationFrame(keepCaretClear);
@@ -793,6 +798,8 @@ function richCopy(root) {
     const st = n.style && n.style.fontStyle;
     if (st) out.i = st === 'italic' || st === 'oblique';
     if (out.tag === 'ul' && n.classList.contains('so-rich--check')) out.check = true;
+    const start = out.tag === 'ol' ? listStart(n) : undefined;
+    if (start !== undefined) out.start = start;
     if (out.tag === 'a' && n.hasAttribute('href')) {
       out.href = n.getAttribute('href');
       if (out.href.length > 2100) throw new Error('too large');

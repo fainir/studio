@@ -100,7 +100,9 @@ describe('plain text pasted as Markdown', () => {
     // A heading leaves no paragraph open for a line to go on with.
     expect(markdownToHtml('> ## Heading\nOutside')).toBe('<blockquote><h2>Heading</h2></blockquote>\n<p>Outside</p>');
     // Once the quote holds a list, a numbered item after it is a list of its own.
-    expect(markdownToHtml('> 1. Inside\n2. Outside')).toBe('<blockquote><ol><li>Inside</li></ol></blockquote>\n<ol><li>Outside</li></ol>');
+    expect(markdownToHtml('> 1. Inside\n2. Outside')).toBe(
+      '<blockquote><ol><li>Inside</li></ol></blockquote>\n<ol start="2"><li>Outside</li></ol>'
+    );
     // A paragraph after the list, past a blank line, has ended it: the numbered line is that paragraph's words again.
     expect(markdownToHtml('> - Item\n>\n> First point\n2. Still quoted')).toBe(
       '<blockquote><ul><li>Item</li></ul>\n<p>First point\n2. Still quoted</p></blockquote>'

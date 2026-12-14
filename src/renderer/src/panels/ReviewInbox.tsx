@@ -259,6 +259,8 @@ function noteText(n: BlockNote): string {
       return '';
     case 'depth':
       return n.now > n.was ? 'Indented further' : 'Indented less';
+    case 'start':
+      return n.now === null ? 'No longer begins at a number of its own' : `Numbers now begin at ${n.now}`;
     case 'header':
       return n.now ? 'First row made a header' : 'Header row made an ordinary row';
     case 'language':

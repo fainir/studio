@@ -409,6 +409,8 @@ const BLOCK_NAME: Record<string, string> = {
   hr: 'a divider'
 };
 
+type ListBlock = Extract<Block, { items: unknown }>;
+
 function listTag(type: string): 'ul' | 'ol' {
   return type === 'ol' ? 'ol' : 'ul';
 }
@@ -428,7 +430,7 @@ function drawBlock(block: Block, pictures: Pictures): HTMLElement {
     case 'check':
       return h(
         listTag(block.type),
-        { class: `diff-list list-${block.type}`, 'data-depth': block.depth ?? 1 },
+        { class: `diff-list list-${block.type}`, 'data-depth': block.depth ?? 1, start: block.start },
         ...block.items.map((item) => h('li', {}, ...drawRun(item)))
       );
     case 'table':
@@ -452,10 +454,10 @@ function drawBlock(block: Block, pictures: Pictures): HTMLElement {
   }
 }
 
-function drawItems(type: string, depth: number, items: readonly ItemDiff[]): HTMLElement {
+function drawItems({ type, depth = 1, start }: Pick<ListBlock, 'type' | 'depth' | 'start'>, items: readonly ItemDiff[]): HTMLElement {
   return h(
     listTag(type),
-    { class: `diff-list list-${type}`, 'data-depth': depth },
+    { class: `diff-list list-${type}`, 'data-depth': depth, start },
     ...items.map((item) => {
       if (item.op === 'change')
         return h(
@@ -493,6 +495,8 @@ function noteText(n: BlockNote): string {
       return `Was ${BLOCK_NAME[n.was] ?? 'another kind of block'}`;
     case 'depth':
       return `Indented from level ${n.was} to level ${n.now}`;
+    case 'start':
+      return n.now === null ? 'No longer begins at a number of its own' : `Its numbers begin at ${n.now} now`;
     case 'header':
       return n.now ? 'Its first row is a header row now' : 'Its first row is no longer a header row';
     case 'language':
@@ -528,7 +532,7 @@ function drawChange(d: Extract<BlockDiff, { op: 'change' }>, before: Pictures, a
           after: runsOf(d.after)
         })
       );
-  } else if (d.items && 'items' in d.after) body = drawItems(d.after.type, d.after.depth ?? 1, d.items);
+  } else if (d.items && 'items' in d.after) body = drawItems(d.after, d.items);
   else if (d.cells && d.after.type === 'table') {
     const head = d.after.head;
     body = h(

@@ -4,12 +4,22 @@
  * main process reads imports with the same rules the editor applies to what is typed.
  */
 import type { LinkValue, RichBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from './types';
-import { cleanBlocks, codeLang, linkFromTarget, mergeLists, spanRuns, type RichIndexes, type RichPages, type RichRoutes } from './richtext';
+import {
+  cleanBlocks,
+  codeLang,
+  isListStart,
+  linkFromTarget,
+  mergeLists,
+  spanRuns,
+  type RichIndexes,
+  type RichPages,
+  type RichRoutes
+} from './richtext';
 import { withCount } from './link-count';
 
 /** A text node, or an element by tag name with its children. `b` and `i` carry an inline style's bold or
  *  italic (true) or its explicit removal (false), as the browser's own commands can leave them. `check` marks a
- *  check list, `href`, `newTab`, `rel` (its authored relationships, see LINK_RELS) and `event` (how its clicks are
+ *  check list, `start` the number a numbered list says it begins at, `href`, `newTab`, `rel` (its authored relationships, see LINK_RELS) and `event` (how its clicks are
  *  counted, as LINK_EVENT_ATTR says it: a name, or empty for its words) a link, `lang` a block of code's language (on
  *  its `pre`, or the `code` directly inside it). */
 export type RichDomNode =
@@ -19,6 +29,7 @@ export type RichDomNode =
       b?: boolean;
       i?: boolean;
       check?: boolean;
+      start?: number;
       href?: string;
       newTab?: boolean;
       rel?: string[];
@@ -108,6 +119,9 @@ export function blocksFromDom(
   let list: RichListBlock | null = null;
   /** Whether the list item being read has put an item in its list yet. */
   let itemPut = false;
+  /** The words the list item being read has so far: its further paragraphs, and words after a picture in it, go on in them. */
+  let own: RichSpan[] | null = null;
+  let inItem = false;
   /** Words of a list item after a list inside it: they go on in that item's own words, after a line break. */
   let after: RichSpan[] | null = null;
   let type: RichTextBlock['type'] = 'p';
@@ -125,12 +139,14 @@ export function blocksFromDom(
     if (last >= 0 && brs.has(run[last])) run.splice(last, 1);
     if (run.some((s) => s.text.trim())) {
       // One span at a time: a run can hold more spans than one call takes as arguments.
-      if (list && after) {
-        after.push({ text: '\n' });
-        for (const s of run) after.push(s);
+      const words = after ?? own;
+      if (list && words) {
+        words.push({ text: '\n' });
+        for (const s of run) words.push(s);
       } else if (list) {
         list.items.push(run);
         itemPut = true;
+        if (inItem) own = run;
       } else blocks.push({ type, spans: run });
     }
     run = [];
@@ -229,14 +245,22 @@ export function blocksFromDom(
       if (outer && !itemPut) outer.items.push([]);
       const holder = outer ? outer.items[outer.items.length - 1] : null;
       const depth = outer ? (outer.depth ?? 0) + 1 : 0;
-      const own: RichListBlock = { type: tag === 'ol' ? 'ol' : n.check ? 'check' : 'ul', items: [], ...(depth ? { depth } : {}) };
-      list = own;
-      blocks.push(own);
+      const inner: RichListBlock = {
+        type: tag === 'ol' ? 'ol' : n.check ? 'check' : 'ul',
+        items: [],
+        ...(depth ? { depth } : {}),
+        ...(tag === 'ol' && isListStart(n.start) ? { start: n.start } : {})
+      };
+      list = inner;
+      blocks.push(inner);
       const was = itemPut;
       const wasAfter = after;
-      after = null;
+      const item = { own, inItem };
+      after = own = null;
+      inItem = false;
       children();
       flush();
+      ({ own, inItem } = item);
       if (outer) {
         // The outer list's items after this one go on in a block of their own.
         list = { type: outer.type, items: [], ...(outer.depth ? { depth: outer.depth } : {}) };
@@ -252,10 +276,13 @@ export function blocksFromDom(
       flush();
       const was = itemPut;
       const wasAfter = after;
+      const item = { own, inItem };
       itemPut = false;
-      after = null;
+      after = own = null;
+      inItem = true;
       children();
       flush();
+      ({ own, inItem } = item);
       itemPut = was;
       after = wasAfter;
     } else if ((tag === 'td' || tag === 'th') && list) {

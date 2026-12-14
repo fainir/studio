@@ -30,6 +30,8 @@ export const MAX_RICH_BLOCKS = 2000;
 export const MAX_RUN_SPANS = 500;
 /** As shared/richtext.ts bounds them. */
 export const MAX_LIST_DEPTH = 7;
+/** The highest number a numbered list begins at, as shared/richtext.ts has it. */
+export const MAX_LIST_START = 999_999_999;
 export const MAX_TABLE_COLUMNS = 30;
 export const MAX_TABLE_CELLS = 5000;
 /** As shared/types.ts bounds a collection's gallery and list fields. */
@@ -130,11 +132,14 @@ const textBlock = z
   })
   // As shared/richtext.ts has it: only a block of code names a language.
   .refine((b) => b.lang === undefined || b.type === 'pre', 'Only a block of code names a language.');
-const listBlock = z.strictObject({
-  type: z.enum(['ul', 'ol', 'check']),
-  items: z.array(RUN_SCHEMA).min(1).max(MAX_RICH_BLOCKS),
-  depth: z.number().int().min(1).max(MAX_LIST_DEPTH).optional()
-});
+const listBlock = z
+  .strictObject({
+    type: z.enum(['ul', 'ol', 'check']),
+    items: z.array(RUN_SCHEMA).min(1).max(MAX_RICH_BLOCKS),
+    depth: z.number().int().min(1).max(MAX_LIST_DEPTH).optional(),
+    start: z.number().int().min(0).max(MAX_LIST_START).optional()
+  })
+  .refine((b) => b.start === undefined || b.type === 'ol', 'Only a numbered list begins at a number.');
 const tableBlock = z
   .strictObject({
     type: z.literal('table'),

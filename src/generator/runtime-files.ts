@@ -601,8 +601,9 @@ export const RICHTEXT_SVELTE = `<script>
 			const depth = Math.max(0, Math.min(Number(b.depth) || 0, stack.length));
 			stack = stack.slice(0, depth + 1);
 			let node = stack[depth];
-			if (!node || node.type !== b.type) {
-				node = { type: b.type, items: [] };
+			// A numbered list that says where it begins is a list of its own.
+			if (!node || node.type !== b.type || b.start !== undefined) {
+				node = { type: b.type, items: [], start: b.start === 1 ? undefined : b.start };
 				if (depth === 0) out.push({ type: 'list', list: node });
 				else {
 					const above = stack[depth - 1];
@@ -627,7 +628,7 @@ export const RICHTEXT_SVELTE = `<script>
 {#snippet lines(text)}{#each String(text ?? '').split('\\n') as line, k (k)}{#if k}<br />{/if}{@render prose(line)}{/each}{/snippet}
 {#snippet code(s)}{#if s.code}<code>{@render lines(s.text)}</code>{:else}{@render lines(s.text)}{/if}{/snippet}
 {#snippet marked(s)}{#if s.strong && s.em}<strong><em>{@render code(s)}</em></strong>{:else if s.strong}<strong>{@render code(s)}</strong>{:else if s.em}<em>{@render code(s)}</em>{:else}{@render code(s)}{/if}{/snippet}
-{#snippet tree(node)}{#if node.type === 'ol'}<ol class={LIST_CLASS.ol}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ol>{:else}<ul class={LIST_CLASS[node.type]}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ul>{/if}{/snippet}
+{#snippet tree(node)}{#if node.type === 'ol'}<ol class={LIST_CLASS.ol} start={node.start}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ol>{:else}<ul class={LIST_CLASS[node.type]}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ul>{/if}{/snippet}
 {#snippet inline(spans)}{#each spans as s, i (i)}{#if s.link}<SoLink link={s.link} appearance="link">{@render marked(s)}</SoLink>{:else}{@render marked(s)}{/if}{/each}{#if String(spans?.at(-1)?.text ?? '').endsWith('\\n')}<br />{/if}{/snippet}
 
 {#if items}

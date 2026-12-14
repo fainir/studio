@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
+import { settleListStarts } from '../../shared/list-starts';
 import { currentItem, elementOf, siblingItem } from './toolbar.js';
 
 const NEW_ITEM = 'New item';
@@ -12,6 +13,7 @@ const NEW_ITEM = 'New item';
  */
 export function markLists() {
   if (!bridge.editing) return;
+  settleListStarts(bridge.editing.el);
   for (const list of bridge.editing.el.querySelectorAll('ul, ol')) {
     if (/\bso-rich--/.test(list.className)) continue;
     list.classList.add(list.tagName === 'OL' ? 'so-rich--number' : 'so-rich--bullet');

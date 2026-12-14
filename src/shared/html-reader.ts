@@ -12,7 +12,7 @@
  * forward, so a damaged post is read in one pass. Its size is capped by the file it came from.
  */
 import type { LinkValue, RichBlock, RichImageBlock, RichText } from './types';
-import { cleanBlocks, codeLang, isImageBlock, isTableBlock, richTextToPlain, tableAsParagraphs, tableFits } from './richtext';
+import { cleanBlocks, codeLang, isImageBlock, isListStart, isTableBlock, richTextToPlain, tableAsParagraphs, tableFits } from './richtext';
 import { blocksFromDom, type RichDomNode } from './richtext-tree';
 import { relsFromAttribute } from './link-rel';
 import { decodeEntities } from './html-entities';
@@ -51,6 +51,8 @@ export interface HtmlReport {
   raised: number;
   /** Struck-through passages kept as ordinary text. */
   struck: number;
+  /** Numbered lists that count otherwise here: backwards, in letters or Roman numerals, from a number no list begins at, or in a table. */
+  renumbered: number;
   /** Done tasks of a Markdown task list, which became a check list's items with no tick. */
   ticked: number;
 }
@@ -70,6 +72,7 @@ export const emptyReport = (): HtmlReport => ({
   raised: 0,
   struck: 0,
   ticked: 0,
+  renumbered: 0,
   footnotes: 0,
   lostFootnotes: 0,
   inPostLinks: 0
@@ -1600,6 +1603,7 @@ function convert(
       continue;
     }
     const tag = node.tag;
+    const from = out.length;
     // The outermost list is told when its tables gave up pictures: then it puts its pictures after it (see below).
     const list: { tablePictures: boolean } | null = !within.list && (tag === 'ul' || tag === 'ol') ? { tablePictures: false } : null;
     const inside: Within = {
@@ -1703,6 +1707,10 @@ function convert(
       // A Markdown task list (markdown.ts): a check list, which shows no item as done.
       report.ticked += node.children.filter((c) => typeof c !== 'string' && c.tag === 'li' && hasClass(c, 'so-task-done')).length;
       out.push({ tag, check: true, children: kids() });
+    } else if (tag === 'ol') {
+      const read = numberedLists(node, convertKids);
+      if (read.lost || (within.table && read.lists.some((l) => /\S/.test(textOfDom(l))))) report.renumbered++;
+      pushAll(out, read.lists);
     } else if (tag === 'pre' || tag === 'code') {
       const lang = classLang(node);
       out.push({ tag, ...(lang ? { lang } : {}), children: kids() });
@@ -1733,13 +1741,59 @@ function convert(
     // A list whose tables gave up pictures puts every picture in it after it, in the order they were in: one within an
     // item would part its words into two items.
     if (list?.tablePictures) {
-      const read = out.pop() as Exclude<RichDomNode, string>;
+      const read = out.splice(from);
       const pictures: RichDomNode[] = [];
-      out.push(withoutPictures([read], pictures)[0]);
+      pushAll(out, withoutPictures(read, pictures));
       pushAll(out, pictures);
     }
   }
   return out;
+}
+
+/** An attribute's whole number as HTML reads one: what follows the digits is nothing, and no digits are no number. */
+function wholeNumber(v: string | undefined): number | null {
+  const m = /^[ \t\r\n\f]*([+-]?\d+)/.exec(v ?? '');
+  return m && Number(m[1]);
+}
+
+/** A list's `type`, or its own style, that numbers it in letters or Roman numerals. */
+const OTHER_NUMERALS = /^[aAiI]$/;
+const OTHER_NUMERAL_STYLE = /list-style(?:-type)?\s*:[^;]*\b(?:lower|upper)-(?:alpha|latin|roman|greek)\b/i;
+
+/**
+ * A numbered list with the numbers a page shows beside its items (#5978): one list, or one after another where its
+ * numbers jump (an item's own `value`, or an empty item, which no text keeps). `lost` when they cannot be kept: it
+ * counts down, in letters or Roman numerals, or from a number no list begins at.
+ */
+function numberedLists(node: HElement, read: (children: HNode[]) => RichDomNode[]): { lists: RichDomNode[]; lost: boolean } {
+  const down = Object.hasOwn(node.attrs, 'reversed');
+  let n = wholeNumber(node.attrs.start) ?? (down ? childElements(node).filter((c) => c.tag === 'li').length : 1);
+  const lists: Array<Exclude<RichDomNode, string>> = [{ tag: 'ol', children: [] }];
+  /** The number the next item has if it goes on in the last list; null while no item is in it. */
+  let next: number | null = null;
+  let lost = false;
+  for (const c of node.children) {
+    const item = read([c]);
+    if (typeof c !== 'string' && c.tag === 'li') {
+      n = wholeNumber(c.attrs.value) ?? n;
+      if (item.some((x) => /\S/.test(textOfDom(x)))) {
+        if (next !== null && n !== next && down) lost = true;
+        else if (n !== next) {
+          if (next !== null) lists.push({ tag: 'ol', children: [] });
+          lists[lists.length - 1].start = isListStart(n) ? n : 1;
+          if (!isListStart(n)) lost = true;
+        }
+        next = n + 1;
+      }
+      n += down ? -1 : 1;
+    }
+    pushAll(lists[lists.length - 1].children, item);
+  }
+  // One that counts down counts up from 1 instead: its first number would head numbers it never showed.
+  if (down && lost) lists[0].start = 1;
+  if (next !== null && (OTHER_NUMERALS.test((node.attrs.type ?? '').trim()) || OTHER_NUMERAL_STYLE.test(node.attrs.style ?? '')))
+    lost = true;
+  return { lists, lost };
 }
 
 /**
