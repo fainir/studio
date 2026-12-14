@@ -8182,6 +8182,40 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     commit(first, again, 'update');
   });
 
+  it('gives a numbered page of a post already here that is an old category’s address to the archive, keeping its own (#6222)', async () => {
+    const s = site();
+    const first = commit(s, await read(wxr([news('publish')]), s)).after;
+    const broken = (link: string) =>
+      item(
+        1,
+        { title: 'News', 'wp:post_name': 'news', link, 'wp:status': 'publish', 'wp:post_date': '2030-01-01 00:00:00' },
+        '<p>One.</p><!--nextpage--><p>Two.</p><!--nextpage--><p>Three.</p>'
+      );
+    // Its address now the parent of a category's: page two of it is the archive's address too.
+    const filed = '<category domain="category" nicename="2"><![CDATA[Two]]></category>';
+    const again = await read(
+      wxr([
+        broken('https://old.example/category/'),
+        item(
+          2,
+          { title: 'Dirt', link: 'https://old.example/2020/dirt/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' },
+          '<p>Dirt.</p>'
+        ) + filed
+      ]),
+      first
+    );
+    const plan = planPostImport(first, again, '2026-11-24');
+    const post = plan.posts.find((p) => p.title === 'News')!;
+    expect(post.addressRedirects).toEqual(['/category/3/']);
+    expect(post.notes).toContain(
+      'Its old address (/category/2/) can’t keep working, because it is the old address of a category’s or tag’s archive the import keeps.'
+    );
+    expect(selectPlan(plan, 'update').archiveRedirects.map((r) => r.from)).toContain('/category/2/');
+    // Both kept, each once: the update goes through.
+    const after = commit(first, again, 'update').after;
+    expect((after.site.redirects ?? []).filter((r) => r.from === '/category/2/')).toHaveLength(1);
+  });
+
   it('clears a noindex and a canonical address of a post already here that the export now says to list as its own', async () => {
     const s = site();
     const first = commit(s, await read(wxr([news('publish')]), s)).after;

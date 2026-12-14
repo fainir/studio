@@ -797,6 +797,15 @@ const lostNote = (address: string, why: string) =>
 export const MAX_IMPORT_REDIRECTS = 1000;
 const tooMany = `an import keeps at most ${MAX_IMPORT_REDIRECTS} old addresses working`;
 
+/**
+ * Why `at`, an old address a post's source gives it besides its own, can't be kept, or null: a WordPress post's numbered
+ * pages (#6222) by the rules its own address is kept by, which WordPress spelled; a Markdown post's by unfitAddress.
+ */
+function aliasProblem(source: ParsedSource, at: string): string | null {
+  if (source.kind !== 'wordpress') return unfitAddress(at);
+  return at === '/' ? 'it is the Home page' : oldEntryAddressProblem(at);
+}
+
 /** Why `at`, a Markdown post's old address (#2130), can't be spelled as one, or null. */
 function unfitAddress(at: string): string | null {
   if (at === '/') return 'it is the Home page';
@@ -2153,7 +2162,7 @@ export function planPostImport(
     const claims = new Set(
       [...(p.oldPath ? [p.oldPath] : []), ...(p.oldAddresses ?? [])].flatMap((old) => {
         const at = onWebsite(mount, old);
-        return at && (old === p.oldPath || !unfitAddress(at)) ? [lower(at)] : [];
+        return at && (old === p.oldPath || !aliasProblem(source, at)) ? [lower(at)] : [];
       })
     );
     for (const at of claims) oldClaims.set(at, (oldClaims.get(at) ?? 0) + 1);
@@ -2538,7 +2547,7 @@ export function planPostImport(
             ? `entries of ${name} have no pages`
             : redirects.size >= MAX_IMPORT_REDIRECTS
               ? tooMany
-              : (unfitAddress(at) ??
+              : (aliasProblem(source, at) ??
                 (archived && lower(at) === lower(route)
                   ? `it is the address of the ${name} collection`
                   : taken.has(lower(at))
@@ -2884,7 +2893,7 @@ export function planPostImport(
           ? `entries of ${name} have no pages`
           : redirects.size + aliases.size >= MAX_IMPORT_REDIRECTS
             ? tooMany
-            : (unfitAddress(at) ??
+            : (aliasProblem(source, at) ??
               (archived && k === lower(route)
                 ? `it is the address of the ${name} collection`
                 : held
@@ -3543,6 +3552,17 @@ export function planPostImport(
     const owner = aliases.get(lower(r.from));
     const target = owner?.post ?? owner?.page;
     if (!target) continue;
+    // One of a post's other old addresses (a numbered page of it, #6222): that one alone is let go of, never its own.
+    const other = owner!.post?.addressRedirects?.find((a) => lower(a) === lower(r.from));
+    if (other) {
+      const post = owner!.post!;
+      post.addressRedirects = post.addressRedirects!.filter((a) => a !== other);
+      if (!post.addressRedirects.length) delete post.addressRedirects;
+      post.lostAddresses = (post.lostAddresses ?? 0) + 1;
+      post.notes.push(lostNote(`${mount}${other}`, 'it is the old address of a category’s or tag’s archive the import keeps'));
+      delete postAddresses[lower(r.from)];
+      continue;
+    }
     delete target.redirectFrom;
     target.lostAddress = target.oldPath;
     target.lostReason = archiveKept(r.from);

@@ -126,6 +126,16 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   for (const p of plan.posts) {
     const target = postTarget(p);
     itemUrl('post', p, target, postPending, false);
+    // The numbered pages its Page Breaks split it into on the old site (#6222), each sent on to it as its own address is.
+    for (const at of p.addressRedirects ?? [])
+      url({
+        kind: 'post',
+        from: `${plan.mount}${at}`,
+        status: 'redirect',
+        target,
+        to: p.route,
+        ...(postPending(at) ? { pending: true } : {})
+      });
     const media = new Set<string>([
       ...(p.featured ? [p.featured] : []),
       ...(p.socialImage ? [p.socialImage] : []),
