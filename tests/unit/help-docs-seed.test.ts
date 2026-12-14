@@ -50,7 +50,7 @@ describe('the WordPress article', () => {
   });
 
   it('separates a new project, an existing one and a connected source', () => {
-    expect(section('importing.wordpress#new-project').text).toMatch(/Start from a WordPress site/);
+    expect(section('importing.wordpress#new-project').text).toMatch(/WordPress site…/);
     expect(section('importing.wordpress#existing-project').text).toMatch(/one-time copy/);
     expect(section('importing.wordpress#connected-source').text).toMatch(/sync/);
   });
