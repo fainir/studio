@@ -5,7 +5,7 @@
  * applies `site.update`, and when the website is built from a file edited by hand, which keeps only what passes.
  */
 import type { EntityKind, SiteDoc, SiteIdentity } from './types';
-import { dialString } from './contact-links';
+import { dialString, listsTwoNumbers } from './contact-links';
 import { readPastedPlace } from './map';
 
 export const ENTITY_KINDS: readonly EntityKind[] = ['Organization', 'LocalBusiness', 'Person'];
