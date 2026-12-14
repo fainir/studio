@@ -183,7 +183,8 @@ export function numberAt(text: unknown, value: string): { start: number; end: nu
   const after = /^\s*\)/.exec(text.slice(end));
   if (opened < 0 && before) start = before.index;
   else if (opened > 0 && after) end += after[0].length;
-  return /\d{3,}/.test(text.slice(0, start) + ' ' + text.slice(end)) ? null : { start, end };
+  // Another number: three digits together, or five spaced in pairs or singly ("01 42 68 53 00").
+  return /\d{3,}|\d(?:[\s\u00a0]?\d){4,}/.test(text.slice(0, start) + ' ' + text.slice(end)) ? null : { start, end };
 }
 
 /** The address or number visible text shows, or null when the text is a label rather than an address or number. */

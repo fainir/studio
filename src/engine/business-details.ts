@@ -38,7 +38,7 @@ import { siteLanguage } from '@shared/languages';
 import { isFormContract, sendsFormMessages } from '@shared/form-contract';
 import { MAP_PLACE_PROPS, MAX_LAT, coordinateText, isMapContract, parseCoordinate, type MapPlaceProp } from '@shared/map';
 import { formDestinationLookup, type FormDestinationLookup } from './form-destinations';
-import { allTrees, displayName, itemLinkPairs, propLinkPairs } from './tree';
+import { allTrees, displayName, itemLinkPairs, itemSharedTexts, propLinkPairs } from './tree';
 import { clone } from './install';
 import { DEFAULT_TEXT_MAX } from './values';
 
@@ -515,7 +515,8 @@ function visitNode(
           ? (schema.default as ListItem[])
           : null;
       if (!items) continue;
-      const itemLinkOf = linksOf(itemLinkPairs(def, prop, true));
+      const shared = itemSharedTexts(def, prop);
+      const itemLinkOf = linksOf(itemLinkPairs(def, prop, true).filter((p) => !shared.has(p.text)));
       let copy: ListItem[] | null = null;
       items.forEach((item, i) => {
         if (!isRecord(item)) return;

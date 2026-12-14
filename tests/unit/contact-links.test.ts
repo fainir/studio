@@ -16,7 +16,7 @@ import {
 } from '@shared/contact-links';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { itemLinkPairs, propLinkPairs } from '@engine/tree';
+import { itemLinkPairs, itemSharedTexts, propLinkPairs } from '@engine/tree';
 import { generateProject } from '@generator/index';
 import { describeOps } from '@agent/report';
 import { followStoredLinks, withStoredFields } from '@agent/macros';
@@ -307,12 +307,21 @@ describe('numbers among a button’s words (#6075)', () => {
       'Call +49 30/1234567-89',
       'Call +49 30/1234567 - 89',
       'Call +44 (0)20 7946 0018',
+      'Call +33 1 42 68 53 00 or 01 42 68 53 00',
       'Call reception'
     ])
       expect(
         at(
           t,
-          t.includes('116117') ? '116117' : t.includes('021') ? '021 555 0142' : t.includes('+44') ? '020 7946 0018' : '+49 30/1234567'
+          t.includes('116117')
+            ? '116117'
+            : t.includes('021')
+              ? '021 555 0142'
+              : t.includes('+44')
+                ? '020 7946 0018'
+                : t.includes('+33')
+                  ? '+33 1 42 68 53 00'
+                  : '+49 30/1234567'
         ),
         t
       ).toBeNull();
@@ -441,6 +450,20 @@ describe('contact details keep their link with the visible address or number', (
     expect(itemLinkPairs(s.components[details(s).definitionId], 'heading')).toEqual([]);
     const code = Object.values(release().components).find((d) => d.kind === 'code')!;
     expect(itemLinkPairs(code, Object.keys(code.properties).find((k) => code.properties[k].type === 'list') ?? 'links')).toEqual([]);
+  });
+
+  it('knows an item’s words shown on a link to somewhere else as shared (#6075)', () => {
+    const s = release();
+    const shipped = s.components[details(s).definitionId];
+    const list = (source: string) => itemSharedTexts({ ...shipped, source } as ComponentDefinition, 'items');
+    const call = `<SoLink data-so-text={so_text?.('items.value', item.id)} link={item.link}>{item.value}</SoLink>`;
+    const chat = `<SoLink data-so-text={so_text?.('items.value', item.id)} link={whatsapp}>{item.value}</SoLink>`;
+    expect(list(`{#each items as item}${call}{/each}`)).toEqual(new Set());
+    expect(list(`{#each items as item}${call}${chat}{/each}`)).toEqual(new Set(['value']));
+    // The call pair itself is still the editor's to follow.
+    expect(itemLinkPairs({ ...shipped, source: `{#each items as item}${call}${chat}{/each}` } as ComponentDefinition, 'items')).toEqual([
+      { text: 'value', link: 'link' }
+    ]);
   });
 
   it('pairs a button’s words and destination when both are properties of the design’s own (#6075)', () => {

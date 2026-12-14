@@ -188,6 +188,25 @@ export function itemLinkPairs(def: ComponentDefinition, listProp: string, every 
 }
 
 /**
+ * The fields of a list's items whose words a design also shows on a link to somewhere else (an item's label on a
+ * WhatsApp button as well as its call button), so no one destination is theirs. itemLinkPairs leaves such links out,
+ * as they open no field.
+ */
+export function itemSharedTexts(def: ComponentDefinition, listProp: string): Set<string> {
+  const out = new Set<string>();
+  if (def.tree) {
+    for (const n of Object.values(def.tree.nodes)) {
+      const words = n.kind === 'link' ? n.label : n.kind === 'text' && !n.rich ? n.text : undefined;
+      if (!isBinding(words) || !('$item' in words)) continue;
+      const to = n.kind === 'link' ? n.link : n.kind === 'text' ? n.link : undefined;
+      if (!to || (isBinding(to) && '$item' in to)) continue;
+      if (enclosingRepeatProp(def, n.id) === listProp) out.add(words.$item);
+    }
+  } else if (def.kind === 'code') for (const l of codeItemLinks(def.source ?? '', listProp)) if (l.blocked) out.add(l.text);
+  return out;
+}
+
+/**
  * The links a design draws whose visible text and destination are two of its own properties (a call button's
  * `actionLabel` and `actionLink`), or, given `object`, two fields of that object property (`action.label` and
  * `action.link`): `{ text, link }` names, read as itemLinkPairs reads a list's. A destination shared by two texts, or a
@@ -330,7 +349,6 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
       out.push({ list: PROPS, text: word[1], link: `${OTHER}${at}`, blocked: true });
       continue;
     }
-    if (elsewhere) continue;
     if (word && prop && dest && prop[2] === word[1]) {
       // Inside an each or snippet block the names may be the block's own (`{#each rows as actionLink}`), so only a link
       // outside every block pairs; a value the markup makes (`{@const}`) is its own anywhere.
@@ -347,11 +365,14 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
       else if (!made(word[1])) out.push({ list: PROPS, text: word[1], link: `${OTHER}${at}`, blocked: true });
       continue;
     }
-    if (!shown || !hook || !link) continue;
+    if (!shown || !hook) continue;
     const [, item, text] = shown;
     // An item made in the markup (`{@const item = …}`) is not the stored one, whatever its ID.
     if (new RegExp(`\\{@const\\s+${item.replace(/\$/g, '\\$')}\\b`).test(source)) continue;
-    if (hook[4] === item && link[1] === item && hook[3] === text) out.push({ list: hook[2], text, link: link[2] });
+    if (hook[4] !== item || hook[3] !== text) continue;
+    if (link && link[1] === item && !elsewhere) out.push({ list: hook[2], text, link: link[2] });
+    // The item's words on a link to somewhere else (`link={whatsapp}`, an href) are shown with another destination.
+    else out.push({ list: hook[2], text, link: `${OTHER}${at}`, blocked: true });
   }
   return out;
 }
