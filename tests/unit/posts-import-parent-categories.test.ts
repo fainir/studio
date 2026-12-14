@@ -8,12 +8,13 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
-import type { LinkValue, RichBlock } from '@shared/types';
+import type { LinkValue, ProjectState, RichBlock } from '@shared/types';
 import { readWxr } from '../../src/main/posts-import/wxr';
 import { readDumpSite } from '../../src/main/posts-import/wordpress-dump';
 import { wordpressSource } from '../../src/main/posts-import/wordpress-source';
 import { folderLookup } from '../../src/main/posts-import/pictures';
-import { planPostImport } from '../../src/main/posts-import/plan';
+import { checkPlan, planOperations, planPostImport, type PostImportPlan } from '../../src/main/posts-import/plan';
+import { applyOperations } from '@pipeline/apply';
 import { termAncestors } from '../../src/main/posts-import/wordpress-taxonomies';
 import type { ParsedSource } from '../../src/main/posts-import/source';
 import { dumpOfSite } from './wordpress-dump-fixture';
@@ -59,6 +60,13 @@ async function fromDump(): Promise<ParsedSource> {
     })()
   );
   return wordpressSource(site, { label: 'dump.sql', pictures: lookup(), pages, withPages: true, readFrom: 'dump' });
+}
+
+/** `state` with `plan` imported, as committing it does. */
+function imported(plan: PostImportPlan): ProjectState {
+  checkPlan(state, plan);
+  expect(plan.problems).toEqual([]);
+  return applyOperations(state, planOperations(plan, new Map(plan.media.map((m) => [m.key, m.key])), [], { site: state.site })).state;
 }
 
 const links = (blocks: RichBlock[]): LinkValue[] =>
@@ -152,7 +160,7 @@ describe('a WordPress parent category whose stories are in its children (#6285)'
   });
 
   it('gives a parent only the room left once every category a post is filed under itself has it, never stopping the import', async () => {
-    // Four posts in 50 categories each, the grouping's 200, the first under a parent there's no room for then.
+    // Five posts in the grouping's 200 categories, the first in 49 and under a parent there's no room for then.
     const many = (n: number) => Array.from({ length: 50 }, (_, i) => `c${n * 50 + i}`);
     const SITE = DISPATCH.replace(
       /<wp:category>.*<\/channel>/,
@@ -166,11 +174,11 @@ describe('a WordPress parent category whose stories are in its children (#6285)'
             `Report ${n}`,
             `report-${n}`,
             '<p>Hi.</p>',
-            many(n)
-              .map((slug) => filed(slug, `Topic ${slug}`))
-              .join('')
+            (n ? many(n) : many(0).slice(0, 49)).map((slug) => filed(slug, `Topic ${slug}`)).join('')
           )
-        )
+        ),
+        // The first post's 50th category on a post of its own, so the first has room for its parent.
+        item(24, 'post', 'Report 4', 'report-4', '<p>Hi.</p>', filed('c49', 'Topic c49'))
       ].join('') + '</channel>'
     );
     const source = await wordpressSource(readWxr(SITE, 'export.xml'), {
@@ -185,10 +193,62 @@ describe('a WordPress parent category whose stories are in its children (#6285)'
     expect(plan.updateProblems).toEqual([]);
     expect(Object.keys(plan.taxonomies?.categories.terms ?? {})).toHaveLength(200);
     expect(plan.taxonomies?.categories.terms).not.toHaveProperty('desk');
-    expect(plan.posts.map((p) => p.terms.categories?.length)).toEqual([50, 50, 50, 50]);
+    expect(plan.posts.map((p) => p.terms.categories?.length)).toEqual([49, 50, 50, 50, 1]);
     expect(plan.skipped).toContain(
       'The posts’ categories: a grouping can have at most 200 terms, so 1 parent category the posts are in only through their children is left off them, and its old address isn’t kept.'
     );
+  });
+
+  it('joins a term already here only where it is the parent’s own, and takes none a post has no room for', async () => {
+    // A collection with another category called Culture, of another ID: the parent is left out rather than merged in.
+    const OTHER = DISPATCH.replace(category(5, 'waterfront', 'Waterfront'), category(5, 'arts', 'Culture')).replace(
+      filed('waterfront', 'Waterfront'),
+      filed('arts', 'Culture')
+    );
+    const other = imported(
+      planPostImport(
+        state,
+        await wordpressSource(
+          readWxr(
+            OTHER.replace(/<wp:category>(?:(?!<\/wp:category>).)*culture(?:(?!<\/wp:category>).)*<\/wp:category>/gs, ''),
+            'export.xml'
+          ),
+          {
+            label: 'export.xml',
+            pictures: lookup(),
+            pages,
+            readFrom: 'export'
+          }
+        ),
+        '2026-12-14'
+      )
+    );
+    expect(other.collections.posts.settings.taxonomies?.categories.terms.arts).toEqual({ label: 'Culture' });
+    const source = await fromDump();
+    const merged = planPostImport(other, source, '2026-12-14');
+    expect(merged.problems).toEqual([]);
+    expect(merged.posts.find((p) => p.title === 'Opening night')?.terms.categories).toEqual(['on-stage']);
+    // The site imported again: the parent's term from the first import is its own, and it is filed there again.
+    const again = planPostImport(imported(planPostImport(state, source, '2026-12-14')), await fromDump(), '2026-12-14');
+    expect(again.problems).toEqual([]);
+    expect(again.posts.find((p) => p.title === 'Opening night')?.terms.categories).toEqual(['on-stage', 'culture']);
+
+    // A post already filed under 50 categories of its own takes no term for a parent, which another post can have.
+    const many = Array.from({ length: 50 }, (_, i) => `c${i}`);
+    const FULL = DISPATCH.replace(
+      category(5, 'waterfront', 'Waterfront'),
+      category(5, 'waterfront', 'Waterfront') +
+        category(8, 'desk', 'Desk') +
+        many.map((slug, i) => category(100 + i, slug, `Topic ${slug}`, i === 0 ? 'desk' : '')).join('')
+    ).replace(filed('waterfront', 'Waterfront'), many.map((slug) => filed(slug, `Topic ${slug}`)).join(''));
+    const full = planPostImport(
+      state,
+      await wordpressSource(readWxr(FULL, 'export.xml'), { label: 'export.xml', pictures: lookup(), pages, readFrom: 'export' }),
+      '2026-12-14'
+    );
+    expect(full.problems).toEqual([]);
+    expect(full.posts.find((p) => p.title === 'Harbour walk')?.terms.categories).toHaveLength(50);
+    expect(full.taxonomies?.categories.terms).not.toHaveProperty('desk');
   });
 
   it('reads each term’s parents nearest first, leaving a slug two terms share and a loop alone', () => {

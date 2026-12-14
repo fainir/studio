@@ -1758,18 +1758,13 @@ export function planPostImport(
     parentsOver[g.id] = new Set();
     byLabel.set(g.id, new Map(Object.entries(taxonomies[g.id]?.terms ?? {}).map(([id, v]) => [termNameKey(v.label), id])));
   }
-  const termId = (tax: TaxonomyId, term: SourceTerm): string | null => {
+  const termId = (tax: TaxonomyId, term: SourceTerm, make = true): string | null => {
     const t = taxonomies[tax];
     if (!t) return null;
     // Cut at 80 characters, never at a word: two names that differ before then stay two terms.
     const label = term.label.trim().normalize('NFC').slice(0, 80).trim();
     const index = byLabel.get(tax)!;
     const found = index.get(termNameKey(label));
-    if (found) return found;
-    if (index.size >= MAX_TERMS) {
-      (term.inherited ? parentsOver : over)[tax].add(termNameKey(label));
-      return null;
-    }
     // A device's name ("aux"), which no ID can be, is numbered, as a name the collection has already is.
     // A name in another script keeps its words (#5733): "京都" is filed under 京都, never a numbered "term".
     const native = addressSlug(label);
@@ -1782,6 +1777,15 @@ export function planPostImport(
       named.find((x) => x && isTermId(x)) ||
       [term.slug ? lower(term.slug) : '', slugify(label).slice(0, 50)].find((x) => x && isDeviceName(x)) ||
       'term';
+    // A category's parent filed through its children (#6285) joins a term already here only where that term is its own:
+    // made by this import, or with the ID its slug gives. Another of its name is another category's, so it is left out.
+    const ownId = (id: string) => newTermIds[tax].includes(id) || id === stem || id.replace(/-\d+$/, '') === stem.slice(0, 50);
+    if (found && term.inherited && !ownId(found)) return null;
+    if (found || !make) return found ?? null;
+    if (index.size >= MAX_TERMS) {
+      (term.inherited ? parentsOver : over)[tax].add(termNameKey(label));
+      return null;
+    }
     let id = stem;
     for (let n = 2; Object.hasOwn(t.terms, id) || !isTermId(id); n++)
       id = /^[\x00-\x7f]*$/.test(stem) ? `${stem.slice(0, 50)}-${n}` : numberedSlug(stem, n);
@@ -2392,7 +2396,13 @@ export function planPostImport(
     const terms: PlannedPost['terms'] = {};
     for (const g of filing) {
       const read = sourceTerms(p, g.source);
-      const list = read.map((t) => termId(g.id, t)).filter((x): x is string => !!x);
+      const list: string[] = [];
+      for (const t of read) {
+        // A category's parents filed through its children (#6285) take a term only while the post has room for one.
+        if (t.inherited && new Set(list).size >= MAX_ASSIGNED) continue;
+        const id = termId(g.id, t);
+        if (id) list.push(id);
+      }
       // An update none of whose terms of one of the site's own taxonomies has room (#6153) leaves the post's as they are.
       if (e && g.own && read.length && !list.length) {
         if (e.terms?.[g.id]?.length) terms[g.id] = [...e.terms[g.id]];
@@ -3284,7 +3294,7 @@ export function planPostImport(
         const paths = g.source === 'categories' ? (source.categoryPaths ?? {}) : g.own?.hierarchical ? (g.own.paths ?? {}) : {};
         for (const t of sourceTerms(sp, g.source)) {
           // A WordPress ID that reads as two parts of an address once decoded ("a%2Fb") is no one address.
-          const id = t.slug && !t.slug.includes('/') ? termId(tax, t) : null;
+          const id = t.slug && !t.slug.includes('/') ? termId(tax, t, false) : null;
           if (!id || !posts[i].terms[tax]?.includes(id)) continue;
           const slug = `/${t.slug}/`;
           const nested = Object.hasOwn(paths, t.slug!) ? `/${paths[t.slug!]}/` : '';
