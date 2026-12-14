@@ -304,8 +304,13 @@ describe('the Posts workspace', () => {
       expect(postRows(posts, '', sort, { status: 'scheduled' }).map((r) => r.id)).toEqual(order);
     expect(entryListView(posts, '', 'scheduled').rows.map((r) => r.id)).toEqual(order);
     // A sort by title is still by title, and the whole list by article date.
-    expect(postRows(posts, '', 'title', { status: 'scheduled' }).map((r) => r.title)[0]).toBe('First');
-    expect(postRows(posts, '', 'title', { status: 'scheduled' }).map((r) => r.title)[1]).toBe('Later');
+    expect(postRows(posts, '', 'title', { status: 'scheduled' }).map((r) => r.title)).toEqual([
+      'Broken',
+      'First',
+      'Later',
+      'Morning announcement',
+      'Regular'
+    ]);
     const all = postRows(posts, '', 'newest', {}).map((r) => r.id);
     expect(all.indexOf('en_morning')).toBeLessThan(all.indexOf('en_regular'));
     const regular = postRows(posts, '', 'newest', {}).find((r) => r.id === 'en_regular');
