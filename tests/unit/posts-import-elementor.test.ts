@@ -489,6 +489,12 @@ describe('reading Elementor layouts', () => {
       'A',
       '<p>&nbsp;</p>'
     ]);
+    // A card after the tabs never joins the last panel's cards, under its label.
+    const box = (title_text: string) => widget('icon-box', { title_text });
+    const outside = [
+      container({}, { ...widget('nested-tabs', { tabs: [{ tab_title: 'One' }] }), elements: [container({}, box('In'))] }, box('Out'))
+    ];
+    expect((elementorParts('builder', JSON.stringify(outside)) as Array<{ widgets: SoWidget[] }>)[0].widgets).toHaveLength(3);
     // A blank label is said beside a mismatch too.
     expect(nested('nested-tabs', { tabs: [{ tab_title: '' }] }, panel('A'), panel('B')).notes).toContain(
       'A tab had no label: it is headed with its number.'

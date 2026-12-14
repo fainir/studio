@@ -513,6 +513,7 @@ function merged(widgets: PanelWidget[]): PanelWidget[] {
     if (
       last?.kind === 'features' &&
       w.kind === 'features' &&
+      last.panel === w.panel &&
       !!last.pictures === !!w.pictures &&
       [...last.items, ...w.items].every((f) => f.title) &&
       last.items.length + w.items.length <= MAX_ITEMS
@@ -521,6 +522,7 @@ function merged(widgets: PanelWidget[]): PanelWidget[] {
     else if (
       last?.kind === 'testimonials' &&
       w.kind === 'testimonials' &&
+      last.panel === w.panel &&
       [...last.items, ...w.items].every((t) => wordsOf(t.html)) &&
       last.items.length + w.items.length <= MAX_ITEMS
     )
