@@ -216,7 +216,7 @@ describe('reading a plain static website (#4562)', () => {
     const next = commit(state, selectPlan(plan, 'skip'));
     const routes = Object.values(next.pages).map((p) => p.route);
     expect(routes.filter((r) => r.includes('404')).sort()).toEqual(['/404-errors/', '/guides/404/']);
-    expect(redirectRecords(next.redirects).filter((r) => r.from === '/404.html')).toEqual([]);
+    expect(redirectRecords(next).filter((r) => r.from.includes('404.html') && !r.from.startsWith('/guides/'))).toEqual([]);
     const live = { ...next, site: { ...next.site, baseUrl: 'https://pots.example' } };
     const sitemap = generateSitemap(live) ?? '';
     expect(sitemap).toContain('/404-errors');
