@@ -188,7 +188,7 @@ const terms = (p: PostImportPreviewPost) => [
 ];
 
 /** A post with something to read: its title and state, then each change on the way in, at reading size. */
-function PostRow({ p, language }: { p: PostImportPreviewPost; language?: string }) {
+function PostRow({ p, language, keep }: { p: PostImportPreviewPost; language?: string; keep?: KeepBox }) {
   const filed = terms(p);
   const changes = [
     p.draftReason ? `Kept as a draft: ${p.draftReason}.` : '',
@@ -202,6 +202,21 @@ function PostRow({ p, language }: { p: PostImportPreviewPost; language?: string 
         {p.draft && <span className="badge">Draft</span>}
       </div>
       <PostMeta p={p} language={language} />
+      {/* A post already here listed for its notes alone keeps the box it had in the fold (#6316). */}
+      {keep && (
+        <label className="post-import-keep">
+          <input
+            type="checkbox"
+            checked={keep.on}
+            disabled={keep.disabled}
+            aria-label={`Keep the version in this project: “${p.title}”`}
+            onChange={(e) => keep.set(e.target.checked)}
+            onKeyDown={(e) => enterToggles(e, () => keep.set(!keep.on))}
+            data-testid="post-import-keep"
+          />{' '}
+          Keep the version in this project
+        </label>
+      )}
       <ul className="post-import-notes">
         {changes.filter(Boolean).map((n, i) => (
           <li key={i}>{n}</li>
@@ -2494,7 +2509,12 @@ export function PostImportReviewModal({
             ? 'Check this post already here'
             : `Check these ${plural(updatedToCheck.length, 'post', 'posts')} already here`,
           updatedToCheck.map((p, i) => (
-            <PostRow key={i} p={statusNote(p) ? { ...p, notes: [statusNote(p), ...p.notes] } : p} language={language} />
+            <PostRow
+              key={p.key ?? i}
+              p={statusNote(p) ? { ...p, notes: [statusNote(p), ...p.notes] } : p}
+              language={language}
+              keep={keepBox(p)}
+            />
           ))
         )}
       {pagesToCheck.length > 0 &&

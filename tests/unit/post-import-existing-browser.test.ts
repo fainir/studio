@@ -1062,6 +1062,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       '1 other post already here is the same as in the export'
     );
     expect(await page.getByRole('dialog').innerText()).toMatch(/To check\s+1 post, listed below/);
+    // It keeps the box it had in the fold.
+    expect(await checked.getByLabel('Keep the version in this project: “Benchwork”').isChecked()).toBe(false);
     // Print tutor kept as it is stays published: the link is fine, and the post folds away again.
     await page.getByLabel('Keep the version in this project: “Print tutor”').check();
     await expect.poll(() => checked.count()).toBe(0);
