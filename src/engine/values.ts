@@ -52,6 +52,7 @@ import {
   spanRuns,
   type RichRoutes
 } from '@shared/richtext';
+import { sameValue } from '@shared/same';
 import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@shared/collections';
 import { projectAuthors } from '@shared/authors';
 import { archivePages, collectionIndexRoutes, linkRoutes } from '@shared/archives';
@@ -88,6 +89,44 @@ export interface LinkScope {
   article?: boolean;
   /** The link as it is stored, while an edit changes it: a count sent back as it was is read for what it can say. */
   was?: unknown;
+  /** The text as it is stored, while an edit changes it: a link of its own to a destination since gone stays as it is. */
+  held?: RichText;
+}
+
+/**
+ * Whether a link goes to a page, entry or collection the project no longer has. A page a redesign left behind (#5933)
+ * is not one: a link to it is kept wherever it goes, cut and pasted words included.
+ */
+function destinationGone(l: LinkValue, state: ProjectState): boolean {
+  if (l.type === 'page') return !Object.hasOwn(state.pages, l.target) && !formerPage(state, l.target);
+  if (l.type === 'entry') return !findEntry(state, l.target);
+  return l.type === 'collection' && !Object.hasOwn(state.collections ?? {}, l.target);
+}
+
+/**
+ * The link of `held` that `link` sends back, when its destination is gone. An edit of the words around it keeps it for
+ * the author to replace or remove (#5934); a link the text did not already have is checked as any other.
+ */
+function heldGoneLink(link: unknown, state: ProjectState, held: RichText = []): LinkValue | undefined {
+  if (!link || typeof link !== 'object' || !destinationGone(link as LinkValue, state)) return undefined;
+  for (const block of held) for (const span of spanRuns(block).flat()) if (span.link && sameValue(span.link, link)) return { ...span.link };
+  return undefined;
+}
+
+/**
+ * `text` without the links to destinations since gone that `held`, the stored text, does not have: a link whose page or
+ * entry was removed before it was ever saved leaves its words, rather than the whole text being refused.
+ */
+export function withoutUnheldLinks(text: RichText, state: ProjectState, held: RichText = []): RichText {
+  const out = structuredClone(text);
+  let dropped = false;
+  for (const block of out)
+    for (const span of spanRuns(block).flat()) {
+      if (!span.link || !destinationGone(span.link, state) || heldGoneLink(span.link, state, held)) continue;
+      delete span.link;
+      dropped = true;
+    }
+  return dropped ? cleanBlocks(out) : text;
 }
 
 /**
@@ -531,7 +570,9 @@ export function normalizeRichText(
     if (s.strong) out.strong = true;
     if (s.em) out.em = true;
     if (s.code) out.code = true;
-    if (s.link) {
+    const gone = s.link ? heldGoneLink(s.link, state, textScope.held) : undefined;
+    if (gone) out.link = gone;
+    else if (s.link) {
       // Every edit of the words sends their links back as they are: a count a hand edit left is read, never refused.
       const given = typeof s.link === 'object' && Object.hasOwn(s.link, 'count') ? { ...s.link, count: readCount(s.link.count) } : s.link;
       const l = normalizeLink(given, state, label, scope);

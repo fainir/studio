@@ -92,7 +92,7 @@ import { withScheme } from '../lib/article-links';
 import { linkableEntries as linkablePosts } from '../lib/linkable-entries';
 import { relsFromAttribute } from '@shared/link-rel';
 import { newId } from '@shared/ids';
-import { normalizeRichText } from '@engine/values';
+import { normalizeRichText, withoutUnheldLinks } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { matchesSearch, searchTerms } from '@shared/asset-search';
@@ -1157,7 +1157,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       new PostDraft({
         read: () => {
           const el = root.current ?? rootEl.current;
-          return el ? readArticle(el, getState().snapshot?.state ?? state) : agreed.current;
+          if (!el) return agreed.current;
+          const now = getState().snapshot?.state ?? state;
+          return withoutUnheldLinks(readArticle(el, now), now, postAt(now, post)?.body as RichText | undefined);
         },
         save: async (steps) => {
           const from = checkedBase();
@@ -1166,8 +1168,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           // like a change made somewhere else; text the project would refuse is said here, and kept. Several steps go
           // together or not at all: the draft then saves them one at a time, to say which was refused.
           const bodies: RichText[] = [];
+          const held = postAt(from.state, post)?.body as RichText | undefined;
           try {
-            for (const { body } of steps) bodies.push(normalizeRichText(body, from.state, 'The post’s text', undefined, { article: true }));
+            for (const { body } of steps)
+              bodies.push(normalizeRichText(body, from.state, 'The post’s text', undefined, { article: true, held }));
           } catch (e) {
             return {
               kind: 'failed',
@@ -1789,10 +1793,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     } catch {
       kept = null;
     }
-    const pageLink =
-      kept?.type === 'page' && Object.hasOwn(state.pages, kept.target) ? kept : href && !kept ? linkFromTarget(href, state.pages) : null;
+    // A page link stays one though its page is gone: the dialog says so, and offers another (#5934).
+    const pageLink = kept?.type === 'page' ? kept : href && !kept ? linkFromTarget(href, state.pages) : null;
     // One whose page a redesign left behind (#5933): another is chosen, starting at the page now at its address if any.
-    const lost = kept?.type === 'page' && !pageLink ? formerPage(state, kept.target) : undefined;
+    const lost = kept?.type === 'page' ? formerPage(state, kept.target) : undefined;
     const toEntry =
       kept?.type === 'entry' ? kept : href.startsWith(ENTRY_LINK_PREFIX) ? entryTarget(href.slice(ENTRY_LINK_PREFIX.length)) : null;
     const entryLink = toEntry?.target ?? '';
@@ -1835,10 +1839,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               : href && !lost
                 ? 'url'
                 : 'page',
-      page:
-        pageLink?.type === 'page' ? pageLink.target : lost ? (lostTo && !isDraftPage(state, state.pages[lostTo]) ? lostTo : '') : firstPage,
+      page: lost
+        ? lostTo && !isDraftPage(state, state.pages[lostTo])
+          ? lostTo
+          : ''
+        : pageLink?.type === 'page'
+          ? pageLink.target
+          : firstPage,
       lost,
-      section: pageLink?.type === 'page' && pageLink.anchor ? { page: pageLink.target, id: pageLink.anchor } : null,
+      section: !lost && pageLink?.type === 'page' && pageLink.anchor ? { page: pageLink.target, id: pageLink.anchor } : null,
       // An entry of the collection being written in first, as the list shows them.
       entry: entryLink || (posts.find((p) => p.collectionId === post.collectionId) ?? posts[0])?.id || '',
       query: toEntry?.query ? { entry: entryLink, text: toEntry.query } : null,
@@ -4940,6 +4949,8 @@ function LinkDialog({
   const words = needsWords ? '' : quoteWords(dialog.range!.toString());
   const err = (at: keyof LinkError) => dialog.error?.[at];
   const entry = posts.find((p) => p.id === dialog.entry);
+  // A page a redesign left behind is said as such, under a choice still to make (dialog.lost).
+  const pageGone = !dialog.lost && !!dialog.page && !Object.hasOwn(state.pages, dialog.page);
   // A kind with nothing to choose (no other entry, no index on the website) has no link to apply.
   const nothing = (dialog.to === 'post' && !posts.length) || (dialog.to === 'index' && !indexes.length);
   const mailOrPhone = dialog.to === 'url' && /^(mailto|tel):/i.test(dialog.url.trim());
@@ -5036,7 +5047,9 @@ function LinkDialog({
           <Field
             label="Page"
             controlId={`${uid}-page`}
-            error={err('dest')}
+            error={
+              pageGone ? `This page no longer exists. Choose another page${dialog.editing ? ', or remove the link' : ''}.` : err('dest')
+            }
             hint={
               dialog.section?.page === dialog.page
                 ? `Goes to its #${dialog.section.id} section.`
@@ -5045,7 +5058,7 @@ function LinkDialog({
                   : undefined
             }
             extra={
-              dialog.section?.page === dialog.page ? (
+              !pageGone && dialog.section?.page === dialog.page ? (
                 <button type="button" className="btn btn-sm btn-ghost post-link-top" onClick={() => set({ section: null })}>
                   Go to the top instead
                 </button>
@@ -5055,10 +5068,16 @@ function LinkDialog({
             <select
               id={`${uid}-page`}
               className="select"
-              value={dialog.page}
+              value={pageGone ? '' : dialog.page}
               onChange={(e) => set({ page: e.target.value, ...(e.target.value !== dialog.page ? { section: null } : {}) }, ['dest'])}
             >
-              {!Object.hasOwn(state.pages, dialog.page) && <option value="">Choose a page…</option>}
+              {pageGone ? (
+                <option value="" disabled>
+                  Missing page
+                </option>
+              ) : (
+                !Object.hasOwn(state.pages, dialog.page) && <option value="">Choose a page…</option>
+              )}
               {state.site.pageOrder
                 .filter((id) => Object.hasOwn(state.pages, id))
                 .map((id) => (

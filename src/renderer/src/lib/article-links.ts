@@ -28,10 +28,9 @@ function keptLink(json: string, state: ProjectState): LinkValue | null {
   if (!l || typeof l !== 'object') return null;
   const { type, target } = l as LinkValue;
   if (typeof target !== 'string') return null;
-  // One to a page of the site this was redesigned from is kept until the author chooses another (#5933).
-  if (type === 'page') return Object.hasOwn(state.pages, target) || formerPage(state, target) ? (l as LinkValue) : null;
-  if (type === 'entry') return findEntry(state, target) ? (l as LinkValue) : null;
-  if (type === 'collection') return Object.hasOwn(state.collections ?? {}, target) ? (l as LinkValue) : null;
+  // A destination gone since stays with its words until the author replaces or removes it (#5933, #5934): whether the
+  // text saved may still hold it is the save's to say (normalizeRichText, withoutUnheldLinks).
+  if (type === 'page' || type === 'entry' || type === 'collection') return l as LinkValue;
   if (type === 'document')
     return Object.hasOwn(state.assets.assets, target) && isLinkedFileKind(state.assets.assets[target]?.kind) ? (l as LinkValue) : null;
   return type === 'url' || type === 'email' || type === 'tel' || type === 'anchor' || type === 'feed' || type === 'storefront'
