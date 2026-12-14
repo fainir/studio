@@ -1056,9 +1056,14 @@ function problemOf(message: string): Problem {
   // folder never reads two ways depending on which of them found it out.
   if (/does not have permission to write|^SiteOrigin Studio can’t save here/i.test(message))
     return { about: 'location', text: CANT_SAVE_HERE };
-  // The chosen folder is inside the open project, or inside what the project starts from (#4562), or is no folder:
+  // The chosen folder is inside the open project, or inside what the project starts from (#4562), or is no folder, or is
+  // a project itself (#5929):
   // only another folder answers it.
-  if (/outside the open project|^The project can’t be made inside |is not a folder\. Choose another folder/i.test(message))
+  if (
+    /outside the open project|^The project can’t be made inside |is not a folder\. Choose another folder|is a project already, and a copy can’t be made inside it/i.test(
+      message
+    )
+  )
     return { about: 'location', text: message };
   return { about: 'other', text: message };
 }
@@ -1390,20 +1395,29 @@ function NewProjectForm({
   // again for the same form, the folder known stays on show meanwhile.
   const themeName = pickedTheme?.name ?? '';
   const copyOf = redesign && name.trim() && parent && themeName ? JSON.stringify([name.trim(), themeName, parent]) : null;
-  const [copyFolder, setCopyFolder] = useState<{ of: string; asked: number; folder: string } | null>(null);
-  useEffect(() => {
+  const [copyFolder, setCopyFolder] = useState<{ of: string; folder: string; fresh: boolean } | null>(null);
+  useLayoutEffect(() => {
+    // An answer from before is never the one Create goes by, even back on the name and theme it was for.
+    setCopyFolder((was) => was && { ...was, fresh: false });
     if (!copyOf) return;
     let current = true;
-    const answered = (folder: string) => current && setCopyFolder({ of: copyOf, asked: chosenAgain, folder });
-    api.projects
-      .suggestRedesignFolder(name.trim(), themeName, parent)
-      .then(answered, () => answered(redesignFolderName(name.trim(), themeName)));
+    api.projects.suggestRedesignFolder(name.trim(), themeName, parent).then(
+      (folder) => current && setCopyFolder({ of: copyOf, folder, fresh: true }),
+      // Nothing learned: the folder on show stays, and the checks of it say whether it can be used.
+      () =>
+        current &&
+        setCopyFolder((was) => ({
+          of: copyOf,
+          folder: was?.of === copyOf ? was.folder : redesignFolderName(name.trim(), themeName),
+          fresh: true
+        }))
+    );
     return () => {
       current = false;
     };
   }, [copyOf, chosenAgain]); // eslint-disable-line react-hooks/exhaustive-deps -- copyOf holds the name, theme and folder
   const suggested = copyOf && copyFolder?.of === copyOf ? copyFolder : null;
-  const folderKnown = !redesign || suggested?.asked === chosenAgain;
+  const folderKnown = !redesign || !!suggested?.fresh;
   // The folder main makes, worked out the same way, so the one shown is the one created.
   const slug = redesign ? (suggested?.folder ?? redesignFolderName(name.trim(), themeName)) : projectFolderName(name.trim());
   const ownFolder = redesign ? slug : undefined;

@@ -99,6 +99,7 @@ const BRIDGE = `
             if (!(window.__taken || []).includes(parent + '/' + folder)) return folder;
           }
         };
+        if (window.__failFolder) return Promise.reject(new Error('The folder could not be looked for.'));
         return window.__holdFolder ? new Promise((done) => { window.__answerFolder = () => done(find()); }) : find();
       }
       case 'projects.checkCreateDestination':
@@ -1291,6 +1292,43 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(() => error.count()).toBe(0);
     await expect.poll(() => create.isDisabled()).toBe(false);
     await expect.poll(() => page.evaluate(`document.activeElement.textContent`)).toBe('Choose…');
+    await create.click();
+    await expect.poll(async () => (await calls('projects.create')).length).toBe(2);
+    expect((await calls('projects.create'))[1][1]).toMatchObject({ name: 'The Monday Loaf', folder: `the-monday-loaf-${suffix}-2` });
+  });
+
+  it('never goes by an earlier answer for a redesigned copy’s folder, and keeps the one on show when asking fails (#5929)', async () => {
+    await open({
+      props: { redesign: { themeId: foundation.id, opening: 'w1' } },
+      project: {
+        dir: '/Users/test/Clients/the-monday-loaf',
+        workspaceKey: 'w1',
+        state: { site: { name: 'The Monday Loaf', themeId: 'cruet' } }
+      },
+      title: 'Redesign with another theme'
+    });
+    await card(kitNames[0]).click();
+    await page.getByRole('button', { name: 'Use this design' }).click();
+    const name = page.locator('#new-project-name');
+    const path = page.locator('#new-project-path .path-text');
+    const create = page.getByRole('button', { name: 'Create project' });
+    const beside = `/Users/test/Clients/the-monday-loaf-${foundation.name.toLowerCase()}`;
+    await expect.poll(() => create.isDisabled()).toBe(false);
+    // Another name and back before either is answered, the folder filled meanwhile: Create waits for the new answer.
+    await page.evaluate(`window.__holdFolder = true; window.__taken = [${JSON.stringify(beside)}]`);
+    await name.fill('The Loaf');
+    await name.fill('The Monday Loaf');
+    expect(await create.isDisabled()).toBe(true);
+    await page.evaluate(`window.__holdFolder = false; window.__answerFolder()`);
+    await expect.poll(() => path.textContent()).toBe(`${beside}-2`);
+    await expect.poll(() => create.isDisabled()).toBe(false);
+    // Asked again in the same folder, and the asking fails: the folder on show is kept, not the first of its names.
+    await page.evaluate(`window.__failFolder = true; window.__folder = '/Users/test/Clients'`);
+    const asked = (await calls('projects.suggestRedesignFolder')).length;
+    await page.getByRole('button', { name: 'Choose…' }).click();
+    await expect.poll(async () => (await calls('projects.suggestRedesignFolder')).length).toBe(asked + 1);
+    await expect.poll(() => create.isDisabled()).toBe(false);
+    expect(await path.textContent()).toBe(`${beside}-2`);
   });
 
   it('puts a redesigned copy in the projects folder when nothing can be made beside the original (#5929)', async () => {
@@ -1309,6 +1347,13 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       .poll(() => page.locator('#new-project-path .path-text').textContent())
       .toBe(`/Users/test/Sites/the-monday-loaf-${foundation.name.toLowerCase()}`);
     expect(await page.locator('#new-project-error').count()).toBe(0);
+    // Asked beside the original first, of a folder of the copy's own there.
+    expect(await page.evaluate(`window.__checks[0]`)).toEqual([
+      'The Monday Loaf',
+      '/Volumes/Client #8',
+      '/Volumes/Client #8/the-monday-loaf',
+      `the-monday-loaf-${foundation.id}`
+    ]);
   });
 
   it('offers Check again afresh on returning to a taken name whose check was left unanswered for another name', async () => {

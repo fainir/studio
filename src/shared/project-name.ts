@@ -59,10 +59,12 @@ const THEME_WORDS = 24;
  * ("the-monday-loaf-foundation-2"). It is cut to fit a folder name at the site's words, never at what tells it apart.
  */
 export function redesignFolderName(siteName: string, themeName: string, copy = 1): string {
-  const theme = Array.from(addressSlug(themeName, { wholeWords: true }))
-    .slice(0, THEME_WORDS)
-    .join('')
-    .replace(/-+$/, '');
+  // Spelled again once cut, since a letter may be written another way where a word ends ("σ", "ς").
+  const theme = addressSlug(
+    Array.from(addressSlug(themeName, { wholeWords: true }))
+      .slice(0, THEME_WORDS)
+      .join('')
+  );
   const tail = `-${theme || 'redesign'}${copy > 1 ? `-${copy}` : ''}`;
   let site = projectFolderName(siteName);
   while (site) {

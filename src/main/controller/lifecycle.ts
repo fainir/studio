@@ -893,6 +893,15 @@ function takenMessage(name: string, dir: string, { fallback, apart }: { fallback
     : `${dir} already exists and is not empty. Choose another name or folder.`;
 }
 
+/**
+ * Why a redesigned copy can't go in `parentDir`, a folder that is a project itself, such as an earlier copy chosen to be
+ * replaced (#5929), or null: the copy would be made inside that project.
+ */
+async function insideProject(parentDir: string): Promise<string | null> {
+  const project = await fs.lstat(join(parentDir, 'siteorigin.project.json')).catch(() => null);
+  return project ? `${parentDir} is a project already, and a copy can’t be made inside it. Choose another folder.` : null;
+}
+
 /** How many folders a redesigned copy is looked for in before the first is suggested anyway, and told as taken. */
 const REDESIGN_FOLDERS = 200;
 
@@ -1386,7 +1395,7 @@ export class ProjectLifecycle {
     const dir = join(parentDir, ownFolder ?? folder);
     const unservable = unservableLocation(dir);
     if (unservable) return { about: 'location', message: unservable };
-    const inside = source ? await insideSource(dir, source) : null;
+    const inside = (source ? await insideSource(dir, source) : null) ?? (ownFolder === undefined ? null : await insideProject(parentDir));
     if (inside) return { about: 'location', message: inside };
     // A folder not made yet (the projects folder before the first project) is made by Create in the nearest folder up
     // that is there: that one must be a folder this app may write to.
@@ -1497,8 +1506,9 @@ export class ProjectLifecycle {
     const unservable = unservableLocation(dir);
     if (unservable) return { ok: false, message: unservable };
     // A redesign starts from the open project, whose own folder is no place for the copy either (#5929).
-    const startsFrom = opts.source ?? redesignFrom?.dir;
-    const inside = startsFrom ? await insideSource(dir, startsFrom) : null;
+    const startsFrom = redesignFrom?.dir ?? opts.source;
+    const inside =
+      (startsFrom ? await insideSource(dir, startsFrom) : null) ?? (opts.folder === undefined ? null : await insideProject(opts.parentDir));
     if (inside) return { ok: false, message: inside };
     // Told the same way whenever the folder turns out to be taken.
     const taken = () => new FolderTakenError(takenMessage(name, dir, { fallback, apart: opts.folder !== undefined }));

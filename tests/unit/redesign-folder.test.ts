@@ -21,6 +21,8 @@ describe('redesignFolderName (#5929)', () => {
         for (const folder of folders) expect(isProjectFolderName(folder), folder).toBe(true);
         expect(folders[2]).toMatch(/.-200$/);
       }
+    // A theme's name cut inside a Greek word, whose sigma then ends it, keeps the site's name before it.
+    expect(redesignFolderName('The Monday Loaf', `${'α'.repeat(23)}σα`)).toBe(`the-monday-loaf-${'α'.repeat(23)}ς`);
   });
 
   it('tells a folder’s name from a path or a hidden folder', () => {

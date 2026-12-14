@@ -336,6 +336,12 @@ describe('the IPC contract', () => {
     // Its own folder, apart from the name it keeps (#5929).
     expect(checkIpcArgs('projects:create', [{ ...redesign, folder: 'copy-aurora' }])).toEqual([{ ...redesign, folder: 'copy-aurora' }]);
     expect(refusal('projects:create', [{ ...redesign, folder: 7 }])).toMatchObject({ issues: [{ index: 0 }] });
+    for (const args of [
+      ['Copy', '/p', undefined, 'copy-aurora'],
+      ['Copy', '/p', '/p/copy', 'copy-aurora']
+    ])
+      expect(checkIpcArgs('projects:checkCreateDestination', args)).toEqual(args);
+    expect(refusal('projects:checkCreateDestination', ['Copy', '/p', '/p/copy', 7])).toMatchObject({ issues: [{ index: 3 }] });
     expect(checkIpcArgs('projects:suggestRedesignFolder', ['Copy', 'Aurora', '/p'])).toEqual(['Copy', 'Aurora', '/p']);
     expect(refusal('projects:suggestRedesignFolder', ['Copy', 'Aurora'])).toMatchObject({ issues: [{ index: 2 }] });
     // A live session's guest's install says so, as true or false, or leaves it out (#4995).
