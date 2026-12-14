@@ -592,6 +592,12 @@ export async function unpackProject(
   const total = filesToWrite(project.entries, project.root);
   const base = folderBase(name);
   const tmp = await fs.mkdtemp(join(parent, '.siteorigin-open-'));
+  // What was done for each folder claimed that the project never landed in, undone once the private folder is gone (the
+  // space it took freed, should a full disk be why): the project may come back to it (#6472).
+  const undos: Array<() => Promise<void>> = [];
+  const undo = async () => {
+    for (const u of undos.splice(0)) await u().catch(() => undefined);
+  };
   try {
     await extractEntries(file, project.entries, project.root, tmp, signal, onProgress && ((done) => onProgress(done, total)));
     // A backup's own mark says when it was made, and stays (#5898).
@@ -605,16 +611,16 @@ export async function unpackProject(
         if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue;
         throw e;
       }
-      let undo: (() => Promise<void>) | void = undefined;
+      let prepared: (() => Promise<void>) | void = undefined;
       try {
-        undo = await beforePublish?.(dest);
+        prepared = await beforePublish?.(dest);
         // The last chance to call it off is just before the move (after Windows lets go of the claim): from the move
         // on, the project is in place.
         await replaceEmptyFolder(tmp, dest, () => signal?.throwIfAborted());
+        await undo();
         return dest;
       } catch (e) {
-        // The project is not in this folder: what was done for it there is undone (#6472).
-        await undo?.().catch(() => undefined);
+        if (prepared) undos.push(prepared);
         // Someone else's files arrived in the claimed folder: they stay, and the next name is tried. A move that failed
         // with the name still free (Windows reports a file held open in the private folder as EPERM) is no collision.
         if ((e as NodeJS.ErrnoException).code === 'EEXIST' && (await occupied(dest))) continue;
@@ -629,6 +635,7 @@ export async function unpackProject(
       () => true,
       () => false
     );
+    await undo();
     if (!removed) throw new ZipError(`Some unpacked files could not be removed. Delete the folder "${tmp}" yourself.`);
     throw e;
   }

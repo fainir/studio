@@ -622,7 +622,10 @@ describe('unpacking a project into a new folder', () => {
     const zip = zipFile([{ name: 'cafe/siteorigin.project.json', data: '{}' }]);
     const parent = temp();
     const undone: string[] = [];
+    // Undone in full before the unpacking ends, and only once the private folder (and the space it took) is gone.
     const prepare = async (dir: string) => async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      expect(readdirSync(parent).filter((n) => n.startsWith('.siteorigin-open-'))).toEqual([]);
       undone.push(dir);
     };
     // The move fails: a full disk.
