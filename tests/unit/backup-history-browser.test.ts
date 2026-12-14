@@ -163,12 +163,12 @@ describe.skipIf(!browserInstalled)('what an automatic backup recovers (#5898)', 
 
   it('says what the number kept leaves to recover', async () => {
     await open('settings', { ...automatic, keep: 5 });
-    expect(await page.locator('#project-backups-row').innerText()).toContain('Leaves up to 5 points to recover from in this folder.');
+    expect(await page.locator('#project-backups-row').innerText()).toContain(
+      'removes the ones older than the newest 5. You can’t go back further than the backups left in the folder.'
+    );
     await page.context().close();
     await open('settings', { ...automatic, keep: 1 });
-    expect(await page.locator('#project-backups-row').innerText()).toContain(
-      'Leaves one point to recover from in this folder, the latest backup.'
-    );
+    expect(await page.locator('#project-backups-row').innerText()).toContain('removes the ones made before it. You can’t go back further');
   });
 
   it('says beside the saved versions that automatic backups leave them out, while there are any', async () => {

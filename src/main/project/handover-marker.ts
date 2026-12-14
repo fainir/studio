@@ -51,12 +51,18 @@ const MARK_BYTES = 4096;
 
 /**
  * What the mark in `dir` says: null when there is none, or what is there is no plain file of a mark's size. Checked on
- * the file as opened, never through a link, so one put in its place meanwhile is never read.
+ * the file as opened, never through a link, so one put in its place meanwhile is never read. Throws when
+ * the mark is there and can't be read: a backup's is never taken for a handover's.
  */
 async function readMark(dir: string): Promise<string | null> {
   const path = join(dir, HANDOVER_MARKER);
   if (!(await handoverMarked(dir))) return null;
-  const file = await fs.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch(() => null);
+  const file = await fs
+    .open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+    .catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT' || e.code === 'ELOOP') return null;
+      throw e;
+    });
   if (!file) return null;
   try {
     if (!(await file.stat()).isFile()) return null;

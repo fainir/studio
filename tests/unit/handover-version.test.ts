@@ -3,6 +3,7 @@
  * pinned, and a pinned version can't be deleted until it is unpinned.
  */
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -249,6 +250,24 @@ describe('the first opening of a project recovered from an automatic backup (#58
     expect(await again.recordStartingVersion()).toBe(true);
     expect(list(again)).toMatchObject([{ name: 'Recovered copy', pinned: true, recovered: made }]);
   });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'is never taken for a handover while its mark can’t be read',
+    async () => {
+      const { dir } = await recovered();
+      const made = await backupMarked(dir);
+      const s = await session(dir);
+      chmodSync(join(dir, HANDOVER_MARKER), 0o000);
+      await expect(backupMarked(dir)).rejects.toThrow(/EACCES/);
+      expect(await s.recordStartingVersion()).toBe(false);
+      expect(list(s)).toEqual([]);
+      await s.close();
+      chmodSync(join(dir, HANDOVER_MARKER), 0o600);
+      const again = await session(dir);
+      expect(await again.recordStartingVersion()).toBe(true);
+      expect(list(again)).toMatchObject([{ name: 'Recovered copy', recovered: made }]);
+    }
+  );
 
   it('says which backup a copy edited outside the app before its first opening came from', async () => {
     const { dir } = await recovered();
