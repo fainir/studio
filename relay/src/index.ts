@@ -641,11 +641,11 @@ async function guestPage(request: Request, relay: string, roomId: string): Promi
 </head>
 <body>
 <div class="app" id="live-session" ${data} data-phase="name">
-<header class="bar" id="bar" hidden>
-  <div class="bar-title"><img class="mark" src="/_viewer/mark.svg" alt="" width="24" height="24"><span class="site-stack"><span class="site" id="site-title" tabindex="-1"></span><span class="site-role" id="site-role" hidden></span></span><span class="pill" id="connection"></span></div>
-  <div class="bar-meta"><span class="badge" id="role"></span><span class="badge time" id="time" hidden></span></div>
-  <button type="button" class="icon-btn bar-more" id="bar-more" aria-expanded="false" aria-controls="bar-controls" aria-label="View options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
-  <div class="bar-controls" id="bar-controls">
+<header class="bar" id="bar" data-intro="true">
+  <div class="bar-title"><img class="mark" src="/_viewer/mark.svg" alt="" width="24" height="24"><span class="site-stack"><span class="site" id="site-title" tabindex="-1">SiteOrigin Studio</span><span class="site-role" id="site-role" hidden></span></span><span class="pill" id="connection" hidden></span></div>
+  <div class="bar-meta" hidden><span class="badge" id="role"></span><span class="badge time" id="time" hidden></span></div>
+  <button type="button" class="icon-btn bar-more" id="bar-more" hidden aria-expanded="false" aria-controls="bar-controls" aria-label="View options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+  <div class="bar-controls" id="bar-controls" hidden>
     <p class="panel-role" id="panel-role"></p>
     <div class="control">
       <span class="control-label" id="width-label">Width</span>
@@ -690,11 +690,10 @@ async function guestPage(request: Request, relay: string, roomId: string): Promi
 </main>
 <section class="screen" id="screen">
   <div class="screen-inner">
-    <p class="brand"><img class="mark" src="/_viewer/mark.svg" alt="" width="32" height="32">SiteOrigin Studio</p>
     <div class="card" id="card">
-      <span class="glyph" id="screen-glyph" aria-hidden="true" hidden></span>
+      <span class="glyph" id="screen-glyph" data-icon="invite" aria-hidden="true"></span>
       <h1 id="screen-title" tabindex="-1">Join the live session</h1>
-      <p id="screen-text">You’ve been invited to watch a website being designed, live. The host sees your name and decides whether to let you in; you’ll see which site once you’re in.</p>
+      <p id="screen-text">You’re invited to watch a website being designed, live. Tell the host who you are, and you’ll see the site as soon as they let you in.</p>
       <form id="join" novalidate>
         <label for="name">Your name</label>
         <input id="name" class="input" name="name" autocomplete="name" autocapitalize="words" spellcheck="false" required aria-describedby="name-error">
@@ -702,12 +701,19 @@ async function guestPage(request: Request, relay: string, roomId: string): Promi
         <button type="submit" class="btn btn-primary btn-block" id="join-button">Ask to join</button>
         <p class="hint">No account or download needed. Not sure about this link? Check with the person who sent it.</p>
       </form>
+      <div class="request" id="request" hidden>
+        <span class="request-label">Joining as</span>
+        <span class="request-name" id="request-name"></span>
+        <span class="request-state" id="request-state"></span>
+      </div>
       <section class="unsent" id="unsent" aria-labelledby="unsent-title" hidden>
         <h2 id="unsent-title" tabindex="-1">A note you were writing</h2>
         <ul class="unsent-list" id="unsent-list"></ul>
       </section>
-      <p class="next" id="screen-next" hidden></p>
-      <div class="actions" id="screen-actions" hidden><button type="button" class="btn btn-primary" id="screen-action" hidden></button><button type="button" class="btn" id="screen-cancel" hidden>Cancel request</button></div>
+      <div class="card-foot">
+        <p class="next" id="screen-next" hidden></p>
+        <div class="actions" id="screen-actions" hidden><button type="button" class="btn btn-primary" id="screen-action" hidden></button><button type="button" class="btn" id="screen-cancel" hidden>Cancel request</button></div>
+      </div>
     </div>
   </div>
 </section>

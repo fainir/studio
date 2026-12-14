@@ -78,6 +78,9 @@ const ui = {
   nameError: $('name-error'),
   joinButton: /** @type {HTMLButtonElement} */ ($('join-button')),
   next: $('screen-next'),
+  request: $('request'),
+  requestName: $('request-name'),
+  requestState: $('request-state'),
   actions: $('screen-actions'),
   action: /** @type {HTMLButtonElement} */ ($('screen-action')),
   cancel: /** @type {HTMLButtonElement} */ ($('screen-cancel')),
@@ -127,7 +130,7 @@ const FRAME_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups 
 /**
  * Where the guest is. `name` asks for a name; `connecting`, `pending` and `admitted` are on the way in or in; every
  * other phase is a screen the guest stays on until they act: the room turned them away, they left it, or it ended.
- * @typedef {'name' | 'connecting' | 'pending' | 'admitted' | 'unavailable' | 'lost' | 'replaced' | 'full' | 'locked' | 'declined' | 'kicked' | 'expired-guest' | 'expired-session' | 'ended' | 'host-gone' | 'error'} Phase
+ * @typedef {'name' | 'connecting' | 'pending' | 'admitted' | 'unavailable' | 'unreachable' | 'lost' | 'replaced' | 'full' | 'locked' | 'declined' | 'kicked' | 'expired-guest' | 'expired-session' | 'ended' | 'host-gone' | 'error'} Phase
  */
 /** @type {Phase} */
 let phase = 'name';
@@ -222,6 +225,18 @@ let pastDeadline = false;
 let stale = false;
 /** Whether the guest was let in on this page, and the site's name then, so a final screen keeps the bar saying Ended. */
 let wasAdmitted = false;
+/** When the guest last asked to join, so the tap that asked can't land on the Cancel that takes its button's place. */
+let askedAt = -Infinity;
+/** When the guest last withdrew, so the tap that withdrew can't land on the Ask to join that takes Cancel's place. */
+let cancelledAt = -Infinity;
+/** The relay gave up a place the guest was coming back to: the name screen says so, in its own words, not as an error. */
+let placeLost = false;
+/** Whether the host's site has been on screen in this visit, so only the first opening says the guest is in. */
+let siteSeen = false;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let answerTimer;
+/** How long a request waits for the relay to answer at all before the page says it couldn't reach it. */
+const ANSWER_WAIT = 20_000;
 let siteTitle = '';
 
 /** @type {{ previewPath: string | null; viewportWidth: number } | null} */
@@ -389,10 +404,19 @@ function connect() {
   try {
     ws = new WebSocket(config.socketUrl);
   } catch {
-    return setPhase('unavailable');
+    return setPhase('unreachable');
   }
   socket = ws;
   if (phase !== 'pending' && phase !== 'admitted') setPhase('connecting');
+  // A socket that opens and then hears nothing would leave the guest on "Sending" for good: give the relay a while to
+  // answer, then say the page couldn't reach it, with Try again.
+  clearTimeout(answerTimer);
+  if (phase === 'connecting')
+    answerTimer = setTimeout(() => {
+      if (id !== socketId || phase !== 'connecting' || reconnecting) return;
+      closeSocket();
+      setPhase('unreachable');
+    }, ANSWER_WAIT);
   ws.addEventListener('open', () => {
     if (id !== socketId || !place) return;
     send({
@@ -699,8 +723,7 @@ function onClose(code) {
     // The relay no longer holds this place (it was given up while away): start again from the name.
     forgetPlace();
     endAccess();
-    ui.nameError.textContent = 'Your place in the session was not kept. Ask to join again.';
-    ui.nameError.hidden = false;
+    placeLost = true;
     return setPhase('name');
   }
   switch (code) {
@@ -722,7 +745,7 @@ function onClose(code) {
   }
   // A relay that answered with no room at all (or a network that dropped us before we were given a place): the
   // guest can try again, but is never put back in line twice without saying so.
-  if (!place?.resumeToken) return finish('unavailable', true);
+  if (!place?.resumeToken) return finish('unreachable', true);
   // The relay closes with ENDED only when the room it held this place in is gone, status or not.
   if (code === CLOSE_CODES.ENDED) return finish('ended');
   scheduleReconnect();
@@ -920,6 +943,7 @@ function mountFrame() {
 function frameReady() {
   if (frameShown || !iframe) return;
   frameShown = true;
+  siteSeen = true;
   frameSlow = false;
   clearTimeout(frameShownFallback);
   render();
@@ -1325,28 +1349,38 @@ function renderRole(/** @type {string} */ time) {
 // Screens
 
 /**
- * What each screen says. `icon` and `tone` draw its status glyph (viewer.css); `next` is what the guest can do from
- * here when there is no button for it; `action` is the one thing the page can do for them.
- * @type {Record<Phase, { title: string; text: string; icon?: string; tone?: 'accent' | 'amber' | 'red' | 'green'; next?: string; action?: { label: string; run: () => void } } | null>}
+ * What each screen says. `icon` and `tone` draw its status glyph (viewer.css): every screen has one, in the same place,
+ * so the heading never moves from one screen to the next. `next` is what the guest can do from here when there is no
+ * button for it; `action` is the one thing the page can do for them, filled (`.btn-primary`) unless it is `quiet`, a
+ * way back that the screen does not want to urge (asking again after the host said no).
+ * @type {Record<Phase, { title: string; text: string; icon: string; tone?: 'accent' | 'amber' | 'red' | 'green'; next?: string; action?: { label: string; run: () => void; quiet?: boolean } } | null>}
  */
 const SCREENS = {
   name: {
     title: 'Join the live session',
-    text: 'You’ve been invited to watch a website being designed, live. The host sees your name and decides whether to let you in; you’ll see which site once you’re in.'
+    text: 'You’re invited to watch a website being designed, live. Tell the host who you are, and you’ll see the site as soon as they let you in.',
+    icon: 'invite'
   },
-  connecting: { title: 'Joining…', text: 'Connecting to the live session.', icon: 'spinner' },
-  pending: { title: 'Waiting for the host', text: '', icon: 'spinner' },
+  connecting: { title: 'Sending your request', text: 'Connecting to the live session.', icon: 'spinner' },
+  pending: { title: 'Waiting for the host', text: '', icon: 'waiting' },
   admitted: null,
   unavailable: {
     title: 'This session isn’t available',
-    text: 'It may have ended, or the link may be wrong. Check the invite link with the host.',
+    text: 'It has ended, or the invite link isn’t complete.',
     icon: 'unlink',
+    tone: 'amber',
+    next: 'Ask the person who sent it for a new invite link.'
+  },
+  unreachable: {
+    title: 'Couldn’t reach the live session',
+    text: 'This page couldn’t connect. Check your internet connection, then try again.',
+    icon: 'offline',
     tone: 'amber',
     action: { label: 'Try again', run: connect }
   },
   lost: {
     title: 'Connection lost',
-    text: 'This page could not reach the live session for a while. Your place may still be kept.',
+    text: 'This page couldn’t reach the live session for a while. Reconnect to try to get back in.',
     icon: 'offline',
     tone: 'amber',
     action: { label: 'Reconnect', run: connect }
@@ -1373,13 +1407,13 @@ const SCREENS = {
   },
   declined: {
     title: 'The host declined your request',
-    text: 'You can ask again if you think that was a mistake.',
+    text: 'If they meant to let you in, check the name you gave and ask again.',
     icon: 'declined',
-    action: { label: 'Ask again', run: () => setPhase('name') }
+    action: { label: 'Ask again', run: () => setPhase('name'), quiet: true }
   },
   kicked: {
     title: 'You were removed',
-    text: 'The host removed you from the live session.',
+    text: 'The host took you out of the live session.',
     icon: 'removed',
     next: 'Contact the host if you expected to stay. You can close this tab.'
   },
@@ -1390,14 +1424,14 @@ const SCREENS = {
     action: { label: 'Ask to join again', run: () => setPhase('name') }
   },
   'expired-session': {
-    title: 'This session has ended',
-    text: 'It reached the end of its time. Thanks for joining.',
-    icon: 'done',
+    title: 'The session’s time is up',
+    text: 'It reached the end of its time.',
+    icon: 'clock',
     next: 'You can close this tab. Ask the host for a new invite link to meet again.'
   },
   ended: {
     title: 'The host ended the session',
-    text: 'Thanks for joining.',
+    text: '',
     icon: 'done',
     next: 'You can close this tab. Ask the host for a new invite link to meet again.'
   },
@@ -1405,11 +1439,12 @@ const SCREENS = {
     title: 'The host left the session',
     text: 'The host’s connection dropped and they didn’t come back in time, so the session has ended.',
     icon: 'host',
+    tone: 'amber',
     next: 'You can close this tab. Ask the host for a new invite link to meet again.'
   },
   error: {
     title: 'Something went wrong',
-    text: 'The live session could not be joined from this page.',
+    text: 'The live session couldn’t be joined from this page.',
     icon: 'alert',
     tone: 'red',
     action: { label: 'Try again', run: connect }
@@ -1423,9 +1458,11 @@ const OVER = /** @type {Partial<Record<Phase, [string, string]>>} */ ({
   locked: ['disconnected', 'Disconnected'],
   lost: ['disconnected', 'Disconnected'],
   unavailable: ['disconnected', 'Disconnected'],
+  unreachable: ['disconnected', 'Disconnected'],
   error: ['disconnected', 'Disconnected'],
   kicked: ['removed', 'Removed'],
-  'expired-guest': ['time-up', 'Time’s up']
+  'expired-guest': ['time-up', 'Time’s up'],
+  'expired-session': ['time-up', 'Time’s up']
 });
 
 /** @param {Phase} next */
@@ -1498,13 +1535,18 @@ function render() {
   // A guest who was watching keeps the bar, saying the session is over, above the screen that says why.
   const over = !inRoom && wasAdmitted && isFinal(phase);
   root.dataset.over = String(over);
-  ui.bar.hidden = !inRoom && !over;
-  ui.barMeta.hidden = over || (inRoom && pastDeadline);
-  ui.barControls.hidden = over || (inRoom && pastDeadline);
-  ui.barMore.hidden = over || (inRoom && pastDeadline);
+  // The bar is there from the first screen, so the mark never moves: before the host lets the guest in it names only
+  // SiteOrigin Studio (nothing of the session it is for), and once they are in it names the site.
+  const intro = !inRoom && !over;
+  ui.bar.dataset.intro = String(intro);
+  if (intro) ui.title.textContent = 'SiteOrigin Studio';
+  ui.connection.hidden = intro;
+  ui.barMeta.hidden = intro || over || (inRoom && pastDeadline);
+  ui.barControls.hidden = intro || over || (inRoom && pastDeadline);
+  ui.barMore.hidden = intro || over || (inRoom && pastDeadline);
   if (ui.barMore.hidden) closeOptions();
   // The phone's line under the site's name is outside what the lines above fold away.
-  if (over) ui.siteRole.hidden = true;
+  if (!inRoom) ui.siteRole.hidden = true;
   ui.stage.hidden = !inRoom;
   ui.screen.hidden = inRoom;
   if (!inRoom) ui.hostNote.hidden = true;
@@ -1533,30 +1575,78 @@ function renderScreen() {
   if (!screen) return;
   let title = screen.title;
   let text = screen.text;
+  let icon = screen.icon;
+  let tone = screen.tone;
+  let next = screen.next;
   const waiting = phase === 'pending' || phase === 'connecting';
   const who = place?.displayName ?? 'a guest';
+  // While the request is out, who it is from sits where the name was typed, and the line under it says where it is.
+  let state = 'Request sent to the host';
+  // While it is being sent the heading says so, the card already says what waiting will, and the line under the name
+  // says where the request has got to, so nothing moves when the host has it.
+  if (phase === 'connecting') {
+    state = 'Connecting to the live session';
+    text = 'Keep this page open. The site opens here as soon as the host lets you in.';
+  }
+  // A guest taking back a place they already had is not asking again.
+  if (phase === 'connecting' && (reconnecting || place?.resumeToken)) {
+    title = 'Reconnecting';
+    text = reconnecting
+      ? 'Your connection dropped. Keep this page open while it tries again. You can cancel once it’s reconnected.'
+      : 'Getting your place back in the live session.';
+    tone = 'amber';
+  }
+  if (phase === 'name' && placeLost) {
+    text = 'Your place in the session wasn’t kept. Ask to join again, and the host can let you back in.';
+    announceState(text);
+  }
   if (phase === 'pending') {
     // This page's own connection comes first: while it is down, nothing it says about the host is current.
     if (reconnecting) {
       title = 'Reconnecting';
-      text = `Your connection dropped. Your request to join as ${who} is kept while this page reconnects.`;
+      text = 'Your connection dropped. Keep this page open while it reconnects. You can cancel once it’s back.';
+      icon = 'spinner';
+      tone = 'amber';
+      state = 'Still waiting for the host';
     } else if (!hostConnected) {
       title = 'The host is reconnecting';
-      text = `You asked to join as ${who}. The host’s connection dropped; your request is kept, and this page will update when they’re back.`;
+      text = 'Their connection dropped. Keep this page open: you’re still waiting to be let in.';
+      // Still waiting, so still the hourglass: the struck-out screen is for a host who has gone for good.
+      icon = 'waiting';
+      tone = 'amber';
+      state = 'Still waiting for the host';
     } else {
-      title = 'Waiting for the host';
-      text = `You asked to join as ${who}. This page opens the site as soon as the host lets you in.`;
+      text = 'Keep this page open. The site opens here as soon as the host lets you in.';
     }
-    announceState(`${title}. ${text}`);
+    announceState(`${title}. You asked to join as ${who}. ${text}`);
   }
-  if (phase === 'connecting' && reconnecting) text = 'Reconnecting to the live session.';
-  if (phase === 'ended' && !endingReason) {
-    title = 'This session has ended';
-    text = 'Thanks for joining.';
+  // A guest who watched is thanked by name; one the host never let in is told the session ended before they could be.
+  const thanks = wasAdmitted && place?.displayName ? `Thanks for joining, ${place.displayName}.` : 'Thanks for joining.';
+  if (phase === 'ended') {
+    if (!endingReason) title = 'This session has ended';
+    text = wasAdmitted ? thanks : 'It ended before the host let you in.';
+    // A tick says it went well; a guest who never got in is told plainly, without one.
+    if (!wasAdmitted) icon = 'unlink';
   }
+  if (phase === 'expired-session') text = wasAdmitted ? thanks : 'Its time ran out before the host let you in.';
+  if (phase === 'host-gone' && !wasAdmitted) text = 'The host’s connection dropped before they let you in, so the session has ended.';
+  // There is nothing to meet "again" for a guest who never got in.
+  if (!wasAdmitted && (phase === 'ended' || phase === 'expired-session' || phase === 'host-gone'))
+    next = 'You can close this tab. Ask the host for a new invite link if you still want to join.';
+  // The name to check is the one they gave, shown rather than left to memory.
+  if (phase === 'declined' && place?.displayName)
+    text = `You asked to join as ${place.displayName}. If the host meant to let you in, check the name and ask again.`;
   ui.screenTitle.textContent = title;
   ui.screenText.textContent = text;
-  drawGlyph(ui.screenGlyph, screen.icon, phase === 'pending' && (!hostConnected || reconnecting) ? 'amber' : screen.tone);
+  ui.screenText.hidden = !text;
+  drawGlyph(ui.screenGlyph, icon, tone);
+  ui.request.hidden = !waiting;
+  if (waiting) {
+    ui.requestName.textContent = who;
+    // The line keeps its height while the request is on its way, so Cancel stays where it is when the relay answers.
+    ui.requestState.textContent = state;
+    ui.requestState.dataset.state = phase === 'connecting' ? 'sending' : reconnecting || !hostConnected ? 'kept' : 'sent';
+  }
   const asking = phase === 'name';
   ui.form.hidden = !asking;
   if (asking) {
@@ -1567,14 +1657,18 @@ function renderScreen() {
     ui.nameError.hidden = true;
     ui.name.removeAttribute('aria-invalid');
   }
-  ui.next.hidden = !screen.next;
-  ui.next.textContent = screen.next ?? '';
+  ui.next.hidden = !next;
+  ui.next.textContent = next ?? '';
   ui.action.hidden = !screen.action;
   ui.action.disabled = false;
+  ui.action.classList.toggle('btn-primary', !screen.action?.quiet);
   if (screen.action) ui.action.textContent = screen.action.label;
   ui.cancel.hidden = !waiting;
-  // While the page is reconnecting it cannot tell the relay, so the request cannot be withdrawn until it is back.
-  ui.cancel.disabled = waiting && reconnecting;
+  // While the page is reconnecting it cannot tell the relay, so the request cannot be withdrawn until it is back. Focus
+  // on the button goes to the heading that now says why, rather than to nothing.
+  const holdCancel = waiting && reconnecting;
+  if (holdCancel && document.activeElement === ui.cancel) ui.screenTitle.focus({ preventScroll: true });
+  ui.cancel.disabled = holdCancel;
   ui.actions.hidden = ui.action.hidden && ui.cancel.hidden;
 }
 
@@ -1660,6 +1754,13 @@ function renderRoom() {
   if (state === 'time-up' && !ui.notes.hidden) closeNotes(false);
   const { word } = ROOM[state];
   let veil = ROOM[state].veil;
+  // The first time the site opens, the notice the waiting card turns into says the guest is in, by name.
+  if (state === 'connecting' && !siteSeen && place?.displayName)
+    veil = {
+      icon: 'spinner',
+      title: `You’re in, ${place.displayName}`,
+      text: guest.projectName ? `${guest.projectName} is opening here.` : 'The host’s site is opening here.'
+    };
   // At the session's own deadline, the whole session is over, not only this guest's time.
   if (state === 'time-up' && !accessEnd()?.own)
     veil = {
@@ -1672,6 +1773,12 @@ function renderRoom() {
   ui.bar.dataset.state = state;
   ui.follow.checked = follow;
   // Pointing waits for the site to be on screen with the host there; anything else stops it.
+  // Focus on Point when it stops being usable (the host gone, say: no notice covers the site) moves to the next
+  // control still there, rather than to nothing.
+  if (!canPoint() && document.activeElement === ui.point) {
+    const next = [ui.notesButton, ui.barMore, ui.title].find((el) => el.offsetParent && !el.hidden);
+    next?.focus({ preventScroll: true });
+  }
   ui.point.disabled = !canPoint();
   if (pointing && !canPoint()) setPointing(false);
   renderTime();
@@ -1974,7 +2081,7 @@ function noteItem(/** @type {NonNullable<typeof notesList>[number]} */ note) {
     note.viewportWidth ? widthLabel(note.viewportWidth) : ''
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
   if (where) {
     const place = document.createElement(tag);
     place.className = 'note-place';
@@ -1983,7 +2090,7 @@ function noteItem(/** @type {NonNullable<typeof notesList>[number]} */ note) {
   }
   const meta = document.createElement(tag);
   meta.className = 'note-meta';
-  meta.textContent = `${note.authorName} · ${noteAge(note.createdAt)}`;
+  meta.textContent = `${note.authorName}, ${noteAge(note.createdAt)}`;
   box.append(meta);
   return li;
 }
@@ -2191,10 +2298,14 @@ function keepUnsent() {
  * are let in again, apart from the note being written, so it is never taken for that note's page or pin.
  */
 function renderUnsent() {
-  ui.unsent.hidden = unsent.length === 0;
   const inRoom = phase === 'admitted';
+  // Kept notes name the host's pages, so while the guest is asking to be let in again they wait out of sight, and
+  // come back on the notes panel once the host lets them in, or on an ending.
+  // Only a visit the guest was let into shows them: an ending of a later request the host never answered stays private.
+  const asking = phase === 'name' || phase === 'connecting' || phase === 'pending';
+  ui.unsent.hidden = unsent.length === 0 || asking || (!inRoom && !wasAdmitted);
   if (inRoom && ui.unsent.parentElement !== ui.notes) ui.notes.insertBefore(ui.unsent, ui.noteForm);
-  if (!inRoom && ui.unsent.parentElement !== ui.card) ui.card.insertBefore(ui.unsent, ui.next);
+  if (!inRoom && ui.unsent.parentElement !== ui.card) ui.card.insertBefore(ui.unsent, ui.next.parentElement);
   if (unsentDrawn === unsent) return;
   unsentDrawn = unsent;
   ui.unsentTitle.textContent = unsent.length > 1 ? 'Notes you were writing' : 'A note you were writing';
@@ -2234,7 +2345,8 @@ function unsentItem(/** @type {Unsent} */ kept) {
   actions.className = 'unsent-actions';
   const copy = document.createElement('button');
   copy.type = 'button';
-  copy.className = 'btn btn-primary unsent-copy';
+  // Beside an ending's action or the notes' own Send, copying is the second thing to do.
+  copy.className = 'btn unsent-copy';
   copy.textContent = 'Copy text';
   const discard = document.createElement('button');
   discard.type = 'button';
@@ -2313,7 +2425,15 @@ ui.form.addEventListener('submit', (event) => {
   endingReason = true;
   place = { displayName: name };
   savePlace();
+  askedAt = performance.now();
+  placeLost = false;
   connect();
+});
+
+// And the other way: the second tap of a double tap on Cancel doesn't ask again. Enter in the field submits with no
+// pointer detail, so the keyboard is never held back.
+ui.joinButton.addEventListener('click', (event) => {
+  if (event.detail > 0 && performance.now() - cancelledAt < 700) event.preventDefault();
 });
 
 ui.name.addEventListener('input', () => {
@@ -2345,7 +2465,11 @@ ui.action.addEventListener('click', () => {
 });
 
 // Withdraw the request: the relay takes the guest off the host's list at once, and the name can be changed.
-ui.cancel.addEventListener('click', () => {
+ui.cancel.addEventListener('click', (event) => {
+  // Cancel takes Ask to join's place on the card: a second tap of a quick double tap is not a decision to withdraw.
+  // A keyboard press (no pointer detail) is always deliberate.
+  if (event.detail > 0 && performance.now() - askedAt < 700) return;
+  cancelledAt = performance.now();
   send({ type: 'guest:leave' });
   closeSocket();
   settle();
