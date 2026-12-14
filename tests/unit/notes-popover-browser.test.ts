@@ -31,16 +31,18 @@ const ENTRY = [
   `import { applyOperations } from ${JSON.stringify(resolve('src/pipeline/apply'))};`,
   'window.__store = useStore;',
   // Main's side of an edit: the batch applied to the project, sent back as its new snapshot. A task made from a note that
-  // the batch ticks off resolves the note there (#4040), which the editor is then sent.
+  // the batch ticks off resolves the note there (#4040), while the note still says what it did then (#5749), which the
+  // editor is then sent.
   'window.__apply = async (batch, opts) => {',
   '  window.__calls.push(["project.apply", batch.operations, opts?.label]);',
   '  const snap = useStore.getState().snapshot;',
   '  const next = applyOperations(snap.state, batch.operations).state;',
   '  const was = new Map((snap.state.tasks?.items ?? []).map((t) => [t.id, t.done]));',
-  '  const ticked = (next.tasks?.items ?? []).filter((t) => t.sourceNoteId && t.done && was.get(t.id) === false).map((t) => t.sourceNoteId);',
+  '  const ticked = (next.tasks?.items ?? []).filter((t) => t.sourceNoteId && t.done && was.get(t.id) === false);',
+  '  const resolves = (n) => !n.resolved && ticked.some((t) => t.sourceNoteId === n.id && t.sourceNoteText === n.text);',
   '  useStore.setState({ snapshot: { ...snap, state: next, revision: snap.revision + 1 } });',
-  '  if (ticked.length) {',
-  '    window.__notes = { ...window.__notes, notes: window.__notes.notes.map((n) => (ticked.includes(n.id) ? { ...n, resolved: true } : n)) };',
+  '  if (window.__notes.notes.some(resolves)) {',
+  '    window.__notes = { ...window.__notes, notes: window.__notes.notes.map((n) => (resolves(n) ? { ...n, resolved: true } : n)) };',
   "    useStore.setState({ notes: { ...window.__notes, opening: 'w1' } });",
   '  }',
   '  return { ok: true, revision: snap.revision + 1, results: [] };',
@@ -666,7 +668,12 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
         .poll(() => page.evaluate('window.__store.getState().snapshot.state.tasks?.items.length ?? 0'), { message: action })
         .toBe(1);
       const [task] = await page.evaluate<Array<Record<string, unknown>>>('window.__store.getState().snapshot.state.tasks.items');
-      expect(task, action).toMatchObject({ title: 'Swap this hero photo', done: false, sourceNoteId: 'n1' });
+      expect(task, action).toMatchObject({
+        title: 'Swap this hero photo',
+        done: false,
+        sourceNoteId: 'n1',
+        sourceNoteText: 'Swap this hero photo'
+      });
       expect(task.queued, action).toBe(queued ? true : undefined);
       // The note stays open, so no guest is told it was dealt with yet; nothing resolved it.
       expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row:has-text("Swap this hero photo")').count(), action).toBe(
@@ -709,6 +716,47 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     }
     // afterEach closes the last page's context again, and finds it closed.
     await open();
+  });
+
+  it('shows a task the note it was made from rewritten since, counts the note on its own, and leaves it open when the task is ticked off (#5749)', async () => {
+    await open();
+    await openNotes();
+    await page.locator('.notes-row:has-text("Swap this hero photo") .note-more').click();
+    await page.getByRole('menu', { name: 'Note actions' }).getByRole('menuitem', { name: 'Make a task', exact: true }).click();
+    await expect.poll(() => page.evaluate('window.__store.getState().snapshot.state.tasks?.items.length ?? 0')).toBe(1);
+    const taskId = await page.evaluate<string>('window.__store.getState().snapshot.state.tasks.items[0].id');
+    const row = page.locator(`[data-task="${taskId}"]`);
+    await page.getByRole('tab', { name: /^Tasks/ }).click();
+    // Unchanged, the task says nothing of its note, and the two are one piece of work.
+    expect(await row.locator('.task-source-changed').count()).toBe(0);
+    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks, 1 task to do');
+    // The note is rewritten to ask for something else, as the notes the editor is sent then say.
+    await page.evaluate(`(() => {
+      window.__notes = { ...window.__notes, notes: window.__notes.notes.map((n) => (n.id === 'n1' ? { ...n, text: 'Remove the hero photo entirely' } : n)) };
+      window.__store.setState({ notes: { ...window.__notes, opening: 'w1' } });
+    })()`);
+    await expect.poll(() => row.locator('.task-source-changed').textContent()).toContain('Remove the hero photo entirely');
+    // Its checkbox is described by it, so the note's new words are heard as the task is ticked off.
+    const describedBy = await row.locator('.task-check').getAttribute('aria-describedby');
+    expect(await page.locator(`[id="${describedBy}"]`).textContent()).toContain('Remove the hero photo entirely');
+    // The task keeps its own words; the rewritten note is open work of its own.
+    expect(await row.locator('.task-title').inputValue()).toBe('Swap this hero photo');
+    expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks, 1 task to do, 1 note open');
+    // Ticking the task off leaves the rewritten note open.
+    await row.locator('.task-check').focus();
+    await page.keyboard.press('Space');
+    await expect
+      .poll(() => page.evaluate<unknown[][]>('window.__calls').then((c) => c.filter((x) => x[0] === 'project.apply').at(-1)?.[1]))
+      .toEqual([{ type: 'task.setDone', taskId, done: true }]);
+    await expect.poll(() => page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks, 1 note open');
+    expect(await page.evaluate("window.__notes.notes.find((n) => n.id === 'n1').resolved")).toBe(false);
+    // The done task still says its note asks for something else.
+    expect(await row.locator('.task-source-changed').count()).toBe(1);
+    await page.getByRole('tab', { name: /^Notes/ }).click();
+    expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row:has-text("Remove the hero photo entirely")').count()).toBe(
+      1
+    );
+    expect(errors).toEqual([]);
   });
 
   it('copies the notes as a checklist with their places, and clears the resolved ones after a confirmation (#4033)', async () => {

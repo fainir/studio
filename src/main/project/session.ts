@@ -4078,18 +4078,20 @@ export class ProjectSession extends EventEmitter {
 
   /**
    * The note changes a change from `before` to `after` makes by ticking off tasks made from notes (#4040): each such
-   * note resolved, if it is open. A note already resolved, or gone, is left out, so undoing the tick never opens one the
-   * author resolved themselves. Notes not read yet, or with History's moves of them still to be made, are each resolved:
-   * a change that leaves a resolved note as it is.
+   * note resolved, if it is open and still says what it did when the task was made from it (#5749). A note already
+   * resolved, rewritten since or gone is left out, so undoing the tick never opens one the author resolved themselves,
+   * and a rewritten note's new request stays open. Notes not read yet, or with History's moves of them still to be made,
+   * are each resolved by a change that names the note's words: made only while the note still says them, and otherwise
+   * a change that leaves the note as it is.
    */
   tickResolutions(before: ProjectState, after: ProjectState): Array<Extract<NoteChange, { kind: 'resolve' }>> {
-    const ids = notesTickedOff(before, after);
-    if (!ids.length) return [];
+    const ticked = notesTickedOff(before, after);
+    if (!ticked.length) return [];
     // While History's note moves are still being made, the notes as last read are not yet what they will be.
     const known = this.notesPending().length ? null : this.notesKnown();
-    return ids
-      .filter((id) => !known || known.some((n) => n.id === id && !n.resolved))
-      .map((id) => ({ kind: 'resolve' as const, id, resolved: true }));
+    return ticked
+      .filter(({ id, text }) => !known || known.some((n) => n.id === id && !n.resolved && n.text === text))
+      .map(({ id, text }) => ({ kind: 'resolve' as const, id, resolved: true, text }));
   }
 
   private emitNotes(pending: PendingNotes[]): void {

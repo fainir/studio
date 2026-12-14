@@ -805,12 +805,20 @@ describe('pinned notes in AI chat (#2000)', () => {
 describe('ticking off a task made from a pinned note resolves the note (#4040)', () => {
   type Env = Awaited<ReturnType<typeof setup>>;
   /** A task made from note `noteId`, as Notes & tasks makes it, on a session the store's notes are known to. */
-  const withTask = async (env: Env, noteId: string, extra: Record<string, unknown> = {}, taskId = 'task_fromnote1') => {
+  const withTask = async (
+    env: Env,
+    noteId: string,
+    extra: Record<string, unknown> = {},
+    taskId = 'task_fromnote1',
+    coalesceKey: string | null = 'tasks'
+  ) => {
     env.session.notesKnown = () => env.store.known();
+    // What the note says as it is made a task, as Notes & tasks records it (#5749).
+    const sourceNoteText = (await env.stored()).find((n) => n.id === noteId)?.text ?? 'A note deleted since';
     const r = await env.session.apply(
-      { operations: [{ type: 'task.add', taskId, title: 'Swap the hero photo', sourceNoteId: noteId, ...extra }] },
+      { operations: [{ type: 'task.add', taskId, title: 'Swap the hero photo', sourceNoteId: noteId, sourceNoteText, ...extra }] },
       // Keyed as a run of edits to the list would be, so a tick right after would join its step but for the note it resolves.
-      { label: 'Add project task from note', source: 'user', coalesceKey: 'tasks' }
+      { label: 'Add project task from note', source: 'user', ...(coalesceKey ? { coalesceKey } : {}) }
     );
     expect(r.ok).toBe(true);
   };
@@ -838,7 +846,10 @@ describe('ticking off a task made from a pinned note resolves the note (#4040)',
     expect(await resolvedNow(env)).toEqual({ 'n-photo001': true, 'n-other001': false });
     expect(env.session.notesPending()).toEqual([]);
     // A step of its own, never joined to the task's adding: Undo takes back the tick alone, with the note.
-    expect(lastStep(env)).toMatchObject({ label: 'Complete project task', notes: [{ kind: 'resolve', id: 'n-photo001', resolved: true }] });
+    expect(lastStep(env)).toMatchObject({
+      label: 'Complete project task',
+      notes: [{ kind: 'resolve', id: 'n-photo001', resolved: true, text: 'Swap the hero photo' }]
+    });
     expect((await env.session.undo()).ok).toBe(true);
     await env.settle();
     expect(env.session.state.tasks!.items[0].done).toBe(false);
@@ -863,7 +874,7 @@ describe('ticking off a task made from a pinned note resolves the note (#4040)',
     await withTask(env, 'n-gone0001', {}, 'task_fromnote3');
     expect((await env.store.resolve('n-done0001', true)).ok).toBe(true);
     await tick(env, true, ['task_fromnote1', 'task_fromnote2', 'task_fromnote3']);
-    expect(lastStep(env)?.notes).toEqual([{ kind: 'resolve', id: 'n-photo001', resolved: true }]);
+    expect(lastStep(env)?.notes).toEqual([{ kind: 'resolve', id: 'n-photo001', resolved: true, text: 'Swap the hero photo' }]);
     expect(await resolvedNow(env)).toEqual({ 'n-photo001': true, 'n-done0001': true, 'n-other001': false });
     expect((await env.session.undo()).ok).toBe(true);
     await env.settle();
@@ -899,7 +910,7 @@ describe('ticking off a task made from a pinned note resolves the note (#4040)',
         )
       ).ok
     ).toBe(true);
-    expect(lastStep(env)?.notes).toEqual([{ kind: 'resolve', id: 'n-photo001', resolved: true }]);
+    expect(lastStep(env)?.notes).toEqual([{ kind: 'resolve', id: 'n-photo001', resolved: true, text: 'Swap the hero photo' }]);
     await drain();
     expect(await resolvedNow(env)).toEqual({ 'n-photo001': true });
     expect(env.session.notesPending()).toEqual([]);
@@ -921,6 +932,83 @@ describe('ticking off a task made from a pinned note resolves the note (#4040)',
     expect(result).toMatchObject({ status: 'completed', canUndo: true });
     expect(env.session.state.tasks!.items[0].done).toBe(true);
     expect(await resolvedNow(env)).toEqual({ 'n-photo001': true });
+    // The turn's step resolves it by the words its task was made from (#5749).
+    expect(lastStep(env)?.notes).toEqual([{ kind: 'resolve', id: 'n-photo001', resolved: true, text: 'Swap the hero photo' }]);
+    expect(await env.orch.undoTurn(runId)).toEqual({ ok: true });
+    await env.settle();
+    expect(env.session.state.tasks!.items[0].done).toBe(false);
+    expect(await resolvedNow(env)).toEqual({ 'n-photo001': false });
+  });
+
+  /** A note the host left, which the host can rewrite. */
+  const hostNote = (id: string, pageId: string, text: string) => guestNote(id, pageId, text, { authorName: 'Sam', authorRole: 'host' });
+
+  it('leaves a note rewritten since it was made a task open when the task is ticked off, and Undo reopens the task alone (#5749)', async () => {
+    const env = await setup([], (s) => [hostNote('n-photo001', home(s), 'Keep the gallery and add the photographer’s credit')]);
+    // A step of its own, as when the task is ticked off a while after it is made.
+    await withTask(env, 'n-photo001', {}, 'task_fromnote1', null);
+    expect((await env.store.edit('n-photo001', 'Remove the gallery entirely and use the drawings instead')).ok).toBe(true);
+    await tick(env);
+    expect(env.session.state.tasks!.items[0].done).toBe(true);
+    expect(await resolvedNow(env)).toEqual({ 'n-photo001': false });
+    // The tick's step changes no note, so Undo and Redo take back and put back the tick alone.
+    expect(lastStep(env)?.label).toBe('Complete project task');
+    expect(lastStep(env)?.notes).toBeUndefined();
+    expect((await env.session.undo()).ok).toBe(true);
+    await env.settle();
+    expect(env.session.state.tasks!.items[0].done).toBe(false);
+    expect(await resolvedNow(env)).toEqual({ 'n-photo001': false });
+    expect((await env.session.redo()).ok).toBe(true);
+    await env.settle();
+    expect(env.session.state.tasks!.items[0].done).toBe(true);
+    expect(await resolvedNow(env)).toEqual({ 'n-photo001': false });
+    // The task keeps what the note said when it was made from it, and its own words.
+    expect(env.session.state.tasks!.items[0]).toMatchObject({
+      title: 'Swap the hero photo',
+      sourceNoteText: 'Keep the gallery and add the photographer’s credit'
+    });
+  });
+
+  it('leaves a rewritten note open when the notes were not read as the tick was made, and Undo leaves it as the author left it (#5749)', async () => {
+    const env = await setup([], (s) => [
+      hostNote('n-photo001', home(s), 'Keep the gallery'),
+      hostNote('n-other001', home(s), 'Fix the menu')
+    ]);
+    await withTask(env, 'n-photo001');
+    await withTask(env, 'n-other001', {}, 'task_fromnote2');
+    expect((await env.store.edit('n-photo001', 'Remove the gallery')).ok).toBe(true);
+    // Not read yet: each tick's note change names the words it was made from, and is made only while the note says them.
+    env.session.notesKnown = () => null;
+    await tick(env, true, ['task_fromnote1', 'task_fromnote2']);
+    expect(lastStep(env)?.notes).toEqual([
+      { kind: 'resolve', id: 'n-photo001', resolved: true, text: 'Keep the gallery' },
+      { kind: 'resolve', id: 'n-other001', resolved: true, text: 'Fix the menu' }
+    ]);
+    expect(await resolvedNow(env)).toEqual({ 'n-photo001': false, 'n-other001': true });
+    // The author resolves the rewritten note themselves; undoing the tick reopens only the note it resolved.
+    expect((await env.store.resolve('n-photo001', true)).ok).toBe(true);
+    expect((await env.session.undo()).ok).toBe(true);
+    await env.settle();
+    expect(await resolvedNow(env)).toEqual({ 'n-photo001': true, 'n-other001': false });
+  });
+
+  it('leaves a rewritten note open when an AI request ticks its task off (#5749)', async () => {
+    const env = await setup(
+      [
+        () => [call('c1', 'update_project_tasks', { changes: [{ action: 'complete', taskId: 'task_fromnote1' }] })],
+        (req) => {
+          expect(lastResult(req)).toMatchObject({ ok: true });
+          return finish('Ticked it off.');
+        }
+      ],
+      (s) => [hostNote('n-photo001', home(s), 'Keep the gallery')]
+    );
+    await withTask(env, 'n-photo001', { queued: true });
+    expect((await env.store.edit('n-photo001', 'Remove the gallery')).ok).toBe(true);
+    const { runId, result } = await env.run('Work on this task from my to-do list, then tick it off the to-do list.');
+    expect(result).toMatchObject({ status: 'completed', canUndo: true });
+    expect(env.session.state.tasks!.items[0].done).toBe(true);
+    expect(await resolvedNow(env)).toEqual({ 'n-photo001': false });
     expect(await env.orch.undoTurn(runId)).toEqual({ ok: true });
     await env.settle();
     expect(env.session.state.tasks!.items[0].done).toBe(false);

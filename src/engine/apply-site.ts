@@ -722,11 +722,17 @@ export function taskOp(
       // A note is made a task once (#4040): its task, done or not, stands for it until it is removed.
       if (op.sourceNoteId !== undefined && items.some((t) => t.sourceNoteId === op.sourceNoteId))
         fail('That note is already a task on the to-do list.');
+      // What the note says goes with it (#5749): its tick resolves the note only while the note still says that.
+      if ((op.sourceNoteId === undefined) !== (op.sourceNoteText === undefined))
+        fail('A task made from a note names the note and what it says, both.');
       const task: ProjectTask = { id: op.taskId, title: op.title, done: false };
       if (op.note) task.note = op.note;
       if (op.target) task.target = op.target;
       if (op.queued) task.queued = true;
-      if (op.sourceNoteId !== undefined) task.sourceNoteId = op.sourceNoteId;
+      if (op.sourceNoteId !== undefined && op.sourceNoteText !== undefined) {
+        task.sourceNoteId = op.sourceNoteId;
+        task.sourceNoteText = op.sourceNoteText;
+      }
       items.splice(op.beforeId === undefined ? items.length : at(op.beforeId), 0, task);
       break;
     }

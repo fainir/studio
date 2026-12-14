@@ -46,9 +46,9 @@ import {
 } from 'lucide-react';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectTask, ProjectTaskTarget } from '@shared/types';
-import { MAX_TASKS, newTaskId, projectTasks, sameTaskTarget } from '@shared/tasks';
+import { MAX_TASKS, newTaskId, projectTasks, rewrittenSourceNote, sameTaskTarget } from '@shared/tasks';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { applyOps, getState, toast, useStore } from '../store';
+import { api, applyOps, getState, toast, useStore } from '../store';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 import { DraftInput, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
@@ -104,6 +104,8 @@ type Lane = 'next' | 'todo' | 'done';
 
 function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pendingAdd, openedWritable }: ProjectTasksProps) {
   const state = useStore((s) => s.snapshot?.state);
+  // The project's pinned notes, as last read for this opening: a task made from one rewritten since says so (#5749).
+  const notes = useStore((s) => (s.notes && s.snapshot && s.notes.opening === s.snapshot.workspaceKey ? s.notes.notes : null));
   const readOnly = useStore((s) => s.snapshot?.readOnly ?? null);
   // As the brief: a project opened read-only shows its tasks read-only, while fields that were editable stay so if it
   // becomes read-only later, so text being typed is never swapped out from under the author.
@@ -578,6 +580,8 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
     const link = task.target && state ? taskTargetLabel(state, task.target) : null;
     const showNote = !!task.note || noteFor === task.id;
     const queued = ai && !!task.queued && !task.done;
+    // The note it was made from, rewritten since: its new request, which ticking this task off leaves open (#5749).
+    const rewritten = rewrittenSourceNote(task, notes);
     const onKeyDown = (e: KeyboardEvent<HTMLLIElement>) => {
       if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
       e.preventDefault();
@@ -609,7 +613,7 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
           aria-label={task.done ? `Done: ${task.title}` : `${queued ? `Up next for AI, ${position}` : 'To do'}: ${task.title}`}
           disabled={locked}
           aria-disabled={hold && !locked ? true : undefined}
-          aria-describedby={held}
+          aria-describedby={[rewritten ? `${titleId}-${task.id}-source` : '', held ?? ''].filter(Boolean).join(' ') || undefined}
           onChange={(e) => {
             const value = e.currentTarget.checked;
             const from = e.currentTarget;
@@ -720,6 +724,16 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
               />
             </div>
           )}
+          {rewritten && (
+            <p id={`${titleId}-${task.id}-source`} className="task-source-changed">
+              <StickyNote aria-hidden="true" />
+              <span>
+                <span className="task-source-changed-lead">The note this came from now says </span>
+                <q>{rewritten.text}</q>
+                <span className="task-source-changed-lead">. Ticking this off leaves that note open.</span>
+              </span>
+            </p>
+          )}
           {link && task.target && (
             <Tooltip label={link.text} clipped="span" silent={link.gone}>
               <button
@@ -777,9 +791,20 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
     );
   };
 
-  const handoff = () => {
-    const s = getState().snapshot?.state;
-    return s ? queuedTasksHandoff(s, taskLanes(projectTasks(s), true).next) : null;
+  // The lined-up tasks with the notes they were made from as they are now (#5749): read for the request when this
+  // opening's have not been yet, so a note rewritten since is never left out of it.
+  const handoff = async () => {
+    const opening = getState().snapshot?.workspaceKey;
+    const known = getState().notes;
+    const notes =
+      known && known.opening === opening
+        ? known.notes
+        : opening
+          ? ((await api.notes.list(opening).catch(() => null))?.notes ?? null)
+          : null;
+    const s = getState().snapshot;
+    if (!s || s.workspaceKey !== opening) return null;
+    return queuedTasksHandoff(s.state, taskLanes(projectTasks(s.state), true).next, notes);
   };
   const batch = Math.min(all.next.length, AI_BATCH_MAX);
 

@@ -113,12 +113,13 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
   const openTaskCount = useStore((s) =>
     guestEditorShown(s) || !s.snapshot ? 0 : projectTasks(s.snapshot.state).filter((t) => !t.done).length
   );
-  // The notes an open task was made from (#4040), one ID a line: the note and its task are one piece of work, counted once.
+  // The notes an open task was made from (#4040), one a line as its ID, a tab and what it said then: the note and its task
+  // are one piece of work, counted once, while the note still says that (#5749). A note's words hold no tab or line break.
   const tasked = useStore((s) =>
     guestEditorShown(s) || !s.snapshot
       ? ''
       : projectTasks(s.snapshot.state)
-          .flatMap((t) => (!t.done && t.sourceNoteId !== undefined ? [t.sourceNoteId] : []))
+          .flatMap((t) => (!t.done && t.sourceNoteId !== undefined ? [`${t.sourceNoteId}\t${t.sourceNoteText ?? ''}`] : []))
           .join('\n')
   );
   const trigger = useRef<HTMLButtonElement>(null);
@@ -244,9 +245,10 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
   if (!remote && !opening) return null;
   const shownNotes = notes && (!opening || notes.opening === opening) ? openNotes(notes.notes) : [];
   const openNoteCount = shownNotes.length;
-  // An open note made a task is counted as the task to do it is (#4040); the Notes view still lists and counts it.
-  const taskedIds = new Set(tasked ? tasked.split('\n') : []);
-  const untaskedNoteCount = remote ? openNoteCount : shownNotes.filter((n) => !taskedIds.has(n.id)).length;
+  // An open note made a task is counted as the task to do it is (#4040); the Notes view still lists and counts it. One
+  // rewritten since asks for something its task doesn't, and counts on its own (#5749).
+  const taskedTexts = new Map(tasked ? tasked.split('\n').map((line) => line.split('\t', 2) as [string, string]) : []);
+  const untaskedNoteCount = remote ? openNoteCount : shownNotes.filter((n) => taskedTexts.get(n.id) !== n.text).length;
   const count = remote ? openNoteCount : untaskedNoteCount + openTaskCount;
   const heading = remote ? 'Notes' : 'Notes & tasks';
   // What is open, in words: "3 tasks to do, 2 notes open"; the button shows the total beside its glyph.
@@ -1156,7 +1158,8 @@ function NoteRow({
           ...(title !== now.text ? { note: now.text } : {}),
           ...(target ? { target } : {}),
           ...(forAi ? { queued: true } : {}),
-          sourceNoteId: now.id
+          sourceNoteId: now.id,
+          sourceNoteText: now.text
         }
       ],
       'Add project task from note'
