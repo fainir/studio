@@ -1,7 +1,9 @@
 import { entryAuthorIds, entryByline } from '@shared/authors';
 import { createHash } from 'node:crypto';
-import { publishedState } from '@engine/published-state';
-import { eachStateClock } from '@shared/collections';
+import { publishedState, websiteRedirects } from '@engine/published-state';
+import { eachStateDay } from '@shared/generation-day';
+import { holderName } from '@shared/redirects';
+import { holdingMode } from '@shared/site-visibility';
 import type { UnexportedChanges, WebsiteChanges } from '@shared/api';
 import type { AssetRecord, CollectionDoc, ComponentDefinition, ProjectState } from '@shared/types';
 import type { EndpointDigest } from './project/endpoints';
@@ -86,8 +88,8 @@ const assetPart = ({
 /** A collection's settings as their part: without who new posts are credited to (#4327), which no page shows. */
 const settingsPart = ({ defaultAuthorId: _defaultAuthorId, ...own }: CollectionDoc) => (void _defaultAuthorId, own);
 
-/** Kept for each state while its scheduled entries stay as they are on the website (#5504): one whose time comes is in it. */
-const prints = eachStateClock<WebsitePrint>();
+/** Kept for each state on one day, while its scheduled entries stay as they are on the website (#5504): one whose time comes is in it. */
+const prints = eachStateDay<WebsitePrint>();
 
 /** The print of the website `state` would build now (see WebsitePrint). */
 export function websitePrint(state: ProjectState): WebsitePrint {
@@ -137,8 +139,31 @@ function printOf(state: ProjectState): WebsitePrint {
     if (!asset || typeof asset !== 'object') continue;
     print[`asset:${id}`] = { h: digestOf(asset, assetPart), n: asset.name, ...(asset.kind === 'font' ? { f: true as const } : {}) };
   }
+  // In Coming soon or Maintenance the holding page answers every address, whatever has it in the project.
+  for (const { from, by } of holdingMode(state.site) ? [] : websiteRedirects(state).overruled) {
+    // Only what visitors get in place of the redirect: a file says so in Project health, and a draft gives them nothing.
+    if (by.kind === 'file' || (by.kind === 'entry' && by.draft)) continue;
+    const what =
+      by.kind === 'page'
+        ? by.page.id
+        : by.kind === 'entry'
+          ? by.entry.entry.id
+          : [by.archive.collectionId, by.archive.term ?? null, by.archive.authorId ?? null, by.archive.page];
+    print[`${TAKEN}${from}`] = { h: digest(JSON.stringify([by.kind, what])), n: holderName(state, by) };
+  }
   return print;
 }
+
+/**
+ * An old address something on the website has in place of its redirect (#6014), named by what has it: kept in a print
+ * so the first publish after an address is taken over can say so, even when only the day changed (an index listing past
+ * entries, #4227). One given back is no change of its own: the edit that did it says so.
+ */
+const TAKEN = 'taken:';
+
+/** A print without what only follows from the rest of it and the day: what tells whether two prints are of the same project. */
+export const websiteParts = (print: WebsitePrint): WebsitePrint =>
+  Object.fromEntries(Object.entries(print).filter(([key]) => !key.startsWith(TAKEN)));
 
 const ENDPOINT = 'endpoint:';
 
@@ -170,6 +195,7 @@ export function changedParts(then: WebsitePrint, now: WebsitePrint): string[] {
   for (const key of new Set([...Object.keys(then), ...Object.keys(now)])) {
     const a = Object.hasOwn(then, key) ? then[key] : undefined;
     const b = Object.hasOwn(now, key) ? now[key] : undefined;
+    if (key.startsWith(TAKEN) && !b) continue;
     if (key.startsWith('asset:') ? asset(a, b) : a?.h !== b?.h) changed.push(key);
   }
   return changed;
@@ -202,6 +228,7 @@ export function unexportedChanges(then: WebsitePrint, now: WebsitePrint): Websit
     else if (key.startsWith('component:')) shared.push({ kind: 'component', id, name: part.n ?? id });
     else if (key.startsWith('collection:')) shared.push({ kind: 'collection', id, name: part.n ?? id });
     else if (key.startsWith(ENDPOINT)) endpoints.add(part.n ?? id);
+    else if (key.startsWith(TAKEN)) shared.push({ kind: 'address', route: id, name: part.n ?? id });
     else if (key.startsWith('asset:') || key === 'library') media = true;
     else if (key === 'header' || key === 'footer' || key === 'site' || key === 'styles') shared.push({ kind: key });
   }

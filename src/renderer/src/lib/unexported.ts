@@ -3,7 +3,7 @@ import type { UnexportedChanges, UnexportedSharedPart } from '@shared/api';
 /** How many things a list names before it counts the rest. */
 const NAMED = 4;
 
-const SHARED: Record<Exclude<UnexportedSharedPart['kind'], 'component' | 'collection' | 'endpoint'>, string> = {
+const SHARED: Record<Exclude<UnexportedSharedPart['kind'], 'component' | 'collection' | 'endpoint' | 'address'>, string> = {
   header: 'the header',
   footer: 'the footer',
   site: 'site settings',
@@ -28,10 +28,13 @@ const quoted = (title: string) => `“${title.trim() || 'Untitled'}”`;
 export function unexportedSentences(c: UnexportedChanges): { changed: string | null; removed: string | null } {
   const changed: string[] = [];
   const removed: string[] = [];
+  // Named first: it follows from an edit that doesn't say so (#6014).
+  for (const part of c.shared)
+    if (part.kind === 'address') changed.push(`what visitors see at ${part.route} (${part.name}, not its redirect)`);
   for (const p of [...c.pages, ...c.entries]) (p.removed ? removed : changed).push(quoted(p.title));
   for (const part of c.shared) {
     if (part.kind === 'endpoint') (part.removed ? removed : changed).push(`the ${part.route} endpoint`);
-    else
+    else if (part.kind !== 'address')
       changed.push(
         part.kind === 'component'
           ? `the ${quoted(part.name)} component`

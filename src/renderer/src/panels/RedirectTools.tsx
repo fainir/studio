@@ -6,6 +6,7 @@ import type { RedirectTrace, TraceEnd } from '@shared/redirects';
 import { redirectImportSteps, type RedirectImportPlan } from '@engine/redirect-import';
 import { createRedirectTracer, type CheckedTrace } from '@generator/redirect-trace';
 import { isScheduledEntry } from '@shared/collections';
+import { todayDate } from '@shared/dates';
 import { Field, Modal } from '../components/ui';
 import { scheduledMoment } from '../lib/posts';
 import { useScheduleTick } from '../lib/schedule-tick';
@@ -381,10 +382,13 @@ function sectionText(t: CheckedTrace): ReactNode {
  */
 export function RedirectAddressTest({
   state,
+  unused,
   onClose,
   onEdit
 }: {
   state: ProjectState;
+  /** Where the redirect kept at an address would lead, when the website leaves it out since something else is there (#6014). */
+  unused?: (address: string) => string | undefined;
   onClose: () => void;
   /** Open a redirect's form, by its old address: the one naming a section its page does not have. */
   onEdit?: (from: string) => void;
@@ -394,8 +398,17 @@ export function RedirectAddressTest({
   // As the exported website answers it: the published state is worked out once per project state, when first needed,
   // and again once a scheduled entry's time comes (#5504), so an address tested before it is answered as it is now.
   const clock = useScheduleTick();
-  const tracer = useMemo(() => createRedirectTracer(state), [state, clock]);
+  // And again on another day, when an index listing entries by date (#4227) may have other archive pages.
+  const day = todayDate();
+  const tracer = useMemo(() => createRedirectTracer(state), [state, clock, day]);
   const trace = useMemo(() => tracer(address), [tracer, address]);
+  const saved = trace && !trace.hops.length && trace.end.kind !== 'outside' ? unused?.(trace.path) : undefined;
+  const savedText = saved !== undefined && (
+    <>
+      {' '}
+      The redirect saved for this address, to <code>{saved}</code>, isn’t used: what is here takes precedence.
+    </>
+  );
   return (
     <section className="so-trace" aria-labelledby={`${uid}-title`}>
       <div className="so-trace-head">
@@ -428,6 +441,7 @@ export function RedirectAddressTest({
         {trace ? (
           <>
             {endText(trace, state.site.language)}
+            {savedText}
             {sectionText(trace)}
           </>
         ) : (
@@ -461,6 +475,7 @@ export function RedirectAddressTest({
             ) : null}
             <span>
               {endText(trace, state.site.language)}
+              {savedText}
               {sectionText(trace)}
             </span>
           </p>

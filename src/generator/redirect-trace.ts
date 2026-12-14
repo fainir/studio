@@ -77,10 +77,9 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Ch
           }
         : trace;
     }
-    // Only an address a redirect starts at can be answered otherwise once drafts are left out, and never one ending at a
-    // draft, which the published state has no word for.
-    if (!trace || !trace.hops.length || ((trace.end.kind === 'page' || trace.end.kind === 'entry') && trace.end.draft))
-      return withSection(state, trace);
+    // Only an address a redirect starts at can be answered otherwise once drafts are left out: one leading to a draft
+    // gives its address back to a collection's archive page there (#6014).
+    if (!trace || !trace.hops.length) return withSection(state, trace);
     published ??= publishedState(state);
     if (published === state) return withSection(state, trace);
     // The published state keeps only the redirects that arrive, so one that leads nowhere is gone from it: its reading is

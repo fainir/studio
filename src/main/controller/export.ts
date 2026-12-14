@@ -308,7 +308,7 @@ import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from '../pr
 import { readIfExists, sha, toJson } from '../project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry, scheduleClock } from '@shared/collections';
-import { atScheduleMoment, scheduleNow } from '@shared/generation-day';
+import { atScheduleMoment, generationDay, scheduleNow } from '@shared/generation-day';
 import { EXTERNAL_TOOLS_UNSET, buildProject, copyServed, serveBuiltServer, type BuildOutcome } from '../runtime/manager';
 import { type BuildTools, KeptTools } from '../runtime/stage';
 import { placeTools, toolsLocation } from '../runtime/project-tools';
@@ -745,6 +745,8 @@ export class ExportCoordinator {
     endpoints: WebsitePrint | null;
     /** The scheduled entries on the website as it was worked out (#5504): one whose time came since is a change too. */
     clock: string;
+    /** The day it was worked out on: its archives may list other entries on another (#4227). */
+    day: string;
     changes: UnexportedChanges | null;
   } | null = null;
 
@@ -3988,11 +3990,20 @@ export class ExportCoordinator {
     const known = this.unexportedFor;
     const endpoints = this.endpointPrint?.session === s ? this.endpointPrint.parts : null;
     const clock = scheduleClock(s.state);
-    if (known && known.state === s.state && known.baseline === baseline && known.endpoints === endpoints && known.clock === clock)
+    // An address an archive takes over on another day (#6014) is a change too.
+    const day = generationDay(s.state);
+    if (
+      known &&
+      known.state === s.state &&
+      known.baseline === baseline &&
+      known.endpoints === endpoints &&
+      known.clock === clock &&
+      known.day === day
+    )
       return known.changes;
     const found = unexportedChanges(baseline.print, this.exportPrint(s, baseline.print));
     const changes = found && { exportedAt: baseline.exportedAt, path: baseline.path, format: baseline.format, ...found };
-    this.unexportedFor = { state: s.state, baseline, endpoints, clock, changes };
+    this.unexportedFor = { state: s.state, baseline, endpoints, clock, day, changes };
     return changes;
   }
 

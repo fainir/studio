@@ -2162,12 +2162,14 @@ export interface RecentExport {
 
 /**
  * A part of the website shared by its pages: its header, footer, settings, styles, library, or a component or
- * collection's own settings; or one of the project's own API endpoints, by route (#3052).
+ * collection's own settings; or one of the project's own API endpoints, by route (#3052); or an old address something
+ * on the website (`name`, as a sentence has it) has taken over from the redirect kept there (#6014).
  */
 export type UnexportedSharedPart =
   | { kind: 'header' | 'footer' | 'site' | 'styles' | 'media' }
   | { kind: 'component' | 'collection'; id: string; name: string }
-  | { kind: 'endpoint'; route: string; added?: true; removed?: true };
+  | { kind: 'endpoint'; route: string; added?: true; removed?: true }
+  | { kind: 'address'; route: string; name: string };
 
 /** The project's bound publishing target and how the project stands against its last publish there (#2649). */
 export interface PublishStatus extends PublishedSince {
