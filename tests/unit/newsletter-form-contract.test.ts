@@ -398,7 +398,16 @@ describe('a Signup form posting to its newsletter provider', () => {
 
   it('refuses a field of the form sent under a name the provider reads as one of its own', () => {
     const extra = (name: string, type = 'text') => [...NAMED, { id: 'item-9', label: 'Extra', name, type }];
-    // Postal's hidden "embed" input, and its name for an email address, each sent twice.
+    // A provider's name for the email address that another field's key is too: Courier reads "email" as the address.
+    const address = [{ id: 'item-1', label: 'Address', name: 'address', type: 'email' }];
+    const courier = (fields: unknown[]) => newsletterFieldNames(COURIER.fields, {}, fields as never);
+    expect(courier(address)).toEqual({ email: 0, sent: ['email'] });
+    expect(courier([...address, { id: 'item-2', label: 'Email', name: 'email', type: 'text' }]).clash).toBe('email');
+    expect(
+      newsletterFieldNames({ email: 'email', name: 'fname' }, {}, [...NAMED, { id: 'item-9', label: 'First', name: 'fname', type: 'text' }])
+        .clash
+    ).toBe('fname');
+    // Its hidden inputs, "embed" and the one its username names, each also a field's.
     expect(problem({ provider: 'postal', postalUsername: 'acme', fields: extra('embed') })).toBe(NEWSLETTER_WORDS.clash('Postal', 'embed'));
     expect(submission({ provider: 'postal', postalUsername: 'acme', fields: extra('embed') })).toBeUndefined();
     expect(problem({ provider: 'postal', postalUsername: 'acme', fields: extra('b_acme') })).toBe(

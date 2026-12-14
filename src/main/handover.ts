@@ -91,6 +91,8 @@ function reaches(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; lab
     const label = (tree as { draft?: boolean }).draft === true ? `${named} (draft)` : named;
     walkRendered(state, tree, {
       kept: true,
+      // What a page's list of a collection's entries repeats is on the site whatever its rows hold today.
+      loopsOnce: true,
       code: (def, props) => {
         const ids = [def.componentId, def.provenance?.componentId];
         const is = (test: (id: string | undefined) => boolean) => ids.some((id) => test(id));

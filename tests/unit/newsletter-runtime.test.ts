@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
-import type { ComponentDefinition, EnumProp, ProjectState } from '@shared/types';
+import type { ComponentDefinition, EnumProp, ProjectState, RepeatNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
 import { installComponent, makeInstance } from '@engine/install';
@@ -103,7 +103,17 @@ const COURIER: PostingNewsletterProvider = {
   hidden: undefined,
   confirmsDelivery: true
 };
-const FIXTURES = newsletterRegistry([POSTAL, KIOSK, FRAME, COURIER]);
+/** A provider the page sends to itself, whose answer never says whether it took the sign-up. */
+const PARCEL: PostingNewsletterProvider = {
+  ...COURIER,
+  id: 'parcel',
+  label: 'Parcel',
+  hosts: ['api.parcel.example'],
+  settings: [{ ...POSTAL.settings[0], prop: 'parcelList', label: 'Parcel list' }],
+  action: (v) => `https://api.parcel.example/lists/${v.parcelList}`,
+  confirmsDelivery: false
+};
+const FIXTURES = newsletterRegistry([POSTAL, KIOSK, FRAME, COURIER, PARCEL]);
 
 /** What newsletter.js exports. */
 interface Runtime {
@@ -195,6 +205,14 @@ describe('the website’s newsletter runtime', () => {
     for (const provider of ['endpoint', 'netlify', '__proto__', 'constructor', undefined, 42])
       expect(r.newsletterDestination(provider, { postalUsername: 'acme' })).toBeNull();
     expect(r.newsletterDestination('postal', null as never)).toBeNull();
+    // A setting that isn't text makes no destination, as the editor reads it, though its text would.
+    const { s: numbered } = site({ provider: 'postal', postalUsername: '42' });
+    const n = await load(newsletterJs(numbered, false, FIXTURES));
+    expect(n.newsletterDestination('postal', { postalUsername: '42' })).toMatchObject({
+      action: 'https://postal.example/subscribe/42?list=main'
+    });
+    expect(n.newsletterDestination('postal', { postalUsername: 42 })).toBeNull();
+    expect(n.newsletterDestination('postal', { postalUsername: ['42'] })).toBeNull();
   });
 
   it('posts the email address and name under the provider’s names, with its hidden inputs, as a plain HTML form', async () => {
@@ -255,7 +273,8 @@ describe('the website’s newsletter runtime', () => {
     const { s } = site(
       { provider: 'postal', postalUsername: 'acme' },
       { provider: 'kiosk', kioskPage: 'https://acme.kiosk.example/join' },
-      { provider: 'courier', courierList: 'acme' }
+      { provider: 'courier', courierList: 'acme' },
+      { provider: 'parcel', parcelList: 'acme' }
     );
     const r = await load(newsletterJs(s, false, FIXTURES));
     const ok = new Response('{}', { status: 200 });
@@ -272,6 +291,10 @@ describe('the website’s newsletter runtime', () => {
     expect(r.newsletterReports(fetched, { ok: true, type: 'opaque' })).toBe(false);
     expect(r.newsletterReports(fetched, undefined)).toBe(false);
     expect(r.newsletterReports(null, ok)).toBe(false);
+    // Nor one whose provider's answer never says it took the sign-up, however it reads.
+    expect(r.newsletterReports(r.newsletterDestination('parcel', { parcelList: 'acme' }), ok)).toBe(false);
+    // Only what the page sent itself counts, whatever a destination claims.
+    expect(r.newsletterReports({ ...posted!, confirmsDelivery: true }, ok)).toBe(false);
   });
 
   it('never posts to a provider from the editor’s preview, and says what the published site would do instead', async () => {
@@ -317,6 +340,39 @@ describe('the website’s newsletter runtime', () => {
     const r = await load(newsletterJs(s, false, FIXTURES));
     expect(r.newsletterDestination('postal', { postalUsername: 'beta' })).toMatchObject({
       action: 'https://postal.example/subscribe/beta?list=main'
+    });
+    // One inside a page's list of a collection's entries counts, whatever its rows.
+    const loop: RepeatNode = { id: 'loop', kind: 'repeat', list: { $query: { collectionId: 'posts' } }, children: [] };
+    home.nodes[loop.id] = loop;
+    home.rootIds.push(loop.id);
+    const looped = makeInstance(card, { list: 'gamma' });
+    home.nodes[looped.id] = looped;
+    loop.children.push(looped.id);
+    expect(findNewsletters(s, FIXTURES).map(([key]) => key)).toContain(newsletterKey('postal', ['gamma', '']));
+  });
+
+  it('holds what the sample settings of a form shown on its own make, for Component Studio’s preview', async () => {
+    const { s, def } = site();
+    // Not placed anywhere: the preview's own placement, and a design's placement of the form inside it.
+    const shown = makeInstance(def, { provider: 'postal', postalUsername: 'sample' });
+    expect(findNewsletters(s, FIXTURES).map(([key]) => key)).toEqual([]);
+    const r = await load(newsletterJs(s, true, FIXTURES, shown));
+    expect(r.newsletterDestination('postal', { postalUsername: 'sample' })).toMatchObject({
+      action: 'https://postal.example/subscribe/sample?list=main'
+    });
+    const card = projectDesign(s, {
+      componentId: 'project.signup-card',
+      name: 'Signup card',
+      properties: { list: P.str('List', '') },
+      parts: { root: { nodeId: 'root', label: 'Card' } },
+      build: (b) => b.el('root', 'section', { name: 'Card' }, [])
+    });
+    const inner = makeInstance(def, { provider: 'postal', postalUsername: { $prop: 'list' } });
+    card.tree!.nodes[inner.id] = inner;
+    (card.tree!.nodes[card.tree!.rootIds[0]] as { children: string[] }).children.push(inner.id);
+    const sample = await load(newsletterJs(s, true, FIXTURES, makeInstance(card, { list: 'studio' })));
+    expect(sample.newsletterDestination('postal', { postalUsername: 'studio' })).toMatchObject({
+      action: 'https://postal.example/subscribe/studio?list=main'
     });
   });
 

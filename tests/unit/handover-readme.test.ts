@@ -3,7 +3,7 @@
  * folder, named without any secret value, and kept out of the way of `isGeneratedReadme`.
  */
 import { describe, expect, it } from 'vitest';
-import type { EnumProp, OwnerRef, ProjectState, SourceDoc } from '@shared/types';
+import type { EnumProp, OwnerRef, ProjectState, RepeatNode, SourceDoc } from '@shared/types';
 import { installComponent, makeInstance } from '@engine/install';
 import {
   NEWSLETTER_FORM_IMPORT,
@@ -379,10 +379,19 @@ describe('the handover section of an exported README', () => {
     place(about, { provider: 'frame', frameForm: 'https://embeds.frame.example/f/123' });
     place(home, { provider: 'frame', frameForm: 'https://frame.example/join/harbour' });
     place(home, { provider: 'frame', frameForm: 'https://evil.example/join' });
+    // One in a page's list of a collection's entries, whatever its rows.
+    const loop: RepeatNode = { id: 'signup-loop', kind: 'repeat', list: { $query: { collectionId: 'posts' } }, children: [] };
+    const looped = makeInstance(s.components[id], { provider: 'postal', postalUsername: 'looped' });
+    const contact = s.site.pageOrder.find((p) => p !== home && p !== about)!;
+    Object.assign(s.pages[contact].nodes, { [loop.id]: loop, [looped.id]: looped });
+    loop.children.push(looped.id);
+    s.pages[contact].rootIds.push(loop.id);
     const text = projectHandover(s, trees(s), null, null, registry);
     const titled = (pageId: string) => s.pages[pageId].title;
     expect(text).toContain('Where each form sends its inquiries or newsletter sign-ups');
-    expect(text).toContain(`- ${titled(home)}, ${titled(about)}: Postal newsletter sign-ups, posted to \`us1.postal.example\``);
+    expect(text).toContain(
+      `- ${titled(home)}, ${titled(about)}, ${titled(contact)}: Postal newsletter sign-ups, posted to \`us1.postal.example\``
+    );
     expect(text).toContain(`- ${titled(about)}: Frame newsletter sign-ups, through its own form embedded from \`embeds.frame.example\``);
     expect(text).toContain(`- ${titled(home)}: Frame newsletter sign-ups, on its own sign-up page at \`frame.example\``);
     // One whose settings make no address of the provider's yet.
@@ -390,6 +399,9 @@ describe('the handover section of an exported README', () => {
     // Only the host: the address names someone's list.
     expect(text).not.toContain('LIST-SHOULD-NOT-APPEAR');
     expect(text).not.toContain('/f/123');
+    expect(text).not.toContain('/join/');
     expect(text).not.toContain('harbour?');
+    // Each placement is one line of its provider's, and no other service's.
+    expect(text.split('\n').filter((line) => /^- .*: /.test(line) && /Postal|Frame/.test(line))).toHaveLength(4);
   });
 });

@@ -1,4 +1,4 @@
-import type { ComponentDefinition, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, NodeTree, ProjectState } from '@shared/types';
 import {
   NEWSLETTER_FORM_FILE,
   NEWSLETTER_PROVIDERS,
@@ -58,7 +58,8 @@ function offers(registry: NewsletterRegistry) {
  */
 export function findNewsletters(
   state: ProjectState,
-  registry: NewsletterRegistry = NEWSLETTER_PROVIDERS
+  registry: NewsletterRegistry = NEWSLETTER_PROVIDERS,
+  shown?: InstanceNode
 ): Array<[string, NewsletterDestination]> {
   const found = new Map<string, NewsletterDestination>();
   if (!registry.providers.length) return [];
@@ -81,12 +82,16 @@ export function findNewsletters(
       if (newsletterBound(def, props, registry)) bound = true;
       else add(def, props);
     }
+  // Everything a visitor can reach: each loop's content once, whatever its rows, and every state of a component.
+  const walk = (tree: NodeTree) =>
+    walkRendered(state, tree, { kept: true, loopsOnce: true, everyState: true, code: (def, props) => offering(def) && add(def, props) });
   if (bound)
     for (const { owner, tree } of allTrees(state)) {
       // A design's own tree renders only where it is placed, with that placement's settings.
-      if (owner.kind === 'component') continue;
-      walkRendered(state, tree, { kept: true, code: (def, props) => offering(def) && add(def, props) });
+      if (owner.kind !== 'component') walk(tree);
     }
+  // A placement of the state's own shown on its own, with the sample settings Component Studio gives it.
+  if (shown) walk({ rootIds: [shown.id], nodes: { [shown.id]: shown } });
   return [...found].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
@@ -119,10 +124,16 @@ export const readsNewsletterForm = (state: ProjectState): boolean => reads(state
 /**
  * The runtime module, as the website runs it or, with `instrument`, as the editor's preview does: the state's
  * destinations, whether the site asks for consent, and the helpers a form reads them with. Only how a native post goes
- * differs: the website posts it; the editor never does, and says what the website would do instead.
+ * differs: the website posts it; the editor never does, and says what the website would do instead. A placement `shown`
+ * on its own (Component Studio's preview) adds the destinations its sample settings make.
  */
-export function newsletterJs(state: ProjectState, instrument = false, registry: NewsletterRegistry = NEWSLETTER_PROVIDERS): string {
-  const destinations = registry === NEWSLETTER_PROVIDERS ? siteNewsletters(state) : findNewsletters(state, registry);
+export function newsletterJs(
+  state: ProjectState,
+  instrument = false,
+  registry: NewsletterRegistry = NEWSLETTER_PROVIDERS,
+  shown?: InstanceNode
+): string {
+  const destinations = registry === NEWSLETTER_PROVIDERS && !shown ? siteNewsletters(state) : findNewsletters(state, registry, shown);
   const settings = Object.fromEntries(registry.providers.map((p) => [p.id, p.settings.map((s) => s.prop)]));
   const table = Object.fromEntries(destinations);
   const post = instrument
@@ -175,7 +186,13 @@ const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
  */
 export function newsletterDestination(provider, settings) {
 	if (typeof provider !== 'string' || !own(SETTINGS, provider)) return null;
-	const texts = SETTINGS[provider].map((prop) => String(settings?.[prop] ?? '').trim());
+	const texts = [];
+	for (const prop of SETTINGS[provider]) {
+		const value = settings?.[prop];
+		// As the editor read them: a setting not given is empty, and one that isn't text makes no destination.
+		if (value != null && typeof value !== 'string') return null;
+		texts.push((value ?? '').trim());
+	}
 	const key = provider + '\\u0000' + JSON.stringify(texts);
 	return own(DESTINATIONS, key) ? DESTINATIONS[key] : null;
 }
