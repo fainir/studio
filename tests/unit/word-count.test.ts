@@ -100,8 +100,8 @@ describe('the writer’s word count and reading time', () => {
     const article = para(Array.from({ length: 36 }, () => passage).join(' '));
     // The runtime's dictionary decides where words break, so the count is checked within a margin.
     const { words: counted, characters } = textLength(article);
-    expect(counted).toBeGreaterThan(900);
-    expect(counted).toBeLessThan(1200);
+    expect(counted).toBeGreaterThan(1000);
+    expect(counted).toBeLessThan(1100);
     expect(characters).toBe(0);
     expect(readingMinutes(article)).toBeGreaterThanOrEqual(5);
   });
@@ -114,13 +114,17 @@ describe('the writer’s word count and reading time', () => {
     // Thai digits are counted as other digits are: a figure is one word.
     expect(textLength(para('๑,๒๓๔.๕๖'))).toEqual({ words: 1, characters: 0 });
     expect(textLength(para('ปี๒๕๖๙'))).toEqual({ words: 2, characters: 0 });
+    // So are Khmer and Burmese figures, and the Khmer numerals that are not decimal digits.
+    expect(textLength(para('១,២៣៤.៥៦ ၁,၂၃၄.၅၆'))).toEqual({ words: 2, characters: 0 });
+    expect(textLength(para('៱ ៲ ៳'))).toEqual({ words: 3, characters: 0 });
   });
 
   it('reads invisible characters in Thai as the writer sees them', () => {
     // A zero-width space breaks words.
-    expect(textLength(para('สวน\u200Bหลัง\u200Bบ้าน'))).toEqual({ words: 3, characters: 0 });
+    expect(textLength(para('ต้นไม้'))).toEqual({ words: 1, characters: 0 });
+    expect(textLength(para('ต้น\u200Bไม้'))).toEqual({ words: 2, characters: 0 });
     // A soft hyphen or joiner inside a word does not.
-    for (const unseen of ['\u00AD', '\u200C', '\u200D']) {
+    for (const unseen of ['\u00AD', '\u200C', '\u200D', '\u2060']) {
       expect(textLength(para(`ม${unseen}ะลิในสวนหลังบ้าน`))).toEqual({ words: 5, characters: 0 });
     }
   });
@@ -134,6 +138,7 @@ describe('the writer’s word count and reading time', () => {
       // At least 7 words a sentence in any runtime's dictionary, so 1,400 words or more of 200 sentences.
       const article = para(Array.from({ length: 200 }, () => sentence).join(' '));
       expect(textLength(article).words).toBeGreaterThan(1400);
+      expect(textLength(article).words).toBeLessThanOrEqual(3200);
       expect(readingMinutes(article)).toBeGreaterThanOrEqual(8);
     }
   });

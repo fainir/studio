@@ -401,19 +401,30 @@ const UNSPACED_CHARACTER = new RegExp(
 /** Half-width kana and their marks, folded to full width so a separate voicing mark joins its letter (ﾊﾟ to パ). */
 const HALF_WIDTH_KANA = /[\uFF61-\uFF9F]+/g;
 
-/** A letter or mark of a script whose words only a dictionary can tell apart; its digits are counted between spaces. */
-const DICTIONARY_LETTER = '(?!\\p{Nd})[\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}]';
-/** A soft hyphen or joiner: unseen, and no break in the word it sits in (a zero-width space is one, and ends a run). */
-const JOINER = /[\u00AD\u200C\u200D]/g;
-/** A run of such letters, with any soft hyphen or joiner inside it. */
+/** A letter or mark of a script whose words only a dictionary can tell apart; its numbers are counted between spaces. */
+const DICTIONARY_LETTER = '(?!\\p{N})[\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}]';
+/** A soft hyphen, joiner or word joiner: unseen, and no break in the word it sits in (a zero-width space is one, and ends a run). */
+const JOINER = /\u00AD|\u200C|\u200D|\u2060/g;
+/** A run of such letters, with any joiner inside it. */
 const DICTIONARY_RUN = new RegExp(`${DICTIONARY_LETTER}(?:${DICTIONARY_LETTER}|${JOINER.source})*`, 'gu');
 /** Made on first use; the runs themselves say which script's dictionary applies, whatever the locale. */
 let segmenter: Intl.Segmenter | undefined;
 
+/**
+ * The words already found in a run. A list that sorts or filters by reading time counts every post again for each page
+ * it is on, and the writer counts the whole post again after each pause in typing.
+ */
+const runWords = new Map<string, number>();
+const MAX_RUNS = 50_000;
+
 function dictionaryWords(run: string): number {
+  let words = runWords.get(run);
+  if (words !== undefined) return words;
   segmenter ??= new Intl.Segmenter('th', { granularity: 'word' });
-  let words = 0;
+  words = 0;
   for (const part of segmenter.segment(run.replace(JOINER, ''))) if (part.isWordLike) words++;
+  if (runWords.size >= MAX_RUNS) runWords.clear();
+  runWords.set(run, words);
   return words;
 }
 
