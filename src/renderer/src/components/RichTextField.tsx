@@ -264,9 +264,11 @@ interface LinkDraft {
   target: string;
   /**
    * The destination as the text holds it when the field opened. A link to an entry is shown by the entry's address
-   * (from) but goes to the entry: while that is untouched, it is the stored one that is read and applied (#6297).
+   * (from) but goes to the entry: until the destination is edited, it is the stored one that is read and applied (#6297).
    */
   stored: string;
+  /** The destination has been typed in or chosen since the field opened: it is read as it now is. */
+  edited?: boolean;
   /** What the link says about a web address when the field opened, and as ticked since. */
   fromRel: LinkRel[];
   rel: LinkRel[];
@@ -288,8 +290,8 @@ interface LinkDraft {
  * Whether a link can open a new tab: one that takes a visitor to a page, or a file opened in the browser (#6192). Mail
  * and phone links open their own apps, and a download opens nothing.
  */
-/** The destination as Apply takes it: the stored one while the shown one is untouched (LinkDraft.stored). */
-const typedTarget = (l: LinkDraft): string => (l.stored && l.target.trim() === l.from ? l.stored : l.target);
+/** The destination as Apply takes it: the stored one until the shown one is edited (LinkDraft.stored). */
+const typedTarget = (l: LinkDraft): string => (l.stored && !l.edited ? l.stored : l.target);
 
 const tabbed = (l: LinkValue | null): boolean =>
   !!l &&
@@ -856,7 +858,7 @@ export function RichTextField({
             value={link.target}
             aria-invalid={!!link.error || undefined}
             aria-describedby={link.error ? `${uid}-link-message` : `${uid}-link-hint`}
-            onChange={(e) => setLinkDraft({ ...link, target: e.target.value, error: undefined, notice: undefined })}
+            onChange={(e) => setLinkDraft({ ...link, target: e.target.value, edited: true, error: undefined, notice: undefined })}
             onKeyDown={(e) => {
               if (isImeComposing(e)) return;
               if (e.key === 'Enter') {
@@ -904,7 +906,13 @@ export function RichTextField({
             <SwitchRow
               checked={!!goes.open}
               onChange={(open) =>
-                setLinkDraft({ ...link, target: linkToTarget(documentMode(goes, open), pages), error: undefined, notice: undefined })
+                setLinkDraft({
+                  ...link,
+                  target: linkToTarget(documentMode(goes, open), pages),
+                  edited: true,
+                  error: undefined,
+                  notice: undefined
+                })
               }
               label={OPEN_FILE_LABEL}
             />
