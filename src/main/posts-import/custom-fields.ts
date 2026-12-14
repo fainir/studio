@@ -28,6 +28,27 @@ export interface CustomFieldOffer {
   multiline?: true;
   /** Text longer than a text field holds unless it says more. */
   long?: true;
+  /**
+   * The field an earlier import made for this key is another kind than this export says it is (#6144): ACF says so
+   * (`acf`), or some of its values aren't of the field's kind. `kind` is the export's and `field` the field's label;
+   * `type` stays the field's own kind, which the values are read as, unless the author chose to change the field to the
+   * export's kind (`conversion`, which the plan works out against the project).
+   */
+  conflict?: { kind: CustomFieldType; acf?: true; field: string; conversion?: FieldConversion };
+}
+
+/** What changing a field to the kind an export says it is would do (#6144), as the review shows it. */
+export interface FieldConversion {
+  /** The author chose it, and it can be done: the import changes the field. */
+  chosen: boolean;
+  /** Why the field can't be changed, when it can't: the field keeps its kind whatever was chosen. */
+  blocked?: string;
+  /** How many of the collection's entries have a value in it, each changed to the same value of the new kind. */
+  values: number;
+  /** The first of them, as it is and as it becomes. */
+  example?: { from: string; to: string };
+  /** How many entries with no value would show another default. */
+  unset: number;
 }
 
 /** Text fields hold this many characters unless they say more. */
@@ -52,6 +73,25 @@ function compactDay(v: string): string | null {
   const day = d ? `${d[1]}-${d[2]}-${d[3]}` : v;
   return isCalendarDate(day) ? day : null;
 }
+
+/** Whether WordPress's value `v` reads as a value of a field of kind `type` exactly, nothing of it lost. */
+function readsAs(type: CustomFieldType, v: string): boolean {
+  switch (type) {
+    case 'number':
+      return NUMBER.test(v);
+    case 'boolean':
+      return /^(1|0|true|false)$/i.test(v);
+    case 'date':
+      return compactDay(v) !== null;
+    case 'link':
+      return webAddress(v);
+    default:
+      return true;
+  }
+}
+
+/** The kinds of field an import makes, which a later import may fill again. */
+const KINDS = new Set<string>(['string', 'number', 'boolean', 'date', 'link']);
 
 /** The kind of field values `values` read as when ACF doesn't say: the narrowest every one of them fits. */
 function inferType(values: string[]): CustomFieldType {
@@ -108,7 +148,7 @@ function numbered(base: string, i: number): string {
  */
 export function offerCustomFields(
   posts: Iterable<SourceFields | undefined>,
-  fields: Readonly<Record<string, { type: string; description?: string }>>,
+  fields: Readonly<Record<string, { type: string; label?: string; description?: string }>>,
   chosen: ReadonlySet<string>
 ): CustomFieldOffer[] {
   const found = new Map<string, { values: string[]; acf: Set<string>; untyped: boolean; label?: string }>();
@@ -143,16 +183,27 @@ export function offerCustomFields(
   for (const base of baseOf.values()) bases.set(base, (bases.get(base) ?? 0) + 1);
   const names = new Map<string, string>();
   const taken = new Set<string>();
-  // First the fields an earlier import made for these very keys, of the same kind.
-  const made = new Map(
-    Object.entries(fields).flatMap(([name, f]) => (f.description ? [[`${f.type}\n${f.description}`, name] as const] : []))
-  );
-  for (const key of found.keys()) {
-    const name = made.get(`${typeOf.get(key)}\n${sourceNote(key)}`);
-    if (name !== undefined && !taken.has(name)) {
-      names.set(key, name);
-      taken.add(name);
-    }
+  // First the fields an earlier import made for these very keys, whatever kind this export says they are (#6144): one
+  // key is never two fields. Of several made for the same key, the one of the kind it says, else the first.
+  const made = new Map<string, string[]>();
+  for (const [name, f] of Object.entries(fields))
+    if (f.description && KINDS.has(f.type)) made.set(f.description, [...(made.get(f.description) ?? []), name]);
+  const conflicts = new Map<string, NonNullable<CustomFieldOffer['conflict']>>();
+  for (const [key, k] of found) {
+    const mine = made.get(sourceNote(key))?.filter((n) => !taken.has(n));
+    if (!mine?.length) continue;
+    const kind = typeOf.get(key)!;
+    const name = mine.find((n) => fields[n].type === kind) ?? mine[0];
+    names.set(key, name);
+    taken.add(name);
+    const own = fields[name].type as CustomFieldType;
+    if (own === kind) continue;
+    // Its values are read as the field's own kind. ACF saying it is another, or a value that isn't one of the field's,
+    // is the author's to settle: the field keeps its kind, or becomes the export's.
+    const acf = k.acf.size === 1 && !k.untyped;
+    if (acf || !k.values.every((v) => readsAs(own, v)))
+      conflicts.set(key, { kind, ...(acf ? { acf: true as const } : {}), field: fields[name].label || name });
+    typeOf.set(key, own);
   }
   // Then the rest, in the keys' own order, so the same keys always get the same names whatever order the export lists
   // them in. A field already there is filled by its name alone when this key alone names it and it says nothing of where
@@ -178,7 +229,9 @@ export function offerCustomFields(
   return [...found].map(([key, { values, acf, label }]) => {
     const type = typeOf.get(key)!;
     const name = names.get(key)!;
-    const text = type === 'string';
+    const conflict = conflicts.get(key);
+    // What text keeps of its values, for a text field it is or may become.
+    const text = type === 'string' || conflict?.kind === 'string';
     return {
       key,
       name,
@@ -188,7 +241,8 @@ export function offerCustomFields(
       chosen: chosen.has(key),
       ...(Object.hasOwn(fields, name) ? { existing: true as const } : {}),
       ...(text && (acf.has('textarea') || values.some((v) => v.includes('\n'))) ? { multiline: true as const } : {}),
-      ...(text && values.some((v) => v.length > TEXT_FIELD_CHARS) ? { long: true as const } : {})
+      ...(text && values.some((v) => v.length > TEXT_FIELD_CHARS) ? { long: true as const } : {}),
+      ...(conflict ? { conflict } : {})
     };
   });
 }
@@ -199,8 +253,8 @@ export function customFieldSchema(offer: CustomFieldOffer): Record<string, unkno
     type: offer.type,
     label: offer.label,
     description: sourceNote(offer.key),
-    ...(offer.multiline ? { multiline: true } : {}),
-    ...(offer.long ? { maxLength: MAX_FIELD_CHARS } : {})
+    ...(offer.type === 'string' && offer.multiline ? { multiline: true } : {}),
+    ...(offer.type === 'string' && offer.long ? { maxLength: MAX_FIELD_CHARS } : {})
   };
 }
 
@@ -209,6 +263,8 @@ export function customFieldValue(offer: CustomFieldOffer, field: SourceField): s
   const v = field.value;
   switch (offer.type) {
     case 'number': {
+      // One the export says is another kind is taken only as it is (#6144): a code such as `00123` is no number.
+      if (offer.conflict && offer.conflict.kind !== 'number' && !NUMBER.test(v)) return undefined;
       const n = Number(v);
       return v && Number.isFinite(n) ? n : undefined;
     }

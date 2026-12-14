@@ -470,3 +470,67 @@ describe('custom fields of a WordPress export (#3879)', () => {
     ).toEqual(['Hall A', null]);
   });
 });
+
+/**
+ * The same WordPress site exported twice (#6144): first its properties alone, which carry their custom fields' values
+ * but not ACF's definitions of them, then all of it, which carries both (and the other way round). Each meta key is one
+ * field of the collection whichever export came first: never a second one beside it holding other values.
+ */
+describe('one meta key imported again with more or less of what ACF says of it (#6144)', () => {
+  const KEYS = ['move_in', 'pets_allowed', 'on_show'];
+  const home = (day: string, pets: string, show: string) =>
+    entry(
+      10,
+      'property',
+      'Harbour view',
+      'harbour-view',
+      acf('move_in', 'field_5f1movein', day) + acf('pets_allowed', 'field_pets', pets) + acf('on_show', 'field_show', show)
+    );
+  const definitions = [
+    acfField(951, 'field_5f1movein', 'Available from', 'move_in', 'date_picker'),
+    acfField(952, 'field_pets', 'Pet friendly', 'pets_allowed', 'true_false'),
+    acfField(953, 'field_show', 'Open this weekend', 'on_show', 'true_false')
+  ];
+  /** Only the properties: their values, and no ACF definitions. */
+  const propertiesOnly = (day: string, pets: string, show: string) => wxr([home(day, pets, show)]);
+  /** All of it: the same values, with ACF's definitions of them. */
+  const allContent = (day: string, pets: string, show: string) => wxr([home(day, pets, show), ...definitions]);
+  const read = (file: string) => readWordPress(file, {}, undefined, undefined, false, ['property']);
+  const importInto = async (state: ProjectState, file: string, choices: Record<string, unknown> = {}) => {
+    const plan = planPostImport(state, await read(file), '2026-12-14', { customFields: KEYS, ...choices });
+    expect(plan.problems).toEqual([]);
+    return { plan, state: applyOperations(state, planOperations(selectPlan(plan, 'update'), new Map())).state };
+  };
+  const fieldsOf = (state: ProjectState) =>
+    Object.fromEntries(Object.entries(state.collections.posts.settings.fields ?? {}).map(([name, f]) => [name, f.type]));
+  const valuesOf = (state: ProjectState) => {
+    const entries = Object.values(state.collections.posts.entries);
+    expect(entries).toHaveLength(1);
+    return entries[0].values;
+  };
+
+  it('fills the number fields a values-only export made when a later export says they are a date and yes or no', async () => {
+    let { state } = await importInto(createStarterState('business', 'Studio', false), propertiesOnly('20270115', '1', '1'));
+    expect(fieldsOf(state)).toEqual({ moveIn: 'number', petsAllowed: 'number', onShow: 'number' });
+    ({ state } = await importInto(state, allContent('20270115', '1', '1')));
+    ({ state } = await importInto(state, allContent('20270331', '0', '0')));
+    // Still one field each, holding what the latest export says.
+    expect(fieldsOf(state)).toEqual({ moveIn: 'number', petsAllowed: 'number', onShow: 'number' });
+    expect(valuesOf(state)).toEqual({ moveIn: 20270331, petsAllowed: 0, onShow: 0 });
+  });
+
+  it('fills the date and yes-or-no fields a full export made from a later values-only export', async () => {
+    let { state } = await importInto(createStarterState('business', 'Studio', false), allContent('20270115', '1', '1'));
+    expect(fieldsOf(state)).toEqual({ moveIn: 'date', petsAllowed: 'boolean', onShow: 'boolean' });
+    expect(valuesOf(state)).toEqual({ moveIn: '2027-01-15', petsAllowed: true, onShow: true });
+    const { plan, state: after } = await importInto(state, propertiesOnly('20270331', '0', '0'));
+    // Nothing to choose: every value reads as the kind of field it already has.
+    expect(postImportPreview('r', plan).customFields?.map(({ key, name, type, existing }) => [key, name, type, !!existing])).toEqual([
+      ['move_in', 'moveIn', 'date', true],
+      ['pets_allowed', 'petsAllowed', 'boolean', true],
+      ['on_show', 'onShow', 'boolean', true]
+    ]);
+    expect(fieldsOf(after)).toEqual({ moveIn: 'date', petsAllowed: 'boolean', onShow: 'boolean' });
+    expect(valuesOf(after)).toEqual({ moveIn: '2027-03-31', petsAllowed: false, onShow: false });
+  });
+});
