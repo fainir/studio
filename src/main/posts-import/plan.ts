@@ -1430,6 +1430,15 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
       if (from && !Object.hasOwn(out.paths, lower(r.from)))
         out.paths[lower(r.from)] = { entryId: out.ids[from.site]?.[from.postId] ?? r.entryId!, site: from.site };
     }
+  // And the address each had there that it kept with nothing sent on, being where it is still (#6142): a collection made
+  // for a custom post type at the folder its posts had keeps every one so.
+  for (const c of collections)
+    for (const e of Object.values(c.entries)) {
+      const from = origin(e);
+      const address = from ? e.imported?.address : undefined;
+      if (from && typeof address === 'string' && !Object.hasOwn(out.paths, lower(address)))
+        out.paths[lower(address)] = { entryId: out.ids[from.site]?.[from.postId] ?? e.id, site: from.site };
+    }
   // What the collection imported into holds of each source, and its versions in other languages (#6313), known again as
   // alreadyImported knows it (#3652).
   const target = Object.hasOwn(state.collections, into) ? state.collections[into] : undefined;
