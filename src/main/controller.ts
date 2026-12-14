@@ -616,11 +616,13 @@ export class Controller {
           this.aiBusy() || !!session.saveUnfinished || !!session.saveFailure || session.conflicts.some((c) => c.kind === 'canonical');
         const begun = await session.exclusive(async () => {
           if (this.session !== session) throw new Error('The project was closed before it was backed up.');
+          // Before the lock says whose it is: a folder put in its place from here on is told below.
+          const folder = await folderIdentity(session.dir);
           if (unsettled()) throw new BackupRaced();
           if (!(await session.stillOwner())) throw new Error(session.readOnly?.reason ?? READ_ONLY);
           const sources = await this.sources.sourcesCopyProblem(session);
           if (sources) throw new Error(sources);
-          return { ...mark(), state: session.state, at: Date.now(), folder: await folderIdentity(session.dir) };
+          return { ...mark(), state: session.state, at: Date.now(), folder };
         });
         // A different project in the folder (#6449), said as this backup not made: a copy of it is never this project's
         // backup, nor counted with its backups and pruned for.
@@ -637,7 +639,9 @@ export class Controller {
         // (an older copy of this project, under its ID). None of them reads the lock, so none can fail a good copy on it.
         await replaced(dest);
         await replaced(session.dir);
-        if ((await folderIdentity(session.dir)) !== begun.folder) throw new Error(BACKUP_FOLDER_REPLACED);
+        const folder = begun.folder && (await folderIdentity(session.dir));
+        // Not there to look at (a drive's moment of trouble) is made again, as a change is.
+        if (folder !== begun.folder) throw folder ? new Error(BACKUP_FOLDER_REPLACED) : new BackupRaced();
         // Whichever writer it was (a save, the AI, an endpoint, another app): a file written since the copy began. A disk
         // that keeps file times only to the second can hide one written in the same second; the revision, below, still
         // tells this app's own saves.
@@ -646,6 +650,8 @@ export class Controller {
         await leaveOutRetiredAssets(dest, begun.state);
         // Every write queued while the files were copied has landed by the time this turn comes.
         const same = await session.exclusive(async () => {
+          // Found taken over or replaced meanwhile (the heartbeat): never backed up as the project it no longer is.
+          if (session.readOnly) throw new Error(session.readOnly.reason);
           const now = mark();
           return this.session === session && !unsettled() && now.revision === begun.revision && now.epoch === begun.epoch;
         });

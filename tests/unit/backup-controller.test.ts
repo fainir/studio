@@ -597,7 +597,30 @@ describe('automatic backups of the open project', () => {
     expect(c.snapshot()!.backup!.automatic!.failure?.message).toMatch(/wasn’t backed up/);
     // The other project is as it was, and this one's latest work is where it is now.
     const [own, others] = back ? [project, other] : [`${project}-moved`, project];
+    expect(JSON.parse(readFileSync(join(others, 'siteorigin.project.json'), 'utf8')).projectId).toBe(otherId);
     expect(JSON.parse(readFileSync(join(others, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client B 903');
     expect(JSON.parse(readFileSync(join(own, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client A 372');
+  });
+
+  it('never back up a project found taken over while its files were copied, nor prune for it (#6449)', async () => {
+    const project = await makeProject();
+    const c = controller();
+    expect((await c.trustAndOpen(project)).ok).toBe(true);
+    const opening = c.openingKey!;
+    await backupKnown(c);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await c.chooseBackupFolder(opening)).toEqual({ ok: true });
+    expect(await c.setBackupSchedule(opening, 1, 1)).toEqual({ ok: true });
+    expect(await c.backUpNow(opening)).toEqual({ ok: true });
+    const kept = readdirSync(folder);
+    // Found by the lock's heartbeat as the files are copied: another app edits the folder now.
+    const session = c.session!;
+    env.duringCopy = async () => {
+      session.readOnly = { reason: 'Another copy of SiteOrigin Studio took over this project.', canUnlock: true };
+    };
+    expect(await c.backUpNow(opening)).toEqual({ ok: false, message: 'Another copy of SiteOrigin Studio took over this project.' });
+    expect(readdirSync(folder)).toEqual(kept);
+    expect(record().pending).toBe(true);
   });
 });
