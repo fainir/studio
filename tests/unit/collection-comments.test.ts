@@ -119,14 +119,27 @@ describe('checking a collection’s comments', () => {
       clickToLoad: false,
       settings: { host: 'HTTPS://Comments.Example.com/', siteId: ' blog ', theme: '  ' }
     });
-    expect(c).toEqual({ ok: true, value: { provider: 'fixture-comments', enabled: false, clickToLoad: false, settings: { host: HOST, siteId: 'blog' } } });
+    expect(c).toEqual({
+      ok: true,
+      value: { provider: 'fixture-comments', enabled: false, clickToLoad: false, settings: { host: HOST, siteId: 'blog' } }
+    });
   });
 
   it.each([
-    ['an unknown provider', { ...on(), provider: 'disqus' }, 'provider', /“disqus” is not a comment provider SiteOrigin Studio has \(fixture-comments, hosted-comments\)/],
+    [
+      'an unknown provider',
+      { ...on(), provider: 'disqus' },
+      'provider',
+      /“disqus” is not a comment provider SiteOrigin Studio has \(fixture-comments, hosted-comments\)/
+    ],
     ['a setting the provider has not', on({ secret: 'x' }), 'settings.secret', /has no setting “secret”/],
     ['a required setting left out', { ...on(), settings: { host: HOST } }, 'settings.siteId', /needs its Site ID/],
-    ['an unsafe host', on({ host: 'http://comments.example.com' }), 'settings.host', /Enter the https:\/\/ address your own Fixture Comments is served from/],
+    [
+      'an unsafe host',
+      on({ host: 'http://comments.example.com' }),
+      'settings.host',
+      /Enter the https:\/\/ address your own Fixture Comments is served from/
+    ],
     ['a value the provider refuses', on({ siteId: 'my blog' }), 'settings.siteId', /letters, digits, hyphens and underscores/],
     ['a value too long', on({ siteId: 'x'.repeat(41) }), 'settings.siteId', /longer than 40 characters/],
     ['a value on two lines', on({ theme: 'dark\nlight' }), 'settings.theme', /not one line/],
@@ -234,7 +247,9 @@ describe('the comments a batch has load from the author’s own address', () => 
   it('is asked about in the app’s words, naming every address whole', () => {
     const change = commentHostChange(blog(), withComments(blog(), 'posts', on()))!;
     const q = formRoutingQuestion([], { comments: change });
-    expect(q.text).toMatch(/^Let the assistant change where your collections load comments from\? Comments on Posts entries load Fixture Comments from https:\/\/comments\.example\.com/);
+    expect(q.text).toMatch(
+      /^Let the assistant change where your collections load comments from\? Comments on Posts entries load Fixture Comments from https:\/\/comments\.example\.com/
+    );
     expect(q.allow).toBe('Allow this change');
     expect(formRoutingPrompt([], { comments: change }).comments).toEqual({ added: change.added });
   });
@@ -248,7 +263,9 @@ describe('an AI batch at commit', () => {
     const r = await s.apply({ operations: [update('posts', on())] }, AI);
     expect(r.ok).toBe(false);
     expect(r.error?.code).toBe('SCOPE_MISMATCH');
-    expect(r.error?.message).toMatch(/Only the user can allow a collection’s comments to load from an address of their own: code from https:\/\/comments\.example\.com/);
+    expect(r.error?.message).toMatch(
+      /Only the user can allow a collection’s comments to load from an address of their own: code from https:\/\/comments\.example\.com/
+    );
     const review = formRoutingReview(r.error);
     expect(review?.changes).toEqual([]);
     expect(review?.comments).toEqual({ added: [{ collection: 'Posts', provider: 'Fixture Comments', hosts: [HOST] }] });
@@ -320,7 +337,11 @@ describe('Collection settings', () => {
     expect(schemaUpdateOp(posts, draft)).toBeNull();
     const off = { ...draft, comments: { ...draft.comments!, enabled: false } };
     expect(schemaUpdateOp(posts, off)).toEqual({ type: 'collection.update', collectionId: 'posts', comments: on({}, { enabled: false }) });
-    expect(schemaUpdateOp(posts, { ...draft, comments: null })).toEqual({ type: 'collection.update', collectionId: 'posts', comments: null });
+    expect(schemaUpdateOp(posts, { ...draft, comments: null })).toEqual({
+      type: 'collection.update',
+      collectionId: 'posts',
+      comments: null
+    });
     // Typed with spaces and capitals, the address is saved as the engine keeps it.
     const typed = { ...draft, comments: { ...draft.comments!, settings: { host: ' HTTPS://Other.Example.com/ ', siteId: 'blog' } } };
     expect(schemaUpdateOp(posts, typed)?.comments).toEqual(on({ host: 'https://other.example.com' }));

@@ -4614,7 +4614,9 @@ export class Orchestrator extends ConversationStore {
             : '',
           review.consent ? 'the site’s privacyConsent (keep it on)' : '',
           review.widgets ? 'an embed’s widget code (keep each embed’s url an address, or the widget code it already has)' : '',
-          review.comments ? `a collection's comments (keep them off any address of the user's own: ${[...new Set(review.comments.added.flatMap((c) => c.hosts))].join(', ')})` : ''
+          review.comments
+            ? `a collection's comments (keep them off any address of the user's own: ${[...new Set(review.comments.added.flatMap((c) => c.hosts))].join(', ')})`
+            : ''
         ]
           .filter(Boolean)
           .join(', or ');

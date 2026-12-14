@@ -248,7 +248,12 @@ describe('the website inspection windows', () => {
 
   it('leaves out the open project’s own comment service before any build of it remembered it (#5768)', async () => {
     const unregister = registerCommentAdapter(FIXTURE_COMMENTS);
-    const comments = { provider: 'fixture-comments', enabled: true, clickToLoad: true, settings: { host: 'https://remark.inspect-test.example', siteId: 'blog' } };
+    const comments = {
+      provider: 'fixture-comments',
+      enabled: true,
+      clickToLoad: true,
+      settings: { host: 'https://remark.inspect-test.example', siteId: 'blog' }
+    };
     const collections = { posts: { settings: { comments }, entries: {} } } as unknown as ProjectState['collections'];
     const embed = { url: 'https://remark.inspect-test.example/web/embed.js', resourceType: 'script', method: 'GET' };
     try {
