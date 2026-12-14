@@ -2827,7 +2827,7 @@ export function planPostImport(
     const sent = new Map<string, string | null>();
     // How the old site spelled the first of each, so another spelling of it (#6120) is named rather than passed over,
     // and the other spellings named already, each once however many posts or links bring it.
-    const spelled = new Map<string, string>();
+    const spelled = new Map<string, { from: string; address: string }>();
     const twinsNamed = new Map<string, ArchiveSeen>();
     // `address` is the old site's, as it spelled it from its host's root.
     // `tax` is null for an author's archive, which goes to their profile's archive (`authorId`, #4339) while the
@@ -2841,7 +2841,7 @@ export function planPostImport(
       // Another spelling of an address already decided on (its capitals, or its accents written apart, #6120): the
       // website keeps one of them, and the migration record names this one as left out, saying why.
       const twin =
-        from !== null && sent.has(asked) && spelled.get(asked) !== from && !twinsNamed.has(from) ? spelled.get(asked) : undefined;
+        from !== null && sent.has(asked) && spelled.get(asked)?.from !== from && !twinsNamed.has(from) ? spelled.get(asked) : undefined;
       // One named already that another term brings too (a category and a tag at one address): its posts bring it as well.
       const named = from !== null ? twinsNamed.get(from) : undefined;
       if (named) {
@@ -2852,7 +2852,7 @@ export function planPostImport(
       if (sent.has(asked) && twin === undefined) return sent.get(asked)!;
       if (twin === undefined) {
         sent.set(asked, null);
-        if (from !== null) spelled.set(asked, from);
+        if (from !== null) spelled.set(asked, { from, address });
       }
       const to = author
         ? authorArchiveRoute(route, profileSlug.get(author)!, 1)
@@ -2882,9 +2882,15 @@ export function planPostImport(
         return null;
       };
       if (twin !== undefined) {
-        const reason = `some hosts read it and ${twin}, another of the old site’s addresses, as one address`;
-        archiveRedirectsLost.push({ from: address, to, reason });
-        see('unmapped', reason);
+        // One the site keeps already at this very spelling goes on working there (an earlier import's, or the author's).
+        const own = kept.get(lower(from!));
+        const stays = own?.from === from;
+        const reason = `some hosts read it and ${twin.address}, another of the old site’s addresses, as one address`;
+        if (stays) see('existing');
+        else {
+          archiveRedirectsLost.push({ from: address, to, reason });
+          see('unmapped', reason);
+        }
         // Its own list of posts, which another term bringing it adds to (above), shared with the review's.
         const row = archiveSeen[archiveSeen.length - 1];
         row.keys = [...term.keys];

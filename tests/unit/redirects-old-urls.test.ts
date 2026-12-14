@@ -571,6 +571,14 @@ describe('issue 6121: a page whose old address has an accent', () => {
     // Each lost address is the review's once, linked to or not, brought by the post filed under that spelling's tag.
     expect(plan.archiveRedirectsLost.map((r) => r.from)).toEqual(['/tag/cafe\u0301/']);
     expect(plan.archiveLostSources['/tag/cafe\u0301/']).toEqual([plan.posts[1].key]);
+    // A redirect the site keeps already at the second spelling goes on working there, and is named so.
+    const kept = run(state, { type: 'redirect.add', from: '/tag/cafe\u0301/', to: '/contact/' });
+    const again = planPostImport(kept, await readWordPress(file, {}, () => undefined, undefined, true), '2026-11-24');
+    expect((again.archiveSeen ?? []).filter((a) => a.kind === 'tag').map((a) => [a.address, a.status])).toEqual([
+      ['/tag/caf\u00e9/', 'unmapped'],
+      ['/tag/cafe\u0301/', 'existing']
+    ]);
+    expect(again.archiveRedirectsLost.map((r) => r.from)).toEqual(['/tag/caf\u00e9/']);
     // What the import makes is what saving allows: one redirect, at the first spelling.
     const s = run(state, ...planOperations(plan, new Map()));
     expect((s.site.redirects ?? []).filter((r) => r.from.startsWith('/tag/'))).toMatchObject([{ from: '/tag/caf\u00e9/' }]);

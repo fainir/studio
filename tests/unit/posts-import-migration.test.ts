@@ -115,6 +115,25 @@ describe('the batch a WordPress import records (#5770)', () => {
     ]);
   });
 
+  it('keeps a row for each spelling the old site had, capitals included, and one for a repeat (#6120)', () => {
+    const tag = (address: string, status: 'redirect' | 'unmapped') => ({
+      address,
+      route: address,
+      kind: 'tag' as const,
+      status,
+      to: '/blog/tag/cafe/',
+      taxonomy: 'tags' as const,
+      termId: 'cafe',
+      keys: ['wp:10']
+    });
+    const b = batchOf(
+      plan([post({})], [], {
+        archiveSeen: [tag('/tag/cafe/', 'unmapped'), tag('/tag/Cafe/', 'unmapped'), tag('/tag/cafe/', 'unmapped')]
+      })
+    )!;
+    expect(b.urls.filter((u) => u.kind === 'tag').map((u) => u.from)).toEqual(['/tag/cafe/', '/tag/Cafe/']);
+  });
+
   it('says a matched archive waits for a published post', () => {
     const b = batchOf(
       plan([post({})], [], {
