@@ -29,11 +29,11 @@ afterAll(() => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-const MENU = '1 other item (“Main”): only posts and pages are imported.';
+const MENU = '1 block theme navigation menu (“Main”): it is WordPress’s or a plugin’s own data, not a post or page.';
 const leftOut = (source: string) => [
-  MENU,
   `101 more posts: an import brings at most 1,000 new ones. Import the same ${source} again afterwards to bring the rest.`,
-  `12 more pages: an import brings at most 200 new ones. Import the same ${source} again afterwards to bring the rest.`
+  `12 more pages: an import brings at most 200 new ones. Import the same ${source} again afterwards to bring the rest.`,
+  MENU
 ];
 
 /**
