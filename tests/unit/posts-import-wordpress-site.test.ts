@@ -246,7 +246,13 @@ describe('the WordPress site model (#3696)', () => {
         content: 'Homes for sale [sic].\n\n[listing_search]\n\n[listing post_type="property" status="current" limit="8"]'
       })
     ];
-    const source = await wordpressSource(site, { label: 'export.xml', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, readFrom: 'export' });
+    const source = await wordpressSource(site, {
+      label: 'export.xml',
+      pictures: folderLookup(dir, realpathSync(dir)),
+      pages,
+      withPages: true,
+      readFrom: 'export'
+    });
     const [kilns, listings] = source.pages!;
     expect(JSON.stringify(kilns.body)).not.toContain('[table');
     expect(JSON.stringify(listings.body)).not.toContain('[listing');
