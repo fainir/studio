@@ -18,7 +18,7 @@
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { collectionPathOf } from './documents';
+import { collectionPathOf, isCloudCopyName } from './documents';
 import type { HistoryFile } from './session-types';
 
 /** The record's file in the project's local folder. */
@@ -93,17 +93,17 @@ export function expectedDocuments(record: SavedDocuments | null, history: Histor
   const since = record?.revision ?? -1;
   const entries = history.entries.filter((e) => !!e && typeof e.docs === 'object' && e.docs !== null);
   const cursor = Math.max(0, Math.min(history.cursor, entries.length));
-  // Each document as History leaves it now: the last applied step's version, else the version before the first step
-  // undone (null: not there).
+  // Each document as History leaves it now: the version before the first step undone, which Undo put back whatever
+  // changed it outside the app before that step, else the last applied step's version (null: not there).
   const now = new Map<string, string | null>();
+  for (let i = 0; i < cursor; i++) for (const [path, d] of Object.entries(entries[i].docs)) now.set(path, d?.after ?? null);
   for (let i = entries.length - 1; i >= cursor; i--)
     for (const [path, d] of Object.entries(entries[i].docs)) now.set(path, d?.before ?? null);
-  for (let i = 0; i < cursor; i++) for (const [path, d] of Object.entries(entries[i].docs)) now.set(path, d?.after ?? null);
   // The documents of every step that moved since: applied now but not then (made or redone since), applied both times
-  // but carried on since (a step joined by later edits), or applied then and undone since.
+  // but carried on since (a step joined by later edits), or applied then and undone since (with no record, any undone).
   const moved = new Set<string>();
   entries.forEach((e, i) => {
-    const changed = i < cursor ? !then.has(e.id) || e.revision > since : then.has(e.id);
+    const changed = i < cursor ? !then.has(e.id) || e.revision > since : !record || then.has(e.id);
     if (changed) for (const path of Object.keys(e.docs)) moved.add(path);
   });
   for (const path of moved) {
@@ -141,13 +141,16 @@ export function removedWithCli(journal: CliJournal | null, since: string | null)
 /**
  * Which of `paths` (project-relative) have no file in the project folder `dir`: each folder is listed once. A folder
  * that can't be listed for any reason but its absence counts as holding them, so nothing is held for a passing fault.
+ * One a cloud drive left a conflict copy of beside it (`en_abc 2.json`) is not counted: the copy is offered in its
+ * place, as Project health offers it.
  */
 export async function absentFiles(dir: string, paths: readonly string[]): Promise<string[]> {
   const byFolder = new Map<string, string[]>();
   for (const path of paths) {
-    const cut = path.lastIndexOf('/');
-    const folder = path.slice(0, cut);
-    byFolder.set(folder, [...(byFolder.get(folder) ?? []), path]);
+    const folder = path.slice(0, path.lastIndexOf('/'));
+    const inside = byFolder.get(folder);
+    if (inside) inside.push(path);
+    else byFolder.set(folder, [path]);
   }
   const absent: string[] = [];
   for (const [folder, inside] of byFolder) {
@@ -155,7 +158,9 @@ export async function absentFiles(dir: string, paths: readonly string[]): Promis
       (list) => new Set(list),
       (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? new Set<string>() : null)
     );
-    if (names) for (const path of inside) if (!names.has(path.slice(folder.length + 1))) absent.push(path);
+    const gone = names ? inside.filter((path) => !names.has(path.slice(folder.length + 1))) : [];
+    const stems = gone.length ? [...names!].filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5)) : [];
+    for (const path of gone) if (!stems.some((n) => isCloudCopyName(n, path.slice(folder.length + 1, -5)))) absent.push(path);
   }
   return absent.sort();
 }

@@ -510,9 +510,11 @@ export class ProjectBackups {
           beforeWrite,
           capture: async (dest) => {
             if (signal.aborted || !this.deps.isOpen(o.session)) throw new Error(CALLED_OFF);
-            await this.deps.capture(o.session, dest, signal);
-            // As the folder was copied: the documents the project holds that the copy is without.
+            // The documents the project holds that the folder is without, before and after it is copied: one put back
+            // meanwhile may have come too late for the copy.
             missing = this.deps.missing?.(o.session) ?? 0;
+            await this.deps.capture(o.session, dest, signal);
+            missing = Math.max(missing, this.deps.missing?.(o.session) ?? 0);
           }
         });
         return missing ? { ...made, lacking: (made.lacking ?? 0) + missing } : made;

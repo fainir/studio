@@ -718,17 +718,20 @@ describe('automatic backups', () => {
     await t.backups.setSchedule('o1', 24, 1);
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     const complete = archive.writes[0]!.name;
-    // Two posts went missing while the project was closed, and are held as last saved: every backup after lacks them.
+    // Two posts went missing while the project was closed, and are held as last saved: every backup after lacks them,
+    // counted with the picture files it lacks.
     missing = 2;
+    archive.lacking = 3;
     for (let i = 0; i < 2; i++) {
       const r = await t.backups.backUpNow('o1');
-      expect(r).toEqual({ ok: true, warning: expect.stringContaining('made without 2 files the site uses') });
+      expect(r).toEqual({ ok: true, warning: expect.stringContaining('made without 5 files the site uses') });
       expect(r.ok && r.warning).toContain(`The last backup that has every file, ${complete}, is kept as well`);
     }
     expect(readdirSync(t.folder).sort()).toEqual([complete, archive.writes[2]!.name].sort());
-    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 2, lastComplete: complete, count: 2 });
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 5, lastComplete: complete, count: 2 });
     // Put back or kept deleted in Project health: the next backup has every document, and the one kept for them goes.
     missing = 0;
+    archive.lacking = 0;
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     expect(readdirSync(t.folder)).toEqual([archive.writes[3]!.name]);
   });

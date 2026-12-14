@@ -12,7 +12,7 @@ import { HISTORY_LIMIT, type StorageInfo } from '@shared/api';
 import { assetSearchText, assetToken, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryFiles } from './asset-files';
 import { atomicWrite, readIfExists, safeJoin, sha } from './fsutil';
 import { ASSETS_DOC, DOC_DIR } from './documents';
-import { SAVED_DOCUMENTS_FILE } from './saved-documents';
+import { isRecordedPath, SAVED_DOCUMENTS_FILE } from './saved-documents';
 import { perf, timed } from '../perf';
 import { hashFileAt, statTrusted } from './stable-read';
 import type { VersionStore } from './versions';
@@ -297,12 +297,16 @@ export function planHistory(
 ): { history: HistoryFile; pruned: boolean; entryId: string } {
   const h = structuredClone(session.history);
   noteDropped(h, h.entries.slice(h.cursor), 'undone');
+  // Undone steps let go take with them what History knew of their documents: the record of the documents as saved
+  // (saved-documents.ts) is brought up to date soon after, as when History lets a step go for its length.
+  const discarded = h.entries.slice(h.cursor).some((e) => Object.keys(e.docs).some(isRecordedPath));
   h.entries = h.entries.slice(0, h.cursor);
   let id = '';
   for (const step of Array.isArray(docs) ? docs : [{ docs, coalesceKey: opts.coalesceKey }])
     id = session.recordStep(h, step.docs, { ...opts, coalesceKey: step.coalesceKey }, revision, files);
-  const pruned = h.entries.length > HISTORY_LIMIT;
-  if (pruned) {
+  const trimmed = h.entries.length > HISTORY_LIMIT;
+  const pruned = trimmed || discarded;
+  if (trimmed) {
     noteDropped(h, h.entries.slice(0, h.entries.length - HISTORY_LIMIT), 'applied');
     h.entries = h.entries.slice(h.entries.length - HISTORY_LIMIT);
   }
@@ -1031,6 +1035,8 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
     if (blocked) return { ok: false, message: blocked.error?.message };
     const why = session.reclaimBlocked();
     if (why) return { ok: false, message: why };
+    // The documents as saved first (#6376): the steps let go here can no longer say what became of them.
+    await session.keepSavedDocuments().catch(() => undefined);
     const done = await session.gateAssets(async () => {
       const { drop, info } = await session.storagePlan(session.history);
       if (!drop || info.reclaim?.key !== key)

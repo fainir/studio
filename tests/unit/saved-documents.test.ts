@@ -128,6 +128,21 @@ describe('what the project last saved', () => {
     ];
     expect(expectedDocuments(null, history(steps, 1))).toEqual(new Map([[POST, h('b')]]));
     expect(expectedDocuments(null, history([]))).toEqual(new Map());
+    // A post edited, then the edit undone: it is there as it was before the edit.
+    expect(expectedDocuments(null, history([entry('h1', 1, { [POST]: { before: h('b'), after: h('c') } })], 0))).toEqual(
+      new Map([[POST, h('b')]])
+    );
+  });
+
+  it('takes the version an Undo put back over an older step, the post changed outside the app between them', () => {
+    // Made as A, changed to B outside the app, edited to C, and that edit undone since the record: B is back.
+    const steps = [
+      entry('h1', 4, { [POST]: { before: null, after: h('a') } }),
+      entry('h2', 12, { [POST]: { before: h('b'), after: h('c') } })
+    ];
+    expect(expectedDocuments(record({ applied: ['h1', 'h2'], docs: { [POST]: h('c') } }), history(steps, 1))).toEqual(
+      new Map([[POST, h('b')]])
+    );
   });
 
   it('reads only a record this app wrote', () => {
@@ -175,6 +190,9 @@ describe('what the project last saved', () => {
     expect(await absentFiles(dir, [POST, DRAFT, PAGE, 'siteorigin/collections/gone/entries/en_x1.json'])).toEqual(
       ['siteorigin/collections/gone/entries/en_x1.json', DRAFT, PAGE].sort()
     );
+    // A cloud drive's copy beside it stands in for it: Project health offers the copy.
+    writeFileSync(join(dir, 'siteorigin/collections/posts/entries/en_draft1 2.json'), '{}');
+    expect(await absentFiles(dir, [POST, DRAFT])).toEqual([]);
   });
 
   it('names what it held for the author', () => {
@@ -355,6 +373,43 @@ describe('opening a project whose saved posts went missing', () => {
     // Only the one the tool didn't remove is held.
     expect(held(s)).toEqual([at(OTHER)]);
     expect(entries(s)).toEqual([OTHER]);
+  });
+
+  it('opens the folder as it is when a post was moved to another collection, holding nothing', async () => {
+    const dir = await project();
+    let s = await open(dir);
+    expect((await s.apply({ operations: [{ type: 'collection.create', collectionId: 'news' }] }, { label: 'Add news' })).ok).toBe(true);
+    await close(s);
+    const text = readFileSync(join(dir, at(PUBLISHED)), 'utf8');
+    rmSync(join(dir, at(PUBLISHED)));
+    mkdirSync(join(dir, 'siteorigin/collections/news/entries'), { recursive: true });
+    writeFileSync(join(dir, entryDocPath('news', PUBLISHED)), text);
+    s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    expect(s.recoveryNotes).toEqual([]);
+    expect(Object.keys(s.state.collections.news.entries)).toEqual([PUBLISHED]);
+  });
+
+  it('counts a post missing with no copy left in History until its file is back, though nothing can hold it', async () => {
+    const dir = await project();
+    await close(await open(dir));
+    const saved = readSavedDocuments(readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8'))!;
+    const text = readFileSync(join(dir, at(PUBLISHED)), 'utf8');
+    rmSync(join(dir, at(PUBLISHED)));
+    rmSync(join(dir, '.siteorigin/history/blobs', `${saved.docs[at(PUBLISHED)]}.json`));
+    let s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    expect(s.recoveryNotes.join(' ')).toContain('A document SiteOrigin Studio had saved was missing from the project folder');
+    expect(s.missingHeld()).toBe(1);
+    await close(s);
+    // Still recorded, so still counted as the project opens again; once the file is back, neither.
+    s = await open(dir);
+    expect(s.missingHeld()).toBe(1);
+    await close(s);
+    writeFileSync(join(dir, at(PUBLISHED)), text);
+    s = await open(dir);
+    expect(s.missingHeld()).toBe(0);
+    expect(s.recoveryNotes).toEqual([]);
   });
 
   it('holds nothing in a project opened for the first time since it was kept', async () => {
