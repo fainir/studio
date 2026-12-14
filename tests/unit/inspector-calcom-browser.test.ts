@@ -232,6 +232,31 @@ describe.skipIf(!browserInstalled)('Cal.com’s settings in the Inspector (#5782
     expect(await sent()).toEqual([set(placed, `${LINK}?hideEventTypeDetails=true`), set(placed, LINK)]);
   });
 
+  it('keeps showing the last choice while the project passes through earlier ones', async () => {
+    const placed = project(LINK);
+    await show(placed);
+    await page.evaluate(() => ((globalThis as unknown as { held: unknown[] }).held = []));
+    const theme = page.getByRole('combobox', { name: 'Theme' });
+    for (const choice of ['dark', 'light', 'dark']) {
+      await theme.selectOption(choice);
+      await expect.poll(() => theme.inputValue()).toBe(choice);
+    }
+    // The project's copy shows the first save, then the second, while the last is still on its way.
+    for (const saved of [`${LINK}?theme=dark`, `${LINK}?theme=light`]) {
+      const next = applyOperations(placed.state, [set(placed, saved) as never]).state as ProjectState;
+      await show({ ...placed, state: next });
+      expect(await theme.inputValue()).toBe('dark');
+    }
+    await expect
+      .poll(async () => {
+        await release();
+        return (await sent()).length;
+      })
+      .toBe(3);
+    await page.getByRole('combobox', { name: 'Layout' }).selectOption('week_view');
+    await expect.poll(async () => (await sent()).at(-1)).toEqual(set(placed, `${LINK}?theme=dark&layout=week_view`));
+  });
+
   it('keeps a cal.com link as the address its frame loads from', async () => {
     const placed = project('');
     await show(placed);

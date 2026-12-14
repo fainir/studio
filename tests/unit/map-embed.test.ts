@@ -399,7 +399,7 @@ describe('the map and embed helpers', () => {
   it('frames embedded content sandboxed, on a press unless the placement says otherwise, and never in the editor', () => {
     const clean = embedFrameSvelte(false);
     expect(clean).toMatch(/const loads = \$derived\(mounted && !waits && \(!clickToLoad \|\| \(!!shown && shown === showing\)\)\)/);
-    expect(clean).toMatch(/\{#if loads && !source\.widget\}\s*\{#key address\}\s*<iframe/);
+    expect(clean).toMatch(/\{#if loads && !source\.widget\}\s*\{#key calcom \? address : null\}\s*<iframe/);
     expect(clean).toMatch(/src=\{address\}\s*title=\{name\}\s*\{sandbox\}[\s\S]*loading="lazy"/);
     // The frame asks for the content's own address, with what Calendly needs of the page that frames it.
     expect(clean).toContain(

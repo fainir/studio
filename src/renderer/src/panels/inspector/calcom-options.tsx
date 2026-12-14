@@ -29,15 +29,22 @@ export function CalcomOptions({
   level: number;
   onChange: (url: string, edit?: PendingEdit) => unknown;
 }) {
-  // The address last asked for, with those it was built through, until the project's copy reaches it: the controls show
-  // it, and a second change builds on it, so a theme chosen and then a switch pressed are both kept, and a switch pressed
-  // twice turns back off. A save that fails lets it go, and so does an address from elsewhere, which is shown as it is.
+  // The address last asked for, with those it was built through, until every save is answered and the project's copy
+  // has it: the controls show it, and a second change builds on it, so a theme chosen and then a switch pressed are both
+  // kept, and a switch pressed twice turns back off. While saves are on their way, the project's copy may pass through
+  // an earlier one, even one that reads the same, and is no reason to let it go. A save that fails lets it go, and so
+  // does an address from elsewhere, which is shown as it is.
   const saving = useRef<{ url: string; through: string[] } | null>(null);
+  const unanswered = useRef(0);
+  const stored = useRef<string | null>(null);
   const [, shown] = useReducer((n: number) => n + 1, 0);
   const src = calcomLink(url);
-  useEffect(() => {
-    if (saving.current && (saving.current.url === src || !src || !saving.current.through.includes(src))) saving.current = null;
-  }, [src]);
+  stored.current = src;
+  const settle = () => {
+    const at = saving.current;
+    if (at && (!src || !at.through.includes(src) || (at.url === src && !unanswered.current))) saving.current = null;
+  };
+  useEffect(settle, [src]);
   if (!src) return null;
   const pending = saving.current?.through.includes(src) ? saving.current : null;
   const at = new URL(pending?.url ?? src);
@@ -49,6 +56,7 @@ export function CalcomOptions({
     if (changed === from) return;
     const flight = { url: changed, through: [...(building?.through ?? [src]), changed] };
     saving.current = flight;
+    unanswered.current++;
     shown();
     let saved = false;
     try {
@@ -56,10 +64,10 @@ export function CalcomOptions({
       saved = result !== null && result !== false;
       return result;
     } finally {
-      if (!saved && saving.current === flight) {
-        saving.current = null;
-        shown();
-      }
+      unanswered.current--;
+      if (!saved && saving.current === flight) saving.current = null;
+      else if (saving.current?.url === stored.current && !unanswered.current) saving.current = null;
+      shown();
     }
   };
   // A person's or a team's page lists their events: only one event's page has details to leave out.

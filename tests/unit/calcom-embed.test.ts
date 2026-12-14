@@ -101,11 +101,13 @@ const READ: Array<[paste: string, src: string]> = [
   ['https://cal.com/harbour/相談', 'https://app.cal.com/harbour/%E7%9B%B8%E8%AB%87'],
   ['https://cal.com/harbour/%E7%9B%B8%E8%AB%87', 'https://app.cal.com/harbour/%E7%9B%B8%E8%AB%87'],
   [code({ calLink: 'harbour/相談' }), 'https://app.cal.com/harbour/%E7%9B%B8%E8%AB%87?layout=month_view'],
-  // An event may be called "embed": only an address that says it is Cal.com's frame, or has a name too many, is one.
-  ['https://cal.com/harbour/embed', 'https://app.cal.com/harbour/embed'],
-  [code({ ns: 'embed', calLink: 'harbour/embed' }), 'https://app.cal.com/harbour/embed?layout=month_view'],
-  ['https://app.cal.com/harbour/embed/embed?embed=embed&embedType=inline', 'https://app.cal.com/harbour/embed'],
+  // Cal.com's frame of a person's page, with or without what its script adds, and of an event: the page it frames. An
+  // event called "embed" shares that address, and is read as its owner's page, which lists it.
   ['https://app.cal.com/harbour/embed?embed=&embedType=inline', 'https://app.cal.com/harbour'],
+  ['https://app.cal.com/harbour/embed?theme=dark', 'https://app.cal.com/harbour?theme=dark'],
+  ['https://app.cal.com/team/harbour/embed', 'https://app.cal.com/team/harbour'],
+  [`${LINK}/embed`, LINK],
+  [code({ ns: 'embed', calLink: 'harbour/embed' }), 'https://app.cal.com/harbour?layout=month_view'],
   // The frame Cal.com's embed makes is the booking page it shows, its embed's own settings dropped.
   ['https://app.cal.com/harbour/intro/embed?embed=30min&embedType=inline&layout=week_view', `${LINK}?layout=week_view`],
   [`<iframe src="${LINK}/embed?embed=&amp;theme=dark" width="100%"></iframe>`, `${LINK}?theme=dark`],
@@ -175,6 +177,7 @@ const HOSTILE = [
   code().replace('<script type="text/javascript">', '<script type="module">'),
   code().replace('</script>', '</script><script src="https://evil.example/x.js"></script>'),
   `<!-- x --><script>alert(1)</script><!-- y -->${code()}`,
+  `<!-- x --!><script>alert(1)</script><!-- y -->${code()}`,
   code({ loader: LOADER().replace('let p', 'letp') }),
   code().replace('"month_view"}', '"month_view","x":"</script><img src=x onerror=alert(1)>"}')
 ];
@@ -198,6 +201,11 @@ const REFUSED = [
   'https://app.cal.com/onboarding/getting-started',
   'https://app.cal.com/booking-successful/abcdefghijkl',
   'https://app.cal.com/cancel/abcdefghijkl',
+  'https://app.cal.com/support',
+  'https://app.cal.com/embed.js',
+  'https://app.cal.com/_trpc/viewer.me',
+  // A name with nothing to read in it.
+  'https://cal.com/harbour/%CD%8F',
   // "+" joins two people's names, and nothing else.
   'https://cal.com/+/intro',
   'https://cal.com/ada++grace',
@@ -250,7 +258,8 @@ describe('Cal.com in both embed readers', () => {
   });
 
   it('read a long run of comments in one pass', () => {
-    const paste = `${'<!-- x -->'.repeat(400)}<div id="cal"></div><script>Cal("init")`;
+    // Cal.com's code, but for a paragraph between its box and its script: the reader tries each comment in turn.
+    const paste = `${'<!-- x -->'.repeat(400)}<div id="cal"></div><p></p><script>Cal("init")</script>`;
     const started = performance.now();
     expect(checkEmbedUrl(paste).status).toBe('unsupported');
     expect(site.parseEmbedUrl(paste)).toBeNull();
@@ -288,7 +297,6 @@ describe('Cal.com in both embed readers', () => {
       `${LINK}/embed?embed=so-embed&theme=dark&layout=week_view&hideEventTypeDetails=true&embedType=inline`
     );
     expect(at('https://app.cal.com/team/harbour')).toBe('https://app.cal.com/team/harbour/embed?embed=so-embed&embedType=inline');
-    expect(at('https://app.cal.com/harbour/embed')).toBe('https://app.cal.com/harbour/embed/embed?embed=so-embed&embedType=inline');
     expect(site.calcomUi(LINK)).toEqual({});
     expect(site.calcomUi(`${LINK}?theme=auto&layout=column_view&hideEventTypeDetails=true`)).toEqual({
       theme: 'auto',

@@ -658,14 +658,14 @@ export const CALCOM_RESERVED = (
   'changelog connect-and-join customers d docs download e2e embed enterprise event-types events features forms ' +
   'getting-started help icons insights integrations links login logout maintenance members more oauth onboarding org ' +
   'payment pricing privacy refer reschedule router routing routing-forms security settings sign-in sign-up signin ' +
-  'signup success teams terms upgrade video workflows'
+  'signup success support teams terms upgrade video workflows embed.js'
 ).split(' ');
 const CALCOM_RESERVED_SET = new Set(CALCOM_RESERVED);
 /**
  * One name in a booking link's path, as Cal.com's slugs keep them: letters and digits of any script, with "_", ".", "~"
- * and "-"; "+" joins people into a group booking, so it never starts, ends or doubles one.
+ * and "-", and at least one letter or digit; "+" joins people into a group booking, so it never starts, ends or doubles one.
  */
-export const CALCOM_NAME = /^(?!\+|.*\+$|.*\+\+)[\p{L}\p{M}\p{N}_.~+-]+$/u;
+export const CALCOM_NAME = /^(?!\+|.*\+$|.*\+\+)(?=.*[\p{L}\p{N}])[\p{L}\p{M}\p{N}_.~+-]+$/u;
 /** Whether a name (as a person reads it) can be one in a booking link's path: never "." or "..", nor anything escaped. */
 const calcomName = (name: string): boolean => CALCOM_NAME.test(name) && name !== '.' && name !== '..';
 /**
@@ -714,11 +714,10 @@ function calcomAddress(u: URL): string | null | undefined {
   if (!/(?:^|\.)cal\.com$/.test(u.hostname)) return undefined;
   if (!CALCOM_HOSTS.has(u.hostname)) return null;
   const parts = u.pathname.replace(/^\/|\/$/g, '').split('/');
+  // The frame Cal.com's embed makes shows the booking page before it. Cal.com's own frame of a person's page and an event
+  // called "embed" share an address: it is read as the frame, whose page still lists that event.
+  if (parts.length > 1 && parts[parts.length - 1] === 'embed') parts.pop();
   const team = parts[0] === 'team';
-  // The frame Cal.com's embed makes shows the booking page before it: an address of one says so in its query, or has a
-  // name too many. An event may be called "embed" itself.
-  const framed = u.searchParams.has('embed') || u.searchParams.has('embedType') || parts.length > (team ? 3 : 2);
-  if (parts.length > 1 && parts[parts.length - 1] === 'embed' && framed) parts.pop();
   const names = team ? parts.slice(1) : parts;
   if (names.length < 1 || names.length > 2 || (!team && CALCOM_RESERVED_SET.has(parts[0].toLowerCase()))) return null;
   if (!names.every(calcomSegment)) return null;
@@ -727,10 +726,11 @@ function calcomAddress(u: URL): string | null | undefined {
 
 /**
  * Cal.com's inline embed code as its Embed dialog writes it: its empty box, then one script, with comments around them.
- * A comment ends at its first "-->", so nothing between two comments passes for one, and reading never backtracks.
+ * A comment ends where a browser ends it, at its first "-->" or "--!>", so nothing between two comments passes for one,
+ * and reading never backtracks.
  */
 export const CALCOM_CODE =
-  /^(?:<!--(?:(?!-->)[\s\S])*-->\s*)*<div(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/div\s*>\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([^<]*)<\/script\s*>\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*$/i;
+  /^(?:<!--(?:(?!--!?>)[\s\S])*-->\s*)*<div(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/div\s*>\s*(?:<!--(?:(?!--!?>)[\s\S])*-->\s*)*<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([^<]*)<\/script\s*>\s*(?:<!--(?:(?!--!?>)[\s\S])*-->\s*)*$/i;
 /** A script in code, with its attributes and what is written inside it. */
 export const CALCOM_SCRIPTS = /<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script\s*>/gi;
 /** What makes a script Cal.com's: a call to its embed, or its embed script's address. */
