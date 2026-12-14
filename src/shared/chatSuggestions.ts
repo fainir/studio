@@ -397,11 +397,11 @@ function otherPageStarter(state: ProjectState, page: PageDoc, locked: boolean): 
     if (!content.editable) return null;
     return isSparse(content)
       ? `On another page, ${on}: tighten its wording`
-      : `On another page, ${on}: make its words shorter and easier to scan`;
+      : `On another page, ${on}: shorten its words so they are easier to scan`;
   }
   if (!page.rootIds.length) return `On another page, ${on}: add an introduction and the sections it needs`;
   if (isSparse(pageContent(state, page))) return `On another page, ${on}: build out its content, it is mostly empty`;
-  return `On another page, ${on}: make the opening shorter and easier to scan`;
+  return `On another page, ${on}: shorten the opening so it is easier to scan`;
 }
 
 // ---------------------------------------------------------------------------
@@ -686,7 +686,7 @@ function textStarters(forText: string, empty: boolean): string[] {
     ? [`Write the text for ${forText}`, `Suggest three ways to write ${forText}`]
     : [
         `Rewrite ${forText} to be specific to my business`,
-        `Make ${forText} shorter and easier to scan`,
+        `Shorten ${forText} so it is easier to scan`,
         `Suggest three other ways to write ${forText}`
       ];
 }
@@ -765,7 +765,7 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
       if (dest) out.push(`Reword ${the}${where} so it clearly leads to the ${pageName(state, dest)} page`);
       else if (target && (target.type === 'none' || !target.target) && other && writable(n.link))
         out.push(`Link ${the}${where} to the ${pageName(state, other)} page and word it to match`);
-      out.push(`Reword ${the}${where} to say what happens next`, `Make ${the}${where} shorter and easier to scan`);
+      out.push(`Reword ${the}${where} to say what happens next`, `Shorten ${the}${where} so it is easier to scan`);
     }
   } else if (n.kind === 'image') {
     if (!writable(n.image)) return [];
@@ -786,13 +786,13 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
     // In Content mode only its words can change, and only those the page holds: a part inside a design is the design's.
     if (locked) {
       if (holds.editable && !ref.instancePath.length)
-        out.push(`Rewrite the text in ${the}${where} to be specific to my business`, `Make the text in ${the}${where} shorter and easier to scan`);
+        out.push(`Rewrite the text in ${the}${where} to be specific to my business`, `Shorten the text in ${the}${where} so it is easier to scan`);
     } else if (!holds.units)
       out.push(`Add a heading, some text and a button to ${the}${where}`, `Suggest a better layout for ${the}${where}`);
     else
       out.push(
         `Rewrite the text in ${the}${where} to be specific to my business`,
-        `Make the text in ${the}${where} shorter and easier to scan`,
+        `Shorten the text in ${the}${where} so it is easier to scan`,
         `Suggest a better layout for ${the}${where}`
       );
   }

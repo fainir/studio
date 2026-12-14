@@ -27,6 +27,7 @@ import {
   trajectoryDigest,
   type VerdictRecord
 } from './learning-judge';
+import { briefIn } from './brief';
 import {
   ASK_LOCATE_NUDGE,
   ASK_REPEAT_NUDGE,
@@ -42,7 +43,7 @@ import { decodeToolArgs } from './tools';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';
 
 /** The version of an exported example's `meta` and of the report: raised whenever their fields, or what they mean, change. */
-export const LEARNING_EXPORT_VERSION = 4;
+export const LEARNING_EXPORT_VERSION = 5;
 
 /** One recording: its path (for the report only) and its text. */
 export interface LearningInput {
@@ -299,6 +300,11 @@ export interface TrajectoryExample {
     repaired: boolean;
     /** Steps kept with no weight (lossWeight 0). */
     masked: number;
+    /**
+     * The project brief as the teacher was shown it, in full: the student's own system message may hold less of it. The
+     * judge weighs its facts as the author's (learning-judge.ts). Absent when the run had no brief.
+     */
+    brief?: string;
   };
 }
 
@@ -656,6 +662,8 @@ interface Turn {
   tools: ToolDefinition[] | null;
   toolsDigest: string;
   teacher: Record<string, unknown>;
+  /** The project brief in the system message the teacher was sent, or null. */
+  brief: string | null;
   reply: { text: string; calls: ToolCall[] } | null;
   /** The provider answered with an error: nothing of this request entered the conversation. */
   errored: boolean;
@@ -867,6 +875,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       tools: null,
       toolsDigest: '',
       teacher: {},
+      brief: null,
       reply: null,
       errored: false,
       succeeded: new Map(),
@@ -1151,7 +1160,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         teacherMode: isApprovedEndpoint(kept[0].teacher.endpoint) ? teacherModeOf(kept[0].teacher.endpoint) : null,
         outcome,
         repaired: steps.some((t) => t.repaired),
-        masked: steps.filter((t) => t.lossWeight === 0).length
+        masked: steps.filter((t) => t.lossWeight === 0).length,
+        ...(kept[0].brief ? { brief: kept[0].brief } : {})
       }
     };
   }
@@ -1184,7 +1194,14 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     // The student's tools (#5498): the example offers them, and the teacher's calls are held to them.
     const tools = readTools(student.tools);
     const studentSystem = str(student.system);
-    Object.assign(turn, { items, tools, system: studentSystem ?? '', toolsDigest: str(student.toolsDigest) ?? '', teacher });
+    Object.assign(turn, {
+      items,
+      tools,
+      system: studentSystem ?? '',
+      toolsDigest: str(student.toolsDigest) ?? '',
+      teacher,
+      brief: briefIn(str(request.system) ?? '')
+    });
     if (
       teacher.v !== TEACHER_RECORD_VERSION ||
       teacher.target !== target ||

@@ -411,7 +411,7 @@ describe('starters for a selection', () => {
     // The shared header or footer itself is named once, not as the Header in the site header.
     expect(texts(picked(state, inShell))).toEqual([
       'Rewrite the text in the site header to be specific to my business',
-      'Make the text in the site header shorter and easier to scan',
+      'Shorten the text in the site header so it is easier to scan',
       'Suggest a better layout for the site header'
     ]);
     const footer: ElementRef = { owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: state.site.shell.footer.rootIds[0] };
@@ -685,7 +685,7 @@ describe('other pages and missing pages, more closely', () => {
     third.pages[thirdId].nodes.n_long = { id: 'n_long', kind: 'text', tag: 'p', text: copy.repeat(4) };
     third.pages[thirdId].rootIds.push('n_long');
     // Home is first in the order, but is not what is offered while a different page can be.
-    expect(texts(starters(third, second))).toContain('On another page, “Keepers”: make the opening shorter and easier to scan');
+    expect(texts(starters(third, second))).toContain('On another page, “Keepers”: shorten the opening so it is easier to scan');
     expect(texts(starters(third, home))).toContain('On another page, “お問い合わせ”: build out its content, it is mostly empty');
     // With only Home besides the open page, Home is offered.
     expect(starters(state, second)[1].text).toMatch(/^On another page, “Home”/);
@@ -877,11 +877,11 @@ describe('selection starters follow the component the element belongs to', () =>
     expect(asks({ type: 'page', target: keepers })[0]).toBe('Reword the Button so it clearly leads to the “Keepers” page');
     expect(asks({ type: 'page', target: 'pg_deleted' })).toEqual([
       'Reword the Button to say what happens next',
-      'Make the Button shorter and easier to scan'
+      'Shorten the Button so it is easier to scan'
     ]);
     expect(asks({ type: 'url', target: 'https://example.com' })).toEqual([
       'Reword the Button to say what happens next',
-      'Make the Button shorter and easier to scan'
+      'Shorten the Button so it is easier to scan'
     ]);
     // An unlinked button is offered the first other page; with no other page there is nothing to link it to.
     expect(asks({ type: 'none', target: '' })[0]).toBe('Link the Button to the “お問い合わせ” page and word it to match');
@@ -900,7 +900,7 @@ describe('selection starters follow the component the element belongs to', () =>
           selection: { owner: { kind: 'page', id: only.site.homePageId }, instancePath: [], nodeId: 'n_link' }
         })
       )
-    ).toEqual(['Reword the Button to say what happens next', 'Make the Button shorter and easier to scan']);
+    ).toEqual(['Reword the Button to say what happens next', 'Shorten the Button so it is easier to scan']);
     void second;
   });
 
@@ -926,7 +926,7 @@ describe('selection starters follow the component the element belongs to', () =>
     state.pages[second].rootIds.push('n_text');
     expect(ask(state, second, on('n_text'))).toEqual([
       'Rewrite the Text to be specific to my business',
-      'Make the Text shorter and easier to scan',
+      'Shorten the Text so it is easier to scan',
       'Suggest three other ways to write the Text'
     ]);
   });
@@ -1113,12 +1113,12 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
     // Outside Content mode, the reported starters.
     expect(texts(starters(state, home, { selection: ref }))).toEqual([
       'Rewrite the text in the Split hero to be specific to my business',
-      'Make the text in the Split hero shorter and easier to scan',
+      'Shorten the text in the Split hero so it is easier to scan',
       'Suggest a better layout for the Split hero'
     ]);
     expect(starters(locked(state), home, { selection: ref })).toEqual([
       { kind: 'selection', text: 'Rewrite the text in the Split hero to be specific to my business' },
-      { kind: 'selection', text: 'Make the text in the Split hero shorter and easier to scan' }
+      { kind: 'selection', text: 'Shorten the text in the Split hero so it is easier to scan' }
     ]);
     // A section that places a contact form may pass any of its properties to it: where it sends is the site's setup.
     const heroDef = (state.pages[home].nodes[hero] as InstanceNode).definitionId;
@@ -1244,7 +1244,7 @@ describe('Content mode keeps the starters to what it lets through (#5244)', () =
     // The placement itself rewrites the words it holds.
     expect(texts(starters(state, home, { selection: onPage(home, placed.id) }))).toEqual([
       'Rewrite the text in the Bound to be specific to my business',
-      'Make the text in the Bound shorter and easier to scan'
+      'Shorten the text in the Bound so it is easier to scan'
     ]);
   });
 

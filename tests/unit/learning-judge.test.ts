@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { briefIn } from '@agent/brief';
 import {
   codedChecks,
   combineVerdict,
@@ -86,7 +87,7 @@ function trajectory(request: string, steps: Step[], reply = 'Done.', runId = 'r_
     toolSets: [[]],
     turns,
     meta: {
-      v: 4,
+      v: 5,
       source: { file: 'f.jsonl', firstLine: 1, lastLine: 9 },
       conversationId: 'c_one',
       runId,
@@ -835,23 +836,35 @@ describe('copy the run wrote itself', () => {
     };
     const digest = judgeDigest(t);
     expect(digest).toContain("PROJECT BRIEF (the author's own notes, given to the run):\nDescription: Saturday bike repair classes in Leeds");
+    // The brief the teacher was shown wins: the student's prompt may hold less of the notes than the teacher's did.
+    // learning-export.ts takes it from the teacher's own recorded request with briefIn.
+    expect(briefIn(`x\n<project_brief>\nDescription: A\nNotes:\nB\n</project_brief>`)).toBe('Description: A\nNotes:\nB');
+    expect(briefIn('You are the student.')).toBeNull();
+    t.meta.brief = 'Description: Saturday bike repair classes in Leeds\nNotes:\nClasses are held at the Holbeck community hall.';
+    expect(judgeDigest(t)).toContain('Notes:\nClasses are held at the Holbeck community hall.');
     expect(JUDGE_RUBRIC).toContain("The project brief, when the run had one, counts as the author's.");
   });
 
   it('is asked for by suggestions the judge reads as rewrites, so a changed quotation is weighed, never vetoed', () => {
-    // The forms chatSuggestions.ts offers, each followed by a quotation long enough to read as supplied copy.
+    // Every copy suggestion chatSuggestions.ts makes, each followed by a quotation long enough to read as supplied copy.
     const quote = '"We bake every loaf by hand before dawn"';
     for (const ask of [
       'Rewrite the text in the Split hero to be specific to my business',
+      'Shorten the text in the Split hero so it is easier to scan',
       'Rewrite the Heading 1 to be specific to my business',
+      'Shorten the Heading 1 so it is easier to scan',
       'Rewrite the opening of the “Home” page to say what my business does and for whom',
+      'Rewrite the opening of the “About” page to be specific to my business',
       'Rewrite the words on the “About” page to be specific to my business',
-      'Reword the Button to say what happens next'
+      'On another page, “About”: shorten its words so they are easier to scan',
+      'On another page, “About”: shorten the opening so it is easier to scan',
+      'Reword the Button to say what happens next',
+      'Shorten the Button so it is easier to scan'
     ]) {
       const t = trajectory(`${ask}: ${quote}`, [
-        { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Bread from 6 am on Station Road' }] }, result: { ok: true } }] }
+        { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Bread baked by hand' }] }, result: { ok: true } }] }
       ]);
-      expect(codedChecks(t).filter((f) => f.severity === 'veto'), ask).toEqual([]);
+      expect(codedChecks(t), ask).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'note' })]);
     }
   });
 });
