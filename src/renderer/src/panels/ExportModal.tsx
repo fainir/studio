@@ -1398,7 +1398,8 @@ export function ExportModal() {
     [plan, site, ownRoutes, catalogue, emptyIndexes, publishedOnly]
   );
   // What Published content only leaves out of the editable project, counted (#5830).
-  const publishedOnlyDrafts = useMemo(() => (plan ? publishedOnlyDraftsText(plan) : ''), [plan]);
+  // A scheduled entry stops being a draft when its time comes, so the count is read again then.
+  const publishedOnlyDrafts = useMemo(() => (state ? publishedOnlyDraftsText(state) : ''), [state, scheduleTick]);
   // What the website shows now, read once for every note about an earlier export.
   const liveTrees = useMemo(() => (state ? websiteTrees(publishedState(state)) : []), [state]);
   // What an earlier export's notes are read against: every form visitors can't send, a check turned off in Project health

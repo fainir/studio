@@ -251,7 +251,12 @@ describe('where the drafts go, with and without Published content only (#5830)',
 
   it('tells the working project apart from the editable project on the website card', () => {
     const s = blog();
-    const plan = { published: pages('Home'), drafts: pages('Winter'), publishedEntries: entriesOf(s, false), draftEntries: entriesOf(s, true) };
+    const plan = {
+      published: pages('Home'),
+      drafts: pages('Winter'),
+      publishedEntries: entriesOf(s, false),
+      draftEntries: entriesOf(s, true)
+    };
     expect(pagesSummaryText(plan).drafts?.rest).toBe(` Winter. 1 draft entry from Posts is also left out. ${NOTE}`);
     // With Published content only on, the editable project is not said to keep what it leaves out.
     expect(pagesSummaryText(plan, null, [], true).drafts?.rest).toBe(
@@ -262,23 +267,59 @@ describe('where the drafts go, with and without Published content only (#5830)',
       lead: '1 draft entry from Posts is left out.',
       rest: ' Drafts stay in your project; the editable project leaves them out too.'
     });
-    for (const on of [false, true]) expect(pagesSummaryText(entriesOnly, null, [], on).drafts?.rest).not.toMatch(/stay in the editable project/);
+    for (const on of [false, true])
+      expect(pagesSummaryText(entriesOnly, null, [], on).drafts?.rest).not.toMatch(/stay in the editable project/);
   });
 
-  it('counts what the editable project leaves out, by collection', () => {
+  it('counts what the editable project leaves out, by collection, as the export leaves it out', () => {
     const s = twoCollections();
-    const draftEntries = entriesOf(s, true);
-    expect(publishedOnlyDraftsText({ drafts: [], draftEntries })).toBe(
-      'This copy leaves out 2 draft entries from Posts and 1 draft entry from Projects. Your project keeps them.'
+    expect(publishedOnlyDraftsText(s)).toBe(
+      'Leaves out 2 draft entries from Posts and 1 draft entry from Projects. Your project keeps them.'
     );
-    expect(publishedOnlyDraftsText({ drafts: pages('Winter', 'Spring'), draftEntries })).toBe(
-      'This copy leaves out 2 draft pages, 2 draft entries from Posts and 1 draft entry from Projects. Your project keeps them.'
+    const withPages = run(
+      s,
+      { type: 'page.create', pageId: 'pg_winter', title: 'Winter' },
+      { type: 'page.update', pageId: 'pg_winter', draft: true },
+      { type: 'page.create', pageId: 'pg_spring', title: 'Spring' },
+      { type: 'page.update', pageId: 'pg_spring', draft: true }
     );
-    expect(publishedOnlyDraftsText({ drafts: pages('Winter'), draftEntries: draftEntries.slice(0, 1) })).toBe(
-      'This copy leaves out 1 draft page and 1 draft entry from Posts. Your project keeps them.'
+    expect(publishedOnlyDraftsText(withPages)).toBe(
+      'Leaves out 2 draft pages, 2 draft entries from Posts and 1 draft entry from Projects. Your project keeps them.'
     );
-    expect(publishedOnlyDraftsText({ drafts: pages('Winter'), draftEntries: [] })).toBe('This copy leaves out 1 draft page. Your project keeps it.');
-    expect(publishedOnlyDraftsText({ drafts: [], draftEntries: [] })).toBe('');
+    // One draft is "it"; a site with none says nothing.
+    const one = site(
+      { type: 'page.create', pageId: 'pg_winter', title: 'Winter' },
+      { type: 'page.update', pageId: 'pg_winter', draft: true }
+    );
+    expect(publishedOnlyDraftsText(one)).toBe('Leaves out 1 draft page. Your project keeps it.');
+    expect(publishedOnlyDraftsText(site())).toBe('');
+  });
+
+  it('counts the drafts the website plan doesn’t list: a collection without pages, and not a home page marked draft', () => {
+    const s = twoCollections();
+    // A collection without pages of its own (testimonials, say) has no entries on the website, but its drafts are still
+    // left out of the editable project, and counted on both sides of the switch.
+    delete (s.collections!.projects.settings as { route?: string }).route;
+    expect(publishedOnlyDraftsText(s)).toMatch(/1 draft entry from Projects/);
+    expect(editableExtrasText(s, undefined)).toBe('Also includes 3 draft entries.');
+    // The home page is never left out, draft or not.
+    s.pages[s.site.homePageId].draft = true;
+    expect(publishedOnlyDraftsText(s)).not.toMatch(/draft page/);
+    expect(editableExtrasText(s, undefined)).toBe('Also includes 3 draft entries.');
+  });
+
+  it('joins a collection whose name has “and” in it without a stray comma', () => {
+    const s = twoCollections();
+    s.collections!.projects.settings.name = 'News and Events';
+    delete s.collections!.posts;
+    const withPage = run(
+      s,
+      { type: 'page.create', pageId: 'pg_winter', title: 'Winter' },
+      { type: 'page.update', pageId: 'pg_winter', draft: true }
+    );
+    expect(publishedOnlyDraftsText(withPage)).toBe(
+      'Leaves out 1 draft page and 1 draft entry from News and Events. Your project keeps them.'
+    );
   });
 });
 
@@ -523,7 +564,10 @@ describe('a collection’s index published with nothing on it (#4213)', () => {
     const { text, result, pages: n } = summary(s);
     expect(text.published.rest).toMatch(/\. It also publishes an empty index for Posts at \/blog\/\.$/);
     // The draft is still said to stay behind, after it.
-    expect(text.drafts).toEqual({ lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in your project and go in the editable project.' });
+    expect(text.drafts).toEqual({
+      lead: '1 draft entry from Posts is left out.',
+      rest: ' Drafts stay in your project and go in the editable project.'
+    });
     expect(result).toBe(`${n} pages and an empty index for Posts at /blog/`);
   });
 
