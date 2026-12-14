@@ -69,7 +69,8 @@ export function openConnect(collectionId: string, opening: string): void {
   const draft = pending && state ? connectDraft(state, collectionId, pending.name, pending.adapter) : undefined;
   const modal: Modal = { kind: 'source-settings', collectionId, opening, ...(draft ? { draft } : {}) };
   setState({ modal });
-  connectionOpened(collectionId);
+  // Only the project open now has a choice to use up: a request from an opening since closed leaves it.
+  if (state) connectionOpened(collectionId);
 }
 
 /**

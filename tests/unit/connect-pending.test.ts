@@ -86,6 +86,9 @@ describe('the service Import remembers for a collection made in Content', () => 
     open(state);
     rememberConnect(GHOST);
     expect(canConnect(state, 'team', true)).toBe(false);
+    // A service whose entries aren't articles (Notion) takes a collection of records.
+    const notion = { opening: OPENING, name: 'Notion', adapter: 'notion', articles: false };
+    expect(pendingConnectFor(notion, state, OPENING, 'team')).toBe(notion);
     expect(pendingConnectFor(GHOST, state, OPENING, 'team')).toBeNull();
     openConnect('team', OPENING);
     expect(store.getState().modal).toEqual({ kind: 'source-settings', collectionId: 'team', opening: OPENING });
@@ -155,7 +158,14 @@ describe('the service Import remembers for a collection made in Content', () => 
     } as EditOperation);
     expect(pendingConnectFor(GHOST, filled, OPENING, 'dispatches')).toBeNull();
 
+    rememberConnect(GHOST);
     rememberConnect({ ...GHOST, adapter: 'no-such-source' });
     expect(store.getState().pendingConnect).toBeNull();
+
+    // A request from an opening since closed leaves the open project's choice alone.
+    open(state);
+    rememberConnect(GHOST);
+    openConnect('dispatches', 'site#0');
+    expect(store.getState().pendingConnect).toEqual(GHOST);
   });
 });
