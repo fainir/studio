@@ -1027,6 +1027,10 @@
     gap: 6px;
     min-width: 0;
   }
+  /* Out of the flow while empty, so it takes no gap, and still there to announce what it is given. */
+  .insp-link-live:empty {
+    position: absolute;
+  }
   .insp-link .select {
     overflow: hidden;
     text-overflow: ellipsis;

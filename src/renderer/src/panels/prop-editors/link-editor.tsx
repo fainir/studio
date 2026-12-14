@@ -569,11 +569,16 @@ export function LinkEditor({
                     : 'This entry is no longer in the project, so the link goes nowhere. Choose another entry.'}
                 </div>
               )}
-              {stops && (
-                <div className="field-hint" id={stopsId}>
-                  <span className="field-warning">
-                    {onPage} is a draft, so the website export stops while this link goes to it. Publish the page or choose another.
-                  </span>
+              {/* Mounted before the warning is, so one that arrives with a saved choice is announced. */}
+              {type === 'page' && (
+                <div className="insp-link-live" role="status">
+                  {stops && (
+                    <div className="field-hint" id={stopsId}>
+                      <span className="field-warning">
+                        {onPage} is a draft, so the website export stops while this link goes to it. Publish the page or choose another.
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
               {/* A kind of link that still needs its destination, or text that can't be saved: the saved link is the one visitors get. */}
