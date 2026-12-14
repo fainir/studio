@@ -64,6 +64,7 @@ import {
 } from '@shared/collections';
 import { archivePathTail, archiveRoute, authorArchiveRoute, authorArchiveTail, collectionIndexRoutes } from '@shared/archives';
 import { archiveDatesOf, archiveSortOf } from '@shared/archive-sort';
+import { isScheduledEntry } from '@shared/generation-day';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isCalendarDate, todayDate } from '@shared/dates';
 import {
@@ -3757,7 +3758,11 @@ export function planPostImport(
           const filedIds = filed
             .filter((e) => (tax ? hasTerm(e, tax, term.id) : author ? entryAuthorIds(e).includes(author) : true))
             .map((e) => e.id);
-          const updating = posts.filter((p) => p.existing && !p.existing.unread && !p.draft && series(p)).map((p) => p.entryId);
+          // One the website keeps back until its scheduled time stays so, whatever the update says (#5504).
+          const scheduled = (id: string) => !!existing && isScheduledEntry({ ...existing.entries[id], draft: false });
+          const updating = posts
+            .filter((p) => p.existing && !p.existing.unread && !p.draft && series(p) && !scheduled(p.entryId))
+            .map((p) => p.entryId);
           return {
             size,
             fresh: posts.filter((p) => !p.existing && !p.draft && series(p)).length,

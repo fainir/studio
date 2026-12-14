@@ -190,6 +190,8 @@ describe('a WordPress site’s numbered archive pages (#6286)', () => {
       ),
       { label: 'dump.sql', pictures: lookup(), pages, withPages: true, readFrom: 'dump' }
     );
+    // Imported afresh, twenty are published here: two pages, so the old page 3 has none to go to.
+    expect(pageThree(planPostImport(state, source, '2026-12-14'))).toBeUndefined();
     const again = planPostImport(before, source, '2026-12-14');
     // Every story is here already: skipping them, the index keeps its three pages and its old later pages with it.
     expect(pageThree(selectPlan(again, 'skip'))).toBe('/blog/page/3/');
@@ -211,6 +213,12 @@ describe('a WordPress site’s numbered archive pages (#6286)', () => {
       }
     };
     expect(later(planPostImport(reordered, await fromDump('10'), '2026-12-14'))).toEqual([]);
+    // Nor for one in an order of its own.
+    const own: ProjectState = {
+      ...reordered,
+      collections: { ...sorted.collections, posts: { ...posts, settings: { ...posts.settings, entryOrder: Object.keys(posts.entries) } } }
+    };
+    expect(later(planPostImport(own, await fromDump('10'), '2026-12-14'))).toEqual([]);
   });
 
   it('sends an export’s later pages to the pages of the same number here, as many as the archive here has', async () => {
