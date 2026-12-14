@@ -76,13 +76,47 @@ function locationOf(meta: PostMeta): string {
   return location ? `${location}${remote ? ' (remote)' : ''}` : remote ? 'Remote' : '';
 }
 
-/** How to apply, as the plugin takes it: an email address, or a web address. A link when it is a valid one. */
-function applicationOf(meta: PostMeta): { text: string; link: NonNullable<RichSpan['link']> } | null {
+/** Whether `host` is the host of `origin`, whatever its scheme, and with or without `www.`. */
+function sameHost(host: string, origin: string): boolean {
+  const bare = (h: string) => h.toLowerCase().replace(/^www\./, '');
+  try {
+    return bare(host) === bare(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * How to apply, as the plugin takes it: an email address or a web address, the latter without its scheme read as the
+ * plugin reads it, with `http://`. Only a web address on another site is written, as a link: an email address may be
+ * one the old page kept private behind an application form, and a page of the old site's own is not at that address
+ * once the site moves, so each is named in a note for the author instead. Null when it has none, or none that can be
+ * read.
+ */
+function applicationOf(
+  meta: PostMeta,
+  siteOrigin: string | undefined
+): { fact: { text: string; link: NonNullable<RichSpan['link']> } } | { note: string } | null {
   const value = meta.get('_application')?.trim() ?? '';
-  if (!value || value.length > FACT_CHARS * 4) return null;
-  const link = /^[^\s:/@]+@[^\s@]+$/.test(value) ? linkFromTarget(`mailto:${value}`, {}) : linkFromTarget(value, {});
-  if (!link || (link.type !== 'email' && link.type !== 'url')) return null;
-  return { text: link.target, link };
+  if (!value || value.length > FACT_CHARS * 4 || /\s/.test(value)) return null;
+  if (/^[^:/@]+@[^@]+$/.test(value))
+    return linkFromTarget(`mailto:${value}`, {})
+      ? {
+          note: `Applications went to ${value} on the old site. It is left out of its text, as the old page may have kept it private behind an application form: add it if the page showed it.`
+        }
+      : null;
+  const address = /^[a-z][a-z\d+.-]*:/i.test(value) ? value : `http://${value}`;
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol) || !url.hostname.includes('.')) return null;
+  if (siteOrigin && sameHost(url.hostname, siteOrigin))
+    return { note: `Applications went to ${address} on the old site: link its text to that page here before the site goes live.` };
+  const link = linkFromTarget(address, {});
+  return link?.type === 'url' ? { fact: { text: address, link } } : null;
 }
 
 /** Facts joined in words: `a`, `a and b`, `a, b and c`. */
@@ -92,9 +126,15 @@ const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${word
  * What a job listing of WP Job Manager says beside its text (#6215): the blocks that go before its text (that the
  * position was filled, then who is hiring, where, what it pays and how to apply while it is open) and the notes that
  * ask the author to check them. With `inText` false (its text could not be read, so it has none), the notes say what
- * the blocks would have, for the author to add. Null for an item that is no job listing, or one that says none of these.
+ * the blocks would have, for the author to add. `siteOrigin` is the old site's, whose own pages are not linked to by
+ * their old address. Null for an item that is no job listing, or one that says none of these.
  */
-export function jobDetails(type: string, meta: PostMeta, inText = true): { blocks: RichText; notes: string[] } | null {
+export function jobDetails(
+  type: string,
+  meta: PostMeta,
+  siteOrigin: string | undefined,
+  inText = true
+): { blocks: RichText; notes: string[] } | null {
   if (type !== JOB_TYPE) return null;
   const blocks: RichText = [];
   const notes: string[] = [];
@@ -104,7 +144,7 @@ export function jobDetails(type: string, meta: PostMeta, inText = true): { block
     notes.push(
       inText
         ? 'Its position was filled on the old site, which kept its page but no longer took applications. It stays a draft, out of the index and the feed, and its text now opens with that notice: publish it only if its page should stay, and check any application links in its text.'
-        : 'Its position was filled on the old site, which kept its page but no longer took applications. It stays a draft, and since its text could not be read, nothing here says so: add the notice before publishing it.'
+        : 'Its position was filled on the old site, which kept its page but no longer took applications, but its text could not be read, so nothing here says so: add the notice, or keep the post a draft, before the site goes live.'
     );
   }
   /** What is written of who, where, what and how, by what the notes call it, with its label and words. */
@@ -116,8 +156,8 @@ export function jobDetails(type: string, meta: PostMeta, inText = true): { block
   const salary = salaryOf(meta);
   if (salary) facts.push({ said: 'salary', label: 'Salary', text: salary });
   // A filled position takes no applications, so its page offers none.
-  const apply = filled ? null : applicationOf(meta);
-  if (apply) facts.push({ said: 'how to apply', label: 'Apply', ...apply });
+  const apply = filled ? null : applicationOf(meta, siteOrigin);
+  if (apply && 'fact' in apply) facts.push({ said: 'how to apply', label: 'Apply', ...apply.fact });
   for (const { label, text, link } of facts)
     blocks.push({
       type: 'p',
@@ -132,5 +172,6 @@ export function jobDetails(type: string, meta: PostMeta, inText = true): { block
         : `Its job’s ${what} could not be written, since its text could not be read. ${facts.map((f) => `${f.label}: ${f.text}.`).join(' ')}`
     );
   }
+  if (apply && 'note' in apply) notes.push(apply.note);
   return blocks.length || notes.length ? { blocks, notes } : null;
 }

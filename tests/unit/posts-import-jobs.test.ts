@@ -51,13 +51,16 @@ const board = (filled: { kiln: string; glaze: string }) =>
       'Glaze technician',
       'glaze-technician',
       APPLY,
-      meta('_filled', filled.glaze) +
-        hiring('Clay Rooms') +
-        meta('_remote_position', '1') +
-        meta('_application', 'https://old.example/apply/')
+      meta('_filled', filled.glaze) + hiring('Clay Rooms') + meta('_remote_position', '1') + meta('_application', 'careers.example/apply')
     ),
     item(3, 'Studio manager', 'studio-manager', APPLY, meta('_filled', '1') + meta('_application', 'jobs@old.example')),
-    item(4, 'Weekend tutor', 'weekend-tutor', APPLY, meta('_filled', '') + meta('_company_name', 'Clay Rooms')),
+    item(
+      4,
+      'Weekend tutor',
+      'weekend-tutor',
+      APPLY,
+      meta('_filled', '') + meta('_company_name', 'Clay Rooms') + meta('_application', 'http://www.old.example/apply/')
+    ),
     item(5, 'Summer intern', 'summer-intern', APPLY, meta('_filled', '0'), 'expired'),
     item(6, 'Packer', 'packer', APPLY, '', 'draft'),
     item(7, 'Studio news', 'studio-news', '<p>News.</p>', '', 'publish', 'post')
@@ -107,16 +110,12 @@ describe('WP Job Manager’s job listings in a WordPress import (#6215)', () => 
 
     const open = byTitle(src, 'Kiln assistant');
     expect([open.draft, open.draftReason]).toEqual([false, undefined]);
-    expect(lines(open)).toEqual([
-      '**Employer:** Clay Rooms',
-      '**Location:** Leeds',
-      '**Salary:** 32,000 GBP per year',
-      '**Apply:** jobs@old.example <email:jobs@old.example>',
-      'Apply by Friday.'
+    expect(lines(open)).toEqual(['**Employer:** Clay Rooms', '**Location:** Leeds', '**Salary:** 32,000 GBP per year', 'Apply by Friday.']);
+    // An email address it took applications at may have been kept private behind a form: it is named, never published.
+    expect(open.notes).toEqual([
+      'Its job’s employer, location and salary are written at the top of its text, as the old site showed them: check them before the site goes live.',
+      'Applications went to jobs@old.example on the old site. It is left out of its text, as the old page may have kept it private behind an application form: add it if the page showed it.'
     ]);
-    expect(open.notes[0]).toBe(
-      'Its job’s employer, location, salary and how to apply are written at the top of its text, as the old site showed them: check them before the site goes live.'
-    );
 
     const filled = byTitle(src, 'Glaze technician');
     expect(filled).toMatchObject({ draft: true, wasLive: true, draftReason: 'its position was filled' });
@@ -131,15 +130,19 @@ describe('WP Job Manager’s job listings in a WordPress import (#6215)', () => 
     expect(filled.notes[0]).toMatch(
       /^Its position was filled on the old site, which kept its page but no longer took applications\. It stays a draft/
     );
-    expect(filled.notes[1]).toBe(
+    expect(filled.notes.slice(1)).toEqual([
       'Its job’s employer, location and salary are written at the top of its text, as the old site showed them: check them before the site goes live.'
-    );
+    ]);
     expect(lines(byTitle(src, 'Studio manager'))).toEqual(['**This position has been filled.**', 'Apply by Friday.']);
     expect(byTitle(src, 'Studio manager').draftReason).toBe('its position was filled');
 
     // A `_filled` that is there but empty, or 0, is no filled position.
     const tutor = byTitle(src, 'Weekend tutor');
     expect([tutor.draft, tutor.draftReason, lines(tutor)]).toEqual([false, undefined, ['**Employer:** Clay Rooms', 'Apply by Friday.']]);
+    // Its application page was the old site's own, which is not at that address once the site moves.
+    expect(tutor.notes[1]).toBe(
+      'Applications went to http://www.old.example/apply/ on the old site: link its text to that page here before the site goes live.'
+    );
     // Expired and draft listings are held for their status, as before.
     expect(byTitle(src, 'Summer intern')).toMatchObject({ draft: true, draftReason: expect.stringMatching(/expired/) });
     expect(byTitle(src, 'Packer').draft).toBe(true);
@@ -182,6 +185,24 @@ describe('WP Job Manager’s job listings in a WordPress import (#6215)', () => 
     expect(differs('Studio manager')).toEqual([]);
     expect(titles(second)).toContain('Glaze technician');
     expect(titles(second)).not.toContain('Kiln assistant');
+    // Updating rewrote each text: the reopened role says how to apply, with the address read as the plugin reads it.
+    const body = (st: ProjectState, t: string) => {
+      const e = Object.values(st.collections.posts.entries).find((x) => x.title === t)!;
+      return e.body.flatMap((b) => ('spans' in b ? [b.spans.map((x) => x.text).join('')] : []));
+    };
+    expect(body(second, 'Kiln assistant')[0]).toBe('This position has been filled.');
+    expect(body(second, 'Glaze technician')).toEqual([
+      'Employer: Clay Rooms',
+      'Location: Leeds (remote)',
+      'Salary: 32,000 GBP',
+      'Apply: http://careers.example/apply',
+      'Apply by Friday.'
+    ]);
+    const apply = Object.values(second.collections.posts.entries)
+      .find((x) => x.title === 'Glaze technician')!
+      .body.flatMap((b) => ('spans' in b ? b.spans : []))
+      .find((x) => x.link);
+    expect(apply?.link).toMatchObject({ type: 'url', target: 'http://careers.example/apply' });
     expect(feed(second)).toContain('Glaze technician');
     expect(feed(second)).not.toContain('Kiln assistant');
   });
@@ -196,10 +217,15 @@ describe('WP Job Manager’s job listings in a WordPress import (#6215)', () => 
     writeFileSync(file, gzipSync(dumpOfSite(site)));
     const dump = await readWordPressDump(file, {}, undefined, undefined, false, ['job_listing']);
     if (!('posts' in dump)) throw new Error('expected one site');
+    // Every listing as the export reads it: its status, its notice and details, and its notes.
+    const listing = (src: ParsedSource) => src.posts.map((p) => [p.title, p.draft, p.draftReason ?? null, lines(p), p.notes]);
+    expect(listing(dump)).toEqual(listing(await read(site)));
     expect(byTitle(dump, 'Glaze technician')).toMatchObject({ draft: true, draftReason: 'its position was filled' });
-    expect(lines(byTitle(dump, 'Glaze technician'))[0]).toBe('**This position has been filled.**');
-    expect(byTitle(dump, 'Kiln assistant').draft).toBe(false);
-    expect(lines(byTitle(dump, 'Kiln assistant')).slice(0, 4)).toEqual(lines(byTitle(await read(site), 'Kiln assistant')).slice(0, 4));
+    expect(lines(byTitle(dump, 'Glaze technician')).slice(0, 3)).toEqual([
+      '**This position has been filled.**',
+      '**Employer:** Clay Rooms',
+      '**Location:** Leeds (remote)'
+    ]);
   });
 
   it('names what a filled listing whose text could not be read leaves out', async () => {
@@ -210,8 +236,12 @@ describe('WP Job Manager’s job listings in a WordPress import (#6215)', () => 
     expect(broken).not.toBe(OPEN_KILN);
     const filled = byTitle(await read(readWxr(broken, 'export.xml')), 'Glaze technician');
     expect([filled.unread, filled.body, filled.draft]).toEqual([true, [], true]);
+    // An unreadable post already here is left as it is by an update, so nothing says it stays a draft.
     expect(filled.notes).toContain(
-      'Its position was filled on the old site, which kept its page but no longer took applications. It stays a draft, and since its text could not be read, nothing here says so: add the notice before publishing it.'
+      'Its position was filled on the old site, which kept its page but no longer took applications, but its text could not be read, so nothing here says so: add the notice, or keep the post a draft, before the site goes live.'
+    );
+    expect(filled.notes).toContain(
+      'Its job’s employer, location and salary could not be written, since its text could not be read. Employer: Clay Rooms. Location: Leeds (remote). Salary: 32,000 GBP.'
     );
     expect(filled.notes.join(' ')).not.toContain('now opens');
   });

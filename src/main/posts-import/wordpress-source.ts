@@ -1279,7 +1279,7 @@ export async function wordpressSource(
       : [];
     const unfit = unsure ? { unfitAddresses: 1 } : {};
     // A job listing's filled notice, employer, location, salary and how to apply (#6215), which its page showed.
-    const job = jobDetails(item.type, meta, !('failed' in read));
+    const job = jobDetails(item.type, meta, siteOrigin, !('failed' in read));
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
       const failedIn = polylang(item).language;
