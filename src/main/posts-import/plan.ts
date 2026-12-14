@@ -987,7 +987,8 @@ function plannedSeo(from: SourceSeo, notes: string[]): SourceSeo {
     ...(socialDescription ? { socialDescription: socialDescription.text } : {}),
     ...(from.canonical !== undefined ? { canonical: from.canonical } : {}),
     ...(from.noindex !== undefined ? { noindex: from.noindex } : {}),
-    ...(from.nofollow !== undefined ? { nofollow: from.nofollow } : {})
+    ...(from.nofollow !== undefined ? { nofollow: from.nofollow } : {}),
+    ...(from.searchHidden ? { searchHidden: true } : {})
   };
 }
 
@@ -1037,7 +1038,17 @@ function withBrowserTitle(p: TitledPage, title: { text: string; cut: boolean }, 
 
 /** Whether `seo` gives a new post or page anything: a canonical address naming its own, or listing it, gives nothing new. */
 export const bringsSeo = (seo: SourceSeo | undefined) =>
-  !!(seo && (seo.title || seo.description || seo.socialTitle || seo.socialDescription || seo.canonical || seo.noindex || seo.nofollow));
+  !!(
+    seo &&
+    (seo.title ||
+      seo.description ||
+      seo.socialTitle ||
+      seo.socialDescription ||
+      seo.canonical ||
+      seo.noindex ||
+      seo.nofollow ||
+      seo.searchHidden)
+  );
 
 /**
  * The search settings `seo` gives, as the fields of an `entry.create`, `entry.update` or `page.update`. With `resets`
@@ -1055,7 +1066,8 @@ function seoFields(seo: SourceSeo | undefined, resets = false): Record<string, u
     ...(seo?.socialDescription ? { socialDescription: seo.socialDescription } : {}),
     ...(canonical ? { canonical: seo!.canonical } : {}),
     ...(noindex ? { noindex: seo!.noindex } : {}),
-    ...(nofollow ? { nofollow: seo!.nofollow } : {})
+    ...(nofollow ? { nofollow: seo!.nofollow } : {}),
+    ...(seo?.searchHidden ? { searchHidden: true } : {})
   };
 }
 
@@ -5884,6 +5896,7 @@ export function planOperations(
               socialDescription: '',
               noindex: false,
               nofollow: false,
+              searchHidden: false,
               canonical: '',
               socialImage: null
             }

@@ -127,6 +127,8 @@ export interface SourceSeo {
   noindex?: boolean;
   /** `true` asks search engines not to follow its links; `false` to follow them, clearing a post's or page's own (#6158). */
   nofollow?: boolean;
+  /** `true` leaves it out of the site's own search results (#6171). */
+  searchHidden?: boolean;
 }
 
 export interface SourcePost {
