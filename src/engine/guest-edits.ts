@@ -150,15 +150,18 @@ export function guestEditProblem(before: ProjectState, after: ProjectState): str
  * anchor takes the site's redirects to it along, and the site's redirects are the host's.
  */
 function guestRedirectSectionChange(before: ProjectState, after: ProjectState): string | null {
-  const was = new Map<string, unknown>();
-  for (const r of Array.isArray(before.site?.redirects) ? before.site.redirects : []) if (r && typeof r === 'object') was.set(r.from, r.to);
-  for (const r of Array.isArray(after.site?.redirects) ? after.site.redirects : [])
-    if (r && typeof r === 'object' && typeof r.to === 'string' && was.has(r.from)) {
-      const old = was.get(r.from);
-      if (typeof old === 'string' && old !== r.to && old.split('#')[0] === r.to.split('#')[0])
-        return `The old address ${r.from} sends visitors to this section, and only the host can change where it sends them. Leave the anchor as it is.`;
-    }
-  return null;
+  // By where each one sends visitors, so a redirect a page in the same batch sets aside under its old address counts too.
+  const targets = (s: ProjectState) =>
+    (Array.isArray(s.site?.redirects) ? s.site.redirects : []).flatMap((r) =>
+      r && typeof r === 'object' && typeof r.to === 'string' ? [r.to] : []
+    );
+  const was = targets(before);
+  const now = targets(after);
+  const base = (to: string) => to.split('#')[0];
+  const moved = now.find((to) => !was.includes(to) && was.some((old) => !now.includes(old) && base(old) === base(to)));
+  return moved
+    ? `A redirect sends visitors to ${base(moved)} with this section, and only the host can change where it sends them. Leave the anchor as it is.`
+    : null;
 }
 
 /**

@@ -147,7 +147,7 @@ import { dropPartOverrides } from './definitions';
 import { peek } from './draft';
 import { swapTarget, planSwap } from './swap';
 import type { Clipboard, OpResult } from './apply-types';
-import { anchorChange, settleAnchorLinks } from './anchor-links';
+import { settleAnchorLinks } from './anchor-links';
 import { editableTree, instanceTarget, isDocumentLink, own, pruneEmptyItemStyles, variantOption } from './apply-helpers';
 import { copySubtree, markShellRoots, refuseItemStylesInto } from './apply-pages';
 import { carrySamplePrices, writeSamplePrices } from './sample-prices';
@@ -2124,10 +2124,9 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
             ? `"${a}" is used by the site itself. Choose another anchor.`
             : `Another element on this page already uses the anchor "${a}".`
         );
-      // Links and redirects that reach the node by the ID it renders follow it to its new one, or the change is
+      // Links and redirects that reach a page's element by its anchor follow it to its new one, or the change is
       // refused (#6023).
-      const { prev, next } = anchorChange(state, tree, node, a);
-      settleAnchorLinks(state, owner, node.id, prev, next);
+      settleAnchorLinks(state, owner, node.anchor ?? '', a);
       if (a) node.anchor = a;
       else delete node.anchor;
       return {};

@@ -23,7 +23,7 @@ import {
   subtreeIds
 } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
-import { anchorChange, anchorFollowers, named, type AnchorFollowers } from '@engine/anchor-links';
+import { anchorFollowers, named, type AnchorFollowers } from '@engine/anchor-links';
 import { treeFor } from '@shared/model';
 import { normalizeRoute } from '@shared/routes';
 import { maskMentions } from '@shared/chat-mentions';
@@ -1119,16 +1119,18 @@ function anchorReach(
   if (!tree || !node) return null;
   let followers: AnchorFollowers | null;
   try {
-    const { prev, next } = anchorChange(state, tree, node, String(op.value ?? '').replace(/^#/, ''));
-    followers = anchorFollowers(state, op.owner, op.nodeId, prev, next);
+    followers = anchorFollowers(state, op.owner, node.anchor ?? '', String(op.value ?? '').replace(/^#/, ''));
   } catch {
     return null;
   }
   if (!followers) return null;
+  // A selected part of a placement holds none of them: the links around it are the placement's.
   const selected =
-    authority.kind === 'selection'
-      ? new Set(selectionRoots(authority).flatMap((id) => (tree.nodes[id] ? subtreeIds(tree, id) : [])))
-      : null;
+    authority.kind !== 'selection'
+      ? null
+      : authority.part
+        ? new Set<string>()
+        : new Set(selectionRoots(authority).flatMap((id) => (tree.nodes[id] ? subtreeIds(tree, id) : [])));
   const outside = followers.links.filter(
     (u) => u.owner.kind !== op.owner.kind || u.owner.id !== op.owner.id || (selected !== null && !(u.nodeId && selected.has(u.nodeId)))
   );
