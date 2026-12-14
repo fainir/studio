@@ -710,9 +710,10 @@
   }
 
   /* Changes: one bordered list under day headings that stay in sight as it scrolls. Each row is a button that steps
-     History to it: what it does (Undo 5 changes) stands at the row's end at rest, and pointing at or focusing a row
-     tints every row that step takes, the aimed one strongest. Who and when sit under the label; Current and Undone lead that
-     line, so they line up row to row. */
+     History to it. Where History stands is one landmark: the Current row, its name in full weight, with a line above it
+     when changes above are undone (#5941). Pointing at or focusing a row tints every row that step takes, each with the
+     step's arrow, and the aimed row, strongest, says the step (Undo 5 changes) in place of its time. The tint is the
+     only ground in the list: a run's changes sit on the list's own face, grouped by their indent and rail. */
   .history-steps {
     border: 1px solid var(--border);
     border-radius: var(--r-md);
@@ -724,9 +725,11 @@
   .history-day-head {
     position: sticky;
     top: 0;
-    z-index: 2;
+    z-index: 4;
     margin: 0;
     padding: 5px 12px;
+    /* A whole-pixel height (27px, 28px under another day), which an open run's row sticks under. */
+    line-height: 16px;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-2);
@@ -742,14 +745,80 @@
     padding: 0;
   }
   .history-steps li.in-step {
-    background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
-  }
-  /* The row aimed at is part of its own step: the same wash, stronger, in place of the plain hover. */
-  .history-steps li.aim {
     background: var(--accent-soft);
   }
-  .history-steps li.aim .history-step:hover {
+  /* The change History was opened on keeps its wash at rest; while a step is previewed only the step's rows have it. */
+  .history-steps.previewing li.focus:not(.in-step):not(.aim) {
     background: transparent;
+  }
+  /* The row aimed at is part of its own step: the same wash, twice over, in place of the plain hover. */
+  .history-steps li.aim {
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--accent-soft);
+  }
+  .history-steps li.aim .history-step:hover,
+  .history-steps li.in-step > .history-step:hover,
+  .history-run-steps li.in-step > .history-step:hover {
+    background: transparent;
+  }
+  /* An open run's row is a heading over its changes: never tinted as a whole (its changes are, each), and aimed at, only
+     its own row takes the wash. */
+  .history-steps li.history-run.open {
+    background: transparent;
+  }
+  .history-steps li.history-run.open.aim > .history-step {
+    background:
+      linear-gradient(var(--accent-soft), var(--accent-soft)), linear-gradient(var(--accent-soft), var(--accent-soft)), var(--row-face);
+  }
+  /* Where History stands, with undone changes above it: a firm rule (3:1, so it holds as a state, not a decoration) with
+     what is above it said on it. It is the boundary itself, so the rows either side of it draw no hairline of their own. */
+  .history-steps li.history-now-line {
+    position: relative;
+    z-index: 1;
+    gap: 8px;
+    min-height: 0;
+    padding: 6px 12px;
+    border-top: 0;
+    /* An odd line box (29px), so the 1px rules centred on it land on a whole pixel and keep their 3:1. */
+    line-height: 17px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+    /* Across an open run's rail too: the line is History's, not the run's. */
+    background: var(--panel);
+  }
+  .history-steps li.history-now-line::before,
+  .history-steps li.history-now-line::after {
+    content: '';
+    border-top: 1px solid var(--border-control);
+  }
+  .history-steps li.history-now-line::before {
+    flex: 0 0 14px;
+  }
+  .history-steps li.history-now-line::after {
+    flex: 1 0 14px;
+  }
+  .history-steps li.history-now-line + li {
+    border-top: 0;
+  }
+  .history-now-line-label {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The Current row's name in full weight and ink: the one landmark in the list. */
+  .history-step[aria-current='step'] .history-step-label,
+  .history-start[aria-current='step'] .grow {
+    font-weight: 600;
+    color: var(--text);
+  }
+  /* On the aimed row's doubled wash the neutral badge's ink and an undone run's count move up a step, to keep 4.5:1. */
+  .history-steps li.aim > .history-step .badge {
+    color: var(--text);
+  }
+  .history-steps li.aim.undone > .history-step .history-run-count {
+    color: var(--text-2);
   }
   /* One line a change: its name, then when it was made at the row's end. Pointing at a row, or moving focus to it,
      says what choosing it does in that same place, so the list is quiet at rest and exact where the eye is. */
@@ -817,25 +886,35 @@
   .history-steps {
     --row-face: var(--panel);
   }
-  .history-run-steps {
-    --row-face: var(--panel-2);
-  }
   .history-step-end {
     position: relative;
     flex: none;
     margin-inline-start: auto;
-    padding-inline-start: 12px;
+    padding-inline-start: 22px;
     font-size: 12px;
     text-align: end;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
   .history-step-when {
+    position: relative;
     color: var(--text-3);
   }
-  /* A run's action is the widest ("Undo 24 changes"): its end is kept that wide, so the action never covers the count or Current. */
+  /* A run's end holds its time and its action in one cell, kept as wide as the wider of them, with how much of it is
+     undone and who made it: the action never covers the count or Current, and the name takes the ellipsis. */
   .history-steps li.history-run > .history-step .history-step-end {
-    min-width: 8.5em;
+    display: grid;
+    justify-items: end;
+    align-items: center;
+  }
+  .history-steps li.history-run > .history-step .history-step-end > * {
+    grid-area: 1 / 1;
+  }
+  .history-steps li.history-run > .history-step .step-action {
+    position: static;
+    padding-inline-start: 0;
+    background: none;
+    mask-image: none;
   }
   .history-step .step-action {
     position: absolute;
@@ -847,8 +926,31 @@
     visibility: hidden;
     font-weight: 600;
     color: var(--accent-text);
-    background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--row-face);
+    background:
+      linear-gradient(var(--accent-soft), var(--accent-soft)), linear-gradient(var(--accent-soft), var(--accent-soft)), var(--row-face);
     mask-image: linear-gradient(to right, transparent, #000 16px);
+  }
+  /* Who made the change stays beside the step that would take it back. */
+  .step-action-who {
+    margin-inline-end: 8px;
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  /* Each change a previewed step takes carries the step's arrow, so its reach reads without the tint (WCAG 1.4.1). */
+  .step-mark {
+    position: absolute;
+    top: 50%;
+    inset-inline-end: calc(100% + 5px);
+    display: grid;
+    translate: 0 -50%;
+    color: var(--accent-text);
+  }
+  .step-mark svg {
+    width: 12px;
+    height: 12px;
+  }
+  .history-steps li.aim > .history-step .step-mark {
+    visibility: hidden;
   }
   /* One row previews at a time, the one the tint is drawn from: the keyboard's while it is in the list, else the pointer's. */
   .history-steps li.aim > .history-step .step-action {
@@ -870,10 +972,6 @@
   .history-steps li.undone > .history-step .history-run-count,
   .history-steps li.undone > .history-run-toggle {
     color: var(--text-3);
-  }
-  /* Where undone ends and History stands: a firmer line above the first change still made. */
-  .history-steps li.undone + li:not(.undone) {
-    border-top-color: var(--border-strong);
   }
   /* A run: one row for the same change made again and again, its chevron in the leading slot (a sibling of the row's
      button, laid over the slot), opening onto each change in it. */
@@ -908,8 +1006,52 @@
   .history-run.open > .history-run-toggle svg {
     transform: rotate(90deg);
   }
-  .history-run.part.in-step {
-    background: transparent;
+  /* An open run's row stays in sight under the day heading while its changes scroll beneath it, so "Change 2" never
+     loses what it is a change of; the end of the run's changes takes it away. The chevron and the row share one grid
+     cell, so both stick. */
+  .history-steps li.history-run.open {
+    --run-top: 27px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .history-day + .history-day li.history-run.open {
+    --run-top: 28px;
+  }
+  .history-steps li.history-run.open > .history-step {
+    grid-area: 1 / 1;
+    position: sticky;
+    top: var(--run-top);
+    z-index: 2;
+    background: var(--row-face);
+    /* Its hairline goes with it while it is stuck: the run's changes slide under an edge, not into its name. */
+    box-shadow: 0 1px 0 var(--border);
+  }
+  .history-steps li.history-run.open:not(.aim) > .history-step:hover {
+    background: linear-gradient(var(--hover), var(--hover)), var(--row-face);
+  }
+  .history-steps.locked li.history-run.open > .history-step:hover {
+    background: var(--row-face);
+  }
+  .history-steps li.history-run.open > .history-run-toggle {
+    grid-area: 1 / 1;
+    position: sticky;
+    top: calc(var(--run-top) + 6px);
+    z-index: 3;
+    align-self: start;
+    justify-self: start;
+    /* Its margin above and below, so it leaves with its row, not 6px after it. */
+    margin-block: 6px;
+    margin-inline-start: 8px;
+  }
+  .history-steps li.history-run.open > .history-run-steps {
+    grid-row: 2;
+    border-top: 0;
+  }
+  /* A change brought into view inside an open run, or focused there, clears the day heading and the run's row above it. */
+  .history-run-steps li,
+  .history-run-steps .history-step {
+    scroll-margin-top: 36px;
   }
   /* Each change in an open run, indented on a rail under the run's chevron, to the second when they share a minute. */
   .history-run-steps {
@@ -918,7 +1060,6 @@
     margin: 0;
     padding: 0;
     border-top: 1px solid var(--border);
-    background: var(--panel-2);
   }
   .history-run-steps::before {
     content: '';
@@ -1002,7 +1143,7 @@
     flex: 1;
     min-width: 0;
     font-size: 12px;
-    color: var(--text-2);
+    color: var(--text);
   }
   @media (forced-colors: active) {
     .history-steps li.in-step {

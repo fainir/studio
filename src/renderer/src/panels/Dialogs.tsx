@@ -3887,6 +3887,29 @@ function PublishedMark({ label }: { label: string }) {
   );
 }
 
+/**
+ * Where History stands, with changes undone above it (#5941): a line between the undone changes and the newest change
+ * still made, saying how many are undone and that the next edit clears them. Not a stop: the arrow keys pass over it.
+ * `within`: above a closed run History stands partway through, how many of the undone changes are inside it.
+ */
+function NowLine({ undone, within = 0 }: { undone: number; within?: number }) {
+  const changes = (n: number) => `${n} undone ${n === 1 ? 'change' : 'changes'}`;
+  const above = undone - within;
+  const where = !within
+    ? `${changes(undone)} above`
+    : !above
+      ? `${changes(within)} in the group below`
+      : `${changes(above)} above, ${within} in the group below`;
+  const label = `${where}. Your next edit clears ${undone === 1 ? 'it' : 'them'}.`;
+  return (
+    <li className="history-now-line" role="separator" aria-label={label} data-testid="history-now-line">
+      <span className="history-now-line-label" aria-hidden="true">
+        {label}
+      </span>
+    </li>
+  );
+}
+
 type Entry = ProjectSnapshot['history']['entries'][number];
 /** Who made a change, as its row says it. An AI step a live-session guest asked for names the guest (#769). */
 const changeBy = (e: Entry) =>
@@ -3951,6 +3974,12 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     return new Set(run ? [run.key] : []);
   });
   const isOpen = (r: HistoryRun) => r.size > 1 && opened.has(r.key);
+  // History landing partway through a run opens it, so the line between its undone and applied changes is in sight;
+  // closing it again is kept until History moves.
+  const inside = runs.find((r) => r.size > 1 && cursor > r.from && cursor <= r.to);
+  useEffect(() => {
+    if (inside) setOpened((was) => (was.has(inside.key) ? was : new Set([...was, inside.key])));
+  }, [cursor, inside?.key]);
   const [toggled, setToggled] = useState('');
   const toggle = (r: HistoryRun, open = !isOpen(r)) => (
     setToggled(open ? `Showing each of the ${r.size} changes.` : `${r.size} changes shown as one.`),
@@ -3994,7 +4023,8 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   const [aim, setAim] = useState<{ key: string; by: 'keys' | 'pointer' } | null>(null);
   // What the last step chosen here did, for History as it stood then (`at`): once History moves on (another step, the
   // AI, a guest, the footer's Undo) or is held, it no longer describes what is on screen and is not shown.
-  const [saidAt, setSaid] = useState<{ text: string; failed: boolean; at: string; want?: number } | null>(null);
+  // `short` is what the footer shows (the count); `text` is the whole of it, which a screen reader hears.
+  const [saidAt, setSaid] = useState<{ text: string; short?: string; failed: boolean; at: string; want?: number } | null>(null);
   // One step at a time, until the project shows where it went: a second chosen before then would be planned on
   // History as it was.
   const stepping = useRef(false);
@@ -4027,10 +4057,10 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     const el = nowRow.current;
     const root = el?.closest<HTMLElement>('.history-scroll');
     if (!el || !root || typeof IntersectionObserver === 'undefined') return setNowSeen(true);
-    // Under the sticky day heading counts as out of sight.
+    // Under the sticky day heading counts as out of sight, and inside an open run, under the run's row stuck below it.
     const seen = new IntersectionObserver(([e]) => setNowSeen(e.intersectionRatio >= 0.6), {
       root,
-      rootMargin: '-30px 0px 0px 0px',
+      rootMargin: `${el.closest('.history-run-steps') ? -66 : -30}px 0px 0px 0px`,
       threshold: [0, 0.6, 1]
     });
     seen.observe(el);
@@ -4043,6 +4073,32 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
       preventScroll: true
     });
   };
+  // Once a step chosen here is made, where History now stands is brought into sight, only as far as it needs to be;
+  // focus stays on the row chosen, which is beside it.
+  // Whatever moved it (a row here, the footer's buttons, a shortcut), and the pointer's preview ends with the step:
+  // what it showed has happened, and the rows may have moved under it.
+  const lastCursor = useRef(cursor);
+  const follow = useRef(false);
+  useEffect(() => {
+    if (lastCursor.current === cursor) return;
+    lastCursor.current = cursor;
+    follow.current = true;
+    setAim((a) => (a?.by === 'pointer' ? null : a));
+  }, [cursor]);
+  // Once the run History moved into has opened, so the row followed is the one that stays: it comes into sight with
+  // the line just above it, which says what is undone.
+  useEffect(() => {
+    if (!follow.current || (inside && !opened.has(inside.key))) return;
+    follow.current = false;
+    const el = nowRow.current;
+    let line = el?.previousElementSibling;
+    if (line && !line.classList.contains('history-now-line')) line = line.previousElementSibling;
+    if (line?.classList.contains('history-now-line')) line.scrollIntoView({ block: 'nearest' });
+    el?.scrollIntoView({ block: 'nearest' });
+  });
+  // A run closed from a row stuck at the top would leave that row above the list's top edge: bring it back.
+  const keepInSight = () =>
+    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('.history-step:focus')?.scrollIntoView({ block: 'nearest' }));
   // Focus starts on the list's Tab stop, and stays there while the menu that opened History finishes closing.
   const startRef = useRef<HTMLElement | null>(null);
   const openedHere = useRef(active).current;
@@ -4067,11 +4123,12 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     const was = focusedRow.current;
     if (active && was && !was.isConnected && (!document.activeElement || document.activeElement === document.body)) {
       focusedRow.current = null;
-      listRef.current?.querySelector<HTMLElement>('.history-step[tabindex="0"]')?.focus();
+      listRef.current?.querySelector<HTMLElement>('.history-step[tabindex="0"], .history-start[tabindex="0"]')?.focus();
     }
   });
-  /** Make one change to History (`run`), saying `done` once it is made or why it could not be. */
-  const act = (run: (snap: ProjectSnapshot) => Promise<ApplyResult>, done: string) => {
+  /** Make one change to History (`run`), saying `done` once it is made (`short` in sight, the whole to a screen reader),
+   *  or why it could not be. */
+  const act = (run: (snap: ProjectSnapshot) => Promise<ApplyResult>, done: string, short?: string) => {
     if (!snap || stepping.current || locked) return;
     const key = snap.workspaceKey;
     stepping.current = true;
@@ -4087,7 +4144,7 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
             `${revision}|${entries.length}|${appliedCount(entries)}|${entries.at(-1)?.id ?? ''}`;
           setSaid(
             r.ok
-              ? { text: done, failed: false, at: '', want: r.revision }
+              ? { text: done, short, failed: false, at: '', want: r.revision }
               : { text: r.error?.message ?? 'That step could not be made.', failed: true, at: here(now?.revision ?? 0, nowAll) }
           );
           setWaitFor(r.ok ? r.revision : null);
@@ -4106,8 +4163,8 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
       .finally(() => (stepping.current = false));
   };
   const go = (i: number, run?: HistoryRun) => {
-    const step = run ? runStep(all, run) : historyStep(all, i);
-    act((at) => stepHistory(all[i].id, step.direction, step.count, at), step.done);
+    const step = run ? runStep(all, run, isOpen(run)) : historyStep(all, i);
+    act((at) => stepHistory(all[i].id, step.direction, step.count, at), step.done, step.said);
   };
   // Up and Down move between the rows (Home and End to the newest and oldest), across the day headings; Enter or
   // Space steps to one.
@@ -4115,6 +4172,12 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
     // A key held down from whatever opened History (Enter on its menu item) repeats onto the row focus starts on:
     // only a fresh press steps.
     if (e.repeat && (e.key === 'Enter' || e.key === ' ')) return e.preventDefault();
+    // Focus sits on one row (put there by a click) while the pointer previews another: Enter would do something other
+    // than what shows. The first press hands the preview to the focused row; the next one steps.
+    if (e.key === 'Enter' || e.key === ' ') {
+      const id = (document.activeElement as HTMLElement | null)?.dataset.stop;
+      if (id && aim?.by === 'pointer' && aim.key !== id) return (e.preventDefault(), setAim({ key: id, by: 'keys' }));
+    }
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     // Right opens a run (and moves into it once open), Left closes it, or goes back up to it from a change inside.
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -4123,13 +4186,17 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
       const run = key ? runs.find((r) => r.key === key) : undefined;
       if (!run) return;
       e.preventDefault();
+      // Opening or closing a run leaves focus where it is but changes what its row does: the preview is the keyboard's
+      // again, so what it shows and what Enter does never part.
+      const reaim = () => el?.dataset.stop && setAim({ key: el.dataset.stop, by: 'keys' });
       if (e.key === 'ArrowRight') {
         if (!el?.dataset.run) return;
-        if (!isOpen(run)) return toggle(run, true);
+        if (!isOpen(run)) return (toggle(run, true), reaim());
         return el.closest('li')?.querySelector<HTMLElement>('.history-run-steps .history-step')?.focus();
       }
       if (el?.dataset.inRun) return el.closest('li.history-run')?.querySelector<HTMLElement>(':scope > .history-step')?.focus();
-      return toggle(run, false);
+      if (!isOpen(run)) return;
+      return (toggle(run, false), reaim(), keepInSight());
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     // The before-all marker is in the arrow order too, under the oldest change, so a jump to it can come back up.
@@ -4139,7 +4206,8 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
       e.key === 'Home'
         ? 0
         : e.key === 'End'
-          ? rows.length - 1
+          ? // The oldest change: the before-all marker can't be chosen, so End stops above it.
+            rows.findLastIndex((r) => r.classList.contains('history-step'))
           : e.key === 'ArrowDown'
             ? Math.min(rows.length - 1, at + 1)
             : Math.max(0, at - 1);
@@ -4151,7 +4219,11 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   // too), or up to it through what is undone (it comes back too).
   const aimRun = aim?.key.startsWith('run:') ? runs.find((r) => `run:${r.key}` === aim.key && r.size > 1) : undefined;
   // A change since folded into a closed run has no row of its own to preview from.
-  const aimIndex = aimRun ? runStep(all, aimRun).index : aim && stopFor(aim.key) === aim.key ? all.findIndex((e) => e.id === aim.key) : -1;
+  const aimIndex = aimRun
+    ? runStep(all, aimRun, isOpen(aimRun)).index
+    : aim && stopFor(aim.key) === aim.key
+      ? all.findIndex((e) => e.id === aim.key)
+      : -1;
   const aimed = aimIndex >= 0 && !locked ? historyStep(all, aimIndex) : null;
   const inStep = (i: number) => !!aimed && (aimed.direction === 'undo' ? i >= aimIndex && i < cursor : i >= cursor && i <= aimIndex);
   /** The row the keyboard is on, if it shows: the pointer leaving another row hands the preview back to it. */
@@ -4167,7 +4239,8 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
       ? 'Choose a change to undo it and every change after it.'
       : cursor === 0
         ? 'Choose a change to redo it and every change before it.'
-        : 'Choose a change to undo it and every change after it, or an undone one to redo it and every change before it.';
+        : // Short enough to stay one line beside "Show current position", so the list never moves when it comes and goes.
+          'Choose a change to undo back through it, or redo up to it.';
   // Who made a change is said only when someone other than you has made one; a run's chevron, or another's glyph,
   // takes a slot at the row's start, kept on every row so the names line up.
   const others = all.some((e) => e.source !== 'user' || !!e.guestName);
@@ -4190,17 +4263,32 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
   const stepButton = (i: number, { run, inRun }: { run?: HistoryRun; inRun?: HistoryRun } = {}) => {
     const e = all[i];
     const whole = run && run.size > 1 ? run : undefined;
-    const step = whole ? runStep(all, whole) : { ...historyStep(all, i), index: i };
+    const step = whole ? runStep(all, whole, isOpen(whole)) : { ...historyStep(all, i), index: i };
     const id = whole ? `run:${whole.key}` : e.id;
-    const current = whole ? !isOpen(whole) && whole.to === cursor - 1 : i === cursor - 1;
+    // A closed run holding where History stands is the Current row, however far through it History is.
+    const current = whole ? !isOpen(whole) && cursor - 1 >= whole.from && cursor - 1 <= whole.to : i === cursor - 1;
+    // Of a run History stands partway through, how many of its changes are undone.
+    const partUndone = whole && whole.from < cursor && cursor <= whole.to ? whole.to + 1 - cursor : 0;
+    const undoneIn = whole && !isOpen(whole) ? partUndone : 0;
+    // Undone, as a row: a run once all of it is.
+    const rowUndone = whole ? !all[whole.from].applied : !e.applied;
     const meta = `history-meta-${id}`;
     const who = whoOf(e);
     // Inside an open run, every change is told to the second once any two of them share a minute.
     const sameMinute = !!inRun && new Set(all.slice(inRun.from, inRun.to + 1).map((n) => clock(n.time))).size < inRun.size;
+    const time = whole ? span(whole) : sameMinute ? clockSeconds(e.time) : clock(e.time);
     // Who and when, a short comma list after the name: secondary, so the preview of what choosing the row does takes
-    // its place. Whether it is undone is a status, said before the name with Current's badge, so it stays in view.
-    const when = [who, whole ? span(whole) : sameMinute ? clockSeconds(e.time) : clock(e.time)].filter(Boolean).join(', ');
-    const said = `${whole ? `${whole.size} changes, ${isOpen(whole) ? 'shown below' : 'Right arrow shows each'}, ` : ''}${e.source === 'ai' ? (e.guestName ? `by AI, for ${e.guestName}, a guest` : 'by AI') : e.source === 'system' ? 'from outside the app' : e.guestName ? `by ${e.guestName}, a guest` : 'by you'}, ${whole ? `${fullWhen(all[whole.from].time)} to ${fullWhen(all[whole.to].time)}` : fullWhen(e.time)}${e.applied ? '' : ', undone'}`;
+    // the time's place, and who made it stays beside it.
+    const when = [undoneIn ? `${undoneIn} undone` : '', who, time].filter(Boolean).join(', ');
+    // Who made it stays beside the step when it takes the time's place. How much of a closed run is undone doesn't: the
+    // line just above the run says it, and the room goes to the run's name.
+    const keep = who;
+    // A change inside an open run is named by its place in the run: the run's row says what the change was, once.
+    const nth = inRun ? i - inRun.from + 1 : 0;
+    const said = `${whole ? `${whole.size} changes, ${partUndone ? `${partUndone} of them undone, ` : ''}${isOpen(whole) ? 'shown below' : 'Right arrow shows each'}, ` : ''}${inRun ? `change ${nth} of ${inRun.size} in the group, ` : ''}${e.source === 'ai' ? (e.guestName ? `by AI, for ${e.guestName}, a guest` : 'by AI') : e.source === 'system' ? 'from outside the app' : e.guestName ? `by ${e.guestName}, a guest` : 'by you'}, ${whole ? `${fullWhen(all[whole.from].time)} to ${fullWhen(all[whole.to].time)}` : sameMinute ? `${fullWhen(e.time)} and ${new Date(e.time).getSeconds()} seconds` : fullWhen(e.time)}${current ? ', where History stands' : rowUndone && !partUndone ? ', undone' : ''}`;
+    // While a step is previewed, each change it would take carries the step's own arrow, so the reach reads without its
+    // tint; an open run's row is a heading over its changes and is not one of them.
+    const marked = !!aimed && (whole ? !isOpen(whole) && (inStep(whole.from) || inStep(whole.to)) : inStep(i));
     return (
       <button
         ref={id === tabId && !reviewing ? start : undefined}
@@ -4209,7 +4297,7 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
         data-autofocus={id === tabId && fresh && !reviewing ? true : undefined}
         data-run={whole?.key}
         data-in-run={inRun?.key}
-        aria-label={step.name}
+        aria-label={inRun ? `Change ${nth}, ${step.name}` : step.name}
         aria-describedby={lock ? `${meta} ${noteId}` : meta}
         aria-current={current ? 'step' : undefined}
         aria-disabled={locked || undefined}
@@ -4224,28 +4312,42 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
         onClick={() => go(step.index, whole)}
       >
         {slot && <span className="history-step-slot">{!whole && !inRun && <ChangeGlyph e={e} />}</span>}
-        {/* A plain status, so the neutral badge, and first: a long name gives way before it does. */}
+        {/* A run's chevron holds its slot, so a run someone else made carries its glyph beside the name. */}
+        {whole && (e.source === 'ai' || e.source === 'system' || e.guestName) && (
+          <span className="history-step-slot">
+            <ChangeGlyph e={e} />
+          </span>
+        )}
+        {/* A plain status, so the neutral badge, and first: a long name gives way before it does. Only where History
+            stands has one: the undone changes above it are told by the line between them and it, not a badge each. */}
         {current && (
           <span className="badge" aria-hidden="true">
             Current
           </span>
         )}
-        {!e.applied && (
-          <span className="badge" aria-hidden="true">
-            Undone
-          </span>
+        {inRun ? (
+          <span className="history-step-label">Change {nth}</span>
+        ) : (
+          <Tooltip label={e.label} skip={untruncated}>
+            <span className="history-step-label ellipsis">{e.label}</span>
+          </Tooltip>
         )}
-        <Tooltip label={e.label} skip={untruncated}>
-          <span className="history-step-label ellipsis">{e.label}</span>
-        </Tooltip>
         {whole && (
           <span className="history-run-count" aria-hidden="true">
             ×{whole.size}
           </span>
         )}
         <span className="history-step-end" aria-hidden="true">
-          <span className="history-step-when">{when}</span>
-          <span className="step-action">{step.text}</span>
+          <span className="history-step-when">
+            {marked && (
+              <span className="step-mark">{aimed!.direction === 'undo' ? <Undo2 aria-hidden="true" /> : <Redo2 aria-hidden="true" />}</span>
+            )}
+            {when}
+          </span>
+          <span className="step-action">
+            {keep && <span className="step-action-who">{keep}</span>}
+            {step.text}
+          </span>
         </span>
         <span id={meta} className="sr-only">
           {said}
@@ -4300,10 +4402,21 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
       </Tooltip>
       {/* What a step chosen in the list did, said politely, in sight however far the list is scrolled. Why one could
           not be made is said above the list, as a failure. */}
-      <Tooltip label={said && !said.failed ? said.text : undefined} side="top">
+      <Tooltip label={said && !said.failed && !said.short ? said.text : undefined} side="top">
         <span className="history-said">
           <span className="ellipsis" role="status">
-            {said && !said.failed ? said.text : ''}
+            {said && !said.failed ? (
+              said.short ? (
+                <>
+                  <span aria-hidden="true">{said.short}</span>
+                  <span className="sr-only">{said.text}</span>
+                </>
+              ) : (
+                said.text
+              )
+            ) : (
+              ''
+            )}
           </span>
         </span>
       </Tooltip>
@@ -4363,7 +4476,7 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
         {entries.length > 0 && (
           <div
             ref={listRef}
-            className={`history-steps${locked ? ' locked' : ''}${slot ? ' slotted' : ''}`}
+            className={`history-steps${locked ? ' locked' : ''}${slot ? ' slotted' : ''}${aimed ? ' previewing' : ''}`}
             role="group"
             aria-label="Changes"
             onKeyDown={onKeyDown}
@@ -4384,23 +4497,42 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                       published && published.at !== null && run.to === published.at ? (
                         <PublishedMark key={`published-${run.key}`} label={published.label} />
                       ) : null;
+                    // Above where History stands, when changes above it are undone.
+                    const line = (at: number) =>
+                      at === cursor - 1 && cursor < all.length ? <NowLine key={`now-${all[at].id}`} undone={all.length - cursor} /> : null;
                     if (run.size === 1)
                       return [
+                        line(run.from),
                         mark,
                         <li key={run.key} ref={run.from === cursor - 1 ? nowRef : undefined} className={marks(run.from, all[run.from].id)}>
                           {stepButton(run.from)}
                         </li>
                       ];
                     const holdsNow = cursor - 1 >= run.from && cursor - 1 <= run.to;
-                    // The whole run is tinted when a step takes all of it; inside an open run each change is marked.
+                    // A closed run is tinted when a step takes all of it; inside an open run each change is marked, and
+                    // the run's row is a heading over them. Undone, as a run, only once all of it is.
                     const all_in = inStep(run.from) && inStep(run.to);
+                    const runMarks = [
+                      'history-run',
+                      open && 'open',
+                      !all[run.from].applied && 'undone',
+                      all[run.to].id === focusId && 'focus',
+                      !open && (inStep(run.from) || inStep(run.to)) && 'in-step',
+                      !all_in && 'part',
+                      aimed && aim?.key === `run:${run.key}` && 'aim'
+                    ]
+                      .filter(Boolean)
+                      .join(' ');
                     return [
+                      // The run is all made, and changes above it undone: the line goes above the whole run. Closed with
+                      // History partway through it, the line goes above it too, and says some of them are in it.
+                      run.to === cursor - 1 ? (
+                        line(run.to)
+                      ) : holdsNow && !open ? (
+                        <NowLine key={`now-${run.key}`} undone={all.length - cursor} within={run.to + 1 - cursor} />
+                      ) : null,
                       mark,
-                      <li
-                        key={run.key}
-                        ref={holdsNow && !open ? nowRef : undefined}
-                        className={`history-run${open ? ' open' : ''} ${marks(run.to, `run:${run.key}`)}${all_in ? '' : ' part'}`}
-                      >
+                      <li key={run.key} ref={holdsNow && !open ? nowRef : undefined} className={runMarks}>
                         <button
                           type="button"
                           className="history-run-toggle"
@@ -4409,7 +4541,8 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                           aria-label={`${open ? 'Hide' : 'Show'} each of the ${run.size} changes`}
                           onClick={(ev) => (
                             toggle(run),
-                            ev.currentTarget.parentElement?.querySelector<HTMLElement>(':scope > .history-step')?.focus()
+                            ev.currentTarget.parentElement?.querySelector<HTMLElement>(':scope > .history-step')?.focus(),
+                            keepInSight()
                           )}
                         >
                           <ChevronRight aria-hidden="true" />
@@ -4417,11 +4550,13 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                         {stepButton(run.to, { run })}
                         {open && (
                           <ol className="history-run-steps">
-                            {Array.from({ length: run.size }, (_, k) => run.to - k).map((i) => (
+                            {Array.from({ length: run.size }, (_, k) => run.to - k).map((i) => [
+                              // History stands partway through the run: the line goes between its undone and made changes.
+                              i < run.to ? line(i) : null,
                               <li key={all[i].id} ref={i === cursor - 1 ? nowRef : undefined} className={marks(i, all[i].id)}>
                                 {stepButton(i, { inRun: run })}
                               </li>
-                            ))}
+                            ])}
                           </ol>
                         )}
                       </li>
@@ -4429,6 +4564,7 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                   })}
                   {/* Published before every change History keeps. */}
                   {published?.at === -1 && d === days.length - 1 && <PublishedMark label={published.label} />}
+                  {cursor === 0 && d === days.length - 1 && <NowLine undone={all.length} />}
                   {cursor === 0 && d === days.length - 1 && (
                     <li
                       ref={startMarker}
@@ -4437,10 +4573,12 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                       data-autofocus={tabId === 'start' && fresh && !reviewing ? true : undefined}
                       data-stop="start"
                       aria-current="step"
-                      onFocus={() => setStop('start')}
+                      onFocus={(ev) => ((focusedRow.current = ev.currentTarget), setStop('start'))}
                     >
                       {slot && <span className="history-step-slot" />}
-                      <span className="badge">Current</span>
+                      <span className="badge" aria-hidden="true">
+                        Current
+                      </span>
                       <span className="grow">Before these changes</span>
                     </li>
                   )}
