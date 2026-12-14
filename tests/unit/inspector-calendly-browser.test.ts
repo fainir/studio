@@ -38,7 +38,11 @@ const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
-      if (path === 'project.apply') window.sent.push({ ...args[0], opts: args[1] });
+      if (path === 'project.apply') {
+        window.sent.push({ ...args[0], opts: args[1] });
+        // Held, as a save on its way is, until the test lets it go.
+        if (window.held) return new Promise((done) => window.held.push(() => done(any(''))));
+      }
       return any('');
     }
   });
@@ -159,6 +163,31 @@ describe.skipIf(!browserInstalled)('Calendly’s settings in the Inspector (#578
     await color.fill('#1A7F64');
     await color.press('Enter');
     await expect.poll(sent).toEqual([set(placed, `${LINK}?text_color=1a7f64`)]);
+  });
+
+  it('keeps both of two changes made before the first is saved', async () => {
+    const placed = project(LINK);
+    await show(placed);
+    await page.evaluate(() => ((globalThis as unknown as { held: unknown[] }).held = []));
+    await page.getByRole('switch', { name: 'Hide Calendly’s cookie banner' }).click();
+    await page.getByRole('switch', { name: 'Hide event details' }).click();
+    // Let each save go in turn: the second is only sent once the first is answered.
+    await expect
+      .poll(async () => {
+        await page.evaluate(() => (globalThis as unknown as { held: Array<() => void> }).held.splice(0).forEach((done) => done()));
+        return (await sent()).length;
+      })
+      .toBe(2);
+    expect((await sent())[1]).toEqual(set(placed, `${LINK}?hide_event_type_details=1&hide_gdpr_banner=1`));
+  });
+
+  it('keeps a typed scheme-less address as the full link', async () => {
+    const placed = project('');
+    await show(placed);
+    const address = page.getByRole('textbox', { name: /address/i }).first();
+    await address.fill('calendly.com/harbour/consultation');
+    await address.blur();
+    await expect.poll(sent).toEqual([set(placed, LINK)]);
   });
 
   it('keeps pasted widget code as the link it names', async () => {

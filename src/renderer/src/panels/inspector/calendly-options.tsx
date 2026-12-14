@@ -1,5 +1,5 @@
 import { CALENDLY_COLORS, CALENDLY_FLAGS, calendlyColor, calendlyLink, withCalendlySetting, type CalendlySetting } from '@shared/embed';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { DraftInput, Field, SwitchRow } from '../../components/ui';
 import type { PendingEdit } from '../../store';
 import { Section } from './chrome';
@@ -48,11 +48,23 @@ export function CalendlyOptions({
   level: number;
   onChange: (url: string, edit?: PendingEdit) => unknown;
 }) {
+  // The address last asked for while its save is on its way: a second change builds on it, so a color typed and then a
+  // switch pressed are both kept.
+  const saving = useRef<{ url: string; count: number } | null>(null);
   const src = calendlyLink(url);
   if (!src) return null;
   const at = new URL(src);
   const value = (key: CalendlySetting) => at.searchParams.get(key) ?? '';
-  const save = (key: CalendlySetting, next: string, edit?: PendingEdit) => onChange(withCalendlySetting(src, key, next), edit);
+  const save = async (key: CalendlySetting, next: string, edit?: PendingEdit) => {
+    const changed = withCalendlySetting(saving.current?.url ?? src, key, next);
+    const flight = { url: changed, count: (saving.current?.count ?? 0) + 1 };
+    saving.current = flight;
+    try {
+      return await onChange(changed, edit);
+    } finally {
+      if (saving.current && --saving.current.count === 0) saving.current = null;
+    }
+  };
   // A person's page lists their events: only one event's page has details to leave out.
   const event = at.pathname.split('/').length > 2 || !!value(CALENDLY_FLAGS[0]);
   return (

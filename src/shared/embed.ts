@@ -483,8 +483,10 @@ function spotifyEmbed(u: URL): string | null {
   return page ? `https://open.spotify.com/embed/${page[1].toLowerCase()}/${page[2]}` : null;
 }
 
-/** Code that is Calendly's inline widget, or loads its script. */
-const CALENDLY_MARK = /calendly-inline-widget|assets\.calendly\.com\/assets\/external\/widget\./i;
+/** A comment, or a quoted value, which keeps whatever looks like a comment inside it. */
+const COMMENT_OR_QUOTED = /<!--[\s\S]*?-->|("[^"]*"|'[^']*')/g;
+/** An element's opening tag, with its attributes. */
+const ANY_TAG = /<([a-z][a-z0-9-]*)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
 /** The inline widget as Calendly gives it: its empty box, then its script. */
 const CALENDLY_SNIPPET =
   /^<div(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/div\s*>(?:\s*<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/script\s*>)?$/i;
@@ -497,20 +499,38 @@ const CALENDLY_PAGE_REFUSED = 'This isn’t a Calendly booking page. Paste your 
 const attributeValues = (raw: string, name: string): string[] =>
   [...raw.matchAll(ATTRIBUTE)].filter((m) => m[1].toLowerCase() === name).map((m) => decode(m[2] ?? m[3] ?? m[4] ?? '').trim());
 
+/** Whether an element is Calendly's inline widget's box. */
+const isCalendlyBox = (attrs: string): boolean =>
+  attributeValues(attrs, 'class').some((c) => c.split(/\s+/).includes('calendly-inline-widget'));
+
+/** Whether a script's address is on the site Calendly serves its widgets from. */
+function fromCalendly(src: string): boolean {
+  try {
+    return new URL(src, 'https://unnamed.invalid').hostname.replace(/\.$/, '') === 'assets.calendly.com';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The scheduling address Calendly's inline widget code names (its data-url), why code of Calendly's can't be read, or
  * null for code that is none of Calendly's. Nothing of the code but that address reaches the site, and code with
  * anything more in it is refused, so it never runs as a widget. The site’s copy (embedJs) reads it the same way.
  */
 function calendlySnippet(raw: string): { url: string } | { error: string } | null {
-  if (!raw.trim().startsWith('<') || !CALENDLY_MARK.test(raw)) return null;
-  const shape = CALENDLY_SNIPPET.exec(raw.replace(/<!--[\s\S]*?-->/g, '').trim());
+  if (!raw.trim().startsWith('<')) return null;
+  const code = raw.replace(COMMENT_OR_QUOTED, (_, quoted: string | undefined) => quoted ?? '').trim();
+  // Read as a browser reads it, so no spelling of Calendly's code passes as some other widget.
+  const calendly = [...code.matchAll(ANY_TAG)].some(
+    ([, tag, attrs]) => isCalendlyBox(attrs) || (tag.toLowerCase() === 'script' && attributeValues(attrs, 'src').some(fromCalendly))
+  );
+  if (!calendly) return null;
+  const shape = CALENDLY_SNIPPET.exec(code);
   if (!shape) return { error: CALENDLY_CODE_REFUSED };
   const [, box, script] = shape;
   const urls = attributeValues(box, 'data-url');
-  const boxed = attributeValues(box, 'class').some((c) => c.split(/\s+/).includes('calendly-inline-widget'));
   const scripts = script === undefined ? null : attributeValues(script, 'src');
-  if (!boxed || urls.length !== 1 || !urls[0] || (scripts && (scripts.length !== 1 || !CALENDLY_SCRIPT.test(scripts[0]))))
+  if (!isCalendlyBox(box) || urls.length !== 1 || !urls[0] || (scripts && (scripts.length !== 1 || !CALENDLY_SCRIPT.test(scripts[0]))))
     return { error: CALENDLY_CODE_REFUSED };
   return { url: urls[0] };
 }
@@ -518,11 +538,13 @@ function calendlySnippet(raw: string): { url: string } | { error: string } | nul
 /** Pages of calendly.com that book nothing: its own, where a scheduling link has its owner's name. */
 const CALENDLY_RESERVED = new Set(
   (
-    'about app assets blog careers enterprise features help integrations legal log-in login logout password pricing ' +
-    'privacy resources security sign-up signup solutions terms users'
+    'about app assets blog careers compare customers dashboard developers enterprise event_types features help integrations ' +
+    'legal log-in login logout password pricing privacy resources scheduling security sign-up signup solutions terms users'
   ).split(' ')
 );
 const CALENDLY_SEGMENT = /^[A-Za-z0-9_.~-]+$/;
+/** The time an event's link may end with, to open the calendar at it. */
+const CALENDLY_TIME = /^\d{4}-\d{2}-\d{2}T[0-9A-Za-z:%+.-]+$/;
 /** The settings of a Calendly frame that are on or off, and its colours, in the order an address writes them. */
 export const CALENDLY_FLAGS = ['hide_event_type_details', 'hide_gdpr_banner'] as const;
 export const CALENDLY_COLORS = ['background_color', 'text_color', 'primary_color'] as const;
@@ -544,7 +566,8 @@ function calendlyQuery(search: string): string {
   const settings = new Map<string, string[]>();
   for (const piece of search.slice(1).split('&')) {
     if (!piece) continue;
-    const [entry] = new URLSearchParams(piece);
+    // Behind a "&", so a "?" the piece starts with stays part of its name.
+    const [entry] = new URLSearchParams(`&${piece}`);
     const [key, value] = entry ?? ['', ''];
     if (key === 'embed_domain' || key === 'embed_type') continue;
     if ((CALENDLY_FLAGS as readonly string[]).includes(key) || (CALENDLY_COLORS as readonly string[]).includes(key))
@@ -560,7 +583,7 @@ function calendlyQuery(search: string): string {
 }
 
 /**
- * The frame address for a Calendly scheduling link (a person's page, one of their events, or a shared event type's
+ * The frame address for a Calendly scheduling link (a person's page, one of their events, one at a set time, or a
  * /d/ link); null for any other page of Calendly's, and undefined for another site's address. The site’s copy
  * (embedJs) reads Calendly the same way.
  */
@@ -569,15 +592,20 @@ function calendlyAddress(u: URL): string | null | undefined {
   if (u.hostname !== 'calendly.com' && u.hostname !== 'www.calendly.com') return null;
   const parts = u.pathname.replace(/^\/|\/$/g, '').split('/');
   const first = parts[0].toLowerCase();
-  if (first === 'd' ? parts.length !== 3 : parts.length > 2 || CALENDLY_RESERVED.has(first)) return null;
-  if (!parts.every((p) => CALENDLY_SEGMENT.test(p))) return null;
+  const timed = first !== 'd' && parts.length === 3 && CALENDLY_TIME.test(parts[2]);
+  const names = timed ? parts.slice(0, 2) : parts;
+  if (first === 'd' ? names.length < 2 || names.length > 3 : names.length > 2 || CALENDLY_RESERVED.has(first)) return null;
+  if (!names.every((p) => CALENDLY_SEGMENT.test(p))) return null;
   return `https://calendly.com/${parts.join('/')}${calendlyQuery(u.search)}`;
 }
 
-/** The Calendly frame address a paste names, or null for anything that is none. */
+/**
+ * The Calendly frame address a paste names, or null for anything that is none, and for one too long to be read again
+ * once stored (its characters written out as an address writes them).
+ */
 export function calendlyLink(raw: unknown): string | null {
   const source = parseEmbedUrl(raw);
-  return source && !source.widget && source.host === 'calendly.com' ? source.src : null;
+  return source && !source.widget && source.host === 'calendly.com' && source.src.length <= MAX_URL ? source.src : null;
 }
 
 /** A Calendly frame address with one of its settings given `value`, or left to Calendly's own where `value` is empty. */
@@ -589,7 +617,8 @@ export function withCalendlySetting(src: string, key: CalendlySetting, value: st
     .filter((piece) => piece && !new URLSearchParams(piece).has(key));
   if (value) pieces.push(`${key}=${encodeURIComponent(value)}`);
   u.search = pieces.join('&');
-  return calendlyAddress(u) ?? src;
+  const next = calendlyAddress(u);
+  return next && next.length <= MAX_URL ? next : src;
 }
 
 /** The content a paste names, or null for anything an embed cannot show. */

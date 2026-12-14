@@ -924,10 +924,8 @@ export function InstanceInspector({
       `Show ${subjectWords(state, here)} with Google Maps`
     );
   const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
-  // Calendly's widget or frame code is kept as the scheduling link it names (#5780). An address as typed stays as typed:
-  // rewritten while the author types, it would move under them.
-  const storedEmbed = (value: unknown) =>
-    typeof value === 'string' && value.trim().startsWith('<') ? (calendlyLink(value) ?? value) : value;
+  // A Calendly address, widget or frame code is kept as the scheduling link it names (#5780), once the field is left.
+  const storedEmbed = (value: unknown) => calendlyLink(value) ?? value;
   // A booking calendar a preset recognises (#5769) is offered the height its month and times need, in place of an
   // aspect ratio that crops it, in one step, where the placement can choose it (Content mode protects the shape).
   const booking = embed && !readOnly && !inContentMode ? embedBookingDefaults(def, node.props) : null;

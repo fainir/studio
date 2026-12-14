@@ -61,7 +61,12 @@ const READ: Array<[paste: string, src: string]> = [
   // Settings that say nothing usable, or two things at once, are left to Calendly.
   [`${LINK}?primary_color=red&text_color=fff&hide_gdpr_banner=0&hide_event_type_details=true`, LINK],
   [`${LINK}?primary_color=000000&primary_color=ffffff&hide_gdpr_banner=1&hide_gdpr_banner=0`, LINK],
-  [`${LINK}#main`, LINK]
+  [`${LINK}#main`, LINK],
+  ['https://calendly.com/d/abc-123-xyz', 'https://calendly.com/d/abc-123-xyz'],
+  [`${LINK}/2026-12-20T10:00:00-05:00`, `${LINK}/2026-12-20T10:00:00-05:00`],
+  // A "?" inside the query is part of the next setting's name, which then is none of the frame's.
+  [`${LINK}?utm_source=site&?hide_gdpr_banner=1`, `${LINK}?utm_source=site&?hide_gdpr_banner=1`],
+  [box(`${LINK}?a1=<!--confirmed-->`), `${LINK}?a1=%3C!--confirmed--%3E`]
 ];
 
 const REFUSED = [
@@ -72,7 +77,8 @@ const REFUSED = [
   'https://calendly.com/app/login',
   'https://calendly.com/%6Cogin',
   'https://calendly.com/harbour/consultation/extra',
-  'https://calendly.com/d/abc-123',
+  'https://calendly.com/d',
+  'https://calendly.com/scheduling/meetings',
   'https://help.calendly.com/hc/en-us',
   'http://calendly.com/harbour',
   'javascript:alert(1)//calendly.com/harbour',
@@ -86,7 +92,11 @@ const REFUSED = [
   `${box(LINK)}<script src="https://assets.calendly.com/assets/external/widget.js">alert(1)</script>`,
   `${box(LINK)}<script>Calendly.initBadgeWidget({ url: '${LINK}' })</script>`,
   SCRIPT,
-  `<div class="calendly-inline-widget"></div>${SCRIPT}`
+  `<div class="calendly-inline-widget"></div>${SCRIPT}`,
+  // However it is spelled, Calendly's code never runs as some other widget.
+  '<div class="calendly&#45;inline-widget" data-url="https://calendly.com/harbour"></div><script src="https://evil.example/w.js"></script>',
+  '<div class="booking"></div><script src="https://assets&#46;calendly.com/assets/external/widget.js"></script>',
+  '<div class="booking"></div><script src="https://ASSETS.calendly.com./assets/external/%77idget.js"></script>'
 ];
 
 describe('Calendly in both embed readers', () => {
@@ -117,6 +127,13 @@ describe('Calendly in both embed readers', () => {
   it.each(REFUSED)('refuse %j in the editor and on the site alike', (paste) => {
     expect(checkEmbedUrl(paste).status).toBe('unsupported');
     expect(site.parseEmbedUrl(paste)).toBeNull();
+  });
+
+  it('leave other code that only mentions the widget as it was', () => {
+    const src = 'https://example.com/?utm_campaign=calendly-inline-widget';
+    const paste = `<iframe src="${src}"></iframe>`;
+    expect(parseEmbedUrl(paste)).toEqual({ src, host: 'example.com' });
+    expect(site.parseEmbedUrl(paste)).toEqual({ src, host: 'example.com' });
   });
 
   it('say what to paste instead', () => {
@@ -173,6 +190,13 @@ describe('the settings written into a Calendly link', () => {
     expect(colored).toBe(`${tracked}&primary_color=1a7f64`);
     expect(withCalendlySetting(colored, 'hide_event_type_details', '1')).toBe(`${tracked}&hide_event_type_details=1&primary_color=1a7f64`);
     expect(withCalendlySetting(colored, 'primary_color', '000000')).toBe(`${tracked}&primary_color=000000`);
+  });
+
+  it('never write an address too long to be read again', () => {
+    const long = `${LINK}?utm_content=${'a'.repeat(2048 - LINK.length - '?utm_content='.length)}`;
+    expect(calendlyLink(long)).toBe(long);
+    expect(withCalendlySetting(long, 'hide_gdpr_banner', '1')).toBe(long);
+    expect(calendlyLink(box(`${LINK}?a1=${'旅'.repeat(250)}`))).toBeNull();
   });
 
   it('are offered for Calendly alone', () => {

@@ -147,12 +147,14 @@ function decode(s) {
 }
 
 /** Calendly's inline widget names its scheduling page: that page is framed, and none of the widget's script is run. */
-const CALENDLY_MARK = /calendly-inline-widget|assets\.calendly\.com\/assets\/external\/widget\./i;
+const COMMENT_OR_QUOTED = /<!--[\s\S]*?-->|("[^"]*"|'[^']*')/g;
+const ANY_TAG = /<([a-z][a-z0-9-]*)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
 const CALENDLY_SNIPPET = /^<div(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/div\s*>(?:\s*<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/script\s*>)?$/i;
 const CALENDLY_SCRIPT = /^(?:https:)?\/\/assets\.calendly\.com\/assets\/external\/widget\.js$/;
-const CALENDLY_RESERVED = new Set(('about app assets blog careers enterprise features help integrations legal log-in login logout password pricing ' +
-	'privacy resources security sign-up signup solutions terms users').split(' '));
+const CALENDLY_RESERVED = new Set(('about app assets blog careers compare customers dashboard developers enterprise event_types features help integrations ' +
+	'legal log-in login logout password pricing privacy resources scheduling security sign-up signup solutions terms users').split(' '));
 const CALENDLY_SEGMENT = /^[A-Za-z0-9_.~-]+$/;
+const CALENDLY_TIME = /^\d{4}-\d{2}-\d{2}T[0-9A-Za-z:%+.-]+$/;
 const CALENDLY_FLAGS = ['hide_event_type_details', 'hide_gdpr_banner'];
 const CALENDLY_COLORS = ['background_color', 'text_color', 'primary_color'];
 
@@ -160,16 +162,32 @@ function attributeValues(raw, name) {
 	return [...raw.matchAll(ATTRIBUTE)].filter((m) => m[1].toLowerCase() === name).map((m) => decode(m[2] ?? m[3] ?? m[4] ?? '').trim());
 }
 
+function isCalendlyBox(attrs) {
+	return attributeValues(attrs, 'class').some((c) => c.split(/\s+/).includes('calendly-inline-widget'));
+}
+
+function fromCalendly(src) {
+	try {
+		return new URL(src, 'https://unnamed.invalid').hostname.replace(/\.$/, '') === 'assets.calendly.com';
+	} catch {
+		return false;
+	}
+}
+
 /** The widget's address, undefined for code of Calendly's that can't be read, or null for code that is none of its. */
 function calendlySnippet(raw) {
-	if (!raw.trim().startsWith('<') || !CALENDLY_MARK.test(raw)) return null;
-	const shape = CALENDLY_SNIPPET.exec(raw.replace(/<!--[\s\S]*?-->/g, '').trim());
+	if (!raw.trim().startsWith('<')) return null;
+	const code = raw.replace(COMMENT_OR_QUOTED, (_, quoted) => quoted ?? '').trim();
+	const calendly = [...code.matchAll(ANY_TAG)].some(
+		([, tag, attrs]) => isCalendlyBox(attrs) || (tag.toLowerCase() === 'script' && attributeValues(attrs, 'src').some(fromCalendly))
+	);
+	if (!calendly) return null;
+	const shape = CALENDLY_SNIPPET.exec(code);
 	if (!shape) return undefined;
 	const [, box, script] = shape;
 	const urls = attributeValues(box, 'data-url');
-	const boxed = attributeValues(box, 'class').some((c) => c.split(/\s+/).includes('calendly-inline-widget'));
 	const scripts = script === undefined ? null : attributeValues(script, 'src');
-	if (!boxed || urls.length !== 1 || !urls[0] || (scripts && (scripts.length !== 1 || !CALENDLY_SCRIPT.test(scripts[0])))) return undefined;
+	if (!isCalendlyBox(box) || urls.length !== 1 || !urls[0] || (scripts && (scripts.length !== 1 || !CALENDLY_SCRIPT.test(scripts[0])))) return undefined;
 	return urls[0];
 }
 
@@ -178,7 +196,7 @@ function calendlyQuery(search) {
 	const settings = new Map();
 	for (const piece of search.slice(1).split('&')) {
 		if (!piece) continue;
-		const [entry] = new URLSearchParams(piece);
+		const [entry] = new URLSearchParams('&' + piece);
 		const [key, value] = entry ?? ['', ''];
 		if (key === 'embed_domain' || key === 'embed_type') continue;
 		if (CALENDLY_FLAGS.includes(key) || CALENDLY_COLORS.includes(key)) settings.set(key, [...(settings.get(key) ?? []), value]);
@@ -201,8 +219,10 @@ function calendlyAddress(u) {
 	if (u.hostname !== 'calendly.com' && u.hostname !== 'www.calendly.com') return null;
 	const parts = u.pathname.replace(/^\/|\/$/g, '').split('/');
 	const first = parts[0].toLowerCase();
-	if (first === 'd' ? parts.length !== 3 : parts.length > 2 || CALENDLY_RESERVED.has(first)) return null;
-	if (!parts.every((p) => CALENDLY_SEGMENT.test(p))) return null;
+	const timed = first !== 'd' && parts.length === 3 && CALENDLY_TIME.test(parts[2]);
+	const names = timed ? parts.slice(0, 2) : parts;
+	if (first === 'd' ? names.length < 2 || names.length > 3 : names.length > 2 || CALENDLY_RESERVED.has(first)) return null;
+	if (!names.every((p) => CALENDLY_SEGMENT.test(p))) return null;
 	return 'https://calendly.com/' + parts.join('/') + calendlyQuery(u.search);
 }
 
