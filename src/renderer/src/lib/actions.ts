@@ -1689,8 +1689,9 @@ function canvasTextField(
         ? state.components[placement.definitionId]
         : undefined;
     const prop = def && Object.hasOwn(def.properties, t.prop) ? def.properties[t.prop] : undefined;
-    const schema =
-      t.field === undefined ? prop : prop?.type === 'list' && Object.hasOwn(prop.fields, t.field) ? prop.fields[t.field] : undefined;
+    // A field of one of its lists' items, or of its object property.
+    const fields = prop?.type === 'list' || prop?.type === 'object' ? prop.fields : undefined;
+    const schema = t.field === undefined ? prop : fields && Object.hasOwn(fields, t.field) ? fields[t.field] : undefined;
     return { schema, rich: t.rich };
   }
   const ref = edit.ref;
@@ -1770,7 +1771,8 @@ export function showsInlineText(snapshot: ProjectSnapshot, ref: ElementRef, show
   const target = inlineField(resolveRef(snapshot.state, ref).node as GraphNode | undefined);
   if (!target) return false;
   const v = shownOrDefault(snapshot.state, ref, target.value);
-  const words = (t: string) => t.replace(/\s+/g, ' ').trim();
+  // Read as the page reads it, its lines kept: a field that keeps them (#6329) holds other text when only they differ.
+  const words = (t: string) => typedText(t, true);
   return typeof v === 'string' ? words(showsCopyright(target.value) ? shownCopyright(v) : v) === words(shown) : !v && !words(shown);
 }
 
@@ -1889,7 +1891,8 @@ function connectedNow(t: CodeTextTarget): boolean {
 export function showsCodeText(snapshot: ProjectSnapshot, t: CodeTextTarget, shown: string): boolean {
   if (!codeTextIn(snapshot, t)) return false;
   const v = codeTextShown(snapshot.state, t);
-  const words = (x: string) => x.replace(/\s+/g, ' ').trim();
+  // Its lines kept, as showsInlineText reads them.
+  const words = (x: string) => typedText(x, true);
   return typeof v === 'string' ? words(v) === words(shown) : !v && !words(shown);
 }
 
@@ -1904,7 +1907,8 @@ export async function commitCodeText(
   snapshot = getState().snapshot
 ): Promise<'restore' | void> {
   if (!snapshot) return;
-  if (!codeTextIn(snapshot, t)) return 'restore';
+  const now = codeTextIn(snapshot, t);
+  if (!now) return 'restore';
   // A list connected to a collection since the edit began keeps its stored items, which the engine would still
   // write, but shows the collection's entries: the words typed would change items no one sees.
   if (t.itemId !== undefined && connectedNow(t)) {
@@ -1919,7 +1923,8 @@ export async function commitCodeText(
       text,
       linkShown(snapshot.state, () => !siteFeedGap(snapshot.state))
     );
-  if (sameValue(current, text, !!t.multiline)) return 'restore';
+  // Whether it keeps its lines as its field is declared now, not as it was when a kept draft was typed.
+  if (sameValue(current, text, !!now.multiline)) return 'restore';
   if (typeof text === 'string' && !text.trim() && codeTextFollowsPage(snapshot.state, t)) {
     toast('This card shows its page’s text while it has none of its own. Type different text to show it here instead.', 'info');
     return 'restore';

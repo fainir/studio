@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
+import { typedText as readAsTyped } from '@shared/typed-text';
 import type { CanvasConversation } from './lib/canvas-branch';
 import type { ContentPicked, ContentScope } from './lib/content-scope';
 import type { PostSort } from './lib/posts';
@@ -4219,7 +4220,8 @@ async function writeTyped(
       const publisherOnly = check.kind === 'changed' && publisherOnlyChange(snap.state, operations, before, current);
       const ownPublisher = publisherOnly && ownSince(base.workspaceKey, base.revision, snap.revision);
       // Typed over text the page showed before it caught up: written only while the field holds just that text.
-      const words = (t: string) => t.replace(/\s+/g, ' ').trim();
+      // Its lines kept: text typed over other lines (a multiline field, #6329) is typed over other text.
+      const words = (t: string) => readAsTyped(t, true);
       const now = operations.length === 1 ? shownField(operations[0], current[0]) : null;
       const asShown = typed.shown !== undefined && typeof now === 'string' && words(now) === words(typed.shown);
       // Changed by a save of this field sent as the author paused, from the same control, that has not been answered yet

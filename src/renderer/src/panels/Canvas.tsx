@@ -1909,7 +1909,8 @@ export function Canvas() {
     // link field suggests (as the Inspector's does).
     // A field that keeps its lines (#6329): the page keeps the line breaks it shows, and Shift+Enter starts another.
     const snap = getState().snapshot;
-    const multiline = code ? !!code.multiline : !!snap && canvasTextMultiline(snap, { ref });
+    // Read from the field as the project declares it now: a kept draft's target may predate a change to it.
+    const multiline = !!snap && canvasTextMultiline(snap, { ref, ...(code ? { code } : {}) });
     post('beginTextEdit', {
       desc,
       editId,

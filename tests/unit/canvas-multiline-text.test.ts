@@ -37,6 +37,8 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as {
   commitText: (ref: ElementRef, text: string | RichText) => Promise<'restore' | void>;
   commitCodeText: (t: CodeTextTarget, text: string | RichText) => Promise<'restore' | void>;
   canvasTextMultiline: (snapshot: ProjectSnapshot, edit: { ref: ElementRef; code?: CodeTextTarget }) => boolean;
+  showsCodeText: (snapshot: ProjectSnapshot, t: CodeTextTarget, shown: string) => boolean;
+  showsInlineText: (snapshot: ProjectSnapshot, ref: ElementRef, shown: string) => boolean;
 };
 const store = (await load('../../src/renderer/src/store')) as {
   setState: (p: Record<string, unknown>) => void;
@@ -163,6 +165,31 @@ describe('multiline theme copy typed on the canvas (#6329)', () => {
     expect(await actions.commitCodeText(lead, typedText('One\r\nTwo\r\n\r\nThree', true))).toBe('restore');
     expect(session.revision, 'nothing was stored').toBe(revision);
     expect(codeTextShown(session.state, lead)).toBe('One\r\nTwo\r\n\r\nThree');
+  });
+
+  it('reads whether a kept draft’s text keeps its lines from the field as declared now, not as the draft knew it', async () => {
+    await place('n_hero', 'foundation.hero.split');
+    const ref = { owner: home(), instancePath: [], nodeId: 'n_hero' };
+    // A target kept while its field was one line long: the field keeps its lines now.
+    const { multiline: _, ...kept } = code('n_hero', 'lead')!;
+    expect(actions.canvasTextMultiline(snap(), { ref, code: kept })).toBe(true);
+    expect(await actions.commitCodeText(kept, 'One\r\nTwo')).toBeUndefined();
+    const revision = session.revision;
+    expect(await actions.commitCodeText(kept, 'One\nTwo')).toBe('restore');
+    expect(session.revision).toBe(revision);
+  });
+
+  it('tells a page that showed other lines from one that showed the field’s own, though their words are the same', async () => {
+    await place('n_hero', 'foundation.hero.split');
+    await place('n_band', 'foundation.test.band');
+    const lead = code('n_hero', 'lead')!;
+    expect(await actions.commitCodeText(lead, HOURS)).toBeUndefined();
+    expect(actions.showsCodeText(snap(), lead, HOURS)).toBe(true);
+    expect(actions.showsCodeText(snap(), lead, HOURS.replace('\n\n', '\n'))).toBe(false);
+    const hours: ElementRef = { owner: home(), instancePath: ['n_band'], nodeId: 'hours' };
+    expect(await actions.commitText(hours, HOURS)).toBeUndefined();
+    expect(actions.showsInlineText(snap(), hours, HOURS)).toBe(true);
+    expect(actions.showsInlineText(snap(), hours, HOURS.replace(/\n/g, ' '))).toBe(false);
   });
 
   it('knows which of a placement’s bound texts keep their lines, and stores the lines of the one that does', async () => {

@@ -51,13 +51,11 @@ async function committed(): Promise<string | undefined> {
 }
 const changes = async () => (await messages()).filter((m) => m.type === 'textEditChanged').map((m) => m.payload.changed);
 async function paste(text: string) {
-  await frame.evaluate((t) => {
+  await frame.evaluate(`{
     const data = new DataTransfer();
-    data.setData('text/plain', t);
-    document
-      .querySelector('[data-so-node="m"]')!
-      .dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, text);
+    data.setData('text/plain', ${JSON.stringify(text)});
+    document.querySelector('[data-so-node="m"]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }`);
 }
 
 describe.skipIf(!browserInstalled)('multiline text typed on the canvas keeps its lines (#6329)', () => {
@@ -85,9 +83,7 @@ describe.skipIf(!browserInstalled)('multiline text typed on the canvas keeps its
   beforeEach(async () => {
     await post('commitTextEdit', {});
     // The page shows the field's lines as the site renders them, wrapping the first.
-    await frame.evaluate((t) => {
-      document.querySelector('[data-so-node="m"]')!.textContent = t;
-    }, HOURS);
+    await frame.evaluate(`document.querySelector('[data-so-node="m"]').textContent = ${JSON.stringify(HOURS)}`);
     expect(await frame.evaluate(`document.querySelector('[data-so-node="m"]').getClientRects()[0].height > 18 * 1.4 * 5`)).toBe(true);
     await page.evaluate(`document.querySelector('iframe').focus()`);
   });
