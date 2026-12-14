@@ -6,6 +6,8 @@
  */
 import {
   MAX_LIST_FIELD_CELLS,
+  type Collection,
+  type EntryDoc,
   type ProjectState,
   type SourceConfig,
   type SourceDoc,
@@ -65,6 +67,40 @@ export function missingPicturesText(m: SourceMissingPictures): string {
   const one = m.count === 1;
   const where = recordsNamed(m.records, m.titles);
   return `${one ? 'A picture' : `${m.count} pictures`} in ${where} could not be brought in, so ${m.records === 1 ? 'its entry was' : 'their entries were'} synced without ${one ? 'it' : 'them'}. Each sync tries again: if ${one ? 'it is' : 'they are'} still left out, check ${one ? 'it loads' : 'they load'} at the source and ${one ? 'is a JPEG, PNG, WebP, GIF or AVIF image' : 'are JPEG, PNG, WebP, GIF or AVIF images'}.`;
+}
+
+/**
+ * What an entry written without a picture its record shows (#5636) is stamped with in place of its record's hash, which
+ * it can never be (a hash starts `sha256:`), with the pictures left out: the next sync fetches its pictures again,
+ * writes it whole once they come, and says meanwhile, each time, which pictures were left out. While the same ones are
+ * left out of the same record, its entry is left as it is.
+ */
+export const INCOMPLETE_SYNC = 'incomplete:';
+
+/** What a collection's list marks an entry synced without a picture with (#6238), as its note names the mark. */
+export const MISSING_PICTURE = 'Missing picture';
+
+/**
+ * Whether entry `e` of collection `c` was synced from the collection's source without a picture its record shows
+ * (#6238): stamped so until a sync brings the picture, or writes the record whole once the source no longer shows one.
+ * Read from the entry itself, so it holds after the sync's notification has gone, after an undo and after a reopening.
+ */
+export function syncedWithoutPicture(c: Pick<Collection, 'settings'>, e: Pick<EntryDoc, 'source'>): boolean {
+  const sourceId = c.settings.sourceId;
+  const hash = e.source?.contentHash;
+  return !!sourceId && e.source?.sourceId === sourceId && typeof hash === 'string' && hash.startsWith(INCOMPLETE_SYNC);
+}
+
+/**
+ * The entries a collection's syncs wrote without a picture (#6238), in words for the author: which entries (the titles of
+ * the first few and how many more), that the list marks them, that every sync tries again while the source still has
+ * the record (one it no longer has, kept or made a draft, is synced again only if the record comes back), and what keeps
+ * one out.
+ */
+export function entriesWithoutPicturesText(m: { records: number; titles: readonly string[] }): string {
+  const one = m.records === 1;
+  const where = recordsNamed(m.records, m.titles);
+  return `${where} ${one ? 'was' : 'were'} synced without ${one ? 'a picture' : 'pictures'} that could not be brought in, and ${one ? 'is' : 'are'} marked “${MISSING_PICTURE}” in the list. Each sync tries again while the source still has ${one ? 'its record' : 'their records'}: if ${one ? 'it is' : 'they are'} still left out, check ${one ? 'it loads' : 'they load'} at the source and ${one ? 'is a JPEG, PNG, WebP, GIF or AVIF image' : 'are JPEG, PNG, WebP, GIF or AVIF images'}.`;
 }
 
 /**

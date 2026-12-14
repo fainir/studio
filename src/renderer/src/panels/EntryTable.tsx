@@ -18,6 +18,7 @@ import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components
 import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
 import { formatScheduledTime, publishReview, type PostRow } from '../lib/posts';
+import { MISSING_PICTURE } from '@shared/sources';
 import { boundSite } from '../lib/publish-changes';
 import { isSettling, registerFlush, registerUnsent, reportRefused, retainRefused, trackApply } from '../lib/pending';
 import {
@@ -826,7 +827,13 @@ export function EntryTable({
   const shown = (r: PostRow, c: EntryColumn) => {
     const e = entryOf(r.id);
     if (!e) return null;
-    if (c.kind === 'title') return <Marked text={r.title} words={words} />;
+    if (c.kind === 'title')
+      return (
+        <>
+          {r.missingPicture && <span className="badge amber entry-cell-flag">{MISSING_PICTURE}</span>}
+          <Marked text={r.title} words={words} />
+        </>
+      );
     if (c.kind === 'status')
       // Draft is the neutral badge the sidebar draws: a status, not a warning. Out of drafts is Ready, as the picker
       // and the posts filter say it: on the website is only what the post bar's status can confirm.

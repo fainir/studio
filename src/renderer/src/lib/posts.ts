@@ -34,6 +34,7 @@ import { richTextToPlain } from '@shared/richtext';
 import { featuredPicture } from '@shared/entry-fields';
 import { entryLinkUses } from '@engine/page-links';
 import { recordFacts } from '@shared/entry-feed';
+import { syncedWithoutPicture } from '@shared/sources';
 import { bodyImageProblems, canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { deleteDestinations } from '@shared/content';
 
@@ -194,6 +195,8 @@ export interface PostRow {
   /** A scheduled row's time, as stored (`publishAt`): what its list shows and says in place of its date. */
   publishAt?: string;
   route: string;
+  /** Synced without a picture its record shows that could not be brought in (#6238), until a sync brings it. */
+  missingPicture?: true;
   /** While finding: the first of the fields (PostField) that has the words (the list shows that field). */
   matched?: PostField;
   /**
@@ -559,6 +562,7 @@ export function postRows(
     scheduled: isScheduledEntry(e, now),
     ...(isScheduledEntry(e, now) ? { publishAt: e.publishAt } : {}),
     route: entryRoute(collection, e) ?? '',
+    ...(syncedWithoutPicture(collection, e) ? { missingPicture: true as const } : {}),
     ...(matched.has(e.id)
       ? (({ field, text, label }) => ({ matched: field, matchedText: text, ...(label ? { matchedLabel: label } : {}) }))(matched.get(e.id)!)
       : {})

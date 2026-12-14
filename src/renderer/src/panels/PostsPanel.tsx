@@ -126,7 +126,7 @@ import { importHint, offersEmptyImport } from '../lib/entry-list';
 import { detachOps, sourceOfCollection } from '../lib/sources';
 import { syncSourceNow, useSyncCooldown } from '../lib/source-sync';
 import { boundSite } from '../lib/publish-changes';
-import { editsDrafts, sourceFingerprint } from '@shared/sources';
+import { editsDrafts, MISSING_PICTURE, sourceFingerprint, syncedWithoutPicture } from '@shared/sources';
 import {
   contentRows,
   entryNoun,
@@ -146,7 +146,7 @@ import {
   showContentIndex,
   toggleAddCollection
 } from '../lib/actions';
-import { POSTS_COLLECTION_ID, collectionKind, hasDetailPages, isScheduledEntry } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionKind, hasDetailPages, isScheduledEntry, orderedEntries } from '@shared/collections';
 import type { AssetRecord, Collection, EntryDoc, ImageValue, ProjectState } from '@shared/types';
 import { saveOpenPost, savePostIfOpen } from '../lib/post-draft';
 import { entryMarkdown } from '@generator/entry-markdown';
@@ -726,6 +726,7 @@ const sameRow = (a: PostListRowProps, b: PostListRowProps): boolean => {
     x.scheduled === y.scheduled &&
     x.publishAt === y.publishAt &&
     x.route === y.route &&
+    x.missingPicture === y.missingPicture &&
     x.matched === y.matched &&
     x.matchedText === y.matchedText &&
     x.matchedLabel === y.matchedLabel &&
@@ -821,6 +822,7 @@ const PostListRow = memo(function PostListRow({
           ? `scheduled for ${formatScheduledTime(r.publishAt, language)}`
           : 'scheduled'
         : queued && POST_LIVE_WORDS.queued.toLowerCase(),
+    r.missingPicture && 'missing a picture',
     dated && !r.scheduled && r.date && shortDate(r.date, language, { withYear: true })
   ]
     .filter(Boolean)
@@ -829,7 +831,7 @@ const PostListRow = memo(function PostListRow({
     .filter(Boolean)
     .join(' ');
   const why = findReason(r, words);
-  const meta = r.draft || r.scheduled || queued || !!date || !!summary;
+  const meta = r.draft || r.scheduled || queued || !!r.missingPicture || !!date || !!summary;
   // On a dated row (or a record with facts) the … sits at the end of the Draft and date (or facts) line, so the title keeps the row's whole width;
   // a row with no such line keeps it in a slot of its own.
   // The row as it is now, for the options button, which is drawn again only when what it shows changes.
@@ -883,6 +885,12 @@ const PostListRow = memo(function PostListRow({
             {r.draft && <span className="badge post-status">Draft</span>}
             {r.scheduled && <span className="badge post-status">Scheduled</span>}
             {queued && !r.draft && !r.scheduled && <span className="badge post-status">{POST_LIVE_WORDS.queued}</span>}
+            {/* Synced without a picture that would not load (#6238): the collection's note says which and why. */}
+            {r.missingPicture && (
+              <span className="badge amber post-status" data-testid="post-missing-picture">
+                {MISSING_PICTURE}
+              </span>
+            )}
             {date && <time dateTime={r.date}>{date}</time>}
             {release && <time dateTime={r.publishAt}>{release}</time>}
             {summary && <span className="post-summary">{summary.text}</span>}
@@ -1336,7 +1344,7 @@ export function PostsPanel() {
       rows.map((r, i): PostShape => ({
         key: r.id,
         kind: 'post',
-        size: `${fullTitles ? 'full' : 'cut'}:${r.draft || r.scheduled || (dated && r.date) ? 'meta' : 'plain'}:${r.matched ? 'found' : ''}`,
+        size: `${fullTitles ? 'full' : 'cut'}:${r.draft || r.scheduled || r.missingPicture || (dated && r.date) ? 'meta' : 'plain'}:${r.missingPicture ? 'missing' : ''}:${r.matched ? 'found' : ''}`,
         r,
         i
       })),
@@ -2059,6 +2067,16 @@ export function PostsPanel() {
   const source = collection ? sourceOfCollection(state, collection.settings.id) : undefined;
   /** Attached to a source the project no longer has: it can only be detached, as its options say. */
   const orphaned = !!collection && !source && collection.settings.sourceId !== undefined;
+  /**
+   * The entries its syncs wrote without a picture that would not load (#6238), in the collection's order: read from the
+   * entries, so its note names them after the sync's notification has gone, after an undo and after a reopening.
+   */
+  const marked =
+    collection && synced && source && !orphaned
+      ? new Set(Object.values(collection.entries).filter((e) => !!e && typeof e === 'object' && syncedWithoutPicture(collection, e)))
+      : null;
+  // Put in the collection's order only when there are any: most collections have none, and the order sorts them all.
+  const withoutPictures = marked?.size ? orderedEntries(collection!).filter((e) => marked.has(e)) : [];
   /** Syncing this collection from its source: not once it was detached meanwhile. */
   const syncingHere = !!collection && syncing === collection.settings.id && !!source && !orphaned;
   /** Connected to a source whose first sync hasn't brought entries in: the entries come from the source, so no manual Add or Import is offered (#3187). */
@@ -2930,6 +2948,11 @@ export function PostsPanel() {
             source && !orphaned && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined
           }
           canSync={!syncing && !snap.readOnly && !guest}
+          missingPictures={
+            withoutPictures.length
+              ? { records: withoutPictures.length, titles: withoutPictures.slice(0, 3).map((e) => e.title || 'Untitled') }
+              : undefined
+          }
           cooldown={cooldown}
           onSync={
             source && !orphaned && !snap.readOnly && !guest ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined

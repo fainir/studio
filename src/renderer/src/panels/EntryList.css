@@ -502,6 +502,13 @@
     text-overflow: ellipsis;
   }
 
+  /* Synced without a picture that would not load (#6238): its mark, on a line of its own under its text. */
+  .entry-list-flag {
+    display: block;
+    margin-top: 2px;
+    line-height: 16px;
+  }
+
   .entry-list-sub {
     font-size: 12px;
     line-height: 16px;
@@ -797,6 +804,10 @@
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* Synced without a picture that would not load (#6238): before the title, so a long title is what the cell cuts. */
+  .entry-cell-flag {
+    margin-inline-end: 6px;
   }
   .entry-cell-quiet {
     color: var(--text-2);
