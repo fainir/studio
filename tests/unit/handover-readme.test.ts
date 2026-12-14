@@ -339,6 +339,23 @@ describe('the handover section of an exported README', () => {
     );
   });
 
+  it('says the Pinterest Tag records pages and leads, sets cookies for advertising and waits for Marketing, without its ID (#5791)', () => {
+    const s = handoverSite();
+    s.site.integrations = { pinterestTag: { tagId: '2612345678901' } };
+    const line = () =>
+      projectHandover(s, trees(s))
+        .split('\n')
+        .find((l) => l.startsWith('- Pinterest Tag:'));
+    expect(line()).toBe(
+      '- Pinterest Tag: the service’s own account holds the data; it records the pages visitors see, and each form sent as a lead, for the site’s Pinterest ads; it sets cookies for advertising, and loads for every visitor without asking'
+    );
+    s.site.privacyConsent = true;
+    expect(line()).toBe(
+      '- Pinterest Tag: the service’s own account holds the data; it records the pages visitors see, and each form sent as a lead, for the site’s Pinterest ads; it sets cookies for advertising, and loads only after a visitor agrees to Marketing'
+    );
+    expect(projectHandover(s, trees(s))).not.toContain('2612345678901');
+  });
+
   it('names the purpose each service waits for, and how visitors answer them, only where Marketing is asked about (#5774)', () => {
     const s = handoverSite();
     s.site.privacyConsent = true;

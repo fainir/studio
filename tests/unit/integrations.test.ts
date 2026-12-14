@@ -352,7 +352,8 @@ describe('the analytics services', () => {
       'posthog',
       'matomo',
       'ahrefs',
-      'datafast'
+      'datafast',
+      'pinterestTag'
     ]);
     expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
@@ -665,7 +666,11 @@ describe('what Site settings says of an added service (#3616)', () => {
         service: 'https://app.ahrefs.com/web-analytics',
         setting: 'https://help.ahrefs.com/en/articles/10247870-about-ahrefs-web-analytics'
       },
-      datafast: { service: 'https://datafa.st/dashboard', setting: 'https://datafa.st/docs/script-configuration' }
+      datafast: { service: 'https://datafa.st/dashboard', setting: 'https://datafa.st/docs/script-configuration' },
+      pinterestTag: {
+        service: 'https://ads.pinterest.com/',
+        setting: 'https://help.pinterest.com/en/business/article/install-the-pinterest-tag'
+      }
     });
     const setup = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.setup]));
     expect(setup.plausible).toMatch(/domain in Plausible/);
@@ -1141,7 +1146,10 @@ describe('SiteOrigin Studio’s hidden windows', () => {
       'https://c.bing.com/c.gif',
       'https://analytics.ahrefs.com/analytics.js',
       'https://analytics.ahrefs.com/api/event',
-      'https://analytics.ahrefs.com/api/error'
+      'https://analytics.ahrefs.com/api/error',
+      'https://s.pinimg.com/ct/core.js',
+      'https://ct.pinterest.com/v3/?event=init&tid=2612345678901',
+      'https://a6.pinterest.com/pcv/v1/'
     ])
       expect(quietRequest(url, 'xhr'), url).toBe(true);
     expect(quietRequest('https://www.google.com/maps/embed', 'subFrame')).toBe(false);
@@ -1547,8 +1555,8 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
         googleAnalytics: { measurementId: 'G-AB12CD34EF' }
       })
     );
-    // GoatCounter and Matomo alone ask, and neither is added here.
-    expect(INTEGRATIONS.filter((i) => i.pageChanges).map((i) => i.id)).toEqual(['goatcounter', 'matomo']);
+    // GoatCounter, Matomo and the Pinterest Tag alone ask, and none is added here.
+    expect(INTEGRATIONS.filter((i) => i.pageChanges).map((i) => i.id)).toEqual(['goatcounter', 'matomo', 'pinterestTag']);
     expect(tellsPageChanges(s.site)).toBe(false);
     const files = generateProject(s);
     expect(files.has(PAGE_CHANGES)).toBe(false);

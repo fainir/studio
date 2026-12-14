@@ -447,7 +447,8 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   posthog: 'PH',
   matomo: 'MA',
   ahrefs: 'AH',
-  datafast: 'DF'
+  datafast: 'DF',
+  pinterestTag: 'PT'
 };
 
 /**

@@ -650,7 +650,8 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'Microsoft Clarity',
     'PostHog',
     'Google Analytics',
-    'Google Ads'
+    'Google Ads',
+    'Pinterest Tag'
   ];
   const COOKIELESS = ALL.slice(0, 11);
 
@@ -702,9 +703,10 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       ...COOKIELESS.filter((n) => n !== 'Umami'),
       'Microsoft Clarity',
       'PostHog',
-      'Google Ads'
+      'Google Ads',
+      'Pinterest Tag'
     ]);
-    expect(await regions()).toEqual(['Added 2', 'Available to add 13']);
+    expect(await regions()).toEqual(['Added 2', 'Available to add 14']);
     expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
@@ -724,10 +726,10 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await finds('piwik', ['Matomo']);
     await finds('', ALL);
     await page.getByRole('radio', { name: 'Advertising' }).click();
-    expect(await listed()).toEqual(['Google Analytics', 'Google Ads']);
+    expect(await listed()).toEqual(['Google Analytics', 'Google Ads', 'Pinterest Tag']);
     expect(await headings()).toEqual(['Advertising and Google']);
     // Nothing added, so only what is on offer is counted: what matches of all there is.
-    expect(await regions()).toEqual(['Available to add 2 of 15']);
+    expect(await regions()).toEqual(['Available to add 3 of 16']);
     await finds('umami', []);
     expect(await page.getByText('No services match “umami” in this category.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all services' }).click();
@@ -852,7 +854,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.getByRole('button', { name: 'Remove Umami' }).focus();
     await page.keyboard.press('Enter');
     await update(site());
-    expect(await listed()).toEqual(['Umami', 'Google Analytics', 'Google Ads']);
+    expect(await listed()).toEqual(['Umami', 'Google Analytics', 'Google Ads', 'Pinterest Tag']);
     await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Add Umami');
   });
 
