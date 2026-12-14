@@ -169,7 +169,7 @@ import { anchorCapable, anchorsInUse, RESERVED_ANCHORS } from '@engine/tree';
 import { isLanguageCode, pageLanguage, sameLanguage, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { planTranslations, type PlannedTranslations } from './plan-translations';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
-import { keptPageNotes, settleNotes, type DraftLinkNotes } from '@shared/kept-page-notes';
+import { keptLinkNotes, settleNotes, type DraftLinkNotes } from '@shared/kept-page-notes';
 import { clipAtWord } from '@shared/clip-text';
 import type { PostImportComparison, PostImportDifference, PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
 import {
@@ -754,6 +754,11 @@ export interface PostImportPlan {
    * away and leaves the second saying it is a draft (`isDraft`). See selectPlan.
    */
   draftLinkNotes?: DraftLinkNotes;
+  /**
+   * The same of a text linking to a post already here, by the post's entry (#6316): keeping the post as it is takes
+   * `updates` away and leaves `unless` saying it is a draft. See selectPlan.
+   */
+  draftPostLinkNotes?: DraftLinkNotes;
 }
 
 /** What has a term's or author's archive there once the import is in (PostImportPlan.archiveLife, #5708). */
@@ -1429,7 +1434,10 @@ export function selectPlan(
   const { authors: _authors, ...rest } = plan;
   // A page already here kept as it is (#6213) is neither made a draft nor published by the import: what a text linking
   // to it says of that follows.
-  const keptNotes = existing === 'update' ? keptPageNotes(plan.draftLinkNotes, keepPages) : new Map<string, string | null>();
+  const keptNotes =
+    existing === 'update'
+      ? keptLinkNotes(plan.draftLinkNotes, keepPages, plan.draftPostLinkNotes, keep)
+      : new Map<string, string | null>();
   const settled = <T extends { notes: string[] }>(x: T): T => {
     const notes = settleNotes(x.notes, keptNotes);
     return notes === x.notes ? x : { ...x, notes };
@@ -2419,6 +2427,8 @@ export function planPostImport(
   // The posts and pages already here, by their entry and page, as the import knows them.
   const keyOfEntry = new Map([...already].map(([key, e]) => [e.id, key]));
   const keyOfPage = new Map(sourcePages.flatMap((p) => (pagesHere.has(p.key) ? [[pageIds.get(p.key)!, p.key] as const] : [])));
+  /** The notes about a post already here that keeping it as it is changes (#6316, PostImportPlan.draftPostLinkNotes). */
+  const draftPostLinkNotes: NonNullable<PostImportPlan['draftPostLinkNotes']> = {};
   /** What a published text (a post's or a page's: #2278) says of the posts it links to that are, or may be, drafts. */
   const draftPostNotes = (linked: Iterable<string>, linkedEntries: Iterable<string>) => {
     const out: string[] = [];
@@ -2429,17 +2439,24 @@ export function planPostImport(
     for (const key of new Set([...linked, ...linkedHere])) {
       const target = byKey.get(key);
       if (!target) continue;
+      const named = clipAtWord(target.title, 200).text;
+      const isDraft = `It links to “${named}”, which is a draft: publish that post, or change the link, before the website is exported.`;
+      // Of a post already here, said by its entry too, so keeping it as it is settles the note (#6316).
+      const said = (kind: 'updates' | 'unless', note: string) => {
+        (draftPostLinkNotes[already.get(key)!.id] ??= { isDraft })[kind] = note;
+        out.push(note);
+      };
       if (updatePublishes.has(key))
-        out.push(
-          `It links to “${clipAtWord(target.title, 200).text}”, which is a draft unless the posts already here are updated: publish that post, or change the link, before the website is exported.`
+        said(
+          'unless',
+          `It links to “${named}”, which is a draft unless the posts already here are updated: publish that post, or change the link, before the website is exported.`
         );
       else if (arrivesDraft.get(key))
-        out.push(
-          `It links to “${clipAtWord(target.title, 200).text}”, which ${already.has(key) ? 'is a draft' : 'arrives as a draft'}: publish that post, or change the link, before the website is exported.`
-        );
+        out.push(already.has(key) ? isDraft : `It links to “${named}”, which arrives as a draft: publish that post, or change the link, before the website is exported.`);
       else if (updateDrafts.has(key))
-        out.push(
-          `It links to “${clipAtWord(target.title, 200).text}”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.`
+        said(
+          'updates',
+          `It links to “${named}”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.`
         );
     }
     for (const id of entries) {
@@ -3991,6 +4008,7 @@ export function planPostImport(
     archiveSources,
     archiveLife,
     ...(Object.keys(draftLinkNotes).length ? { draftLinkNotes } : {}),
+    ...(Object.keys(draftPostLinkNotes).length ? { draftPostLinkNotes } : {}),
     archiveLostSources,
     archiveTermsLive,
     mount,

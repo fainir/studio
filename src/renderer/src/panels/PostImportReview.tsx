@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { keptPageNotes, settleNotes } from '@shared/kept-page-notes';
+import { keptLinkNotes, settleNotes, updateLinkNotes } from '@shared/kept-page-notes';
 import { CircleCheck, Download, FileDown, TriangleAlert } from 'lucide-react';
 import type {
   ContentImportTarget,
@@ -804,16 +804,17 @@ export function PostImportReviewModal({
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
   // And the pages already here kept as they are, by their IDs (#6213).
   const [keptPages, setKeptPages] = useState<ReadonlySet<string>>(() => new Set());
-  // With pages kept as they are, what the texts linking to them say of their becoming drafts (#6213), as importing says.
+  // With pages (#6213) or posts (#6316) kept as they are, what the texts linking to them say of their becoming drafts,
+  // as importing says.
   const preview = useMemo(() => {
-    const changed = existing === 'update' ? keptPageNotes(read.draftLinkNotes, keptPages) : null;
+    const changed = existing === 'update' ? keptLinkNotes(read.draftLinkNotes, keptPages, read.draftPostLinkNotes, kept) : null;
     if (!changed?.size) return read;
     const settle = <T extends { notes: string[] }>(x: T): T => {
       const notes = settleNotes(x.notes, changed);
       return notes === x.notes ? x : { ...x, notes };
     };
     return { ...read, posts: read.posts.map(settle), pages: read.pages.map(settle) };
-  }, [read, existing, keptPages]);
+  }, [read, existing, keptPages, kept]);
   const [busy, setBusy] = useState(false);
   // The post types ticked, which the review shown brings once it is read again with them.
   const [types, setTypes] = useState(() => chosenTypes(first));
@@ -2318,7 +2319,12 @@ export function PostImportReviewModal({
   // One whose text could not be read stays as it is when the rest are updated, and says why. Those whose update would
   // change them are shown together above, to compare (#5708); the rest, the same as the source's, fold below, their
   // reading notes with them: the source was read the same way when they came in.
-  const updatedToCheck = updating ? already.filter((p) => p.unread) : [];
+  // So does one whose link updating breaks, by making the post or page it links to a draft, though updating leaves the
+  // post itself the same (#6316): export stops at that link until it is changed.
+  const breaksLink = updateLinkNotes(preview.draftLinkNotes, preview.draftPostLinkNotes);
+  const updatedToCheck = updating
+    ? already.filter((p) => p.unread || (!differing.includes(p) && p.notes.some((n) => breaksLink.has(n))))
+    : [];
   // A page updating leaves as it is shows why.
   // The pages updating would make drafts or publish, as the review said before any was kept.
   const pagesFlipping = new Set(

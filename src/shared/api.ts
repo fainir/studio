@@ -3786,6 +3786,8 @@ export interface PostImportPreview {
   starterPages?: Array<{ key: string; title: string; route: string; starter: string; into: boolean }>;
   /** What keeping a page already here as it is changes of the notes of texts linking to it, by its ID (#6213, keptPageNotes). */
   draftLinkNotes?: DraftLinkNotes;
+  /** The same of a text linking to a post already here, by its entry (#6316): keeping that post as it is settles them. */
+  draftPostLinkNotes?: DraftLinkNotes;
   /**
    * The published pages of a WordPress export the author can name as the one that listed the old site's latest posts
    * (#6127), which an export, unlike a database, doesn't say: each by its WordPress `id`, its `title` and its old `path`

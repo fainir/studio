@@ -1023,6 +1023,57 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await expect.poll(() => dialog.getByText(updates, { exact: true }).count()).toBe(2);
   });
 
+  it('issue 6316: lists a post the same as the export’s whose link updating breaks, and lets it go once the post linked to is kept', async () => {
+    const updates =
+      'It links to “Print tutor”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.';
+    const p = {
+      ...preview([
+        post('Print tutor', {
+          existing: true,
+          key: 'e_job',
+          draft: true,
+          draftHere: false,
+          differs: ['text'],
+          compare: { fields: [], runs: [{ here: ['Apply by Friday.'], incoming: ['This position has been filled.'] }] }
+        }),
+        post('Benchwork', { existing: true, key: 'e_help', notes: [updates] }),
+        post('Garden', { existing: true, key: 'e_garden' })
+      ]),
+      draftPostLinkNotes: {
+        e_job: {
+          updates,
+          isDraft: 'It links to “Print tutor”, which is a draft: publish that post, or change the link, before the website is exported.'
+        }
+      }
+    };
+    await open(p);
+    await page.evaluate(`window.__keep = () => ({ ok: true, update: ${JSON.stringify(p.update)} })`);
+    // Skipped, nothing changes: both fold away as the same as the export.
+    expect(await page.getByTestId('post-import-existing').locator('summary').innerText()).toBe(
+      '2 other posts already here are the same as in the export'
+    );
+    await page.getByTestId('post-import-update').check();
+    // Updating, the post linking to the one it makes a draft is to check, before anything is imported.
+    const checked = page.locator('[aria-labelledby="post-import-check-updated"]');
+    expect(await checked.getByRole('heading').textContent()).toBe('Check this post already here');
+    expect(await checked.getByTestId('post-import-row').allInnerTexts()).toEqual([expect.stringContaining(updates)]);
+    expect(await checked.getByTestId('post-import-row').innerText()).toContain('Benchwork');
+    expect(await page.getByTestId('post-import-existing').locator('summary').innerText()).toBe(
+      '1 other post already here is the same as in the export'
+    );
+    expect(await page.getByRole('dialog').innerText()).toMatch(/To check\s+1 post, listed below/);
+    // Print tutor kept as it is stays published: the link is fine, and the post folds away again.
+    await page.getByLabel('Keep the version in this project: “Print tutor”').check();
+    await expect.poll(() => checked.count()).toBe(0);
+    expect(await page.getByRole('dialog').getByText(updates, { exact: true }).count()).toBe(0);
+    await expect
+      .poll(() => page.getByTestId('post-import-existing').locator('summary').innerText())
+      .toBe('2 other posts already here are the same as in the export');
+    // Let go again, it is back.
+    await page.getByLabel('Keep the version in this project: “Print tutor”').uncheck();
+    await expect.poll(() => checked.getByTestId('post-import-row').count()).toBe(1);
+  });
+
   it('issue 2132: reads the export again with the post types ticked, and imports only the review it then shows', async () => {
     const types = [
       { type: 'post', count: 3, chosen: true },

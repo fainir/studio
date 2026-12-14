@@ -30,6 +30,26 @@ export function keptPageNotes(notes: DraftLinkNotes | undefined, kept: ReadonlyS
   return out;
 }
 
+/**
+ * Each note keeping the pages of `keptPages` and the posts of `keptPosts` changes (#6316): `pages` are the notes about
+ * pages already here, by their IDs, and `posts` those about posts already here, by their entries.
+ */
+export function keptLinkNotes(
+  pages: DraftLinkNotes | undefined,
+  keptPages: ReadonlySet<string>,
+  posts: DraftLinkNotes | undefined,
+  keptPosts: ReadonlySet<string>
+): Map<string, string | null> {
+  return new Map([...keptPageNotes(pages, keptPages), ...keptPageNotes(posts, keptPosts)]);
+}
+
+/**
+ * The notes of a text linking to a post or page already here that updating it makes a draft (`updates`): what only
+ * updating brings, so a text the update leaves as it is says it too (#6316).
+ */
+export const updateLinkNotes = (...notes: Array<DraftLinkNotes | undefined>): Set<string> =>
+  new Set(notes.flatMap((n) => Object.values(n ?? {}).flatMap((x) => (x.updates ? [x.updates] : []))));
+
 /** `notes` as keeping those pages leaves them (keptPageNotes). */
 export const settleNotes = (notes: string[], changed: ReadonlyMap<string, string | null>): string[] =>
   changed.size && notes.some((n) => changed.has(n))
