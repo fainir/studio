@@ -1228,9 +1228,11 @@
     line-height: 18px;
     color: var(--text);
   }
-  /* The specimen keeps room for a line of display type and the weights however short the window. */
+  /* The specimen takes what the rest of the pane leaves and scrolls what does not fit, so growing words never push
+     the field they are typed in, or what is said about them, out of the pane (#5987). It keeps room for a line of
+     display type however short the window. */
   .font-library-specimen {
-    flex: 1 0 auto;
+    flex: 1 1 0;
     min-height: 110px;
     display: flex;
     flex-direction: column;
@@ -1242,6 +1244,10 @@
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--border-control) transparent;
+  }
+  /* Too long for its room, it is a keyboard stop: its ring is drawn inside, clear of the pane's edge. */
+  .font-library-specimen:focus-visible {
+    outline-offset: -2px;
   }
   .font-library-sample {
     font-size: 36px;
@@ -1277,6 +1283,17 @@
     font-size: 12px;
     line-height: 18px;
     color: var(--text-2);
+  }
+  /* Where even the shortest specimen leaves too little room (app zoom, a long name), the pane scrolls under the
+     words field and its warning, which hold to its bottom edge (#5987). */
+  .font-library-editor {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-block-end: 3px;
+    background: var(--panel);
   }
   .font-library-words {
     display: flex;
@@ -1329,6 +1346,12 @@
     .font-library-preview {
       padding-inline-start: 0;
       border-inline-start: 0;
+      /* So the words field holds to the bottom of the dialog's body. */
+      overflow: visible;
+    }
+    /* The dialog's body scrolls here, and the specimen is as tall as its words. */
+    .font-library-specimen {
+      flex: 1 0 auto;
     }
   }
   /* Removing a used file: the choices are the app's option cards in a fieldset whose legend asks the question. */

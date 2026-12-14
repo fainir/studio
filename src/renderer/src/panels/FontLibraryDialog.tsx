@@ -883,41 +883,44 @@ export function FontLibraryDialog({
                 </p>
               )}
             </div>
-            <div className="font-library-words">
-              <label htmlFor={`${id}-words`}>Preview text</label>
-              <div className={`font-library-words-field${sampleText ? ' has-text' : ''}`}>
-                <input
-                  id={`${id}-words`}
-                  ref={wordsBox}
-                  className="input sm"
-                  type="text"
-                  dir="auto"
-                  disabled={busy}
-                  aria-describedby={wordsNote ? `${id}-words-note` : undefined}
-                  placeholder="Type your own words"
-                  value={sampleText}
-                  maxLength={200}
-                  onChange={(e) => setSampleText(e.target.value)}
-                />
-                {sampleText && (
-                  <Tooltip label="Clear">
-                    <button
-                      className="icon-btn sm"
-                      aria-label="Clear preview text"
-                      disabled={busy}
-                      onClick={() => (setSampleText(''), wordsBox.current?.focus())}
-                    >
-                      <X />
-                    </button>
-                  </Tooltip>
-                )}
+            {/* The words and what is said of them stay in view while the specimen grows (#5987). */}
+            <div className="font-library-editor">
+              <div className="font-library-words">
+                <label htmlFor={`${id}-words`}>Preview text</label>
+                <div className={`font-library-words-field${sampleText ? ' has-text' : ''}`}>
+                  <input
+                    id={`${id}-words`}
+                    ref={wordsBox}
+                    className="input sm"
+                    type="text"
+                    dir="auto"
+                    disabled={busy}
+                    aria-describedby={wordsNote ? `${id}-words-note` : undefined}
+                    placeholder="Type your own words"
+                    value={sampleText}
+                    maxLength={200}
+                    onChange={(e) => setSampleText(e.target.value)}
+                  />
+                  {sampleText && (
+                    <Tooltip label="Clear">
+                      <button
+                        className="icon-btn sm"
+                        aria-label="Clear preview text"
+                        disabled={busy}
+                        onClick={() => (setSampleText(''), wordsBox.current?.focus())}
+                      >
+                        <X />
+                      </button>
+                    </Tooltip>
+                  )}
+                </div>
               </div>
+              {wordsNote && (
+                <p className="font-library-missing" id={`${id}-words-note`}>
+                  {wordsNote}
+                </p>
+              )}
             </div>
-            {wordsNote && (
-              <p className="font-library-missing" id={`${id}-words-note`}>
-                {wordsNote}
-              </p>
-            )}
             <p className="font-library-note" id={noteId}>
               {downloads
                 ? current.ref.source === 'bundled'
