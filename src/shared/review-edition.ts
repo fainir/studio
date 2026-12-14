@@ -500,7 +500,8 @@ const NAMED_PAGES = 3;
 export function editionContents(m: ReviewEditionManifest): string {
   const names = m.routes.map((p) => p.title || p.route);
   const shown = names.length > NAMED_PAGES ? [...names.slice(0, NAMED_PAGES), `${names.length - NAMED_PAGES} more`] : names;
-  const list = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : (items[0] ?? 'no pages'));
+  const list = (items: string[]) =>
+    items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : (items[0] ?? 'no pages');
   const widths = m.widths.map((w) => (w.label ? `${w.label} (${w.width}px)` : `${w.width}px`));
   return `${list(shown)} at ${list(widths)}`;
 }

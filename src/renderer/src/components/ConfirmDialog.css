@@ -89,6 +89,7 @@
     color: var(--text-2);
   }
   .confirm-subject-note {
+    overflow-wrap: anywhere;
     font-size: 12px;
     color: var(--text-2);
   }

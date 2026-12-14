@@ -17,7 +17,17 @@ describe('editionContents (#5827)', () => {
   });
 
   it('joins several pages and widths in words and counts the rest', () => {
-    expect(editionContents(edition(['A', 'B'], [['Phone', 390], ['Desktop', 1280]]))).toBe('A and B at Phone (390px) and Desktop (1280px)');
+    expect(
+      editionContents(
+        edition(
+          ['A', 'B'],
+          [
+            ['Phone', 390],
+            ['Desktop', 1280]
+          ]
+        )
+      )
+    ).toBe('A and B at Phone (390px) and Desktop (1280px)');
     expect(editionContents(edition(['A', 'B', 'C', 'D', 'E'], [['Phone', 390]]))).toBe('A, B, C and 2 more at Phone (390px)');
   });
 
