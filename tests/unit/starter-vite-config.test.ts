@@ -75,7 +75,7 @@ describe('the starter’s vite.config.js', () => {
       codeSplitting: { groups: Array<{ name: (id: string, build: object) => string | null; test: RegExp }> };
     };
     const [group] = output.codeSplitting.groups;
-    // What imports each module. Link and Card import each other, as components can.
+    // What imports each module. Link and Card import each other, as components can, and so do Gallery and Slide.
     const importers: Record<string, string[]> = {
       '/site/src/lib/siteorigin/styles/theme.css': ['/site/src/routes/+layout.svelte'],
       '/site/src/lib/Link.svelte?svelte&type=style&lang.css': ['/site/src/lib/Link.svelte'],
@@ -84,7 +84,12 @@ describe('the starter’s vite.config.js', () => {
       '/site/src/lib/Card.svelte': ['/site/src/lib/Link.svelte'],
       '/site/src/lib/Header.svelte': ['/site/src/routes/+layout.svelte'],
       '/site/src/lib/Gallery.svelte?svelte&type=style&lang.css': ['/site/src/lib/Gallery.svelte'],
-      '/site/src/lib/Gallery.svelte': ['/site/src/routes/about/+page.svelte', '/site/src/routes/docs/+layout.svelte'],
+      '/site/src/lib/Gallery.svelte': [
+        '/site/src/lib/Slide.svelte',
+        '/site/src/routes/about/+page.svelte',
+        '/site/src/routes/docs/+layout.svelte'
+      ],
+      '/site/src/lib/Slide.svelte': ['/site/src/lib/Gallery.svelte'],
       '/site/src/lib/siteorigin/styles/route-page-about.css': ['/site/src/routes/about/+page.svelte']
     };
     const build = { getModuleInfo: (id: string) => (importers[id] ? { importers: importers[id] } : null) };
