@@ -4995,8 +4995,8 @@ function planPageText(
   const staying = new Set(pictureLinks(sections.flat()));
   const gone = linkNotes();
   const dropped = [...unshown, ...[...asRead].flatMap(([now, read]) => (staying.has(now) ? [] : [read]))];
-  // With no gallery at all, a page is named by its key.
-  for (const l of dropped) gone.add(gallery?.linkName(l) ?? l.target, 'was dropped from its picture.');
+  // With no gallery at all, only an address can be named: never a page's key in the export.
+  for (const l of dropped) if (gallery || l.type === 'url') gone.add(gallery?.linkName(l) ?? l.target, 'was dropped from its picture.');
   notes.push(...gone.list());
   if (gallery?.links && lost)
     for (const [ref, problem] of [...filesGone].slice(0, MAX_REASONS_NOTED))

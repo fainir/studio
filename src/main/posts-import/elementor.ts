@@ -339,7 +339,9 @@ function keepCardLink(card: CardLink, held: Read[], hero: SoWidget | null, asPag
   if (hero?.kind === 'hero') {
     const frame = hero.frames[0];
     // The hero shows two buttons at most.
-    if (!frame.buttons.some((b) => b.href === href) && frame.buttons.length < 2) {
+    const shown = frame.buttons.filter((b) => b.label);
+    if (shown.some((b) => b.href === href)) return true;
+    if (shown.length < 2) {
       const label = shownWords(/<h([1-6])>[\s\S]*?<\/h\1>/.exec(frame.html)?.[0] ?? '');
       if (label) {
         frame.buttons.push({ label, href, newTab });
@@ -349,20 +351,20 @@ function keepCardLink(card: CardLink, held: Read[], hero: SoWidget | null, asPag
     return kept;
   }
   let titled = false;
-  for (const r of free)
+  for (const r of held)
     for (const w of r.widgets) {
       if (r.type === 'heading' && w.kind === 'text') {
         const [, level, inner] = /^<(h[1-6]|p)>([\s\S]*)<\/\1>$/.exec(w.html) ?? [];
         if (!level) continue;
-        const words = inner.replace(/<a href="#"[^<>]*>([\s\S]*?)<\/a>/gi, '$1');
-        const own = /<a\b/i.test(words);
-        if (!own && (titled || !shownWords(words))) continue;
+        const own = /<a\b(?! href="#")/i.test(inner);
+        const words = own ? inner : unlinked(inner);
+        if (!own && (titled || r.ownLink || !shownWords(words))) continue;
         const tag = asPage && (level === 'h1' || level === 'h2') ? 'h3' : level;
         w.html = own
           ? `<${tag}>${words}</${tag}>`
           : `<${tag}><a href="${esc(href)}"${newTab ? ' target="_blank"' : ''}>${words}</a></${tag}>`;
         if (!own) titled = true;
-      } else if (w.kind === 'features' && !titled) {
+      } else if (w.kind === 'features' && !titled && !r.ownLink) {
         const item = w.items.find((f) => f.title && (!f.more || unset(f.more.href)));
         if (!item) continue;
         item.more = { label: item.title, href, newTab };

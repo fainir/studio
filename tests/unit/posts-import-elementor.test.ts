@@ -1247,6 +1247,9 @@ describe('an Elementor container that is a link (#6167)', () => {
       widget('button', { text: 'Menu', link: { url: '' }, __dynamic__: { link: '[elementor-tag]' } })
     );
     expect(hrefs([rest])).toEqual(['/studio/', '<h3><a href="/studio/">Room</a></h3>', '/studio/', '']);
+    // A heading with a dynamic link and an address saved too keeps that one.
+    const tagged = widget('heading', { title: 'Rates', link: { url: '/pricing/' }, __dynamic__: { link: '[elementor-tag]' } });
+    expect(hrefs([card('/studio/', picture(), tagged)])).toEqual(['/studio/', '<h3><a href="/pricing/">Rates</a></h3>']);
   });
 
   it('opens what carries the card’s link in a new tab as the card did', () => {
@@ -1298,6 +1301,11 @@ describe('an Elementor container that is a link (#6167)', () => {
     );
     expect(elementorParts('builder', JSON.stringify([one]))).toMatchObject([
       { widgets: [{ frames: [{ buttons: [{ label: 'Prices' }, { label: 'Bed & Breakfast', href: '/studio/' }] }] }] }
+    ]);
+    // A button with no words is never shown: it neither takes a place nor carries the link.
+    const blank = container(backdrop, widget('heading', { title: 'Room' }), widget('button', { text: '', link: { url: '/studio/' } }));
+    expect(elementorParts('builder', JSON.stringify([blank]))).toMatchObject([
+      { widgets: [{ frames: [{ buttons: [{ label: '' }, { label: 'Room', href: '/studio/' }] }] }] }
     ]);
     const prices = widget('button', { text: 'Prices', link: { url: '/pricing/' } });
     const full = container(backdrop, widget('heading', { title: 'Room' }), prices, prices);
