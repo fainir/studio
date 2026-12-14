@@ -317,6 +317,9 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
   let awaited: ReturnType<typeof termArchiveAwaiter> | undefined;
   // An author's archive that waits for a published post crediting them (#4339), the same way.
   let awaitedAuthor: ReturnType<typeof authorArchiveAwaiter> | undefined;
+  const awaitsArchive = (collectionId: string, at: string, from: string) =>
+    !!(awaited ??= termArchiveAwaiter(state))(collectionId, at, from) ||
+    !!(awaitedAuthor ??= authorArchiveAwaiter(state))(collectionId, at);
   // Whether the website has its feed, worked out only when a redirect leads there.
   let feed: boolean | undefined;
   // The redirects kept, by their old address in lowercase, as case-insensitive file systems compare them.
@@ -368,14 +371,16 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     }
     const place = placeAt(at);
     if (place) return { ok: true, ...own, ...place };
+    // A collection's own old address leading to its archive page that waits for a published post waits for it, never
+    // on through an old address kept there for whatever had that address before (a renamed term's, #5734).
+    if (rules.has(at) && r.archiveOf !== undefined && awaitsArchive(r.archiveOf, at, r.from)) return { ok: false, kind: 'pending', to };
     if (rules.has(at)) return { next: at };
     // The website has nothing at a draft's address: a redirect ending there is left out with it (see publishedState).
     const draft = draftAt.get(at);
     if (draft) return { ok: true, ...own, to: draft.route, title: draft.title, page: draft };
     // A term's archive the collection will have once a post filed under it is published (a draft's, from an import).
     // Or an author's archive, once a post crediting the author is (an import's WordPress author's old address).
-    return r.archiveOf !== undefined &&
-      ((awaited ??= termArchiveAwaiter(state))(r.archiveOf, at, r.from) || (awaitedAuthor ??= authorArchiveAwaiter(state))(r.archiveOf, at))
+    return r.archiveOf !== undefined && awaitsArchive(r.archiveOf, at, r.from)
       ? { ok: false, kind: 'pending', to }
       : { ok: false, kind: 'missing', to };
   };

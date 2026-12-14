@@ -454,8 +454,15 @@ function releaseArchiveAddresses(
     // An author's old address leading to the author's archive at another slug (#4333) still sends visitors on: only
     // one leading to the same author address is taken back.
     if (authorArchiveTail(prefix, from)) return typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
-    // So does a term's old address leading to another term's archive (a renamed term's, #5734).
-    if (!only) return !isTermArchiveAddress(prefix, from, folders) || (typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`));
+    // So does a term's old address leading to another term's archive (a renamed term's, #5734): only one leading to
+    // the same page of the same term at the collection's address before this change is taken back.
+    if (!only) {
+      if (!isTermArchiveAddress(prefix, from, folders)) return true;
+      const current: unknown = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId].settings.route : undefined;
+      const target =
+        typeof to === 'string' && typeof current === 'string' ? archivePathTail(current, splitRedirectTarget(to).path, folders) : null;
+      return target !== null && target.toLowerCase() === t;
+    }
     return only.some((f) => t.startsWith(`${f}/`)) && typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
   };
   const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.from === 'string' && takes(r.from, r.to)));
@@ -783,9 +790,19 @@ export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string
  */
 export function keepTermArchiveAddresses(state: ProjectState, collectionId: string, taxonomy: string, was: string, now: string): void {
   if (was === now || !Object.hasOwn(state.collections, collectionId)) return;
-  const prefix = state.collections[collectionId].settings.route;
+  const settings = state.collections[collectionId].settings;
+  const prefix = settings.route;
   if (typeof prefix !== 'string' || prefix === '/') return;
   const term = { taxonomy, id: now };
+  const tail = (route: string) => termArchiveTail(prefix, route, taxonomy);
+  const delivered = state.published?.archives;
+  const deliveries = Object.entries(delivered && typeof delivered === 'object' ? delivered : {}).filter(
+    ([route, id]) => id === collectionId && tail(route)?.id === was
+  );
+  // Nothing to keep: no export delivered its archive, and no old address leads there.
+  const leadsThere = (r: SiteRedirect) =>
+    isKeptAlias(r) && r.archiveOf === collectionId && tail(splitRedirectTarget(r.to).path)?.id === was;
+  if (!deliveries.length && !keptAddresses(state).some(leadsThere)) return;
   const all = archivePages(state);
   const pages = new Set(all.map((p) => p.route.toLowerCase()));
   const ownPages = new Set(
@@ -795,7 +812,6 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
   );
   // While only drafts are filed under it, its archive will have every page it had.
   const waiting = !ownPages.size && !!termArchiveAwaiter(state)(collectionId, archiveRoute(prefix, term, 1).toLowerCase());
-  const tail = (route: string) => termArchiveTail(prefix, route, taxonomy);
   let list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
     if (!isKeptAlias(r) || r.archiveOf !== collectionId) return [r];
     const target = splitRedirectTarget(r.to);
@@ -805,20 +821,23 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
     if (to.toLowerCase() === r.from.toLowerCase()) return [];
     return [{ ...r, to: to + target.query + target.hash }];
   });
-  const delivered = state.published?.archives;
   const holder = routeIndex({ ...state, site: { ...state.site, redirects: list } });
-  for (const [route, id] of Object.entries(delivered && typeof delivered === 'object' ? delivered : {})) {
-    const at = id === collectionId ? tail(route) : null;
-    if (!at || at.id !== was || pages.has(route)) continue;
+  for (const [route] of deliveries) {
+    const at = tail(route)!;
+    if (pages.has(route)) continue;
     const to = archiveRoute(prefix, term, at.page);
     if (to.toLowerCase() === route || !(ownPages.has(to.toLowerCase()) || waiting)) continue;
     if (holder(route, { collectionId })) continue;
     list.push({ from: route, to, archiveOf: collectionId });
   }
-  // Old addresses that now lead round into each other (two terms that swapped IDs) give way: one an archive page has
-  // now first, since visitors never reach it while the page is there, and one at the term's new address before another.
+  // Old addresses that now lead round into each other (two terms that swapped IDs, in one grouping or across two)
+  // give way: one an archive page has now first, since visitors never reach it while the page is there, and one at the
+  // term's new address before another.
+  const folders = archiveFolders(settings);
   const isTermAlias = (r: KeptAlias) =>
-    r.archiveOf === collectionId && tail(r.from) !== null && termArchiveTail(prefix, splitRedirectTarget(r.to).path, taxonomy) !== null;
+    r.archiveOf === collectionId &&
+    isTermArchiveAddress(prefix, r.from, folders) &&
+    isTermArchiveAddress(prefix, splitRedirectTarget(r.to).path, folders);
   const atNew = (r: KeptAlias) => tail(r.from)?.id === now;
   const shadowed = (r: KeptAlias) => pages.has(r.from.toLowerCase());
   list = breakAliasLoops(state, list, [(r) => shadowed(r) && atNew(r), shadowed, atNew], isTermAlias);

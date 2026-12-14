@@ -3,7 +3,7 @@ import type { Collection, ProjectState, SiteRedirect } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { normalizeRoute, normalizeFileAddress } from '@shared/routes';
 import { publicUrl } from '@shared/public-url';
-import { siteEntries, findEntry, collectionRouteOwner, archiveRouteOwner } from '@shared/collections';
+import { siteEntries, findEntry, collectionRouteOwner, archiveFolders, archiveRouteOwner } from '@shared/collections';
 import {
   isExternalRedirect,
   externalRedirectProblem,
@@ -20,7 +20,7 @@ import {
 import { RSS_HREF } from '@shared/rss-files';
 import { keptOwnerAt } from '@shared/published';
 import { isArchiveAddressOf, type EntryAddress } from './collections';
-import { archivePages, authorArchiveAwaiter, authorArchiveTail, termArchiveAwaiter } from '@shared/archives';
+import { archivePages, authorArchiveAwaiter, authorArchiveTail, isTermArchiveAddress, termArchiveAwaiter } from '@shared/archives';
 import { authorWithSlug, projectAuthors } from '@shared/authors';
 import { fail } from './tree';
 import type { OpResult } from './apply-types';
@@ -217,6 +217,9 @@ function vacantArchiveAddress(
 ): { collectionId: string; label: string; index: string } | undefined {
   const owner = archiveRouteOwner(state, from);
   if (owner?.kind !== 'collection' || owner.collectionId !== collectionId) return undefined;
+  // Only a term's archive address: the index's later pages and an author's are the archive's alone.
+  const c = state.collections[collectionId];
+  if (typeof c.settings.route !== 'string' || !isTermArchiveAddress(c.settings.route, from, archiveFolders(c.settings))) return undefined;
   const key = from.toLowerCase();
   if (archivePages(state).some((p) => p.route.toLowerCase() === key)) return undefined;
   if (termArchiveAwaiter(state)(collectionId, key, from) || authorArchiveAwaiter(state)(collectionId, key)) return undefined;
@@ -286,6 +289,9 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   const temporary = op.temporary ? { temporary: true as const } : {};
   appendRedirect(state, { from, custom: true, ...target, ...temporary, ...archiveOf } as SiteRedirect);
   if (!archiveOf || vacant) refuseRedirectLoop(state, from);
+  // Nor one that comes back round once an archive page on the way is gone (its posts drafts, its term renamed).
+  if (vacant && mayLoop(state, from))
+    fail(`Sending ${from} there could make a loop of old addresses once an archive page on the way is gone. Choose another address.`);
   refuseAuthorAliasLoop(state, from, target.to);
   return { from, ...target, ...temporary };
 }
@@ -332,6 +338,17 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   ) {
     fail(`${was.from} is inside the collection's archive folders. Choose an address in that archive, or remove the redirect.`);
   }
+  // A term's old address there sent somewhere new leads to an archive page that is there or waits for a published
+  // post, as a new one must (#5734).
+  const prefix = ownFolder ? state.collections[owner.collectionId].settings.route : undefined;
+  if (
+    ownFolder &&
+    typeof prefix === 'string' &&
+    isTermArchiveAddress(prefix, was.from, archiveFolders(state.collections[owner.collectionId].settings)) &&
+    (was.to === undefined || redirectTargetKey(target.to!) !== redirectTargetKey(was.to)) &&
+    !leadsToArchiveOf(state, owner.collectionId, was.from, target.to)
+  )
+    fail(`${was.from} is inside the collection's archive folders. Choose one of its archive pages, or remove the redirect.`);
   // One in the author folder leads out of it, or to an author's archive, as redirect.add has it (#4333, #4339).
   if (ownFolder && target.to !== undefined && (was.to === undefined || redirectTargetKey(target.to) !== redirectTargetKey(was.to)))
     refuseAuthorPage(state, state.collections[owner.collectionId], was.from, target.to);

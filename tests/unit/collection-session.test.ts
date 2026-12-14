@@ -363,12 +363,19 @@ describe('collections on disk', () => {
       )
     );
     const kept = [{ from: '/blog/category/news/', to: '/blog/category/studio-news/', archiveOf: 'posts' }];
+    const terms = () => [
+      read(dir, `${POSTS}/collection.json`).taxonomies.categories.terms,
+      read(dir, `${POSTS}/entries/en_winter.json`).terms
+    ];
+    const renamed = [{ 'studio-news': { label: 'Studio news' } }, { categories: ['studio-news'] }];
     expect(site()).toEqual(kept);
+    expect(terms()).toEqual(renamed);
     await ok(s.undo());
     expect(site()).toBeUndefined();
-    expect(read(dir, `${POSTS}/collection.json`).taxonomies.categories.terms).toEqual({ news: { label: 'News' } });
+    expect(terms()).toEqual([{ news: { label: 'News' } }, { categories: ['news'] }]);
     await ok(s.redo());
     expect(site()).toEqual(kept);
+    expect(terms()).toEqual(renamed);
   });
 
   it('saves a layout edit in the collection’s settings alone, undoes it as one step, and keeps it from the assistant', async () => {

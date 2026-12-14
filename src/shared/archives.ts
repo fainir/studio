@@ -131,7 +131,8 @@ export function termArchiveTail(prefix: string, route: string, taxonomy: string)
   const folder = `${groupingFolder(taxonomy)}/`;
   if (!tail.startsWith(folder)) return null;
   const m = /^([a-z0-9-]+)\/(?:page\/([2-9]|[1-9]\d{1,8})\/)?$/.exec(tail.slice(folder.length));
-  return m && m[1] !== 'page' ? { id: m[1], page: m[2] ? Number(m[2]) : 1 } : null;
+  // A term may be called `page`: the folder before it says it is a term's (`tag/page/page/2/`).
+  return m && isTermId(m[1]) ? { id: m[1], page: m[2] ? Number(m[2]) : 1 } : null;
 }
 
 /**
