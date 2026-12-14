@@ -516,6 +516,27 @@ describe('issue 6121: a page whose old address has an accent', () => {
     expect(errors(s)).toEqual([]);
   });
 
+  it('issue 6120: takes a permalink spelled with its accents apart for the page’s own address, as the website does', async () => {
+    const at = 'https://harbourkitchen.example';
+    // "ガイド" with its sound mark apart in the permalink, and in one letter in its slug.
+    const guide = item(
+      4,
+      'page',
+      `${at}/%E3%82%AB%E3%82%99%E3%82%A4%E3%83%89/`,
+      'Guide',
+      '<wp:post_name>%e3%82%ac%e3%82%a4%e3%83%89</wp:post_name>'
+    );
+    const state = site();
+    const plan = selectPlan(planPostImport(state, await source(at, undefined, undefined, guide), '2026-11-24'), 'skip');
+    const page = plan.pages.find((p) => p.title === 'Guide')!;
+    expect(page).toMatchObject({ route: '/\u30ac\u30a4\u30c9/' });
+    expect(page.redirectFrom).toBeUndefined();
+    expect(page.lostAddress).toBeUndefined();
+    const s = run(state, ...planOperations(plan, new Map()));
+    expect(s.pages[page.pageId].route).toBe('/\u30ac\u30a4\u30c9/');
+    expect(errors(publish(s, at))).toEqual([]);
+  });
+
   const cafePage = (link: string) => item(4, 'page', link, 'Café du Port', '<wp:post_name>cafe-du-port</wp:post_name>');
 
   const warns = (address: string) => expect.stringContaining(`Its old address (${address}) can’t keep working`);

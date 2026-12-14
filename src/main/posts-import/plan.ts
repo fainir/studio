@@ -2796,8 +2796,9 @@ export function planPostImport(
       // there, once one is, takes the address from it.
       const reserved =
         underArchiveFolder(route, from, folders) &&
-        archivePathTail(route, from, folders) !== null &&
-        !(!tax && authorArchiveTail(route, from));
+        // Read at its key, as the engine reads it: an archive's address with its accents typed apart is the archive's.
+        archivePathTail(route, lower(from), folders) !== null &&
+        !(!tax && authorArchiveTail(route, lower(from)));
       const holder = taken.get(k) ?? archiveRouteOwner(state, from, collectionId);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
@@ -5024,7 +5025,7 @@ export function planOperations(
   const oldUrl = (from: string, path?: string) => {
     const reads = (url: string) => lower(oldUrlUnder(plan.mount, url) ?? '') === lower(from);
     if (inFolder && path && reads(written(path))) return { oldUrl: written(path) };
-    const under = lower(from).startsWith(`${lower(home)}/`);
+    const under = from.toLowerCase().startsWith(`${home.toLowerCase()}/`);
     const url = written(!plan.mount && under ? `${home}${from.slice(home.length)}` : `${plan.mount}${from}`);
     return inFolder && reads(url) ? { oldUrl: url } : {};
   };

@@ -8,6 +8,7 @@ import type { ProjectState } from '@shared/types';
 import { isImageBlock } from '@shared/richtext';
 import { RSS_HREF } from '@shared/rss-files';
 import { addressesLeft } from '@shared/published';
+import { addressKey } from '@shared/routes';
 import {
   MAX_MIGRATION_ITEMS,
   MAX_MIGRATION_MISSING,
@@ -63,7 +64,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   const { plan, reviewed } = input;
   if (plan.source.kind !== 'wordpress') return null;
   const collectionId = plan.collection.id;
-  const lower = (s: string) => s.toLowerCase();
+  // Addresses as the import plan and the engine compare them (#6120).
+  const lower = addressKey;
   const items: WordpressMigrationItem[] = [];
   const urls: WordpressMigrationUrl[] = [];
   const seen = new Set<string>();
