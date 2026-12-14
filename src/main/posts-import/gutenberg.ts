@@ -722,11 +722,10 @@ function spectraPostGridOf(b: Block): GutenbergLayout | null {
   if (a.orderBy !== undefined && a.orderBy !== 'date') return null;
   // Spectra skips posts only when its offset is on and isn't 0.
   if (a.enableOffset !== undefined && a.enableOffset !== false && !unset(a.postsOffset)) return null;
-  // The parts each card shows, in its layout's order: all of them unless it names its own.
-  const config = a.layoutConfig;
-  if (config !== undefined && !Array.isArray(config)) return null;
+  // The parts each card shows: all of them unless it names its own. WordPress reads a setting of the wrong type as unset.
+  const config = Array.isArray(a.layoutConfig) ? (a.layoutConfig as unknown[]) : null;
   const parts = new Set(
-    config === undefined
+    config === null
       ? ['post-image', 'post-taxonomy', 'post-title', 'post-meta', 'post-excerpt', 'post-button']
       : config.map((x) => (Array.isArray(x) && typeof x[0] === 'string' ? x[0].replace(/^uagb\//, '') : ''))
   );
@@ -734,11 +733,12 @@ function spectraPostGridOf(b: Block): GutenbergLayout | null {
   const excerpt = parts.has('post-excerpt') && a.displayPostExcerpt !== false;
   if (excerpt && a.displayPostContentRadio === 'full_post') return null;
   const taxonomy = a.taxonomyType === undefined ? 'category' : a.taxonomyType;
-  // Its terms show above the title or among its date and author.
-  const terms = a.displayPostTaxonomy === true && (parts.has('post-taxonomy') || parts.has('post-meta'));
-  // Spectra filters by any term it names, even 0, which lists none.
+  // Its terms show above the title or, by default, among its date and author.
+  const terms =
+    a.displayPostTaxonomy === true && parts.has(a.displayPostTaxonomyAboveTitle === 'aboveTitle' ? 'post-taxonomy' : 'post-meta');
+  // Spectra filters by any term it names, even 0, which lists none: one that isn't words is no setting to WordPress.
   let filter: Extract<GutenbergLayout, { type: 'posts' }>['filter'] = null;
-  if (a.categories !== undefined && a.categories !== null && a.categories !== '') {
+  if (typeof a.categories === 'string' && a.categories !== '') {
     const id = termId(a.categories);
     if (!id || (taxonomy !== 'category' && taxonomy !== 'post_tag')) return null;
     filter = { taxonomy, id };

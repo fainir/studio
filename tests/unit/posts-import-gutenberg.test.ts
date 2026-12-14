@@ -862,10 +862,10 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     });
     // Its cards show only the parts their layout names, each as its settings say, in the columns it chose.
     const plain =
-      '<!-- wp:uagb/post-grid {"columns":2,"displayPostDate":false,"layoutConfig":[["uagb/post-title"],["uagb/post-meta"]]} /-->';
+      '<!-- wp:uagb/post-grid {"columns":2,"displayPostTaxonomy":true,"layoutConfig":[["uagb/post-title"],["uagb/post-taxonomy"]]} /-->';
     expect(sections(commit(s, await read(wxr([STORIES(plain), ...POSTS], [], TERMS), s)).after, '/stories/')[1]).toMatchObject({
       variants: { layout: 'text' },
-      props: { showExcerpt: false, showDate: false, showAuthor: false, showReadMore: false }
+      props: { showExcerpt: false, showDate: false, showAuthor: false, showCategories: false, showReadMore: false }
     });
     const two = '<!-- wp:uagb/post-grid {"columns":2,"displayPostExcerpt":false} /-->';
     expect(sections(commit(s, await read(wxr([STORIES(two), ...POSTS], [], TERMS), s)).after, '/stories/')[1]).toMatchObject({
@@ -877,14 +877,23 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     const tag = '<wp:tag><wp:term_id>9</wp:term_id><wp:tag_slug>raku</wp:tag_slug><wp:tag_name><![CDATA[Raku]]></wp:tag_name></wp:tag>';
     const raku = commit(
       s,
-      await read(wxr([STORIES('<!-- wp:uagb/post-grid {"categories":9,"taxonomyType":"post_tag"} /-->'), ...tagged], [], TERMS + tag), s)
+      await read(wxr([STORIES('<!-- wp:uagb/post-grid {"categories":"9","taxonomyType":"post_tag"} /-->'), ...tagged], [], TERMS + tag), s)
     ).after;
     expect(sections(raku, '/stories/')[1].props).toMatchObject({ tag: 'Raku', category: '' });
     expect(listed(raku, '/stories/')).toEqual([['Kiln note 1']]);
-    const other = '<!-- wp:uagb/post-grid {"taxonomyType":"product_cat"} /-->';
-    expect(listed(commit(s, await read(wxr([STORIES(other), ...POSTS], [], TERMS), s)).after, '/stories/')).toEqual([
-      ['Kiln note 3', 'Kiln note 2', 'Kiln note 1']
-    ]);
+    // Settings of a type Spectra doesn't take, which WordPress reads as unset: every post, in its own card layout.
+    for (const list of [
+      '<!-- wp:uagb/post-grid {"taxonomyType":"product_cat"} /-->',
+      '<!-- wp:uagb/post-grid {"categories":0,"layoutConfig":null} /-->'
+    ])
+      expect(listed(commit(s, await read(wxr([STORIES(list), ...POSTS], [], TERMS), s)).after, '/stories/'), list).toEqual([
+        ['Kiln note 3', 'Kiln note 2', 'Kiln note 1']
+      ]);
+    // Its terms above the title, where its layout holds them.
+    const above = '<!-- wp:uagb/post-grid {"displayPostTaxonomy":true,"displayPostTaxonomyAboveTitle":"aboveTitle"} /-->';
+    expect(sections(commit(s, await read(wxr([STORIES(above), ...POSTS], [], TERMS), s)).after, '/stories/')[1].props.showCategories).toBe(
+      true
+    );
     // Spectra lists a sticky post by its date, so nothing is said of it.
     const stuck = [POSTS[0].replace('<wp:status>', '<wp:is_sticky>1</wp:is_sticky><wp:status>'), ...POSTS.slice(1)];
     expect(commit(s, await read(wxr([STORIES(grid), ...stuck], [], TERMS), s)).plan.pages[0].notes).toEqual([]);
