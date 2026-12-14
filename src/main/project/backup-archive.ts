@@ -48,8 +48,9 @@ export interface BackupFile {
   at: number;
   /**
    * How many files the site uses it was made without (#6349): library images' originals and smaller copies, documents,
-   * videos, recordings and fonts missing or damaged in the project as it was copied, as Project health counts them.
-   * Absent when it has them all. One lacking files never displaces the newest backup that has them (pruneBackups).
+   * videos, recordings and fonts missing or damaged in the project as it was copied, as Project health counts them,
+   * and the documents the project held that its folder was missing (#6376). Absent when it has them all. One lacking
+   * files never displaces the newest backup that has them (pruneBackups).
    */
   lacking?: number;
 }

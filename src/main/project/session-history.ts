@@ -12,6 +12,7 @@ import { HISTORY_LIMIT, type StorageInfo } from '@shared/api';
 import { assetSearchText, assetToken, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryFiles } from './asset-files';
 import { atomicWrite, readIfExists, safeJoin, sha } from './fsutil';
 import { ASSETS_DOC, DOC_DIR } from './documents';
+import { SAVED_DOCUMENTS_FILE } from './saved-documents';
 import { perf, timed } from '../perf';
 import { hashFileAt, statTrusted } from './stable-read';
 import type { VersionStore } from './versions';
@@ -188,6 +189,8 @@ export interface HistoryHost {
   collectAssets: () => Promise<void>;
   collectGarbage: () => Promise<void>;
   collectGarbageNow: () => Promise<void>;
+  /** Record the site's documents as saved (saved-documents.ts), before a sweep decides what History's store keeps. */
+  keepSavedDocuments: () => Promise<void>;
   readonly dir: string;
   diskContent: (path: string) => Promise<string | null>;
   readonly docs: Map<string, string>;
@@ -522,6 +525,8 @@ export async function sweep(session: HistoryHost): Promise<void> {
     if (session.unsettled || !(await session.stillOwner())) return;
     session.gcCountdown = 25;
     try {
+      // The documents as saved first (#6376): each sweep keeps the record current before History lets any step go.
+      await session.keepSavedDocuments().catch(() => undefined);
       await session.collectGarbageNow();
     } catch {
       /* best effort: a failed sweep is retried next time */
@@ -552,10 +557,18 @@ export function pinnedBlobs(session: HistoryHost): Set<string> {
   return pinned;
 }
 
-/** Blobs a journal, a run marker or a conflict list on disk names (written by this session or a crash). */
+/**
+ * Blobs a journal, a run marker, a conflict list or the record of the documents as saved (#6376) on disk names
+ * (written by this session or a crash).
+ */
 export async function blobsNamedOnDisk(
   session: HistoryHost,
-  files = [session.local('journal.json'), session.local('sessions', 'active-run.json'), session.local('conflicts.json')]
+  files = [
+    session.local('journal.json'),
+    session.local('sessions', 'active-run.json'),
+    session.local('conflicts.json'),
+    session.local(SAVED_DOCUMENTS_FILE)
+  ]
 ): Promise<Set<string>> {
   const named = new Set<string>();
   for (const f of files) {

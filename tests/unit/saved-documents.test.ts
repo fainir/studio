@@ -1,0 +1,367 @@
+/**
+ * Documents saved before that are missing when a project opens (#6376). A post whose file a sync left out, or that was
+ * moved away while the project was closed, is held as a conflict with the version last saved, said as the project
+ * opens, and settled in Project health: put back, or kept deleted. A document removed in SiteOrigin Studio, or with
+ * the siteorigin command-line tool, stays removed.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { entryDocPath } from '../../src/main/project/documents';
+import { ProjectSession } from '../../src/main/project/session';
+import {
+  absentFiles,
+  expectedDocuments,
+  isRecordedPath,
+  MISSING_AT_OPEN,
+  missingNote,
+  readSavedDocuments,
+  removedWithCli,
+  SAVED_DOCUMENTS_FILE,
+  type SavedDocuments
+} from '../../src/main/project/saved-documents';
+import type { HistoryEntry, HistoryFile } from '../../src/main/project/session-types';
+
+const dirs: string[] = [];
+const sessions: ProjectSession[] = [];
+afterEach(async () => {
+  for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+const temp = () => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), 'so-saved-docs-')));
+  dirs.push(d);
+  return d;
+};
+
+const h = (c: string) => c.repeat(64);
+const PAGE = 'siteorigin/pages/home.json';
+const POST = 'siteorigin/collections/posts/entries/en_post1.json';
+const DRAFT = 'siteorigin/collections/posts/entries/en_draft1.json';
+
+function entry(id: string, revision: number, docs: HistoryEntry['docs']): HistoryEntry {
+  return { id, label: id, source: 'user', time: '2026-12-14T00:00:00.000Z', revision, docs };
+}
+const history = (entries: HistoryEntry[], cursor = entries.length): HistoryFile => ({ schemaVersion: 1, entries, cursor });
+const record = (over: Partial<SavedDocuments> = {}): SavedDocuments => ({
+  revision: 10,
+  applied: [],
+  cli: null,
+  docs: { [PAGE]: h('a'), [POST]: h('b') },
+  ...over
+});
+
+describe('what the project last saved', () => {
+  it('keeps pages, components, collections and entries, and nothing else', () => {
+    expect(isRecordedPath(PAGE)).toBe(true);
+    expect(isRecordedPath('siteorigin/components/hero/component.json')).toBe(true);
+    expect(isRecordedPath('siteorigin/collections/posts/collection.json')).toBe(true);
+    expect(isRecordedPath(POST)).toBe(true);
+    expect(isRecordedPath('siteorigin/site.json')).toBe(false);
+    expect(isRecordedPath('src/lib/siteorigin/custom/Hero.svelte')).toBe(false);
+    expect(isRecordedPath('siteorigin/pages/../site.json')).toBe(false);
+  });
+
+  it('is the record where no step of History moved since it was written', () => {
+    const steps = [entry('h1', 4, { [POST]: { before: null, after: h('9') } })];
+    expect(expectedDocuments(record({ applied: ['h1'] }), history(steps))).toEqual(
+      new Map([
+        [PAGE, h('a')],
+        [POST, h('b')]
+      ])
+    );
+  });
+
+  it('takes a document as History has it once a step made, removed or carried on since', () => {
+    const steps = [
+      entry('h1', 4, { [POST]: { before: h('b'), after: h('c') } }),
+      entry('h2', 11, { [DRAFT]: { before: null, after: h('d') } }),
+      entry('h3', 12, { [PAGE]: { before: h('a'), after: null } })
+    ];
+    // h1 carried on since (joined by edits after the record was written): its revision moved past the record's.
+    steps[0].revision = 13;
+    expect(expectedDocuments(record({ applied: ['h1'] }), history(steps))).toEqual(
+      new Map([
+        [POST, h('c')],
+        [DRAFT, h('d')]
+      ])
+    );
+  });
+
+  it('takes an undo or redo since as History leaves it', () => {
+    const made = entry('h1', 4, { [DRAFT]: { before: null, after: h('d') } });
+    const edited = entry('h2', 5, { [POST]: { before: h('b'), after: h('e') } });
+    const then = record({ applied: ['h1', 'h2'], docs: { [PAGE]: h('a'), [POST]: h('e'), [DRAFT]: h('d') } });
+    // Both undone since: the draft made in SiteOrigin Studio is gone again, the post as it was before.
+    expect(expectedDocuments(then, history([made, edited], 0))).toEqual(
+      new Map([
+        [PAGE, h('a')],
+        [POST, h('b')]
+      ])
+    );
+    // Written with both undone, then both redone.
+    const undone = record({ applied: [], docs: { [PAGE]: h('a'), [POST]: h('b') } });
+    expect(expectedDocuments(undone, history([made, edited]))).toEqual(
+      new Map([
+        [PAGE, h('a')],
+        [POST, h('e')],
+        [DRAFT, h('d')]
+      ])
+    );
+    // A step made and undone since the record changes nothing it holds.
+    expect(expectedDocuments(undone, history([made], 0))).toEqual(
+      new Map([
+        [PAGE, h('a')],
+        [POST, h('b')]
+      ])
+    );
+  });
+
+  it('is what History has with no record', () => {
+    const steps = [
+      entry('h1', 1, { [POST]: { before: null, after: h('b') }, 'siteorigin/site.json': { before: h('0'), after: h('1') } }),
+      entry('h2', 2, { [DRAFT]: { before: null, after: h('d') } })
+    ];
+    expect(expectedDocuments(null, history(steps, 1))).toEqual(new Map([[POST, h('b')]]));
+    expect(expectedDocuments(null, history([]))).toEqual(new Map());
+  });
+
+  it('reads only a record this app wrote', () => {
+    expect(readSavedDocuments(JSON.stringify(record()))).toEqual(record());
+    for (const bad of [
+      null,
+      '',
+      '{',
+      '[]',
+      JSON.stringify({ ...record(), revision: -1 }),
+      JSON.stringify({ ...record(), applied: [1] }),
+      JSON.stringify({ ...record(), cli: 3 }),
+      JSON.stringify({ ...record(), docs: { [PAGE]: 'short' } }),
+      JSON.stringify({ ...record(), docs: { 'siteorigin/site.json': h('a') } })
+    ])
+      expect(readSavedDocuments(bad)).toBeNull();
+  });
+
+  it('takes as meant what the command-line tool removed since the record, and left removed', () => {
+    const journal = {
+      lastTransactionId: 't3',
+      entries: [
+        { id: 't1', files: [{ path: PAGE, afterSha256: null }] },
+        { id: 't2', files: [{ path: POST, afterSha256: null }] },
+        { id: 't3', files: [{ path: DRAFT, afterSha256: null }] }
+      ]
+    };
+    expect(removedWithCli(journal, 't1')).toEqual(new Set([POST, DRAFT]));
+    expect(removedWithCli(journal, 't3')).toEqual(new Set());
+    // A change the journal no longer has (or an undo's): every change it still has counts.
+    expect(removedWithCli(journal, 'gone')).toEqual(new Set([PAGE, POST, DRAFT]));
+    expect(
+      removedWithCli(
+        { ...journal, entries: [...journal.entries, { id: 't4', files: [{ path: POST, afterSha256: h('f') }] }], lastTransactionId: 't4' },
+        't1'
+      )
+    ).toEqual(new Set([DRAFT]));
+    expect(removedWithCli(null, 't1')).toEqual(new Set());
+  });
+
+  it('finds the files missing by listing each folder once', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'siteorigin/collections/posts/entries'), { recursive: true });
+    writeFileSync(join(dir, POST), '{}');
+    expect(await absentFiles(dir, [POST, DRAFT, PAGE, 'siteorigin/collections/gone/entries/en_x1.json'])).toEqual(
+      ['siteorigin/collections/gone/entries/en_x1.json', DRAFT, PAGE].sort()
+    );
+  });
+
+  it('names what it held for the author', () => {
+    const post = (title: string) => ({ path: POST, text: JSON.stringify({ title }) });
+    expect(missingNote([post('Last reservation')], 0)).toBe(
+      '“Last reservation” was missing from the project folder when it opened, though SiteOrigin Studio had saved it. It is kept as last saved until you choose in Project health: put it back, or keep it deleted if it was removed on purpose. Until then, automatic backups keep the last backup that has it.'
+    );
+    expect(
+      missingNote([post('A'), post('B'), { path: 'siteorigin/collections/posts/collection.json', text: '{"name":"Posts"}' }, post('D')], 1)
+    ).toBe(
+      '4 documents SiteOrigin Studio had saved were missing from the project folder when it opened: “A”, “B”, “Posts” and 1 more. They are kept as last saved until you choose in Project health: put them back, or keep them deleted if they were removed on purpose. Until then, automatic backups keep the last backup that has them. Another document SiteOrigin Studio had saved was missing too, and no copy of it was left in History. An older backup may still have it.'
+    );
+    expect(missingNote([], 2)).toBe(
+      '2 documents SiteOrigin Studio had saved were missing from the project folder when it opened, and no copy of them was left in History. An older backup may still have them.'
+    );
+  });
+});
+
+const PUBLISHED = 'en_published1';
+const OTHER = 'en_published2';
+const at = (id: string) => entryDocPath('posts', id);
+
+/** A closed project with two published posts, as SiteOrigin Studio leaves it. */
+async function project(): Promise<string> {
+  const dir = join(temp(), 'site');
+  const state = applyOperations(createStarterState('blank', 'Cafe', false), [
+    { type: 'collection.create', collectionId: 'posts' },
+    { type: 'entry.create', collectionId: 'posts', entryId: PUBLISHED, title: 'Opening hours', publishedAt: '2026-01-01', draft: false },
+    { type: 'entry.create', collectionId: 'posts', entryId: OTHER, title: 'Winter menu', publishedAt: '2026-01-02', draft: false }
+  ]).state;
+  await (await ProjectSession.create(dir, state)).close();
+  return dir;
+}
+
+async function open(dir: string): Promise<ProjectSession> {
+  const s = await ProjectSession.open(dir, 'this-window');
+  sessions.push(s);
+  return s;
+}
+async function close(s: ProjectSession) {
+  sessions.splice(sessions.indexOf(s), 1);
+  await s.close();
+}
+const entries = (s: ProjectSession) => Object.keys(s.state.collections.posts?.entries ?? {}).sort();
+const held = (s: ProjectSession) => s.conflicts.filter((c) => c.reason === MISSING_AT_OPEN).map((c) => c.path);
+
+describe('opening a project whose saved posts went missing', () => {
+  it('holds them as last saved, says so, and puts back or keeps deleted each as the author chooses', async () => {
+    const dir = await project();
+    let s = await open(dir);
+    // A draft written in the editor, saved, then the project closed.
+    const made = await s.apply(
+      {
+        operations: [
+          {
+            type: 'entry.create',
+            collectionId: 'posts',
+            entryId: 'en_draft1',
+            title: 'Reservations',
+            publishedAt: '2026-02-01',
+            draft: true
+          }
+        ]
+      },
+      { label: 'New post' }
+    );
+    expect(made.ok).toBe(true);
+    const updated = await s.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', excerpt: 'Last reservation T-119.' }] },
+      { label: 'Edit post' }
+    );
+    expect(updated.ok).toBe(true);
+    await close(s);
+    const draft = readFileSync(join(dir, at('en_draft1')), 'utf8');
+    expect(draft).toContain('Last reservation T-119.');
+    expect(existsSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE))).toBe(true);
+
+    // A partial sync leaves out the draft and a post never edited in this project.
+    rmSync(join(dir, at('en_draft1')));
+    rmSync(join(dir, at(PUBLISHED)));
+    s = await open(dir);
+    expect(held(s).sort()).toEqual([at('en_draft1'), at(PUBLISHED)].sort());
+    // Shown as last saved meanwhile, never as gone.
+    expect(entries(s)).toEqual(['en_draft1', PUBLISHED, OTHER].sort());
+    expect(s.missingHeld()).toBe(2);
+    expect(s.recoveryNotes.join(' ')).toContain(
+      '2 documents SiteOrigin Studio had saved were missing from the project folder when it opened: “Reservations” and “Opening hours”.'
+    );
+
+    // Put back: the file is the version saved. Kept deleted: the post goes, as a step of History.
+    expect(await s.resolveConflict(at('en_draft1'), 'restore')).toEqual({ ok: true });
+    expect(readFileSync(join(dir, at('en_draft1')), 'utf8')).toBe(draft);
+    expect(await s.resolveConflict(at(PUBLISHED), 'keep')).toEqual({ ok: true });
+    expect(entries(s)).toEqual(['en_draft1', OTHER].sort());
+    expect(s.missingHeld()).toBe(0);
+    await close(s);
+
+    // Settled both ways, nothing is held again.
+    s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    expect(s.recoveryNotes).toEqual([]);
+    expect(entries(s)).toEqual(['en_draft1', OTHER].sort());
+  });
+
+  it('holds a whole collection that went, its settings and every entry', async () => {
+    const dir = await project();
+    await close(await open(dir));
+    rmSync(join(dir, 'siteorigin/collections'), { recursive: true });
+    const s = await open(dir);
+    expect(held(s).sort()).toEqual(['siteorigin/collections/posts/collection.json', at(PUBLISHED), at(OTHER)].sort());
+    expect(entries(s)).toEqual([PUBLISHED, OTHER].sort());
+  });
+
+  it('leaves a post removed in SiteOrigin Studio removed, however long ago the record was written', async () => {
+    const dir = await project();
+    let s = await open(dir);
+    await close(s);
+    // The record as the last sweep left it: what follows is told only by History, as after a crash.
+    const before = readFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), 'utf8');
+    s = await open(dir);
+    expect(
+      (await s.apply({ operations: [{ type: 'entry.remove', collectionId: 'posts', entryId: PUBLISHED }] }, { label: 'Delete post' })).ok
+    ).toBe(true);
+    const made = await s.apply(
+      {
+        operations: [
+          { type: 'entry.create', collectionId: 'posts', entryId: 'en_made1', title: 'Made since', publishedAt: '2026-03-01', draft: true }
+        ]
+      },
+      { label: 'New post' }
+    );
+    expect(made.ok).toBe(true);
+    // Made, then undone: gone again in SiteOrigin Studio.
+    const undoneToo = await s.apply(
+      {
+        operations: [
+          { type: 'entry.create', collectionId: 'posts', entryId: 'en_undone1', title: 'Undone', publishedAt: '2026-03-02', draft: true }
+        ]
+      },
+      { label: 'New post' }
+    );
+    expect(undoneToo.ok).toBe(true);
+    expect((await s.undo()).ok).toBe(true);
+    await close(s);
+    writeFileSync(join(dir, '.siteorigin', SAVED_DOCUMENTS_FILE), before);
+    // And the post made since goes missing outside.
+    rmSync(join(dir, at('en_made1')));
+    s = await open(dir);
+    expect(held(s)).toEqual([at('en_made1')]);
+    expect(entries(s)).toEqual(['en_made1', OTHER].sort());
+  });
+
+  it('leaves a post removed with the command-line tool removed', async () => {
+    const dir = await project();
+    await close(await open(dir));
+    const bytes = readFileSync(join(dir, at(PUBLISHED)));
+    rmSync(join(dir, at(PUBLISHED)));
+    rmSync(join(dir, at(OTHER)));
+    const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+    mkdirSync(join(dir, '.siteorigin/cli-journal'), { recursive: true });
+    writeFileSync(
+      join(dir, '.siteorigin/cli-journal/history.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        lastTransactionId: 'tx1',
+        entries: [
+          {
+            id: 'tx1',
+            command: 'entry remove',
+            operations: [],
+            at: new Date().toISOString(),
+            files: [{ path: at(PUBLISHED), before: bytes.toString('base64'), beforeSha256: sha(bytes), afterSha256: null }]
+          }
+        ]
+      })
+    );
+    const s = await open(dir);
+    // Only the one the tool didn't remove is held.
+    expect(held(s)).toEqual([at(OTHER)]);
+    expect(entries(s)).toEqual([OTHER]);
+  });
+
+  it('holds nothing in a project opened for the first time since it was kept', async () => {
+    const dir = await project();
+    rmSync(join(dir, at(PUBLISHED)));
+    const s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    expect(entries(s)).toEqual([OTHER]);
+  });
+});

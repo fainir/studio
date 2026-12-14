@@ -95,6 +95,7 @@ afterEach(() => {
 function setUp(
   over: {
     waitReason?: () => string | null;
+    missing?: () => number;
     readOnly?: boolean;
     capture?: () => Promise<void>;
     folderFacts?: () => Promise<{ provider: string | null; sameDisk: boolean | null }>;
@@ -117,6 +118,7 @@ function setUp(
       store: new BackupStore(() => storeFile),
       isOpen: (s) => open && s === session,
       waitReason: over.waitReason ?? (() => null),
+      missing: over.missing,
       capture: over.capture ?? (async () => undefined),
       broadcast: () => void broadcasts++,
       copies: over.copies ?? (async () => []),
@@ -705,6 +707,30 @@ describe('automatic backups', () => {
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     expect(readdirSync(t.folder)).toEqual([archive.writes[4]!.name]);
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastComplete: null, count: 1 });
+  });
+
+  it('count the documents the project holds that its folder is missing among what a backup lacks (#6376)', async () => {
+    let missing = 0;
+    const t = setUp({ missing: () => missing });
+    archive.realPrune = true;
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    await t.backups.setSchedule('o1', 24, 1);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    const complete = archive.writes[0]!.name;
+    // Two posts went missing while the project was closed, and are held as last saved: every backup after lacks them.
+    missing = 2;
+    for (let i = 0; i < 2; i++) {
+      const r = await t.backups.backUpNow('o1');
+      expect(r).toEqual({ ok: true, warning: expect.stringContaining('made without 2 files the site uses') });
+      expect(r.ok && r.warning).toContain(`The last backup that has every file, ${complete}, is kept as well`);
+    }
+    expect(readdirSync(t.folder).sort()).toEqual([complete, archive.writes[2]!.name].sort());
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 2, lastComplete: complete, count: 2 });
+    // Put back or kept deleted in Project health: the next backup has every document, and the one kept for them goes.
+    missing = 0;
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    expect(readdirSync(t.folder)).toEqual([archive.writes[3]!.name]);
   });
 
   it('never put back what a look begun before a backup found', async () => {
