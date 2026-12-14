@@ -441,18 +441,20 @@ describe('the personal library on disk', () => {
       }) as typeof fsp.rm);
     const refused = failing(false);
     await expect(store.removeSaved(root, card.id, card.digest)).rejects.toThrow('EIO');
-    // A disk that can't say whether the card is there hasn't removed it.
+    refused.mockRestore();
     const lstatFile = fsp.lstat.bind(fsp);
-    /** The disk can't say what is at `path`. */
-    const unreadable = (path: string) =>
-      vi.spyOn(fsp, 'lstat').mockImplementation((async (at: Parameters<typeof fsp.lstat>[0]) => {
-        if (String(at) === path) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
-        return lstatFile(at);
+    /** The disk can't say what is at `path`, once `when` holds. */
+    const unreadable = (path: string, when = () => true) =>
+      vi.spyOn(fsp, 'lstat').mockImplementation((async (at: Parameters<typeof fsp.lstat>[0], o?: Parameters<typeof fsp.lstat>[1]) => {
+        if (String(at) === path && when()) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+        return lstatFile(at, o);
       }) as typeof fsp.lstat);
-    const hidden = unreadable(file);
+    // Nor is a card the disk stops showing as it is removed taken for one that has gone.
+    const closing = failing(false);
+    const hidden = unreadable(file, () => closing.mock.calls.length > 0);
     await expect(store.removeSaved(root, card.id, card.digest)).rejects.toThrow('EACCES');
     hidden.mockRestore();
-    refused.mockRestore();
+    closing.mockRestore();
     expect((await store.listSaved(root)).map((c) => c.id)).toEqual([card.id]);
     const unflushed = failing(true);
     expect(await store.removeSaved(root, card.id, card.digest)).toBe('removed');
