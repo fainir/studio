@@ -2858,6 +2858,22 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // The fields the layout leaves off the page while they are empty, and where each is written instead.
   const liveMissing = surface === 'live' ? liveHiddenFields(collection, entry) : [];
   const detailsMissing = liveMissing.filter((f) => f === 'excerpt' || f === 'featuredImage');
+  /**
+   * Show Details on the live note: the dock shown on the Inspector, the group holding the first missing field opened, and
+   * that field in view and focused (the excerpt's text box, else the featured image's button).
+   */
+  const showMissingDetails = () =>
+    showInInspector((meta) => {
+      // The control to focus, else (a field locked or read-only) its place, so its group still opens and is brought into view.
+      for (const f of detailsMissing) {
+        const field = `[data-entry-field="${f}"]`;
+        const control = meta.querySelector<HTMLElement>(
+          f === 'excerpt' ? `${field} textarea:enabled, ${field} input:enabled` : `${field} button:enabled`
+        );
+        if (control) return control;
+      }
+      return detailsMissing.map((f) => meta.querySelector<HTMLElement>(`[data-entry-field="${f}"]`)).find((el) => !!el) ?? null;
+    }, revealHeld);
   const liveNote =
     liveMissing.length > 0 ? (
       <div className="post-live-note scope-note" role="note" data-testid="post-live-note">
@@ -2870,7 +2886,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         </p>
         <div className="post-problem-actions">
           {detailsMissing.length > 0 && (
-            <button type="button" className="btn btn-sm" onClick={revealDetails}>
+            <button type="button" className="btn btn-sm" onClick={showMissingDetails}>
               Show Details
             </button>
           )}
