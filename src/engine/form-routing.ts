@@ -790,13 +790,17 @@ export function formRoutingPrompt(
       rows.push({ label: 'Sends to', before: added ? fresh : to(sends.was), after: to(sends.is) });
     }
     // A change the rows above already show as it ends up: the service, or the settings it reads, of the form the
-    // placement is. Any other (a setting the new service does not read, one a design passes on) has its own row.
+    // placement is. Any other (a setting the new service does not read, one a design passes on) has its own row. Where
+    // the rows above read the same before and after (a value written as the words for none, say), they show no change,
+    // so each change has its own row after all.
     const only = sends?.is?.length === 1 ? sends.is[0] : undefined;
     const direct = only ? (only.settings?.flatMap((x) => x.prop ?? []) ?? (only.prop ? [only.prop] : [])) : [];
+    const own = (c: FormRoutingChange) => c.prop === 'provider' || direct.includes(c.prop ?? '');
+    const shown = !!sends && (added || service(sends.was) !== service(sends.is) || to(sends.was) !== to(sends.is));
     for (const c of cs) {
-      if (c.kind === 'design' || (direct.length && (c.prop === 'provider' || direct.includes(c.prop ?? '')))) continue;
+      if (c.kind === 'design' || (shown && direct.length && own(c))) continue;
       const row = {
-        label: direct.length ? `${c.label}, a setting this service doesn’t use` : (c.label ?? c.prop ?? ''),
+        label: direct.length && !own(c) ? `${c.label}, a setting this service doesn’t use` : (c.label ?? c.prop ?? ''),
         before: added ? fresh : Object.hasOwn(c, 'was') ? display(c.was) : 'Not set',
         after: display(c.value)
       };

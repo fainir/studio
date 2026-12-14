@@ -605,7 +605,7 @@ function onHosts(address: string, hosts: readonly string[]): string | undefined 
   } catch {
     return undefined;
   }
-  if (url.protocol !== 'https:' || url.username || url.password) return undefined;
+  if (url.protocol !== 'https:' || url.username || url.password || url.hostname.split('.').some((label) => !label)) return undefined;
   const on = hosts.some((h) => (h.startsWith('*.') ? url.hostname.endsWith(h.slice(1)) : url.hostname === h));
   return on ? url.href : undefined;
 }
@@ -708,7 +708,8 @@ export function formConnected(
   if (typeof provider !== 'string' || !Object.hasOwn(FORM_SERVICES, provider)) return false;
   const prop = FORM_SERVICES[provider].prop;
   const value = exported(def, props, prop);
-  return !isBinding(value) && serviceConnected({ provider, [prop]: value }, reachOf(def, site));
+  // The built-in handler connects by where the site runs, never by its form's name.
+  return (provider === 'builtin' || !isBinding(value)) && serviceConnected({ provider, [prop]: value }, reachOf(def, site));
 }
 
 /**

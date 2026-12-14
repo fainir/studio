@@ -12,6 +12,10 @@ import type { ComponentDefinition, EnumProp, InstanceNode, OwnerRef, ProjectStat
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import {
+  BUILTIN_IMPORT,
+  BUILTIN_SERVICE_SOURCE,
+  BUILTIN_SITE_KEY_SOURCE,
+  BUILTIN_SPEC_SOURCE,
   FORM_DESTINATIONS,
   FORM_PROVIDERS,
   NEWSLETTER_PROVIDERS,
@@ -215,6 +219,7 @@ describe('the newsletter provider contract', () => {
 describe('which forms offer a newsletter provider', () => {
   it('lists the providers in the Signup form’s menu, and never in the contact form’s', () => {
     expect(formProviders('contact.form', FIXTURES)).toEqual(FORM_PROVIDERS);
+    expect(formProviders('hero.banner', FIXTURES)).toEqual(FORM_PROVIDERS);
     expect(formProviders('block.signup', FIXTURES)).toEqual([...FORM_PROVIDERS, ['postal', 'Postal'], ['kiosk', 'Kiosk']]);
   });
 
@@ -245,6 +250,8 @@ describe('which forms offer a newsletter provider', () => {
     expect(submission(props, contact)).toBeUndefined();
     // Its settings are sorted as for a service the form doesn't know: every one shows.
     expect(formServiceSetup(contact, props, STATIC, FIXTURES)).toBeUndefined();
+    // A contact form is one by its own ID, whatever its provenance says.
+    expect(newsletterProvidersOf({ ...contact, provenance: { componentId: 'block.signup' } }, FIXTURES)).toEqual([]);
     // A copy of the contact form made unique is still a contact form.
     const copy = { ...contact, id: 'project.contact', componentId: 'project.contact', provenance: { componentId: 'contact.form' } };
     expect(newsletterProvidersOf(copy, FIXTURES)).toEqual([]);
@@ -255,6 +262,15 @@ describe('which forms offer a newsletter provider', () => {
     expect(formConnected(CONTACT, { provider: 'web3forms', accessKey: { $prop: 'key' } }, STATIC)).toBe(false);
     expect(formConnected(CONTACT, { provider: 'web3forms', accessKey: 'abc123' }, STATIC)).toBe(true);
     expect(formConnected(CONTACT, { provider: 'netlify', formName: { $prop: 'name' } }, STATIC)).toBe(false);
+    // The built-in handler connects by where the site runs, so its form's name bound from outside changes nothing.
+    const menu = CONTACT.properties.provider as EnumProp;
+    const builtin: ComponentDefinition = {
+      ...CONTACT,
+      source: [BUILTIN_IMPORT, BUILTIN_SERVICE_SOURCE, BUILTIN_SITE_KEY_SOURCE, BUILTIN_SPEC_SOURCE].join('\n'),
+      properties: { ...CONTACT.properties, provider: { ...menu, options: [...menu.options, { value: 'builtin', label: 'Built-in' }] } }
+    };
+    expect(formConnected(builtin, { provider: 'builtin', formName: { $prop: 'name' } }, { deployTarget: 'node' })).toBe(true);
+    expect(formConnected(builtin, { provider: 'builtin', formName: { $prop: 'name' } }, STATIC)).toBe(false);
   });
 
   it('says a Signup form whose menu or settings don’t take the provider can’t send with it', () => {
@@ -298,8 +314,9 @@ describe('a Signup form posting to its newsletter provider', () => {
 
   it('reads the visitor’s address from the form’s first Email field, whatever it is called', () => {
     const fields = [
-      { id: 'item-0', label: 'Your address', name: 'contact', type: 'email' },
-      { id: 'item-1', label: 'Work address', name: 'email', type: 'email' }
+      { id: 'item-0', label: 'Name', name: 'name', type: 'text' },
+      { id: 'item-1', label: 'Your address', name: 'contact', type: 'email' },
+      { id: 'item-2', label: 'Work address', name: 'email', type: 'email' }
     ];
     expect(submission({ provider: 'postal', postalUsername: 'acme', fields })).toMatchObject({
       fields: { email: { key: 'contact', as: 'EMAIL' } }
@@ -328,6 +345,7 @@ describe('a Signup form posting to its newsletter provider', () => {
     for (const address of [
       'http://loose.example/form',
       'https://me:secret@loose.example/form',
+      'https://me@loose.example/form',
       'https://www.loose.example/form',
       'https://loose.example.evil.example/form',
       '/api/subscribe'
@@ -353,6 +371,11 @@ describe('a Signup form posting to its newsletter provider', () => {
     expect(problem({ provider: 'postal', postalUsername: 'acme', fields: { $prop: 'fields' } })).toBeUndefined();
     // A bound setting doesn't hide another that can't work.
     expect(problem({ provider: 'postal', postalUsername: { $prop: 'list' }, postalTag: 'two words' })).toBe('A tag is one word.');
+  });
+
+  it('leads to the setting that can’t work', () => {
+    const setup = formServiceSetup(signup, { provider: 'postal', postalUsername: 'acme', postalTag: 'two words' }, STATIC, FIXTURES);
+    expect([setup?.prop, setup?.problem]).toEqual(['postalTag', 'A tag is one word.']);
   });
 
   it('shows only the chosen provider’s settings, with its setup words, and none of Turnstile’s', () => {
@@ -400,7 +423,13 @@ describe('a Signup form handing over to its newsletter provider’s own form', (
   });
 
   it('refuses an address on any host but the provider’s, a lookalike included', () => {
-    for (const kioskPage of ['https://kiosk.example.evil.example/join', 'https://evilkiosk.example/join']) {
+    // *.kiosk.example is its subdomains: not Kiosk's own site, a name with an empty part, or anywhere like it.
+    for (const kioskPage of [
+      'https://kiosk.example.evil.example/join',
+      'https://evilkiosk.example/join',
+      'https://kiosk.example/join',
+      'https://.kiosk.example/join'
+    ]) {
       expect(problem({ provider: 'kiosk', kioskPage })).toBe(NEWSLETTER_WORDS.unresolved('Kiosk'));
       expect(submission({ provider: 'kiosk', kioskPage })).toBeUndefined();
       expect(formServiceSetup(signup, { provider: 'kiosk', kioskPage }, STATIC, FIXTURES)?.prop).toBe('kioskPage');
@@ -481,6 +510,14 @@ describe('where a Signup form sends its sign-ups', () => {
     ]);
     // The provider's own settings are in the rows above; the endpoint it no longer reads has its own.
     expect(forms[0].rows.slice(2).map((r) => r.label)).toEqual(['Form endpoint URL, a setting this service doesn’t use']);
+    // A change the rows above can't show, as they read the same either way, has a row of its own.
+    const tagged = structuredClone(after);
+    (tagged.pages[home.id].nodes[nodeId] as InstanceNode).props.postalTag = '';
+    const retagged = structuredClone(tagged);
+    (retagged.pages[home.id].nodes[nodeId] as InstanceNode).props.postalTag = 'Not set';
+    const [same] = formRoutingPrompt(formRoutingChanges(tagged, retagged, FIXTURES)).forms;
+    expect(same.rows[1].before).toBe(same.rows[1].after);
+    expect(same.rows.slice(2)).toEqual([{ label: 'Postal tag', before: 'Not set', after: 'Not set, read from a different place' }]);
   });
 
   it('never takes a setting from a collection’s entry', () => {
