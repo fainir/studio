@@ -273,7 +273,7 @@ export function SeoSitemap({
                       <th scope="row">
                         <span className="seo-sm-name">
                           <KindIcon kind={r.kind} />
-                          <span dir="auto" className="ellipsis">
+                          <span dir="auto" className="seo-sm-label">
                             {r.label}
                           </span>
                           {pageNo !== null && <span className="badge">Page {pageNo}</span>}

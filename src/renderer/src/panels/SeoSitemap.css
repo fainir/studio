@@ -67,7 +67,7 @@
   }
   .seo-sm-name {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 6px;
     min-width: 0;
   }
@@ -75,13 +75,18 @@
     width: 14px;
     height: 14px;
     flex: none;
+    align-self: center;
     color: var(--text-3);
+  }
+  /* A name and an address wrap rather than clip: two pages whose names and paths share a long start must stay
+     apart before a row's switch for search engines (#5701). */
+  .seo-sm-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .seo-sm-path code {
     display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     font-size: 12px;
   }
   .seo-sm-date {
