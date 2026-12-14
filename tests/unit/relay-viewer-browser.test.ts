@@ -767,6 +767,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
         await s.tab.waitForSelector('[data-phase="name"]');
         await expect.poll(said).toContain('Your request to join was canceled.');
         expect(await said()).not.toContain('Waiting');
+        expect(await s.tab.evaluate(() => document.activeElement?.id)).toBe('name');
         // Nothing comes back to say the guest is still waiting.
         await wait(300);
         expect(await said()).not.toContain('Waiting');
@@ -776,7 +777,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     }
   });
 
-  it('says the session ended in place of what it last said in the room, a note sent included (#5822)', async () => {
+  it('drops what it last said in the room when the session ends, a note sent included (#5822)', async () => {
     const s = await scene({ projectName: 'Signal Hill Design Office' });
     const said = () => s.tab.textContent('#announce');
     try {
@@ -786,8 +787,9 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       s.host.send('host-to-relay', { type: 'room:end' });
       await s.tab.waitForSelector('[data-phase="ended"]');
       await expect.poll(() => s.tab.textContent('#screen-title')).toBe('The host ended the session');
-      await expect.poll(said).toContain('The host ended the session.');
-      expect(await said()).not.toContain('Live');
+      // The end screen's heading takes focus and says it; nothing left over says the guest is still watching.
+      expect(await s.tab.evaluate(() => document.activeElement?.id)).toBe('screen-title');
+      expect(await said()).toBe('');
     } finally {
       await s.done();
     }
@@ -813,8 +815,8 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await expect.poll(tSaid).toContain('Note sent to the host.');
       t.host.send('host-to-relay', { type: 'room:end' });
       await t.tab.waitForSelector('[data-phase="ended"]');
-      await expect.poll(tSaid).toContain('The host ended the session.');
-      expect(await tSaid()).not.toContain('Note sent');
+      await expect.poll(() => t.tab.textContent('#screen-title')).toBe('The host ended the session');
+      expect(await tSaid()).toBe('');
     } finally {
       await t.done();
     }

@@ -1476,7 +1476,9 @@ function setPhase(next) {
     warned = new Set();
     veilShown = '';
   }
-  if (changed) stateSaid = '';
+  // What the region said belonged to the view just left (waiting, watching, a note sent): it goes. Waiting and the
+  // room say what is true now; any other screen is told by its heading, which takes focus, so it is not said twice.
+  if (changed) quiet();
   render();
   // One ending replacing another (its reason arriving) keeps focus where it is, on the screen's heading.
   if (changed && started && !(isFinal(previous) && isFinal(next))) focusView();
@@ -1509,17 +1511,31 @@ function focusView() {
 /** Say a change through the page's one status region, which is always in the page, so it is heard. */
 /** @type {string[]} */
 let toSay = [];
+let sayQueued = false;
 function announce(/** @type {string} */ text) {
   if (!text) return;
   // Everything said in one turn of the page is said together, so a warning and a change of state never overwrite
   // each other; the region is cleared first, so the same words said twice (a second copy) are heard twice.
-  if (!toSay.length)
+  if (!sayQueued) {
+    sayQueued = true;
     queueMicrotask(() => {
+      sayQueued = false;
       ui.announcer.textContent = '';
       ui.announcer.textContent = toSay.join(' ');
       toSay = [];
     });
+  }
   if (!toSay.includes(text)) toSay.push(text);
+}
+
+/**
+ * Empty the status region, and drop what this turn was about to say: none of it is true of the view that replaced
+ * the last one (#5822). The region stays in the page, so what the new view says next is still heard.
+ */
+function quiet() {
+  toSay = [];
+  stateSaid = '';
+  if (!sayQueued) ui.announcer.textContent = '';
 }
 
 /** What the room or the waiting screen last said of itself, so each change of state is said once, and only once. */
@@ -2476,6 +2492,7 @@ ui.cancel.addEventListener('click', (event) => {
   endAccess();
   forgetPlace();
   setPhase('name');
+  announce('Your request to join was canceled. You can ask to join again.');
 });
 
 ui.point.addEventListener('click', () => {
