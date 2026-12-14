@@ -89,6 +89,12 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   const mediaByKey = new Map(plan.media.map((m) => [m.key, m]));
   const refused = [...input.refused];
 
+  /** An item's title as it came, clipped as a reason is: what names it once the project no longer has it (#6100). */
+  const titled = (p: PlannedPost | PlannedPage): { title?: string } => {
+    const title = (p.title ?? '').trim();
+    return title ? { title: title.length > MAX_MIGRATION_TITLE ? `${title.slice(0, MAX_MIGRATION_TITLE - 1)}…` : title } : {};
+  };
+
   /** An item's own old address: where it is now, sent on to it, kept by the project already, or lost. */
   const itemUrl = (
     kind: 'post' | 'page',
@@ -99,9 +105,7 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   ) => {
     const from = p.oldPath ?? p.migration?.queryAddress;
     if (!from) return;
-    // Its title as it came, clipped as a reason is: what names it once the project no longer has it (#6100).
-    const title = (p.title ?? '').trim();
-    const named = title ? { title: title.length > MAX_MIGRATION_TITLE ? `${title.slice(0, MAX_MIGRATION_TITLE - 1)}…` : title } : {};
+    const named = titled(p);
     const keep = (row: WordpressMigrationUrl) => url({ ...row, ...named });
     const lost = (reason?: string) => keep({ kind, from, status: 'unmapped', target, ...(reason ? { reason } : {}) });
     if (!p.oldPath) return lost(QUERY_REASON);
@@ -139,7 +143,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
         status: 'redirect',
         target,
         to: p.route,
-        ...(postPending(at) ? { pending: true } : {})
+        ...(postPending(at) ? { pending: true } : {}),
+        ...titled(p)
       });
     const media = new Set<string>([
       ...(p.featured ? [p.featured] : []),
