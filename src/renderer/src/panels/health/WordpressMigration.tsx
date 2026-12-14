@@ -259,12 +259,12 @@ function detail(r: ParityRow): ReactNode {
     case 'pending':
       return <>Its redirect leads to {there}, which has nothing to show until a post there is published.</>;
     case 'feed-url':
-      return <>Its redirect leads to {there}, the RSS feed, which the website makes only once it has a Public URL.</>;
+      return <>Its redirect leads to {there}, the RSS feed, which the website makes only once it has a full Public URL, domain included.</>;
     case 'feed-entries':
       return (
         <>
-          Its redirect leads to {there}, the RSS feed, which has nothing to list yet. Publish a post in a collection that is in the feed and
-          has no password.
+          Its redirect leads to {there}, the RSS feed, which has nothing to list yet. Publish a post that has its own page, in a collection
+          that is in the feed and has no password.
         </>
       );
     case 'case':

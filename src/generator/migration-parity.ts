@@ -82,9 +82,12 @@ export function migrationParity(state: ProjectState): MigrationParity | null {
   }
   const trace = createRedirectTracer(holdingMode(state.site) ? { ...state, site: { ...state.site, visibility: undefined } } : state);
   const mount = siteMount(state.site);
+  // What the feed waits for reads every entry, so it is worked out once, and only when a redirect waits for it.
+  let gap: ReturnType<typeof siteFeedGap> | undefined;
+  const feedGap = () => (gap ??= siteFeedGap(state));
   const counts: Record<ParityOutcome, number> = { unmapped: 0, redirected: 0, matched: 0 };
   const rows = [...urls.values()].map((url): ParityRow => {
-    const row = { from: url.from, kind: url.kind, url, ...fate(state, trace, mount, url.from) };
+    const row = { from: url.from, kind: url.kind, url, ...fate(state, trace, mount, url.from, feedGap) };
     counts[row.outcome]++;
     return row;
   });
@@ -93,7 +96,13 @@ export function migrationParity(state: ProjectState): MigrationParity | null {
 
 type Fate = Omit<ParityRow, 'from' | 'kind' | 'url'>;
 
-function fate(state: ProjectState, trace: ReturnType<typeof createRedirectTracer>, mount: string, from: string): Fate {
+function fate(
+  state: ProjectState,
+  trace: ReturnType<typeof createRedirectTracer>,
+  mount: string,
+  from: string,
+  feedGap: () => ReturnType<typeof siteFeedGap>
+): Fate {
   const lost = (reason: UnmappedReason, at: { to?: string; title?: string } = {}): Fate => ({ outcome: 'unmapped', reason, ...at });
   const cut = from.search(/[?#]/);
   const path = cut < 0 ? from : from.slice(0, cut);
@@ -122,7 +131,7 @@ function fate(state: ProjectState, trace: ReturnType<typeof createRedirectTracer
   if (end.kind === 'pending') {
     // The feed waits for its own two things, not for a post: say which is missing.
     if (splitRedirectTarget(end.to).path !== RSS_HREF) return lost('pending', place);
-    return lost(siteFeedGap(state) === 'public-url' ? 'feed-url' : 'feed-entries', place);
+    return lost(feedGap() === 'public-url' ? 'feed-url' : 'feed-entries', place);
   }
   if ((end.kind === 'page' || end.kind === 'entry') && end.draft)
     return lost(end.kind === 'entry' && isScheduledEntry(end.entry.entry) ? 'scheduled' : 'draft', named);

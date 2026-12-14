@@ -223,6 +223,17 @@ describe('migrationParity', () => {
       { type: 'entry.create', collectionId: 'notes', entryId: 'en_note', title: 'Note', draft: false }
     );
     expect(fares(unlisted, '/feed/')).toEqual({ outcome: 'unmapped', reason: 'feed-entries', to: '/rss.xml' });
+    // A folder alone is no address the feed can name its posts by.
+    expect(fares(run(posted, { type: 'site.update', baseUrl: '/handbook' }), '/handbook/feed/')).toMatchObject({ reason: 'feed-url' });
+    // An archive that only a draft is filed under still waits for a post, not for the feed's address.
+    const filed = run(
+      feed,
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Internal' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_secret', title: 'Secret', draft: true },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', terms: { categories: ['internal'] } },
+      { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' }
+    );
+    expect(fares(filed, '/category/internal/')).toMatchObject({ reason: 'pending' });
     // Neither a chain on the way nor the query a redirect names hides that it leads to the feed.
     const asked = run(
       site(),

@@ -21,14 +21,14 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { HealthModal } from ${renderer('panels/StatusBar')};`,
+  `import { SiteSettingsView } from ${renderer('panels/SiteSettings')};`,
   `import { RedirectsFields } from ${renderer('panels/RedirectsManager')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { remoteOpening } from ${JSON.stringify(resolve('src/shared/remote-snapshot'))};`,
   'const snapshot = (revision) => ({ state: window.__project, revision, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], history: { entries: [] }, ...window.__snap });',
-  'const App = () => { const modal = useStore((s) => s.modal); const state = useStore((s) => s.snapshot.state); return [h(RedirectsFields, { key: "r", state, problems: [] }), modal?.kind === "health" && h(HealthModal, { key: "h" })]; };',
+  'const App = () => { const modal = useStore((s) => s.modal); const state = useStore((s) => s.snapshot.state); const settings = useStore((s) => s.workspace === "site"); return [settings && h(SiteSettingsView, { key: "s", shown: true }), h(RedirectsFields, { key: "r", state, problems: [] }), modal?.kind === "health" && h(HealthModal, { key: "h" })]; };',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: null, pageId: window.__project.site.homePageId, viewport: 1280, keptSampleContent: [], snapshot: snapshot(1) }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));",
-  'window.__where = () => { const s = useStore.getState(); return [s.modal, s.leftTab, s.siteSettingsGroup]; };',
   'window.__health = () => flushSync(() => useStore.setState({ modal: { kind: "health" } }));',
   'window.__guest = () => { window.__snap = { workspaceKey: remoteOpening("j1") }; flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: "admitted", joinId: "j1", role: "collaborator" }, snapshot: snapshot(2) })); };',
   'window.__edit = (project, revision) => { window.__project = project; flushSync(() => useStore.setState({ snapshot: snapshot(revision) })); };'
@@ -193,7 +193,7 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     await open(posted);
     await link().click();
     const row = card().locator('.health-row');
-    expect(await row.textContent()).toContain('the RSS feed, which the website makes only once it has a Public URL.');
+    expect(await row.textContent()).toContain('the RSS feed, which the website makes only once it has a full Public URL, domain included.');
     expect(await row.textContent()).not.toContain('published');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-feed-url.png` });
 
@@ -204,13 +204,16 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_levain', draft: true }
     );
     await page.evaluate(`window.__edit(${json(drafted)}, 2)`);
-    expect(await row.textContent()).toContain('Publish a post in a collection that is in the feed and has no password.');
+    expect(await row.textContent()).toContain(
+      'Publish a post that has its own page, in a collection that is in the feed and has no password.'
+    );
     expect(await row.getByRole('button').count()).toBe(0);
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-feed-entries.png` });
 
     await page.evaluate(`window.__edit(${json(posted)}, 3)`);
     await row.getByRole('button', { name: 'Set Public URL' }).click();
-    await expect.poll(() => page.evaluate('window.__where()')).toEqual([null, 'site', 'details']);
+    await expect.poll(() => page.locator('#site-public-url:focus').count()).toBe(1);
+    expect(await card().count()).toBe(0);
   });
 
   it('is dismissed in one change, with its Undo in the footer, and its link in Redirects goes with it', async () => {
