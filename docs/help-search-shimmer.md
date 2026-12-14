@@ -1,20 +1,20 @@
 # Shimmer for offline Help search
 
-Semantic Help search (#5765) scores queries with [Shimmer](https://huggingface.co/minishlab/shimmer), a small sparse retrieval model from the Minish Lab. Shimmer expands each document onto related tokens when it is indexed, so a query needs no model at all: its own tokens, weighted, against postings compiled at build time. This page covers the adapter from #5773: the pinned assets, the two halves of the code, the reference data that checks them, and how to refresh it all. Packaging the data with the app (#5804), the worker that loads it (#5803) and blending it with keyword results (#5808) are separate.
+Semantic Help search (#5765) scores queries with [Shimmer](https://huggingface.co/minishlab/shimmer), a small sparse retrieval model from the Minish Lab. Shimmer expands each document onto related tokens when it is indexed, so a query needs no model at all: its own tokens, weighted, against postings compiled at build time. This page covers the adapter from #5773: the pinned assets, the two halves of the code, the reference data that checks them, and how to refresh it all. It also covers how the data is built and packaged with the app (#5804). The worker that will load it (#5803) and blending it with keyword results (#5808) are separate.
 
 ## Pinned assets
 
 `resources/help-search/shimmer/` holds three files from revision [`5340bba846fb05cd1f1b8f027f2659f5fdbf2f06`](https://huggingface.co/minishlab/shimmer/tree/5340bba846fb05cd1f1b8f027f2659f5fdbf2f06), unmodified, with their sizes and SHA-256 hashes in `source.json`.
 
-| File | Bytes | Contents |
-| --- | ---: | --- |
+| File                |   Bytes | Contents                                                                                                           |
+| ------------------- | ------: | ------------------------------------------------------------------------------------------------------------------ |
 | `model.safetensors` | 850,656 | The codes: a 30,000 × 30,000 sparse matrix with 76,292 entries, each token's own weight and its nearest neighbours |
-| `tokenizer.json` | 448,224 | The 30,000-token WordPiece vocabulary of `minishlab/blink-8M`, with BERT normalization |
-| `config.json` | 311 | `k1` 0.2, `norm_coefficient` 2, `length_exponent` 0.4, `max_length` 2,048 |
+| `tokenizer.json`    | 448,224 | The 30,000-token WordPiece vocabulary of `minishlab/blink-8M`, with BERT normalization                             |
+| `config.json`       |     311 | `k1` 0.2, `norm_coefficient` 2, `length_exponent` 0.4, `max_length` 2,048                                          |
 
-The model card declares the MIT License, and `blink-8M`, whose tokenizer and embeddings Shimmer is built from, is MIT as well. The repository has no separate licence file. `NOTICE`, beside the files, holds the attribution and the licence's text, for #5804 to carry into the app's third-party notices. The repository's `sparse_encoder.py` is remote code for Sentence Transformers: it is never downloaded or run.
+The model card declares the MIT License, and `blink-8M`, whose tokenizer and embeddings Shimmer is built from, is MIT as well. The repository has no separate licence file. `NOTICE`, beside the files, holds the attribution and the licence's text, which the build carries into the app's third-party notices (`helpSearchNotice` in `build/notices.cjs`). The repository's `sparse_encoder.py` is remote code for Sentence Transformers: it is never downloaded or run.
 
-Nothing here is packaged yet. `electron-builder.yml` ships only the `resources/` folders it lists.
+None of these files is packaged from here: `electron-builder.yml` ships only the `resources/` folders it lists. The app gets the tokenizer and the compiled tables from the build's output ("What a build ships", below).
 
 ## Two halves
 
@@ -25,19 +25,39 @@ Nothing here is packaged yet. `electron-builder.yml` ships only the `resources/`
 
 **The query scorer**, `src/shared/help-search/shimmer/scorer.ts`, loads the original `tokenizer.json` text and those two files with `loadShimmerScorer()`. A query's vector is the square root of each token's count times its query weight, and a section's score is the dot product with its vector. `search()` returns the sections that share a token with the query, best first, ten by default. `release()` drops everything the scorer holds. The scorer imports no Node built-in and none of the encoder, so a plain JavaScript worker can run it on macOS (arm64 and x64), Windows x64 and Linux x64. It needs no Python, GPU, native runtime, network or model download.
 
-Both compiled files use the safetensors container, with string metadata naming their format and version, the Shimmer revision and the tokenizer's SHA-256. The scorer refuses anything else, including files compiled from another revision or for another tokenizer. It also refuses weights that are negative or not finite, a section reference that repeats, and postings out of range or out of order.
+Both compiled files use the safetensors container, with string metadata naming their format and version, the Shimmer revision, the tokenizer's SHA-256 and a digest of all three pinned files. The scorer refuses anything else, including files compiled from another revision, from other model files at the same revision, or for another tokenizer. It also refuses weights that are negative or not finite, a section reference that repeats, and postings out of range or out of order.
+
+## What a build ships
+
+Every main build encodes Help (`scripts/help-semantic.ts`, called by the plugin in `scripts/help-build.ts`), so dev, `build`, `pack` and `dist` all do, offline, on every platform. It reads the pinned files from the checkout and writes three files beside the keyword index, which `out/**` carries into `app.asar`:
+
+| File in `out/main/help/`        | Contents                             |
+| ------------------------------- | ------------------------------------ |
+| `semantic/tokenizer.json`       | The tokenizer, as published          |
+| `semantic/query.safetensors`    | The query weights                    |
+| `semantic/postings.safetensors` | The postings of this Help's sections |
+
+**What is encoded.** The English sections, in catalogue order: the vocabulary is English. As in the keyword index, an article's title and aliases go on its first section, followed by that section's heading, if it has one, and its text. Every other section has its heading and text. The words are normalized to NFC with one space between them. `HELP_SEMANTIC_NORMALIZATION` names that recipe: change it whenever the recipe changes.
+
+**What ties it together.** `manifest.json` names the model's repository, revision and digest, the scoring parameters, the sizes of the vocabulary, sections and postings, and each file's size and SHA-256. The tokenizer's is the published file's. `sectionsSha256` is the digest of the encoded sections and the normalization, and the postings carry it in their header with one digest of the catalogue, content and keyword index. So postings from another compilation are refused even when the section references are the same. `loadHelpSemantic()` in `src/shared/help-docs/semantic.ts` checks all of it. The build runs that check on its own output before writing it, and `npm run help:check -- --built` runs it on what a build wrote. Search will run it on the installed files once it ranks with them (#5808).
+
+**When a build fails.** A pinned file that is missing, or that `source.json` does not match, fails the build with the file's path and how to restore it.
+
+**Rebuilding.** Everything is rebuilt each time and nothing is cached, so a removed section leaves nothing behind, and another model, tokenizer or normalization gives other digests. The same inputs give the same bytes.
+
+**Who reads it.** Only `src/main/help/semantic.ts` opens the installed files, and it loads the scorer, so nothing at launch or in the article reader may import it. Reading and keyword search never look at the semantic files or at what the manifest says of them.
 
 ### Runtime data sizes
 
-Uncompressed, as `tests/unit/shimmer-encoder.test.ts` holds them:
+Uncompressed, as `tests/unit/shimmer-encoder.test.ts` and `tests/unit/help-semantic.test.ts` hold them (`npm run help:check` prints the current ones):
 
-| Data | Bytes |
-| --- | ---: |
-| `tokenizer.json`, as published | 448,224 |
-| Query data: 30,000 float32 weights, plus a header of about 300 bytes | 120,312 |
+| Data                                                                                                |                   Bytes |
+| --------------------------------------------------------------------------------------------------- | ----------------------: |
+| `tokenizer.json`, as published                                                                      |                 448,224 |
+| Query data: 30,000 float32 weights, plus a header of about 400 bytes                                |                 120,392 |
 | Postings: 30,001 uint32 offsets, then 8 bytes per posting, plus a header and the section references | 120,004 + 8 per posting |
 
-The seven sample sections of the reference data have 401 postings, so their file is 123,756 bytes. A section has a posting for each token its vector reaches: its own tokens and their neighbours, about three times its distinct tokens in that sample.
+The first two articles, 10 sections, have 1,850 postings, so their file is 135,844 bytes and the three files together are 704,460. The seven sample sections of the reference data have 401 postings. A section has a posting for each token its vector reaches: its own tokens and their neighbours, about three times its distinct tokens in that sample.
 
 ## The tokenizer
 

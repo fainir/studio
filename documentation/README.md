@@ -65,7 +65,8 @@ are left out of search and the reader.
 
 **Search.** Help search prefers a section's heading, then the article's title and aliases, then words set apart in
 bold (control labels, like **Saved versions**) or code (file names, like `.wpress`), over its running text. Name a
-control in bold exactly as Studio shows it.
+control in bold exactly as Studio shows it. Every build also encodes the English sections for search by meaning, from the
+same words: `docs/help-search-shimmer.md` has how.
 
 **Left out.** Help is plain CommonMark: no HTML (comments other than destination markers included), images, tables,
 reference-style links, MDX or scripts.

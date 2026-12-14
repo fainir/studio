@@ -126,7 +126,8 @@ function writeNotices(root, resources, starterPackages) {
       ...notices.bundledPackages(join(root, '.tmp', 'notices')),
       shipped,
       npm: [npm, ...notices.packagesUnder(join(npm, 'node_modules'))],
-      starter: starterPackages
+      starter: starterPackages,
+      help: [notices.helpSearchNotice(root)]
     },
     libraryDir: join(resources, 'resources', 'font-library')
   });

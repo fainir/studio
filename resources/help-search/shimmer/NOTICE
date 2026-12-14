@@ -2,12 +2,13 @@ Shimmer (minishlab/shimmer)
 https://huggingface.co/minishlab/shimmer
 Revision 5340bba846fb05cd1f1b8f027f2659f5fdbf2f06
 
-SiteOrigin Studio includes these files of Shimmer, unmodified: config.json,
-model.safetensors and tokenizer.json. Its Help search ships tokenizer.json and
-tables derived from these files (query weights and compiled postings). Shimmer is a sparse retrieval model by the
-Minish Lab (Stephan Tulkens and Thomas van Dongen), built from the static
-embeddings and the 30,000-token WordPiece vocabulary of minishlab/blink-8M,
-which the Minish Lab trained and also publishes under the MIT License.
+SiteOrigin Studio's Help search includes Shimmer's tokenizer.json, unmodified,
+and tables derived from its config.json and model.safetensors: query weights and
+the compiled postings of Help's sections. Studio's source code also holds those
+three files, unmodified. Shimmer is a sparse retrieval model by the Minish Lab
+(Stephan Tulkens and Thomas van Dongen), built from the static embeddings and
+the 30,000-token WordPiece vocabulary of minishlab/blink-8M, which the Minish
+Lab trained and also publishes under the MIT License.
 
 The model card at this revision declares the MIT License. The repository has
 no separate licence file and names no copyright holder; the authors above are

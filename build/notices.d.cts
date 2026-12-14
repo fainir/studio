@@ -41,6 +41,8 @@ export declare function virtualProvider(
   id: string,
   root: string
 ): { dir: string; notice?: undefined } | { notice: PackageNotice; dir?: undefined } | null;
+/** The notice of the model Help search's data is compiled from (resources/help-search/shimmer). */
+export declare function helpSearchNotice(root: string): PackageNotice;
 export declare const NOTICES_FILE: string;
 export declare const PARTS: Record<string, string>;
 export declare function packageRootOf(id: string): string | null;

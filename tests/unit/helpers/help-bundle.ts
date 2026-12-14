@@ -4,7 +4,7 @@
  */
 import { compileHelp } from '@shared/help-docs/bundle';
 import { readHelpCorpus } from '@shared/help-docs/corpus';
-import { HELP_MANIFEST_FILE, HELP_PART_FILES, packHelp, type HelpPart } from '@shared/help-docs/package';
+import { HELP_MANIFEST_FILE, HELP_PART_FILES, packHelp, type HelpPart, type HelpSemanticEntry } from '@shared/help-docs/package';
 import type { HelpBundle } from '@shared/help-docs/types';
 import { sha256Hex } from '@shared/sha256';
 import WORDPRESS from '../fixtures/help-docs/wordpress.md?raw';
@@ -47,7 +47,8 @@ export const HELP_VERSION = '1.0.0';
  * a manifest that names it as it is: data a build got wrong, rather than a file changed since.
  */
 export function helpFiles(parts: Partial<Record<HelpPart, string>> = {}): Record<string, string> {
-  const { manifest, files } = packHelp(HELP_BUNDLE, HELP_VERSION);
+  // Without the semantic data (built from the pinned model, which tests don't load), the manifest names none of it.
+  const { manifest, files } = packHelp(HELP_BUNDLE, HELP_VERSION, {} as HelpSemanticEntry);
   const out = Object.fromEntries(files.map((f) => [f.file, f.text]));
   const named = structuredClone(manifest);
   for (const [part, text] of Object.entries(parts) as Array<[HelpPart, string]>) {

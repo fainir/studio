@@ -1,8 +1,8 @@
 /**
  * `npm run help:check`: the author's check of Studio Help (#5789, documentation/AUTHORING.md). It builds Help from
  * `documentation/` exactly as the app's build does (scripts/help-build.ts), in memory, and reports every problem by
- * file, line and column, or what will ship: each locale's articles and sections, the keyword index and each file's
- * SHA-256. The built files are read back through the same checks the app opens them with.
+ * file, line and column, or what will ship: each locale's articles and sections, the keyword index, the semantic data,
+ * and each file's size and SHA-256. The built files are read back through the same checks the app opens them with.
  *
  *     npm run help:check                                    check the source
  *     npm run help:check -- --search "wxr file" [--locale ar]   the sections a search finds, best first
@@ -13,11 +13,12 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isEditorLocale, type EditorLocale } from '@shared/i18n/locales';
-import { openHelpPackage, type HelpManifest, type HelpPart } from '@shared/help-docs/package';
+import { openHelpPackage, type HelpManifest, type HelpPackedFile } from '@shared/help-docs/package';
 import { readHelpSection } from '@shared/help-docs/reader';
 import { searchHelp } from '@shared/help-docs/search';
 import { helpFileReader } from '../src/main/help/resources';
-import { appVersion, buildHelp, HELP_SOURCE_DIR, HelpBuildError } from './help-build';
+import { openInstalledHelpSemantic } from '../src/main/help/semantic';
+import { appVersion, buildHelp, HELP_SOURCE_DIR, HelpBuildError, HelpSemanticBuildError } from './help-build';
 
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -57,7 +58,7 @@ export async function runHelpCheck(argv: string[], options: HelpCheckOptions = {
   try {
     built = buildHelp(options.root ?? HELP_SOURCE_DIR, version);
   } catch (err) {
-    if (!(err instanceof HelpBuildError)) throw err;
+    if (!(err instanceof HelpBuildError || err instanceof HelpSemanticBuildError)) throw err;
     log(err.message);
     return 1;
   }
@@ -77,12 +78,19 @@ export async function runHelpCheck(argv: string[], options: HelpCheckOptions = {
       log(`${dir} can't be read as Help:\n${there.problems.map((p) => `  ${p}`).join('\n')}\nBuild the app again (npm run build).`);
       return 1;
     }
-    const stale = (Object.keys(manifest.files) as HelpPart[]).filter(
-      (p) => there.value.manifest.files[p].sha256 !== manifest.files[p].sha256
-    );
+    const semantic = await openInstalledHelpSemantic(dir, version);
+    if (semantic.status !== 'ok') {
+      log(
+        `${dir} can't be searched by meaning:\n${semantic.problems.map((p) => `  ${p}`).join('\n')}\nBuild the app again (npm run build).`
+      );
+      return 1;
+    }
+    semantic.value.release();
+    const digests = new Map(shippedFiles(there.value.manifest).map((f) => [f.file, f.sha256]));
+    const stale = shippedFiles(manifest).filter((f) => digests.get(f.file) !== f.sha256);
     if (stale.length) {
       log(
-        `${dir} was built from other Help: ${stale.map((p) => manifest.files[p].file).join(', ')} differ from the source. ` +
+        `${dir} was built from other Help: ${stale.map((f) => f.file).join(', ')} differ from the source. ` +
           'Build again (npm run build, or restart npm run dev) to see this source in the app.'
       );
       return 1;
@@ -111,12 +119,24 @@ export async function runHelpCheck(argv: string[], options: HelpCheckOptions = {
   return 0;
 }
 
+/** Every file the manifest lists: the parts, then the semantic data. */
+const shippedFiles = (manifest: HelpManifest): HelpPackedFile[] => [
+  ...Object.values(manifest.files),
+  ...Object.values(manifest.semantic.files)
+];
+
 function describe(manifest: HelpManifest): string {
   const lines = [`Studio Help for ${manifest.appVersion}: ${manifest.sections} sections`];
   for (const l of manifest.locales) lines.push(`  ${l.locale}: ${l.articles} article(s), ${l.sections} section(s)`);
   const { docs, terms, labels } = manifest.index;
   lines.push(`  keyword index: ${docs} document(s), ${terms} term(s), ${labels} label(s)`);
-  for (const f of Object.values(manifest.files)) lines.push(`  ${f.file.padEnd(15)} ${kb(f.bytes).padStart(9)}  ${f.sha256}`);
+  const { model, sections, vocabulary, postings } = manifest.semantic;
+  lines.push(
+    `  semantic data: ${sections} section(s), ${postings} posting(s), ${vocabulary} token(s), ${model.repo} ${model.revision.slice(0, 12)}`
+  );
+  const files = shippedFiles(manifest);
+  for (const f of files) lines.push(`  ${f.file.padEnd(29)} ${kb(f.bytes).padStart(9)}  ${f.sha256}`);
+  lines.push(`  ${'all of it'.padEnd(29)} ${kb(files.reduce((n, f) => n + f.bytes, 0)).padStart(9)}`);
   return lines.join('\n');
 }
 

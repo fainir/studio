@@ -2064,6 +2064,15 @@ function files(root, rel = '') {
   });
 }
 const EDITOR_MARKUP = /data-so-(ctx|node)|siteorigin-bridge/;
+/** The SHA-256 of every file of Studio Help this build ships, its semantic data included. */
+const STUDIO_HELP = new Set(
+  files(join('out', 'main', 'help')).map((f) =>
+    createHash('sha256')
+      .update(readFileSync(join('out', 'main', 'help', f)))
+      .digest('hex')
+  )
+);
+assert.ok(STUDIO_HELP.size >= 7, 'the build has Studio Help to look for');
 function scan(root, label) {
   const all = files(root);
   assert.ok(all.length > 0, `${label} export has files`);
@@ -2072,6 +2081,17 @@ function scan(root, label) {
   assert.ok(!readdirSync(root).includes('.siteorigin'), `${label} export has no .siteorigin folder`);
   const leaked = all.filter((f) => readFileSync(join(root, f)).includes(CANARY));
   assert.deepEqual(leaked, [], `${label} export contains no saved or private API key`);
+  // Nor any of Studio Help (#5804), whatever it might be named there.
+  const help = all.filter(
+    (f) =>
+      /\.safetensors$|(^|\/)tokenizer\.json$/.test(f) ||
+      STUDIO_HELP.has(
+        createHash('sha256')
+          .update(readFileSync(join(root, f)))
+          .digest('hex')
+      )
+  );
+  assert.deepEqual(help, [], `${label} export has none of Studio Help's files`);
   const bridged = all.filter((f) => /\.(html|js|mjs|ts|svelte)$/.test(f) && EDITOR_MARKUP.test(readFileSync(join(root, f), 'utf8')));
   assert.deepEqual(bridged, [], `${label} export has no editor markup or bridge`);
   assert.ok(
