@@ -3,7 +3,7 @@
  * they read, how its form sends, where to, under which names and with which hidden inputs, and whether the page can
  * tell it took a sign-up), what offers one (the Signup form, never a contact form), the checks that say why a form
  * can't send with one, and the protections that keep a live session's guest or a collection's entry from changing
- * where its sign-ups go. The app ships no provider yet, so two fixture providers stand in: one whose form the browser
+ * where its sign-ups go. Two fixture providers stand in for the app's own, which have tests of their own: one whose form the browser
  * posts (`native-post`), and one whose own hosted form takes the sign-up (`provider-form`).
  */
 import { describe, expect, it } from 'vitest';

@@ -5,7 +5,7 @@
  * post goes, and whether the page may report a sign-up to the site's analytics: never for a native post or a provider's
  * own form, which the page can't see the provider take. The editor's variant never posts to a provider. A provider's
  * own form (NewsletterForm.svelte) is a link to its page, or a frame that waits for Show and the visitor's consent.
- * The app ships no provider yet, so fixture providers stand in for each way of sending.
+ * Fixture providers stand in for each way of sending; the app's own have tests of their own.
  */
 import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

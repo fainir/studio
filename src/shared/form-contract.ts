@@ -12,6 +12,7 @@ import { runsOnNode } from '@shared/deploy-target';
 import { publicUrl } from '@shared/public-url';
 import type { EndpointFile } from '@shared/endpoints';
 import { isBinding } from '@shared/types';
+import { BUTTONDOWN } from '@shared/newsletter-providers/buttondown';
 
 /**
  * The theme's forms: the Contact form, a page section, and the Signup form, a block. They share one source, the same
@@ -428,9 +429,9 @@ export function newsletterRegistry(providers: readonly NewsletterProvider[]): Ne
  * The newsletter providers the app ships (#5741). Each adapter is listed here, and from here every form's settings,
  * checks and protections take it in: the Signup form offers it (formProviders), the editor checks its settings
  * (formConnectionProblem), and no live-session guest or collection entry may change where it sends
- * (FORM_DESTINATIONS, engine/form-destinations.ts). None yet.
+ * (FORM_DESTINATIONS, engine/form-destinations.ts).
  */
-export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([]);
+export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([BUTTONDOWN]);
 
 /**
  * The website's newsletter runtime (#5775, generator/newsletter.ts): a module of plain data that a Signup form looks its
