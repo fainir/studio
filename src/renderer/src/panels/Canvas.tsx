@@ -132,7 +132,7 @@ import {
 import { askFrame, atFrame, newFrameNav, samePath, sendsFrame } from '../lib/frame-nav';
 import { arrivedRestored, documentOf, leaving, newScrollMemory, reloadingFrame } from '../lib/scroll-memory';
 import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
-import { setStylePreviewSink } from '../lib/style-preview';
+import { setStylePreviewSink, styleStepping } from '../lib/style-preview';
 import { setTokenPreviewSink } from '../lib/token-preview';
 import { earlyDesc, setStandInSink } from '../lib/stand-ins';
 import { deletionAddress, placementsShown, setDeletionSink } from '../lib/delete-preview';
@@ -2715,6 +2715,9 @@ export function Canvas() {
   // A scroll motion jump answered, or let go of: its container is measured, or no longer.
   const motionJump = useScrollMotionJump();
   const jumpShown = shownJump(motionJump);
+  // A colour, a gradient's stop or a picture's focus being dragged in the Inspector shows on the page as it moves: the
+  // spacing handles step aside meanwhile, so they don't cover the words being judged against it (#5952).
+  const styleStepShown = useSyncExternalStore(styleStepping.subscribe, styleStepping.get);
   useEffect(() => {
     if (ready) syncTrack();
   }, [
@@ -5550,6 +5553,7 @@ export function Canvas() {
       !insertDrop &&
       !imageDrop &&
       !resizing &&
+      !styleStepShown &&
       !definitionMode &&
       !snapshot?.aiBusy &&
       !snapshot?.readOnly &&

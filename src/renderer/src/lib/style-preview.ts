@@ -42,7 +42,7 @@ import {
   ruleFrame
 } from '@generator/style-rules';
 import { safeDecl } from '@generator/tokens';
-import { paintDecls } from '@generator/background';
+import { BG_VARS, RANGE_WIDTHS, backgroundImageDecls, paintDecls } from '@generator/background';
 import { hasBackgroundPaint, isBackgroundImageValue } from '@shared/background-image';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { treeFor } from '@shared/model';
@@ -54,8 +54,10 @@ import { overrideClass, pageNodeClass } from '@shared/component-names';
  * variables (a family is left out: a font the page does not use yet has no face on it until the save adds one). The
  * box's layout, spacing, size, offsets and resting transforms (a transform stack, its origins and perspective included), whose CSS is plain declarations too (a shift also starts both
  * axes at zero beneath every rule, as the saved stylesheet does). And its background colour or gradient (with the
- * longhands that paint its picture again, where it can carry one), borders, corners and shadow. Anything the generator
- * writes with more than that (background pictures, columns, visibility, motion) waits for its save.
+ * longhands that paint its picture again, where it can carry one), borders, corners and shadow. Background layers only
+ * as they are dragged: a colour or gradient layer, or a picture's focus, changed in a stack saved where it is edited
+ * (see layerStep). Anything the generator writes with more than that (a picture added or swapped, columns, visibility,
+ * motion) waits for its save.
  */
 export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
   'clipPath',
@@ -103,6 +105,7 @@ export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
   'scale',
   'rotate',
   'background',
+  'backgroundImage',
   'border',
   'borderBlockStart',
   'borderBlockEnd',
@@ -355,6 +358,92 @@ function previewTarget(p: StylePick): Target | null {
 }
 
 /**
+ * The variables a step of a background stack may show before its save (#5952): one colour or gradient layer's paint,
+ * or the list of where each layer lies (a picture's focus). Never the list of pictures, which names files, nor the
+ * size, repeat or extras lists, nor a moving picture's own position on a box with parallax: a focus dragged there
+ * changes that too, so it waits for its save, and the page lets only these through (bridge/style-preview).
+ */
+const LAYER_STEP = /^(--so-bg-paint-\d+|--so-bg-position)$/;
+
+/**
+ * A background stack's step, as it is dragged (a gradient's stops, angle or opacity, or a picture's focus): the
+ * variables the saved stylesheet will write differently from the stack saved where it is edited, and only when those
+ * are all LAYER_STEP's. Worked out from what the generator writes for both stacks (backgroundImageDecls), so it shows
+ * exactly what the save will. Null for any other change (a layer added, removed, moved or swapped, a picture's size or
+ * repeat), for a stack only shown through from elsewhere (nothing saved here to step from), and where another rule of
+ * the element's stack at the canvas's width comes after the one edited: another size's, a container width's, or a
+ * state's.
+ */
+function layerStep(p: StylePick, t: Target, value: StyleValue): StyleShow | null {
+  // A link or button paints no layers of its own.
+  if (t.link) return null;
+  const styles = t.styles;
+  const own = styleScopeKey(p.scope);
+  // The stack saved where it is edited, else the one showing through there from a size it inherits (All sizes under
+  // Phone only): a first drag at a size of its own steps from that, and its save makes the size's own copy.
+  const through = Object.entries(styles)
+    .flatMap(([key, props]) => {
+      const at = parseStyleScopeKey(key);
+      return at &&
+        !at.state &&
+        !isContainerScope(at.scope) &&
+        props &&
+        typeof props === 'object' &&
+        Object.hasOwn(props, 'backgroundImage') &&
+        scopeAppliesAt(at.scope, p.size) &&
+        BUCKET_ORDER[at.scope] < BUCKET_ORDER[p.scope]
+        ? [{ order: BUCKET_ORDER[at.scope], value: (props as Record<string, StyleValue>).backgroundImage }]
+        : [];
+    })
+    .sort((a, b) => b.order - a.order)[0]?.value;
+  const saved = Object.hasOwn(styles, own) ? styles[own as keyof ResponsiveStyles]?.backgroundImage : through;
+  if (!isBackgroundImageValue(saved) || !isBackgroundImageValue(value)) return null;
+  if (isContainerScope(p.scope)) return null;
+  for (const [key, props] of Object.entries(styles)) {
+    const at = parseStyleScopeKey(key);
+    if (key === own || !at || !props || typeof props !== 'object' || !Object.hasOwn(props, 'backgroundImage')) continue;
+    // A state's and a container width's rules come after every resting one, so the step shown could cover them.
+    if (isContainerScope(at.scope)) return null;
+    if (!scopeAppliesAt(at.scope, p.size)) continue;
+    // A size's own rule comes after All sizes': the shown size's own stack wins over one edited for All sizes.
+    if (at.state || BUCKET_ORDER[at.scope] > BUCKET_ORDER[p.scope]) return null;
+  }
+  // As addBackgroundImage writes the stack in the rule for the size edited (a box with parallax writes its moving
+  // picture's variables too). The pictures' copies by size never differ between the two: a step changes no picture.
+  const span = p.scope === 'phone' ? RANGE_WIDTHS.phone : p.scope === 'tablet' ? RANGE_WIDTHS.tablet : undefined;
+  const parallax = t.frame() === 'box';
+  const extras = backgroundExtrasOf(p.state);
+  const assets = p.state.assets.assets;
+  // Split at the first colon whatever the variable's name: a picture's variable carries its asset's id (`--so-bgm-a_…`).
+  const pair = (decl: string): [string, string] | null => {
+    const i = decl.indexOf(':');
+    return i > 0 ? [decl.slice(0, i).trim(), decl.slice(i + 1).trim()] : null;
+  };
+  const before = backgroundImageDecls(saved, assets, span, undefined, parallax, extras).map(pair);
+  const after = backgroundImageDecls(value, assets, span, undefined, parallax, extras).map(pair);
+  if (!before.length || before.length !== after.length || before.some((d) => !d) || after.some((d) => !d)) return null;
+  const was = before as Array<[string, string]>;
+  const now = after as Array<[string, string]>;
+  // The same variables in the same order, or the stack changed shape.
+  if (now.some(([k], i) => k !== was[i][0])) return null;
+  const pairs = now.filter(([, v], i) => v !== was[i][1]);
+  // Nothing changed (a drag back where it began): the page shows what is saved.
+  if (!pairs.length || pairs.length > MAX_PREVIEW_DECLS) return null;
+  if (!pairs.every(([k, v]) => LAYER_STEP.test(k) && safeDecl(`${k}: ${v}`))) return null;
+  return {
+    ref: t.ref,
+    target: `${p.owner.kind}:${p.owner.id}/${p.nodeId}/${p.partId ?? ''}`,
+    decls: pairs,
+    base: [],
+    times: t.times,
+    important: t.important,
+    cls: t.cls,
+    // The stack's variables are written in the rule for the size edited (see the generator's addRules).
+    rule: p.scope === 'base' ? null : MEDIA_QUERIES[p.scope]
+  };
+}
+
+/**
  * What the page is told to show for a pick: the declarations the saved stylesheet will give the element, written as
  * strong as the saved rule. Null when the pick must wait for its save to show.
  */
@@ -397,6 +486,9 @@ export function stylePreview(p: StylePick): StyleShow | null {
     const token = value && typeof value === 'object' && 'token' in value ? value.token : undefined;
     if (token !== undefined && !effectiveTokens(p.state).some((tk) => tk.id === token)) return null;
   }
+  // A stack of background layers is written through variables, its pictures by their files: only a step of a colour,
+  // a gradient or a picture's focus shows before its save.
+  if (p.property === 'backgroundImage') return layerStep(p, t, value);
   // Nothing the generator writes beside the declarations themselves, but a shift's starting values.
   const fallback = styleFallbackCss(p.property, value);
   const shift = p.property === 'translateX' || p.property === 'translateY';
@@ -527,9 +619,31 @@ export function setStylePreviewSink(s: StylePreviewSink | null): void {
 let seq = 0;
 /**
  * The pick each control shows now, by its id, until its save is answered: the pick's number, the styles it changes, the
- * CSS properties it writes there, and whether it was shown for a save of its own (rather than as a colour was dragged).
+ * CSS properties it writes there, whether it was shown for a save of its own (rather than as a colour was dragged), and
+ * whether a step shown as it was dragged has since been handed to a save (handOverShown).
  */
-const shownNow = new Map<string, { n: number; target: string; props: Set<string>; forSave: boolean }>();
+const shownNow = new Map<string, { n: number; target: string; props: Set<string>; forSave: boolean; sent?: boolean }>();
+
+/**
+ * Whether a control is showing a dragged step on the canvas now (a colour, a gradient's stop, a picture's focus): the
+ * canvas keeps its handles off the element meanwhile, so the words being judged aren't covered (#5952).
+ */
+let steppingNow = false;
+const steppingListeners = new Set<() => void>();
+function noteStepping(): void {
+  const now = [...shownNow.values()].some((v) => !v.forSave && !v.sent);
+  if (now === steppingNow) return;
+  steppingNow = now;
+  for (const l of steppingListeners) l();
+}
+/** For useSyncExternalStore: whether a dragged step shows on the canvas (see steppingNow). */
+export const styleStepping = {
+  subscribe(l: () => void): () => void {
+    steppingListeners.add(l);
+    return () => steppingListeners.delete(l);
+  },
+  get: (): boolean => steppingNow
+};
 /** How long a save is waited on at most: as long as the page shows a pick whose save never answers. */
 const SAVE_WAIT_MS = 15000;
 
@@ -538,7 +652,18 @@ export function endPick(id: string): void {
   const now = shownNow.get(id);
   if (!now) return;
   shownNow.delete(id);
+  noteStepping();
   sink?.clear(id, now.n);
+}
+
+/**
+ * Take a control's dragged step off the canvas, as the drag ends with nothing saved (let go where it began, called off
+ * with Escape). A pick already sent with its save is left: it is that save's, handed over to it as it settles, so a
+ * control that saves its last step and then ends its drag never shows the old value between the two.
+ */
+export function endStep(id: string): void {
+  const now = shownNow.get(id);
+  if (now && !now.forSave && !now.sent) endPick(id);
 }
 
 /** Hand pick `n` of control `id` over to `saved` as it settles (see previewPick). */
@@ -546,6 +671,7 @@ function handOver(id: string, n: number, saved: unknown): void {
   const done = () => {
     clearTimeout(timer);
     if (shownNow.get(id)?.n === n) shownNow.delete(id);
+    noteStepping();
   };
   // A save that never answers: the page lets its pick go by then, and so does this.
   const timer = setTimeout(done, SAVE_WAIT_MS);
@@ -570,7 +696,10 @@ function handOver(id: string, n: number, saved: unknown): void {
  */
 export function handOverShown(id: string, saved: unknown): void {
   const now = shownNow.get(id);
-  if (now && !now.forSave) handOver(id, now.n, saved);
+  if (!now || now.forSave) return;
+  now.sent = true;
+  noteStepping();
+  handOver(id, now.n, saved);
 }
 
 /** Whether another control than `id` shows a pick of the same styles, writing one of `props`, still on its way to a save. */
@@ -601,6 +730,7 @@ export function previewPick(id: string, pick: StyleShow | null, media: string, f
     return null;
   }
   shownNow.set(id, { n, target: pick.target, props, forSave });
+  noteStepping();
   return (saved) => handOver(id, n, saved);
 }
 
@@ -625,7 +755,13 @@ function wayOf(p: StylePick): Way {
     const key = styleScopeKey(p.scope, p.inState);
     value = styles && Object.hasOwn(styles, key) ? styles[key as keyof ResponsiveStyles]?.[p.property] : undefined;
   }
-  const out = value === undefined || value === null ? [] : writes(p.property, value);
+  // A stack of background layers writes its variables (see layerStep), which `writes` leaves out: every stack its list.
+  const out =
+    value === undefined || value === null
+      ? []
+      : p.property === 'backgroundImage'
+        ? Object.values(BG_VARS).map((k): [string, string] => [k, ''])
+        : writes(p.property, value);
   return {
     target: `${p.owner.kind}:${p.owner.id}/${p.nodeId}/${p.partId ?? ''}`,
     scope: p.scope,
@@ -725,6 +861,8 @@ export function savePick(id: string, pick: () => StylePick | null, save: () => u
   }
   onItsWay(p, saved);
   handOn?.(saved);
+  // The step left showing is handed to this save, so a drag ended after it leaves it (endStep) and a refusal ends it.
+  if (waits) handOverShown(id, saved);
   return saved;
 }
 

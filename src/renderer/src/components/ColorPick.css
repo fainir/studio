@@ -308,6 +308,10 @@
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
+  /* A compact chip's ring sits outside it, so the inset ring of the colour in use still shows when it has focus. */
+  .color-pop-presets.is-compact .color-pop-preset:focus-visible {
+    outline-offset: 1px;
+  }
   .color-pop-preset .color-chip.wide {
     width: 20px;
     height: 14px;
@@ -435,8 +439,8 @@
   .gradient-center {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(3, 16px);
-    gap: 4px;
+    grid-template-columns: repeat(3, 24px);
+    gap: 0;
     padding: 4px;
     border-radius: var(--r-sm);
     background: var(--panel);
@@ -453,8 +457,8 @@
     pointer-events: none;
   }
   .gradient-center-point {
-    width: 16px;
-    height: 16px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -465,7 +469,7 @@
     display: block;
     width: 6px;
     height: 6px;
-    margin: 5px;
+    margin: 9px;
     border-radius: 50%;
     background: var(--text-3);
   }
@@ -475,7 +479,7 @@
   .gradient-center-point[aria-checked='true']::before {
     width: 10px;
     height: 10px;
-    margin: 3px;
+    margin: 7px;
     background: var(--accent);
   }
   .gradient-center-point:focus-visible {
@@ -534,14 +538,20 @@
       0 0 0 4px var(--accent);
     z-index: 1;
   }
+  /* Keyboard focus is drawn outside the chosen ring, so the two never read as one. */
   .gradient-stop:focus-visible {
-    box-shadow:
-      0 0 0 2px #fff,
-      0 0 0 4px var(--focus);
+    outline: 2px solid var(--focus);
+    outline-offset: 4px;
     z-index: 2;
   }
   .gradient-stop:active {
     cursor: grabbing;
+  }
+  /* A 24px target around the handle (WCAG 2.5.8), so a press that just misses it moves it rather than adding a stop. */
+  .gradient-stop::after {
+    content: '';
+    position: absolute;
+    inset: -1px -5px;
   }
   .gradient-stop-row {
     display: flex;
@@ -566,6 +576,128 @@
   .gradient-stop-color .color-pop-area {
     height: 112px;
     margin-bottom: 4px;
+  }
+  /* The chosen stop's place and opacity, typed side by side (#5952). */
+  .gradient-stop-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+  }
+  .gradient-stop-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .gradient-stops-head .gradient-hint {
+    margin-inline-start: auto;
+  }
+  /* Stepping between stops, adding one and removing this one, on the chosen stop's line. */
+  .gradient-stop-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-inline-start: auto;
+  }
+  .gradient-stop-tools > .icon-btn[aria-disabled='true'] {
+    opacity: 0.4;
+    cursor: default;
+  }
+  /* The chosen stop's colour as text, in a panel (#5952). */
+  .gradient-color-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .gradient-picker > summary,
+  .gradient-shape > .color-pop-label {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .gradient-picker > summary {
+    cursor: pointer;
+  }
+  .gradient-picker[open] > summary {
+    margin-block-end: 8px;
+  }
+  /* In a panel the angle is one line under the sample: its name, a smaller dial and its degrees. */
+  .gradient-editor.is-inline .gradient-angle {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+  .gradient-editor.is-inline .gradient-angle > .color-pop-label {
+    min-width: 0;
+  }
+  .gradient-editor.is-inline .gradient-dial {
+    width: 32px;
+    height: 32px;
+  }
+  .gradient-shape {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--border);
+  }
+  /* In a panel (#5952): the editor takes the panel's column, and the gradient is shown over what it paints on. */
+  .gradient-editor.is-inline {
+    --composition-height: 104px;
+  }
+  .gradient-composition {
+    position: relative;
+    height: auto;
+    max-height: var(--composition-height, 132px);
+    margin-inline: auto;
+    overflow: hidden;
+  }
+  .gradient-composition > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  /* The chosen stop's line: light with an ink edge, so it holds on a light or a dark picture. */
+  .gradient-composition-shade {
+    stroke: rgb(0 0 0 / 0.55);
+    stroke-width: 3.5px;
+  }
+  .gradient-composition-line {
+    stroke: #fff;
+    stroke-width: 1.5px;
+    stroke-dasharray: 5 3;
+  }
+  .gradient-editor.is-inline .color-pop-presets {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .gradient-editor.is-inline .color-pop-label {
+    padding: 0;
+  }
+  /* The site colours as chips that wrap, named in their tooltips: for a panel with no room for a list. */
+  .color-pop-presets.is-compact .color-pop-swatches {
+    flex-flow: row wrap;
+    gap: 4px;
+    max-height: none;
+    overflow: visible;
+  }
+  .color-pop-presets.is-compact .color-pop-preset {
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+  }
+  .color-pop-presets.is-compact .color-pop-preset .color-chip.wide {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+  }
+  .color-pop-preset[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
   /* The site colours sit between the stop's colour and the whole gradient's CSS, ruled off above and below. */
   .gradient-editor .color-pop-presets {

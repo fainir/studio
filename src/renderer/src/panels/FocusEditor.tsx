@@ -92,7 +92,8 @@ export function FocusEditor({
   fit,
   image,
   backdrop = false,
-  onSet
+  onSet,
+  onPreview
 }: {
   label: string;
   /**
@@ -133,6 +134,13 @@ export function FocusEditor({
    * when the project refused it.
    */
   onSet: (v: StyleValue | null, expectedRevision?: number) => unknown;
+  /**
+   * The point as it is dragged, or stepped with an arrow key ahead of its save, as `onSet` would be given it ("30% 60%"),
+   * so the canvas can show it now; null when the drag ends with nothing saved (Escape, the pointer lost, let go where
+   * the point already was). A step that is saved is given to `onSet` first, and null follows once that save is
+   * answered, so what the canvas shows is left to the save.
+   */
+  onPreview?: (v: string | null) => void;
 }) {
   const revision = useStore((s) => s.snapshot?.revision ?? 0);
   const captionId = useId();
@@ -176,6 +184,29 @@ export function FocusEditor({
     setDraft(null);
     stopEscape();
   };
+  // What the canvas is shown ahead of a save (onPreview): the step's text, null when none, and a count of what it was
+  // told, so a save answered late never takes a newer step off.
+  const previewRef = useRef(onPreview);
+  previewRef.current = onPreview;
+  const stepShown = useRef<string | null>(null);
+  const stepTurn = useRef(0);
+  const preview = (text: string | null) => {
+    if (!previewRef.current || text === stepShown.current) return;
+    stepShown.current = text;
+    stepTurn.current++;
+    previewRef.current(text);
+  };
+  /** The step shown is the one `sent` saves: once it is answered the canvas is told the drag is over (left to the save). */
+  const previewSaved = (sent: Promise<unknown>) => {
+    if (stepShown.current === null) return;
+    stepShown.current = null;
+    const turn = ++stepTurn.current;
+    void sent.then(() => {
+      if (stepTurn.current === turn) previewRef.current?.(null);
+    });
+  };
+  // Every commit, counted, so an arrow key can tell whether its step was sent.
+  const sends = useRef(0);
   const stored = parseFocus(value) ?? parseFocus(under) ?? FOCUS_CENTER;
   // Changes go out one at a time, each built on what the project holds when its turn comes.
   const storedRef = useRef(stored);
@@ -192,11 +223,19 @@ export function FocusEditor({
   // Another size, picture or element ends a drag in progress without committing it, and starts afresh.
   useEffect(() => {
     end();
+    preview(null);
     setPending(null);
     setBad({});
     commits.current = newCommits(target);
   }, [target]);
-  useEffect(() => stopEscape, []);
+  useEffect(
+    () => () => {
+      stopEscape();
+      // Gone mid-drag: the canvas shows what is saved.
+      if (gesture.current) preview(null);
+    },
+    []
+  );
   useEffect(() => {
     if (pending?.until !== undefined && revision >= pending.until) setPending(null);
   }, [pending, revision]);
@@ -235,7 +274,9 @@ export function FocusEditor({
     const mine: { text: string; until?: number } = { text: make(latest) };
     setPending(mine);
     const sent = commits.current!.send(make, onSet, guard);
+    sends.current++;
     lastSend.current = sent;
+    previewSaved(sent);
     void sent.then(({ text, made }) => {
       if (lastSend.current === sent) lastSend.current = null;
       setPending((p) => (p !== mine ? p : made === undefined ? null : { text, until: made }));
@@ -261,7 +302,9 @@ export function FocusEditor({
       started.flushing = false;
       if (made !== undefined) started.revision = made;
     });
-    setDraft(pointAt(e));
+    const at = pointAt(e);
+    setDraft(at);
+    preview(formatFocus(at));
     stopEscape();
     escape.current = (k) => {
       if (k.key !== 'Escape') return;
@@ -269,13 +312,16 @@ export function FocusEditor({
       k.stopPropagation();
       // Cleared first, so the capture's release finds no drag, and the pointer's release commits nothing.
       end();
+      preview(null);
       if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
     };
     window.addEventListener('keydown', escape.current, true);
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (gesture.current?.pointer !== e.pointerId) return;
-    setDraft(pointAt(e));
+    const at = pointAt(e);
+    setDraft(at);
+    preview(formatFocus(at));
   };
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const g = gesture.current;
@@ -284,14 +330,18 @@ export function FocusEditor({
     // Cleared first, so the capture's release that follows finds no drag to cancel.
     end();
     // The element, size or project changed under the drag (an Undo, say): the drag no longer applies.
-    if (g.key !== target || (!g.flushing && revision > g.revision)) return;
+    if (g.key !== target || (!g.flushing && revision > g.revision)) return preview(null);
     // Nothing to do when the point is already the one held here, judged against any change still landing.
     const held = committed ?? (typeof value === 'string' ? parseFocus(value) : null);
-    if (!g.flushing && held && sameFocus(held, next)) return;
+    if (!g.flushing && held && sameFocus(held, next)) return preview(null);
+    // Shown where it was let go, so the step the canvas has is the one saved.
+    preview(formatFocus(next));
     commit(() => formatFocus(next), g.flushing ? 'base' : g.revision);
   };
   const cancel = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (gesture.current?.pointer === e.pointerId) end();
+    if (gesture.current?.pointer !== e.pointerId) return;
+    end();
+    preview(null);
   };
 
   const setAxis = (axis: 'x' | 'y') => (text: string) => {
@@ -480,7 +530,11 @@ export function FocusEditor({
           // At 0 or 100 there is nowhere to go: nothing is set here (an inherited point stays inherited), and what was
           // typed is saved, as ever, when the field is left.
           if (next === from) return;
+          // Shown on the canvas now, while a save before it may still be on its way; taken off if it is not sent.
+          preview(formatFocus({ ...point, [axis]: next }));
+          const was = sends.current;
           handles[axis].current?.commit(String(next), { inPlace: true });
+          if (sends.current === was) preview(null);
         }
       }}
     >

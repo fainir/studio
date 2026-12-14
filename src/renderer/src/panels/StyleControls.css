@@ -972,12 +972,14 @@
     flex: 1 0 100%;
     min-width: 0;
   }
+  /* The stack, top layer first: one line a layer, kept together so any layer is one click away (#5952). */
   .style-layers > ol {
     display: flex;
     flex-direction: column;
-    gap: 10px;
     margin: 0;
     padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
     list-style: none;
   }
   .style-layer {
@@ -985,18 +987,116 @@
     flex-direction: column;
     gap: 6px;
     min-width: 0;
-    padding-block-end: 10px;
-    border-block-end: 1px solid var(--border);
+  }
+  .style-layer + .style-layer {
+    border-block-start: 1px solid var(--border);
+  }
+  .style-layer[data-layer='new'] {
+    padding: 8px;
   }
   .style-layer-head {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
+    padding-inline-end: 4px;
     font-size: 12px;
+  }
+  .style-layer.is-open > .style-layer-head {
+    background: var(--accent-soft);
+  }
+  .style-layer:first-child > .style-layer-head {
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+  }
+  /* The open layer's settings, under the stack, tied to its line by the line's tint and a rule down their side. */
+  .style-layer-detail-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .style-layer-detail {
+    /* Its own height in the stack's column, not the 100% basis a media row's fields take beside their label. */
+    flex: none;
+    padding-block: 2px 4px;
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   }
   .style-layer-head > .select {
     flex: 1;
     min-width: 0;
+  }
+  /* A layer's line (#5952): its thumbnail, kind and what it paints, one button that opens it for editing. One layer is
+     open at a time, so the stack reads at a glance and the one being adjusted has the room. */
+  .style-layer-toggle {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 40px;
+    margin: 0;
+    padding: 4px 6px 4px 6px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .style-layer:not(.is-open) > .style-layer-head:hover {
+    background: var(--hover);
+  }
+  .style-layer-toggle:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .style-layer-toggle:disabled {
+    cursor: default;
+  }
+  .style-layer-chevron {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-2);
+  }
+  .style-layer-toggle[aria-expanded='true'] > .style-layer-chevron {
+    rotate: 90deg;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .style-layer-chevron {
+      transition: rotate 120ms ease-out;
+    }
+  }
+  .style-layer-toggle > .style-layer-thumb {
+    margin-inline-end: 2px;
+  }
+  .style-layer-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+  }
+  .style-layer-kind {
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .style-layer-summary {
+    overflow: hidden;
+    font-size: 11px;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* A gradient layer's CSS, exact: the row's whole width under its label, so the value reads past its opening words. */
+  .style-layer-css {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-2);
   }
   /* What the layer paints, small: a picture with the layers over it, or a colour or gradient over a mid tone, so
      lightening and darkening both show; a checked pattern where it can't be painted here. */
