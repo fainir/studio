@@ -181,12 +181,10 @@
     display: none;
   }
   /* Editing, it keeps its size and place: the frame draws round the lines it has, its focus ring in the room kept
-     about it at rest, and it grows only as its words do. An empty note, being written, opens two lines tall. */
+     about it at rest, and it grows only as its words do. Nothing about its size may hang on focus: a field that shrank
+     as it lost focus would move the row under a click that had just begun. */
   .notes-popover .task-note .field-frame:focus-within {
     resize: vertical;
-  }
-  .notes-popover .task-note .field-frame:focus-within:has(> .textarea:placeholder-shown) {
-    min-height: calc(2 * 18px + 6px);
   }
   .notes-popover .task-note .textarea {
     min-height: 0;
