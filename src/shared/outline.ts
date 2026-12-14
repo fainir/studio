@@ -24,7 +24,8 @@ import {
   type OutlineHeading
 } from '@generator/checks';
 import { shippedOutline } from '@generator/shipped-outlines';
-import type { ScreenSize } from '@shared/responsive-scopes';
+import { scopeForWidth, type ScreenSize } from '@shared/responsive-scopes';
+import { VIEWPORT_PRESETS, type ViewportPreset } from '@shared/styles';
 import { isCodePart, partIdFor, treeFor } from '@shared/model';
 
 /** One row of the outline. */
@@ -62,6 +63,27 @@ export interface PageOutline {
   uninspected: boolean;
   /** For a page with no Heading 1: its first heading, when it can be made one from here. */
   titleFix?: OutlineRow;
+}
+
+/**
+ * The sizes a flagged row's warning holds at: where it is another title, else every size its heading shows at (a
+ * skipped level is read from the headings shown together). Empty for a row that is not flagged.
+ */
+export function flagSizes(r: OutlineRow): readonly ScreenSize[] {
+  if (!(r.extraTitle || r.skip)) return [];
+  return r.extraTitle && r.extraAt?.length ? r.extraAt : headingSizes(r.heading);
+}
+
+/**
+ * The preview preset that shows a flagged row's warning, for a canvas `viewport` wide (#6079): none while the width
+ * shown is already a size it holds at, else the nearest of those sizes' presets, so going to a warning never leaves the
+ * canvas on a size where its heading is hidden or the conflict isn't there.
+ */
+export function warningPreset(r: OutlineRow, viewport: number): ViewportPreset | null {
+  const sizes = flagSizes(r);
+  if (!sizes.length || sizes.includes(scopeForWidth(viewport))) return null;
+  const away = (z: ScreenSize) => Math.abs(VIEWPORT_PRESETS[z] - viewport);
+  return sizes.reduce((best, z) => (away(z) < away(best) ? z : best));
 }
 
 /** Whether a heading's level can be set to this one from the outline. */
