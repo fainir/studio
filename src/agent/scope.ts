@@ -868,6 +868,7 @@ const PAGE_SETTINGS = new Set([
   'socialTitle',
   'socialDescription',
   'noindex',
+  'nofollow',
   'searchHidden',
   'draft',
   'language',

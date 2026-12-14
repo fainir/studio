@@ -33,8 +33,8 @@ const NOT_CONTENT = [
   'passwordProtected',
   'updatedAt'
 ];
-/** Its search settings that are not words: whether it is listed, and the address search engines are told it has. */
-const NOT_CONTENT_SEO = ['noindex', 'searchHidden', 'canonical'];
+/** Its search settings that are not words: whether it is listed and its links followed, and the address search engines are told it has. */
+const NOT_CONTENT_SEO = ['noindex', 'nofollow', 'searchHidden', 'canonical'];
 /**
  * An element's look, lock state, name in Layers and the ID links jump to, which one version may change without the words
  * it shows changing. A deletion's dialog gives a section an ID when links are sent to it.

@@ -230,6 +230,7 @@ const PAGE_METADATA = new Set([
   'socialTitle',
   'socialDescription',
   'noindex',
+  'nofollow',
   'searchHidden',
   'canonical',
   'updatedAt',

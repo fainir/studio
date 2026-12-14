@@ -1203,6 +1203,7 @@ const ENTRY_FIELDS = {
     ),
   canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
   noindex: z.boolean().optional().describe('true asks search engines not to list it and leaves it out of the sitemap; it stays published.'),
+  nofollow: z.boolean().optional().describe("true asks search engines not to follow its page's links. Independent of noindex."),
   searchHidden: z.boolean().optional().describe("Leave it out of the site's own Site search results. Independent of noindex."),
   structuredType: ENTRY_STRUCTURED_TYPE,
   linkTranslationTo: z
@@ -1354,6 +1355,7 @@ export const OPERATION_SCHEMAS = {
         .optional()
         .describe('The description link previews show, when it should differ from the search description. "" goes back to that.'),
       noindex: z.boolean().optional(),
+      nofollow: z.boolean().optional().describe("true asks search engines not to follow the page's links. Independent of noindex."),
       searchHidden: z.boolean().optional().describe("Leave the page out of the site's own Site search results. Independent of noindex."),
       draft: z
         .boolean()

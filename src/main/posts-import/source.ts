@@ -88,6 +88,8 @@ export interface SourceSeo {
   canonical?: string;
   /** `false` when the plugin says to list it: updating a post or page already here clears its own noindex (#2276). */
   noindex?: boolean;
+  /** `true` asks search engines not to follow its links; `false` to follow them, clearing a post's or page's own (#6158). */
+  nofollow?: boolean;
 }
 
 export interface SourcePost {

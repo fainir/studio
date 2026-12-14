@@ -503,6 +503,7 @@ function pageSeoSummary(p: PageDoc): { seo?: Record<string, true | string> } {
     titleSet: !!seoText(seo.title),
     descriptionSet: !!seoText(seo.description),
     noindex: !!seo.noindex,
+    nofollow: !!seo.nofollow,
     searchHidden: !!seo.searchHidden
   };
   const set: Record<string, true | string> = Object.fromEntries(Object.entries(flags).filter(([, on]) => on)) as Record<string, true>;

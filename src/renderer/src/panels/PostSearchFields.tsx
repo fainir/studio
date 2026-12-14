@@ -270,6 +270,13 @@ export function PostSearchFields({
             }
           />
           <SwitchRow
+            id={ids && `${ids}-nofollow`}
+            checked={!!seo.nofollow}
+            onChange={(v) => void change({ kind: 'nofollow', on: v })}
+            label="Ask search engines not to follow links"
+            info={`When on, search engines are asked not to follow this ${noun}’s links, whether or not they list it. A link’s own settings still apply.`}
+          />
+          <SwitchRow
             checked={!!seo.searchHidden}
             onChange={(v) => void change({ kind: 'searchHidden', on: v })}
             label="Hide from site search"

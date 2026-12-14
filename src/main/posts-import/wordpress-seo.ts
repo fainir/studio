@@ -337,25 +337,76 @@ function sameAddress(a: URL, b: URL): boolean {
 /** The note on two SEO plugins giving the post different values for `what`, and what the import `kept` (#2785). */
 const disagree = (what: string, kept: string) => `Its SEO plugins disagree on its ${what}, so ${kept}: check it in Search & sharing.`;
 
-/** What the post's robots settings say: `true` asks search engines not to list it, `false` to list it, undefined leaves it to the site. */
-function robots(meta: PostMeta): { noindex?: boolean; conflict?: true } {
-  const said: boolean[] = [];
+/** The robots directives a plugin can give a post that a page here has no setting for, in the order a note names them (#6158). */
+const UNKEPT_ROBOTS = ['noimageindex', 'noarchive', 'nosnippet'] as const;
+
+/** One setting as each plugin that says it does: `true` for the "no" directive, `false` for its opposite; undefined when they disagree. */
+function agreed(said: boolean[]): { value?: boolean; conflict?: true } {
+  if (!said.length) return {};
+  // Two plugins that disagree (one the site has left behind): the site's own setting, never a guess.
+  if (said.some((s) => s !== said[0])) return { conflict: true };
+  return { value: said[0] };
+}
+
+/**
+ * What the post's robots settings say: `noindex` true asks search engines not to list it and false to list it, `nofollow`
+ * true not to follow its links and false to follow them (#6158), each undefined when it is left to the site; and the
+ * directives no page here can say, which are left out.
+ */
+function robots(meta: PostMeta): {
+  noindex?: boolean;
+  indexConflict?: true;
+  nofollow?: boolean;
+  followConflict?: true;
+  unkept: string[];
+} {
+  const index: boolean[] = [];
+  const follow: boolean[] = [];
+  const unkept = new Set<string>();
   const yoast = metaText(meta, '_yoast_wpseo_meta-robots-noindex');
-  if (yoast === '1') said.push(true);
-  else if (yoast === '2') said.push(false);
-  // Rank Math keeps its directives as a PHP-serialized list of words: `a:1:{i:0;s:7:"noindex";}`.
+  if (yoast === '1') index.push(true);
+  else if (yoast === '2') index.push(false);
+  // Yoast keeps following as its own switch: 1 not to follow, 0 to follow (its default, often not saved at all).
+  const yoastFollow = metaText(meta, '_yoast_wpseo_meta-robots-nofollow');
+  if (yoastFollow === '1') follow.push(true);
+  else if (yoastFollow === '0') follow.push(false);
+  // And its advanced directives as a list of words (`noimageindex,nosnippet`), or `none` or `-` for none.
+  for (const word of metaText(meta, '_yoast_wpseo_meta-robots-adv').slice(0, META_CHARS).toLowerCase().split(',')) unkept.add(word.trim());
+  // Rank Math keeps its directives as a PHP-serialized list of words: `a:2:{i:0;s:7:"noindex";i:1;s:8:"nofollow";}`.
   const rank = [
     ...metaText(meta, 'rank_math_robots')
       .slice(0, META_CHARS)
       .matchAll(/s:\d+:"([^"]*)"/g)
   ].map((m) => m[1].toLowerCase());
-  if (rank.includes('noindex')) said.push(true);
-  else if (rank.includes('index')) said.push(false);
-  if (metaText(meta, '_seopress_robots_index').toLowerCase() === 'yes') said.push(true);
-  if (!said.length) return {};
-  // Two plugins that disagree (one the site has left behind): the site's own setting, never a guess.
-  if (said.some((s) => s !== said[0])) return { conflict: true };
-  return { noindex: said[0] };
+  if (rank.includes('noindex')) index.push(true);
+  else if (rank.includes('index')) index.push(false);
+  if (rank.includes('nofollow')) follow.push(true);
+  else if (rank.includes('follow')) follow.push(false);
+  for (const word of rank) unkept.add(word);
+  const seopress = (key: string) => metaText(meta, key).toLowerCase() === 'yes';
+  if (seopress('_seopress_robots_index')) index.push(true);
+  if (seopress('_seopress_robots_follow')) follow.push(true);
+  if (seopress('_seopress_robots_imageindex')) unkept.add('noimageindex');
+  if (seopress('_seopress_robots_archive')) unkept.add('noarchive');
+  if (seopress('_seopress_robots_snippet')) unkept.add('nosnippet');
+  const i = agreed(index);
+  const f = agreed(follow);
+  return {
+    ...(i.value !== undefined ? { noindex: i.value } : {}),
+    ...(i.conflict ? { indexConflict: true as const } : {}),
+    ...(f.value !== undefined ? { nofollow: f.value } : {}),
+    ...(f.conflict ? { followConflict: true as const } : {}),
+    unkept: UNKEPT_ROBOTS.filter((d) => unkept.has(d))
+  };
+}
+
+/** The note on robots directives left out (#6158), each named as the plugin writes it. */
+function unkeptNote(directives: readonly string[]): string {
+  const named = directives.map((d) => `“${d}”`);
+  const list = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : named[0];
+  return named.length > 1
+    ? `Its SEO plugin’s ${list} robots settings were left out: pages here have no setting for them.`
+    : `Its SEO plugin’s ${list} robots setting was left out: pages here have no setting for it.`;
 }
 
 /**
@@ -457,12 +508,18 @@ export function wordpressSeo(
   }
   if (canonicalRefused) notes.push(canonicalRefused);
   const r = robots(meta);
-  // Listing it said outright too, so an update clears a noindex the post or page has (#2276).
+  // Listing it said outright too, so an update clears a noindex the post or page has (#2276); and following its links.
   if (r.noindex !== undefined) seo.noindex = r.noindex;
-  if (r.conflict)
+  if (r.nofollow !== undefined) seo.nofollow = r.nofollow;
+  if (r.indexConflict)
     notes.push(
       'Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.'
     );
+  if (r.followConflict)
+    notes.push(
+      'Its SEO plugins disagree on whether search engines may follow its links, so they are followed as the site’s other posts’ are: check Search & sharing.'
+    );
+  if (r.unkept.length) notes.push(unkeptNote(r.unkept));
   return { ...(Object.keys(seo).length ? { seo } : {}), ...(Object.keys(sources).length ? { sources } : {}), notes };
 }
 
@@ -514,8 +571,14 @@ export const SEO_META_KEYS: ReadonlySet<string> = new Set([
   '_yoast_wpseo_primary_category',
   '_seopress_robots_primary_cat',
   '_yoast_wpseo_meta-robots-noindex',
+  '_yoast_wpseo_meta-robots-nofollow',
+  '_yoast_wpseo_meta-robots-adv',
   'rank_math_robots',
   '_seopress_robots_index',
+  '_seopress_robots_follow',
+  '_seopress_robots_imageindex',
+  '_seopress_robots_archive',
+  '_seopress_robots_snippet',
   ...SOCIAL_FIELDS.flatMap(([id, url]) => [id, url])
 ]);
 

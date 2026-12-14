@@ -40,6 +40,7 @@ const PAGE_FIELDS: ReadonlySet<string> = new Set([
   'socialTitle',
   'socialDescription',
   'noindex',
+  'nofollow',
   'searchHidden',
   'socialImage',
   'canonical',

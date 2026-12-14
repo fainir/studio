@@ -117,6 +117,7 @@ export function pageMetadata(state: ProjectState, pageOrId: PageDoc | string): S
     draft: isDraftPage(state, page),
     // A password protected page (#5515) is never listed, nor found by the site's own search.
     noindex: !!seo.noindex || pageProtected(state, page),
+    nofollow: !!seo.nofollow,
     searchHidden: !!seo.searchHidden || pageProtected(state, page)
   };
 }
@@ -188,6 +189,7 @@ export function entryMetadata(state: ProjectState, collectionId: string, entryId
     draft: isDraftEntry(entry),
     // An entry of a password protected collection (#5515) is never listed, nor found by the site's own search.
     noindex: !!seo.noindex || entryProtected(state, collectionId),
+    nofollow: !!seo.nofollow,
     searchHidden: !!seo.searchHidden || entryProtected(state, collectionId)
   };
 }

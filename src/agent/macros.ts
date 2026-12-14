@@ -1153,6 +1153,7 @@ function prunePageUpdate(
   if (op.seoTitle !== undefined && afterSeo?.title !== beforeSeo?.title) kept.seoTitle = op.seoTitle;
   if (op.socialImage !== undefined && afterSeo?.socialImage !== beforeSeo?.socialImage) kept.socialImage = op.socialImage;
   if (op.noindex !== undefined && Boolean(afterSeo?.noindex) !== Boolean(beforeSeo?.noindex)) kept.noindex = op.noindex;
+  if (op.nofollow !== undefined && Boolean(afterSeo?.nofollow) !== Boolean(beforeSeo?.nofollow)) kept.nofollow = op.nofollow;
   if (op.searchHidden !== undefined && Boolean(afterSeo?.searchHidden) !== Boolean(beforeSeo?.searchHidden))
     kept.searchHidden = op.searchHidden;
   if (op.showHeader !== undefined && showsPart(afterPage, 'header') !== showsPart(beforePage, 'header')) kept.showHeader = op.showHeader;

@@ -331,6 +331,7 @@ export function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: Appl
   if (op.socialTitle !== undefined) page.seo.socialTitle = op.socialTitle.trim() || undefined;
   if (op.socialDescription !== undefined) page.seo.socialDescription = op.socialDescription.trim() || undefined;
   if (op.noindex !== undefined) page.seo.noindex = op.noindex || undefined;
+  if (op.nofollow !== undefined) page.seo.nofollow = op.nofollow || undefined;
   if (op.searchHidden !== undefined) page.seo.searchHidden = op.searchHidden || undefined;
   if (op.showHeader !== undefined) page.showHeader = op.showHeader;
   if (op.showFooter !== undefined) page.showFooter = op.showFooter;

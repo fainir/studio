@@ -40,6 +40,7 @@ export const PAGE_SEO_ARGS = z
     socialTitle: text(TEXT_LIMITS.seoTitle).describe('Link preview title. "" follows seoTitle.'),
     socialDescription: text(TEXT_LIMITS.pageDescription).describe('Link preview text. "" follows description.'),
     noindex: z.boolean().optional(),
+    nofollow: z.boolean().optional().describe('Ask search engines not to follow its links.'),
     searchHidden: z.boolean().optional().describe("Out of the site's own search."),
     socialImage: image(),
     canonical: text(CANONICAL_URL_MAX),
@@ -172,7 +173,7 @@ export const SITE_SEO_ARGS = z
 export type SiteSeoArgs = z.infer<typeof SITE_SEO_ARGS>;
 
 export const PAGE_SEO_DESCRIPTION =
-  'Set one page\'s search title and description, noindex (out of search engines and AI answers), link preview image (a library assetId), canonical address and language, and its structuredData (Service, Product or Event, only from facts the author gave). Send only what changes; "" restores a default.';
+  'Set one page\'s search title and description, noindex (out of search engines and AI answers), nofollow (its links not followed), link preview image (a library assetId), canonical address and language, and its structuredData (Service, Product or Event, only from facts the author gave). Send only what changes; "" restores a default.';
 export const PAGE_SEO_BRIEF =
   'Send only what changes; "" restores a default. structuredData only from facts the author gave; type WebPage clears it.';
 

@@ -680,6 +680,7 @@ export function duplicatePostOps(state: ProjectState, ref: PostRef): { ops: Edit
       ? { socialImage: seo.socialImage }
       : {}),
     ...(seo.noindex === true ? { noindex: true } : {}),
+    ...(seo.nofollow === true ? { nofollow: true } : {}),
     ...(seo.searchHidden === true ? { searchHidden: true } : {})
   };
   return { ops: [op], ref: { collectionId: ref.collectionId, entryId } };

@@ -907,7 +907,8 @@ function plannedSeo(from: SourceSeo, notes: string[]): SourceSeo {
     ...(socialTitle ? { socialTitle: socialTitle.text } : {}),
     ...(socialDescription ? { socialDescription: socialDescription.text } : {}),
     ...(from.canonical !== undefined ? { canonical: from.canonical } : {}),
-    ...(from.noindex !== undefined ? { noindex: from.noindex } : {})
+    ...(from.noindex !== undefined ? { noindex: from.noindex } : {}),
+    ...(from.nofollow !== undefined ? { nofollow: from.nofollow } : {})
   };
 }
 
@@ -957,23 +958,25 @@ function withBrowserTitle(p: TitledPage, title: { text: string; cut: boolean }, 
 
 /** Whether `seo` gives a new post or page anything: a canonical address naming its own, or listing it, gives nothing new. */
 export const bringsSeo = (seo: SourceSeo | undefined) =>
-  !!(seo && (seo.title || seo.description || seo.socialTitle || seo.socialDescription || seo.canonical || seo.noindex));
+  !!(seo && (seo.title || seo.description || seo.socialTitle || seo.socialDescription || seo.canonical || seo.noindex || seo.nofollow));
 
 /**
  * The search settings `seo` gives, as the fields of an `entry.create`, `entry.update` or `page.update`. With `resets`
- * (updating a post or page already here, #2276), a canonical address naming its own, listing it and a title saying what
+ * (updating a post or page already here, #2276), a canonical address naming its own, listing it, following its links and a title saying what
  * the usual one does (#5977) put back the project's defaults over any it has.
  */
 function seoFields(seo: SourceSeo | undefined, resets = false): Record<string, unknown> {
   const canonical = seo?.canonical !== undefined && (seo.canonical || resets);
   const noindex = seo?.noindex !== undefined && (seo.noindex || resets);
+  const nofollow = seo?.nofollow !== undefined && (seo.nofollow || resets);
   return {
     ...(seo?.title !== undefined && (seo.title || resets) ? { seoTitle: seo.title } : {}),
     ...(seo?.description ? { description: seo.description } : {}),
     ...(seo?.socialTitle ? { socialTitle: seo.socialTitle } : {}),
     ...(seo?.socialDescription ? { socialDescription: seo.socialDescription } : {}),
     ...(canonical ? { canonical: seo!.canonical } : {}),
-    ...(noindex ? { noindex: seo!.noindex } : {})
+    ...(noindex ? { noindex: seo!.noindex } : {}),
+    ...(nofollow ? { nofollow: seo!.nofollow } : {})
   };
 }
 
@@ -5300,7 +5303,16 @@ export function planOperations(
         importedFrom: p.intoHome.importedFrom,
         ...(p.language ? { language: p.language } : {}),
         ...(p.intoHome.removes
-          ? { description: '', seoTitle: '', socialTitle: '', socialDescription: '', noindex: false, canonical: '', socialImage: null }
+          ? {
+              description: '',
+              seoTitle: '',
+              socialTitle: '',
+              socialDescription: '',
+              noindex: false,
+              nofollow: false,
+              canonical: '',
+              socialImage: null
+            }
           : {}),
         ...seo
       } as EditOperation);

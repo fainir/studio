@@ -305,6 +305,7 @@ export const UPSERT_ENTRY_ARGS = z
     socialImage: z.string().min(1).max(80).nullable().optional().describe('Sharing image assetId; null resets.'),
     canonical: z.string().max(CANONICAL_URL_MAX).optional().describe('https://… of the original. "" resets.'),
     noindex: z.boolean().optional().describe('Ask search engines not to list it.'),
+    nofollow: z.boolean().optional().describe('Ask search engines not to follow its links.'),
     searchHidden: z.boolean().optional().describe('Hide from site search.'),
     values: z
       .array(
@@ -752,6 +753,7 @@ function entrySeo(entry: EntryDoc): Record<string, unknown> {
     socialImage: seo.socialImage || undefined,
     canonical: seo.canonical || undefined,
     noindex: seo.noindex === true ? true : undefined,
+    nofollow: seo.nofollow === true ? true : undefined,
     searchHidden: seo.searchHidden === true ? true : undefined
   });
 }

@@ -252,6 +252,13 @@ export function PageSearchFields({
             }
           />
           <SwitchRow
+            id={`${ids}-nofollow`}
+            checked={!!page.seo.nofollow}
+            onChange={(v) => upd({ nofollow: v })}
+            label="Ask search engines not to follow links"
+            info="When on, search engines are asked not to follow this page’s links, whether or not they list the page. A link’s own settings still apply."
+          />
+          <SwitchRow
             checked={!!page.seo.searchHidden}
             onChange={(v) => upd({ searchHidden: v })}
             label="Hide from site search"
