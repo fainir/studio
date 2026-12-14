@@ -10,13 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'vite';
 import { afterAll, describe, expect, it } from 'vitest';
-import {
-  HELP_MANIFEST_FILE,
-  HELP_PACKAGE_FORMAT,
-  HELP_PART_FILES,
-  openHelpPackage,
-  type HelpManifest
-} from '@shared/help-docs/package';
+import { HELP_MANIFEST_FILE, HELP_PACKAGE_FORMAT, HELP_PART_FILES, openHelpPackage, type HelpManifest } from '@shared/help-docs/package';
 import { readHelpSection } from '@shared/help-docs/reader';
 import { searchHelp } from '@shared/help-docs/search';
 import { helpResourceDir, openHelp, openHelpContent } from '../../src/main/help/resources';
