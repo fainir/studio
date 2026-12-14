@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
-import { appliedCount, guestUndo, historyStep } from '../../src/renderer/src/lib/history-steps';
+import { appliedCount, guestUndo, historyRuns, historyStep, runStep } from '../../src/renderer/src/lib/history-steps';
 import { historyNotice } from '../../src/renderer/src/lib/history-notice';
 
 const dirs: string[] = [];
@@ -616,21 +616,24 @@ describe('what choosing a row in History does', () => {
       count: 1,
       text: 'Undo',
       name: 'Undo “Edit Heading on About”',
-      done: 'Undid “Edit Heading on About”.'
+      done: 'Undid “Edit Heading on About”.',
+      said: 'Undid 1 change.'
     });
     expect(historyStep(entries, 0)).toEqual({
       direction: 'undo',
       count: 3,
       text: 'Undo 3 changes',
       name: 'Undo “Rename site” and 2 changes after it',
-      done: 'Undid 3 changes, back to before “Rename site”.'
+      done: 'Undid 3 changes, back to before “Rename site”.',
+      said: 'Undid 3 changes.'
     });
     expect(historyStep(entries, 1)).toEqual({
       direction: 'undo',
       count: 2,
       text: 'Undo 2 changes',
       name: 'Undo “Duplicate Split hero on Home” and 1 change after it',
-      done: 'Undid 2 changes, back to before “Duplicate Split hero on Home”.'
+      done: 'Undid 2 changes, back to before “Duplicate Split hero on Home”.',
+      said: 'Undid 2 changes.'
     });
   });
 
@@ -640,14 +643,16 @@ describe('what choosing a row in History does', () => {
       count: 1,
       text: 'Redo',
       name: 'Redo “Delete Logo strip on Home”',
-      done: 'Redid “Delete Logo strip on Home”.'
+      done: 'Redid “Delete Logo strip on Home”.',
+      said: 'Redid 1 change.'
     });
     expect(historyStep(entries, 4)).toEqual({
       direction: 'redo',
       count: 2,
       text: 'Redo 2 changes',
       name: 'Redo 2 changes, up to “Insert Gallery on Home”',
-      done: 'Redid 2 changes, up to “Insert Gallery on Home”.'
+      done: 'Redid 2 changes, up to “Insert Gallery on Home”.',
+      said: 'Redid 2 changes.'
     });
   });
 
@@ -661,6 +666,67 @@ describe('what choosing a row in History does', () => {
     expect(appliedCount(every.slice(0, 2))).toBe(2);
     expect(appliedCount([])).toBe(0);
     expect(historyStep(none, 2)).toMatchObject({ direction: 'redo', count: 3, name: 'Redo 3 changes, up to “Edit Heading on About”' });
+  });
+});
+
+describe('a run History stands partway through (#5941)', () => {
+  const entry = (label: string, applied: boolean, n: number) => ({
+    id: `${label}-${n}`,
+    label,
+    source: 'user',
+    time: `2026-11-24T10:0${n}:00.000Z`,
+    revision: 1,
+    applied
+  });
+  // Oldest first: a rename, then three nudges of one area, the newest of them undone, then two more undone changes.
+  const entries = [
+    entry('Rename site', true, 0),
+    entry('Set named areas', true, 1),
+    entry('Set named areas', true, 2),
+    entry('Set named areas', false, 3),
+    entry('Set row heights', false, 4),
+    entry('Set column sizes', false, 5)
+  ];
+  const day = (iso: string) => iso.slice(0, 10);
+
+  it('keeps one run across where History stands', () => {
+    const runs = historyRuns(entries, day);
+    expect(runs.map((r) => [r.from, r.to])).toEqual([
+      [0, 0],
+      [1, 3],
+      [4, 4],
+      [5, 5]
+    ]);
+  });
+
+  it('undoes the applied part of a closed run, and redoes the undone part of an open one', () => {
+    const run = historyRuns(entries, day)[1];
+    expect(runStep(entries, run)).toMatchObject({
+      index: 1,
+      direction: 'undo',
+      count: 2,
+      name: 'Undo 2 of the 3 “Set named areas” changes',
+      said: 'Undid 2 changes.'
+    });
+    expect(runStep(entries, run, true)).toMatchObject({
+      index: 3,
+      direction: 'redo',
+      count: 1,
+      name: 'Redo 1 of the 3 “Set named areas” changes',
+      said: 'Redid 1 change.'
+    });
+  });
+
+  it('counts the changes after a whole run apart from it', () => {
+    const undone = entries.map((e, i) => ({ ...e, applied: i < 1 }));
+    const run = historyRuns(undone, day)[1];
+    expect(runStep(undone, run)).toMatchObject({ index: 3, direction: 'redo', count: 3, name: 'Redo all 3 “Set named areas” changes' });
+    const made = entries.map((e) => ({ ...e, applied: true }));
+    expect(runStep(made, historyRuns(made, day)[1])).toMatchObject({
+      index: 1,
+      count: 5,
+      name: 'Undo all 3 “Set named areas” changes and 2 changes after them'
+    });
   });
 });
 
