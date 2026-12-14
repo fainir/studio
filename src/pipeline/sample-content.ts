@@ -170,7 +170,7 @@ interface CopyLookup {
    * {siteName}. Interior design for homes and small workplaces in Millbrook.", with `{siteName}` for the holder.
    */
   copyright: string[];
-  /** The site's description the kit writes, as stableJson writes it: a footer tagline that says it follows it. */
+  /** The site's description the kit writes, its name as NAME: a footer tagline that says it follows it. */
   siteDescription: string;
 }
 
@@ -183,7 +183,8 @@ const OWN_VALUES: Record<string, readonly string[]> = {
   'shell.footer': ['siteName', 'links', 'copyright']
 };
 
-const lookups = new Map<string, CopyLookup>();
+/** Each loaded theme's kits' copy: a theme loaded again (a newer release, or a rebuilt one) is read afresh. */
+const lookups = new WeakMap<object, Map<string, CopyLookup>>();
 
 /** A copyright line that says nothing but the holder and the year, all rights reserved or not: the site's own. */
 const PLAIN_COPYRIGHT = /^©\s*(?:\d{4}\s*[-–—]\s*)?\{year\}\s+\{siteName\}\.?(?:\s+All rights reserved\.?)?$/i;
@@ -231,16 +232,19 @@ export function plainStarterCopyright(state: ProjectState, line: unknown): strin
 export function isStarterTagline(state: ProjectState, value: unknown): boolean {
   const { copy, made } = siteCopy(state);
   if (!copy || !made || typeof value !== 'string' || !value.trim()) return false;
-  return (
-    isStarterCopy(copy.fields.get(`shell.footer|${TAGLINE_PROP}|`), value, [made]) && !isStarterCopy([copy.siteDescription], value, [made])
-  );
+  // Said with other spacing or line breaks, a tagline still follows the description (taglinePlacements' rule).
+  const description = shortWords(copy.siteDescription.split(NAME).join(made));
+  return isStarterCopy(copy.fields.get(`shell.footer|${TAGLINE_PROP}|`), value, [made]) && shortWords(value) !== description;
 }
 
 /** A site kit's copy, read once per kit (null while its theme is not installed or cannot make it). */
 function starterCopy(kit: { theme: string; kit: string }): CopyLookup | null {
-  // By the theme's version too: a newer release installed while the app runs may write other copy.
-  const key = `${kit.theme}\u0000${findTheme(kit.theme)?.version ?? ''}\u0000${kit.kit}`;
-  const known = lookups.get(key);
+  const theme = findTheme(kit.theme);
+  if (!theme) return null;
+  const kits = lookups.get(theme) ?? new Map<string, CopyLookup>();
+  lookups.set(theme, kits);
+  const key = kit.kit;
+  const known = kits.get(key);
   if (known) return known;
   try {
     const made = kitStarterCopy(kit.theme, kit.kit, NAME);
@@ -275,9 +279,9 @@ function starterCopy(kit: { theme: string; kit: string }): CopyLookup | null {
       byProp,
       descriptions: made.descriptions.map(stableJson),
       copyright,
-      siteDescription: stableJson(made.siteDescription)
+      siteDescription: made.siteDescription
     };
-    lookups.set(key, lookup);
+    kits.set(key, lookup);
     return lookup;
   } catch {
     // Its theme not loaded yet, say: read again next time.

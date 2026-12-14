@@ -50,6 +50,11 @@ describe('the Business kit’s footer copyright and tagline (#6243)', () => {
     const state = business();
     expect(footer(state).copyright).toBe('© {year} Tide Kiln Review. Interior design for homes and small workplaces in Millbrook.');
     expect(footerSamples(state)).toEqual(expect.arrayContaining(['copyright', 'tagline']));
+    // Project health shows the line's words, the sample business and all.
+    const named = validateState(state).find(
+      (d) => d.code === 'SAMPLE_STARTER_COPY' && (samplePlace(d) as { prop?: string }).prop === 'copyright'
+    )!;
+    expect(named.sample?.words).toMatch(/Tide Kiln Review\. Interior design for homes and small workplaces in Millbrook\.$/);
     // A rename carries the holder, and the sample words are still the kit's.
     const renamed = apply(state, [{ type: 'site.update', name: 'Kalk Bay Pottery' }]);
     expect(footer(renamed).copyright).toBe('© {year} Kalk Bay Pottery. Interior design for homes and small workplaces in Millbrook.');
@@ -65,7 +70,7 @@ describe('the Business kit’s footer copyright and tagline (#6243)', () => {
 
   it('lets the sample words of the copyright line and the kit’s own tagline go with a WordPress import', () => {
     const before = business();
-    const after = apply(before, [{ type: 'site.update', description: 'A teaching pottery on the harbour in Kalk Bay' }]);
+    const after = apply(before, [{ type: 'site.update', description: 'A teaching pottery on the harbor in Kalk Bay' }]);
     const out = starterContent(before, after)!;
     const year = String(new Date().getFullYear());
     expect(out.preview.tagline).toBe(SAMPLE_TAGLINE);
@@ -99,10 +104,13 @@ describe('the Business kit’s footer copyright and tagline (#6243)', () => {
 
   it('leaves the author’s own credit and tagline as they are', () => {
     const written = setFooter(business(), 'copyright', '© {year} Tide Kiln Review. Website by Ama.');
-    const own = setFooter(written, 'tagline', 'Classes on the harbour.');
+    const own = setFooter(written, 'tagline', 'Classes on the harbor.');
     const out = starterContent(own, own);
     expect(out?.preview.copyright).toBeUndefined();
     expect(out?.preview.tagline).toBeUndefined();
+    const cleaned = out ? apply(own, out.operations) : own;
+    expect(footer(cleaned).copyright).toBe('© {year} Tide Kiln Review. Website by Ama.');
+    expect(footer(cleaned).tagline).toBe('Classes on the harbor.');
     // Marked as the kit made it, the author's own credit still stays.
     const marked = { ...written, manifest: { ...written.manifest, starterParts: starterPartMarks(written) } };
     expect(starterContent(marked, marked)?.preview.copyright).toBeUndefined();
