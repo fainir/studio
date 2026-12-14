@@ -13,7 +13,6 @@ import {
 import { ArrowDown, ArrowUp, ChevronRight, Pencil } from 'lucide-react';
 import type { Collection, ProjectState } from '@shared/types';
 import { instantMs, todayDate } from '@shared/dates';
-import { isScheduledEntry } from '@shared/collections';
 import { commitOps, confirmDialog, copyTextAction, dismissToast, getState, markDraft, toast, toastWithId } from '../store';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Marked } from '../components/ListText';
@@ -29,11 +28,14 @@ import {
   cellValue,
   entryColumns,
   nextSort,
+  releaseAhead,
+  statusChoices,
   type CellEditor,
   type EntryColumn,
   type EntrySort,
   type TableAccess
 } from '../lib/entry-table';
+import { useTickAt } from '../lib/schedule-tick';
 
 /** What the list asks of the table: the cell keyboard focus goes to for an entry's row, put in the page first. */
 export interface EntryTableApi {
@@ -110,8 +112,9 @@ interface Editing {
 /** How wide each kind of column starts, in pixels: a fixed layout, so drawing rows as they scroll in never moves it. */
 function widthOf(c: EntryColumn, scheduling: boolean): number {
   if (c.kind === 'title') return 260;
-  // With a time beside its Scheduled badge (#6009), the status takes the room for both.
-  if (c.kind === 'status') return scheduling ? 260 : 120;
+  // With a time beside its Scheduled badge (#6009), the status takes the room for both, and for the choice that says
+  // the time while it is changed (#6105).
+  if (c.kind === 'status') return scheduling ? 290 : 120;
   if (c.kind === 'date') return 150;
   switch (c.editor) {
     case 'number':
@@ -205,6 +208,9 @@ export function EntryTable({
     if (!next?.error) retainRefused(draftKey, null);
   };
   const entryOf = (id: string) => (Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined);
+  // An open Status says the release time (#6105) only while it is ahead. The list's own tick follows entries out of
+  // drafts, so a draft's time coming is waited for here.
+  useTickAt(editing?.column === 'status' ? instantMs(entryOf(editing.entryId)?.publishAt) : undefined);
   /** A cell's text as a live session reads it unsent: one key for the open cell and its save, so it is offered once. */
   const unsentKey = (entryId: string, column: string) => `${draftKey}:${entryId}:${column}`;
   const tokens = useRef(0);
@@ -761,13 +767,7 @@ export function EntryTable({
           }}
           onKeyDown={keys}
         >
-          {(c.editor === 'status'
-            ? [
-                { value: 'draft', label: 'Draft' },
-                { value: 'published', label: 'Ready' }
-              ]
-            : (c.options ?? [])
-          ).map((o) => (
+          {(c.editor === 'status' ? statusChoices(entryOf(r.id) ?? r, language) : (c.options ?? [])).map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
@@ -927,7 +927,8 @@ export function EntryTable({
     );
   };
 
-  const scheduling = Object.values(collection.entries).some((e) => isScheduledEntry(e));
+  // A draft with its time ahead too: its Status choices say the time.
+  const scheduling = Object.values(collection.entries).some(releaseAhead);
   const total = 44 + columns.reduce((n, c) => n + widthOf(c, scheduling), 0);
   const blocks: Array<RowBlock<RowShape>> = [
     {

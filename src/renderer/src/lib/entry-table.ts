@@ -11,7 +11,7 @@ import type { GuestRole } from '@shared/live/limits';
 import { isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import { entryFieldValue, entryTermLabels, type EntryReadContext } from '@shared/entry-fields';
 import { entryByline } from '@shared/authors';
-import { isCalendarDate, isDateFieldValue } from '@shared/dates';
+import { formatScheduledTime, isCalendarDate, isDateFieldValue } from '@shared/dates';
 import { isScheduledEntry } from '@shared/generation-day';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { richTextToPlain } from '@shared/richtext';
@@ -134,6 +134,33 @@ export function entryColumns(collection: Collection): EntryColumn[] {
     });
   }
   return cols;
+}
+
+/**
+ * Whether an entry's release time is still ahead (#5504), a draft's too: out of drafts, it waits for that time rather
+ * than going on the website with the next publish.
+ */
+export const releaseAhead = (entry: Pick<EntryDoc, 'publishAt'>): boolean => isScheduledEntry({ draft: false, publishAt: entry.publishAt });
+
+/**
+ * The Status cell's two choices. Out of drafts is Ready, unless the entry's release time is still ahead: then the
+ * choice says the time, and whether choosing it schedules a draft or the entry is scheduled already (#6105).
+ */
+export function statusChoices(
+  entry: Pick<EntryDoc, 'draft' | 'publishAt'>,
+  language: string | undefined
+): Array<{ value: 'draft' | 'published'; label: string }> {
+  let out = 'Ready';
+  if (releaseAhead(entry)) {
+    // A stored time that names no moment still holds the entry back: said with no time, as its cell says it.
+    const time = formatScheduledTime(entry.publishAt, language, true);
+    out = entry.draft !== false ? 'Schedule' : 'Scheduled';
+    if (time) out += ` for ${time}`;
+  }
+  return [
+    { value: 'draft', label: 'Draft' },
+    { value: 'published', label: out }
+  ];
 }
 
 /** The value a cell holds as stored, for its editor: a field left out holds its default. */
@@ -380,7 +407,7 @@ export function cellPlan(
       const draft = input === 'draft';
       return {
         ...(done({ draft }, (entry.draft !== false) === draft) as Extract<CellPlan, { ok: true }>),
-        label: draft ? 'Move to drafts' : 'Add to next publish'
+        label: draft ? 'Move to drafts' : releaseAhead(entry) ? 'Schedule' : 'Add to next publish'
       };
     }
     case 'date': {

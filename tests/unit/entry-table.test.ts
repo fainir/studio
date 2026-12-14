@@ -19,6 +19,7 @@ import {
   rememberEntryView,
   rememberedEntryView,
   sortEntryRows,
+  statusChoices,
   tableAccess,
   type EntryColumn
 } from '../../src/renderer/src/lib/entry-table';
@@ -216,6 +217,19 @@ describe('the collection table view', () => {
     // A post previewed over the writer, no project open: the sidebar shows.
     expect(entryTableTakesSidebar({ ...base, postView: 'preview' })).toBe(false);
     expect(entryTableTakesSidebar({ ...base, snapshot: null })).toBe(false);
+  });
+
+  it('names a release time still ahead among the Status choices, and Ready once none is (#6105)', () => {
+    const labels = (draft: boolean, publishAt?: string) => statusChoices({ draft, publishAt }, 'en-GB').map((o) => o.label);
+    const ahead = '2999-09-15T09:15:00Z';
+    expect(labels(false, ahead)).toEqual(['Draft', expect.stringMatching(/^Scheduled for .*2999/)]);
+    expect(labels(true, ahead)).toEqual(['Draft', expect.stringMatching(/^Schedule for .*2999/)]);
+    expect(labels(false, '2020-01-01T09:15:00Z')).toEqual(['Draft', 'Ready']);
+    expect(labels(true)).toEqual(['Draft', 'Ready']);
+    expect(labels(false, 'soon')).toEqual(['Draft', 'Scheduled']);
+    // Undo names what the change did: a draft with its time ahead is scheduled, not added to the next publish.
+    const s = run(site(), [{ type: 'entry.update', collectionId: 'menu', entryId: 'en_tart', publishAt: ahead }]);
+    expect(cellPlan(s, 'menu', 'en_tart', 'status', 'published')).toMatchObject({ ok: true, label: 'Schedule' });
   });
 
   it('says each cell as the entry shows it, a field left out by its default', () => {
