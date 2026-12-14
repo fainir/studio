@@ -61,6 +61,34 @@ describe('a synced collection’s terms (#6183)', () => {
     expect([...syncedTermHolds(s, 'posts', 'tags')]).toEqual([['kept', 'linked']]);
   });
 
+  it('names a term both filed and linked as filed, and holds nothing for links that unsynced text or a layout holds', () => {
+    const both = site();
+    both.collections.posts.entries.en_one.terms = { tags: ['kept'] };
+    expect([...syncedTermHolds(both, 'posts', 'tags')]).toEqual([['kept', 'filed']]);
+
+    // Local text in an unsynced collection linking to a synced collection's term changes nothing synced.
+    const local = site();
+    const posts = local.collections.posts;
+    local.collections.notes = {
+      settings: { ...posts.settings, id: 'notes', name: 'Notes', route: '/notes/', sourceId: undefined, taxonomies: {} },
+      entries: {
+        en_note01: {
+          ...structuredClone(posts.entries.en_one),
+          id: 'en_note01',
+          terms: {},
+          source: undefined,
+          body: [
+            {
+              type: 'p',
+              spans: [{ text: 'spare', link: { type: 'collection', target: 'posts', term: { taxonomy: 'tags', id: 'spare' } } }]
+            }
+          ]
+        }
+      }
+    } as unknown as ProjectState['collections'][string];
+    expect(syncedTermHolds(local, 'posts', 'tags').has('spare')).toBe(false);
+  });
+
   it('adds a term to a synced collection, leaving its entries as they are, and refuses to rename or delete a held one', () => {
     const before = site();
     const added = applyOperations(before, [

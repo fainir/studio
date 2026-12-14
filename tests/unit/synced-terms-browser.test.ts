@@ -28,12 +28,12 @@ const ENTRY = [
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
-  'window.mount = (state, assetUsage, collection) => {',
+  'window.mount = (state, assetUsage, collection, writer) => {',
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
   "    leftTab: 'posts', post: null, postView: 'write', contentCollection: collection",
   '  }));',
-  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostsPanel), h(PostWriter), h(ConfirmHost))));",
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostsPanel), writer ? h(PostWriter) : null, h(ConfirmHost))));",
   '};',
   // Main's side of an edit: applied by the engine, which refuses one that changes synced entries, and the project sent on.
   'window.edit = async (batch) => {',
@@ -131,10 +131,12 @@ describe.skipIf(!browserInstalled)('a synced collection’s categories and tags 
   const so = <R = unknown>(name: string): Promise<R> =>
     page.evaluate((name) => (globalThis as unknown as { so: Record<string, () => unknown> }).so[name](), name) as Promise<R>;
   const project = async () => (await so<{ state: ProjectState }>('snapshot')).state;
-  async function mount(state: ProjectState) {
+  /** The Content panel on Posts, with the collection's main list beside it unless `writer` is false (the sidebar's empty state shows then). */
+  async function mount(state: ProjectState, writer = true) {
     await page.evaluate(
-      ([state, usage]) => (globalThis as unknown as { mount(s: unknown, u: unknown, c: string): void }).mount(state, usage, 'posts'),
-      [state as unknown, assetUsages(state)] as const
+      ([state, usage, writer]) =>
+        (globalThis as unknown as { mount(s: unknown, u: unknown, c: string, w: boolean): void }).mount(state, usage, 'posts', writer),
+      [state as unknown, assetUsages(state), writer] as const
     );
   }
   /** Categories and tags, from the collection's options, on its Tags tab. */
@@ -181,14 +183,15 @@ describe.skipIf(!browserInstalled)('a synced collection’s categories and tags 
     const item = page.getByRole('menuitem', { name: /^Categories and tags…/ });
     await expect.poll(() => item.textContent()).toContain('Add the categories and tags its source names');
     await page.keyboard.press('Escape');
-    expect(
-      await page
-        .locator('.post-bar')
-        .getByRole('button', { name: /^Categories and tags…/ })
-        .count()
-    ).toBe(1);
+    await expect.poll(() => page.getByRole('menu').count()).toBe(0);
 
-    const dialog = await openTags();
+    // The collection's toolbar above its list opens it too.
+    await page
+      .locator('.post-bar')
+      .getByRole('button', { name: /^Categories and tags…/ })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Categories and tags' });
+    await dialog.getByRole('tab', { name: 'Tags' }).click();
     await dialog.getByRole('textbox', { name: 'New tag name' }).fill('Restoration');
     await dialog.getByRole('button', { name: 'Add tag' }).click();
     await expect
@@ -226,13 +229,16 @@ describe.skipIf(!browserInstalled)('a synced collection’s categories and tags 
       ).toBe('true');
     }
     // Clicked all the same, they change nothing: the reason is said instead.
-    await row('community')
-      .getByRole('button', { name: /^Rename/ })
-      .click({ force: true });
-    expect(await dialog.locator('.term-name-input').count()).toBe(0);
-    await row('community')
-      .getByRole('button', { name: /^Delete/ })
-      .click({ force: true });
+    for (const id of ['community', 'kept']) {
+      await row(id)
+        .getByRole('button', { name: /^Rename/ })
+        .click({ force: true });
+      expect(await dialog.locator('.term-name-input').count()).toBe(0);
+      await row(id)
+        .getByRole('button', { name: /^Delete/ })
+        .click({ force: true });
+    }
+    await expect.poll(() => so<string[]>('toasts')).toContain('Synced text links to its archive, so it can’t be renamed or deleted here.');
     await expect.poll(() => so<string[]>('toasts')).toContain('Synced posts are filed under it, so it can’t be renamed or deleted here.');
     expect(await so<unknown[]>('batches')).toEqual([]);
 
@@ -248,5 +254,27 @@ describe.skipIf(!browserInstalled)('a synced collection’s categories and tags 
     await dialog.getByRole('button', { name: 'Save name' }).click();
     await expect.poll(async () => (await project()).collections.posts.settings.taxonomies?.tags?.terms.extra?.label).toBe('Extra');
     expect((await project()).collections.posts.entries.en_one.terms).toEqual({ tags: ['community'] });
+
+    await row('extra')
+      .getByRole('button', { name: /^Delete/ })
+      .click();
+    await page.getByRole('button', { name: 'Delete tag' }).click();
+    await expect
+      .poll(async () => Object.keys((await project()).collections.posts.settings.taxonomies?.tags?.terms ?? {}))
+      .toEqual(['community', 'kept']);
+  });
+
+  it('offers Categories and tags in an empty synced collection, whose empty grouping says to add the terms its source names', async () => {
+    const s = synced();
+    s.collections.posts.entries = {};
+    await mount(s, false);
+    await page
+      .locator('.posts-empty')
+      .getByRole('button', { name: /^Categories and tags/ })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Categories and tags' });
+    await expect
+      .poll(() => dialog.getByRole('tabpanel').textContent())
+      .toContain('No categories yet. Add the ones its source names above, then sync again to file its posts under them.');
   });
 });

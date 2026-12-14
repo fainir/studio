@@ -548,7 +548,8 @@ export function termRename(state: ProjectState, op: Op<'collection.renameTerm'>)
 export function syncedTermHolds(state: ProjectState, collectionId: string, taxonomyId: string): Map<string, 'filed' | 'linked'> {
   const out = new Map<string, 'filed' | 'linked'>();
   const c = own(state.collections ?? {}, collectionId);
-  if (!c) return out;
+  // With nothing synced in the project, nothing is held: no walk of its links.
+  if (!c || !Object.values(state.collections ?? {}).some((x) => isSyncedCollection(x?.settings))) return out;
   if (isSyncedCollection(c.settings)) for (const id of assignedTermIds(c, taxonomyId)) out.set(id, 'filed');
   for (const { link, owner } of collectionLinkUses(state, collectionId)) {
     const term = link.term;

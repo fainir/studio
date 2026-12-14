@@ -892,6 +892,10 @@ function TermList({
     if (!label) return (setUnnamed(true), stay());
     if (clash) return stay();
     if (label === was.label) return (stopEditing(was.id), true);
+    // A sync that filed synced entries under it, or linked to it, while the name was typed holds it now (#6183).
+    const s = getState().snapshot;
+    const hold = s ? syncedTermHolds(s.state, collectionId, taxonomy.id).get(was.id) : undefined;
+    if (hold) return (toast(holdNote(hold), 'error'), stopEditing(was.id), true);
     setBusy(true);
     const r = await commitOps(
       [{ type: 'collection.renameTerm', collectionId, taxonomyId: taxonomy.id, termId: editing.termId, label }],
