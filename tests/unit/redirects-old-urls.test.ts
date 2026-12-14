@@ -44,8 +44,8 @@ async function source(OLD_SITE = OLD, first = `${OLD_SITE}/2025/01/01/first-supp
 }
 
 /** The project once the export is imported into `state`, each operation checked as the app checks it. */
-async function imported(state = site(), from = OLD, first?: string, second?: string): Promise<ProjectState> {
-  const plan = selectPlan(planPostImport(state, await source(from, first, second), '2026-11-24'), 'skip');
+async function imported(state = site(), from = OLD, first?: string, second?: string, here: 'skip' | 'update' = 'skip') {
+  const plan = selectPlan(planPostImport(state, await source(from, first, second), '2026-11-24'), here);
   expect(plan.problems).toEqual([]);
   if (from === OLD && !state.site.baseUrl) expect(plan.posts.map((p) => p.lostAddress)).toEqual([undefined, undefined]);
   const operations = planOperations(plan, new Map()).map((op) => {
@@ -212,6 +212,14 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     for (const path of ['first-supper/', 'category/field-notes/', 'tag/salt/', 'author/rose/'])
       expect(rulesOf(s)).toContain(`/blog/${path} /blog/blog/${path} 301`);
     expect(errors(s)).toEqual([]);
+    // Moved before the folder is known, a post leaves no second redirect, which would be at another's address then.
+    const slugged = await imported(site(), old, `${old}/first-supper/`, `${old}/blog/first-supper/`);
+    const post = Object.values(slugged.collections.posts.entries).find((e) => e.title === 'First supper')!;
+    const renamed = run(slugged, { type: 'entry.update', collectionId: 'posts', entryId: post.id, slug: 'dinner' });
+    expect(rulesOf(renamed)).toContain('/blog/first-supper/ /blog/dinner/ 301');
+    expect(rulesOf(publish(renamed, old))).toEqual(
+      expect.arrayContaining(['/blog/first-supper/ /blog/blog/dinner/ 301', '/blog/blog/first-supper/ /blog/blog/second-supper/ 301'])
+    );
     // Nor is a permalink in a category's folder lost to the archive pages the website has there until then.
     const filed = `${old}/category/recipes/supper/`;
     const under = await imported(site(), old, filed);
@@ -244,6 +252,11 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     const news = 'https://harbourkitchen.example/News';
     const both = await imported(publish(site(), news), news, `${news.toLowerCase()}/Supper/`, `${news.toLowerCase()}/supper/`);
     expect(rulesOf(publish(both, news.toLowerCase())).filter((l) => l.startsWith('/news/supper/'))).toEqual([]);
+    // Nor when the posts are here already, and updated.
+    const blog = 'https://harbourkitchen.example/blog';
+    const filed = [`${blog}/category/recipes/Supper/`, `${blog}/category/recipes/supper/`];
+    const updated = await imported(await imported(site(), blog), blog, filed[0], filed[1], 'update');
+    expect(rulesOf(publish(updated, blog)).filter((l) => l.startsWith('/blog/category/recipes/'))).toEqual([]);
     // Set aside too, while the Public URL has the site's own spelling.
     const other = await imported(
       publish(site(), 'https://harbourkitchen.example/News'),
@@ -293,6 +306,21 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     expect(rulesOf(publish(diary, 'https://harbourkitchen.example'))).toContain(
       '/newsletter/diary/category/field-notes/ /diary/category/field-notes/ 301'
     );
+    // Nor does it go with its grouping, though a term it led to was renamed first: it is there when the grouping is back.
+    const tags = (id: string) => ({ tags: { label: 'Tags', terms: { [id]: { label: 'Salt' } } } });
+    const library = publish(s, 'https://harbourkitchen.example/library');
+    const regrouped = run(
+      run(library, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'salt', label: 'Sea salt' }),
+      { type: 'collection.update', collectionId: 'posts', taxonomies: {} }
+    );
+    const id = Object.keys(regrouped.collections.posts.entries)[0];
+    const returned = run(
+      regrouped,
+      { type: 'collection.update', collectionId: 'posts', taxonomies: tags('sea-salt') },
+      { type: 'entry.update', collectionId: 'posts', entryId: id, terms: { tags: ['sea-salt'] } }
+    );
+    expect(errors(regrouped).filter((d) => d.severity === 'error')).toEqual([]);
+    expect(rulesOf(publish(returned, OLD))).toContain('/newsletter/tag/salt/ /newsletter/blog/tag/sea-salt/ 301');
     // One set aside, sent to another page of the archive, is still the archive's.
     const aside = publish(s, 'https://harbourkitchen.example/library');
     const { from } = redirectFrom(aside, '/newsletter/author/rose/');

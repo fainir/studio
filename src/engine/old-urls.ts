@@ -10,8 +10,9 @@
  * itself once the website can.
  */
 import type { ProjectState, SiteDoc, SiteRedirect } from '@shared/types';
-import { archivePages } from '@shared/archives';
-import { archiveRouteOwner, collectionRoutes, entryRoute, findEntry, keptPublishedAddresses } from '@shared/collections';
+import { archivePages, authorArchiveTail } from '@shared/archives';
+import { authorWithSlug, projectAuthors } from '@shared/authors';
+import { archiveRouteOwner, collectionRoutes, entryRoute, findEntry, hasAuthorArchives, keptPublishedAddresses } from '@shared/collections';
 import { siteMount } from '@shared/public-url';
 import { isFileAddress, readablePath } from '@shared/routes';
 import {
@@ -45,7 +46,8 @@ function leadsHome(state: ProjectState, r: SiteRedirect, at: string): boolean {
  * Whether the website can keep `r` at its address `at`: one nothing of the website's own is at (a page, an entry, an
  * archive page or the folders kept for them, a library file, or an address an export delivered). A draft page leaves a
  * redirect at its address working until it is published (#1363), so it holds none. An archive's own old address can be
- * in its folders as redirect.add has it. Worked out once for every address asked about.
+ * in its folders as redirect.add has it, but for an author's of the directory, whose archive may only be waiting for a
+ * post. Worked out once for every address asked about.
  */
 function placeFinder(state: ProjectState): (r: SiteRedirect, at: string) => boolean {
   const held = new Set([
@@ -57,7 +59,10 @@ function placeFinder(state: ProjectState): (r: SiteRedirect, at: string) => bool
   return (r, at) => {
     if (held.has(lower(at)) || libraryFileAt(state, at)) return false;
     const owner = archiveRouteOwner(state, at);
-    return owner?.kind !== 'collection' || keepsInArchive(state, owner.collectionId, r, at);
+    if (owner?.kind !== 'collection') return true;
+    const { settings } = state.collections[owner.collectionId];
+    const author = hasAuthorArchives(settings) && typeof settings.route === 'string' ? authorArchiveTail(settings.route, at) : null;
+    return !(author && authorWithSlug(projectAuthors(state), author.slug)) && keepsInArchive(state, owner.collectionId, r, at);
   };
 }
 

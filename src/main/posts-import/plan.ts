@@ -1996,8 +1996,10 @@ export function planPostImport(
     }
     // Where the source had it on the website, which visitors know it by: its very address, or one kept working for it.
     // Kept with the entry, so a move before the first export keeps it working even once the entry has had it (#3093).
-    // Not a redirect's from a site in a folder: that one keeps the whole address itself (SiteRedirect.oldUrl).
-    let sourceAddress = from && (lower(from) === lower(entryRoute) || (redirectFrom && !home)) ? from : undefined;
+    // Not one from a site in a folder whose redirect keeps the whole address itself (SiteRedirect.oldUrl): any it has,
+    // and its very address while no Public URL says which folder that is in.
+    const keepsItself = home && (redirectFrom || !state.site.baseUrl);
+    let sourceAddress = from && !keepsItself && (lower(from) === lower(entryRoute) || redirectFrom) ? from : undefined;
     const addressRedirects: string[] = [];
     let lostAddresses = was && p.unread ? 0 : (p.unfitAddresses ?? 0);
     const detailPages = !existing || hasDetailPages(existing.settings);
@@ -4733,8 +4735,7 @@ export function planOperations(
   const asides: EditOperation[] = [];
   type AsideTarget = { pageId: string } | { entryId: string } | { to: string; archiveOf?: string };
   const claims = new Map<string, number>();
-  for (const p of [...plan.pages, ...plan.posts.filter((p) => !p.existing)])
-    if (p.oldPath) claims.set(lower(p.oldPath), (claims.get(lower(p.oldPath)) ?? 0) + 1);
+  for (const p of [...plan.pages, ...plan.posts]) if (p.oldPath) claims.set(lower(p.oldPath), (claims.get(lower(p.oldPath)) ?? 0) + 1);
   const aside = (path: string | undefined, target: AsideTarget) => {
     if (!inFolder || !path || (claims.get(lower(path)) ?? 0) > 1) return;
     const under = lower(path).startsWith(`${lower(home)}/`) ? path.slice(0, home.length) : '';

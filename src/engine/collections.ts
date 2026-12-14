@@ -1599,7 +1599,10 @@ export function collectionUpdate(
         const kept = keptAddresses(state);
         const list = breakAliasLoops(
           state,
-          kept.filter((r) => !(r?.archiveOf === c.settings.id && typeof r.grouping === 'string' && gone.has(r.grouping))),
+          // An imported old site's is kept for when its archive is back (#5961).
+          kept.filter(
+            (r) => !(r?.archiveOf === c.settings.id && typeof r.grouping === 'string' && gone.has(r.grouping) && r.oldUrl === undefined)
+          ),
           [into],
           (r) => r.archiveOf === c.settings.id && (into(r) || inside(r.from))
         );
