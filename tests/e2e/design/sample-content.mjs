@@ -197,7 +197,7 @@ await shot('health-samples-only', '.modal .health-summary', { area: 'modal' });
 
 // ---- Keeping sample content in bulk: one page's, then all of it ----
 // One place's own Keep (the first page's), then the group's Keep all; each leaves its Undo in the dialog's footer.
-const keepPage = win.locator('.modal [data-group="samples"] .sample-area-head button', { hasText: /^Keep these/ }).first();
+const keepPage = win.locator('.modal [data-group="samples"] .sample-area-head .sample-keep-place', { hasText: /^Keep/ }).first();
 if (await keepPage.count()) {
   await scrollTo(win.locator('.modal [data-group="samples"]'));
   await keepPage.click();

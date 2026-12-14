@@ -53,5 +53,6 @@ export interface Diagnostic {
 export interface SampleNaming {
   what: string;
   words?: string;
-  photo?: true;
+  /** For a sample photo: its ID in the project's library, so Project health can show the picture itself. */
+  photo?: string;
 }

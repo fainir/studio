@@ -165,13 +165,21 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(await toggle('Home page').getAttribute('aria-expanded')).toBe('true');
     const heading = 'Calm, considered spaces for everyday life';
     const kept = found.find((d) => d.message.includes(heading))!;
-    await expect.poll(() => actions(row(heading)).allTextContents()).toEqual(['Go to field', ' Fix with AI', 'Keep as is']);
-    expect(await row(heading).locator('.sample-what').textContent()).toBe('Heading');
-    expect(await actions(row('Site description')).allTextContents()).toEqual([
-      'Go to Default search description',
-      ' Fix with AI',
-      'Keep as is'
-    ]);
+    // The words lead the row, with what holds them under them; each action is named by its item (#5886).
+    await expect.poll(() => actions(row(heading)).allTextContents()).toEqual(['Go to field', ' ', 'Keep']);
+    expect(await row(heading).locator('.sample-words').textContent()).toBe(heading);
+    expect(await row(heading).locator('.sample-what').textContent()).toBe(', Heading');
+    expect(
+      await row(heading)
+        .getByRole('button', { name: /^Keep as is, Heading “Calm, considered spaces for everyday…”/ })
+        .count()
+    ).toBe(1);
+    expect(
+      await row(heading)
+        .getByRole('button', { name: /^Fix with AI, Heading “Calm, considered spaces for everyday…”/ })
+        .count()
+    ).toBe(1);
+    expect(await actions(row('Site description')).allTextContents()).toEqual(['Go to Default search description', ' ', 'Keep']);
     const homeCount = () => toggle('Home page').locator('.health-count').textContent();
     const before = Number(await homeCount());
     await row(heading).getByRole('button', { name: 'Keep as is' }).click();
@@ -520,14 +528,15 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       .getByRole('button', { name: /^Show more on the Home page/ })
       .click();
     await expect.poll(() => items().count()).toBe(Math.min(40, home));
-    // Focus is on the first item it added: the twenty-first of the place.
+    // Focus is on the first action of the first item it added: the twenty-first of the place.
     await expect
       .poll(() =>
         page.evaluate(
-          `[...document.querySelectorAll('[data-group="samples"] .sample-area-body:not([hidden]) .health-row')].indexOf(document.activeElement)`
+          `[...document.querySelectorAll('[data-group="samples"] .sample-area-body:not([hidden]) .health-row')].indexOf(document.activeElement?.closest('.health-row'))`
         )
       )
       .toBe(20);
+    expect(await page.evaluate(`document.activeElement?.classList.contains('sample-go')`)).toBe(true);
     // Folded again, it draws none.
     await toggle('Home page').click();
     await expect.poll(() => items().count()).toBe(0);

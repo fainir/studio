@@ -122,6 +122,42 @@ export function HealthRuleMenu({ finding }: { finding: RuledFinding }) {
 }
 
 /**
+ * The check options of a group whose findings all come from checks that can only be turned off (sample content): one
+ * menu for the group, listing each check its findings come from, rather than the same menu on every row. None where the
+ * project's rules can't be changed here.
+ */
+export function GroupRulesMenu({ codes, group }: { codes: readonly string[]; group: string }) {
+  const menu = useMenu();
+  const shown = useStore(canSetHealthRules);
+  const tunable = codes.filter((code) => canTuneFinding({ code, severity: 'warning' }));
+  if (!shown || !tunable.length) return null;
+  const items = (): MenuItem[] => [
+    { heading: 'Turn off for this project' },
+    ...tunable.map((code) => ({
+      label: healthRuleLabel(code),
+      description: 'For everyone working on this project. Turn it on again from Turned off.',
+      onSelect: () => void setHealthRule(code, 'off')
+    }))
+  ];
+  return (
+    <>
+      <Tooltip label="Check options">
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost health-rule-menu"
+          {...menu.triggerProps()}
+          aria-label={`Check options: ${group}`}
+          onClick={(e) => menu.openAt(e.currentTarget, items, group)}
+        >
+          <Ellipsis aria-hidden="true" />
+        </button>
+      </Tooltip>
+      {menu.node}
+    </>
+  );
+}
+
+/**
  * The checks this project has turned off, folded at the foot of Project health and in Site settings' Project group: each
  * with a switch that turns it back on, its findings shown again at once. Nothing while none is off.
  */
