@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { Check, CircleAlert, Ellipsis, Globe, Link2, Plus, RotateCcw, TriangleAlert } from 'lucide-react';
 import type { FontDisplay, ProjectState, TextStyleValue, TokenDef } from '@shared/types';
-import { ELEMENT_DEFAULT_TAGS } from '@shared/types';
+import { ELEMENT_DEFAULT_TAGS, type ElementDefaultTag } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
 import { fluidZoomIssuesFor } from '@shared/fluid-zoom';
 import { FluidZoomNotes } from './FluidZoomNotes';
@@ -115,7 +115,7 @@ import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shadeFor, useContrastStatus } from './ContrastNotes';
 import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@shared/contrast';
 import { ELEMENT_DEFAULT_LABELS, elementContrastPairs } from '@shared/element-defaults';
-import { SiteElementsControls } from './SiteElements';
+import { SiteElementsControls, type ElementLook, type ElementSampleKit } from './SiteElements';
 import './SiteStyles.css';
 import { endTypedPreviews, previewTokens, sendTokens, showTyped, tokenLane, tokenPreviewId } from '../lib/token-preview';
 import { VariationPointer, type VariationContext } from '../lib/variation-preview';
@@ -2319,6 +2319,8 @@ function ThemedSiteStyles() {
   const uses = usage.value?.places ?? NO_USES;
   const [openDetail, setOpenDetail] = useState<string | null>(null);
   const [openText, setOpenText] = useState<string | null>(null);
+  // The Elements row shown open: one at a time, as Text's rows; Project health opens the one its finding is about.
+  const [openElement, setOpenElement] = useState<ElementDefaultTag | null>(null);
   // Type scale choices, one at a time: the arrow keys choose as they move, faster than a choice saves. Each is planned
   // against the project as the one before it left it; a choice overtaken while it waits is skipped for the newest.
   // The toast the last choice raised gives way to the next one's rather than stacking under it.
@@ -2373,7 +2375,7 @@ function ThemedSiteStyles() {
       const { scheme, token, element } = (e as CustomEvent<ShowColors>).detail ?? { scheme: 'light' };
       if (hasDarkPalette(getState().snapshot?.state.tokens)) setState({ previewScheme: scheme });
       // An element default's colour (#5386): its row in Elements, at the colour it chose.
-      if (element) return openSection('tok-elements', { focus: `[data-element-field="${element}:color"]` });
+      if (element) return (setOpenElement(element), openSection('tok-elements', { focus: `[data-element-field="${element}:color"]` }));
       // At the colour's contrast, in its details, as the palette's own contrast list opens it.
       if (token) setOpenDetail(token);
       openSection('tok-color', token ? { focus: `[data-token-id="${CSS.escape(token)}"] .ss-contrast-block` } : {});
@@ -3680,12 +3682,66 @@ function ThemedSiteStyles() {
     );
   };
 
-  /** Site styles > Buttons: a sample drawn as the theme draws its buttons, then their corners and their label. */
-  const buttonsBody = () => {
+  /**
+   * What Elements draws its style book with: a text style in its own face at the type specimen's scale (so the order of
+   * sizes and the steps between them hold, from body text at 13px to the biggest display near 36px), the colours of the
+   * palette shown, the theme's button, and the Site styles reset.
+   */
+  // A text style's size on a desktop page, before the specimen scales it for the dock.
+  const desktopPx = (id: string, size: string) =>
+    (emOf(size) !== null ? sizeAt(id, size, SPECIMEN_WIDTHS[1].width) : (clampRange(size)?.[1] ?? toPx(size))) ?? 16;
+  const elementKit = (): ElementSampleKit => ({
+    look: (id: string): ElementLook | null => {
+      const v = textMetrics(tokens, id, themeValue(id));
+      if (!v) return null;
+      const px = desktopPx(id, v.size);
+      // Leading as a ratio of the size, so it holds at the specimen's scale; one written in a length is drawn as 1.45.
+      const lead = Number(v.lineHeight);
+      return {
+        fontFamily: shownStack(textStack(v)),
+        fontWeight: v.weight,
+        fontSize: specimenPx(px),
+        lineHeight: Number.isFinite(lead) && lead > 0 ? Math.max(1.1, Math.min(2, lead)) : undefined,
+        letterSpacing: v.tracking,
+        textTransform: (v.transform as React.CSSProperties['textTransform']) ?? 'none'
+      };
+    },
+    identity: (id: string) => {
+      const v = textMetrics(tokens, id, themeValue(id));
+      // The size's whole range too, so two that meet on a desktop and part on a phone are not called the same.
+      return v
+        ? JSON.stringify([
+            textStack(v),
+            v.weight,
+            desktopPx(id, v.size),
+            clampRange(v.size),
+            v.lineHeight,
+            v.tracking,
+            v.transform ?? 'none'
+          ])
+        : '';
+    },
+    ink: shownHex,
+    button: (() => {
+      // Its label at the specimen's scale too, from its size on the page rather than the Buttons tab's clamped drawing,
+      // so a bigger or smaller button label shows beside the text around it.
+      const look = buttonLook();
+      const label = themeButtons.text ? byId(themeButtons.text) : undefined;
+      const v = label ? textMetrics(tokens, label.id, themeValue(label.id)) : null;
+      return {
+        ...look,
+        fontSize: label && v ? specimenPx(desktopPx(label.id, v.size)) : 13,
+        background: shownHex('color.brand') || undefined,
+        color: shownHex('color.on-brand') || undefined
+      };
+    })(),
+    reset: (label, what, onReset) => <ResetDot label={label} theme={what} onReset={onReset} />
+  });
+
+  /** A button's corners and label text as the theme draws them, at its real size as far as the dock has room for. */
+  const buttonLook = (): React.CSSProperties => {
     const r = themeButtons.radius ? byId(themeButtons.radius) : undefined;
     const label = themeButtons.text ? byId(themeButtons.text) : undefined;
-    const secondary = [themeButtons.secondary, themeButtons.secondaryEdge].map((id) => (id ? byId(id) : undefined));
-    const edgeWidth = themeButtons.secondaryEdgeWidth ? byId(themeButtons.secondaryEdgeWidth) : undefined;
     const v = label ? textMetrics(tokens, label.id, themeValue(label.id)) : null;
     const stack = v ? textStack(v) : fontStack('font.body');
     // At its real size, as far as the dock has room for (a size that grows with the window, at its largest); the padding
@@ -3705,6 +3761,16 @@ function ThemedSiteStyles() {
           }
         : {})
     };
+    return look;
+  };
+
+  /** Site styles > Buttons: a sample drawn as the theme draws its buttons, then their corners and their label. */
+  const buttonsBody = () => {
+    const r = themeButtons.radius ? byId(themeButtons.radius) : undefined;
+    const label = themeButtons.text ? byId(themeButtons.text) : undefined;
+    const secondary = [themeButtons.secondary, themeButtons.secondaryEdge].map((id) => (id ? byId(id) : undefined));
+    const edgeWidth = themeButtons.secondaryEdgeWidth ? byId(themeButtons.secondaryEdgeWidth) : undefined;
+    const look = buttonLook();
     const ink = shownHex('color.text') || undefined;
     // The secondary button in the palette shown, as the browser would draw it: the text around it is the sample's ink,
     // and the site's own colours inside a colour (a color-mix() of var(--so-color-brand)) are filled in.
@@ -4387,7 +4453,14 @@ function ThemedSiteStyles() {
     ),
     'tok-elements': (
       <div className="ss-pane-body">
-        <SiteElementsControls state={st} tokens={tokens} results={contrast.results} />
+        <SiteElementsControls
+          state={st}
+          tokens={tokens}
+          results={contrast.results}
+          kit={elementKit()}
+          open={openElement}
+          onOpen={setOpenElement}
+        />
       </div>
     ),
     'tok-buttons': hasButtons ? <div className="ss-pane-body">{buttonsBody()}</div> : null,
