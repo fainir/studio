@@ -113,6 +113,9 @@ export function dumpOfSite(
     ['WPLANG', site.language.replace('-', '_')],
     ...more
   ];
+  // Its sticky posts, as WordPress keeps them: a serialized list of their IDs.
+  const sticky = site.items.filter((p) => p.sticky).map((p) => Number(p.id));
+  if (sticky.length) options.push(['sticky_posts', `a:${sticky.length}:{${sticky.map((id, i) => `i:${i};i:${id};`).join('')}}`]);
   return mysqldump(prefix, [
     {
       name: 'posts',

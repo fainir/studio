@@ -110,6 +110,7 @@ function wxrItem(item: XmlElement): WordPressItem {
     author: trimmed('dc:creator'),
     link: trimmed('link'),
     terms: terms.length ? terms.map((c) => ({ taxonomy: c.attrs.domain ?? '', slug: c.attrs.nicename ?? '', name: textOf(c) })) : NO_TERMS,
+    ...(trimmed('wp:is_sticky') === '1' ? { sticky: true as const } : {}),
     meta: wxrPostMeta(item),
     ...(attachmentUrl ? { attachmentUrl } : {}),
     ...(mimeType ? { mimeType } : {})

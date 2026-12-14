@@ -244,6 +244,11 @@ export interface SourceWidget {
   fallback: RichText;
   /** A block-editor layout's (#3874), whose sections are numbered apart from Page Builder's. */
   blocks?: true;
+  /**
+   * A list of the blog's posts (#6159), which WordPress filled: as text it is nothing, so the page says it was left out.
+   * `paged` when the old site linked to pages of older posts, `sticky` when it put the site's sticky posts first.
+   */
+  posts?: { paged?: true; sticky?: true };
 }
 
 /**

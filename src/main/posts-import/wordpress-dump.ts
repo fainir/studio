@@ -89,7 +89,8 @@ const TABLES = {
  * Options read only to rebuild what WordPress's code would, and never kept: the active theme, the category a post
  * filed under none is addressed by, the active plugins (whether an SEO plugin's primary category names an address),
  * WooCommerce's address for its products, the rewrite rules WordPress compiled, which say where each custom post
- * type is addressed (#6154), and Polylang's settings (where a translation's address says its language, #6172).
+ * type is addressed (#6154), Polylang's settings (where a translation's address says its language, #6172), and the
+ * posts kept at the top of the site's lists (#6159).
  */
 const WORKING_OPTIONS = new Set([
   'stylesheet',
@@ -97,7 +98,8 @@ const WORKING_OPTIONS = new Set([
   'active_plugins',
   'woocommerce_permalinks',
   'rewrite_rules',
-  'polylang'
+  'polylang',
+  'sticky_posts'
 ]);
 
 /**
@@ -712,6 +714,9 @@ function assemble(
   const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network, addresses.uploads);
   // WooCommerce's products are at its product base (`product` unless the shop chose another), never under the structure's front.
   const shop = phpUnserialize(option('woocommerce_permalinks'));
+  // The posts kept at the top of its lists, by their IDs.
+  const pinned = phpUnserialize(option('sticky_posts'));
+  const sticky = new Set(pinned && typeof pinned === 'object' ? Object.values(pinned).map((v) => String(v)) : []);
   const productBase =
     shop && typeof shop === 'object' && !Array.isArray(shop) && typeof shop.product_base === 'string'
       ? shop.product_base.replace(/^\/+|\/+$/g, '')
@@ -808,6 +813,7 @@ function assemble(
       link: unsure(id) || (type === 'attachment' && unsure(trimmed(p, 'post_parent'))) ? '' : links.of(p),
       ...(links.guessed.has(id) ? { guessed: links.guessed.get(id)! } : {}),
       terms: filed.length ? filed.map(({ taxonomy, slug, name }) => ({ taxonomy, slug, name })) : NO_TERMS,
+      ...(type === 'post' && sticky.has(id) ? { sticky: true as const } : {}),
       meta,
       ...(fileUrl ? { attachmentUrl: fileUrl } : {}),
       ...(mimeType ? { mimeType } : {})
