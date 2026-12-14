@@ -472,6 +472,20 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       await page.keyboard.press('Escape');
       await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(0);
       await expect.poll(focused).toBe('so-cart-button');
+      // The Cart button gives it back to itself, and a button hidden meanwhile gives way to the Cart button.
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
+      await page.keyboard.press('Escape');
+      await expect.poll(focused).toBe('so-cart-button');
+      await page.evaluate('window.go("product")');
+      await page.focus('#add');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
+      await settled(page, 4);
+      await page.evaluate("document.getElementById('add').style.visibility = 'hidden'");
+      await page.keyboard.press('Escape');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(0);
+      await expect.poll(focused).toBe('so-cart-button');
       expect(problems).toEqual([]);
     } finally {
       await page.context().close();

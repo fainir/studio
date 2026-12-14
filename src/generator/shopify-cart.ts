@@ -711,18 +711,25 @@ export function cartDrawerSvelte(): string {
 			dialog.showModal();
 		} else if (!cart.isOpen && dialog.open) dialog.close();
 	});
-	/** Whether focus can go back to \`el\`: still on the page, shown, and neither disabled nor out of reach. */
-	const usable = (el) =>
-		!!el && el !== document.body && el !== document.documentElement && el.isConnected && !el.matches?.(':disabled') && !el.closest?.('[inert]') && el.getClientRects?.().length > 0;
+	/** Gives focus to \`el\` if it can take it: on the page, not the page itself, and focused once asked (not disabled or hidden). */
+	function focusOn(el) {
+		if (!el || el === document.body || el === document.documentElement || !el.isConnected || !el.focus) return false;
+		el.focus();
+		return document.activeElement === el;
+	}
 	function closed() {
 		// The close of a drawer opened again meanwhile (an add that opens it) is not the buyer's: it stays open.
 		if (dialog.open) return;
 		cart.hide();
 		cart.takeOpener();
-		// Back to what opened it, so a buyer carries on from there; the Cart button where that has gone.
-		const back = usable(opener) ? opener : document.querySelector('.so-cart-button');
+		const back = opener;
 		opener = null;
-		back?.focus?.();
+		// Back to what opened it, so a buyer carries on from there; where that has gone, the Cart button, or else the
+		// page's main content, never the top of the page.
+		if (focusOn(back) || focusOn(document.querySelector('.so-cart-button'))) return;
+		const main = document.getElementById('main');
+		if (main && !main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1');
+		focusOn(main);
 	}
 	// A press on the backdrop, outside the panel, closes it: one that starts there and ends there, never a drag out of
 	// the panel.
