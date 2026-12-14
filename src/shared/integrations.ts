@@ -229,8 +229,8 @@ interface IntegrationBase {
    */
   googleConsent?: readonly GoogleConsentSignal[];
   /**
-   * For a service with a consent API of its own (the Google tag's signals are googleTag's), on a site that asks
-   * visitors for consent: `granted`, a script that follows its tags and waits with them, so it runs once the visitor
+   * For a service with a consent API of its own (the Google tag's signals are googleTag's), or a queue of events its
+   * script has yet to read, on a site that asks visitors for consent: `granted`, a script that follows its tags and waits with them, so it runs once the visitor
    * accepts and tells the service so; `denied`, a script statement the consent script runs while the service is loaded,
    * when the visitor's yes no longer holds, before the page reloads (consentDenials). Both from its settings. A Google
    * service's `granted` is never written: the shared Google tag says its yes (googleConsent).
@@ -421,14 +421,6 @@ function requestField(
 const directory = (address: string): string => address.slice(0, address.lastIndexOf('/'));
 
 /**
- * The attribute on <html> that says whether what waits for a visitor's consent may run, as the consent script sets it
- * (generator/privacy-consent.ts): "accept" once they have agreed to every purpose the site asks about (consentPurposes),
- * "reject" once they have refused one, and none while any is unanswered. The integrations' tags, and what tells them of
- * sent forms, clicked links and page changes, go by it.
- */
-export const CONSENT_CHOICE_ATTR = 'data-so-consent-choice';
-
-/**
  * What a visitor of a site that asks for consent agrees to, each on its own (#5766): Analytics, for every service that
  * is not advertising (visit counts and heatmaps, the head code, Cloudflare Turnstile's check and embedded widgets),
  * and Marketing, for the advertising services (Integration.advertising), asked only on a site that has one.
@@ -438,8 +430,9 @@ export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
 
 /**
  * The attributes on <html> that say the visitor's answer for each purpose the site asks about, as the consent script
- * sets them: "accept", "reject", or none while unanswered. What is not advertising and waits on its own (Turnstile's
- * check, embedded widgets) goes by Analytics's.
+ * sets them (generator/privacy-consent.ts): "accept", "reject", or none while unanswered. The integrations' tags, and
+ * what tells them of sent forms, clicked links and page changes, go by their own purpose's (integrationPurpose); what is
+ * not an integration and waits on its own (Turnstile's check, embedded widgets) goes by Analytics's.
  */
 export const CONSENT_PURPOSE_ATTRS: Readonly<Record<ConsentPurpose, string>> = {
   analytics: 'data-so-consent-analytics',
@@ -538,8 +531,10 @@ export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 /** Google's Consent Mode v2 signals: what a visitor's choice says about Google's storage and its use for advertising. */
 export const GOOGLE_CONSENT_SIGNALS = ['ad_storage', 'ad_user_data', 'ad_personalization', 'analytics_storage'] as const;
 export type GoogleConsentSignal = (typeof GOOGLE_CONSENT_SIGNALS)[number];
-/** Every signal denied, as a script's object literal: the Google tag's default, and what a withdrawal tells it. */
-export const GOOGLE_CONSENT_DENIED = `{ ${GOOGLE_CONSENT_SIGNALS.map((s) => `${s}: 'denied'`).join(', ')} }`;
+/** Signals denied, as a script's object literal: what a withdrawal tells the Google tag. */
+const signalsDenied = (signals: readonly GoogleConsentSignal[]): string => `{ ${signals.map((s) => `${s}: 'denied'`).join(', ')} }`;
+/** Every signal denied: the Google tag's default on a site that asks. */
+export const GOOGLE_CONSENT_DENIED = signalsDenied(GOOGLE_CONSENT_SIGNALS);
 /** Where the Google Ads tag reports conversions and visits from ads (beside www.google.com, which gtag.js reaches only once loaded). */
 const GOOGLE_ADS_REPORTS = ['https://googleads.g.doubleclick.net', 'https://www.googleadservices.com'];
 /** A Google Ads conversion ID: the account's Google tag ID, AW- and its digits. */
@@ -632,7 +627,7 @@ const GOATCOUNTER_QUEUE = `(() => {
 	const root = document.documentElement;
 	const waiting = [];
 	let started = false, asked = false, wrapped = false, reading = false, away = false;
-	const refused = () => asked && root.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) !== 'accept';
+	const refused = () => asked && root.getAttribute(${JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics)}) !== 'accept';
 	const view = (url, title) => {
 		let at = new URL(url);
 		const link = document.querySelector('link[rel="canonical"][href]');
@@ -658,7 +653,7 @@ const GOATCOUNTER_QUEUE = `(() => {
 	document.addEventListener('load', (e) => e.target?.dataset?.goatcounter && send(), true);
 	document.addEventListener('visibilitychange', send);
 	// What waits is dropped as the yes is taken back, so a later yes never sends it.
-	new MutationObserver(send).observe(root, { attributes: true, attributeFilter: [${JSON.stringify(CONSENT_CHOICE_ATTR)}] });
+	new MutationObserver(send).observe(root, { attributes: true, attributeFilter: [${JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics)}] });
 	addEventListener('pagehide', (e) => (away = e.persisted));
 	addEventListener('pageshow', (e) => {
 		if (!e.persisted) return;
@@ -669,7 +664,7 @@ const GOATCOUNTER_QUEUE = `(() => {
 	window.soGoatCounter = {
 		start() {
 			started = true;
-			asked = root.hasAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)});
+			asked = root.hasAttribute(${JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics)});
 			// A page already told of is the one these tags run on.
 			if (waiting.length) return send();
 			const first = view(location.href, document.title);
@@ -866,8 +861,8 @@ const matomoCookies = (siteId: string): RegExp =>
  * accepted: what it queued is sent only while that yes still holds (MATOMO_SENDS), so a tracker that loads after it is
  * taken back (a reload the page holds up) sends nothing.
  */
-const MATOMO_HELD = `const root = document.documentElement, held = root.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) === 'accept';`;
-const MATOMO_SENDS = `if (held && root.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) !== 'accept') return;`;
+const MATOMO_HELD = `const root = document.documentElement, held = root.getAttribute(${JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics)}) === 'accept';`;
+const MATOMO_SENDS = `if (held && root.getAttribute(${JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics)}) !== 'accept') return;`;
 
 /** The integrations SiteOrigin Studio offers, in the order Site settings lists them. */
 export const INTEGRATIONS: readonly Integration[] = [
@@ -979,7 +974,9 @@ export const INTEGRATIONS: readonly Integration[] = [
     // https://plausible.io/docs/custom-event-goals: the queue its snippet sets up, which either script reads once it
     // loads, so an event before then still counts. It shows once the site has a custom event goal of that name.
     event: () =>
-      '(name, url) => (window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); })(name, { props: { url } })'
+      '(name, url) => (window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); })(name, { props: { url } })',
+    // It has no consent API: what its queue still holds goes, so a script loading yet sends none of it.
+    consent: () => ({ denied: 'if (window.plausible) window.plausible.q = [];' })
   },
   {
     id: 'simpleAnalytics',
@@ -1300,6 +1297,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     ],
     googleTagId: (s) => s.measurementId,
     googleConsent: ['analytics_storage'],
+    // Beside its signal denied on the Google tag (consentDenials), Google's own opt-out for this measurement ID
+    // (https://developers.google.com/analytics/devguides/collection/gtagjs/user-opt-out): denied alone, a tag already
+    // running goes on sending pages without cookies until the page has gone.
+    consent: (s) => ({ denied: `window['ga-disable-${s.measurementId}'] = true;` }),
     origins: [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ANALYTICS_REPORTS],
     // To this measurement ID alone (never another tag the head code configures), with a callback once it has been sent:
     // https://developers.google.com/tag-platform/gtagjs/routing
@@ -1618,8 +1619,9 @@ export const INTEGRATIONS: readonly Integration[] = [
       send: `(form) => new Promise((done) => window._paq.push(['trackEvent', 'Forms', ${JSON.stringify(FORM_EVENT_NAME)}, form, undefined, undefined, () => done()]))`
     }),
     // An event in its Behaviour > Events report (category Links, the link's address as its name), through the
-    // tracker's queue, so one before the tracker has loaded still counts.
-    event: () => "(name, url) => (window._paq = window._paq || []).push(['trackEvent', 'Links', name, url])"
+    // tracker's queue, so one before the tracker has loaded still counts, while the yes it was recorded under holds.
+    event: () =>
+      `(name, url) => {\n\t\t\t${MATOMO_HELD}\n\t\t\t(window._paq = window._paq || []).push([function () {\n\t\t\t\t${MATOMO_SENDS}\n\t\t\t\tthis.trackEvent('Links', name, url);\n\t\t\t}]);\n\t\t}`
   },
   {
     id: 'ahrefs',
@@ -1711,6 +1713,9 @@ export const unknownIntegrations = (site: Pick<SiteDoc, 'integrations'>): string
 export const asksConsent = (site: Pick<SiteDoc, 'privacyConsent'>): boolean =>
   site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== false;
 
+/** What a visitor must agree to before an integration runs on a site that asks: Marketing for advertising, else Analytics. */
+export const integrationPurpose = (i: Pick<Integration, 'advertising'>): ConsentPurpose => (i.advertising ? 'marketing' : 'analytics');
+
 /** Whether one of the integrations the website runs is for advertising (Integration.advertising). */
 export const runsAdvertising = (site: Pick<SiteDoc, 'integrations'>): boolean =>
   usableIntegrations(site).some(({ integration: i }) => i.advertising);
@@ -1728,10 +1733,13 @@ export const consentPurposes = (site: Pick<SiteDoc, 'integrations'>): ConsentPur
  */
 export function purposeIntegrations<T extends Pick<SiteDoc, 'integrations'>>(site: T, purpose: ConsentPurpose): T {
   const kept = Object.entries(ownIntegrations(site)).filter(
-    ([id]) => isIntegrationId(id) && (integration(id).advertising === true) === (purpose === 'marketing')
+    ([id]) => isIntegrationId(id) && integrationPurpose(integration(id)) === purpose
   );
   return { ...site, integrations: Object.fromEntries(kept) as SiteIntegrations };
 }
+
+/** What the author reads a purpose called, as the English banner names its box (visitor text's consentAnalytics, consentMarketing). */
+export const PURPOSE_NAMES: Readonly<Record<ConsentPurpose, string>> = { analytics: 'Analytics', marketing: 'Marketing' };
 
 /**
  * What an added integration with usable settings says (#3616): only what SiteOrigin Studio knows, that its code is in the
@@ -1745,11 +1753,12 @@ export const integrationStatus = (site: Pick<SiteDoc, 'privacyConsent'>): string
 
 /**
  * Where the added integrations' code goes, said once over the list of them in Site settings (each row says only its own
- * status): the same claim as integrationStatus, for each one set up, and no more. One left out is not among them.
+ * status): the same claim as integrationStatus, for each one set up, and no more. One left out is not among them. Where
+ * visitors answer Analytics and Marketing apart, each row says which it waits for.
  */
-export const integrationsPlacement = (site: Pick<SiteDoc, 'privacyConsent'>): string =>
+export const integrationsPlacement = (site: Pick<SiteDoc, 'privacyConsent' | 'integrations'>): string =>
   asksConsent(site)
-    ? 'Each one set up puts its code on every page of the published website, to run once a visitor accepts. None runs in the editor’s preview.'
+    ? `Each one set up puts its code on every page of the published website, to run once a visitor accepts${runsAdvertising(site) ? ' what it waits for' : ''}. None runs in the editor’s preview.`
     : 'Each one set up puts its code on every page of the published website. None runs in the editor’s preview.';
 
 /** An address's host, or the address as it is when it has none. */
@@ -1988,26 +1997,105 @@ export function googleTag(ids: readonly string[], granted: readonly GoogleConsen
   return granted ? `${bootstrap}\n${loader}` : `${loader}\n${bootstrap}`;
 }
 
+/**
+ * The Google tag of a site that asks and whose Google services are for both purposes (Google Analytics and Google Ads):
+ * one script, the same in what waits for each purpose, so the two answers can come together or one at a time, in either
+ * order, and gtag.js still loads once. Each run adds the purposes accepted since the last one. The first denies every
+ * signal by default and loads gtag.js from an ID of a purpose the visitor agreed to, never the other's; each, before it
+ * configures the IDs it adds, grants every signal the visitor accepts now, as Google asks an update to
+ * (https://developers.google.com/tag-platform/security/guides/consent), so with both accepted the first page view
+ * already has them all, and a purpose taken back in a page that stayed (its reload cancelled) is never granted again. An
+ * ID added later is a `config` on the tag already there (https://developers.google.com/tag-platform/gtagjs/reference). Its
+ * commands go straight onto the queue, as gtag() pushes them, whatever the page's other code has made of gtag() since.
+ *
+ * An author can join the two services' tags in their Google account, and either ID then starts both: until the visitor
+ * accepts Analytics, Google Analytics' own switch keeps it off
+ * (https://developers.google.com/tag-platform/security/guides/privacy), and one the page's other code set stays.
+ */
+function purposeGoogleTag(site: Pick<SiteDoc, 'integrations'>): string {
+  const tags = Object.fromEntries(
+    CONSENT_PURPOSES.map((p) => {
+      const own = usableIntegrations(purposeIntegrations(site, p)).filter(({ integration: i }) => i.googleTagId);
+      return [
+        p,
+        {
+          says: CONSENT_PURPOSE_ATTRS[p],
+          ids: own.map(({ integration: i, settings }) => i.googleTagId!(settings)),
+          signals: own.flatMap(({ integration: i }) => i.googleConsent ?? [])
+        }
+      ];
+    })
+  );
+  return `<script>(() => {
+	const TAGS = ${JSON.stringify(tags)};
+	const mark = Symbol.for('so-google-tag'), on = (window[mark] = window[mark] || []), first = !on.length;
+	const accepted = Object.keys(TAGS).filter((p) => document.documentElement.getAttribute(TAGS[p].says) === 'accept');
+	const added = accepted.filter((p) => !on.includes(p));
+	if (!added.length) return;
+	on.push(...added);
+	for (const id of TAGS.analytics.ids) {
+		const off = 'ga-disable-' + id;
+		if (accepted.includes('analytics')) on.off && (window[off] = on.off = false);
+		else if (window[off] !== true) window[off] = on.off = true;
+	}
+	window.dataLayer = window.dataLayer || [];
+	const send = function () { window.dataLayer.push(arguments); };
+	if (first) {
+		window.gtag = function gtag() { window.dataLayer.push(arguments); };
+		send('consent', 'default', ${GOOGLE_CONSENT_DENIED});
+	}
+	send('consent', 'update', Object.fromEntries(accepted.flatMap((p) => TAGS[p].signals.map((s) => [s, 'granted']))));
+	if (first) send('js', new Date());
+	const ids = added.flatMap((p) => TAGS[p].ids);
+	for (const id of ids) send('config', id);
+	if (!first) return;
+	const loader = document.createElement('script');
+	loader.async = true;
+	loader.src = '${GTAG_SCRIPT}?id=' + ids[0];
+	document.head.append(loader);
+})();</script>`;
+}
+
 /** Whether the website has the Google tag (googleTag): one of its integrations is a Google service. */
 export const usesGoogleTag = (site: Pick<SiteDoc, 'integrations'>): boolean =>
   usableIntegrations(site).some(({ integration: i }) => i.googleTagId);
 
+/** The consent signals on the Google tag each purpose answers for: analytics storage for Analytics, the rest for Marketing. */
+const purposeSignals = (purpose: ConsentPurpose): GoogleConsentSignal[] =>
+  GOOGLE_CONSENT_SIGNALS.filter((s) => (s === 'analytics_storage') === (purpose === 'analytics'));
+
+/** Whether a site's Google services are for both purposes, so one Google tag hears each answer apart (purposeGoogleTag). */
+const sharesGoogleTag = (site: Pick<SiteDoc, 'integrations'>): boolean =>
+  CONSENT_PURPOSES.every((p) => usesGoogleTag(purposeIntegrations(site, p)));
+
 /**
- * What the services the website runs hear when a visitor's yes no longer holds, before the page reloads
- * (generator/privacy-consent.ts), one script statement each: every consent signal denied on the Google tag's queue (a
+ * What one purpose's services hear when a visitor's yes to it no longer holds, before the page reloads
+ * (generator/privacy-consent.ts), one script statement each: its consent signals denied on the Google tag's queue (a
  * command on it is a call's arguments, as gtag() pushes them; only a queue the tag made hears it), and each service with
- * a consent API of its own told no (Integration.consent).
+ * a consent API of its own told no (Integration.consent). Every signal is denied where the Google tag is this purpose's
+ * alone; where the other purpose has a Google service too, that one's signals stay as the visitor answered them. What the
+ * queue already holds goes too, as gtag.js may still be loading and a visitor can cancel the reload (a page that asks
+ * before it is left): a grant of these signals is turned to a denial, and a command for this purpose's IDs emptied in its
+ * place (an entry gtag.js passes over), so nothing else on the queue moves. Once gtag.js has read it, neither does anything.
  */
-export function consentDenials(site: Pick<SiteDoc, 'integrations'>): string[] {
-  const google = usesGoogleTag(site)
+export function consentDenials(site: Pick<SiteDoc, 'integrations'>, purpose: ConsentPurpose): string[] {
+  const own = usableIntegrations(purposeIntegrations(site, purpose));
+  const ids = own.flatMap(({ integration: i, settings }) => (i.googleTagId ? [i.googleTagId(settings)] : []));
+  const signals = sharesGoogleTag(site) ? purposeSignals(purpose) : GOOGLE_CONSENT_SIGNALS;
+  const google = ids.length
     ? [
-        `if (Array.isArray(window.dataLayer)) window.dataLayer.push((function () { return arguments; })('consent', 'update', ${GOOGLE_CONSENT_DENIED}));`
+        `const queue = window.dataLayer, ids = ${JSON.stringify(ids)};
+			if (Array.isArray(queue)) {
+				const denied = ${signalsDenied(signals)}, command = function () { return arguments; };
+				queue.push(command('consent', 'update', denied));
+				queue.forEach((c, i) => {
+					if (c?.[0] === 'consent' && c[1] === 'update') queue[i] = command('consent', 'update', { ...c[2], ...denied });
+					else if (ids.includes(c?.[1]) || ids.includes(String(c?.[2]?.send_to).split('/')[0])) queue[i] = {};
+				});
+			}`
       ]
     : [];
-  return [
-    ...google,
-    ...usableIntegrations(site).flatMap(({ integration: i, settings }) => (i.consent ? [i.consent(settings).denied] : []))
-  ];
+  return [...google, ...own.flatMap(({ integration: i, settings }) => (i.consent ? [i.consent(settings).denied] : []))];
 }
 
 /**
@@ -2018,10 +2106,10 @@ export function consentDenials(site: Pick<SiteDoc, 'integrations'>): string[] {
 export const PAGE_CHANGE_EVENT = 'siteorigin:pageview';
 
 /** What each usable integration that asks to hear of page changes is handed them with (Integration.pageChanges). */
-function pageChangeCode(site: Pick<SiteDoc, 'integrations'>): Array<{ id: IntegrationId; code: string }> {
+function pageChangeCode(site: Pick<SiteDoc, 'integrations'>): Array<{ integration: Integration; code: string }> {
   return usableIntegrations(site).flatMap(({ integration: i, settings }) => {
     const code = i.pageChanges?.(settings);
-    return code ? [{ id: i.id, code }] : [];
+    return code ? [{ integration: i, code }] : [];
   });
 }
 
@@ -2031,12 +2119,13 @@ export const tellsPageChanges = (site: Pick<SiteDoc, 'integrations'>): boolean =
 /**
  * The classic script that hands an integration each page change, once per document however often it runs: each gets
  * its own copy of the event's detail, so one cannot change what the next hears. On a site that asks for consent it
- * hands on nothing while the visitor's choice is anything but yes: it exists only once they accept, and a yes taken
- * back reloads the page, but a reload the page's own code holds up leaves it in place.
+ * hands on nothing while the visitor's answer for the integration's purpose is anything but yes: it exists only once
+ * they accept, and a yes taken back reloads the page, but a reload the page's own code holds up leaves it in place.
  */
-function pageChangeListener(id: IntegrationId, code: string, consent: boolean): string {
+function pageChangeListener(i: Integration, code: string, consent: boolean): string {
+  const id = i.id;
   const held = consent
-    ? `\n\t\tif (document.documentElement.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) !== 'accept') return;`
+    ? `\n\t\tif (document.documentElement.getAttribute(${JSON.stringify(CONSENT_PURPOSE_ATTRS[integrationPurpose(i)])}) !== 'accept') return;`
     : '';
   return `<script>(() => {\n\tconst mark = Symbol.for(${JSON.stringify(`so-page-changes:${id}`)});\n\tif (window[mark]) return;\n\twindow[mark] = true;\n\tconst tell = ${code};\n\taddEventListener(${JSON.stringify(PAGE_CHANGE_EVENT)}, (e) => {${held}\n\t\ttell({ url: e.detail.url, title: e.detail.title });\n\t});\n})();</script>`;
 }
@@ -2047,19 +2136,25 @@ function pageChangeListener(id: IntegrationId, code: string, consent: boolean): 
  * the visitor accepts, before any service's own code has loaded; then every integration's own tags, the Google
  * services together, as one Google tag where the first of them stands. On a site that asks, a service with a consent
  * API of its own has what tells it the visitor agreed (Integration.consent) after its tags, as all of it waits for that.
+ *
+ * Given a `purpose`, only its integrations', as what waits for that purpose's answer holds them (publishedHeadParts in
+ * generator/privacy-consent.ts); their Google tag is then the one both purposes share, where both have a Google service
+ * (purposeGoogleTag).
  */
-export function integrationHead(site: Pick<SiteDoc, 'integrations' | 'privacyConsent'>): string {
-  const usable = usableIntegrations(site);
+export function integrationHead(site: Pick<SiteDoc, 'integrations' | 'privacyConsent'>, purpose?: ConsentPurpose): string {
+  const own = purpose ? purposeIntegrations(site, purpose) : site;
+  const usable = usableIntegrations(own);
   const consent = asksConsent(site);
-  const listeners = pageChangeCode(site).map(({ id, code }) => pageChangeListener(id, code, consent));
+  const listeners = pageChangeCode(own).map(({ integration: i, code }) => pageChangeListener(i, code, consent));
   const google = [...new Set(usable.flatMap(({ integration: i, settings }) => (i.googleTagId ? [i.googleTagId(settings)] : [])))];
+  const signals = usable.flatMap(({ integration: i }) => (i.googleTagId ? (i.googleConsent ?? []) : []));
   let googled = false;
   const tags = usable.flatMap(({ integration: i, settings }) => {
     const granted = consent ? i.consent?.(settings).granted : undefined;
     if (!i.googleTagId) return granted ? [i.tags(settings), granted] : [i.tags(settings)];
     if (googled) return [];
     googled = true;
-    return [googleTag(google, consent ? usable.flatMap(({ integration: g }) => (g.googleTagId ? (g.googleConsent ?? []) : [])) : null)];
+    return [purpose && sharesGoogleTag(site) ? purposeGoogleTag(site) : googleTag(google, consent ? signals : null)];
   });
   return [...listeners, ...tags].join('\n');
 }

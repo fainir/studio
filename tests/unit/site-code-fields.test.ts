@@ -48,6 +48,10 @@ describe('closed headings', () => {
     expect(integrationsScope(site({ integrations: { fathom: { siteId: 'ABCDEFGH' }, plausible: { site: 'riverside.example' } } }))).toBe(
       'Fathom Analytics and Plausible Analytics'
     );
+    // Whether visitors are asked, for either purpose: Google Ads alone waits for Marketing (#5774).
+    const ads = { googleAds: { conversionId: 'AW-123456789' } };
+    expect(integrationsScope(site({ privacyConsent: true, integrations: ads }))).toMatch(/Google Ads.*asks for consent/);
+    expect(integrationsScope(site({ privacyConsent: true }))).toContain('consent on, nothing waiting');
   });
 
   it('name the search engines the site has a verification code for', () => {

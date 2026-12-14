@@ -486,9 +486,9 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
 
   it('frames a booking calendar only once the visitor accepts, once per address, and drops it when they withdraw (#5769)', async () => {
     // A yes to Analytics beside a no to Marketing, which the page's other services go by.
-    const accept = `for (const [a, v] of [['data-so-consent-analytics', 'accept'], ['data-so-consent-marketing', 'reject'], ['data-so-consent-choice', 'reject']]) document.documentElement.setAttribute(a, v); document.dispatchEvent(new Event('so-consent-choice'))`;
+    const accept = `for (const [a, v] of [['data-so-consent-analytics', 'accept'], ['data-so-consent-marketing', 'reject']]) document.documentElement.setAttribute(a, v); document.dispatchEvent(new Event('so-consent-choice'))`;
     const reject = `document.documentElement.setAttribute('data-so-consent-analytics', 'reject'); document.dispatchEvent(new Event('so-consent-choice'))`;
-    const marketing = `for (const a of ['data-so-consent-marketing', 'data-so-consent-choice']) document.documentElement.setAttribute(a, 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`;
+    const marketing = `document.documentElement.setAttribute('data-so-consent-marketing', 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`;
     for (const clickToLoad of [false, true]) {
       const { page, site, hosts } = await open({ kind: 'embed', url: CALENDAR, title: 'Book a call', clickToLoad });
       try {

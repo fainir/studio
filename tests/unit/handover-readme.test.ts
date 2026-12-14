@@ -318,12 +318,31 @@ describe('the handover section of an exported README', () => {
         .split('\n')
         .find((l) => l.startsWith('- Google Ads:'));
     expect(line()).toBe(
-      '- Google Ads: the service’s own account holds the data; it is the Google tag of the site’s Google Ads account; it sets cookies for advertising'
+      '- Google Ads: the service’s own account holds the data; it is the Google tag of the site’s Google Ads account; it sets cookies for advertising, and loads for every visitor without asking'
     );
     s.site.privacyConsent = true;
     expect(line()).toBe(
-      '- Google Ads: the service’s own account holds the data; it is the Google tag of the site’s Google Ads account; it sets cookies for advertising, and loads only after a visitor agrees'
+      '- Google Ads: the service’s own account holds the data; it is the Google tag of the site’s Google Ads account; it sets cookies for advertising, and loads only after a visitor agrees to Marketing'
     );
+  });
+
+  it('names the purpose each service waits for, and how visitors answer them, only where Marketing is asked about (#5774)', () => {
+    const s = handoverSite();
+    s.site.privacyConsent = true;
+    s.site.integrations = { googleAnalytics: { measurementId: 'G-ABC12345' } };
+    const asked = 'Visitors answer Analytics and Marketing separately in the consent banner';
+    expect(projectHandover(s, trees(s))).toContain('it sets cookies, and loads only after a visitor agrees\n');
+    expect(projectHandover(s, trees(s))).not.toContain(asked);
+    s.site.integrations = { ...s.site.integrations, googleAds: { conversionId: 'AW-123456789' } };
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('it sets cookies, and loads only after a visitor agrees to Analytics\n');
+    expect(text).toContain('it sets cookies for advertising, and loads only after a visitor agrees to Marketing\n');
+    expect(text).toContain(asked);
+    expect(text).toContain(
+      'stops that one alone and clears the cookies of its services that the website’s pages can reach. Cookies a server sets out of their reach, or on a service’s own address, stay.'
+    );
+    delete s.site.privacyConsent;
+    expect(projectHandover(s, trees(s))).not.toContain(asked);
   });
 
   it('names each newsletter provider a Signup form sends to, by the host of its address and where it is placed (#5775)', () => {

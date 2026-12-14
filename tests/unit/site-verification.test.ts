@@ -13,7 +13,7 @@ import { applyOperations } from '@pipeline/apply';
 import { developerModeRefusal } from '@pipeline/developer-mode';
 import { validateState } from '@pipeline/validate';
 import { generateProject, publishedHead } from '@generator/index';
-import { CONSENT_TEMPLATE_ID, showsConsent } from '@generator/privacy-consent';
+import { CONSENT_TEMPLATE_IDS, showsConsent } from '@generator/privacy-consent';
 import { linkEventsScript } from '@generator/link-events';
 import { GenerationCache } from '@generator/cache';
 import { HEADER_MENU_SCRIPT } from '@generator/static-pages';
@@ -209,7 +209,7 @@ describe('the website', () => {
   it('never holds a tag back for a visitor’s consent: a search engine checking the page must find it', () => {
     const asks = run(verified(), { type: 'site.update', privacyConsent: true });
     const head = publishedHead(asks);
-    const template = head.slice(head.indexOf(`<template id="${CONSENT_TEMPLATE_ID}">`), head.indexOf('</template>'));
+    const template = head.slice(head.indexOf(`<template id="${CONSENT_TEMPLATE_IDS.analytics}">`), head.indexOf('</template>'));
     expect(template).toContain('usefathom');
     expect(template).not.toContain('google-site-verification');
     expect(template).not.toContain('msvalidate');

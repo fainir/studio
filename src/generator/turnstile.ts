@@ -17,7 +17,7 @@ import { derived } from './cache';
 export const TURNSTILE_HELPER_FILE = 'turnstile.js';
 export const TURNSTILE_WIDGET_FILE = 'Turnstile.svelte';
 
-/** The event that says the visitor's choice changed, as the attributes on <html> hold it (CONSENT_CHOICE_ATTR and CONSENT_PURPOSE_ATTRS, shared/integrations.ts). */
+/** The event that says one of the visitor's answers changed, as the attributes on <html> hold them (CONSENT_PURPOSE_ATTRS, shared/integrations.ts). */
 export const CONSENT_CHOICE_EVENT = 'so-consent-choice';
 /** The attribute on the helper's box: a form that holds one needs the check, which the editor never loads (runtime/bridge/forms.js). */
 export const TURNSTILE_BOX_ATTR = 'data-so-check';

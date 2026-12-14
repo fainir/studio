@@ -10,7 +10,7 @@ import { compile } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { NEWSLETTER_FORM_FILE } from '@shared/form-contract';
-import { CONSENT_CHOICE_ATTR, CONSENT_PURPOSE_ATTRS } from '@shared/integrations';
+import { CONSENT_PURPOSE_ATTRS } from '@shared/integrations';
 import { builtInVisitorText } from '@shared/visitor-text';
 import { newsletterFormSvelte } from '@generator/newsletter';
 import { CONSENT_CHOICE_EVENT } from '@generator/turnstile';
@@ -100,7 +100,7 @@ describe.skipIf(!browserInstalled)('a newsletter provider’s embedded form on t
     tab.evaluate(`(() => {
       const root = document.documentElement;
       const choice = ${JSON.stringify(choice)};
-      for (const [name, value] of [[${JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics)}, choice], [${JSON.stringify(CONSENT_CHOICE_ATTR)}, choice && 'reject']])
+      for (const [name, value] of [[${JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics)}, choice], [${JSON.stringify(CONSENT_PURPOSE_ATTRS.marketing)}, choice && 'reject']])
         value ? root.setAttribute(name, value) : root.removeAttribute(name);
       document.dispatchEvent(new Event(${JSON.stringify(CONSENT_CHOICE_EVENT)}));
     })()`);

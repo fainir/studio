@@ -11,7 +11,7 @@ import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject, publishedHead } from '@generator/index';
-import { CONSENT_TEMPLATE_ID, publishedHeadParts } from '@generator/privacy-consent';
+import { CONSENT_TEMPLATE_IDS, publishedHeadParts } from '@generator/privacy-consent';
 import { integration, integrationHead, setsCookies } from '@shared/integrations';
 import { projectSummary } from '../../src/agent/context';
 
@@ -86,12 +86,12 @@ describe('Ahrefs Web Analytics', () => {
   it('waits for the visitor’s consent on a site that asks, with all it adds', () => {
     const s = run(fresh(), ahrefs({ dataKey: KEY }), { type: 'site.update', privacyConsent: true });
     const { now, waits } = publishedHeadParts(s.site);
-    expect(waits).toContain(TAG);
-    expect(waits).toContain("addEventListener('submit'");
+    expect(waits.analytics).toContain(TAG);
+    expect(waits.analytics).toContain("addEventListener('submit'");
     expect(now).not.toContain('analytics.ahrefs.com');
     expect(now).not.toContain("addEventListener('submit'");
     const head = publishedHead(s);
-    expect(head.indexOf(TAG)).toBeGreaterThan(head.indexOf(`<template id="${CONSENT_TEMPLATE_ID}">`));
+    expect(head.indexOf(TAG)).toBeGreaterThan(head.indexOf(`<template id="${CONSENT_TEMPLATE_IDS.analytics}">`));
     expect(head.indexOf(TAG)).toBeLessThan(head.indexOf('</template>'));
   });
 });

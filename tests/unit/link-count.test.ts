@@ -24,7 +24,7 @@ import { normalizeLink, normalizeRichText } from '@engine/values';
 import { generateProject, publishedHead, resolveLink } from '@generator/index';
 import { linkEventsScript, recordsEvents } from '@generator/link-events';
 import { ACTION_SVELTE, linkSvelte } from '@generator/runtime-files';
-import { CONSENT_TEMPLATE_ID } from '@generator/privacy-consent';
+import { CONSENT_TEMPLATE_IDS } from '@generator/privacy-consent';
 import { linkAt, pasteEdit, setLink, typedLink } from '../../src/renderer/src/lib/richtext-commands';
 import { richDom } from '../../src/renderer/src/lib/richtext';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
@@ -804,7 +804,7 @@ describe('a counted link on the published site', () => {
     expect(script).toContain('window.fathom?.trackEvent?.(name)');
     expect(script).toContain(`googleEventName(name), { send_to: 'G-AB12CD34EF', link_url: url }`);
     expect(script).toContain('const googleEventName');
-    expect(script).not.toContain('data-so-consent-choice');
+    expect(script).not.toContain('data-so-consent');
     expect(publishedHead(fathom).endsWith(script)).toBe(true);
     // Without Google Analytics, its naming is left out.
     expect(
@@ -817,8 +817,12 @@ describe('a counted link on the published site', () => {
     const asks = run(fathom, { type: 'site.update', privacyConsent: true } as EditOperation);
     const head = publishedHead(asks);
     expect(head.indexOf('so-link-events')).toBeGreaterThan(head.indexOf(`</template>`));
-    expect(head.indexOf(`<template id="${CONSENT_TEMPLATE_ID}">`)).toBeGreaterThan(-1);
-    expect(linkEventsScript(asks.site)).toContain(`getAttribute("data-so-consent-choice") !== 'accept'`);
+    expect(head.indexOf(`<template id="${CONSENT_TEMPLATE_IDS.analytics}">`)).toBeGreaterThan(-1);
+    // Each service goes by the answer for its own purpose (#5774).
+    const asked = linkEventsScript(asks.site);
+    expect(asked).toContain(`if (d.documentElement.getAttribute(says) !== 'accept') continue;`);
+    expect(asked).toContain(`window.fathom?.trackEvent?.(name), "data-so-consent-analytics"]`);
+    expect(asked).toContain(`link_url: url }), "data-so-consent-analytics"]`);
     // The published layout carries it; the editor's preview has none of it.
     expect(generateProject(fathom).get(LAYOUT)).toContain('so-link-events');
     expect(generateProject(fathom, { instrument: true }).get(LAYOUT)).not.toContain('so-link-events');
@@ -842,10 +846,14 @@ describe('a counted link on the published site', () => {
       clarity: record('clarity'),
       gtag: record('googleAnalytics'),
       posthog: { capture: record('posthog') },
-      _paq: { push: record('matomo') },
+      // Matomo runs a function on its queue with the tracker as `this`.
+      _paq: { push: ([run]: [(this: unknown) => void]) => run.call({ trackEvent: record('matomo') }) },
       AhrefsAnalytics: { sendEvent: record('ahrefs') },
-      location: { host: 'away.test' }
+      location: { host: 'away.test' },
+      document
     });
+    // A page of a site that does not ask: no answer on <html>.
+    const document = { documentElement: { getAttribute: () => null } };
     const url = 'https://away.test/book';
     // As the page runs it, with the service's globals on the window.
     const send = (source: string, window: Record<string, unknown>) =>
@@ -857,7 +865,7 @@ describe('a counted link on the published site', () => {
     for (const i of INTEGRATIONS.filter((i) => i.event)) {
       send(i.event!(settings), loaded());
       // Nothing loaded: nothing fails (the services with a queue queue it).
-      expect(() => send(i.event!(settings), { location: { host: 'away.test' } })).not.toThrow();
+      expect(() => send(i.event!(settings), { location: { host: 'away.test' }, document })).not.toThrow();
     }
     expect(calls).toEqual({
       fathom: ['Book a call'],
@@ -869,7 +877,7 @@ describe('a counted link on the published site', () => {
       clarity: ['event', 'Book a call'],
       googleAnalytics: ['event', 'Book_a_call', { send_to: 'G-AB12CD34EF', link_url: url }],
       posthog: ['Book a call', { url }],
-      matomo: [['trackEvent', 'Links', 'Book a call', url]],
+      matomo: ['Links', 'Book a call', url],
       ahrefs: ['Book a call', { props: { url } }]
     });
     // Ahrefs' script records a click on a link to another site itself (#5757): only the site's own address is sent.

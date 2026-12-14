@@ -5,7 +5,8 @@
  * to record. A click on a counted link records one event in each service, named by the author or by the link's words,
  * and the browser follows the link as ever: a new tab, the middle button, Enter, a click something on the page stops or
  * takes over, and services whose scripts are slow or blocked included. A site that asks for consent records nothing
- * before the visitor accepts. The Posts writer keeps the mark on its anchors through an edit.
+ * before the visitor accepts Analytics, whatever they say to Marketing. The Posts writer keeps the mark on its anchors
+ * through an edit.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -18,7 +19,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject, publishedHead } from '@generator/index';
 import { linkEventsScript } from '@generator/link-events';
-import { CONSENT_BANNER, CONSENT_CSS, CONSENT_SETTINGS } from '@generator/privacy-consent';
+import { CONSENT_CSS, CONSENT_PURPOSES_CSS, CONSENT_SETTINGS, consentBanner } from '@generator/privacy-consent';
 import { builtInVisitorText } from '@shared/visitor-text';
 import { createRawSnippet } from 'svelte';
 import { removeRendered, serverHtml } from './generated-site';
@@ -68,8 +69,8 @@ const LINKS = `<p><a id="named" href="${AWAY}/book" data-siteorigin-event="Book 
 <p><a id="routed" href="${AWAY}/routed" data-siteorigin-event="Routed">Routed</a></p>
 <script>document.getElementById('routed').addEventListener('click', (e) => e.preventDefault());</script>`;
 
-const page = (head: string, consent: boolean, body = `<main id="main">${LINKS}</main>`) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title>${consent ? `<style>${CONSENT_CSS}</style>` : ''}\n${head}</head><body>${consent ? plain(CONSENT_BANNER) : ''}${body}${consent ? plain(CONSENT_SETTINGS) : ''}</body></html>`;
+const page = (head: string, state: ProjectState, body = `<main id="main">${LINKS}</main>`, consent = !!state.site.privacyConsent) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title>${consent ? `<style>${CONSENT_CSS}${CONSENT_PURPOSES_CSS}</style>` : ''}\n${head}</head><body>${consent ? plain(consentBanner(state)) : ''}${body}${consent ? plain(CONSENT_SETTINGS) : ''}</body></html>`;
 
 /** Each service's script, as the page loads it, reporting what it is asked to record (and counting itself ready). */
 const STUBS: Record<string, string> = {
@@ -123,7 +124,7 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     await context.route(`${SITE}/**`, (route) =>
       route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: page(options.head ?? publishedHead(state), !!state.site.privacyConsent, options.body)
+        body: page(options.head ?? publishedHead(state), state, options.body)
       })
     );
     await context.route(`${AWAY}/**`, (route) =>
@@ -363,6 +364,64 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     await context.close();
     await open(state);
     await tab.getByRole('button', { name: 'Accept' }).click();
+    await ready();
+    expect(await clicked('#named')).toEqual(['Book a call']);
+    await expect.poll(() => sent.length).toBe(4);
+  });
+
+  it('goes by the answer for Analytics on a site with Google Ads, whose tag is on the page for Marketing alone (#5774)', async () => {
+    const state = applyOperations(site(true), [
+      { type: 'site.update', integrations: { googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' } } } as EditOperation
+    ]).state;
+    const save = async (analytics: boolean, marketing: boolean) => {
+      await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).setChecked(analytics);
+      await tab.getByRole('checkbox', { name: 'Marketing', exact: true }).setChecked(marketing);
+      await tab.getByRole('button', { name: 'Save choices' }).click();
+    };
+    await open(state);
+    await save(false, true);
+    // Google's tag is there, with gtag(), for Google Ads: a click is still no event.
+    await tab.waitForFunction('window.ready === 1');
+    expect(await tab.evaluate('typeof window.gtag')).toBe('function');
+    await tab.click('#named');
+    await tab.waitForTimeout(300);
+    expect(sent).toEqual([]);
+    // Analytics accepted beside it, every service records the next, Google's for Google Analytics alone.
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    await save(true, true);
+    await ready();
+    expect(await clicked('#named')).toEqual(['Book a call']);
+    await expect.poll(() => sent.length).toBe(4);
+    expect(sent.filter((s) => s[0] === 'ga')).toEqual([['ga', 'Book_a_call', `${AWAY}/book`, GA_ID]]);
+    // Taken back in a page that stays (the visitor cancels its reload), it records nothing more, Google's tag and the
+    // other services still there.
+    await tab.evaluate(`window.stay = (e) => { e.preventDefault(); e.returnValue = ''; }; addEventListener('beforeunload', window.stay)`);
+    const stayed = tab.waitForEvent('dialog').then((dialog) => dialog.dismiss());
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    await save(false, true);
+    await stayed;
+    expect(await tab.evaluate('window.ready')).toBe(4);
+    await tab.click('#routed');
+    await tab.waitForTimeout(300);
+    expect(sent).toHaveLength(4);
+    await tab.evaluate(`removeEventListener('beforeunload', window.stay)`);
+    await tab.reload();
+    await tab.waitForFunction('window.ready === 1');
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    await save(true, true);
+    await ready();
+    // Taken back alone, the page reloads and records nothing again.
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    await Promise.all([tab.waitForEvent('load'), save(false, true)]);
+    await tab.waitForFunction('window.ready === 1');
+    await tab.click('#named');
+    await tab.waitForTimeout(300);
+    expect(sent).toHaveLength(4);
+    await context.close();
+    // Analytics alone records them all.
+    sent = [];
+    await open(state);
+    await save(true, false);
     await ready();
     expect(await clicked('#named')).toEqual(['Book a call']);
     await expect.poll(() => sent.length).toBe(4);

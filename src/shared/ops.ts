@@ -2499,7 +2499,7 @@ export const OPERATION_SCHEMAS = {
       .boolean()
       .optional()
       .describe(
-        'Ask visitors before analytics load: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait until they Accept a banner on the published website (shown only while something waits). Its words are visitor text consent*. Default false.'
+        'Ask visitors first: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait for a yes in the published site’s banner (shown only if one waits): Marketing for googleAds, else Analytics. Its words are visitor text consent*. Default false.'
       ),
     verification: SITE_VERIFICATION_PATCH.optional(),
     deployTarget: z

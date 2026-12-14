@@ -12,7 +12,7 @@
  * nothing.
  */
 import type { ProjectState } from '@shared/types';
-import { asksConsent, usableIntegrations } from '@shared/integrations';
+import { CONSENT_PURPOSES, asksConsent, usableIntegrations } from '@shared/integrations';
 import { headCodeByConsent, headCodeLeftOut, siteHeadCode } from '@shared/site-code';
 import { bookingHosts, publishedHeadParts, widgetHosts } from '@generator/privacy-consent';
 import { commentServices, type CommentService } from '@generator/comments';
@@ -39,7 +39,11 @@ export const consentComments = (services: readonly CommentService[]): string =>
  */
 export function consentChange(before: ProjectState, after: ProjectState): ConsentChange | null {
   if (!asksConsent(before.site) || asksConsent(after.site)) return null;
-  const { waits } = publishedHeadParts({ ...after.site, privacyConsent: true });
+  // What would wait for either purpose: a change to one is another change to allow.
+  const held = publishedHeadParts({ ...after.site, privacyConsent: true }).waits;
+  const waits = CONSENT_PURPOSES.map((p) => held[p])
+    .filter(Boolean)
+    .join('\n');
   const turnstile = showsTurnstile(after);
   // The head code's <noscript> fallbacks, left out while it asks, load for visitors without scripts once it stops.
   const left = headCodeLeftOut(siteHeadCode(after.site));

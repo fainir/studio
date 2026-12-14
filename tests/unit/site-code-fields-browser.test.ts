@@ -484,7 +484,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     );
     await mount('integrations', site({ privacyConsent: true, integrations: { googleAds: { conversionId: 'AW-987654321' } } }));
     expect(await page.locator('#integration-googleAds-summary').textContent()).toBe(
-      'Set up, Conversion ID AW-987654321, Tag only, no form conversions, Advertising cookies'
+      'Set up, Conversion ID AW-987654321, Tag only, no form conversions, Advertising cookies, Waits for Marketing'
     );
   });
 
@@ -631,6 +631,36 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'Google Ads'
   ];
   const COOKIELESS = ALL.slice(0, 10);
+
+  it('says which purpose each service waits for once an advertising one is added, and how to ask where it loads at once (#5774)', async () => {
+    const integrations = { googleAnalytics: { measurementId: 'G-AB12CD34EF' }, googleAds: { conversionId: 'AW-123456789' } };
+    const summary = (id: string) => page.locator(`[id="integration-${id}-summary"]`).textContent();
+    await mount('integrations', site({ privacyConsent: true, headCode: '<script>1</script>', integrations }));
+    expect(
+      await page
+        .getByText(
+          'Waits until a visitor accepts Analytics: Google Analytics and your head code’s scripts and outside resources. Waits until a visitor accepts Marketing: Google Ads.'
+        )
+        .count()
+    ).toBe(1);
+    expect(await summary('googleAnalytics')).toMatch(/Sets cookies, Waits for Analytics$/);
+    expect(await summary('googleAds')).toMatch(/Advertising cookies, Waits for Marketing$/);
+    expect(await page.getByText('to run once a visitor accepts what it waits for.').count()).toBe(1);
+    // Without one, there is one answer, and the rows say nothing of it.
+    await mount('integrations', site({ privacyConsent: true, integrations: { googleAnalytics: integrations.googleAnalytics } }));
+    expect(await summary('googleAnalytics')).toMatch(/Sets cookies$/);
+    // Google Ads alone: nothing waits for Analytics, so nothing is said of it.
+    await mount('integrations', site({ privacyConsent: true, integrations: { googleAds: integrations.googleAds } }));
+    expect(await page.getByText('Waits until a visitor accepts Marketing: Google Ads.', { exact: true }).count()).toBe(1);
+    // Where visitors are not asked, it loads for everyone: its settings say what asking them would do.
+    await mount('integrations', site({ integrations }));
+    expect(await summary('googleAds')).toMatch(/Cookies without consent$/);
+    const warning = (id: string) => page.locator(`[data-integration="${id}"] .site-integration-status`).textContent();
+    expect(await warning('googleAds')).toBe(
+      'It sets cookies: where visitors must agree first, turn on Ask visitors for consent, so it waits until they accept Marketing.'
+    );
+    expect(await warning('googleAnalytics')).toBe('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.');
+  });
 
   it('lists the added services first and groups the rest by what they are for, the most used first', async () => {
     await mount('integrations', site());

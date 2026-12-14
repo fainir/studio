@@ -3,7 +3,7 @@
  * every integration, its services' scripts answered by stand-ins that record each call, and a form's signal
  * (FORM_SUBMITTED_EVENT) raised as the theme's forms raise it once their service took a message. Each service that
  * takes events records one, with the form's name; Cloudflare, which takes none, is left alone; and on a site that asks,
- * nothing is recorded until the visitor accepts, or once they withdraw.
+ * nothing is recorded until the visitor accepts, or once they withdraw, each service by the answer for its own purpose.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -225,17 +225,78 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     expect(await sent('contact')).toBe(1);
     expect(await calls()).toEqual([['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }]]);
     await context.close();
-    // Alone, on a site that asks, nothing is recorded until the visitor accepts, Marketing as well as Analytics.
+    // Alone, on a site that asks, nothing is recorded until the visitor accepts Marketing, whatever they say to Analytics.
     await open(publishedHead(site({ googleAds: ADS }, true)));
     expect(await sent('contact')).toBe(0);
     await tab.getByRole('checkbox', { name: words.consentAnalytics }).check();
     await tab.getByRole('button', { name: words.consentSave }).click();
     expect(await sent('contact')).toBe(0);
+    expect(await tab.evaluate('typeof window.gtag')).toBe('undefined');
     await tab.getByRole('button', { name: words.consentSettings }).click();
-    await tab.getByRole('button', { name: words.consentAcceptAll }).click();
+    await tab.getByRole('checkbox', { name: words.consentAnalytics }).uncheck();
+    await tab.getByRole('checkbox', { name: words.consentMarketing }).check();
+    await tab.getByRole('button', { name: words.consentSave }).click();
     await expect.poll(() => tab.evaluate('typeof window.gtag')).toBe('function');
     expect(await sent('contact')).toBe(1);
     expect(await calls()).toEqual([['ga', 'conversion', { send_to: 'AW-123456789/AbC-D_efG123', event_timeout: 1000 }]]);
+  });
+
+  it('records a sent form with each service by the answer for its own purpose, and stops with it (#5774)', async () => {
+    const event = ['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }];
+    const conversion = ['ga', 'conversion', { send_to: 'AW-123456789/AbC-D_efG123', event_timeout: 1000 }];
+    const umami = ['umami', 'Form submitted', { form: 'contact' }];
+    const head = publishedHead(site({ umami: ALL.umami, googleAnalytics: ALL.googleAnalytics, googleAds: ADS }, true));
+    const save = async (analytics: boolean, marketing: boolean) => {
+      await tab.getByRole('checkbox', { name: words.consentAnalytics }).setChecked(analytics);
+      await tab.getByRole('checkbox', { name: words.consentMarketing }).setChecked(marketing);
+      await tab.getByRole('button', { name: words.consentSave }).click();
+    };
+    const ready = () => expect.poll(() => tab.evaluate('typeof window.gtag')).toBe('function');
+    /** What one form sent now records, in any order. */
+    const records = async (count: number) => {
+      const before = (await calls()).length;
+      expect(await sent('contact')).toBe(count);
+      return ((await calls()) as unknown[][])
+        .slice(before)
+        .map((c) => JSON.stringify(c))
+        .sort();
+    };
+    const each = (...rows: unknown[]) => rows.map((r) => JSON.stringify(r)).sort();
+    const inAnalytics = [umami, event];
+    for (const [analytics, marketing, expected] of [
+      [true, false, inAnalytics],
+      [false, true, [conversion]],
+      [true, true, [...inAnalytics, conversion]]
+    ] as const) {
+      await open(head);
+      await save(analytics, marketing);
+      await ready();
+      if (analytics) await expect.poll(() => tab.evaluate('typeof window.umami?.track')).toBe('function');
+      expect(await records(expected.length)).toEqual(each(...expected));
+      await context.close();
+    }
+    // Both accepted, then one taken back: the page it reloads records with the other's alone.
+    for (const [analytics, marketing, expected] of [
+      [true, false, inAnalytics],
+      [false, true, [conversion]]
+    ] as const) {
+      await open(head);
+      await save(true, true);
+      await ready();
+      await tab.getByRole('button', { name: words.consentSettings }).click();
+      await Promise.all([tab.waitForEvent('load'), save(analytics, marketing)]);
+      await ready();
+      if (analytics) await expect.poll(() => tab.evaluate('typeof window.umami?.track')).toBe('function');
+      expect(await records(expected.length)).toEqual(each(...expected));
+      await context.close();
+    }
+    // The answer gone before the page reloads, nothing more is recorded for it, though gtag() is still there.
+    await open(head);
+    await save(true, true);
+    await ready();
+    await tab.evaluate(`document.documentElement.setAttribute('data-so-consent-marketing', 'reject')`);
+    await expect.poll(() => tab.evaluate('typeof window.umami?.track')).toBe('function');
+    expect(await records(2)).toEqual(each(...inAnalytics));
   });
 
   it('waits for a service whose script is still loading, and calls nothing once consent is withdrawn meanwhile', async () => {
@@ -251,7 +312,7 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await open(publishedHead(site(ALL, true)), 600);
     await tab.getByRole('button', { name: 'Accept' }).click();
     const pending = sent('contact');
-    await tab.evaluate(`document.documentElement.removeAttribute('data-so-consent-choice')`);
+    await tab.evaluate(`document.documentElement.removeAttribute('data-so-consent-analytics')`);
     expect(await pending).toBe(8);
     await tab.waitForTimeout(100);
     expect(await calls()).toEqual([['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }]]);
@@ -278,7 +339,8 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     // On a site that asks, it waits with them.
     const parts = publishedHeadParts(site(ALL, true).site);
     expect(parts.now).not.toContain(FORM_SUBMITTED_EVENT);
-    expect(parts.waits).toContain(FORM_SUBMITTED_EVENT);
+    expect(parts.waits.analytics).toContain(FORM_SUBMITTED_EVENT);
+    expect(parts.waits.marketing).toBe('');
   });
 
   it('records nothing before the visitor accepts, or once they reject or withdraw', async () => {
@@ -292,7 +354,7 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     expect(await sent('contact')).toBe(8);
     expect(await calls()).toHaveLength(8);
     // The choice cleared, as a withdrawal does before the page reloads: nothing more is recorded.
-    await tab.evaluate(`document.documentElement.removeAttribute('data-so-consent-choice')`);
+    await tab.evaluate(`document.documentElement.removeAttribute('data-so-consent-analytics')`);
     await sent('contact');
     expect(await calls()).toHaveLength(8);
   });
