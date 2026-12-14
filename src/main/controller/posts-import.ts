@@ -2068,6 +2068,8 @@ export class PostsImport {
         const menusAlone = nothing(assetIds) && !added.length;
         // The fields changed to the export's kind (#6144), with nothing else of the posts or the site's settings.
         const fieldChanges = plan.customFields?.changes?.length ?? 0;
+        // Some take only the export's choices (#6205), which is no change of kind.
+        const relabels = plan.customFields?.changes?.some((c) => c.relabel);
         const fieldsAlone =
           fieldChanges > 0 && !brings && !updates && !plan.homePosts && !settingsUpdate(plan, assetIds, s.state.site) && !added.length;
         if (menusAlone && !withMenus && !withTokens) return { ...none(), ...(notes.length ? { notes } : {}) };
@@ -2079,9 +2081,13 @@ export class PostsImport {
                 ? `Import ${menuWords}`
                 : 'Apply the site’s colors and fonts'
               : fieldsAlone && !withMenus && !withTokens
-                ? fieldChanges === 1
-                  ? 'Change a field to the kind the export says'
-                  : `Change ${fieldChanges} fields to the kind the export says`
+                ? relabels
+                  ? fieldChanges === 1
+                    ? 'Update a field from the export'
+                    : `Update ${fieldChanges} fields from the export`
+                  : fieldChanges === 1
+                    ? 'Change a field to the kind the export says'
+                    : `Change ${fieldChanges} fields to the kind the export says`
                 : 'Import site settings'
             : !updates
               ? `Import ${brings}`

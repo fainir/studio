@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { entryFieldValue } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
-import type { EntryDoc, ProjectState } from '@shared/types';
+import type { EntryDoc, OwnerRef, ProjectState } from '@shared/types';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
@@ -175,7 +175,17 @@ describe('ACF select and radio choices (#6205)', () => {
       [40, 'Repairs in progress'],
       [50, 'Under offer']
     ];
-    ({ state } = await importInto(state, wxr([...homes('50'), ...definitions(relabelled)])));
+    const relabel = await importInto(state, wxr([...homes('50'), ...definitions(relabelled)]));
+    // The review says so, and imports it with the posts already here skipped too.
+    expect(postImportPreview('r', relabel.plan).customFields!.map((f) => [f.name, f.relabel])).toEqual([
+      ['statusCode', true],
+      ['floorLabel', undefined]
+    ]);
+    const skipped = applyOperations(state, planOperations(selectPlan(relabel.plan, 'skip'), new Map())).state;
+    expect(skipped.collections.posts.settings.fields!.statusCode).toMatchObject({
+      options: expect.arrayContaining([{ value: '10', label: 'Open for viewings' }])
+    });
+    state = relabel.state;
     const f = state.collections.posts.settings.fields!.statusCode;
     // Let agreed stays: the Mill loft still has it.
     expect(f.type === 'enum' && f.options).toEqual([
@@ -192,6 +202,77 @@ describe('ACF select and radio choices (#6205)', () => {
     // The same export again changes nothing of the field.
     const again = await importInto(state, wxr([...homes('50'), ...definitions(relabelled)]));
     expect(planOperations(selectPlan(again.plan, 'update'), new Map()).some((op) => op.type === 'collection.update')).toBe(false);
+  });
+
+  it('takes ACF’s labels alone when its new choices are more than the field holds or a placed section’s choice lacks', async () => {
+    let { state } = await importInto(createStarterState('business', 'Studio', false), wxr([...homes(), ...definitions()]));
+    const many: Array<[number, string]> = [
+      [10, 'Open for viewings'],
+      ...Array.from({ length: 49 }, (_, i): [number, string] => [100 + i, `Code ${i}`])
+    ];
+    ({ state } = await importInto(state, wxr([...homes(), ...definitions(many)])));
+    const f = state.collections.posts.settings.fields!.statusCode;
+    expect(f.type === 'enum' && f.options).toEqual([NONE, { value: '10', label: 'Open for viewings' }, ...STATUS_OPTIONS.slice(2)]);
+
+    // A section's heading level filled from an earlier import's choice field: a level the section lacks would break it.
+    const POSTS: OwnerRef = { kind: 'template', id: 'posts' };
+    let bound = applyOperations(createStarterState('business', 'Studio', false), [
+      { type: 'theme.apply', themeId: 'foundation' },
+      {
+        type: 'collection.create',
+        collectionId: 'posts',
+        fields: {
+          headingLevel: {
+            type: 'enum',
+            label: 'Heading level',
+            description: sourceNote('heading_level'),
+            default: 'h2',
+            options: [
+              { value: 'h2', label: 'Two' },
+              { value: 'h3', label: 'Three' }
+            ]
+          }
+        }
+      }
+    ] as EditOperation[]);
+    const cta = applyOperations(bound.state, [
+      { type: 'node.insert', owner: POSTS, parentId: null, componentId: 'cta.banner' }
+    ] as EditOperation[]);
+    bound = applyOperations(cta.state, [
+      {
+        type: 'node.setBinding',
+        owner: POSTS,
+        nodeId: cta.results[0].nodeId as string,
+        field: 'prop',
+        prop: 'headingLevel',
+        binding: { $entry: 'field.headingLevel' }
+      }
+    ] as EditOperation[]);
+    const levels = wxr([
+      home(1, 'Grove cottage', 'grove-cottage', acf('heading_level', 'field_level', 'h3'), 'post'),
+      acfField(
+        903,
+        'field_level',
+        'Level',
+        'heading_level',
+        settings('radio', [
+          ['h2', 'Subheading'],
+          ['h3', 'Minor'],
+          ['h9', 'Nine']
+        ])
+      )
+    ]);
+    const plan = planPostImport(bound.state, await readWordPress(levels, {}, undefined, undefined, false, ['post']), '2026-12-14', {
+      customFields: ['heading_level']
+    });
+    expect(plan.problems).toEqual([]);
+    const after = applyOperations(bound.state, planOperations(selectPlan(plan, 'update'), new Map())).state;
+    expect(after.collections.posts.settings.fields!.headingLevel).toMatchObject({
+      options: [
+        { value: 'h2', label: 'Subheading' },
+        { value: 'h3', label: 'Minor' }
+      ]
+    });
   });
 
   it('guesses no choices from an export without the field definitions', async () => {
@@ -230,6 +311,24 @@ describe('ACF select and radio choices (#6205)', () => {
     expect(entryNamed(state, 'Grove cottage').values).toEqual({ statusCode: '20', floorLabel: 'lg' });
   });
 
+  it('keeps a text field’s own default as a choice when it changes to one', async () => {
+    let state = applyOperations(createStarterState('business', 'Studio', false), [
+      {
+        type: 'collection.create',
+        collectionId: 'posts',
+        fields: { floorLabel: { type: 'string', label: 'Floor', description: sourceNote('floor_label'), default: 'mezz' } }
+      }
+    ] as EditOperation[]).state;
+    ({ state } = await importInto(state, wxr([...homes(), ...definitions()]), {
+      customFields: ['floor_label'],
+      convertFields: { floor_label: [{ own: 'string', kind: 'enum' }] }
+    }));
+    expect(state.collections.posts.settings.fields!.floorLabel).toMatchObject({
+      type: 'enum',
+      options: [NONE, { value: 'g', label: 'Ground floor' }, { value: 'lg', label: 'Lower ground' }, { value: 'mezz', label: 'mezz' }]
+    });
+  });
+
   it('offers no choices for a select of several, nor for one name two fields keep with other choices', async () => {
     const several = settings('select', FLOOR, `${s('multiple')}i:1;`);
     const source = await read(
@@ -244,6 +343,16 @@ describe('ACF select and radio choices (#6205)', () => {
     expect(offerCustomFields([{ floor: a }, { floor: b }], {}, new Set())[0]).toMatchObject({ type: 'string' });
     expect(offerCustomFields([{ floor: a }, { floor: { value: 'g' } }], {}, new Set())[0]).toMatchObject({ type: 'string' });
     expect(offerCustomFields([{ floor: a }, { floor: a }], {}, new Set())[0]).toMatchObject({ type: 'enum' });
+    // A blank choice is the choice of none, first whatever ACF's order.
+    const blankLast = {
+      value: 'g',
+      acf: 'select',
+      choices: [
+        { value: 'g', label: 'Ground floor' },
+        { value: '', label: '' }
+      ]
+    };
+    expect(offerCustomFields([{ floor: blankLast }], {}, new Set())[0].options).toEqual([NONE, { value: 'g', label: 'Ground floor' }]);
     // More choices than a choice field holds stay text.
     const many = { value: 'c1', acf: 'select', choices: Array.from({ length: 50 }, (_, i) => ({ value: `c${i}`, label: `C${i}` })) };
     expect(offerCustomFields([{ floor: many }], {}, new Set())[0]).toMatchObject({ type: 'string' });
@@ -263,6 +372,13 @@ describe('ACF select and radio choices (#6205)', () => {
     expect(orderedKeys(kept.choices as Obj)).toEqual(['10', '2', 'g']);
     expect(kept.choices).toEqual({ 10: 'Ten', 2: 'Two', g: 'Ground floor' });
     expect(Object.keys(kept)).toEqual(['type', 'choices']);
+    // A choice without a label is read again as one.
+    const blank = phpUnserialize(acfSettingsKept(settings('radio', [['a  b', '']]))) as Obj;
+    expect(blank.choices).toEqual({ 'a  b': '' });
+    // Whole-number keys past what a JS number holds exactly keep their digits.
+    const big = phpUnserialize(`a:2:{i:9007199254740992;s:1:"a";i:9007199254740993;s:1:"b";}`) as Obj;
+    expect(orderedKeys(big)).toEqual(['9007199254740992', '9007199254740993']);
+    expect(Object.values(big)).toEqual(['a', 'b']);
     // A field of another type keeps its type alone.
     expect(acfSettingsKept(`a:2:{${s('type')}${s('text')}${s('default_value')}${s('secret')}}`)).toBe('a:1:{s:4:"type";s:4:"text";}');
   });

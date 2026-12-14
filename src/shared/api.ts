@@ -3656,6 +3656,11 @@ export interface PostImportCustomField {
    */
   firstOnly?: { posts: number; extra: number; example: string[] };
   /**
+   * The choice field an earlier import made for this key takes this export's ACF labels and the choices it lacks
+   * (#6205), whether the posts already here are updated or not.
+   */
+  relabel?: true;
+  /**
    * The field an earlier import made for this key is another kind than this export says it is (#6144): ACF says so
    * (`acf`), or some of its values aren't of the field's kind. `kind` is the export's; `own` the field's kind and `field`
    * its label, as the project has them. While

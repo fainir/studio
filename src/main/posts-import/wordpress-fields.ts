@@ -162,7 +162,8 @@ export function acfSettingsKept(content: string): string {
   if (!type) return '';
   const choices = acfChoicesOf(type, settings);
   const kept = choices
-    ? `${phpString('choices')}a:${choices.length}:{${choices.map((c) => phpString(c.value) + phpString(c.label)).join('')}}`
+    ? // A label that is its value stands in for none, and is written as none, so it is read again as it was.
+      `${phpString('choices')}a:${choices.length}:{${choices.map((c) => phpString(c.value) + phpString(c.label === c.value ? '' : c.label)).join('')}}`
     : '';
   return `a:${choices ? 2 : 1}:{${phpString('type')}${phpString(type)}${kept}}`;
 }

@@ -94,6 +94,7 @@ import { headingId, pictureLink, type AnchoredHeading, type LinkedImageBlock } f
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOperations } from '@pipeline/apply';
+import { introducedProblems } from '@pipeline/validate';
 import {
   DEFAULT_TEXT_MAX,
   MAX_CAPTION,
@@ -2372,24 +2373,31 @@ export function planPostImport(
       return c?.type === 'enum' ? c : undefined;
     };
     const own = cellOf(field);
-    if (!o.existing || o.type !== 'enum' || !o.options || !own || !field || field.description !== sourceNote(o.key)) continue;
+    if (!o.existing || !o.choices || !own || !field || field.description !== sourceNote(o.key)) continue;
     const withOptions = (options: EnumProp['options']): CollectionFieldSchema =>
       (field.type === 'list' ? { ...field, fields: { ...field.fields, [LIST_CELL]: { ...own, options } } } : { ...own, options }) as CollectionFieldSchema;
     if (contentModeOn(state) || fieldChanges.some((c) => c.name === o.name)) continue;
-    // Tried as the import makes it: a placed section's choice that this field fills may not offer a new one (and a
-    // value that isn't one of the field's is left out, as the post says). Then the labels alone.
-    const fits = (options: EnumProp['options'] | undefined) => {
+    // Tried as the import makes it: a placed section's choice that this field fills may not offer a new one, which the
+    // project's checks would refuse (and a value that isn't one of the field's is left out, as the post says). Then the
+    // labels alone, which no entry's value or what reads it depends on.
+    const fits = (options: EnumProp['options'] | undefined, checked: boolean) => {
       if (!options || JSON.stringify(options) === JSON.stringify(own.options)) return false;
       try {
         const fields = { ...ownFields, [o.name]: withOptions(options) };
-        applyOperations(state, [{ type: 'collection.update', collectionId: existing!.settings.id, fields } as EditOperation]);
-        return true;
+        const op = { type: 'collection.update', collectionId: existing!.settings.id, fields } as EditOperation;
+        const after = applyOperations(state, [op]).state;
+        return !checked || !introducedProblems(state, after).some((d) => d.severity === 'error');
       } catch {
         return false;
       }
     };
-    const options = [mergedOptions(own.options, o), mergedOptions(own.options, o, false)].find(fits);
-    if (options) fieldChanges.push({ name: o.name, schema: withOptions(options), values: {} });
+    const added = mergedOptions(own.options, o);
+    const relabelled = mergedOptions(own.options, o, false);
+    const options = fits(added, true) ? added : fits(relabelled, false) ? relabelled : undefined;
+    if (options) {
+      fieldChanges.push({ name: o.name, schema: withOptions(options), values: {}, relabel: true });
+      o.relabel = true;
+    }
   }
   const changed = new Map(fieldChanges.map((c) => [c.name, c.schema]));
   const unnoted = contentModeOn(state)

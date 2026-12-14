@@ -111,6 +111,15 @@ function unserialize(text: string, lenient: boolean): Value | undefined {
     at = end + 2;
     return bytes.toString('utf8', start, end);
   };
+  /** An array's whole-number key: its digits as written when it is past what a JS number holds exactly. */
+  const intKey = (): string | number => {
+    if (++count > MAX_VALUES) fail();
+    at++;
+    expect(':');
+    const digits = until(';');
+    const n = int(digits);
+    return Number.isSafeInteger(n) ? n : digits;
+  };
   const value = (depth: number): Value => {
     if (depth > MAX_DEPTH || ++count > MAX_VALUES) fail();
     const type = String.fromCharCode(bytes[at] ?? 0);
@@ -147,7 +156,7 @@ function unserialize(text: string, lenient: boolean): Value | undefined {
       const order = new Set<string>();
       let list = true;
       for (let i = 0; i < n; i++) {
-        const k = value(depth + 1);
+        const k = bytes[at] === 0x69 ? intKey() : value(depth + 1);
         if (typeof k !== 'string' && typeof k !== 'number') fail();
         if (k !== i) list = false;
         // A protected or private property's name starts with a NUL and its class: the name is what follows.

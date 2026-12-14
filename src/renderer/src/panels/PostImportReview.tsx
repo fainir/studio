@@ -1159,7 +1159,9 @@ export function PostImportReviewModal({
   const settingsOnly = !n && !updates && !pageUpdates && !newPages.length && (settingsReady.length > 0 || homePosts);
   // The fields an earlier import made that the import changes to the kind the export says (#6144): done whether the
   // posts already here are updated or not.
-  const fieldChanges = convertedFields(preview).length;
+  // And the choice fields that take the export's choices (#6205), likewise.
+  const relabels = (preview.customFields ?? []).filter((f) => f.chosen && f.relabel).length;
+  const fieldChanges = convertedFields(preview).length + relabels;
   // Only the fields change: nothing else comes.
   const fieldsOnly =
     !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !headerMenu && !footerMenu && !toStyles && fieldChanges > 0;
@@ -1472,7 +1474,9 @@ export function PostImportReviewModal({
           ? ''
           : 'Nothing was imported: the project has these settings already.'
       : fieldsOnly
-        ? `Changed ${plural(fieldChanges, 'field', 'fields')} of ${preview.collection.name} to the kind the export says.`
+        ? relabels
+          ? `Updated ${plural(fieldChanges, 'field', 'fields')} of ${preview.collection.name} from the export.`
+          : `Changed ${plural(fieldChanges, 'field', 'fields')} of ${preview.collection.name} to the kind the export says.`
         : !broughtAny && toStyles && !r.menus
           ? 'Applied the colors and fonts the site’s stylesheets declare.'
           : broughtAny || !r.menus
@@ -2644,7 +2648,7 @@ export function PostImportReviewModal({
                   }
                 />{' '}
                 {f.label}{' '}
-                <span className="muted">{`${(f.list ? LIST_KINDS : FIELD_KINDS)[f.type]} in ${plural(f.count, 'post', 'posts')}${f.existing ? ', fills its field' : ''}`}</span>
+                <span className="muted">{`${(f.list ? LIST_KINDS : FIELD_KINDS)[f.type]} in ${plural(f.count, 'post', 'posts')}${f.existing ? ', fills its field' : ''}${f.chosen && f.relabel ? ', takes the export’s choices' : ''}`}</span>
               </label>
             </Tooltip>
           ))}

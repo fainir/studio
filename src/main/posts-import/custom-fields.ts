@@ -47,10 +47,12 @@ export interface CustomFieldOffer {
   /**
    * The choices it offers (#6205), when ACF says every value is one of the same set: a choice field of them, with “None”
    * first (the field's default, as an entry left without one shows it) and then any value a post keeps that ACF no
-   * longer lists, labelled by itself. `acf` holds ACF's own, which an earlier import's field takes the labels of.
+   * longer lists, labelled by itself. `choices` holds ACF's own, which an earlier import's field takes the labels of.
    */
   options?: AcfChoice[];
   choices?: AcfChoice[];
+  /** The import updates the choices of the field an earlier import made for it to this export's (#6205). */
+  relabel?: true;
   /**
    * The field an earlier import made for this key is another kind than this export says it is (#6144): ACF says so
    * (`acf`), or some of its values aren't of the field's kind. `kind` is the export's, `own` the field's and `field` its
@@ -162,8 +164,9 @@ const NO_CHOICE = 'None';
  */
 function optionsFor(choices: readonly AcfChoice[], values: readonly string[]): AcfChoice[] | undefined {
   // A choice of none needs a label to be offered by.
-  const own = choices.map((c) => (c.value === '' && !c.label.trim() ? { value: '', label: NO_CHOICE } : { ...c }));
-  return withValues(own.some((c) => c.value === '') ? own : [{ value: '', label: NO_CHOICE }, ...own], values);
+  const blank = choices.find((c) => c.value === '');
+  const none = { value: '', label: blank?.label.trim() ? blank.label : NO_CHOICE };
+  return withValues([none, ...choices.filter((c) => c.value !== '').map((c) => ({ ...c }))], values);
 }
 
 /** `options` with each of `values` they don't offer after them, labelled by itself; undefined past what a choice field holds. */
@@ -325,13 +328,17 @@ export function offerCustomFields(
       // Choices only when every value's ACF field offers the same ones: two post types may keep one name as two fields.
       if (!f.choices) k.choices = null;
       else if (k.choices === undefined) k.choices = f.choices;
-      else if (k.choices && JSON.stringify(k.choices) !== JSON.stringify(f.choices)) k.choices = null;
+      // The values of one ACF field share its list: only another field's is compared.
+      else if (k.choices && k.choices !== f.choices && JSON.stringify(k.choices) !== JSON.stringify(f.choices)) k.choices = null;
     }
   }
   // The choices of each key ACF says every value is one of the same set of (#6205), when a choice field holds them.
+  const choicesOf = new Map<string, AcfChoice[]>();
   const optionsOf = new Map<string, AcfChoice[]>();
   for (const [key, k] of found) {
-    const options = k.choices && !k.untyped && acfKind(k) === 'string' ? optionsFor(k.choices, k.values) : undefined;
+    if (!k.choices || k.untyped || acfKind(k) !== 'string') continue;
+    choicesOf.set(key, k.choices);
+    const options = optionsFor(k.choices, k.values);
     if (options) optionsOf.set(key, options);
   }
   // Each key's kind: ACF's when every value has one of the same kind (two post types may keep the same name as
@@ -431,9 +438,12 @@ export function offerCustomFields(
     taken.add(name);
     names.set(key, name);
   }
-  return [...found].map(([key, { values, posts, acf, label, repeats, choices }]) => {
+  return [...found].map(([key, { values, posts, acf, label, repeats }]) => {
     const type = typeOf.get(key)!;
     const options = optionsOf.get(key);
+    // ACF's own choices, which an earlier import's choice field takes the labels of even when they are more than a new
+    // field could offer.
+    const choices = choicesOf.get(key);
     const name = names.get(key)!;
     const conflict = conflicts.get(key);
     // What text keeps of its values, for a text field it is or may become.
@@ -448,7 +458,8 @@ export function offerCustomFields(
       ...(Object.hasOwn(fields, name) ? { existing: true as const } : {}),
       ...(text && (acf.has('textarea') || values.some((v) => v.includes('\n'))) ? { multiline: true as const } : {}),
       ...(text && values.some((v) => v.length > TEXT_FIELD_CHARS) ? { long: true as const } : {}),
-      ...(options && choices ? { options, choices } : {}),
+      ...(options ? { options } : {}),
+      ...(choices ? { choices } : {}),
       ...(conflict ? { conflict } : {}),
       // A field of one value is warned of only when a post has values it leaves out.
       ...(lists.has(key) ? { list: true as const } : repeats?.extra ? { firstOnly: repeats } : {})
@@ -558,6 +569,8 @@ export interface FieldChange {
   schema: CollectionFieldSchema;
   /** Each entry's value that changes kind with it, by entry ID. */
   values: Record<string, unknown>;
+  /** Only its choices change, to the export's labels and those it lacks (#6205): its kind and values stay. */
+  relabel?: true;
 }
 
 /**
@@ -595,10 +608,12 @@ export function fieldConversion(
   };
   // A choice offers, after ACF's, each value an entry already keeps that ACF doesn't list (#6205), as one a post brings
   // would be: an entry's code the export has dropped is no reason to refuse the change.
-  const kept = Object.values(collection.entries).flatMap((e) => {
-    const t = Object.hasOwn(e.values ?? {}, name) ? storedText(e.values[name]) : undefined;
-    return t ? [t] : [];
-  });
+  const ownDefault = JSON.stringify(was.default) !== JSON.stringify(newFieldSchema(was.type, was.label, id).default);
+  const kept = [
+    // A default of its own too, which entries without a value show.
+    ownDefault ? storedText(was.default) : undefined,
+    ...Object.values(collection.entries).map((e) => (Object.hasOwn(e.values ?? {}, name) ? storedText(e.values[name]) : undefined))
+  ].filter((t): t is string => !!t);
   const options = kind === 'enum' ? (withValues(offer.options ?? [], kept) ?? offer.options) : offer.options;
   // Its own settings that every kind has; the rest are the old kind's, and the new one's start as a new field's.
   const base = customFieldSchema({ ...offer, type: kind, label: was.label, ...(options ? { options } : {}) });
@@ -609,7 +624,6 @@ export function fieldConversion(
     ...(was.required !== undefined ? { required: was.required } : {})
   } as CollectionFieldSchema;
   const fresh = newFieldSchema(kind, was.label, id).default;
-  const ownDefault = JSON.stringify(was.default) !== JSON.stringify(newFieldSchema(was.type, was.label, id).default);
   let blocked: string | undefined;
   if (ownDefault) {
     // A default of its own is changed with it, when it can be.
