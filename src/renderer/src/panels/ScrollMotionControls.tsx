@@ -32,6 +32,7 @@ import {
 } from '@shared/scroll-motion';
 import { commitOps, getState, typedBase, useStore, type PendingEdit } from '../store';
 import { ChoiceField, DraftInput, Field } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { forLabel, refTo } from '../lib/edit-label';
 import {
   APPEAR_LABELS,
@@ -467,8 +468,10 @@ function EntranceBody({
           }}
         >
           {inherited.preset && <option value="">Follow ({entranceWords(inherited)})</option>}
+          {/* The engine takes no other entrance while a scroll motion is kept (a project edited by hand to have both):
+              none is offered until it is removed. */}
           {APPEAR_PRESETS.map((p) => (
-            <option key={p} value={p}>
+            <option key={p} value={p} disabled={!!keeps}>
               {APPEAR_LABELS[p]}
             </option>
           ))}
@@ -896,17 +899,18 @@ function LeftScrollMotion({
             : 'Kept, but it doesn’t play here: only a container of a page or a component’s design moves with the scroll.'
       }
       action={
-        <button
-          type="button"
-          className="link-btn"
-          aria-disabled={still || undefined}
-          title={still ? STILL_WHY : undefined}
-          onClick={() => {
-            if (!still) onRemove();
-          }}
-        >
-          Remove
-        </button>
+        <Tooltip state={still ? STILL_WHY : 'Removes the scroll motion from the project'}>
+          <button
+            type="button"
+            className="link-btn"
+            aria-disabled={still || undefined}
+            onClick={() => {
+              if (!still) onRemove();
+            }}
+          >
+            Remove
+          </button>
+        </Tooltip>
       }
     >
       <p className="insp-motion-left">{kept}, which doesn’t play here</p>

@@ -1,8 +1,8 @@
-// Scroll motion from the Inspector (#5054), against the real app: a container picked in Layers is given Rise under
-// Advanced, its distance changed, and the rise removed, each one edit that Edit → Undo takes back and Redo puts back.
-// In Preview the saved rise plays: the container sits below its place as it starts to come into view and rises into
-// it as the page scrolls, and Start, Midpoint and End scroll Preview to those points of it (#5056). With an entrance of
-// its own it is offered no rise until that entrance is cleared.
+// Scroll motion from the Inspector (#5054, #5936), against the real app: a container picked in Layers is given motion
+// on the scroll under Advanced › Motion, its distance changed, and the motion turned off, each one edit that Edit →
+// Undo takes back and Redo puts back. In Preview the saved rise plays: the container sits below its resting place as
+// it starts to come into view and rises into it as the page scrolls, and Start, Midpoint and End scroll Preview to
+// those points of it (#5056). Enter once and On scroll each replace the other in one edit.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
@@ -57,15 +57,17 @@ await openInspector(win);
 const advanced = win.locator('.dock [data-section="prim-advanced"] .section-head');
 if ((await advanced.getAttribute('aria-expanded')) === 'false') await advanced.click();
 const inspector = win.locator('#dock-panel-inspect');
-const motion = inspector.getByRole('combobox', { name: 'Scroll motion', exact: true });
+const kind = (name) => inspector.getByRole('radiogroup', { name: 'Motion', exact: true }).getByRole('radio', { name, exact: true });
+const motion = inspector.getByRole('combobox', { name: 'Effect', exact: true });
 const distance = inspector.getByRole('textbox', { name: 'Distance (px)', exact: true });
-await motion.waitFor();
+await kind('On scroll').waitFor();
 
-step('Rise sets the default rise in one edit, which Undo and Redo take back and put back');
+step('On scroll sets the default rise in one edit, which Undo and Redo take back and put back');
 let applied = (await history()).length;
-await motion.selectOption('rise');
+await kind('On scroll').click();
 await holds(box, DEFAULT, 'the container rises by default');
-assert.deepEqual((await history()).slice(applied), ['Set scroll motion for Stack on Home'], 'one edit, named for History');
+assert.equal(await motion.inputValue(), 'rise', 'the Effect shows Rise');
+assert.deepEqual((await history()).slice(applied), ['Move with the scroll for Stack on Home'], 'one edit, named for History');
 await project('edit-undo');
 await holds(box, undefined, 'Undo takes the rise back');
 await project('edit-redo');
@@ -151,7 +153,8 @@ step('Start, Midpoint and End scroll Preview to those points of the rise, the co
 await openInspector(win);
 await row.click();
 await motion.waitFor();
-const jumpTo = (name) => inspector.getByRole('button', { name, exact: true });
+// Each point's button names it and the point of the entry it is at ("Start 0%").
+const jumpTo = (name) => inspector.getByRole('button', { name: new RegExp(`^${name}\\b`) });
 const jumpSaid = () =>
   inspector
     .locator('.field', { has: win.getByRole('group', { name: 'Preview at', exact: true }) })
@@ -165,15 +168,16 @@ const sitsBelow = () =>
     return t === 'none' || !m ? 0 : Number(m[2] ?? 0);
   }, box);
 for (const [name, words, below] of [
-  ['Start', /At its start, it sits 40 px below its place\./, 40],
-  ['Midpoint', /At its midpoint, it sits (19|20|21) px below its place\./, 20],
-  ['End', /At its end, it sits in its place\./, 0]
+  ['Start', /At its start, it is 40 px below its resting place\./, 40],
+  ['Midpoint', /At its midpoint, it is (19|20|21) px below its resting place\./, 20],
+  ['End', /At its end, it is in its resting place\./, 0]
 ]) {
   await jumpTo(name).click();
   await eventually(async () => assert.match(await jumpSaid(), words, `${name} says what the page shows there`), 15000);
   assert.equal(await win.getByRole('radio', { name: 'Preview' }).first().isChecked(), true, 'the canvas shows Preview');
-  assert.ok(Math.abs((await sitsBelow()) - below) < 1.5, `at its ${name.toLowerCase()} the container sits ${below}px down`);
-  assert.equal(await win.evaluate(() => document.activeElement?.textContent), name, `${name} keeps the keyboard focus`);
+  const down = await sitsBelow();
+  assert.ok(Math.abs(down - below) < 1.5, `at its ${name.toLowerCase()} the container sits ${below}px down, not ${down}`);
+  assert.ok((await win.evaluate(() => document.activeElement?.textContent ?? '')).startsWith(name), `${name} keeps the keyboard focus`);
 }
 assert.equal(await motion.inputValue(), 'rise', 'the Inspector still shows the container');
 /** Where the container's top shows in the frame, and how far the page is scrolled. */
@@ -198,21 +202,31 @@ step('None removes the rise in one edit, which Undo takes back');
 await openInspector(win);
 await row.click();
 await motion.waitFor();
-await motion.selectOption('');
+await kind('None').click();
 await holds(box, undefined, 'the rise is removed');
-await eventually(async () => assert.equal(await motion.inputValue(), '', 'the Inspector shows no scroll motion'));
-assert.equal(await distance.count(), 0, 'and no distance');
+await eventually(async () => assert.equal(await kind('None').isChecked(), true, 'the Inspector shows no motion'));
+assert.equal(await motion.count(), 0, 'and no effect');
+assert.equal(await distance.count(), 0, 'or distance');
 await project('edit-undo');
 await holds(box, { ...DEFAULT, distance: 40 }, 'Undo brings it back');
 await project('edit-redo');
 await holds(box, undefined, 'Redo removes it again');
 
-step('a container with an entrance of its own is offered no rise until the entrance is cleared');
+step('Enter once and On scroll each replace the other in one edit, which Undo takes back');
 await apply([{ type: 'node.setContent', owner, nodeId: box, field: 'appear', value: 'lift' }], 'Set entrance');
-await eventually(async () => assert.equal(await motion.locator('option[value="rise"]').isDisabled(), true, 'Rise is off'));
-await inspector.getByRole('button', { name: 'Clear entrance', exact: true }).click();
-await eventually(async () => assert.equal(await motion.locator('option[value="rise"]').isDisabled(), false, 'Rise is offered again'));
-assert.equal((await snapshot()).pages[pageId].nodes[box].appear, undefined, 'the entrance is cleared');
+await eventually(async () => assert.equal(await kind('Enter once').isChecked(), true, 'the container enters once'));
+applied = (await history()).length;
+await kind('On scroll').click();
+await holds(box, { ...DEFAULT, distance: 40 }, 'the rise it had comes back');
+assert.equal((await snapshot()).pages[pageId].nodes[box].appear, undefined, 'and the entrance is cleared with it');
+assert.equal((await history()).length, applied + 1, 'one edit');
+await kind('Enter once').click();
+await holds(box, undefined, 'Enter once removes the rise');
+assert.equal((await snapshot()).pages[pageId].nodes[box].appear, 'lift', 'and brings back the entrance it had');
+assert.equal((await history()).length, applied + 2, 'one edit');
+await project('edit-undo');
+await holds(box, { ...DEFAULT, distance: 40 }, 'Undo puts the rise back');
+assert.equal((await snapshot()).pages[pageId].nodes[box].appear, undefined, 'without the entrance');
 
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();

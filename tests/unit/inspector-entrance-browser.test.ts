@@ -1,7 +1,9 @@
 /**
  * The Entrance field and its section's summary line say which entrance a section or container gets and where it comes
- * from (#3498): Site styles, the design, a choice made here or one turned off here. Its choices are Follow, None and
- * each preset, each one edit. The real Inspector and store run in a real browser, over a project the engine made.
+ * from (#3498): Site styles, the design, a choice made here or one turned off here. A section's choices are Follow, None
+ * and each preset; a container's are made in its Motion field (#5936), where None turns its entrance off and Enter once
+ * gives it one to follow or choose. Each is one edit. The real Inspector and store run in a real browser, over a project
+ * the engine made.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -43,8 +45,9 @@ const ENTRY = [
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    // An edit is kept for the test to read, and never answered.
-    apply: (_, __, args) => (path === 'project.apply' ? (window.calls.push(args), new Promise(() => {})) : any(''))
+    // An edit is kept for the test to read, and saved at once, at the revision the test shows the project at.
+    apply: (_, __, args) =>
+      path === 'project.apply' ? (window.calls.push(args), Promise.resolve({ ok: true, revision: 1, results: [{}] })) : any('')
   });
   window.calls = [];
   window.builder = any('');
@@ -138,51 +141,104 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
 
   const show = (state: ProjectState, nodeId: string) =>
     page.evaluate(
-      ([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { leftTab: null, selection: sel }),
+      ([st, sel]) =>
+        (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, {
+          leftTab: null,
+          selection: sel,
+          // At the revision every save answers with, so a container's Motion field has no save on its way.
+          snapshot: { workspaceKey: 'w', state: st, revision: 1 }
+        }),
       [state, { owner: { kind: 'page', id: home }, instancePath: [], nodeId }] as const
     );
   const select = () => page.getByRole('combobox', { name: 'Entrance', exact: true });
-  /** What the field shows: the entrance in effect, the choice, and each option. */
+  /** A container's Motion choice: None, Enter once or On scroll. */
+  const kinds = () => page.getByRole('radiogroup', { name: 'Motion', exact: true });
+  const kind = (name: 'None' | 'Enter once' | 'On scroll') => kinds().getByRole('radio', { name, exact: true });
+  /**
+   * What the Entrance field shows: what its note says (each part said on a line of its own apart), the choice, and each
+   * option.
+   */
   const field = async (state: ProjectState, nodeId: string) => {
     await show(state, nodeId);
-    return (await select().elementHandle())!.evaluate((el) => {
+    return select().evaluate((el) => {
       // Run in the page: the DOM's types are not this program's.
+      type Part = { nodeType: number; textContent: string; classList?: { contains(c: string): boolean } };
       const box = el as unknown as {
         value: string;
         options: ArrayLike<{ textContent: string }>;
         getAttribute(n: string): string;
-        ownerDocument: { getElementById(id: string): { firstChild: { textContent: string } } };
+        ownerDocument: { getElementById(id: string): { childNodes: ArrayLike<Part> } | null };
       };
+      const noteId = box
+        .getAttribute('aria-describedby')
+        .split(' ')
+        .find((id) => id.endsWith('-note'));
+      const note = noteId ? box.ownerDocument.getElementById(noteId) : null;
+      const said: string[] = [''];
+      for (const part of Array.from(note?.childNodes ?? [])) {
+        if (part.nodeType === 1 && part.classList?.contains('field-hint-note')) said.push(part.textContent, '');
+        else said[said.length - 1] += part.textContent;
+      }
       return {
-        effective: box.ownerDocument.getElementById(box.getAttribute('aria-describedby').split(' ')[0]).firstChild.textContent,
+        said: said.filter(Boolean),
         chosen: box.value,
         options: Array.from(box.options, (o) => o.textContent)
       };
     });
   };
+  /** What a container's Motion field shows: the kind chosen, what it says under it, and its Entrance field, if any. */
+  const motion = async (state: ProjectState, nodeId: string) => {
+    await show(state, nodeId);
+    const hint = page.locator('.field', { has: kinds() }).locator('.field-hint');
+    return {
+      kind: await kinds().getByRole('radio', { checked: true }).textContent(),
+      hint: (await hint.count()) ? await hint.textContent() : '',
+      entrance: (await select().count()) ? await field(state, nodeId) : null
+    };
+  };
   const options = (follow: string) => [`Follow (${follow})`, 'None', 'Fade', 'Lift', 'Subtle scale'];
+  /** A container's: None is a choice of Motion, not of its entrance. */
+  const boxOptions = (follow: string) => [`Follow (${follow})`, 'Fade', 'Lift', 'Subtle scale'];
+  const PLAYS = 'Plays once, the first time it scrolls into view.';
+  const ENTERS = 'Plays once as it first scrolls into view.';
   /** The summary line a closed Advanced section shows, as part of its button's name. */
   const summary = () => page.getByRole('button', { name: /^Advanced/ }).innerText();
 
   it('names each source on a section and a container, with what following gives', async () => {
-    for (const id of [box, hero]) {
-      expect(await field(s, id)).toEqual({ effective: 'None', chosen: '', options: options('no entrance') });
-      expect(await field(lift, id)).toEqual({
-        effective: 'Lift, from Site styles',
-        chosen: '',
-        options: options('Lift, from Site styles')
-      });
-      expect(await field(choose(lift, id, 'fade'), id)).toEqual({
-        effective: 'Fade, set here',
+    // A section: what following gives is named in the choice to follow it, and a choice of its own says what it replaces.
+    expect(await field(s, hero)).toEqual({ said: [], chosen: '', options: options('no entrance') });
+    expect(await field(lift, hero)).toEqual({ said: [PLAYS], chosen: '', options: options('Lift, from Site styles') });
+    expect(await field(choose(lift, hero, 'fade'), hero)).toEqual({
+      said: ['Set here, in place of Lift from Site styles.', PLAYS],
+      chosen: 'fade',
+      options: options('Lift, from Site styles')
+    });
+    expect(await field(choose(lift, hero, 'none'), hero)).toEqual({
+      said: ['Turned off here, in place of Lift from Site styles.'],
+      chosen: 'none',
+      options: options('Lift, from Site styles')
+    });
+    // A container: no motion, an entrance it follows or sets, or one turned off, each its own Motion choice.
+    expect(await motion(s, box)).toEqual({ kind: 'None', hint: 'It shows in its place, with no motion.', entrance: null });
+    expect(await motion(lift, box)).toEqual({
+      kind: 'Enter once',
+      hint: '',
+      entrance: { said: [ENTERS], chosen: '', options: boxOptions('Lift, from Site styles') }
+    });
+    expect(await motion(choose(lift, box, 'fade'), box)).toEqual({
+      kind: 'Enter once',
+      hint: '',
+      entrance: {
+        said: [`${ENTERS} Set here, in place of Lift from Site styles.`],
         chosen: 'fade',
-        options: options('Lift, from Site styles')
-      });
-      expect(await field(choose(lift, id, 'none'), id)).toEqual({
-        effective: 'None, turned off here',
-        chosen: 'none',
-        options: options('Lift, from Site styles')
-      });
-    }
+        options: boxOptions('Lift, from Site styles')
+      }
+    });
+    expect(await motion(choose(lift, box, 'none'), box)).toEqual({
+      kind: 'None',
+      hint: 'Turned off here, in place of Lift from Site styles.',
+      entrance: null
+    });
     const designed = apply(lift, {
       type: 'node.setContent',
       owner: { kind: 'component', id: def.id },
@@ -190,18 +246,14 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
       field: 'appear',
       value: 'fade'
     });
-    expect(await field(designed, hero)).toEqual({
-      effective: 'Fade, from the design',
-      chosen: '',
-      options: options('Fade, from the design')
-    });
+    expect(await field(designed, hero)).toEqual({ said: [PLAYS], chosen: '', options: options('Fade, from the design') });
     expect(await field(choose(designed, hero, 'none'), hero)).toEqual({
-      effective: 'None, turned off here',
+      said: ['Turned off here, in place of Fade from the design.'],
       chosen: 'none',
       options: options('Fade, from the design')
     });
     expect(await field(choose(designed, hero, 'lift'), hero)).toEqual({
-      effective: 'Lift, set here',
+      said: ['Set here, in place of Fade from the design.', PLAYS],
       chosen: 'lift',
       options: options('Fade, from the design')
     });
@@ -210,11 +262,7 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
     await show(choose(designed, hero, 'lift'), hero);
     expect(await summary()).toContain('Lift, set here');
     const still = apply(s, { type: 'token.setMotion', motion: { entrance: 'none', speed: 'standard' } });
-    expect(await field(still, hero)).toEqual({
-      effective: 'None, from Site styles',
-      chosen: '',
-      options: options('None, from Site styles')
-    });
+    expect(await field(still, hero)).toEqual({ said: [], chosen: '', options: options('None, from Site styles') });
   });
 
   it('says the entrance and its source in the section’s summary line', async () => {
@@ -229,18 +277,41 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
   });
 
   it('writes one edit for a preset, None and Follow', async () => {
-    for (const id of [box, hero]) {
-      for (const [from, pick, value] of [
-        [lift, 'fade', 'fade'],
-        // The inherited preset, chosen: an override all the same.
-        [lift, 'lift', 'lift'],
-        [lift, 'none', 'none'],
-        [choose(lift, id, 'fade'), '', null],
-        [choose(lift, id, 'none'), '', null]
-      ] as const) {
+    /** Each way to choose: a preset or Follow in the select, or, on a container, None and Follow from None in Motion. */
+    const pick = async (how: string) => {
+      if (how === 'motion:none') await kind('None').click();
+      else if (how === 'motion:enter') await kind('Enter once').click();
+      else await select().selectOption(how);
+    };
+    for (const [id, cases] of [
+      [
+        hero,
+        [
+          [lift, 'fade', 'fade'],
+          // The inherited preset, chosen: an override all the same.
+          [lift, 'lift', 'lift'],
+          [lift, 'none', 'none'],
+          [choose(lift, hero, 'fade'), '', null],
+          [choose(lift, hero, 'none'), '', null]
+        ]
+      ],
+      [
+        box,
+        [
+          [lift, 'fade', 'fade'],
+          [lift, 'lift', 'lift'],
+          // None in Motion turns the entrance it follows off.
+          [lift, 'motion:none', 'none'],
+          [choose(lift, box, 'fade'), '', null],
+          // Enter once from None follows what it inherits again.
+          [choose(lift, box, 'none'), 'motion:enter', null]
+        ]
+      ]
+    ] as const) {
+      for (const [from, how, value] of cases) {
         await show(from, id);
         await page.evaluate('window.calls.length = 0');
-        await select().selectOption(pick);
+        await pick(how);
         await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
         const sent = await page.evaluate<string>('JSON.stringify(window.calls[0])');
         expect(sent).toContain(JSON.stringify([{ type: 'node.setContent', owner, nodeId: id, field: 'appear', value }]));
@@ -250,44 +321,53 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
     }
   });
 
-  it('offers a lift’s direction and any entrance’s delay under Advanced options, each one edit (#3509)', async () => {
-    const pick = (label: 'Direction' | 'Delay') => page.getByTestId('entrance-options').getByRole('combobox', { name: label, exact: true });
-    const sent = async (label: 'Direction' | 'Delay', choice: string) => {
+  it('offers a lift’s direction and any entrance’s delay as choices under the entrance, each one edit (#3509)', async () => {
+    const group = (label: 'Direction' | 'Delay (steps)') =>
+      page.getByTestId('entrance-options').getByRole('radiogroup', { name: label, exact: true });
+    const sent = async (label: 'Direction' | 'Delay (steps)', choice: string) => {
       await page.evaluate('window.calls.length = 0');
-      await pick(label).selectOption(choice);
+      await group(label).getByRole('radio', { name: choice, exact: true }).click();
       await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
       return page.evaluate<string>('JSON.stringify(window.calls[0][0].operations)');
     };
-    /** Opens the fold if it is closed, as clicking its summary does. */
-    const unfold = async () => {
-      const fold = page.getByTestId('entrance-options');
-      if (!(await fold.evaluate((el) => (el as unknown as { open: boolean }).open))) await fold.locator('summary').click();
-    };
-    const options = (label: 'Direction' | 'Delay') =>
-      pick(label).evaluate((el) =>
-        Array.from((el as unknown as { options: ArrayLike<{ textContent: string }> }).options, (o) => o.textContent)
-      );
+    /** Each choice by its name, with what its tooltip says (a choice that follows says what it follows), and the one chosen. */
+    const options = (label: 'Direction' | 'Delay (steps)') =>
+      group(label)
+        .getByRole('radio')
+        .evaluateAll((els) =>
+          els.map((el) => {
+            // Run in the page: the DOM's types are not this program's.
+            const b = el as unknown as { textContent: string; getAttribute(n: string): string | null };
+            const said = b.getAttribute('aria-description');
+            return `${b.getAttribute('aria-label') ?? b.textContent}${said ? ` (${said})` : ''}${b.getAttribute('aria-checked') === 'true' ? ' *' : ''}`;
+          })
+        );
     // No entrance: nothing to change.
     await show(s, box);
     expect(await page.getByTestId('entrance-options').count()).toBe(0);
     // A fade waits, but has no direction.
     await show(choose(s, box, 'fade'), box);
-    await unfold();
-    expect(await pick('Direction').count()).toBe(0);
-    expect(await options('Delay')).toEqual(['No delay', '1 step', '2 steps', '3 steps']);
-    expect(await sent('Delay', '2')).toBe(
+    expect(await group('Direction').count()).toBe(0);
+    expect(await options('Delay (steps)')).toEqual(['None *', '1 step', '2 steps', '3 steps']);
+    expect(await sent('Delay (steps)', '2 steps')).toBe(
       JSON.stringify([{ type: 'node.setContent', owner, nodeId: box, field: 'appearDelay', value: 2 }])
     );
     // A lift chooses its direction too; a container starts from below.
     await show(choose(s, box, 'lift'), box);
-    await unfold();
-    expect(await options('Direction')).toEqual(['From below', 'From above']);
-    expect(await sent('Direction', 'above')).toBe(
+    expect(await options('Direction')).toEqual(['From below *', 'From above']);
+    expect(await sent('Direction', 'From above')).toBe(
       JSON.stringify([{ type: 'node.setContent', owner, nodeId: box, field: 'appearFrom', value: 'above' }])
     );
-    // A section following the site's motion style has nothing to time until the site style plays on sections (#3497).
+    // A section following the site's motion style is timed by its own choices too (#3497), from what its design has.
     await show(lift, hero);
-    expect(await page.getByTestId('entrance-options').count()).toBe(0);
+    expect(await options('Direction')).toEqual(['Follow (As the design has it: from below) *', 'From below', 'From above']);
+    expect(await options('Delay (steps)')).toEqual([
+      'Follow (As the design has it: no delay) *',
+      'No delay',
+      '1 step',
+      '2 steps',
+      '3 steps'
+    ]);
     // A placement follows its design's choices until it makes its own, below and none included.
     const root = (field: 'appear' | 'appearFrom' | 'appearDelay', value: unknown) => ({
       type: 'node.setContent' as const,
@@ -298,19 +378,17 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
     });
     const designed = apply(s, root('appear', 'lift'), root('appearFrom', 'above'), root('appearDelay', 1));
     await show(designed, hero);
-    await unfold();
-    expect(await options('Direction')).toEqual(['Follow (From above)', 'From below', 'From above']);
-    expect(await options('Delay')).toEqual(['Follow (1 step)', 'No delay', '1 step', '2 steps', '3 steps']);
-    expect(await page.getByTestId('entrance-options').locator('summary').innerText()).toMatch(/From above, waits 1 step/);
-    expect(await sent('Direction', 'below')).toBe(
+    expect(await options('Direction')).toEqual(['Follow (As the design has it: from above) *', 'From below', 'From above']);
+    expect(await options('Delay (steps)')).toEqual(['Follow (As the design has it: 1 step) *', 'No delay', '1 step', '2 steps', '3 steps']);
+    expect(await sent('Direction', 'From below')).toBe(
       JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearFrom', value: 'below' }])
     );
-    expect(await sent('Delay', '0')).toBe(
+    expect(await sent('Delay (steps)', 'No delay')).toBe(
       JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearDelay', value: 0 }])
     );
     await show(apply(designed, { type: 'node.setContent', owner, nodeId: hero, field: 'appearDelay', value: 3 }), hero);
-    await unfold();
-    expect(await sent('Delay', '')).toBe(
+    expect(await options('Delay (steps)')).toEqual(['Follow (As the design has it: 1 step)', 'No delay', '1 step', '2 steps', '3 steps *']);
+    expect(await sent('Delay (steps)', 'Follow')).toBe(
       JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearDelay', value: null }])
     );
   });
