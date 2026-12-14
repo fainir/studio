@@ -53,7 +53,7 @@ function listHelpSources(root: string): { paths: string[]; dirs: string[] } {
  * Every Markdown file under `root` with its path relative to `root` (`/`-separated) and its text, in path order. Which
  * of them are articles is `readHelpCorpus`'s to decide.
  */
-function readHelpSources(root: string): HelpSourceFile[] {
+export function readHelpSources(root: string): HelpSourceFile[] {
   return listHelpSources(root)
     .paths.map((full) => ({ path: relative(root, full).split(sep).join('/'), source: readFileSync(full, 'utf8') }))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
