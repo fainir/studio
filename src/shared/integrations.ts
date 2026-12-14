@@ -154,11 +154,6 @@ export interface IntegrationField {
   /** The other settings a value pasted here names, by their keys ("" for one to be left empty), or null for none. */
   fills?(v: unknown): Record<string, string> | null;
   /**
-   * What `fills` names is also taken from a value `site.update` gives, for the settings it does not give itself (a whole
-   * snippet for one setting brings the other): one given that says otherwise is refused.
-   */
-  fillsUpdates?: true;
-  /**
    * A choice rather than text: the values it takes, as Site settings offers them. `text` keeps the first (its default)
    * while none is given.
    */
@@ -214,6 +209,11 @@ interface IntegrationBase {
   /** What must be set on the service's own side for it to count the website's visits properly, said once it is added. */
   setup?: string;
   fields: readonly IntegrationField[];
+  /**
+   * What `fills` names is also taken from a value `site.update` gives, for the settings it does not give itself (a whole
+   * snippet for one setting brings the other): one given that says otherwise is refused.
+   */
+  fillsUpdates?: true;
   /**
    * The names of the cookies it sets, matched whole: a withdrawal of consent expires these (and only these) on the site's
    * pages. A function of its settings for one whose names carry them (Matomo's, its site ID).
@@ -543,14 +543,17 @@ export const DATAFAST_SCRIPT = 'https://datafa.st/js/script.cookieless.js';
 const DATAFAST_PASTE_MAX = 1000;
 /** A DataFast website ID: dfid_ and its letters and digits, or the 24 hex digits of an older website's. */
 const DATAFAST_ID = /^(?:dfid_[A-Za-z0-9_-]{4,64}|[0-9a-f]{24})$/;
-/** The queue DataFast's docs set up ahead of its script, for goals sent before it has loaded. */
-const DATAFAST_QUEUE = `<script>window.datafast = typeof window.datafast === 'function' ? window.datafast : function () { (window.datafast.q = window.datafast.q || []).push(arguments); };</script>`;
+/**
+ * The queue DataFast's docs set up ahead of its script, for goals sent before it has loaded. It is marked (soQueue), so a
+ * sent form waits for the script itself: one left queued is lost when the form goes on to another page.
+ */
+const DATAFAST_QUEUE = `<script>window.datafast = typeof window.datafast === 'function' ? window.datafast : Object.assign(function () { (window.datafast.q = window.datafast.q || []).push(arguments); }, { soQueue: true });</script>`;
 /** A tag's attributes, each with its value quoted or not, or none. */
 const TAG_ATTRIBUTE = /\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>=`]+)))?/g;
 /** One script tag and nothing else, its attributes in the first group. */
 const SCRIPT_TAG = new RegExp(`^<script((?:${TAG_ATTRIBUTE.source})*)\\s*/?>\\s*(?:</script\\s*>)?$`, 'i');
-/** The queue's own script as DataFast's docs give it, which an author may paste ahead of the tag. */
-const DATAFAST_QUEUE_PASTE = /^<script\b[^>]*\sid\s*=\s*["']datafast-queue["'][^>]*>[\s\S]*?<\/script\s*>/i;
+/** The queue's own script as DataFast's docs give it, with or without an ID, which an author may paste ahead of the tag. */
+const DATAFAST_QUEUE_PASTE = /^<script\b[^>]*>\s*window\.datafast\s*=\s*window\.datafast\s*\|\|[\s\S]*?<\/script\s*>/i;
 /**
  * The settings in DataFast's snippet, pasted whole for one of them: its script tag alone (the queue ahead of it or not),
  * with both. The standard script's tag gives them too, as that is what DataFast's dashboard shows; the website gets the
@@ -1761,21 +1764,20 @@ export const INTEGRATIONS: readonly Integration[] = [
     // The ID is checked and the domain a host name: neither needs escaping.
     tags: (s) =>
       `${DATAFAST_QUEUE}\n<script defer src="${DATAFAST_SCRIPT}" data-website-id="${s.websiteId}" data-domain="${s.domain}"></script>`,
-    // Its script reads DataFast's own exclusion flag before each thing it sends, so a yes taken back sets it (and empties
-    // the queue), which holds even while the reload is held up. The next yes removes it, before the deferred script runs,
-    // only where SiteOrigin Studio set it: a visitor's own exclusion stays.
+    // Its script reads DataFast's own exclusion flag (localStorage's datafast_ignore) before each thing it sends, so a
+    // yes taken back answers that read with "true" from then on in this document (and empties the queue): it stays quiet
+    // while the reload is held up, and nothing is stored, so no other page or a visitor's own exclusion is touched.
     consent: () => ({
-      granted: `<script>try { if (localStorage.getItem('so_datafast_withdrawn')) { localStorage.removeItem('datafast_ignore'); localStorage.removeItem('so_datafast_withdrawn'); } } catch {}</script>`,
-      denied: `if (window.datafast?.q) window.datafast.q.length = 0;\n\t\t\tif (localStorage.getItem('datafast_ignore') !== 'true') {\n\t\t\t\tlocalStorage.setItem('so_datafast_withdrawn', '1');\n\t\t\t\tlocalStorage.setItem('datafast_ignore', 'true');\n\t\t\t}`
+      denied: `if (window.datafast?.q) window.datafast.q.length = 0;\n\t\t\tconst read = Storage.prototype.getItem;\n\t\t\tStorage.prototype.getItem = function (key) {\n\t\t\t\treturn key === 'datafast_ignore' ? 'true' : read.call(this, key);\n\t\t\t};`
     }),
     origins: [new URL(DATAFAST_SCRIPT).origin],
     // A goal's name is lowercase letters, digits, _, - and : (https://datafa.st/docs/custom-goals), so it takes Google
-    // Analytics' name. Its call returns nothing to wait for, and queues until its script has loaded.
+    // Analytics' name. Its call returns nothing to wait for.
     formEvent: () => ({
-      ready: 'window.datafast',
+      ready: 'window.datafast?.soQueue ? undefined : window.datafast',
       send: `(form) => window.datafast(${JSON.stringify(GA_FORM_EVENT_NAME)}, { form })`
     }),
-    // The same queue, under a name DataFast takes (datafastGoalName).
+    // Through the queue until its script has loaded, under a name DataFast takes (datafastGoalName).
     event: () => '(name, url) => window.datafast?.(datafastGoalName(name), { url })'
   }
 ];

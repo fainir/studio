@@ -114,7 +114,7 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
   });
 
   /** Opens the home page with this head, the services' scripts each arriving after `delay` ms. */
-  const open = async (head: string, delay = 0) => {
+  const open = async (head: string, delay = 0, waitUntil: 'load' | 'commit' = 'load') => {
     context = await browser.newContext();
     context.setDefaultTimeout(5_000);
     tab = await context.newPage();
@@ -133,7 +133,7 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
       /^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com|analytics\.ahrefs\.com|datafa\.st)/,
       (route) => route.abort()
     );
-    await tab.goto(`${SITE}/`, { waitUntil: 'load' });
+    await tab.goto(`${SITE}/`, { waitUntil });
   };
 
   /** Says a form went, as the theme's forms do, and waits for the reports it is handed (as the page after sending does). */
@@ -185,10 +185,14 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await expect.poll(calls).toEqual([['posthog', 'Form submitted', { form: 'contact' }]]);
   });
 
-  it('records a sent form as a DataFast goal with the form’s name, queued until its script has loaded (#5759)', async () => {
-    await open(publishedHead(site({ datafast: { websiteId: 'dfid_AbC123', domain: 'riverside.test' } })), 300);
+  it('records a sent form as a DataFast goal once its script has loaded, never left in its queue (#5759)', async () => {
+    await open(publishedHead(site({ datafast: { websiteId: 'dfid_AbC123', domain: 'riverside.test' } })), 1_000, 'commit');
+    await tab.locator('#main').waitFor();
+    expect(await tab.evaluate('window.datafast.soQueue')).toBe(true);
+    // The report handed to the form, which the page after sending waits for, ends only once the goal has been given to
+    // the script itself.
     expect(await sent('contact')).toBe(1);
-    await expect.poll(calls).toEqual([['datafast', 'form_submitted', { form: 'contact' }]]);
+    expect(await calls()).toEqual([['datafast', 'form_submitted', { form: 'contact' }]]);
   });
 
   it('records a sent form once in Ahrefs, whose script counts submits itself, and never cancels one (#5757)', async () => {

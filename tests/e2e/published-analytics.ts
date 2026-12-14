@@ -845,6 +845,8 @@ async function consentWalk(browser: Browser, root: string, service: CoveredId, s
   await settled(tab, ledger, expected(service, walk.steps).length);
   await tab.reload({ waitUntil: 'load' });
   await see(walk, await shown(tab, 'reload', TITLES['/']));
+  // A service that leaves the reload out of its count is shown to run on the reloaded page by the one after it.
+  if (!SERVICE[service].reloads) await see(walk, await follow(tab, '/about/'));
   await finish(walk);
   await context.close();
 }
@@ -949,10 +951,16 @@ async function datafastEventsWalk(browser: Browser, root: string, scripts: Recor
   await countedLinks(tab);
   if (consent) {
     await link('Book a table');
+    form.status = 200;
+    await fill();
+    await send();
+    await answered(1);
     await settled(tab, ledger, 0);
     assert.deepEqual(ledger.requests, [], `datafast, ${when}: nothing of it before the visitor agrees`);
     ledger.closed = false;
     await tab.locator('[data-so-consent="accept"]').click();
+    form.status = 500;
+    form.messages = 0;
   }
   await counted(tab, ledger, 1);
   assert.deepEqual(await events(0), [], `datafast, ${when}: nothing from before the visitor agreed is sent once they do`);

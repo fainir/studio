@@ -1110,7 +1110,8 @@ function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site
     // A pasted snippet names other settings too: taken with it, never over one given that says otherwise.
     if (fillsUpdates)
       for (const field of fields) {
-        for (const [key, named] of Object.entries(field.fills?.(settingsGiven[field.key]) ?? {})) {
+        // Read from what was given, never from what an earlier one filled, so two snippets are held against each other.
+        for (const [key, named] of Object.entries(field.fills?.((given as Record<string, unknown>)[field.key]) ?? {})) {
           if (key === field.key) continue;
           const other = fields.find((f) => f.key === key)!;
           const own = (given as Record<string, string | undefined>)[key];
