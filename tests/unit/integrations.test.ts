@@ -377,7 +377,7 @@ describe('the analytics services', () => {
     expect(now).not.toContain(BETTERLOOP_SCRIPT);
     expect(waits.analytics).toContain(tag);
     expect(waits.marketing).not.toContain(BETTERLOOP_SCRIPT);
-    expect(publishedHead(withConsent)).toContain("window.Betterloop?.shutdown({ discard: true });");
+    expect(publishedHead(withConsent)).toContain('window.Betterloop?.shutdown({ discard: true });');
     expect(integrationHead(run(s, integrations({ betterloop: null })).site)).toBe('');
   });
 

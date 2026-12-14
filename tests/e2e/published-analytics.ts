@@ -928,9 +928,8 @@ async function openEvents(browser: Browser, root: string, service: EventsId, scr
     await tab.locator('form[data-keep-draft][aria-busy="false"]').waitFor();
   };
   const link = async (name: string) => {
-    const opened = context.waitForEvent('page');
-    await tab.getByRole('link', { name, exact: true }).click();
-    await (await opened).close();
+    const [opened] = await Promise.all([context.waitForEvent('page'), tab.getByRole('link', { name, exact: true }).click()]);
+    await opened.close();
   };
   const send = () => tab.locator('form[data-keep-draft] button[type="submit"]').click();
   const fill = async () => {
@@ -946,8 +945,7 @@ async function openEvents(browser: Browser, root: string, service: EventsId, scr
 
 /** Counts the visitor's chosen link and a received form without capturing the form contents. */
 async function betterloopEventsWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>): Promise<void> {
-  const { context, tab, ledger, errors, start, form, link, fill, send, answered } =
-    await openEvents(browser, root, 'betterloop', scripts);
+  const { context, tab, ledger, errors, start, form, link, fill, send, answered } = await openEvents(browser, root, 'betterloop', scripts);
   const namedEvents = () =>
     ledger.reports
       .flatMap((report) => (Array.isArray(report.events) ? report.events : []))
@@ -957,6 +955,7 @@ async function betterloopEventsWalk(browser: Browser, root: string, scripts: Rec
     ledger.closed = true;
     start();
     await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+    await tab.locator('form[data-keep-draft][novalidate]').waitFor();
     await countedLinks(tab);
     await link('Book a table');
     assert.deepEqual(ledger.requests, [], 'no analytics requests before consent');
@@ -980,26 +979,51 @@ async function betterloopEventsWalk(browser: Browser, root: string, scripts: Rec
     assert.deepEqual(namedEvents(), [{ name: 'Book' }, { name: 'Form submitted' }], 'one accepted form and one chosen link');
     assert.ok(!JSON.stringify(ledger.reports).includes('ada@example.com'), 'no recipient data in analytics');
 
+    assert.deepEqual(errors, []);
+    step('betterloop: the chosen link and received form each counted once after consent');
+  } finally {
+    await context.close();
+  }
+}
+
+/** A fresh page discards queued events when the visitor withdraws consent and cancels the reload. */
+async function betterloopWithdrawalWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>): Promise<void> {
+  const { context, tab, ledger, errors } = await openSite(browser, root, 'betterloop', scripts);
+  try {
+    await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
+    await tab.locator('[data-so-consent="accept"]').click();
+    await settled(tab, ledger, 1);
+    assert.equal(ledger.pageviews.length, 1, 'the SDK was running before withdrawal');
+
     tab.on('dialog', (dialog) => void dialog.dismiss());
     await tab.evaluate("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; })");
     await mark(tab);
-    const before = ledger.requests.length;
     await tab.locator('[data-so-consent="settings"]').first().click();
-    const reject = tab.locator('[data-so-consent="reject"]:visible');
-    // Buffer a fresh event on the button's pointer-down, before the consent handler sees its click.
-    await reject.evaluate(`(button) => button.addEventListener('pointerdown', () => {
+    await settled(tab, ledger, 1);
+    const before = ledger.requests.length;
+    const reportsBefore = ledger.reports.length;
+    // Queue an event in the click's capture phase, before the actual consent control handles it.
+    await tab.evaluate(`document.addEventListener('click', (event) => {
+      if (!event.target.closest('[data-so-consent="reject"]')) return;
       window.Betterloop.track('Buffered before withdrawal');
       window.betterloopBuffered = true;
-    }, { once: true })`);
-    await reject.click();
-    assert.equal(await tab.evaluate('window.betterloopBuffered === true'), true, 'the SDK queued the control immediately before withdrawal');
-    await link('Book a table');
+    }, { capture: true, once: true })`);
+    await tab.locator('[data-so-consent="reject"]:visible').click();
+    await tab.waitForFunction("document.documentElement.getAttribute('data-so-consent-analytics') === 'reject'");
+    assert.equal(await tab.evaluate('window.betterloopBuffered === true'), true, 'the event was queued before the consent handler ran');
+    assert.equal(await tab.locator('#so-betterloop-sdk').getAttribute('data-key'), null);
+    await tab.evaluate("window.Betterloop.track('Control after withdrawal')");
     await click(tab, '/about/');
     assert.equal(await marked(tab), true, 'withdrawal stops analytics even when the visitor cancels the reload');
     await settled(tab, ledger, 1);
-    assert.deepEqual(ledger.requests.slice(before), [], 'nothing is sent after withdrawal');
+    assert.deepEqual(
+      ledger.reports.slice(reportsBefore).map((report) => report.events),
+      [],
+      'nothing is reported after withdrawal'
+    );
+    assert.deepEqual(ledger.requests.slice(before), [], 'no analytics requests after withdrawal');
     assert.deepEqual(errors, []);
-    step('betterloop: the chosen link and received form each counted once after consent');
+    step('betterloop: withdrawal discards the queued event and stops further collection');
   } finally {
     await context.close();
   }
@@ -1033,7 +1057,7 @@ async function betterloopPendingSdkWalk(browser: Browser, root: string, scripts:
 
     release();
     await tab.waitForFunction("typeof window.Betterloop?.track === 'function'");
-    await click(tab, '/about/');
+    await tab.evaluate("window.Betterloop.track('Control after delayed SDK')");
     await settled(tab, ledger, 0);
     assert.deepEqual(ledger.requests, [], 'the delayed SDK starts no analytics after withdrawal');
     assert.deepEqual(errors, []);
@@ -1252,6 +1276,15 @@ const attempt = async (what: string, walk: () => Promise<void>) => {
   }
 };
 try {
+  if (SERVICES.includes('betterloop')) {
+    await attempt('betterloop, consented events', () => betterloopEventsWalk(browser, sites['betterloop-events-consent'], scripts));
+    await attempt('betterloop, a queued event on withdrawal', () =>
+      betterloopWithdrawalWalk(browser, sites['betterloop-consent'], scripts)
+    );
+    await attempt('betterloop, SDK response after consent withdrawal', () =>
+      betterloopPendingSdkWalk(browser, sites['betterloop-consent'], scripts)
+    );
+  }
   for (const service of SERVICES) {
     await attempt(`${service}, pages shown by the router`, () => routerWalk(browser, sites[`${service}-open`], service, scripts));
     await attempt(`${service}, a page served as plain HTML`, () => plainWalk(browser, sites[`${service}-open`], service, scripts));
@@ -1269,14 +1302,6 @@ try {
   if (SERVICES.includes('ahrefs')) {
     await attempt('ahrefs, events', () => ahrefsEventsWalk(browser, sites['ahrefs-events-open'], scripts, false));
     await attempt('ahrefs, events, asking for consent', () => ahrefsEventsWalk(browser, sites['ahrefs-events-consent'], scripts, true));
-  }
-  if (SERVICES.includes('betterloop')) {
-    await attempt('betterloop, events and consent withdrawal', () =>
-      betterloopEventsWalk(browser, sites['betterloop-events-consent'], scripts)
-    );
-    await attempt('betterloop, SDK response after consent withdrawal', () =>
-      betterloopPendingSdkWalk(browser, sites['betterloop-consent'], scripts)
-    );
   }
   if (SERVICES.includes('googleAnalytics'))
     await attempt('googleAnalytics, a stream without the history setting', () =>
