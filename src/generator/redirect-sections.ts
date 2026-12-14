@@ -10,7 +10,7 @@ import { isExternalRedirect, redirectRecords, resolveRedirects, splitRedirectTar
 import { isFileAddress } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
 import { isDraftPage } from '@engine/published-state';
-import { pageIds } from './checks';
+import { pageIds, walkRendered, type Visit } from './checks';
 
 /**
  * What the website has for a redirect's section: the page has an element with that ID (`present`), has none
@@ -42,6 +42,7 @@ export function sectionId(hash: string): string | null {
  */
 export function createSectionCheck(state: ProjectState): (place: SectionPlace, hash: string) => RedirectSection | null {
   const known = new Map<string, Set<string>>();
+  const computing = new Map<string, boolean>();
   return (place, hash) => {
     const id = sectionId(hash);
     if (id === null || isExternalRedirect(place.to) || place.to === RSS_HREF) return null;
@@ -52,8 +53,31 @@ export function createSectionCheck(state: ProjectState): (place: SectionPlace, h
     let ids = known.get(page.id);
     // In a panel a component keeps in the page hidden, an ID is in the HTML the build reads all the same.
     if (!ids) known.set(page.id, (ids = pageIds(state, page.id, undefined, true)));
-    return { status: ids.has(id) ? 'present' : 'missing', id, page };
+    if (ids.has(id)) return { status: 'present', id, page };
+    // The project's own code can write an ID it works out as it renders, which only the build sees.
+    let open = computing.get(page.id);
+    if (open === undefined) computing.set(page.id, (open = computesIds(state, page)));
+    return open ? { status: 'unknown', id } : { status: 'missing', id, page };
   };
+}
+
+/** An `id` attribute whose value markup works out (`id={anchor}`, `id="part-{i}"`): IDs the editor cannot read. */
+const COMPUTED_ID = /\sid\s*=\s*(?:\{|"[^"]*\{|'[^']*\{)/;
+
+/**
+ * Whether a page, or the shared header or footer around it, renders a code component of the project's own that works
+ * out an ID as it renders. A theme's are known (pageIds reads the IDs they write), and anyone's literal IDs are read.
+ */
+function computesIds(state: ProjectState, page: PageDoc): boolean {
+  let found = false;
+  const visit: Visit = {
+    kept: true,
+    code: (def) => {
+      if (!found && def.owner !== 'theme' && COMPUTED_ID.test(def.source ?? '')) found = true;
+    }
+  };
+  for (const tree of [state.site.shell.header, page, state.site.shell.footer]) walkRendered(state, tree, visit);
+  return found;
 }
 
 /**

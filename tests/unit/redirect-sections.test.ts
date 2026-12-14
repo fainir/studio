@@ -14,6 +14,7 @@ import { siteEntries } from '@shared/collections';
 import { planRedirectImport } from '@engine/redirect-import';
 import { createRedirectTracer } from '@generator/redirect-trace';
 import { publishedState } from '@engine/published-state';
+import { makeInstance } from '@engine/install';
 import { createSectionCheck, missingRedirectSections, sectionId } from '@generator/redirect-sections';
 import { explainBuildFailure, sectionLinkWarnings } from '../../src/main/export';
 
@@ -111,6 +112,30 @@ describe('missing sections redirects lead to', () => {
     expect(check({ to: '/about/', page: s.pages[aboutId(s)] }, '')).toBeNull();
     // Unchecked is no finding: the build says, and names the redirect.
     expect(findings(run(s, { type: 'redirect.add', from: '/old-kiln/', to: `${entry.route}#team` }))).toEqual([]);
+  });
+});
+
+describe('a page whose IDs only the build knows', () => {
+  it('says the section can only be checked by the build where the project’s own code works out an ID', () => {
+    const s = structuredClone(
+      run(
+        site(),
+        {
+          type: 'component.createCode',
+          name: 'Team list',
+          source: '<script>\n  let { anchor = "crew" } = $props();\n</script>\n\n<section id={anchor}>Team</section>\n',
+          properties: {}
+        },
+        { type: 'redirect.add', from: '/summer/', to: '/about/#team' }
+      )
+    );
+    const def = Object.values(s.components).find((d) => d.owner === 'project')!;
+    const about = s.pages[aboutId(s)];
+    const node = makeInstance(def, {});
+    about.nodes[node.id] = node;
+    about.rootIds.push(node.id);
+    expect(findings(s)).toEqual([]);
+    expect(createRedirectTracer(s)('/summer/')!.section).toMatchObject({ status: 'unknown', id: 'team', by: '/summer/' });
   });
 });
 
