@@ -266,6 +266,9 @@ describe.skipIf(!browserInstalled)('Pages Select mode and Delete pages (#4654)',
       await dialog.getByRole('radio', { name: 'Send it to another page' }).check();
       expect(await dialog.getByRole('combobox', { name: 'Send visitors to' }).inputValue()).toBe('');
       expect(await confirm.isDisabled()).toBe(true);
+      // Choose goes to the question the footer asks, the page now.
+      await dialog.getByRole('button', { name: 'Choose' }).click();
+      expect(await dialog.locator('select:focus').count()).toBe(1);
       // Let go instead, with its own address kept: that still needs the page it opens.
       await dialog.getByRole('radio', { name: 'Stop keeping it' }).check();
       expect(await confirm.isEnabled()).toBe(true);

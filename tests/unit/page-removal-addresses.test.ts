@@ -96,7 +96,7 @@ describe('the addresses that lead to a page', () => {
 describe('removing the page', () => {
   it('is refused while its old addresses have nowhere to go and were not let go', () => {
     const { s } = pitch();
-    expect(() => remove(s)).toThrow(/1 old address sends visitors to "Pitch" \(\/submissions\/pitch-a-feature\/\)/);
+    expect(() => remove(s)).toThrow(/1 old address \(\/submissions\/pitch-a-feature\/\) sends visitors to "Pitch"/);
   });
 
   it('lets every old address go, those through another too, and nothing else', () => {
@@ -137,6 +137,45 @@ describe('removing the page', () => {
       '/flyer/': '/about/?ref=email'
     });
     expect(errors(after)).toEqual([]);
+  });
+
+  it('keeps a section the replacement has and lets go of one it lacks, wherever on the way it is named', () => {
+    const { s, about } = pitch([
+      { from: '/top/', to: `${NOW}#main`, custom: true },
+      { from: '/flyer/', to: `${OLD}#intro`, custom: true },
+      { from: '/poster/', to: `${OLD}?ref=poster#main`, custom: true }
+    ]);
+    for (const rest of [{}, { keepAddress: true as const }]) {
+      const after = sent(remove(s, { replacementPageId: about, ...rest }));
+      expect(after).toMatchObject({ '/top/': '/about/#main', '/flyer/': '/about/', '/poster/': '/about/?ref=poster#main' });
+    }
+    expect(sent(remove(s, { replacementPageId: about, sectionsToTop: true }))).toMatchObject({
+      '/top/': '/about/',
+      '/flyer/': '/about/',
+      '/poster/': '/about/?ref=poster'
+    });
+  });
+
+  it('never sends a query to whatever redirect stands at a draft replacement’s address', () => {
+    const { s, about } = pitch([
+      { from: '/jobs/', pageId: 'pg_pitch' },
+      { from: '/campaign/', to: `${NOW}?ref=email`, custom: true }
+    ]);
+    s.site.redirects = s.site.redirects!.map((r) => (r.from === '/jobs/' ? { ...r, pageId: about } : r));
+    const draft = apply(s, { type: 'page.create', pageId: 'pg_jobs', title: 'Jobs', route: '/jobs/', draft: true });
+    const after = remove(draft, { replacementPageId: 'pg_jobs' });
+    expect(after.site.redirects).toContainEqual({ from: '/campaign/', pageId: 'pg_jobs', custom: true });
+    expect(sent(after)).toEqual({ '/jobs/': '/about/' });
+  });
+
+  it('takes redirects naming the address of the page that becomes Home along with it', () => {
+    const { s, home, about } = pitch([
+      { from: '/company/', to: '/about/', custom: true },
+      { from: '/people/', to: '/about/?tab=people', custom: true, temporary: true }
+    ]);
+    const after = apply(s, { type: 'page.remove', pageId: home, replacementPageId: about });
+    expect(after.site.redirects).toContainEqual({ from: '/company/', pageId: about, custom: true });
+    expect(sent(after)).toMatchObject({ '/company/': '/', '/people/': '/?tab=people 302' });
   });
 
   it('keeps its own address working too, whatever happens to the old ones', () => {
@@ -241,5 +280,10 @@ describe('the delete dialog’s plan', () => {
     const bulk = planBulkPageRemoval(extra, ['pg_pitch', 'pg_new'], home);
     expect(bulk.addresses).toEqual([OLD, '/campaign/']);
     expect(sent(applyOperations(extra, bulk.operations!).state)).toEqual({ [OLD]: '/', '/campaign/': '/' });
+    // The address of one page going was another's by the last export: it is that one's once the first has gone.
+    const swapped = { ...extra, published: { ...extra.published!, pages: { ...extra.published!.pages, [NOW]: 'pg_new' } } };
+    const both = planBulkPageRemoval(swapped, ['pg_pitch', 'pg_new'], home);
+    expect(both.addresses).toEqual([OLD, '/campaign/', NOW]);
+    expect(Object.keys(sent(applyOperations(swapped, both.operations!).state)).sort()).toEqual([...both.addresses].sort());
   });
 });

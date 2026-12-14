@@ -2473,15 +2473,25 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
   const st = snap!.state;
   const page = st.pages[pageId];
   const isHome = st.site.homePageId === pageId;
-  // Links from the rest of the site always need a page to open instead. Whether there are any does not depend on it.
-  const linked = useMemo(() => reviewPageRemoval(st, pageId, undefined).uses.length > 0, [st, pageId]);
-  // The Home page is always published: a draft is never offered to replace it, nor where visitors alone are sent.
-  const publishedOnly = isHome || !linked;
+  // What leads here, whatever the replacement: links from the rest of the site, and old addresses.
+  const { uses, addresses: old } = useMemo(() => reviewPageRemoval(st, pageId, undefined), [st, pageId]);
+  const linked = uses.length > 0;
+  // The old addresses are sent on or let go as the author says (#5939), asked again when they are not the same ones.
+  const oldKey = [snap?.workspaceKey, pageId, ...old].join('\u0000');
+  const [oldChoice, setOldChoice] = useState<{ key: string; choice: 'forward' | 'retire' }>();
+  const oldChosen = old.length && oldChoice?.key === oldKey ? oldChoice.choice : undefined;
+  const forward = oldChosen === 'forward';
+  // Its own address can send visitors on too, where the website was published with it: that address, and no other.
+  const canKeep = canKeepAddress(st, pageId);
+  const [keepRoute, setKeepRoute] = useState<string>();
+  const keep = canKeep && keepRoute === page?.route;
+  // The Home page is always published, so a draft is never offered to replace it. Nor where visitors are sent: the
+  // website leaves out a redirect to a draft.
+  const publishedOnly = isHome || !linked || forward || keep;
   const others = st.site.pageOrder.filter((id) => id !== pageId && !(publishedOnly && st.pages[id] && isDraftPage(st, st.pages[id])));
-  // Links go to Home unless another page is chosen. Addresses alone go nowhere until the author names a page (#5939).
-  const [first] = useState(isHome ? others[0] : st.site.homePageId);
-  const [chosen, setPicked] = useState<string>();
-  const picked = chosen ?? (isHome || linked ? first : undefined);
+  // Links go to Home unless another page is chosen. Addresses alone go nowhere until the author names a page, whatever
+  // links to the page meanwhile.
+  const [picked, setPicked] = useState(isHome ? others[0] : linked ? st.site.homePageId : undefined);
   // Home can leave a new blank Home in its place instead: the choice made when no other page can take over, and
   // the only one while none can.
   const [blankChosen, setBlankChosen] = useState(isHome && !others.length);
@@ -2516,16 +2526,6 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
   const review = reviewPageRemoval(st, pageId, replacement);
   const follows = st.site.headerMenuOrder === 'follow';
   const refs = review.uses.length;
-  // The old addresses that lead here: sent on or let go as the author says, asked again when they are not the same ones.
-  const old = review.addresses;
-  const oldKey = [snap?.workspaceKey, pageId, ...old].join('\u0000');
-  const [oldChoice, setOldChoice] = useState<{ key: string; choice: 'forward' | 'retire' }>();
-  const oldChosen = old.length && oldChoice?.key === oldKey ? oldChoice.choice : undefined;
-  const forward = oldChosen === 'forward';
-  // Its own address can send visitors on too, where the website was published with it.
-  const canKeep = canKeepAddress(st, pageId);
-  const [keepChosen, setKeep] = useState(false);
-  const keep = canKeep && keepChosen;
   const plan = planPageRemoval(st, pageId, replacement, choices, { old: oldChosen, keep });
   const target = pagePicked ? st.pages[pagePicked] : undefined;
   // Read-only or the AI at work holds the deletion: said on its own row above the buttons, while whatever else still
@@ -2545,6 +2545,8 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
   const remove = async () => {
     if (!plan.operations || busy || hold) return;
     const workspaceKey = snap?.workspaceKey;
+    // Read before the change lands: the project's update can move the canvas off a deleted page before applyOps answers.
+    const wasOpen = getState().pageId === pageId;
     setBusy(true);
     let done: Awaited<ReturnType<typeof applyOps>> = null;
     try {
@@ -2560,7 +2562,7 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
     // Only leave the current page when it is the one that went.
     const current = getState().pageId;
     // A new blank Home is the Home page the deletion left.
-    if (current === pageId || !getState().snapshot?.state.pages[current ?? ''])
+    if (wasOpen || current === pageId || !getState().snapshot?.state.pages[current ?? ''])
       selectPage(pagePicked ?? getState().snapshot?.state.site.homePageId ?? st.site.homePageId);
     // The row that opened this is gone: keyboard focus goes to the current page's row.
     setTimeout(
@@ -2617,7 +2619,7 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
   // Why Delete page cannot be pressed yet, said beside it, with a way straight to the choice that unblocks it.
   const need: { text: string; act?: string } | null = plan.operations
     ? null
-    : asks && !target && !blank
+    : asks && !target && !blank && !(unsettled && !linked && !isHome)
       ? {
           text: isHome
             ? 'The site needs a new home page.'
@@ -3001,7 +3003,7 @@ export function DeletePageModal({ pageId, picking }: { pageId: string; picking?:
                 checked={keep}
                 disabled={busy}
                 aria-describedby={`${oldChoiceId}-keep`}
-                onChange={(e) => setKeep(e.target.checked)}
+                onChange={(e) => setKeepRoute(e.target.checked ? page.route : undefined)}
               />
               <span>
                 Keep <span className="page-dialog-address">{page.route}</span> working

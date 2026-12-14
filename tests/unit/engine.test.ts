@@ -2840,7 +2840,7 @@ describe('making another page Home keeps its old address working (#37)', () => {
       { from: '/home/', pageId: homeId }
     ]);
     expect(() => applyOperations(t, [{ type: 'page.remove', pageId: team }])).toThrow(
-      /1 old address sends visitors to "Crew" \(\/team\/\)/
+      /1 old address \(\/team\/\) sends visitors to "Crew"/
     );
     const gone = applyOperations(t, [{ type: 'page.remove', pageId: team, retireOldAddresses: true }]).state;
     expect(gone.site.redirects).toEqual([{ from: '/home/', pageId: homeId }]);

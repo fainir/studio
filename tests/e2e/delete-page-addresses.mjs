@@ -90,7 +90,8 @@ try {
   await publish();
   await apply([{ type: 'page.update', pageId: 'pg_pitch', route: NOW }], 'Move the page');
   await publish();
-  for (const route of [OLD, NOW]) assert.equal((await visit(route)).at, NOW, `${route} reaches the page`);
+  for (const route of [OLD, NOW])
+    assert.deepEqual(await visit(route), { at: NOW, status: 200, heading: null }, `${route} reaches the page`);
   const { site } = (await snapshot()).state;
   assert.deepEqual(site.redirects, [{ from: OLD, pageId: 'pg_pitch' }]);
 
@@ -121,7 +122,8 @@ try {
   assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true);
   assert.deepEqual((await snapshot()).state.site, site);
   await publish();
-  for (const route of [OLD, NOW]) assert.equal((await visit(route)).at, NOW, `${route} reaches the page again`);
+  for (const route of [OLD, NOW])
+    assert.deepEqual(await visit(route), { at: NOW, status: 200, heading: null }, `${route} reaches the page again`);
 
   assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 } finally {

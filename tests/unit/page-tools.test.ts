@@ -234,6 +234,11 @@ describe('delete_page', () => {
     const about = byRoute(session.state, '/about/')!;
     expect((await tool(h, 'manage_redirects', { action: 'add', from: '/team/', pageId: '/about/' })).content).toMatchObject({ ok: true });
     const contact = byRoute(session.state, '/contact/')!;
+    // The refusal for its links names the old address too, which would follow them.
+    expect((await tool(h, 'delete_page', { pageId: '/about/' })).content).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/point to "About".* 1 old address \(\/team\/\) sends visitors there too/) }
+    });
     const sent = await tool(h, 'delete_page', { pageId: '/about/', replacementPageId: '/contact/' });
     expect(sent.content, JSON.stringify(sent.content)).toMatchObject({ ok: true, deleted: true });
     expect(session.state.site.redirects).toMatchObject([{ from: '/team/', pageId: contact }]);
