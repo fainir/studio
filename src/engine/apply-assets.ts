@@ -12,6 +12,7 @@ import { isVideoMime, videoFormat } from '@shared/video-files';
 import { videoAssetId } from '@shared/video';
 import { isAudioMime, audioFormat } from '@shared/audio-files';
 import { audioAssetId } from '@shared/audio';
+import { mediaUsesPhrase } from '@shared/media-uses';
 import { imageUses, chosenUses } from './image-uses';
 import { besideNamePlace } from './alt-review';
 import { setAuthorAvatar } from './apply-authors';
@@ -24,6 +25,7 @@ import type { ApplyContext, OpResult } from './apply-types';
 import { MAX_SAMPLE_ALT, shopSampleImages } from '@shared/shop-samples';
 import {
   batchAssetUsages,
+  mediaUses,
   collectionEntries,
   collectionImageValues,
   entryBodyImages,
@@ -151,6 +153,15 @@ export function assetRemove(state: ProjectState, op: Op<'asset.remove'>, ctx: Ap
   const times = `${uses} time${uses === 1 ? '' : 's'}`;
   if (uses && removing!.kind === 'document')
     fail(`This document is linked ${times}. Point those links somewhere else first, or give the document a new file instead.`);
+  // A recording or a video that is downloaded too says so, as well as where it plays (#5986).
+  if (uses && (removing!.kind === 'video' || removing!.kind === 'audio')) {
+    const media = mediaUses(state, op.assetId);
+    const noun = removing!.kind === 'video' ? 'video' : 'recording';
+    if (media.links)
+      fail(
+        `This ${noun} is used in ${mediaUsesPhrase(media)}. Choose another ${noun} there first, or give the ${noun} a new file instead.`
+      );
+  }
   if (uses && removing!.kind === 'video')
     fail(`This video is used ${times}. Choose another video for those places first, or give the video a new file instead.`);
   if (uses && removing!.kind === 'audio')
@@ -176,7 +187,7 @@ export function assetReplace(state: ProjectState, op: Op<'asset.replace'>): OpRe
   }
   if (kind === 'video') {
     if (state.assets.assets[op.withAssetId].kind !== 'video') fail('Only a video can replace a video.');
-    if (op.uses) fail('A video is replaced in every place it plays.');
+    if (op.uses) fail('A video is replaced in every place that plays or downloads it.');
     // Every place that plays the video plays the other one instead, and every link that downloads it (#3876) downloads that.
     walkValues(state, (v) => {
       if (videoAssetId(v) === op.assetId) (v as { assetId: string }).assetId = op.withAssetId;
@@ -186,7 +197,7 @@ export function assetReplace(state: ProjectState, op: Op<'asset.replace'>): OpRe
   }
   if (kind === 'audio') {
     if (state.assets.assets[op.withAssetId].kind !== 'audio') fail('Only a recording can replace a recording.');
-    if (op.uses) fail('A recording is replaced in every player that plays it.');
+    if (op.uses) fail('A recording is replaced in every place that plays or downloads it.');
     // Every player of the recording plays the other one instead (only an audio value, { assetId } alone, names one), and
     // every link that downloads it (#3876) downloads that.
     walkValues(state, (v) => {

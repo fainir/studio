@@ -43,7 +43,7 @@ import {
   X
 } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
-import { collectionAssetValues, isDocumentLink } from '@pipeline/apply';
+import { collectionAssetValues, isDocumentLink, mediaUseCounts } from '@pipeline/apply';
 import { orderedEntries } from '@shared/collections';
 import { articleProblem } from '@shared/richtext';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
@@ -96,6 +96,7 @@ import {
   openComponentStudio,
   openPost,
   openSiteStyles,
+  showArchiveLayout,
   placeAsset,
   selectPage,
   openLayout
@@ -108,11 +109,14 @@ import { FreeSpaceDialog, StorageSummary, useProjectStorage } from './AssetStora
 import { assetArrived, reviewImport } from '../lib/import-review';
 import { perfMark } from '../lib/perf';
 import { isReadOnlyCollection } from '@shared/content';
+import { hasArchivePages } from '@shared/collections';
+import { audioAssetId } from '@shared/audio';
 import { documentFacts, documentFileName, documentLabels, documentName, libraryDocuments } from '../lib/documents';
 import { libraryVideos, videoFacts, videoName, type VideoSize } from '../lib/videos';
 import { audioFacts, audioName, libraryAudio } from '../lib/audio';
 import { assetUrl } from '@shared/model';
 import { altNotes } from '../lib/alt-review';
+import { downloadLinksNow, mediaUsesPhrase, type MediaUses } from '@shared/media-uses';
 import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '../lib/asset-uses';
 import { reviewAltField, reviewAltHeld } from '../lib/alt-targets';
 import { AltRowWriter, type RowAltWriter } from '../components/AltRowWriter';
@@ -378,8 +382,48 @@ const fontLabel = (a: AssetRecord) => `${a.font?.family ?? a.name} ${a.font?.wei
 /** "Not linked" from "not linked". */
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** What the list of library files says, for documents (linked to) and videos (played, #1899). */
-const FILE_WORDS = {
+/** "1 time", "2 times". */
+const timesUsed = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
+
+/** A video's or a recording's uses as its own: "its player", "its players and download link" (#5986). */
+function itsUses({ players, links }: MediaUses): string {
+  const played = players ? `player${players === 1 ? '' : 's'}` : '';
+  const linked = links ? `download link${links === 1 ? '' : 's'}` : '';
+  return `its ${played && linked ? `${played} and ${linked}` : played || linked}`;
+}
+
+/**
+ * What a video's or a recording's row says once a link downloads it (#5986): its players and its links are named for
+ * what they are, and replacing the file changes both. With players only, each kind keeps its own words.
+ */
+function linkedMediaWords(noun: 'video' | 'recording', uses: MediaUses) {
+  const { players, links } = uses;
+  const it = players + links === 1 ? 'it' : 'them';
+  return {
+    used: `in ${mediaUsesPhrase(uses)}`,
+    replaced: players
+      ? `${mediaUsesPhrase(uses)} use the new file.`
+      : links === 1
+        ? 'Its download link downloads the new file.'
+        : `All ${links} download links download the new file.`,
+    moveTo: `Use another ${noun} in ${players ? mediaUsesPhrase(uses) : links === 1 ? 'its download link' : `all ${links} download links`}`,
+    moved: (from: string, to: string) =>
+      players ? `${to} replaced ${from} in ${mediaUsesPhrase(uses)}.` : downloadLinksNow(links, from, to),
+    noMove: (name: string) => `${name} has a missing file, so it can’t be used there instead.`,
+    keep: (others: boolean, editable: boolean) => {
+      if (others) return `To remove this ${noun}, replace it in ${itsUses(uses)}${editable ? `, or change ${it} above` : ''} first.`;
+      return editable
+        ? `To remove this ${noun}, change ${itsUses(uses)} above first.`
+        : `To remove this ${noun}, add another and use it in ${itsUses(uses)} first.`;
+    }
+  };
+}
+
+/**
+ * What the list of library files says, for documents (linked to) and videos and recordings (played, #1899, and
+ * downloaded, #5986). A document's uses are all links.
+ */
+export const FILE_WORDS = {
   document: {
     list: 'Documents',
     noun: 'document',
@@ -389,23 +433,24 @@ const FILE_WORDS = {
     used: 'linked',
     unused: 'not linked',
     file: 'Downloads as',
-    places: 'Linked from',
+    places: () => 'Linked from',
     nowhere: 'Nothing on the site links to it yet.',
-    times: (n: number) => `${n} links`,
-    restore: (used: number) => (used === 1 ? 'restore its link' : 'restore its links'),
-    replaced: (used: number) => (used === 1 ? 'Its link downloads the new file.' : `All ${used} links download the new file.`),
-    moveTo: (used: number) => (used === 1 ? 'Move its link to' : `Move all ${used} links to`),
+    howOften: ({ links }: MediaUses) => timesUsed(links),
+    inPlace: ({ links }: MediaUses, _file: MediaUses) => (links > 1 ? `${links} links` : ''),
+    restore: ({ links }: MediaUses) => (links === 1 ? 'restore its link' : 'restore its links'),
+    replaced: ({ links }: MediaUses) => (links === 1 ? 'Its link downloads the new file.' : `All ${links} links download the new file.`),
+    moveTo: ({ links }: MediaUses) => (links === 1 ? 'Move its link to' : `Move all ${links} links to`),
     move: 'Move',
     moveStep: (name: string) => `Move links from ${name}`,
-    moved: (n: number, from: string, to: string) =>
-      `${n === 1 ? 'The link' : `All ${n} links`} to ${from} now go${n === 1 ? 'es' : ''} to ${to}.`,
-    noMove: (name: string) => `${name} has a missing file, so links can’t move to it.`,
-    keep: (used: number, others: boolean, editable: boolean) => {
-      const them = used === 1 ? 'its link' : 'its links';
+    moved: ({ links }: MediaUses, from: string, to: string) =>
+      `${links === 1 ? 'The link' : `All ${links} links`} to ${from} now go${links === 1 ? 'es' : ''} to ${to}.`,
+    noMove: (name: string, _uses: MediaUses) => `${name} has a missing file, so links can’t move to it.`,
+    keep: ({ links }: MediaUses, others: boolean, editable: boolean) => {
+      const them = links === 1 ? 'its link' : 'its links';
       if (others)
-        return `To remove this document, move ${them} to another one${editable ? `, or change ${used === 1 ? 'it' : 'them'} above` : ' first'}.`;
+        return `To remove this document, move ${them} to another one${editable ? `, or change ${links === 1 ? 'it' : 'them'} above` : ' first'}.`;
       return editable
-        ? `To remove this document, change ${used === 1 ? 'the link' : 'the links'} above first.`
+        ? `To remove this document, change ${links === 1 ? 'the link' : 'the links'} above first.`
         : `To remove this document, add another and move ${them} to it first.`;
     }
   },
@@ -419,18 +464,34 @@ const FILE_WORDS = {
     used: 'used',
     unused: 'not used',
     file: 'Added from',
-    places: 'Plays in',
-    nowhere: 'Nothing on the site plays it yet.',
-    times: (n: number) => `${n} times`,
-    restore: () => 'play it again',
-    replaced: (used: number) => (used === 1 ? 'It plays the new file where it is used.' : `All ${used} places play the new file.`),
-    moveTo: (used: number) => (used === 1 ? 'Play another video there instead' : `Play another video in all ${used} places`),
+    places: ({ links }: MediaUses) => (links ? 'Used in' : 'Plays in'),
+    nowhere: 'Nothing on the site plays or links to it yet.',
+    howOften: (u: MediaUses) => (u.links ? linkedMediaWords('video', u).used : timesUsed(u.players)),
+    inPlace: (u: MediaUses, file: MediaUses) => placeUses(u, file),
+    restore: (u: MediaUses) => (u.links ? `restore ${itsUses(u)}` : 'play it again'),
+    replaced: (u: MediaUses) =>
+      u.links
+        ? linkedMediaWords('video', u).replaced
+        : u.players === 1
+          ? 'It plays the new file where it is used.'
+          : `All ${u.players} places play the new file.`,
+    moveTo: (u: MediaUses) =>
+      u.links
+        ? linkedMediaWords('video', u).moveTo
+        : u.players === 1
+          ? 'Play another video there instead'
+          : `Play another video in all ${u.players} places`,
     move: 'Replace',
     moveStep: (name: string) => `Replace ${name}`,
-    moved: (n: number, from: string, to: string) => `${to} now plays ${n === 1 ? 'where' : `in all ${n} places`} ${from} played.`,
-    noMove: (name: string) => `${name} has a missing file, so it can’t play there instead.`,
-    keep: (used: number, others: boolean, editable: boolean) => {
-      const places = used === 1 ? 'the place that plays it' : 'the places that play it';
+    moved: (u: MediaUses, from: string, to: string) =>
+      u.links
+        ? linkedMediaWords('video', u).moved(from, to)
+        : `${to} now plays ${u.players === 1 ? 'where' : `in all ${u.players} places`} ${from} played.`,
+    noMove: (name: string, u: MediaUses) =>
+      u.links ? linkedMediaWords('video', u).noMove(name) : `${name} has a missing file, so it can’t play there instead.`,
+    keep: (u: MediaUses, others: boolean, editable: boolean) => {
+      if (u.links) return linkedMediaWords('video', u).keep(others, editable);
+      const places = u.players === 1 ? 'the place that plays it' : 'the places that play it';
       if (others) return `To remove this video, play another one there instead${editable ? `, or change ${places} above` : ' first'}.`;
       return editable
         ? `To remove this video, change ${places} above first.`
@@ -447,19 +508,34 @@ const FILE_WORDS = {
     used: 'used',
     unused: 'not used',
     file: 'Added from',
-    places: 'Played in',
-    nowhere: 'No audio player on the site plays it yet.',
-    times: (n: number) => `${n} times`,
-    restore: (used: number) => (used === 1 ? 'restore its player' : 'restore its players'),
-    replaced: (used: number) => (used === 1 ? 'Its player plays the new file.' : `All ${used} players play the new file.`),
-    moveTo: (used: number) => (used === 1 ? 'Play another recording there instead' : `Play another recording in all ${used} players`),
+    places: ({ links }: MediaUses) => (links ? 'Used in' : 'Played in'),
+    nowhere: 'Nothing on the site plays or links to it yet.',
+    howOften: (u: MediaUses) => (u.links ? linkedMediaWords('recording', u).used : timesUsed(u.players)),
+    inPlace: (u: MediaUses, file: MediaUses) => placeUses(u, file),
+    restore: (u: MediaUses) => (u.links ? `restore ${itsUses(u)}` : u.players === 1 ? 'restore its player' : 'restore its players'),
+    replaced: (u: MediaUses) =>
+      u.links
+        ? linkedMediaWords('recording', u).replaced
+        : u.players === 1
+          ? 'Its player plays the new file.'
+          : `All ${u.players} players play the new file.`,
+    moveTo: (u: MediaUses) =>
+      u.links
+        ? linkedMediaWords('recording', u).moveTo
+        : u.players === 1
+          ? 'Play another recording there instead'
+          : `Play another recording in all ${u.players} players`,
     move: 'Replace',
     moveStep: (name: string) => `Replace ${name}`,
-    moved: (n: number, from: string, to: string) =>
-      `${n === 1 ? 'The player' : `All ${n} players`} of ${from} now play${n === 1 ? 's' : ''} ${to}.`,
-    noMove: (name: string) => `${name} has a missing file, so it can’t play there instead.`,
-    keep: (used: number, others: boolean, editable: boolean) => {
-      const players = used === 1 ? 'the player that plays it' : 'the players that play it';
+    moved: (u: MediaUses, from: string, to: string) =>
+      u.links
+        ? linkedMediaWords('recording', u).moved(from, to)
+        : `${u.players === 1 ? 'The player' : `All ${u.players} players`} of ${from} now play${u.players === 1 ? 's' : ''} ${to}.`,
+    noMove: (name: string, u: MediaUses) =>
+      u.links ? linkedMediaWords('recording', u).noMove(name) : `${name} has a missing file, so it can’t play there instead.`,
+    keep: (u: MediaUses, others: boolean, editable: boolean) => {
+      if (u.links) return linkedMediaWords('recording', u).keep(others, editable);
+      const players = u.players === 1 ? 'the player that plays it' : 'the players that play it';
       if (others) return `To remove this recording, play another one there instead${editable ? `, or change ${players} above` : ' first'}.`;
       return editable
         ? `To remove this recording, change ${players} above first.`
@@ -467,6 +543,16 @@ const FILE_WORDS = {
     }
   }
 } as const;
+
+/**
+ * What one row of a video's or a recording's places says it holds: once a link downloads the file, each row says
+ * whether it is a player or a download link; while only players use it, how many times when more than one.
+ */
+function placeUses(place: MediaUses, file: MediaUses): string {
+  if (!file.links) return place.players > 1 ? timesUsed(place.players) : '';
+  if (place.players + place.links === 1) return place.links ? 'Download link' : 'Player';
+  return mediaUsesPhrase(place);
+}
 
 /** A spot in the image grid: how far down it is scrolled, and which of its tiles is the first in view there. */
 interface GridSpot {
@@ -532,6 +618,9 @@ function FileList({
   const EmptyIcon = video ? FileVideo : kind === 'audio' ? AudioLines : FileText;
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Which of a video's or a recording's uses are players and which download links: a document is only ever linked.
+  const counts = useMemo(() => (kind === 'document' ? null : mediaUseCounts(state)), [kind, state]);
+  const usesOf = (id: string): MediaUses => (counts ? (counts.get(id) ?? { players: 0, links: 0 }) : { players: 0, links: usage[id] ?? 0 });
   // Where each document's links would move to, chosen before Move links.
   const [moveTo, setMoveTo] = useState<Record<string, string>>({});
   const toggles = useRef(new Map<string, HTMLButtonElement>());
@@ -583,12 +672,12 @@ function FileList({
   };
   const moveLinks = async (a: AssetRecord, to: string) => {
     const target = state.assets.assets[to];
-    if (missingOf.get(to)?.original) return toast(words.noMove(target ? nameOf(target) : `That ${words.noun}`), 'error');
-    const n = usage[a.id] ?? 0;
+    const uses = usesOf(a.id);
+    if (missingOf.get(to)?.original) return toast(words.noMove(target ? nameOf(target) : `That ${words.noun}`, uses), 'error');
     const r = await commitOps([{ type: 'asset.replace', assetId: a.id, withAssetId: to }], words.moveStep(nameOf(a)));
     if (r) {
       setMoveTo(({ [a.id]: _, ...rest }) => rest);
-      toast(words.moved(n, nameOf(a), target ? nameOf(target) : `the other ${words.noun}`), 'info', undoAction(r));
+      toast(words.moved(uses, nameOf(a), target ? nameOf(target) : `the other ${words.noun}`), 'info', undoAction(r));
       // The move group goes with the links: focus returns to the document's row, which now reads Not linked.
       requestAnimationFrame(() => toggles.current.get(a.id)?.focus());
     }
@@ -631,6 +720,7 @@ function FileList({
         <ul>
           {listed.map((a) => {
             const used = usage[a.id] ?? 0;
+            const uses = usesOf(a.id);
             const gone = missingOf.get(a.id)?.original;
             const expanded = open === a.id;
             // A video's file on the preview server, while there is one to show.
@@ -665,10 +755,10 @@ function FileList({
                           <TriangleAlert aria-hidden="true" />
                           {/* A comma, not a dot: a narrow row breaks after it, and no line starts or ends on a separator. */}
                           <span className="doc-state-alert">File missing</span>,{' '}
-                          {used ? `${words.used} ${plural(used, 'time', 'times')}` : words.unused}
+                          {used ? `${words.used} ${words.howOften(uses)}` : words.unused}
                         </>
                       ) : used ? (
-                        `${capitalize(words.used)} ${plural(used, 'time', 'times')}`
+                        `${capitalize(words.used)} ${words.howOften(uses)}`
                       ) : (
                         capitalize(words.unused)
                       )}
@@ -683,7 +773,7 @@ function FileList({
                         <div>
                           <span>
                             <b>File missing.</b> Choose the original file or a replacement to{' '}
-                            {used ? words.restore(used) : 'make it available again'}.
+                            {used ? words.restore(uses) : 'make it available again'}.
                           </span>
                           <div className="asset-missing-actions">
                             <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => void replaceFile(a)}>
@@ -740,7 +830,7 @@ function FileList({
                           </button>
                           {used > 0 && (
                             <p className="asset-why" id={`doc-replace-${a.id}`}>
-                              {words.replaced(used)}
+                              {words.replaced(uses)}
                             </p>
                           )}
                         </div>
@@ -748,7 +838,7 @@ function FileList({
                       {used > 0 && others.length > 0 && !synced && (
                         <div className="doc-move" role="group" aria-labelledby={`doc-move-label-${a.id}`}>
                           <label className="field-label" id={`doc-move-label-${a.id}`} htmlFor={`doc-move-${a.id}`}>
-                            {words.moveTo(used)}
+                            {words.moveTo(uses)}
                           </label>
                           <div className="doc-move-row">
                             <select
@@ -775,6 +865,12 @@ function FileList({
                               {words.move}
                             </button>
                           </div>
+                          {/* Keeping one download while changing what plays is done place by place (#5986). */}
+                          {uses.players > 0 && uses.links > 0 && editable && (
+                            <p className="asset-why">
+                              This changes what plays and what downloads. To change only one of them, open it from the list above.
+                            </p>
+                          )}
                         </div>
                       )}
                       {/* A linked document is never removed, so no link is left going nowhere: no dead button, just the way to free it. */}
@@ -782,7 +878,7 @@ function FileList({
                         <p className="asset-why">
                           {synced
                             ? `A synced entry uses this ${words.noun}. To remove it, change that entry at its source, or detach the collection first.`
-                            : words.keep(used, others.length > 0, editable)}
+                            : words.keep(uses, others.length > 0, editable)}
                         </p>
                       ) : (
                         // Apart from the rest, past its own divider: the one action that takes the document away.
@@ -820,13 +916,15 @@ function DocumentPlaces({
   words: (typeof FILE_WORDS)[keyof typeof FILE_WORDS];
 }) {
   const places = placesOf(state, assetId);
+  const file = places.reduce((n, p) => ({ players: n.players + p.count - p.links, links: n.links + p.links }), { players: 0, links: 0 });
   return (
     <section className="doc-places" aria-labelledby={headingId}>
-      <h5 id={headingId}>{words.places}</h5>
+      <h5 id={headingId}>{words.places(file)}</h5>
       {places.length ? (
         <ul>
           {places.map((p) => {
             const Icon = PLACE_ICON[p.icon];
+            const holds = words.inPlace({ players: p.count - p.links, links: p.links }, file);
             const inner = (
               <>
                 <Icon aria-hidden="true" />
@@ -839,7 +937,11 @@ function DocumentPlaces({
                     </>
                   )}
                 </span>
-                {p.count > 1 && <span className="times">{words.times(p.count)}</span>}
+                {holds && (
+                  <>
+                    <span className="sr-only">,</span> <span className="times">{holds}</span>
+                  </>
+                )}
                 {p.go && <ChevronRight className="go" aria-hidden="true" />}
               </>
             );
@@ -869,6 +971,8 @@ interface Place {
   where: string;
   what?: string;
   count: number;
+  /** How many of those are links to the file; the rest show or play it. */
+  links: number;
   go?: () => void;
   /** It can be opened, but its link can't be changed there. */
   fixed?: true;
@@ -897,6 +1001,8 @@ const revealUse =
   () => {
     if (owner.kind === 'page') selectPage(owner.id);
     else if (owner.kind === 'template') openLayout(owner.id);
+    // A role that can't open the layout has been told why.
+    else if (owner.kind === 'archive' && !showArchiveLayout(owner.id)) return;
     else if (owner.kind === 'component' && !openComponentStudio(owner.id)) return toast(GONE, 'info');
     else if (owner.kind === 'shell' && !goToShellPart(owner.id, nodeId)) return toast(`No page shows the shared ${owner.id}.`, 'info');
     const opening = getState().snapshot?.workspaceKey;
@@ -1000,11 +1106,22 @@ const showLabel = (state: ProjectState, u: Pick<PlaceLabel, 'at' | 'definitionId
 /** Every place a document is linked from, or a video plays, by the same rules as the engine's usage count. */
 export function placesOf(state: ProjectState, assetId: string): Place[] {
   const kind = state.assets.assets[assetId]?.kind;
+  // A video or a recording is played by an ID alone, the value a replacement moves: with other keys it is no player.
+  const holds =
+    kind === 'video' || kind === 'audio'
+      ? (v: object) => audioAssetId(v) === assetId
+      : (v: object) => (v as { assetId?: unknown }).assetId === assetId;
   const count = (v: unknown): number => {
     if (Array.isArray(v)) return v.reduce<number>((n, x) => n + count(x), 0);
     if (!v || typeof v !== 'object') return 0;
-    let n = (v as { assetId?: unknown }).assetId === assetId || (isDocumentLink(v) && v.target === assetId) ? 1 : 0;
+    let n = holds(v) || (isDocumentLink(v) && v.target === assetId) ? 1 : 0;
     for (const x of Object.values(v)) n += count(x);
+    return n;
+  };
+  const linksIn = (v: unknown): number => {
+    if (!v || typeof v !== 'object') return 0;
+    let n = isDocumentLink(v) && v.target === assetId ? 1 : 0;
+    for (const x of Object.values(v)) n += linksIn(x);
     return n;
   };
   const word = kind === 'document' ? 'link' : kind === 'video' ? 'video' : kind === 'audio' ? 'recording' : 'image';
@@ -1014,11 +1131,24 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
       const c = count(n);
       if (!c) continue;
       const what = displayName(state, n);
+      const links = linksIn(n);
       const key = `${t.owner.kind}/${t.owner.id}/${n.id}`;
-      if (t.owner.kind === 'page') out.push({ key, icon: 'page', where: t.label, what, count: c, go: revealUse(t.owner, n.id) });
+      if (t.owner.kind === 'page') out.push({ key, icon: 'page', where: t.label, what, count: c, links, go: revealUse(t.owner, n.id) });
       else if (t.owner.kind === 'shell')
-        out.push({ key, icon: 'shell', where: `Shared ${t.label.toLowerCase()}`, what, count: c, go: revealUse(t.owner, n.id) });
-      else if (t.owner.kind === 'template') out.push({ key, icon: 'page', where: t.label, what, count: c, go: revealUse(t.owner, n.id) });
+        out.push({ key, icon: 'shell', where: `Shared ${t.label.toLowerCase()}`, what, count: c, links, go: revealUse(t.owner, n.id) });
+      else if (t.owner.kind === 'archive')
+        out.push({
+          key,
+          icon: 'page',
+          where: t.label,
+          what,
+          count: c,
+          links,
+          // With its archive pages turned off, the layout has nowhere to be shown.
+          ...(hasArchivePages(state.collections[t.owner.id].settings) ? { go: revealUse(t.owner, n.id) } : {})
+        });
+      else if (t.owner.kind === 'template')
+        out.push({ key, icon: 'page', where: t.label, what, count: c, links, go: revealUse(t.owner, n.id) });
       else
         out.push({
           key,
@@ -1026,6 +1156,7 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
           where: `${t.label} design`,
           what,
           count: c,
+          links,
           ...(editable(state, t.owner.id) ? { go: revealUse(t.owner, n.id) } : {})
         });
     }
@@ -1045,13 +1176,22 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
         where: `${d.name} default`,
         what: `Starting ${word} for new copies`,
         count: c,
+        links: linksIn(d.properties),
         ...(editable(state, d.id) ? { go } : {})
       });
   }
   for (const p of Object.values(state.pages)) {
     const c = count(p.seo) + (p.seo.socialImage === assetId ? 1 : 0);
     if (c)
-      out.push({ key: `seo/${p.id}`, icon: 'page', where: p.title, what: 'Sharing image', count: c, go: () => showPageSettings(p.id) });
+      out.push({
+        key: `seo/${p.id}`,
+        icon: 'page',
+        where: p.title,
+        what: 'Sharing image',
+        count: c,
+        links: 0,
+        go: () => showPageSettings(p.id)
+      });
   }
   for (const collectionId of Object.keys(state.collections ?? {}).sort()) {
     const collection = state.collections[collectionId];
@@ -1066,7 +1206,8 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
           icon: 'post',
           where: `${collection.settings.name} default`,
           what: `${v.field.label}: starting ${word} for new entries`,
-          count: c
+          count: c,
+          links: linksIn(v.value)
         });
         continue;
       }
@@ -1079,6 +1220,7 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
         where: entry.title || entry.id,
         what: v.field?.label ?? 'In the text',
         count: c,
+        links: linksIn(v.value),
         go: () => void openPost(collectionId, entry.id),
         ...(fixed ? { fixed: true as const } : {}),
         ...(synced ? { synced: true as const } : {})
@@ -1093,6 +1235,7 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
       where: 'Site',
       what: 'Browser tab icon',
       count: 1,
+      links: 0,
       go: () => void openSiteSettings('favicon')
     });
   if (state.site.socialImage === assetId)
@@ -1102,10 +1245,19 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
       where: 'Site',
       what: 'Sharing image',
       count: 1,
+      links: 0,
       go: () => void openSiteSettings('socialImage')
     });
   if (state.site.identity?.logo === assetId)
-    out.push({ key: 'logo', icon: 'site', where: 'Site', what: 'Publisher logo', count: 1, go: () => void openSiteSettings('logo') });
+    out.push({
+      key: 'logo',
+      icon: 'site',
+      where: 'Site',
+      what: 'Publisher logo',
+      count: 1,
+      links: 0,
+      go: () => void openSiteSettings('logo')
+    });
   return out;
 }
 

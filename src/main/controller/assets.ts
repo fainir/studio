@@ -18,6 +18,8 @@ import type {
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, FontSource } from '@shared/types';
 import { altUnchecked } from '@shared/asset-alt';
+import { downloadLinksNow, mediaUsesPhrase } from '@shared/media-uses';
+import { mediaUses } from '@pipeline/apply';
 import type { Diagnostic } from '@pipeline/validate';
 import { readLibraryImage, listNames } from '../export';
 import { ProjectSession } from '../project/session';
@@ -1271,6 +1273,15 @@ export class AssetCoordinator {
           if (op.copiesPending) this.copyPending(s);
           // What the record is called now: a name that came from the old file follows the new one (#2261).
           const named = s.state.assets.assets[assetId]?.name.trim() || name;
+          // Download links changed with the players, so the result names both (#5986).
+          const media = what === 'video' || audio ? mediaUses(s.state, assetId) : undefined;
+          if (media?.links)
+            return {
+              ok: true,
+              message: media.players
+                ? `${mediaUsesPhrase(media)} of ${named} now use ${basename(file)}.`
+                : downloadLinksNow(media.links, named, basename(file))
+            };
           if (what === 'video') return { ok: true, message: `${basename(file)} now plays wherever ${named} is used.` };
           if (audio) return { ok: true, message: `Every player of ${named} now plays ${basename(file)}.` };
           if (document) return { ok: true, message: `Every link to ${named} now downloads ${basename(file)}.` };
