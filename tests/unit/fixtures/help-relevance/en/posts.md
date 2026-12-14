@@ -24,3 +24,7 @@ Add **Categories** and **Tags** in the post's details. Each one gets a page of i
 ## Change a post's address {#address}
 
 Edit **Address** in the post's details. Studio offers a redirect from the old address, so links from other sites keep working.
+
+## Tidy up imported posts {#imported}
+
+Posts that came from a WordPress site keep their dates, authors and categories. Select several in **Posts** to change their status or topic together.

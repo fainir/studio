@@ -25,3 +25,7 @@ Edits stay on your computer until you choose **Publish changes**. The window lis
 ## Take a site offline {#unpublish}
 
 Delete the site in your host's dashboard. Your project on this computer is not touched.
+
+## Put back an earlier published site {#roll-back}
+
+Open **Publish history** and choose the version visitors should see again. Only the live site changes: the project keeps your newer edits.

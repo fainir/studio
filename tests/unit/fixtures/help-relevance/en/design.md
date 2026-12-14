@@ -22,3 +22,7 @@ Choose **Themes** and preview one on your pages. Words and pictures stay; sectio
 ## Adjust a page for phones {#phones}
 
 Choose the phone width above the canvas. A change made there applies only to small screens.
+
+## Match the look of your old site {#old-look}
+
+A WordPress theme does not come across with the pages and posts. Choose a Studio theme, then set the old site's colors and fonts under **Appearance**.

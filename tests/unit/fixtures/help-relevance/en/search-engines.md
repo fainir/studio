@@ -13,7 +13,7 @@ Open **SEO** for the page. The preview shows how the result will look in a searc
 
 ## Send an old address to a new one {#redirects}
 
-Add a line under **Redirects** with the old path and the new page. Use this when you move from another site and its links must keep working.
+Add a line under **Redirects** with the old path and the new page. Use this when you move from WordPress or another site and links to the old pages must keep working.
 
 ## Choose the picture for social posts {#social-picture}
 

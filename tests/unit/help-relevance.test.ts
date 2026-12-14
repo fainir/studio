@@ -1,18 +1,17 @@
 /**
  * The Help relevance set (#5786, docs/help-search-relevance.md): the scoring fails rankings that are wrong in the ways
  * that matter, the questions and sample articles are big and varied enough to tell rankings apart, and keyword search
- * passes the questions it must. The full report is `npm run help:relevance`.
+ * passes the questions it must. The full report, and the comparison with the baseline, is `npm run help:relevance`.
  */
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
-import { helpLabelKey } from '@shared/help-docs/tokenize';
-import { buildHelp } from '../../scripts/help-build';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildHelp, HELP_SOURCE_DIR } from '../../scripts/help-build';
 import { runHelpRelevance } from '../../scripts/help-relevance';
 import {
-  changedInputs,
   compareToBaseline,
+  copiedQuestions,
   describeResults,
   loadRelevanceSet,
   measure,
@@ -20,6 +19,7 @@ import {
   parseQuestions,
   RANKINGS,
   readBaseline,
+  RELEVANCE_DIR,
   scoreQuestion,
   summarize,
   toBaseline,
@@ -72,6 +72,10 @@ describe('scoring a ranking', () => {
   });
 
   it('fails a question that must pass when any part comes after its limit', () => {
+    const first = question({ split: 'exact', anyOf: [FILES], mustPass: 1 });
+    expect(scoreQuestion(first, [FILES], known).failure).toBeNull();
+    expect(scoreQuestion(first, [wrong[0], FILES], known)).toMatchObject({ firstHit: 2, failure: expect.stringContaining('first 1') });
+    expect(scoreQuestion({ ...first, mustPass: 3 }, [wrong[0], wrong[1], FILES], known).failure).toBeNull();
     const q = question({ allOf: [FILES, PICTURES], mustPass: 2 });
     expect(scoreQuestion(q, [FILES, PICTURES], known).failure).toBeNull();
     expect(scoreQuestion(q, [FILES, wrong[0], PICTURES], known)).toMatchObject({ missed: [], failure: expect.stringContaining(PICTURES) });
@@ -100,10 +104,36 @@ describe('reporting and comparing', () => {
   const run = (orders: string[][]) => few.questions.map((q, i) => scoreQuestion(q, orders[i], known));
 
   it('reports counts with percentages, and each miss with its question, what was expected and the order found', () => {
-    const report = describeResults('test', few, run([[wrong[0], wrong[1]], [PICTURES]]));
-    expect(report).toContain('correct section in the first ten for 1 of 2 (50.0%)');
+    const exact = scoreQuestion(question({ id: 'name', split: 'exact', anyOf: [FILES] }), [FILES], known);
+    const third = scoreQuestion(question({ id: 'third', topic: 'history', anyOf: [FILES] }), wrong.slice(0, 1), known);
+    const none = scoreQuestion(question({ id: 'none', ask: 'fly', topic: 'no answer', unsupported: 'no wings' }), [FILES], known);
+    const lines = describeResults('test', few, [
+      ...run([
+        [wrong[0], wrong[1]],
+        [wrong[0], PICTURES]
+      ]),
+      third,
+      exact,
+      none
+    ]).split('\n');
+    const heldOutLines = lines.slice(lines.indexOf('held-out questions'), lines.indexOf('exact questions'));
+    expect(heldOutLines).toEqual([
+      'held-out questions',
+      '  correct section in the first ten: 1 of 3 (33.3%)',
+      '    wordpress: 1 of 2 (50.0%)',
+      '    history: 0 of 1 (0.0%)',
+      '    other: 0 of 0',
+      '  everything needed in the first ten: 0 of 3 (0.0%)',
+      '    questions with several parts: 0 of 1 (0.0%)',
+      '  first correct section at place 2: 1 of 3 (33.3%)',
+      '  unsupported, something found: 1 of 1 (100.0%)',
+      ''
+    ]);
+    const report = lines.join('\n');
+    expect(report).toContain('exact questions\n  correct section in the first ten: 1 of 1 (100.0%)');
     expect(report).toContain(`"which file"\n      expected ${FILES}\n      found    1. ${wrong[0]}  2. ${wrong[1]}`);
-    expect(report).toContain(`missing  ${FILES}\n`);
+    expect(report).toContain(`expected ${FILES}, and ${PICTURES}\n      missing  ${FILES}\n      found    1. ${wrong[0]}  2. ${PICTURES}`);
+    expect(report).toContain(`"fly"\n      no answer: no wings\n      found    1. ${FILES}`);
   });
 
   it('lists a gain and a loss that cancel out in the totals', () => {
@@ -117,40 +147,86 @@ describe('reporting and comparing', () => {
     ]);
     expect(compareToBaseline(toBaseline('test', few, before), few, before)).toEqual([]);
   });
+
+  it('calls a later place worse, an earlier one better, and one missing part traded for another neither', () => {
+    const change = (before: string[][], after: string[][]) => compareToBaseline(toBaseline('test', few, run(before)), few, run(after));
+    const both = [FILES, PICTURES];
+    expect(change([[FILES], both], [[wrong[0], FILES], both])).toEqual(['[held-out] files: worse, place 1, now place 2']);
+    expect(change([[wrong[0], FILES], both], [[FILES], both])).toEqual(['[held-out] files: better, place 2, now place 1']);
+    expect(change([[FILES], [FILES]], [[FILES], [PICTURES]])).toEqual([
+      `[held-out] both: changed, place 1, missing ${PICTURES}, now place 1, missing ${FILES}`
+    ]);
+    // An earlier first place does not make up for a part lost.
+    expect(change([[FILES], [wrong[0], ...both]], [[FILES], [FILES]])[0]).toContain('both: worse');
+    expect(change([[FILES, wrong[0]], both], [[FILES, wrong[1]], both])).toEqual([
+      '[held-out] files: same first correct place, other sections moved'
+    ]);
+  });
 });
 
 describe('the questions and sample articles', () => {
-  it('are varied enough that no fixed ten sections answer most of them', () => {
+  it('are many and varied enough that a fixed ten sections fall well short', () => {
     const answered = heldOut.filter((q) => needsOf(q).length);
     expect(answered.length).toBeGreaterThanOrEqual(30);
     expect(sections.length).toBeGreaterThanOrEqual(30);
-    // Greedily the ten sections that answer the most questions, whatever is asked.
+    // Ten sections picked one by one for how many more questions each answers, whatever is asked.
     const fixed: string[] = [];
     const found = (list: string[]) => answered.filter((q) => needsOf(q).some((need) => need.some((ref) => list.includes(ref)))).length;
     for (let i = 0; i < 10; i++)
       fixed.push(sections.reduce((best, ref) => (found([...fixed, ref]) > found([...fixed, best]) ? ref : best)));
     expect(found(fixed) / answered.length).toBeLessThan(0.8);
     for (const kind of ['empty', 'unsupported'] as const)
-      expect(
-        heldOut.some((q) => q[kind] !== undefined),
-        kind
-      ).toBe(true);
+      expect(heldOut.filter((q) => q[kind] !== undefined).length, kind).toBeGreaterThanOrEqual(3);
   });
 
-  it('are never worded as an article is, names typed exactly aside', () => {
-    const articles = set.bundle.content.locales.flatMap((l) => l.articles);
-    const texts = articles.flatMap((a) => [a.title, a.summary, ...a.sections.flatMap((s) => [s.heading, s.text])]).map(helpLabelKey);
-    const copied = (q: Question) => {
-      const key = helpLabelKey(q.ask);
-      return set.bundle.index.labels.includes(key) || texts.some((text) => ` ${text} `.includes(` ${key} `));
-    };
-    expect(set.questions.filter((q) => q.split !== 'exact' && needsOf(q).length && copied(q)).map((q) => q.id)).toEqual([]);
+  it('are reported when worded as an article is, names typed exactly aside', () => {
+    const ask = (id: string, text: string, over: Partial<Question> = {}) => question({ id, ask: text, anyOf: [FILES], ...over });
+    const questions = [
+      ask('alias', 'wxr export'),
+      ask('prose', 'Nothing on the WordPress site changes'),
+      ask('own-words', 'bring my old blog'),
+      ask('exact', 'WXR export', { split: 'exact' }),
+      question({ id: 'empty', ask: '', empty: 'no words' })
+    ];
+    expect(copiedQuestions({ ...set, questions }).map((q) => q.id)).toEqual(['alias', 'prose']);
   });
 
   it('never reach the Help that ships', () => {
     const shipped = buildHelp().bundle.catalogue.sections.map((s) => s.ref);
     expect(shipped.filter((ref) => ref.startsWith('sample.'))).toEqual([]);
-    expect(sections.filter((ref) => !shipped.includes(ref)).every((ref) => ref.startsWith('sample.'))).toBe(true);
+    expect(sections).toContain('sample.posts#write');
+    expect(sections.filter((ref) => !ref.startsWith('sample.'))).toEqual(shipped);
+  });
+
+  it('are fingerprinted by what search reads, drafts and file names aside', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'help-relevance-'));
+    try {
+      const shipped = join(dir, 'shipped');
+      const samples = join(dir, 'samples');
+      cpSync(join(HELP_SOURCE_DIR, 'en'), join(shipped, 'en'), { recursive: true });
+      cpSync(RELEVANCE_DIR, samples, { recursive: true });
+      expect(loadRelevanceSet(shipped, samples).inputs).toEqual(set.inputs);
+      // A draft at the same path as a sample article must not hide that article's edits.
+      mkdirSync(join(shipped, 'en'), { recursive: true });
+      writeFileSync(
+        join(shipped, 'en', 'backups.md'),
+        '---\nid: draft.backups\ntitle: Draft\nsummary: Later.\ndraft: true\n---\n\nLater.\n'
+      );
+      expect(loadRelevanceSet(shipped, samples).inputs).toEqual(set.inputs);
+      const article = join(samples, 'en', 'backups.md');
+      writeFileSync(article, `${readFileSync(article, 'utf8')}\nMore.\n`);
+      const edited = loadRelevanceSet(shipped, samples).inputs;
+      expect(edited.articles).not.toBe(set.inputs.articles);
+      expect(edited.questions).toBe(set.inputs.questions);
+      const file = join(samples, 'questions.yaml');
+      writeFileSync(file, readFileSync(file, 'utf8').replace('ask: WXR\n', 'ask: WXR file\n'));
+      expect(loadRelevanceSet(shipped, samples).inputs).toEqual({
+        articles: edited.articles,
+        questions: expect.not.stringMatching(set.inputs.questions)
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('name every problem in a questions file', () => {
@@ -170,25 +246,19 @@ describe('the questions and sample articles', () => {
 describe('keyword search', () => {
   it('passes the WordPress and history questions it must, and finds nothing for no words', () => {
     expect(keyword.filter((r) => r.failure).map((r) => `${r.question.ask}: ${r.failure}, found ${r.order.join(', ')}`)).toEqual([]);
-    const must = new Set(keyword.filter((r) => r.question.mustPass).map((r) => r.question.topic));
-    expect([...must].sort()).toEqual(['history', 'wordpress']);
-  });
-
-  // An edited article or question makes the baseline one of other inputs, which the command reports: it is not a fault.
-  it.skipIf(changedInputs(readBaseline(), set).length > 0)('reproduces its recorded baseline', () => {
-    const recorded = readBaseline();
-    const hint = 'If the ranking was meant to change, record it: npm run help:relevance -- --record';
-    expect(compareToBaseline(recorded, set, keyword), hint).toEqual([]);
-    expect(toBaseline('keyword', set, keyword), hint).toEqual(recorded);
+    const must = (topic: string) => keyword.filter((r) => r.question.mustPass && r.question.topic === topic).length;
+    expect(must('wordpress')).toBeGreaterThanOrEqual(3);
+    expect(must('history')).toBeGreaterThanOrEqual(3);
   });
 });
 
 describe('npm run help:relevance', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'help-relevance-'));
+  let dir: string;
+  beforeAll(() => void (dir = mkdtempSync(join(tmpdir(), 'help-relevance-'))));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
-  const run = async (args: string[], baselineFile: string) => {
+  const run = async (args: string[], baselineFile: string, rankings?: typeof RANKINGS) => {
     const lines: string[] = [];
-    const code = await runHelpRelevance(args, { baselineFile, log: (line) => lines.push(line) });
+    const code = await runHelpRelevance(args, { baselineFile, rankings, log: (line) => lines.push(line) });
     return { code, text: lines.join('\n') };
   };
 
@@ -204,18 +274,50 @@ describe('npm run help:relevance', () => {
     expect(await run([], file)).toMatchObject({ code: 0, text: expect.stringContaining(`${id}: better, not found, now place 1`) });
     expect((await run(['--check'], file)).code).toBe(1);
 
+    // A question left out of the file reads as one that found nothing, which is not the same as reproducing it.
+    const nothing = keyword.find((r) => !r.order.length)!.question.id;
+    const { [nothing]: _left, ...orders } = recorded.orders;
+    writeFileSync(file, JSON.stringify({ ...recorded, orders }));
+    expect(await run(['--check'], file)).toMatchObject({ code: 1, text: expect.stringContaining('The baseline file is incomplete') });
+
+    writeFileSync(file, '{}');
+    await expect(run([], file)).rejects.toThrow('is not a recorded baseline');
+
     writeFileSync(file, JSON.stringify({ ...recorded, inputs: { ...recorded.inputs, articles: 'other' } }));
     expect(await run([], file)).toMatchObject({ code: 0, text: expect.stringContaining('the articles changed') });
     expect((await run(['--check'], file)).code).toBe(1);
+  });
+
+  it('fails when a question that must pass fails, and then records nothing', async () => {
+    const file = join(dir, 'kept.json');
+    await run(['--record'], file);
+    const kept = readFileSync(file, 'utf8');
+    const broken = { keyword: () => () => [] };
+    expect(await run([], file, broken)).toMatchObject({ code: 1, text: expect.stringContaining('Failures\n  [held-out] wxr-what') });
+    expect((await run(['--record'], file, broken)).code).toBe(1);
+    expect(readFileSync(file, 'utf8')).toBe(kept);
+  });
+
+  it('shows only the tuning questions when asked, so adjusting a ranking does not read the held-out ones', async () => {
+    const { code, text } = await run(['--tuning'], join(dir, 'none.json'));
+    expect(code).toBe(0);
+    expect(text).toContain('tuning questions');
+    expect(text).not.toContain('held-out');
   });
 
   it('refuses a ranking it does not have, and recording anything but a plain keyword run', async () => {
     const file = join(dir, 'untouched.json');
     for (const args of [
       ['--ranking', 'nothing'],
-      ['--record', '--check']
+      ['--ranking', 'constructor'],
+      ['--record', '--check'],
+      ['--record', '--tuning'],
+      ['--check', '--tuning']
     ])
       expect((await run(args, file)).code, args.join(' ')).toBe(2);
+    const other = { ...RANKINGS, other: RANKINGS.keyword };
+    expect((await run(['--ranking', 'other'], file, other)).code).toBe(0);
+    expect((await run(['--ranking', 'other', '--record'], file, other)).code).toBe(2);
     expect(existsSync(file)).toBe(false);
   });
 });

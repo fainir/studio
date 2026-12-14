@@ -5,13 +5,14 @@
  *
  *     npm run help:relevance                      report, and compare with the baseline
  *     npm run help:relevance -- --ranking keyword   measure that ranking (`RANKINGS` in help-search/relevance.ts)
+ *     npm run help:relevance -- --tuning          show only the tuning questions, for adjusting a ranking
  *     npm run help:relevance -- --check           also fail unless the baseline is reproduced exactly
  *     npm run help:relevance -- --record          write the keyword ranking's results as the baseline
  */
 import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import {
   BASELINE_FILE,
   changedInputs,
@@ -26,6 +27,7 @@ import {
 
 export interface HelpRelevanceOptions {
   baselineFile?: string;
+  rankings?: typeof RANKINGS;
   log?: (line: string) => void;
 }
 
@@ -33,29 +35,32 @@ export interface HelpRelevanceOptions {
 export async function runHelpRelevance(argv: string[], options: HelpRelevanceOptions = {}): Promise<number> {
   const log = options.log ?? ((line: string) => console.log(line));
   const file = options.baselineFile ?? BASELINE_FILE;
+  const rankings = options.rankings ?? RANKINGS;
   const { values } = parseArgs({
     args: argv,
     options: {
       ranking: { type: 'string', default: 'keyword' },
+      tuning: { type: 'boolean', default: false },
       check: { type: 'boolean', default: false },
       record: { type: 'boolean', default: false }
     },
     strict: true
   });
   const name = values.ranking;
-  if (!Object.hasOwn(RANKINGS, name)) {
-    log(`--ranking ${name} is not one of ${Object.keys(RANKINGS).join(', ')}`);
+  if (!Object.hasOwn(rankings, name)) {
+    log(`--ranking ${name} is not one of ${Object.keys(rankings).join(', ')}`);
     return 2;
   }
-  if (values.record && (values.check || name !== 'keyword')) {
-    log('--record writes the keyword baseline: use it without --check or another --ranking');
+  if ((values.record || values.check) && (name !== 'keyword' || values.tuning || (values.record && values.check))) {
+    log('--record and --check are for the whole keyword baseline: use one, without --tuning or another --ranking');
     return 2;
   }
 
   const set = loadRelevanceSet();
-  const results = await measure(set, await RANKINGS[name](set.bundle));
-  log(describeResults(name, set, results));
-  const failed = results.some((r) => r.failure);
+  const results = await measure(set, await rankings[name](set.bundle));
+  const shown = values.tuning ? results.filter((r) => r.question.split === 'tuning') : results;
+  log(describeResults(name, set, shown));
+  const failed = shown.some((r) => r.failure);
 
   if (values.record) {
     if (failed) {
@@ -75,13 +80,11 @@ export async function runHelpRelevance(argv: string[], options: HelpRelevanceOpt
     if (changed.length)
       log(`\nNot compared: the ${changed.join(' and ')} changed since the baseline was recorded. Record it again with --record.`);
     else {
-      const differences = compareToBaseline(baseline, set, results);
-      same = !differences.length;
-      log(
-        same
-          ? '\nSame results as the keyword baseline.'
-          : `\nChanged from the keyword baseline\n${differences.map((d) => `  ${d}`).join('\n')}`
-      );
+      const differences = compareToBaseline(baseline, set, shown);
+      same = isDeepStrictEqual(toBaseline('keyword', set, results), baseline);
+      if (differences.length) log(`\nChanged from the keyword baseline\n${differences.map((d) => `  ${d}`).join('\n')}`);
+      else if (values.check && !same) log('\nThe baseline file is incomplete or was edited. Record it again with --record.');
+      else log('\nSame results as the keyword baseline.');
     }
   }
   return failed || (values.check && !same) ? 1 : 0;

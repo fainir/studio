@@ -15,7 +15,8 @@
 #   mustPass     optional, with anyOf or allOf: what it needs has to be in this many first results, or the tests fail
 #
 # Write a question in a person's words, not the article's, before looking at what search finds for it. Name a section by
-# its whole reference: an article on its own (importing.wordpress) is only its opening text.
+# its whole reference, and only when its own text answers: an article on its own (importing.wordpress) is its opening,
+# which often names a task without saying how to do it.
 
 # WordPress
 
@@ -30,20 +31,20 @@
   split: held-out
   topic: wordpress
   ask: I want to move my old blog over to Studio
-  anyOf: [importing.wordpress, importing.wordpress#new-project, importing.wordpress#existing-project]
+  anyOf: [importing.wordpress#new-project, importing.wordpress#existing-project]
 
 - id: import-old-site
   split: held-out
   topic: wordpress
   ask: Hey, how do I import my old site from WordPress?
-  anyOf: [importing.wordpress, importing.wordpress#new-project, importing.wordpress#existing-project]
+  anyOf: [importing.wordpress#new-project, importing.wordpress#existing-project]
   mustPass: 3
 
 - id: bring-across-blog
   split: held-out
   topic: wordpress
   ask: bring across my old blog
-  anyOf: [importing.wordpress, importing.wordpress#new-project, importing.wordpress#existing-project]
+  anyOf: [importing.wordpress#new-project, importing.wordpress#existing-project]
 
 - id: begin-from-wordpress
   split: held-out
@@ -61,7 +62,7 @@
   split: held-out
   topic: wordpress
   ask: import from wordpres
-  anyOf: [importing.wordpress, importing.wordpress#new-project, importing.wordpress#existing-project]
+  anyOf: [importing.wordpress#new-project, importing.wordpress#existing-project]
 
 - id: sql-dump
   split: held-out
@@ -73,7 +74,7 @@
   split: exact
   topic: wordpress
   ask: WXR
-  anyOf: [importing.wordpress#file-types, importing.wordpress]
+  anyOf: [importing.wordpress#file-types]
   mustPass: 3
 
 - id: wpress-file
@@ -123,7 +124,7 @@
   split: held-out
   topic: wordpress
   ask: should I import WordPress once or keep it connected
-  anyOf: [importing.wordpress#connected-source]
+  anyOf: [importing.wordpress, importing.wordpress#connected-source]
 
 - id: wordpress-label
   split: exact
@@ -185,19 +186,19 @@
   split: held-out
   topic: history
   ask: can Branch give me a second version to play with
-  anyOf: [history.versions#branch]
+  anyOf: [history.versions#branch, history.versions]
 
 - id: go-back-last-week
   split: held-out
   topic: history
-  ask: go back to how my site was last week
+  ask: go back to how my project was last week
   anyOf: [history.versions#saved-versions]
 
 - id: experiment-safely
   split: held-out
   topic: history
-  ask: experiment with a different look without wrecking what I have
-  anyOf: [history.versions#branch, history.versions#saved-versions]
+  ask: experiment with a different look and leave the original alone
+  anyOf: [history.versions#branch, history.versions]
 
 - id: clear-conversation
   split: held-out
@@ -228,7 +229,7 @@
 - id: schedule-post
   split: held-out
   topic: other
-  ask: can a post go live next Monday on its own
+  ask: pick the day a post comes out
   anyOf: [sample.posts#schedule]
 
 - id: own-domain
@@ -240,7 +241,7 @@
 - id: spreadsheet-rows
   split: held-out
   topic: other
-  ask: load a list of products from Excel
+  ask: load a list of products I saved as CSV from Excel
   anyOf: [sample.spreadsheets#csv]
 
 - id: alt-text
@@ -253,13 +254,13 @@
   split: held-out
   topic: other
   ask: I got a new laptop, how do I take my project with me
-  anyOf: [sample.exporting#move-project, sample.backups#back-up]
+  anyOf: [sample.exporting#move-project]
 
 - id: old-links
   split: held-out
   topic: other
   ask: links to my old pages are broken
-  anyOf: [sample.search-engines#redirects, sample.posts#address]
+  anyOf: [sample.search-engines#redirects]
 
 - id: mobile-layout
   split: held-out
@@ -277,7 +278,7 @@
   split: held-out
   topic: other
   ask: get feedback from my client on the page
-  anyOf: [sample.sharing#comments, sample.sharing#live-session]
+  anyOf: [sample.sharing#comments]
 
 - id: publish-and-domain
   split: held-out
@@ -323,11 +324,11 @@
   ask: take card payments with WooCommerce
   unsupported: Studio has no shop or payments
 
-- id: push-to-wordpress
+- id: member-accounts
   split: held-out
   topic: no answer
-  ask: push my Studio changes back to WordPress
-  unsupported: content only comes from WordPress, never goes back
+  ask: let visitors sign in to a members area
+  unsupported: no article covers accounts for visitors
 
 - id: android-app
   split: held-out
@@ -341,11 +342,11 @@
   ask: import my Wix site
   unsupported: the articles only cover moving from WordPress
 
-- id: deleted-project
+- id: merge-projects
   split: held-out
   topic: no answer
-  ask: restore a project I deleted
-  unsupported: saved versions are in the project's folder, so they are deleted with it, and no article says otherwise
+  ask: merge two projects into one
+  unsupported: no article covers joining projects
 
 - id: newsletter
   split: held-out

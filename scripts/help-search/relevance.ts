@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { compileHelp } from '../../src/shared/help-docs/bundle';
 import { readHelpCorpus } from '../../src/shared/help-docs/corpus';
 import { searchHelp } from '../../src/shared/help-docs/search';
+import { helpLabelKey } from '../../src/shared/help-docs/tokenize';
 import { HELP_SEARCH_LIMIT, type HelpBundle } from '../../src/shared/help-docs/types';
 import { HELP_SOURCE_DIR, readHelpSources } from '../help-build';
 
@@ -64,7 +65,7 @@ const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 
 /** Reads and checks questions. Throws naming every problem, a reference no section has included. */
 export function parseQuestions(yaml: string, known: ReadonlySet<string>): Question[] {
-  const raw = z.array(z.unknown()).parse(load(yaml));
+  const raw = z.array(z.unknown()).min(1).parse(load(yaml));
   const problems: string[] = [];
   const seen = new Set<string>();
   const questions: Question[] = [];
@@ -91,10 +92,12 @@ export function parseQuestions(yaml: string, known: ReadonlySet<string>): Questi
 
 /** The questions and the articles they are asked of. Only English is read, so a new translation changes no result. */
 export function loadRelevanceSet(shippedDir = HELP_SOURCE_DIR, dir = RELEVANCE_DIR): RelevanceSet {
-  const files = [shippedDir, dir]
-    .flatMap((root) => readHelpSources(root).files)
-    .filter((f) => f.path.startsWith('en/'))
-    .map((f) => ({ ...f, source: f.source.replace(/\r\n/g, '\n') }));
+  const english = (root: string, as: string) =>
+    readHelpSources(root)
+      .files.filter((f) => f.path.startsWith('en/'))
+      .map((f) => ({ path: f.path.replace('en/', as), source: f.source.replace(/\r\n/g, '\n') }));
+  // The sample articles get a folder of their own, so one never shares a path with a shipped article or draft.
+  const files = [...english(shippedDir, 'en/'), ...english(dir, 'en/relevance-samples/')];
   const corpus = readHelpCorpus(files);
   if (corpus.problems.length)
     throw new Error(
@@ -190,15 +193,16 @@ export function summarize(results: readonly Result[]): Summary {
   };
 }
 
-/** A recorded run, as `keyword-baseline.json` holds it. */
-export interface Baseline {
-  ranking: string;
-  inputs: RelevanceSet['inputs'];
+const baselineSchema = z.strictObject({
+  ranking: z.string(),
+  inputs: z.strictObject({ articles: z.string(), questions: z.string() }),
   /** The held-out questions' totals, for reading: comparisons use `orders`. */
-  heldOut: Summary;
+  heldOut: z.record(z.string(), z.union([z.number(), z.array(z.number())])),
   /** Each question's first ten references, by question ID. */
-  orders: Record<string, string[]>;
-}
+  orders: z.record(z.string(), z.array(z.string()))
+});
+/** A recorded run, as `keyword-baseline.json` holds it. */
+export type Baseline = z.infer<typeof baselineSchema>;
 
 const heldOut = (results: readonly Result[]) => results.filter((r) => r.question.split === 'held-out');
 
@@ -206,12 +210,18 @@ export function toBaseline(ranking: string, set: RelevanceSet, results: readonly
   return {
     ranking,
     inputs: set.inputs,
-    heldOut: summarize(heldOut(results)),
+    heldOut: { ...summarize(heldOut(results)) },
     orders: Object.fromEntries(results.map((r) => [r.question.id, r.order]))
   };
 }
 
-export const readBaseline = (file = BASELINE_FILE): Baseline => JSON.parse(readFileSync(file, 'utf8')) as Baseline;
+export function readBaseline(file = BASELINE_FILE): Baseline {
+  try {
+    return baselineSchema.parse(JSON.parse(readFileSync(file, 'utf8')));
+  } catch (err) {
+    throw new Error(`${file} is not a recorded baseline`, { cause: err });
+  }
+}
 
 /** What in a run's inputs is not what the baseline was recorded with; a comparison needs none. */
 export const changedInputs = (baseline: Baseline, set: RelevanceSet): string[] =>
@@ -234,48 +244,56 @@ export function compareToBaseline(baseline: Baseline, set: RelevanceSet, results
     const moved = before.firstHit !== now.firstHit;
     const missed = before.missed.join() !== now.missed.join();
     if (!moved && !missed) return [`${name}: same first correct place, other sections moved`];
-    const rank = (r: number | null) => r ?? Infinity;
-    const better =
-      now.missed.length !== before.missed.length ? now.missed.length < before.missed.length : rank(now.firstHit) < rank(before.firstHit);
+    // Fewer missing parts is better, then an earlier first place; one missing part traded for another is neither.
+    const rank = (r: Result) => r.firstHit ?? Infinity;
+    const change = now.missed.length - before.missed.length || (rank(now) === rank(before) ? 0 : rank(now) - rank(before));
+    const verdict = change < 0 ? 'better' : change > 0 ? 'worse' : 'changed';
     const gap = (r: Result) => place(r.firstHit) + (r.question.allOf && r.missed.length ? `, missing ${r.missed.join(', and ')}` : '');
-    return [`${name}: ${better ? 'better' : 'worse'}, ${gap(before)}, now ${gap(now)}`];
+    return [`${name}: ${verdict}, ${gap(before)}, now ${gap(now)}`];
   });
 }
 
 const share = (part: number, whole: number) => `${part} of ${whole}${whole ? ` (${((100 * part) / whole).toFixed(1)}%)` : ''}`;
 
-/** The report: held-out totals first, by topic, then the other splits, then every question that did not get what it needs. */
-export function describeResults(name: string, set: RelevanceSet, results: readonly Result[]): string {
-  const lines = [`${name} ranking, ${set.questions.length} questions over ${set.bundle.catalogue.sections.length} sections`];
-  const answered = (label: string, list: readonly Result[]) => {
-    const s = summarize(list);
-    lines.push(`  ${label}: correct section in the first ten for ${share(s.found, s.answerable)}`);
-    return s;
-  };
+/**
+ * Questions with an answer whose whole wording is a label or a run of words in an article, so any keyword search finds
+ * them. Names typed exactly (`exact`) are meant to be. Reported, not failed: an article may well gain such an alias.
+ */
+export function copiedQuestions({ questions, bundle }: RelevanceSet): Question[] {
+  const articles = bundle.content.locales.flatMap((l) => l.articles);
+  const texts = articles.flatMap((a) => [a.title, a.summary, ...a.sections.flatMap((s) => [s.heading, s.text])]).map(helpLabelKey);
+  return questions.filter((q) => {
+    if (q.split === 'exact' || !needsOf(q).length) return false;
+    const key = helpLabelKey(q.ask);
+    return bundle.index.labels.includes(key) || texts.some((text) => ` ${text} `.includes(` ${key} `));
+  });
+}
 
-  lines.push('', 'Held-out questions');
-  const s = answered('all', heldOut(results));
-  const parts = summarize(heldOut(results).filter((r) => r.question.allOf));
-  lines.push(
-    `  all: everything needed in the first ten for ${share(s.complete, s.answerable)}; of those with several parts, ${share(parts.complete, parts.answerable)}`,
-    `  all: first correct section at ${s.firstHits.flatMap((n, i) => (n ? [`place ${i + 1} for ${n}`] : [])).join(', ') || 'no place'}`
-  );
-  for (const topic of ['wordpress', 'history', 'other'] as const)
-    answered(
-      topic,
-      heldOut(results).filter((r) => r.question.topic === topic)
-    );
-  lines.push(
-    `  unsupported: something found for ${share(s.unsupportedWithResults, s.unsupported)}`,
-    `  empty: something found for ${share(s.emptyWithResults, s.empty)}`,
-    '',
-    'Other questions'
-  );
-  for (const split of ['exact', 'tuning'] as const)
-    answered(
-      split,
-      results.filter((r) => r.question.split === split)
-    );
+/** The report: each split's totals, held-out first and by topic, then every question that did not get what it needs. */
+export function describeResults(name: string, set: RelevanceSet, results: readonly Result[]): string {
+  const lines = [`${name} ranking, ${results.length} questions over ${set.bundle.catalogue.sections.length} sections`];
+  for (const split of ['held-out', 'exact', 'tuning'] as const) {
+    const list = results.filter((r) => r.question.split === split);
+    if (!list.length) continue;
+    const s = summarize(list);
+    const parts = summarize(list.filter((r) => r.question.allOf));
+    lines.push('', `${split} questions`, `  correct section in the first ten: ${share(s.found, s.answerable)}`);
+    if (split === 'held-out')
+      for (const topic of ['wordpress', 'history', 'other'] as const) {
+        const t = summarize(list.filter((r) => r.question.topic === topic));
+        lines.push(`    ${topic}: ${share(t.found, t.answerable)}`);
+      }
+    if (parts.answerable)
+      lines.push(
+        `  everything needed in the first ten: ${share(s.complete, s.answerable)}`,
+        `    questions with several parts: ${share(parts.complete, parts.answerable)}`
+      );
+    s.firstHits.forEach((n, i) => {
+      if (n) lines.push(`  first correct section at place ${i + 1}: ${share(n, s.answerable)}`);
+    });
+    if (s.unsupported) lines.push(`  unsupported, something found: ${share(s.unsupportedWithResults, s.unsupported)}`);
+    if (s.empty) lines.push(`  empty, something found: ${share(s.emptyWithResults, s.empty)}`);
+  }
 
   const order = (r: Result) => (r.order.length ? r.order.map((ref, i) => `${i + 1}. ${ref}`).join('  ') : 'nothing');
   const list = (title: string, found: readonly Result[], detail: (r: Result) => string[]) => {
@@ -304,5 +322,8 @@ export function describeResults(name: string, set: RelevanceSet, results: readon
     results.filter((r) => r.question.unsupported !== undefined && r.order.length),
     (r) => [`no answer: ${r.question.unsupported}`]
   );
+  const copied = copiedQuestions(set).filter((q) => results.some((r) => r.question === q));
+  if (copied.length)
+    lines.push('', 'Worded as an article is, so too easy to find: reword', ...copied.map((q) => `  [${q.split}] ${q.id}: "${q.ask}"`));
   return lines.join('\n');
 }
