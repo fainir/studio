@@ -167,7 +167,7 @@ describe('Layers rows (#3889)', () => {
     expect(rows.some((r) => r.kind === 'layer' && r.id === para)).toBe(true);
   });
 
-  it('lists a placed section’s parts under their label, then its slot as a row heading what it holds', () => {
+  it('lists a placed section’s parts under their label, then its slot as a branch holding what it holds (#6066)', () => {
     let s: ProjectState = createStarterState('business', 'Test Studio', false);
     const [section] = installThemeDesigns(s, contentSection());
     const pageId = s.site.homePageId;
@@ -185,13 +185,15 @@ describe('Layers rows (#3889)', () => {
     );
     expect(branch.map((r) => [r.kind, r.key, r.depth, isItem(r) ? `${r.posinset}/${r.setsize}` : '-'])).toEqual([
       ['label', `${layerKey(owner, placed)}:label:parts`, 1, '-'],
-      ['part', partKey(owner, placed, 'container'), 1, '1/3'],
-      ['slot', slotKey(owner, placed, 'content'), 1, '2/3'],
-      ['layer', layerKey(owner, para), 1, '3/3']
+      ['part', partKey(owner, placed, 'container'), 1, '1/2'],
+      ['slot', slotKey(owner, placed, 'content'), 1, '2/2'],
+      // What the slot holds is inside it, one level in and counted on its own, with the slot among its ancestors.
+      ['layer', layerKey(owner, para), 2, '1/1']
     ]);
     const slot = branch[2] as Extract<LayerRowItem, { kind: 'slot' }>;
-    // A part row comes before it: the slot row keeps its space above.
-    expect(slot).toMatchObject({ label: 'Content', ids: [para], spaced: true, dimmed: false });
+    // A part row comes before it: the slot row keeps its space above. It opens onto what it holds.
+    expect(slot).toMatchObject({ label: 'Content', ids: [para], spaced: true, dimmed: false, expandable: true, open: true });
+    expect(branch[3].anc).toContain(slotKey(owner, placed, 'content'));
     expect((branch[3] as Extract<LayerRowItem, { kind: 'layer' }>).path).toEqual(['Section', 'Content']);
     expect((branch[1] as Extract<LayerRowItem, { kind: 'part' }>).path).toEqual(['Section']);
   });

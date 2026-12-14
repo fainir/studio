@@ -3543,7 +3543,7 @@ function PartRowBody({
   const does = 'Select it to style it';
   // Found by the words its placement gives it (#5235): shown after its name, as a layer's words are, so the match says why.
   const matches = useContext(FindMatches);
-  const foundWords = matches?.has(rowKey) ? partWords(state, n, pid).trim() : '';
+  const foundWords = matches?.has(rowKey) && n.kind === 'instance' ? partWords(state, n, pid).trim() : '';
   // The part's own style values (#4083), shared or one item's.
   const ownStyles = nodeOwnStyles(state, owner, n)
     .filter((e) => e.partId === pid)

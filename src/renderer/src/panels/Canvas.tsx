@@ -2741,7 +2741,7 @@ export function Canvas() {
         const desc = descFor({ owner: t.owner, instancePath: [], nodeId: t.parentId, slot: t.slot });
         return desc ? [{ key: `${key}empty`, desc, point: null }] : [];
       }
-      return regionIndexes(ids.length, shownEnd(st, t.owner, ids, s.viewport)).flatMap((i) => {
+      return regionIndexes(ids.length, st ? shownEnd(st, t.owner, ids, s.viewport) : ids.length - 1).flatMap((i) => {
         const desc = descFor({ owner: t.owner, instancePath: [], nodeId: ids[i] });
         return desc ? [{ key: `${key}${i}`, desc, point: null }] : [];
       });

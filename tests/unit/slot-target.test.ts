@@ -12,6 +12,7 @@ import { insertAt, insertOps, slotWhere, whereText } from '@shared/insert-at';
 import { layerSlots, placeOps } from '../../src/renderer/src/lib/layer-drop';
 import { shownSlots, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 import { insertLanding } from '../../src/renderer/src/lib/command-inserts';
+import { breadcrumb, slotTargetPath } from '@shared/model';
 
 /*
  * Empty slots of a placed component in Layers (#653): each slot its component shows is listed, empty or not, can be
@@ -142,6 +143,30 @@ describe('a slot picked as where Insert puts things (#653)', () => {
     expect(insertAt(p.state, { kind: 'page', id: 'pg_other' }, 'element', null, undefined, sidebar(p.owner))).toBeNull();
     expect(insertAt(p.state, { kind: 'template', id: p.owner.id }, 'element', null, undefined, sidebar(p.owner))).toBeNull();
     expect(insertAt(p.state, p.owner, 'element', null, undefined, { ...sidebar(p.owner), parentId: 'n_one' })).toBeNull();
+  });
+});
+
+describe('the path to a slot (#6066)', () => {
+  it('ends at a picked slot, a crumb that picks it again rather than selecting anything', () => {
+    const p = page();
+    const path = slotTargetPath(p.state, sidebar(p.owner));
+    const last = path.at(-1)!;
+    expect(path.slice(-2).map((c) => c.label)).toEqual(['Split', 'Sidebar']);
+    expect(last.target).toEqual({ owner: p.owner, parentId: 'n_split', slot: 'sidebar' });
+    expect(last.full).toBe('Sidebar, a place for content in Split');
+  });
+
+  it('names the slot a layer is in, on the way down, where its component has more than one', () => {
+    const p = page();
+    const moved = applyOperations(
+      p.state,
+      placeOps(p.state.pages[p.owner.id], p.owner, ['n_one'], { parentId: 'n_split', slot: 'main', before: null })!
+    ).state;
+    const crumbs = breadcrumb(moved, { owner: p.owner, instancePath: [], nodeId: 'n_one' });
+    const at = crumbs.findIndex((c) => c.label === 'Split');
+    expect(crumbs[at + 1]).toMatchObject({ label: 'Main', target: { owner: p.owner, parentId: 'n_split', slot: 'main' } });
+    // The section's one slot is not named: it would say nothing the section does not.
+    expect(crumbs.filter((c) => c.target).map((c) => c.label)).toEqual(['Main']);
   });
 });
 

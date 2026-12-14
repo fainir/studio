@@ -2525,7 +2525,9 @@
   .ov-slot-region.picked .ov-slot-region-tag.inside {
     bottom: auto;
     top: 0;
-    border-radius: 0 0 var(--r-xs) 0;
+    /* Hanging from the ring's top at its start edge: only the corner towards the slot's middle is rounded. */
+    border-radius: 0;
+    border-end-end-radius: var(--r-xs);
   }
   @media (forced-colors: active) {
     .ov-slot-region {
