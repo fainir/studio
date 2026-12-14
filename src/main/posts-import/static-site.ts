@@ -940,7 +940,7 @@ export async function readStaticSite(
     const heading = firstHeading(parts.body);
     const title =
       parts.title ||
-      (heading ? htmlToPlain(heading, { autop: false }) : '') ||
+      (heading && !unread ? htmlToPlain(heading, { autop: false }) : '') ||
       (home ? label : slug.replace(/[-_]+/g, ' ').trim()) ||
       'Untitled page';
     // Its top headings (#5977), each with where it is in the text.

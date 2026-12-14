@@ -792,6 +792,12 @@ function titled(p: SourcePage, siteName: string): TitledPage {
 /** Page `p` with its heading taken out of its text. */
 const withoutHeading = (p: TitledPage): TitledPage => ({ ...p, body: p.body.filter((_, i) => !p.heading?.at.includes(i)) });
 
+/** Page `p` with its heading a paragraph of its text. */
+const headingAsWords = (p: TitledPage): TitledPage => ({
+  ...p,
+  body: p.body.map((b, i) => (p.heading?.at.includes(i) && 'spans' in b ? { type: 'p', spans: b.spans } : b))
+});
+
 /**
  * The search settings of `p`, a website folder's page given `title`, its browser title among them when it says something
  * the title the page would have without one doesn't (#5977): its title and the site's name, or on Home (`home`) that
@@ -1591,11 +1597,11 @@ export function planPostImport(
     pageRoute.set(p.key, r);
   }
   // The website pages whose introduction shows their own heading (#5977): not where Home keeps its sections above the
-  // text, the design has no introduction or it can't hold the heading, or the page already here has none left.
+  // text, the design has no introduction or the page already here has none left.
   const introMax = pageIntroMax(state);
   const lifted = new Set(
     sourcePages.flatMap((p) => {
-      if (!p.heading || p.heading.text.length > introMax) return [];
+      if (!p.heading || !introMax) return [];
       const shown = pagesHere.has(p.key) ? showsHeading(state, pageIds.get(p.key)!) : !(p === intoHome && homeKept);
       return shown ? [p.key] : [];
     })
@@ -1611,7 +1617,9 @@ export function planPostImport(
   // text too, put over its own when it is updated (#2276), unless it could not be read.
   const pageTexts = sourcePages.map((whole) => {
     // A website page's own heading is its introduction's (#5977): it leaves the text where the page shows one.
-    const p = lifted.has(whole.key) ? withoutHeading(whole) : whole;
+    // One longer than it holds is shown shortened there, and whole as words of the text.
+    const long = !!whole.heading && whole.heading.text.length > introMax;
+    const p = !lifted.has(whole.key) ? whole : long ? headingAsWords(whole) : withoutHeading(whole);
     if (pagesHere.has(p.key) && p.unread) {
       if (opts.consume) (p as { body: RichText }).body = [];
       return {
@@ -1629,7 +1637,7 @@ export function planPostImport(
       };
     }
     const notes: string[] = [];
-    const own = p === whole ? [] : whole.heading!.at.map((at) => whole.body[at]);
+    const own = p === whole || long ? [] : whole.heading!.at.map((at) => whole.body[at]);
     if (own.some((b) => 'spans' in b && b.spans.some((x) => x.link)))
       notes.push('Its heading lost its link: the page’s introduction holds words alone.');
     // Its Page Builder sections' links too (#2154), whichever way each widget comes in.
@@ -2091,7 +2099,7 @@ export function planPostImport(
         pageTexts[i],
         (linked) => [...draftPageNotes(linked), ...draftPostNotes(pageTexts[i].linkedPosts, pageTexts[i].linkedEntries)],
         source.kind,
-        lifted.has(p.key)
+        lifted.has(p.key) && p.heading!.text.length <= introMax
       );
     const notes = [...p.notes];
     const title = clipAtWord(p.title || 'Untitled page', PAGE_TITLE_MAX);
@@ -2099,7 +2107,7 @@ export function planPostImport(
     const given = withBrowserTitle(p, title, state.site.name, p === intoHome);
     const seo = given ? plannedSeo(given, notes) : undefined;
     // The introduction shows a heading longer than a page's title whole (#5977).
-    const heading = title.cut && lifted.has(p.key) ? p.heading!.text : undefined;
+    const heading = title.cut && lifted.has(p.key) && p.heading!.text.length <= introMax ? p.heading!.text : undefined;
     const introduced = pageIntro(state, heading ?? title.text);
     const { sections, cut, textCut, sectionsCut } = pageTexts[i];
     // A layout that opens with a hero has it for the top of the page: its heading is the page's, with no introduction
@@ -3013,7 +3021,9 @@ function plannedPageHere(
   const notes = [...p.notes];
   const title = clipAtWord(p.title || 'Untitled page', PAGE_TITLE_MAX);
   if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
-  const given = withBrowserTitle(p, title, state.site.name, pageId === state.site.homePageId);
+  let given = withBrowserTitle(p, title, state.site.name, pageId === state.site.homePageId);
+  // A source without a browser title leaves the page's search title, unless that was only its title as it was (above).
+  if (p.named && given?.title === undefined && here.seo?.title === here.title) given = { ...given, title: '' };
   const seo = given ? plannedSeo(given, notes) : undefined;
   notes.push(...text.notes);
   const draft = p.draft || text.cut;

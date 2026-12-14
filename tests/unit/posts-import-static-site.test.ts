@@ -1374,6 +1374,9 @@ describe('a page’s heading and its browser title (#5977)', () => {
     });
     const state = await bring(blank(), root);
     expect(browserTitle(state, '/about/')).toBe('About Bridge Pottery');
+    write(root, 'about.html', page('', '<h1>Who we are</h1><p>Words.</p>'));
+    const again = await bring(state, root, undefined, 'update');
+    expect(browserTitle(again, '/about/')).toBe('Who we are · Bridge Pottery');
     expect(outline(state, at(state, '/shop/').id)).toEqual([site]);
     expect(browserTitle(state, '/shop/')).toBe(site);
   });
@@ -1397,18 +1400,18 @@ describe('a page’s heading and its browser title (#5977)', () => {
   it('reads the other pages when one can’t be read', async () => {
     const root = folder({
       'index.html': page(site, '<p>Hello.</p>'),
-      'broken.html': page('Broken', `<h1>${'<br>'.repeat(200_001)}</h1>`),
+      'broken.html': page('', `<h1>${'<br>'.repeat(200_001)}</h1>`),
       'visit/index.html': VISIT
     });
     const pages = (await readStaticSite(root, {})).pages!;
-    expect(pages.map((p) => [p.from, !!p.unread])).toEqual([
-      ['index.html', false],
-      ['broken.html', true],
-      ['visit/index.html', false]
+    expect(pages.map((p) => [p.from, p.title, !!p.unread])).toEqual([
+      ['index.html', site, false],
+      ['broken.html', 'broken', true],
+      ['visit/index.html', 'Plan a visit | Bridge Pottery', false]
     ]);
   });
 
-  it('keeps a heading longer than an introduction holds in the text', async () => {
+  it('shows a heading longer than an introduction holds shortened there, and whole as words of the text', async () => {
     const root = folder({ 'index.html': page(site, '<p>Hello.</p>') });
     for (const [length, lifted] of [
       [2000, true],
@@ -1417,9 +1420,9 @@ describe('a page’s heading and its browser title (#5977)', () => {
       const long = 'word '.repeat(500).slice(0, length - 1) + 'x';
       write(root, 'visit.html', page('Visit', `<h1>${long}</h1><p>Words.</p>`));
       const state = await bring(blank(), root);
-      const [first, ...rest] = outline(state, at(state, '/visit/').id);
-      expect(first === long).toBe(lifted);
-      expect(rest).toHaveLength(lifted ? 0 : 1);
+      const visit = at(state, '/visit/');
+      expect(outline(state, visit.id)).toEqual([lifted ? long : visit.title]);
+      expect(JSON.stringify(visit.nodes)).toContain(long);
     }
   });
 
@@ -1511,12 +1514,13 @@ describe('a page’s heading and its browser title (#5977)', () => {
       'index.html': page(site, '<p>Hello.</p>'),
       'visit.html': page(
         'Plan a visit',
-        '<h2>Cells</h2><table><tr><td><h1>Cells</h1></td></tr></table><h1></h1><ul><li><h1>Listed</h1></li></ul><h1>Real</h1><p>After.</p>'
+        '<h2>Prices</h2><table><caption><h1>Rates</h1></caption><tr><td><h1>Cells</h1></td></tr></table><h1></h1><ul><li><h1>Listed</h1></li></ul><h1>Real</h1><p>After.</p>'
       )
     });
     const state = await bring(blank(), root);
     expect(at(state, '/visit/').title).toBe('Real');
-    expect(outline(state, at(state, '/visit/').id)).toEqual(['Real', 'Cells']);
-    expect(JSON.stringify(at(state, '/visit/').nodes)).toContain('Listed');
+    expect(outline(state, at(state, '/visit/').id)).toEqual(['Real', 'Prices', 'Rates']);
+    const text = JSON.stringify(at(state, '/visit/').nodes);
+    for (const kept of ['Rates', 'Cells', 'Listed']) expect(text).toContain(kept);
   });
 });
