@@ -3578,7 +3578,7 @@ function sharedHeadingIds(blocks: RichText): Set<string> {
 function plannedSections(
   state: ProjectState,
   pages: SourcePage[],
-  texts: Array<{ sections: RichText[]; twice: ReadonlySet<string> }>,
+  texts: Array<{ sections: RichText[]; widgets: PlannedWidget[]; twice: ReadonlySet<string> }>,
   ids: ReadonlyMap<string, string>,
   here: ReadonlySet<string>,
   cleared: ReadonlySet<string>,
@@ -3591,9 +3591,10 @@ function plannedSections(
     Object.values(t?.nodes ?? {}).flatMap((n) => (n.anchor ? [n.anchor] : []));
   /** The anchors the shared header and footer have in every language, and those the site keeps for itself. */
   const shell = [...RESERVED_ANCHORS, ...anchorsOf(state.site.shell.header), ...anchorsOf(state.site.shell.footer)];
-  // A new page is made with the theme's introduction: one whose anchors are written as the page makes them can't be known.
-  const intro = anchorsOf(siteTheme(state).pageLayouts?.find((l) => l.id === 'intro')?.tree);
-  const fresh = intro.some((a) => a.includes('{')) ? null : new Set([...shell, ...newPageIds(state), ...intro]);
+  // A new page is made with the theme's introduction, unless it opens with a hero: an introduction that places anchors
+  // of its own, which it may make from the page as it places them, leaves none certain for the import's.
+  const introAnchored = anchorsOf(siteTheme(state).pageLayouts?.find((l) => l.id === 'intro')?.tree).length > 0;
+  const fresh = new Set([...shell, ...newPageIds(state)]);
   pages.forEach((p, i) => {
     const t = texts[i];
     const pageId = ids.get(p.key);
@@ -3603,8 +3604,12 @@ function plannedSections(
       // Home below the sections it keeps has their IDs too; Home or a starter's page whose sections all go, those of the
       // header and footer it shows.
       const bare = page && cleared.has(p.key) ? { ...state, pages: { ...state.pages, [pageId]: { ...page, rootIds: [] } } } : null;
+      const first = t.widgets[0];
+      const hero = first?.at === 0 && first.componentId.startsWith('hero.') && takesPageHeading(state, first.componentId);
       const taken = !page
-        ? fresh
+        ? introAnchored && !hero
+          ? null
+          : fresh
         : bare
           ? new Set([...shell, ...pageIds(bare, pageId, undefined, true)])
           : new Set([...pageIds(state, pageId, undefined, true), ...anchorsInUse(state, { kind: 'page', id: pageId })]);

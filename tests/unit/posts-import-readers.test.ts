@@ -97,7 +97,7 @@ describe('the HTML reader', () => {
     const html =
       '<h2 id="fees">Course prices</h2><h1 id="intro">Welcome</h1><h3 id="small">Small</h3><h2 id="gone"></h2>' +
       '<p id="deposit">Terms.</p><h2 id="deposit">Deposit</h2><h2 id="map">Our <img src="https://x.test/pin.jpg" alt=""> map</h2>' +
-      '<a name="hours"></a><p id=" hours ">Open.</p><h2 id="hours">Hours</h2>';
+      '<a name="hours"></a><p id=" hours ">Open.</p><h2 id="hours">Hours</h2><h2 id=" late ">Late</h2>';
     const wordpress = { footnotes: [] };
     const read = (extra: Partial<ReadHtmlOptions>) =>
       htmlToRichText(html, opts({ wordpress, ...extra })).map((b) => [
@@ -120,7 +120,9 @@ describe('the HTML reader', () => {
       ['h2', 'map', null, false],
       // An old anchor's name, or an ID with spaces around it, is not the same ID, as a browser finds a section.
       ['p', 'Open.', null, false],
-      ['h2', 'Hours', 'hours', false]
+      ['h2', 'Hours', 'hours', false],
+      // Its own read as written, which a section named `#late` is not.
+      ['h2', 'Late', ' late ', false]
     ]);
     // Not asked: no heading keeps one, as an entry's text never does.
     expect(read({}).some(([, , id, shared]) => id !== null || shared)).toBe(false);
