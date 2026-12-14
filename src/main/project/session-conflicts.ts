@@ -1312,6 +1312,10 @@ export async function recoverJournal(
   // Retry (which passes `replayed`) reads strictly whatever decides what it writes over, sets aside or lets go of: a
   // file that cannot be read just now stops it, to be tried again, never taken for none. Opening reads as it always has.
   const strict = replayed !== null;
+  // Whether a version's read failed for now, not for good (#6425): Retry takes any failure but a missing file for one, as
+  // it always has; opening, which must not be locked out for good, takes neither a missing path nor a folder in its place.
+  const passing = (e: NodeJS.ErrnoException) =>
+    typeof e?.code === 'string' && e.code !== 'ENOENT' && (strict || (!isMissing(e) && e.code !== 'EISDIR'));
   const j = await readIfExists(session.local('journal.json'));
   // One that is there but cannot be read is never taken for none: the next save would replace the only copy of what
   // it was saving (#1435). Nor, in a Retry, one that cannot even be looked at.
@@ -1658,11 +1662,6 @@ export async function recoverJournal(
         : `Finished an interrupted save (${journal.writes.length + journal.deletes.length} file(s)).`
   );
   return 'finished';
-}
-
-/** Whether a version's read failed for now (a fault that may pass), not because it is missing or damaged for good. */
-function passing(e: NodeJS.ErrnoException): boolean {
-  return typeof e?.code === 'string' && !isMissing(e) && e.code !== 'EISDIR';
 }
 
 /**
