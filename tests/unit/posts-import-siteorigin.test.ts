@@ -820,6 +820,56 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(JSON.stringify(sections(after, '/course/'))).toContain('Which door?');
   });
 
+  it('names a player an accordion’s drawer holds, kept there as links to download its files (#6193)', async () => {
+    const s = site();
+    const data = layout([
+      'SiteOrigin_Widget_Accordion_Widget',
+      {
+        title: 'Recordings',
+        panels: [
+          {
+            title: 'Interview',
+            content_text:
+              '<p>Listen:</p><audio controls src="https://old.example/wp-content/uploads/2020/01/talk.mp3"><track src="https://old.example/wp-content/uploads/2020/01/talk.vtt" kind="captions"></audio>'
+          }
+        ]
+      }
+    ]);
+    const source = await read(wxr([entry('page', 20, 'Archive', 'archive', '', meta('panels_data', ser(data)))]), s);
+    const page = source.pages![0];
+    expect(page.widgets).toHaveLength(1);
+    // Its drawer keeps the player as its link.
+    expect(JSON.stringify(page.widgets![0].sections)).toContain('talk.mp3');
+    expect(page.notes).toEqual(
+      expect.arrayContaining([
+        'An audio player no longer plays in place: imported text holds no player, only links to download its files where it keeps them.',
+        'Left out a text track of its media (talk.vtt): a download link shows no captions or subtitles. Put its words in the text if visitors need them.'
+      ])
+    );
+    // A drawer with a picture puts the accordion into the page's text, where its player is named once, not again for
+    // the drawer read before it.
+    const pictured = layout([
+      'SiteOrigin_Widget_Accordion_Widget',
+      {
+        panels: [
+          { title: 'Interview', content_text: '<audio controls src="https://old.example/wp-content/uploads/2020/01/talk.mp3"></audio>' },
+          { title: 'The kiln', content_text: '<p>Hot.</p><img src="https://old.example/wp-content/uploads/2020/01/oven.jpg" alt="Oven">' }
+        ]
+      }
+    ]);
+    const inText = await read(
+      wxr(
+        [entry('page', 20, 'Archive', 'archive', '', meta('panels_data', ser(pictured))), attachment(50, '2020/01/oven.jpg', 'The oven')],
+        ['2020/01/oven.jpg']
+      ),
+      s
+    );
+    expect(inText.pages![0].widgets ?? []).toHaveLength(0);
+    expect(inText.pages![0].notes).toContain(
+      'An audio player no longer plays in place: imported text holds no player, only links to download its files where it keeps them.'
+    );
+  });
+
   it('keeps an accordion’s formatting and links in its drawers, and puts one with a picture into the page’s text (#2178)', async () => {
     const s = site();
     const data = layout(

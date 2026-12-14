@@ -38,6 +38,13 @@ export interface HtmlReport {
   embeds: string[];
   /** Embedded videos and posts kept as a link to their address. */
   embedLinks: number;
+  /**
+   * A WordPress post's audio and video players, each kept as a link to download the files it plays (#3876), which no
+   * longer play in place (#6193): how many of each, and how many of the videos showed a poster.
+   */
+  players: { audio: number; video: number; posters: number };
+  /** The text tracks those players offered (captions, subtitles), by address, each once (#6193): a download link shows none. */
+  tracks: string[];
   /** Form controls removed: fields, buttons and menus (a form's own words stay). */
   forms: number;
   /** An accordion's titles kept as headings above the text each one opened, which now always shows (#6218). */
@@ -76,6 +83,8 @@ export const emptyReport = (): HtmlReport => ({
   scripts: 0,
   embeds: [],
   embedLinks: 0,
+  players: { audio: 0, video: 0, posters: 0 },
+  tracks: [],
   forms: 0,
   panels: 0,
   drawings: 0,
@@ -375,6 +384,8 @@ export function readShortcodes(
   // they say (a description with "[audio]" in it) is read as a shortcode.
   // The [audio] and [video] players read as links, whose closing tags close them and are no shortcode removed.
   const players = { audio: 0, video: 0 };
+  /** Where the text inside the [audio] and [video] players open is next read for their tracks: each part once (#6193). */
+  let tracksFrom = 0;
   let spans: number[] | null = null;
   return text.replace(
     /\[(\/?)([a-z][a-z0-9_-]{0,40})\b((?:[^\]["']|"[^"\][]{0,12000}"|'[^'\][]{0,12000}'){0,12000})\]/gi,
@@ -385,16 +396,26 @@ export function readShortcodes(
       if (n === 'gallery' && gallery && !slash) return galleryFigures(attrs, gallery, report, budget);
       // An [audio] or [video] player becomes a link to each file it plays (#3876), which the import brings with the post.
       if (n === 'audio' || n === 'video') {
+        // The text tracks inside the players open up to here, which WordPress puts in them (#6193): marked as theirs,
+        // so the reading names them where it keeps them (a track elsewhere in the text is no player's).
+        const inside = () => {
+          const out = players.audio + players.video > 0 && tracksFrom < at ? shortcodeTracks(all.slice(tracksFrom, at)) : '';
+          tracksFrom = at + whole.length;
+          return out;
+        };
         if (slash && players[n] > 0) {
+          const tracks = inside();
           players[n]--;
-          return '';
+          return tracks;
         }
-        const files = slash
-          ? []
-          : playerSources([...shortcodeAttrs(attrs)].filter(([k]) => k === 'src' || PLAYER_FORMATS.has(k)).map(([, v]) => v));
+        const named = slash ? null : shortcodeAttrs(attrs);
+        const files = named ? playerSources([...named].filter(([k]) => k === 'src' || PLAYER_FORMATS.has(k)).map(([, v]) => v)) : [];
         if (files.length) {
+          const tracks = inside();
           players[n]++;
-          return `<p>${files.map((f) => `<a href="${escapeAttr(f)}">${escapeHtml(fileLabel(f))}</a>`).join(' ')}</p>`;
+          // Marked as a player, which the reading counts where it keeps its links, with a video's poster (#6193).
+          const poster = n === 'video' && named?.get('poster')?.trim() ? ` ${SHORTCODE_POSTER}=""` : '';
+          return `${tracks}<p ${SHORTCODE_PLAYER}="${n}"${poster}>${files.map((f) => `<a href="${escapeAttr(f)}">${escapeHtml(fileLabel(f))}</a>`).join(' ')}</p>`;
         }
       }
       // A tag known only by its form is one in the text's words: never in a tag's attribute or a comment (a block's
@@ -450,6 +471,46 @@ const playerSource = (raw: string) => raw.trim().replace(/[?&]_=\d+(?=#|$)/, '')
 
 /** The most files one player is read as: a browser plays the first it can, so a long list names nothing more. */
 const MAX_PLAYER_FILES = 8;
+
+/** The most text tracks a report names. */
+const MAX_TRACKS = 20;
+
+/**
+ * The marks an [audio] or [video] shortcode read as links leaves on them (#6193), on its paragraph (its kind, and
+ * whether a video showed a poster) and on each text track its content held: the reading counts each where it keeps it.
+ * Each run of the app names them afresh, so no post's own markup can pass for them.
+ */
+const SHORTCODE_MARK = `data-so${Math.random().toString(36).slice(2, 10)}`;
+const SHORTCODE_PLAYER = `${SHORTCODE_MARK}-player`;
+const SHORTCODE_POSTER = `${SHORTCODE_MARK}-poster`;
+const SHORTCODE_TRACK = `${SHORTCODE_MARK}-track`;
+
+/**
+ * A text track's address, as a player offers it to a reader (#6193), or null for none: a track of data for scripts
+ * (`kind="metadata"`) is no reader's.
+ */
+function trackSource(attrs: Record<string, string>): string | null {
+  const src = attrs.src?.trim();
+  return src && attrs.kind?.trim().toLowerCase() !== 'metadata' ? src : null;
+}
+
+/** A text track a player offered (#6193), named in the report by its address, each once. */
+function noteTrack(report: HtmlReport, src: string) {
+  if (report.tracks.length < MAX_TRACKS && !report.tracks.includes(src)) report.tracks.push(src);
+}
+
+/** The text tracks in a shortcode player's content, each marked as the player's (see SHORTCODE_TRACK). */
+function shortcodeTracks(content: string): string {
+  let out = '';
+  // One in a comment is no track; a quoted value may hold a `>` (`label="A > B"`).
+  const shown = content.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  for (const m of shown.matchAll(/<track\b((?:[^<>"']|"[^"]{0,2000}"|'[^']{0,2000}'){0,4000})\/?>/gi)) {
+    const attrs = shortcodeAttrs(m[1]);
+    const src = trackSource(Object.fromEntries(attrs));
+    if (src) out += `<track ${SHORTCODE_TRACK}="" src="${escapeAttr(src)}">`;
+  }
+  return out;
+}
 
 /** What a link to a player's file says: the file's name, as its address spells it. */
 function fileLabel(src: string): string {
@@ -733,14 +794,23 @@ function parseHtml(
    * never markup inside it is skipped whole.
    */
   let dropping: { tag: string; inner: string[]; hidden?: true } | null = null;
-  /** A player being read: what stands in for it, and the addresses of the files it names (its own, its sources'). */
-  let player: { el: HElement; srcs: string[] } | null = null;
+  /**
+   * A player being read: what stands in for it, the addresses of the files it names (its own, its sources'), and what
+   * the report says of it once read (#6193): its kind, whether it showed a poster, and the text tracks it offered.
+   */
+  let player: { el: HElement; srcs: string[]; kind: 'audio' | 'video'; poster: boolean; tracks: string[] } | null = null;
   /** The player read, as its links; one that names no file is dropped, as every other player is. */
   const endPlayer = () => {
     if (!player) return;
     // Read as each came, each once.
     const files = player.srcs;
     if (!files.length) noteEmbed(report, '');
+    else {
+      // It no longer plays in place, nor shows its poster or tracks: the report names it (#6193).
+      report.players[player.kind]++;
+      if (player.poster) report.players.posters++;
+      for (const t of player.tracks) noteTrack(report, t);
+    }
     player.el.children = files.flatMap((f, k): HNode[] => [
       ...(k ? [' '] : []),
       { tag: 'a', attrs: { href: f }, children: [fileLabel(f)] }
@@ -968,6 +1038,9 @@ function parseHtml(
         const src = playerSource((attrs.src ?? attrs.href)!);
         if (src && player.srcs.length < MAX_PLAYER_FILES && !player.srcs.includes(src)) player.srcs.push(src);
       }
+      // The text tracks it offers (#6193), named once it is read, if it is a link.
+      const track = player && tag === 'track' ? trackSource(attrs) : null;
+      if (player && track && player.tracks.length < MAX_TRACKS && !player.tracks.includes(track)) player.tracks.push(track);
       continue;
     }
     if (!closing && !dropping && !RAW.has(tag) && Object.keys(attrs).some((a) => a.startsWith('on'))) {
@@ -1002,12 +1075,24 @@ function parseHtml(
     }
     // A published page's closed panels are hidden, so left out: its titles alone would ask what nothing answers.
     const title = tag === 'button' && !markup && !published && isPanelTitle(attrs, indexOfOpen(HEADINGS) > 0, indexOfOpen(['form']) > 0);
+    // A player a shortcode became, where its links are kept, and the text tracks its content held (#6193).
+    if (players && tag === 'p' && (attrs[SHORTCODE_PLAYER] === 'audio' || attrs[SHORTCODE_PLAYER] === 'video')) {
+      report.players[attrs[SHORTCODE_PLAYER]]++;
+      if (attrs[SHORTCODE_PLAYER] === 'video' && SHORTCODE_POSTER in attrs) report.players.posters++;
+    }
+    if (players && tag === 'track' && SHORTCODE_TRACK in attrs && attrs.src) noteTrack(report, attrs.src);
     if ((DROP.has(tag) || (markup && MARKUP_DROP.has(tag))) && !markup?.keep.has(tag) && !title) {
       if (markup) markup.dropped.set(tag, (markup.dropped.get(tag) ?? 0) + 1);
       if (players && (tag === 'audio' || tag === 'video')) {
         const el: HElement = { tag: 'span', attrs: {}, children: [] };
         add(el);
-        player = { el, srcs: attrs.src && playerSource(attrs.src) ? [playerSource(attrs.src)] : [] };
+        player = {
+          el,
+          srcs: attrs.src && playerSource(attrs.src) ? [playerSource(attrs.src)] : [],
+          kind: tag,
+          poster: tag === 'video' && !!attrs.poster?.trim(),
+          tracks: []
+        };
         if (selfClosing) endPlayer();
         else dropping = { tag, inner: [] };
         continue;
