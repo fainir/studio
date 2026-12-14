@@ -170,6 +170,7 @@ import {
   BRIEF_COMPARE_LIMIT,
   comparePost,
   comparisonSize,
+  fieldWords,
   REVIEW_COMPARE_BUDGET,
   REVIEW_COMPARE_LIMIT,
   type CompareContext
@@ -3770,7 +3771,8 @@ export function planPostImport(
       media: (key) => media.get(key),
       assets: state.assets.assets,
       termLabel: (tax, id) => taxonomies[tax]?.terms[id]?.label ?? id,
-      groupingLabel: (tax) => taxonomies[tax]?.label ?? tax
+      groupingLabel: (tax) => taxonomies[tax]?.label ?? tax,
+      ...fieldWords(state, plan)
     };
     const written = new Map(selectPlan(plan, 'update').posts.map((p) => [p.entryId, p]));
     let carried = 0;

@@ -6,7 +6,7 @@
  * which of them changed: an edit made here and a change made at the source look the same.
  */
 import type { PostImportComparison, PostImportDifference } from '@shared/api';
-import type { AssetRecord, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
+import type { AssetRecord, CollectionFieldSchema, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
 import {
   cleanBlocks,
   cleanSpans,
@@ -20,6 +20,7 @@ import {
   withListStarts
 } from '@shared/richtext';
 import { findEntry } from '@shared/collections';
+import { describeLink } from '@shared/find-content';
 import { clipAtWord } from '@shared/clip-text';
 import type { SourceMedia } from './source';
 import type { PlannedPost, PostImportPlan } from './plan';
@@ -32,6 +33,54 @@ export interface CompareContext {
   termLabel: (taxonomy: string, id: string) => string;
   /** A grouping's name, for one a WordPress site's own taxonomy fills (#6153). */
   groupingLabel: (taxonomy: string) => string;
+  /** A custom field by name, as the collection or the review names it, for the values a comparison shows (#6226). */
+  field: (name: string) => { label: string; schema?: CollectionFieldSchema };
+  /** A link a custom field holds, in words. */
+  linkSaid: (link: LinkValue) => string;
+}
+
+/**
+ * How a comparison names the custom fields of plan `plan`'s collection and the links they hold (#6226): by the field's
+ * label in the collection, else the review's, and a link to an entry by its title, the project's or the one the import
+ * gives it.
+ */
+export function fieldWords(
+  state: ProjectState,
+  plan: Pick<PostImportPlan, 'collection' | 'customFields' | 'posts'>
+): Pick<CompareContext, 'field' | 'linkSaid'> {
+  const own = state.collections?.[plan.collection.id]?.settings.fields ?? {};
+  const offers = new Map((plan.customFields?.offers ?? []).map((o) => [o.name, o.label]));
+  const titles = new Map(plan.posts.map((p) => [p.entryId, p.title]));
+  return {
+    field: (name) => {
+      const schema = Object.hasOwn(own, name) ? own[name] : undefined;
+      return { label: schema?.label || offers.get(name) || name, ...(schema ? { schema } : {}) };
+    },
+    linkSaid: (l) =>
+      l.type === 'entry' ? (findEntry(state, l.target)?.entry.title ?? titles.get(l.target) ?? l.target) : describeLink(state, l)
+  };
+}
+
+/**
+ * A custom field's value as a comparison shows it (#6226), each kind of nothing told apart: none at all is '' (the
+ * review's "None"), and empty text `blank`; a number as it is, zero included, and a yes-or-no field as Yes or No.
+ */
+function valueShown(v: unknown, f: { schema?: CollectionFieldSchema }, linkSaid: (l: LinkValue) => string): { text: string; blank?: true } {
+  if (v === undefined || v === null) return { text: '' };
+  if (typeof v === 'string') {
+    if (!v.trim()) return { text: '', blank: true };
+    const options = f.schema && 'options' in f.schema && Array.isArray(f.schema.options) ? f.schema.options : [];
+    return {
+      text:
+        ((options as Array<{ value: unknown; label?: unknown }>).find((o) => o.value === v && typeof o.label === 'string')
+          ?.label as string) ?? v
+    };
+  }
+  if (typeof v === 'number') return { text: String(v) };
+  if (typeof v === 'boolean') return { text: v ? 'Yes' : 'No' };
+  if (typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string')
+    return { text: linkSaid(v as LinkValue) };
+  return { text: JSON.stringify(v) };
 }
 
 /**
@@ -359,7 +408,31 @@ export function comparePost(
   if (p.socialImage && pic.incoming(p.socialImage) !== (was.seo?.socialImage ? pic.here(was.seo.socialImage) : null))
     differs.add('pictures');
   if (!p.existing?.keepCredits && JSON.stringify(p.credits ?? []) !== JSON.stringify(was.authors ?? [])) differs.add('byline');
-  for (const [k, v] of Object.entries(p.values ?? {})) if (JSON.stringify(v) !== JSON.stringify(was.values?.[k])) differs.add('fields');
+  // Each custom field the update writes that differs, by its label, with its value on each side (#6226); those that
+  // match, and those of the entry's own the update leaves as they are, only counted.
+  let fieldsSame = 0;
+  for (const [k, v] of Object.entries(p.values ?? {})) {
+    const before = was.values && Object.hasOwn(was.values, k) ? was.values[k] : undefined;
+    if (JSON.stringify(v) === JSON.stringify(before)) {
+      fieldsSame++;
+      continue;
+    }
+    const f = ctx.field(k);
+    const h = valueShown(before, f, ctx.linkSaid);
+    const n = valueShown(v, f, ctx.linkSaid);
+    differs.add('fields');
+    fields.push({
+      label: f.label,
+      here: clip(h.text),
+      incoming: clip(n.text),
+      ...(h.blank || n.blank
+        ? { blank: { ...(h.blank ? { here: true as const } : {}), ...(n.blank ? { incoming: true as const } : {}) } }
+        : {})
+    });
+  }
+  const fieldsLeft = differs.has('fields')
+    ? Object.entries(was.values ?? {}).filter(([k, v]) => v !== undefined && v !== null && !Object.hasOwn(p.values ?? {}, k)).length
+    : 0;
   // The search settings the source gives, as seoFields puts them over the entry's own.
   const seo = p.seo;
   if (
@@ -374,7 +447,15 @@ export function comparePost(
   return {
     differs: out,
     ...(fields.length || runs.length || more
-      ? { compare: { fields, runs, ...(more ? { more } : {}), ...(cut ? { cut: true as const } : {}) } }
+      ? {
+          compare: {
+            fields,
+            runs,
+            ...(more ? { more } : {}),
+            ...(cut ? { cut: true as const } : {}),
+            ...(differs.has('fields') ? { customFields: { same: fieldsSame, left: fieldsLeft } } : {})
+          }
+        }
       : {})
   };
 }
@@ -439,7 +520,8 @@ export function compareChosen(
     media: (k) => media.get(k),
     assets: state.assets.assets,
     termLabel: (tax, id) => reviewed.termLabels[tax]?.[id] ?? id,
-    groupingLabel: groupingName(reviewed, state)
+    groupingLabel: groupingName(reviewed, state),
+    ...fieldWords(state, reviewed)
   };
   const read = new Map(reviewed.posts.map((p) => [p.entryId, p]));
   const all = new Map(updateAll.posts.map((p) => [p.entryId, p]));

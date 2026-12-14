@@ -326,12 +326,27 @@ export const differsSaid = (d: PostImportDifference[], from: string) =>
   `Its ${listSaid(d.map((x) => DIFFERENCE_WORDS[x]))} ${d.length === 1 && ONE_THING.includes(d[0]) ? 'differs' : 'differ'} from ${from}.`;
 
 /**
+ * The custom fields a comparison counts instead of listing (#6226): "2 other custom fields are the same. 1 custom field
+ * isn’t part of this update, so it stays as it is."
+ */
+export const customFieldsRest = ({ same, left }: { same: number; left: number }) =>
+  [
+    same ? plural(same, 'other custom field is the same.', 'other custom fields are the same.') : '',
+    left
+      ? `${plural(left, 'custom field isn’t', 'custom fields aren’t')} part of this update, so ${left === 1 ? 'it stays as it is' : 'they stay as they are'}.`
+      : ''
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+/**
  * A post already here beside the source's version of it (#5708): each short value that differs, then each run of
  * paragraphs that differs, the project's and the source's side by side (stacked where the dialog is narrow). A long
  * one shows its first pages, with a button for the rest.
  */
 function Comparison({ c, from, more }: { c: PostImportComparison; from: string; more?: { busy: boolean; show: () => void } }) {
   const none = <span className="muted">None</span>;
+  const blank = <span className="muted">Empty text</span>;
   const side = (label: string, paragraphs: string[], empty: string) => (
     <div className="post-import-compare-side" role="group" aria-label={label}>
       <span className="post-import-compare-label" aria-hidden="true">
@@ -356,12 +371,17 @@ function Comparison({ c, from, more }: { c: PostImportComparison; from: string; 
             {c.fields.map((f, i) => (
               <tr key={i}>
                 <th scope="row">{f.label}</th>
-                <td>{f.here || none}</td>
-                <td>{f.incoming || none}</td>
+                <td>{f.here || (f.blank?.here ? blank : none)}</td>
+                <td>{f.incoming || (f.blank?.incoming ? blank : none)}</td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {c.customFields && (c.customFields.same > 0 || c.customFields.left > 0) && (
+        <p className="post-import-compare-same" data-testid="post-import-compare-fields-rest">
+          {customFieldsRest(c.customFields)}
+        </p>
       )}
       {c.runs.map((r, i) => (
         <div key={i} className="post-import-compare-run">
