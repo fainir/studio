@@ -244,6 +244,10 @@ describe('numbers among a button’s words (#6075)', () => {
     ]);
     // Too many digits for one number: still a number-like run, which no link can be matched to.
     expect(shown('Call 021 555 0142 082 555 0199')).toEqual([['021 555 0142 082 555 0199', null]]);
+    // A slash between two numbers of six digits or more is two numbers; an area code before one is not.
+    expect(numbersInText('Call 030 123456 / 116117', 5).map((n) => n.text)).toEqual(['030 123456', '116117']);
+    expect(contactMismatch('Call 030 123456 / 116117', tel('+27215550150'))).toMatchObject({ repair: null });
+    expect(shown('Call 06221/54321').map((n) => n[0])).toEqual(['06221/54321']);
     // A bracket the number never closes stays with the words.
     expect(shown('Call (021 555 0142, any time')).toEqual([['021 555 0142', '0215550142']]);
     // Short codes, rooms, times and dates are words.
@@ -427,7 +431,9 @@ describe('contact details keep their link with the visible address or number', (
       { text: 'actionLabel', link: 'otherLink' }
     ]);
     expect(propLinkPairs(fresh().components[details(s).definitionId])).toEqual([]);
-    const code = (source: string) => ({ ...shipped, source }) as ComponentDefinition;
+    // A code component takes the properties a link shows from `$props()`, as Foundation's do.
+    const PROPS = `<script>let { heading, actionLabel = '', actionLink = null, link = null, stickyLink = null, ...rest } = $props();</script>`;
+    const code = (source: string) => ({ ...shipped, source: PROPS + source }) as ComponentDefinition;
     const marked = `<SoLink link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`;
     expect(propLinkPairs(code(marked))).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     // Foundation's shorthand for a property named as the attribute, `{link}`, is that property.
@@ -435,21 +441,31 @@ describe('contact details keep their link with the visible address or number', (
     expect(
       propLinkPairs({
         ...linked,
-        source: `<SoLink data-so-text={so_text?.('actionLabel')} {link} appearance="text">{actionLabel}</SoLink>`
+        source: `${PROPS}<SoLink data-so-text={so_text?.('actionLabel')} {link} appearance="text">{actionLabel}</SoLink>`
       } as ComponentDefinition)
     ).toEqual([{ text: 'actionLabel', link: 'link' }]);
     expect(
       propLinkPairs({
         ...linked,
-        source: `<SoLink data-so-text={so_text?.('actionLabel')} {...rest} {link}>{actionLabel}</SoLink>`
+        source: `${PROPS}<SoLink data-so-text={so_text?.('actionLabel')} {...rest} {link}>{actionLabel}</SoLink>`
       } as ComponentDefinition)
     ).toEqual([]);
     // A spread is read past, whatever its strings hold, and the links after it still pair.
     expect(propLinkPairs(code(`<SoLink {...{ title: 'Call O\\'Brien' }} link={actionLink}>x</SoLink>${marked}`))).toEqual([
       { text: 'actionLabel', link: 'actionLink' }
     ]);
-    // A destination the script makes itself is not the placement's.
-    expect(propLinkPairs(code(`<script>const actionLink = hotline;</script>${marked}`))).toEqual([]);
+    // A destination the script doesn't take from the placement under its own name is not the placement's; a helper's
+    // own value of the same name inside a function changes nothing.
+    const scripted = (script: string) =>
+      propLinkPairs({ ...shipped, source: `<script>${script}</script>${marked}` } as ComponentDefinition);
+    expect(scripted(`let { actionLabel, actionLink: officeLink } = $props(); const { actionLink } = hotline;`)).toEqual([]);
+    expect(scripted(`let { actionLabel } = $props(); const actionLink = $derived(hotline);`)).toEqual([]);
+    expect(scripted(`const x = 1;`)).toEqual([]);
+    expect(
+      scripted(
+        `let { actionLabel = 'Call', actionLink = { type: 'tel', target: '' } } = $props(); function to(item) { const actionLink = item.link; return actionLink; }`
+      )
+    ).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     // A block that closes before the link leaves it outside, whatever the block names.
     for (const source of [
       `{#snippet caption(actionLabel)}<p>{actionLabel}</p>{/snippet}${marked}`,
@@ -458,7 +474,7 @@ describe('contact details keep their link with the visible address or number', (
       expect(propLinkPairs(code(source)), source).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     // Words a button inside a block shows with another destination are shared, so neither button's pair is one.
     const sticky = { ...shipped, properties: { ...shipped.properties, stickyLink: shipped.properties.actionLink } } as ComponentDefinition;
-    const stuck = `${marked}{#snippet bar()}<SoLink link={stickyLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>{/snippet}`;
+    const stuck = `${PROPS}${marked}{#snippet bar()}<SoLink link={stickyLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>{/snippet}`;
     expect(propLinkPairs({ ...sticky, source: stuck } as ComponentDefinition)).toEqual([]);
     expect(propLinkPairs({ ...sticky, source: stuck } as ComponentDefinition, { every: true })).toEqual([
       { text: 'actionLabel', link: 'actionLink' }

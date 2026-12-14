@@ -47,10 +47,11 @@ export function dialString(target: string): string {
 /**
  * Whether text lists two numbers around a slash ("021 555 0142 / 082 555 0199", "0215550142/0825550199"). A slash
  * inside one number ("030/1234567", "+49 (0) 6221 / 1234567") leaves a short area code before it: once a country
- * code and bracketed trunk zero are set aside, each side of two numbers still has the digits of a whole number.
+ * code and bracketed trunk zero are set aside, each side of two numbers still has the digits of a whole number
+ * (`minDigits` of them).
  */
-export function listsTwoNumbers(text: string): boolean {
-  const whole = (part: string) => digitCount(part.replace(/^\s*\+\s*\d{1,3}/, '').replace(/\(\s*0\s*\)/g, '')) >= MIN_DIGITS;
+export function listsTwoNumbers(text: string, minDigits = MIN_DIGITS): boolean {
+  const whole = (part: string) => digitCount(part.replace(/^\s*\+\s*\d{1,3}/, '').replace(/\(\s*0\s*\)/g, '')) >= minDigits;
   return text.split('/').filter(whole).length > 1;
 }
 
@@ -131,7 +132,9 @@ export function numbersInText(text: unknown, minDigits = MIN_DIGITS): NumberSpan
     out.push({ start: start + a, end: start + b, text: t, contact: phone(t) });
   };
   for (const m of text.matchAll(NUMBER_RUN)) {
-    if (!listsTwoNumbers(m[0])) {
+    // Among words, a slash between six digits or more on each side is two numbers ("030 123456 / 116117"); an area
+    // code before one ("06221/54321", "033201/12345") is shorter.
+    if (!listsTwoNumbers(m[0], 6)) {
       add(m.index, m[0]);
       continue;
     }

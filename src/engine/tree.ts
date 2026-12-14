@@ -322,11 +322,10 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     if (word && prop && dest && prop[2] === word[1]) {
       // Inside an each or snippet block the names may be the block's own (`{#each rows as actionLink}`), so only a link
       // outside every block pairs; a value the markup makes (`{@const}`) is its own anywhere.
-      // So is a name the script declares itself (`const link = …`), rather than taking it from the placement.
-      const made = (name: string) => {
-        const n = name.replace(/\$/g, '\\$');
-        return new RegExp(`\\{@const\\s+${n}\\b|\\b(?:let|const|var|function)\\s+${n}(?![\\w$])`).test(source);
-      };
+      // A name is the placement's only when the script takes it from `$props()` under its own name; Svelte refuses
+      // another declaration of it at the top of the script, so nothing else there can stand in for it.
+      const props = ownProps(source);
+      const made = (name: string) => !props.has(name) || new RegExp(`\\{@const\\s+${name.replace(/\$/g, '\\$')}\\b`).test(source);
       // One inside a block still shares its words or destination with the links outside it, so it is kept to count.
       if (inBlock(source, at)) out.push({ list: PROPS, text: word[1], link: dest[1], blocked: true });
       else if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
@@ -338,6 +337,53 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     if (new RegExp(`\\{@const\\s+${item.replace(/\$/g, '\\$')}\\b`).test(source)) continue;
     if (hook[4] === item && link[1] === item && hook[3] === text) out.push({ list: hook[2], text, link: link[2] });
   }
+  return out;
+}
+
+/** The names a component's script takes from `$props()` under their own names (`let { label, link = null } = $props()`). */
+const ownPropsCache = new Map<string, Set<string>>();
+function ownProps(source: string): Set<string> {
+  const known = ownPropsCache.get(source);
+  if (known) return known;
+  const out = new Set<string>();
+  const call = /\}\s*(?::[^=;]*)?=\s*\$props\s*\(\s*\)/.exec(source);
+  if (call) {
+    // Back from the destructuring's closing brace to its opening one, over the braces of defaults in between.
+    let depth = 0;
+    let open = -1;
+    for (let i = call.index; i >= 0; i--) {
+      if (source[i] === '}') depth++;
+      else if (source[i] === '{' && --depth === 0) {
+        open = i;
+        break;
+      }
+    }
+    if (open >= 0) {
+      // Each entry at the top level: `name`, `name = default`, `name: alias`, `...rest`.
+      let d = 0;
+      let start = open + 1;
+      const entry = (t: string) => {
+        const m = /^\s*([A-Za-z_$][\w$]*)\s*(=|$)/.exec(t);
+        if (m) out.add(m[1]);
+      };
+      for (let i = open + 1; i < call.index; i++) {
+        const c = source[i];
+        if (c === '"' || c === "'" || c === '`') {
+          const q = source.indexOf(c, i + 1);
+          if (q < 0) break;
+          i = q;
+        } else if ('([{'.includes(c)) d++;
+        else if (')]}'.includes(c)) d--;
+        else if (c === ',' && d === 0) {
+          entry(source.slice(start, i));
+          start = i + 1;
+        }
+      }
+      entry(source.slice(start, call.index));
+    }
+  }
+  if (ownPropsCache.size >= 64) ownPropsCache.delete(ownPropsCache.keys().next().value!);
+  ownPropsCache.set(source, out);
   return out;
 }
 
