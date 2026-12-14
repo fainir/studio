@@ -10,6 +10,8 @@
  * (nested settings, anchors) is passed over; a value the import needs that it cannot read is reported.
  */
 
+import { YAML11_SCHEMA, load as loadYaml } from 'js-yaml';
+import { parse as parseToml } from 'smol-toml';
 import { acorn } from '../lazy-packages';
 
 /** A frontmatter value: text, true/false, or a list of words. */
@@ -25,6 +27,10 @@ export interface Frontmatter {
   script?: string[];
   /** Settings passed over without a word said of them: nested ones and TOML's tables, each by its own name. */
   skipped?: string[];
+  /** Hugo's build options (`build` or `_build`) when the settings give a `render` value: `never`, `always` or `link`. */
+  buildRender?: string;
+  /** A build option's render is spoken of, but the settings can't be read whole to tell what it says. */
+  buildUnread?: true;
   body: string;
 }
 
@@ -362,7 +368,7 @@ function jsonEnd(src: string): number {
 }
 
 /** JSON front matter, as Hugo and Eleventy take it: an object, its text and lists read as YAML's are, then the body. */
-function readJson(json: string, body: string): Frontmatter {
+function readJson(json: string, body: string, hugo = true): Frontmatter {
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
@@ -376,8 +382,11 @@ function readJson(json: string, body: string): Frontmatter {
   const problems: string[] = [];
   const unreadable = new Set<string>();
   const skipped = new Set<string>();
+  // Hugo's own build options; Eleventy's `---json` is another generator's data.
+  const buildRender = hugo ? buildRenderOf(parsed) : undefined;
   for (const [name, v] of Object.entries(parsed)) {
     const key = name.toLowerCase();
+    if (buildRender && (key === 'build' || key === '_build')) continue;
     if (Object.hasOwn(data, key) || unreadable.has(key)) {
       problems.push(`${key} is given twice`);
       unreadable.add(key);
@@ -389,7 +398,14 @@ function readJson(json: string, body: string): Frontmatter {
     else if (v !== null) (unreadable.add(key), skipped.add(key));
   }
   for (const key of unreadable) delete data[key];
-  return { data, problems, unreadable: [...unreadable], ...(skipped.size ? { skipped: [...skipped] } : {}), body };
+  return {
+    data,
+    problems,
+    unreadable: [...unreadable],
+    ...(skipped.size ? { skipped: [...skipped] } : {}),
+    ...(buildRender ? { buildRender } : {}),
+    body
+  };
 }
 
 /** An Acorn syntax node, as far as reading settings needs one. */
@@ -668,6 +684,36 @@ function readJs(src: string, body: string): Frontmatter {
   };
 }
 
+/**
+ * Hugo's `render` build option from settings read whole by a YAML or TOML parser: `never` keeps a page out of the
+ * site. Hugo uses `_build` whenever it is there, and `build` otherwise; `false` is `never` and `true` is `always`. Read
+ * apart from the settings readers, which pass nested settings over. A value that is none of its words reads as nothing.
+ */
+function buildRenderOf(settings: unknown): string | undefined {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return undefined;
+  const named = (n: string) => Object.entries(settings).find(([k]) => k.toLowerCase() === n)?.[1];
+  const options = named('_build') ?? named('build');
+  if (!options || typeof options !== 'object' || Array.isArray(options)) return undefined;
+  const render = Object.entries(options).find(([k]) => k.toLowerCase() === 'render')?.[1];
+  const word = typeof render === 'boolean' ? (render ? 'always' : 'never') : typeof render === 'string' ? render.trim().toLowerCase() : '';
+  return ['never', 'always', 'link'].includes(word) ? word : undefined;
+}
+
+/**
+ * `buildRenderOf` the YAML or TOML text of a post's settings, with YAML's anchors and merges read as Hugo reads them.
+ * `unread` when the text can't be parsed whole yet speaks of a build option: it can't be told whether the page
+ * is rendered, so the post is never taken for published.
+ */
+function buildRenderIn(lines: string[], toml: boolean): { render?: string; unread?: true } {
+  const text = lines.join('\n');
+  try {
+    const render = buildRenderOf(toml ? parseToml(text, { integersAsBigInt: 'asNeeded' }) : loadYaml(text, { schema: YAML11_SCHEMA }));
+    return render ? { render } : {};
+  } catch {
+    return /\b_?build\b/i.test(text) ? { unread: true } : {};
+  }
+}
+
 /** A Markdown file's frontmatter, read, and its body. A file without frontmatter is all body. */
 export function readFrontmatter(text: string): Frontmatter {
   const src = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n?/g, '\n');
@@ -696,7 +742,19 @@ export function readFrontmatter(text: string): Frontmatter {
     const rest = lines[end].slice(3);
     return readJs(settings, (rest.trim() ? [rest, ...lines.slice(end + 1)] : lines.slice(end + 1)).join('\n'));
   }
-  if (named || (mark === '---' && /^\s*\{[\s\S]*\}\s*$/.test(settings))) return readJson(settings, lines.slice(end + 1).join('\n'));
+  if (named || (mark === '---' && /^\s*\{[\s\S]*\}\s*$/.test(settings))) return readJson(settings, lines.slice(end + 1).join('\n'), !named);
   const read = mark === '---' ? readYaml : readToml;
-  return { ...read(lines.slice(0, end), 2), body: lines.slice(end + 1).join('\n') };
+  const got = read(lines.slice(0, end), 2);
+  const { render: buildRender, unread: buildUnread } = buildRenderIn(lines.slice(0, end), mark !== '---');
+  // Read for what it says, so it is neither passed over nor left unread.
+  if (buildRender) {
+    got.unreadable = got.unreadable.filter((k) => k !== 'build' && k !== '_build');
+    got.skipped = got.skipped?.filter((k) => k !== 'build' && k !== '_build');
+  }
+  return {
+    ...got,
+    ...(buildRender ? { buildRender } : {}),
+    ...(buildUnread ? { buildUnread } : {}),
+    body: lines.slice(end + 1).join('\n')
+  };
 }
