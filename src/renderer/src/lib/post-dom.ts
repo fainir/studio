@@ -917,7 +917,7 @@ export function pasteClipboard(
   if (leftOut.nothingElse && !inCode) return tell();
   if (!pasted.length && !plain) return;
   // A table pasted into a table: cell by cell into the cells it covers, or nothing changed and the author told why.
-  const cells = tablePaste(root, pasted, state);
+  const cells = tablePaste(root, pasted, state, !pasted.length && /<table[\s>]/i.test(html));
   if (cells === 'words' && isTableBlock(pasted[0])) pasted = [{ type: 'p', spans: pasted[0].rows[0][0] }];
   else if (typeof cells === 'string') return void (root.isContentEditable && say(cells));
   else if (cells) return command(cells);
@@ -936,12 +936,18 @@ const tableShape = (rows: number, cells: number) =>
  * (the paste goes on as any other). A function putting each pasted cell's words in place of the cell it covers, from the
  * cell the selection starts in, right and down: over cells of the same shape as the copy's table, or from a caret, when
  * the table has room for it. 'words' for a table of one cell put in one cell: its words go in as words. Otherwise, what
- * to tell the author, nothing changed: a table can't go inside a cell, and only into cells it fits.
+ * to tell the author, nothing changed: a table can't go inside a cell, and only into cells it fits. `tooLarge` when the
+ * copy held a table larger than the text can keep (it read as nothing).
  */
-function tablePaste(root: HTMLElement, pasted: RichText, state: ProjectState): (() => void) | 'words' | string | null {
+function tablePaste(
+  root: HTMLElement,
+  pasted: RichText,
+  state: ProjectState,
+  tooLarge: boolean
+): (() => void) | 'words' | string | null {
   const doc = root.ownerDocument;
   const sel = doc.getSelection();
-  if (!sel?.rangeCount || !pasted.some(isTableBlock)) return null;
+  if (!sel?.rangeCount || (!tooLarge && !pasted.some(isTableBlock))) return null;
   const range = sel.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer)) return null;
   const tableOf = (n: Node) => {
@@ -952,6 +958,7 @@ function tablePaste(root: HTMLElement, pasted: RichText, state: ProjectState): (
   const endTable = tableOf(range.endContainer);
   if (!table && !endTable) return null;
   if (table !== endTable) return 'To paste a table over a table’s cells, select only cells of that table.';
+  if (tooLarge) return 'The copied table is larger than a post’s table can hold, so it wasn’t pasted.';
   const only = pasted.length === 1 && isTableBlock(pasted[0]) ? pasted[0] : null;
   if (!only) return 'This copy holds more than a table, so it can’t go in a table’s cells. Paste it outside the table.';
   const rows = [...table.querySelectorAll<HTMLTableRowElement>(':scope > * > tr')].map((tr) => [
@@ -989,11 +996,12 @@ function tablePaste(root: HTMLElement, pasted: RichText, state: ProjectState): (
   const one = top === Math.max(from[0], to[0]) && left === Math.max(from[1], to[1]);
   if (height === 1 && width === 1 && one) return 'words';
   const copied = tableShape(height, width);
-  const tall = Math.abs(to[0] - from[0]) + 1;
-  const wide = Math.abs(to[1] - from[1]) + 1;
-  // Selected cells take a copy of their own shape; one cell, a copy from there.
-  if (!one && (tall !== height || wide !== width))
-    return `The copied table has ${copied}, but the selection covers ${tableShape(tall, wide)}. Select cells of the same shape, or click one cell to paste from there.`;
+  // Selected cells take a copy of their own shape, and only as a block: cells of one row, or whole rows (a selection runs
+  // from cell to cell in reading order, so one from the end of a row to the start of the next holds only those cells).
+  // One cell takes a copy from there.
+  const block = from[0] === to[0] || (from[1] === 0 && to[1] === rows[to[0]].length - 1);
+  const matches = block && to[0] - from[0] + 1 === height && Math.abs(to[1] - from[1]) + 1 === width;
+  if (!one && !matches) return `The copied table has ${copied}. Select that many cells, or click one cell to paste from there.`;
   const fits = top + height <= rows.length && rows.slice(top, top + height).every((r) => left + width <= r.length);
   if (!fits)
     return `The copied table has ${copied}, more than fit from this cell. Click a cell with enough room to its right and below.`;

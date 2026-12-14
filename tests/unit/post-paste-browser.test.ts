@@ -373,6 +373,12 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
         { type: 'table', rows: [row(...larger[0]), row('Bay 2', 'A', 'B'), row('Bay 3', 'C', '')] }
       ]);
       expect(caret.said).toEqual([]);
+      // A selection that ends where the next cell's words start leaves that cell out.
+      const edge = await pasteOver(timetable(before), [after[0]], [0, 0], [3, 0]);
+      expect(edge.body).toEqual([{ type: 'table', rows: [row(...after[0]), row(...before[1])] }]);
+      // A table of one cell is words, put in place of those selected.
+      const words = await pasteOver(timetable(before), [['Hout Bay']], [1, 0], [1, 7]);
+      expect(words.body).toEqual([{ type: 'table', rows: [row('Bay 1', 'Hout Bay Town', '07:15'), row(...before[1])] }]);
     });
 
     it('says why, and changes nothing, when the paste doesn’t match the selected cells', async () => {
@@ -380,7 +386,16 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
       // One row selected, two pasted.
       const rowOnly = await pasteOver(timetable(before), after, [0, 0], [2, 5]);
       expect(rowOnly).toMatchObject({ body: original, commands: 0 });
-      expect(rowOnly.said).toEqual([expect.stringContaining('2 rows')]);
+      expect(rowOnly.said).toEqual([expect.stringContaining('2 rows of 3 cells')]);
+      // From the last cell of a row to the first of the next: two cells, not a block of them.
+      const across = await pasteOver(timetable(before), [['A', 'B']], [2, 0], [3, 5]);
+      expect(across).toMatchObject({ body: original, commands: 0 });
+      expect(across.said).toHaveLength(1);
+      // More than a table holds.
+      const huge = Array.from({ length: 900 }, () => ['a', 'b', 'c', 'd', 'e', 'f']);
+      const large = await pasteOver(timetable(before), huge, [0, 0], [5, 5]);
+      expect(large).toMatchObject({ body: original, commands: 0 });
+      expect(large.said).toEqual([expect.stringContaining('larger')]);
       // From a caret, more than the table has room for.
       const over = await pasteOver(timetable(before), after, [4, 0]);
       expect(over).toMatchObject({ body: original, commands: 0 });
