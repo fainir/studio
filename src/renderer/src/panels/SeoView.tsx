@@ -2192,7 +2192,11 @@ export function SeoView({ shown }: { shown: boolean }) {
             <h2 className="seo-title ellipsis">{doc.title}</h2>
             <Tooltip label={ltrText(doc.address)} skip={untruncated}>
               {/* Its floor is never wider than the address itself (SeoView.css). */}
-              <span className="seo-address ellipsis" dir="ltr" style={{ '--seo-address-ch': `${addressCh(doc.address)}ch` } as CSSProperties}>
+              <span
+                className="seo-address ellipsis"
+                dir="ltr"
+                style={{ '--seo-address-ch': `${addressCh(doc.address)}ch` } as CSSProperties}
+              >
                 {doc.address}
               </span>
             </Tooltip>
