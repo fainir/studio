@@ -84,7 +84,7 @@ export interface NumberSpan {
 /**
  * A date written with digits ("2026-12-14", "14.12.2026", "14/12/26"), which reads as a run of digits but is no number.
  * Its month and day are ones a calendar has, so "12-34-5678" is a number. A time's hour after it ("2026-12-14 09" of
- * "09:00") is the date's too, but only where the minutes follow (DATE_AT).
+ * "09:00", "9am") is the date's too, but only where its minutes or am, pm or h follow (DATE_AT).
  */
 const DAY = '(?:0?[1-9]|[12]\\d|3[01])';
 const MONTH = '(?:0?[1-9]|1[0-2])';
@@ -122,7 +122,12 @@ export function numbersInText(text: unknown, minDigits = MIN_DIGITS): NumberSpan
     }
     const t = raw.slice(a, b);
     const end = start + b;
-    if (digitCount(t) < minDigits || DATE.test(t) || (DATE_AT.test(t) && /^:\d\d/.test(text.slice(end)))) return;
+    if (
+      digitCount(t) < minDigits ||
+      DATE.test(t) ||
+      (DATE_AT.test(t) && /^(?::\d\d|\s?(?:[ap]\.?m\.?|h)(?![\p{L}\p{N}]))/iu.test(text.slice(end)))
+    )
+      return;
     out.push({ start: start + a, end: start + b, text: t, contact: phone(t) });
   };
   for (const m of text.matchAll(NUMBER_RUN)) {

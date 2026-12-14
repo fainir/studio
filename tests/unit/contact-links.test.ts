@@ -280,6 +280,7 @@ describe('numbers among a button’s words (#6075)', () => {
     expect(contactMismatch('Call 021 555 0142 082 555 0199 or 021 555 0100', tel('+27215550150'))).toMatchObject({ repair: null });
     expect(contactMismatch('Call 021 555 0100 or 021 555 0142 082 555 0199', tel('+27215550150'))).toMatchObject({ repair: null });
     expect(contactMismatch('Call reception on 2026-12-14 09:00', tel('+27215550150'))).toBeNull();
+    expect(contactMismatch('Call reception after 2026-12-14 9am', tel('+27215550150'))).toBeNull();
     // A short number the site may have counts; an emergency number or a room doesn't.
     expect(contactMismatch('Call 116117 or 911', tel('+27215550150'))).toMatchObject({ repair: null });
     expect(contactMismatch('Dial 911 or room 101', tel('+27215550150'))).toBeNull();
@@ -444,6 +445,8 @@ describe('contact details keep their link with the visible address or number', (
       `{#snippet button(actionLabel)}${marked}{/snippet}`,
       `{#each rows as actionLink}${marked}{/each}`,
       `{#each rows as actionLabel}<!-- {/each} -->${marked}{/each}`,
+      `{#each routes as actionLink, i ('route as ' + i)}${marked}{/each}`,
+      `<script>const opener = '<!--';</script>{#each routes as actionLink}<!-- note -->${marked}{/each}`,
       `<SoLink href="/x" link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`
     ])
       expect(propLinkPairs(code(source)), source).toEqual([]);

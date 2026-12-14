@@ -337,8 +337,13 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
  */
 function openBlocks(source: string, at: number): string[] {
   const open: Array<{ kind: string; head: string }> = [];
-  // A block tag in a comment opens or closes nothing.
-  const before = source.slice(0, at).replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
+  // A block tag in a script, a style or a comment opens or closes nothing; the script goes first, so a string in it
+  // that reads like a comment's start can't hide the markup after it.
+  const blank = (c: string) => ' '.repeat(c.length);
+  const before = source
+    .slice(0, at)
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, blank)
+    .replace(/<!--[\s\S]*?-->/g, blank);
   for (const m of before.matchAll(/\{([#/])(each|snippet)\b([^}]*)\}/g)) {
     if (m[1] === '#') open.push({ kind: m[2], head: m[3] });
     else {
@@ -347,9 +352,24 @@ function openBlocks(source: string, at: number): string[] {
     }
   }
   // What each names: an each block's item and index after its last `as`, a snippet's parameters.
-  return open.map((b) =>
-    b.kind === 'each' ? (/\bas\b(?![\s\S]*\bas\b)([\s\S]*)$/.exec(b.head)?.[1] ?? '') : (/\(([\s\S]*)\)/.exec(b.head)?.[1] ?? '')
-  );
+  return open.map((b) => {
+    if (b.kind !== 'each') return /\(([\s\S]*)\)/.exec(b.head)?.[1] ?? '';
+    // A keyed block's key, in brackets at its end, names nothing: it is read before looking for the last `as`.
+    const head = withoutKey(b.head);
+    return /\bas\b(?![\s\S]*\bas\b)([\s\S]*)$/.exec(head)?.[1] ?? '';
+  });
+}
+
+/** An each block's head without its key (`items as item, i (item.id)`), whose brackets may hold more brackets. */
+function withoutKey(head: string): string {
+  const t = head.trimEnd();
+  if (!t.endsWith(')')) return t;
+  let depth = 0;
+  for (let i = t.length - 1; i >= 0; i--) {
+    if (t[i] === ')') depth++;
+    else if (t[i] === '(' && --depth === 0) return t.slice(0, i);
+  }
+  return t;
 }
 
 /**
